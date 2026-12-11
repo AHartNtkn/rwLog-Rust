@@ -41,3 +41,6 @@ import RwLog
 
 /-- info: 'RwLog.Runtime.ScopedEngineCorrect.completed_report_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.completed_report_exact
+
+/-- info: 'RwLog.Runtime.OpenCalls.exact_of_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.OpenCalls.exact_of_empty

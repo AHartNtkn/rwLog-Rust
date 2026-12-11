@@ -8,6 +8,7 @@ pub mod demand;
 mod driver;
 mod interning;
 mod lowering;
+mod open_calls;
 mod plan;
 mod sequence;
 mod sort_lowering;
@@ -16,6 +17,7 @@ pub mod source_structure;
 
 pub use arena::{Arena, SymbolId};
 pub use demand::GroundKey;
+pub use open_calls::CompletionProbe;
 pub use plan::{Instruction, Plan};
 pub use rwlog_sorts::sort_input::{SortCase, SortDef, SortDefault};
 pub use source::{

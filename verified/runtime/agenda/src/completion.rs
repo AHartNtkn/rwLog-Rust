@@ -41,6 +41,22 @@ pub fn component_input_ready(closed: bool, row_work: usize, cursor: usize, rows:
     cursor == rows && (closed || row_work == 0)
 }
 
+/// An empty closed probe authorizes the call-free backing instruction.
+pub fn resolve_probe(
+    closed: bool,
+    empty: bool,
+    original: usize,
+    without_calls: usize,
+) -> Option<usize> {
+    if !closed {
+        None
+    } else if empty {
+        Some(without_calls)
+    } else {
+        Some(original)
+    }
+}
+
 /// A complete report requires a root seal. A quiet agenda with an open
 /// root indicates an obligation without a scheduled path.
 pub fn query_lifecycle(

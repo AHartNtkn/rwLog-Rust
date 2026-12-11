@@ -6,7 +6,8 @@ use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
     begin_component, can_close, component_input_ready, input_progress, query_lifecycle,
-    service_component, ComponentError, ComponentGraph, ComponentProbe, InputProgress, ProbeResult,
+    resolve_probe, service_component, ComponentError, ComponentGraph, ComponentProbe,
+    InputProgress, ProbeResult,
 };
 use rwlog_agenda::delivery::{
     consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
@@ -19,7 +20,7 @@ use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
 use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
-    install, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
+    install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
 };
 use rwlog_graph::{Arena, GroundKey, Plan};
 use rwlog_term::TermId;
@@ -104,6 +105,7 @@ impl From<Registration> for Input {
 #[derive(Clone, Copy)]
 enum Inputs {
     Independent,
+    Probe { input: Input, without_calls: usize },
     Forward([Option<Input>; 2]),
     Join([Input; 2]),
 }
@@ -112,6 +114,7 @@ impl Inputs {
     fn readers(self) -> [Option<Input>; 2] {
         match self {
             Self::Independent => [None, None],
+            Self::Probe { input, .. } => [Some(input), None],
             Self::Forward(inputs) => inputs,
             Self::Join([left, right]) => [Some(left), Some(right)],
         }
@@ -131,6 +134,10 @@ struct ReaderFrontier {
 pub(crate) enum TaskTag {
     Activate {
         node: usize,
+    },
+    ResumeActivation {
+        node: usize,
+        instruction: usize,
     },
     #[cfg(test)]
     Publish {
@@ -308,7 +315,8 @@ enum Work {
 impl Work {
     fn producer(&self) -> Option<usize> {
         match self {
-            Self::Agenda(TaskTag::Activate { node }) | Self::Kernel { node, .. } => Some(*node),
+            Self::Agenda(TaskTag::Activate { node } | TaskTag::ResumeActivation { node, .. })
+            | Self::Kernel { node, .. } => Some(*node),
             Self::Publish(publication) => Some(publication.node),
             Self::Reduce(reduction) => Some(reduction.node),
             Self::Join(join) => Some(join.target),
@@ -444,7 +452,7 @@ impl ComponentGraph for Engine {
         let table = self.tables.get(node).ok_or(ComponentError::Invalid)?;
         if table.closed {
             Ok(Some((None, None)))
-        } else if table.row_work != 0 {
+        } else if table.row_work != 0 || matches!(table.inputs, Inputs::Probe { .. }) {
             Ok(None)
         } else {
             self.quiet_sources(table.inputs)
@@ -779,6 +787,26 @@ impl Engine {
         if table.closed || table.row_work != 0 {
             return Ok(());
         }
+        if let Inputs::Probe {
+            input,
+            without_calls,
+        } = table.inputs
+        {
+            let source = self
+                .tables
+                .get(input.source)
+                .ok_or(EngineError::InvalidTask)?;
+            if let Some(instruction) = resolve_probe(
+                source.closed,
+                source.rows.is_empty(),
+                table.demand.instruction,
+                without_calls,
+            ) {
+                self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
+                self.tables[node].inputs = Inputs::Independent;
+            }
+            return Ok(());
+        }
         let [left, right] = table.inputs.readers();
         let join = matches!(table.inputs, Inputs::Join(_));
         let left = self.read_progress(left)?;
@@ -1070,7 +1098,11 @@ impl Engine {
         }
     }
 
-    fn activate(&mut self, node: usize) -> Result<StepEffect, EngineError> {
+    fn activate(
+        &mut self,
+        node: usize,
+        resolved: Option<usize>,
+    ) -> Result<StepEffect, EngineError> {
         let Demand { instruction, key } = self
             .tables
             .get(node)
@@ -1078,11 +1110,25 @@ impl Engine {
             .demand;
         let activation = self
             .plan
-            .activation(instruction, key)
+            .activation(resolved.unwrap_or(instruction), key)
             .map_err(|error| match error {
                 ActivationError::InvalidPlan => EngineError::InvalidPlan,
                 ActivationError::Capacity => EngineError::Capacity,
             })?;
+        if resolved.is_none() && matches!(activation, Activation::Join { .. }) {
+            if let Some(probe) = self.plan.completion_probe(instruction) {
+                let registration =
+                    self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
+                self.tables[node].inputs = Inputs::Probe {
+                    input: registration.into(),
+                    without_calls: probe.without_calls,
+                };
+                return Ok(StepEffect::Activated {
+                    node,
+                    registrations: [Some(registration), None],
+                });
+            }
+        }
         let registrations = match install(self, node, key, activation)? {
             Installed::Independent => [None, None],
             Installed::Forward(first, second) => {
@@ -1327,7 +1373,10 @@ impl Engine {
     fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
         match work {
             Work::Agenda(task) => match task {
-                TaskTag::Activate { node } => self.activate(node),
+                TaskTag::Activate { node } => self.activate(node, None),
+                TaskTag::ResumeActivation { node, instruction } => {
+                    self.activate(node, Some(instruction))
+                }
                 TaskTag::Wake {
                     source,
                     next,

@@ -293,6 +293,40 @@ structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   share_symbol : K → Result K
   record_symbol : Self → K → Std.Usize → Result Self
 
+/-- [rwlog_graph::open_calls::CompletionProbe]
+    Source: 'graph/src/open_calls.rs', lines 8:0-11:1
+    Visibility: public -/
+structure open_calls.CompletionProbe where
+  without_calls : Std.Usize
+  with_call : Std.Usize
+
+/-- [rwlog_graph::open_calls::Shape]
+    Source: 'graph/src/open_calls.rs', lines 14:0-18:1 -/
+structure open_calls.Shape where
+  calls : Bool
+  choice_with_calls : Bool
+  constrains : Bool
+
+/-- [rwlog_graph::open_calls::Split]
+    Source: 'graph/src/open_calls.rs', lines 61:0-65:1 -/
+structure open_calls.Split where
+  all : Std.Usize
+  without_calls : Std.Usize
+  with_call : Std.Usize
+
+/-- [rwlog_graph::open_calls::Cut]
+    Source: 'graph/src/open_calls.rs', lines 67:0-71:1 -/
+structure open_calls.Cut where
+  instructions : alloc.vec.Vec plan.Instruction
+  join_origins : alloc.vec.Vec (Std.Usize × Std.Usize)
+  probes : alloc.vec.Vec (Option open_calls.CompletionProbe)
+
+/-- [rwlog_graph::open_calls::Builder]
+    Source: 'graph/src/open_calls.rs', lines 73:0-76:1 -/
+structure open_calls.Builder where
+  base : Std.Usize
+  cut : open_calls.Cut
+
 /-- [rwlog_graph::sequence::Connective]
     Source: 'graph/src/sequence.rs', lines 6:0-9:1 -/
 @[discriminant isize]

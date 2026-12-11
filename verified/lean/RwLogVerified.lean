@@ -3,6 +3,7 @@ import RwLogVerified.ArenaCanonical
 import RwLogVerified.ArenaSortInput
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.GraphNativeAdapter
+import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphSequence
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
@@ -17,6 +18,7 @@ import RwLogVerified.Runtime.Guard
 import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeKeyRestriction
+import RwLogVerified.RuntimeOpenCalls
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey

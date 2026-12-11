@@ -5,6 +5,7 @@ import RwLog.SpanLayer.Sorts
 import RwLog.Optimized.EpochSymbolic
 import RwLog.Runtime.ConstructorSummary
 import RwLog.Runtime.JoinIndex
+import RwLog.Runtime.OpenCalls
 import RwLog.Runtime.ScopedEngineCorrect
 import RwLog.Runtime.ScopedFairService
 import RwLog.Runtime.ScopedPublication

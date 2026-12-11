@@ -6,7 +6,7 @@ use crate::activation::{activation_at, Activation, ActivationError};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::sort_lowering::lower_sorts;
-use crate::{Arena, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
+use crate::{Arena, CompletionProbe, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
@@ -43,6 +43,7 @@ pub struct Plan {
     mandatory: Vec<Option<GroundKey>>,
     constructor_empty: Vec<bool>,
     slots: Vec<Slots>,
+    completion_probes: Vec<Option<CompletionProbe>>,
 }
 
 impl Plan {
@@ -60,6 +61,10 @@ impl Plan {
             node,
             key,
         )
+    }
+
+    pub fn completion_probe(&self, node: usize) -> Option<CompletionProbe> {
+        self.completion_probes.get(node).copied().flatten()
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -81,8 +86,20 @@ impl Plan {
             .collect();
         let query = crate::sequence::group_finite_sequences(query);
         let mut adapter = Adapter { store: compiler };
-        let (nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
-        let compiler = adapter.store;
+        let (mut nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
+        let mut compiler = adapter.store;
+        let completion_probes = match crate::open_calls::build(&nodes) {
+            Some(cut) => {
+                for (new, original) in cut.join_origins {
+                    if let Some(slot) = compiler.join_slots.get(&original).copied() {
+                        compiler.join_slots.insert(new, slot);
+                    }
+                }
+                nodes.extend(cut.instructions);
+                cut.probes
+            }
+            None => Vec::new(),
+        };
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
         let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);
         let slots = node_slots(&nodes, &term_slots, &compiler.span_ports);
@@ -95,6 +112,7 @@ impl Plan {
             mandatory,
             constructor_empty,
             slots,
+            completion_probes,
         }
     }
 }

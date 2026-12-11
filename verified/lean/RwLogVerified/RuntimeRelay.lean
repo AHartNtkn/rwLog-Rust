@@ -11,7 +11,7 @@ open RuntimeDelivery (Fallible PayloadAt Reader consume_payload_spec)
 
 def target (route : delivery.Consumer) : Usize :=
   match route with
-  | .Forward id | .Transport id _ _ | .Hide id _ | .JoinLeft id | .JoinRight id => id
+  | .Probe id | .Forward id | .Transport id _ _ | .Hide id _ | .JoinLeft id | .JoinRight id => id
 
 theorem target_spec (route : delivery.Consumer) :
     delivery.Consumer.target route ⦃ id => id = target route ⦄ := by
@@ -52,6 +52,7 @@ def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Us
   if view.closed s (target route) then arrival = none ∧ next = s
   else
     match route with
+    | .Probe _ => arrival = none ∧ next = s
     | .Forward id => arrival = none ∧ view.forward s id row next
     | .Transport id left right => arrival = none ∧ view.transport s id left right row next
     | .Hide id count => arrival = none ∧ view.hide s id count row next
@@ -80,6 +81,7 @@ theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error
       simp [OnSuccess, SubmittedAt, sealed]
     · rename_i openTarget
       cases route
+      case' Probe id => simp [WP.spec_ok, OnSuccess, SubmittedAt, target]
       case' Forward id => refine WP.spec_bind (laws.forward s id row) ?_
       case' Transport id left right => refine WP.spec_bind (laws.transport s id left right row) ?_
       case' Hide id count => refine WP.spec_bind (laws.hide s id count row) ?_

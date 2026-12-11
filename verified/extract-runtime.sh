@@ -110,14 +110,14 @@ for kernel in "${kernels[@]}"; do
       lowering::span_slots lowering::emit_span lowering::compile_term demand::GroundKey::cells demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
-      sequence::group_finite_sequences \
+      sequence::group_finite_sequences open_calls::build \
       activation::activation_at activation::install \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::local_slot readback::service readback::service_row slots::prepare solve::step assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::relay delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::offer queue::pulse checked_lifecycle \
-      completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready \
+      completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready completion::resolve_probe \
       completion::begin_component completion::service_component completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::publish_leaf \

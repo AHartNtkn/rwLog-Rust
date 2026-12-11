@@ -173,13 +173,45 @@ fn a_finite_clash_in_a_composition_completes_with_an_unbounded_neighbor() {
     let first = span(value.clone(), record("a"));
     let second = span(record("b"), value.clone());
     let surrounded = Expr::Conv(Box::new(Expr::Conv(Box::new(first.clone()))));
+    let alternate = span(value.clone(), record("c"));
     for goal in [
         seq(seq(call("count"), surrounded), second.clone()),
-        seq(first, seq(second, call("count"))),
+        seq(first.clone(), seq(second.clone(), call("count"))),
+        seq(
+            union(seq(call("count"), first), seq(call("count"), alternate)),
+            second,
+        ),
     ] {
         let mut query = start(program.clone(), goal, Default::default()).unwrap();
         finish(&mut query, 4);
         assert!(query.answers().is_empty());
+    }
+}
+
+#[test]
+fn completion_probes_preserve_exact_answers_on_both_outcomes() {
+    let value = SourceTerm::Var(0);
+    let tagged = |tag| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(value.clone()));
+    let program = SourceProgram {
+        defs: vec![("p".into(), pair("z", "z"))],
+        ..SourceProgram::default()
+    };
+    let recursive = seq(call("p"), span(value.clone(), tagged("a")));
+    let literal = span(
+        sym("fixed"),
+        SourceTerm::App(Box::new(app("k", sym("b"))), Box::new(sym("fixed"))),
+    );
+    for (choice, tag, expected) in [
+        (union(recursive.clone(), literal), "b", "fixed"),
+        (union(recursive, Expr::Zero), "a", "z"),
+    ] {
+        let query = seq(choice, span(tagged(tag), sym("result")));
+        let mut query = start(program.clone(), query, Default::default()).unwrap();
+        finish(&mut query, 8);
+        assert_eq!(
+            pairs(&query),
+            BTreeSet::from([(expected.into(), "result".into())])
+        );
     }
 }
 

@@ -123,7 +123,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
-    Source: 'agenda/src/completion.rs', lines 61:0-64:1
+    Source: 'agenda/src/completion.rs', lines 77:0-80:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ComponentError where
@@ -131,7 +131,7 @@ inductive completion.ComponentError where
 | Capacity : completion.ComponentError
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
-    Source: 'agenda/src/completion.rs', lines 68:0-76:1
+    Source: 'agenda/src/completion.rs', lines 84:0-92:1
     Visibility: public -/
 structure completion.ComponentGraph (Self : Type _) where
   quiet_dependencies : Self → Std.Usize → Result (core.result.Result
@@ -145,7 +145,7 @@ structure completion.ComponentGraph (Self : Type _) where
     (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_agenda::completion::ComponentProbe]
-    Source: 'agenda/src/completion.rs', lines 78:0-83:1
+    Source: 'agenda/src/completion.rs', lines 94:0-99:1
     Visibility: public -/
 structure completion.ComponentProbe where
   root : Std.Usize
@@ -154,7 +154,7 @@ structure completion.ComponentProbe where
   dirty : Bool
 
 /-- [rwlog_agenda::completion::ProbeResult]
-    Source: 'agenda/src/completion.rs', lines 85:0-90:1
+    Source: 'agenda/src/completion.rs', lines 101:0-106:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ProbeResult where
@@ -187,7 +187,7 @@ structure CursorStep where
   more : Bool
 
 /-- [rwlog_agenda::delivery::Consumed]
-    Source: 'agenda/src/delivery.rs', lines 351:0-354:1
+    Source: 'agenda/src/delivery.rs', lines 356:0-359:1
     Visibility: public -/
 structure delivery.Consumed where
   position : CursorStep
@@ -202,7 +202,7 @@ structure delivery.Delivered (Route : Type _) (Row : Type _) where
   row : Row
 
 /-- [rwlog_agenda::delivery::Reader]
-    Source: 'agenda/src/delivery.rs', lines 178:0-182:1
+    Source: 'agenda/src/delivery.rs', lines 183:0-187:1
     Visibility: public -/
 structure delivery.Reader (Route : Type _) where
   route : Route
@@ -210,10 +210,11 @@ structure delivery.Reader (Route : Type _) where
   queued : Bool
 
 /-- [rwlog_agenda::delivery::Consumer]
-    Source: 'agenda/src/delivery.rs', lines 39:0-58:1
+    Source: 'agenda/src/delivery.rs', lines 39:0-61:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery.Consumer where
+| Probe : Std.Usize → delivery.Consumer
 | Forward : Std.Usize → delivery.Consumer
 | Transport : Std.Usize → Std.Usize → Std.Usize → delivery.Consumer
 | Hide : Std.Usize → Std.Usize → delivery.Consumer
@@ -221,14 +222,14 @@ inductive delivery.Consumer where
 | JoinRight : Std.Usize → delivery.Consumer
 
 /-- [rwlog_agenda::delivery::Arrival]
-    Source: 'agenda/src/delivery.rs', lines 72:0-75:1
+    Source: 'agenda/src/delivery.rs', lines 76:0-79:1
     Visibility: public -/
 structure delivery.Arrival where
   opposite_limit : Std.Usize
   scheduled_pairs : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::delivery::RelaySink]
-    Source: 'agenda/src/delivery.rs', lines 77:0-98:1
+    Source: 'agenda/src/delivery.rs', lines 81:0-102:1
     Visibility: public -/
 structure delivery.RelaySink (Self : Type _) (Row : Type _) (Error : Type _)
   where
@@ -261,14 +262,14 @@ structure queue.Fifo (Self : Type _) (T : Type _) where
   take_front : Self → Result ((Option T) × Self)
 
 /-- [rwlog_agenda::delivery::Woken]
-    Source: 'agenda/src/delivery.rs', lines 300:0-303:1
+    Source: 'agenda/src/delivery.rs', lines 305:0-308:1
     Visibility: public -/
 structure delivery.Woken where
   armed : Bool
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::delivery::Registered]
-    Source: 'agenda/src/delivery.rs', lines 185:0-189:1
+    Source: 'agenda/src/delivery.rs', lines 190:0-194:1
     Visibility: public -/
 structure delivery.Registered where
   reader : Std.Usize
@@ -276,7 +277,7 @@ structure delivery.Registered where
   debt : Std.Usize
 
 /-- [rwlog_agenda::delivery::Publication]
-    Source: 'agenda/src/delivery.rs', lines 245:0-248:1
+    Source: 'agenda/src/delivery.rs', lines 250:0-253:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery.Publication where
@@ -284,7 +285,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::delivery::Committed]
-    Source: 'agenda/src/delivery.rs', lines 251:0-254:1
+    Source: 'agenda/src/delivery.rs', lines 256:0-259:1
     Visibility: public -/
 structure delivery.Committed where
   updated : Outstanding
