@@ -131,6 +131,14 @@ updates checked unary source closure artifacts over a shared atomic carrier.
 `synthesis_buckets` groups and refines exact packed syntax provenance by
 observed behavior.
 
+`word_pair::compose` and `converse` operate directly on already checked
+symbolic word-pair reports. `tree_automata` verifies ground membership and
+emptiness over an open signature. `prefix_join` runs indexed joins one
+bounded seek at a time, and `equivalence_partition` supports checked
+finite class membership and projection. `closure_compile::linearize`
+rewrites a supported recursion before building its unfolding cache.
+`synthesis_step` combines behavior vectors and retains packed provenance.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

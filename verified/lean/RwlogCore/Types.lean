@@ -29,7 +29,7 @@ structure word_automata.Row where
   accepting : Bool
 
 /-- [rwlog_core::word_automata::Intersection]
-    Source: 'src/word_automata.rs', lines 343:0-347:1
+    Source: 'src/word_automata.rs', lines 352:0-356:1
     Visibility: public -/
 structure word_automata.Intersection where
   rows : alloc.vec.Vec word_automata.Row
@@ -198,7 +198,7 @@ structure word_automata.Dfa where
   start : Std.Usize
 
 /-- [rwlog_core::word_automata::SourceObservation]
-    Source: 'src/word_automata.rs', lines 101:0-105:1
+    Source: 'src/word_automata.rs', lines 105:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_automata.SourceObservation where
@@ -232,13 +232,13 @@ inductive recurrence_plan.Materialization where
 | CapacityLimit : recurrence_plan.Materialization
 
 /-- [rwlog_core::word_automata::VisitNode]
-    Source: 'src/word_automata.rs', lines 155:0-158:1 -/
+    Source: 'src/word_automata.rs', lines 159:0-162:1 -/
 structure word_automata.VisitNode where
   children : Array Std.Usize 2#usize
   reached : Bool
 
 /-- [rwlog_core::word_automata::VisitIndex]
-    Source: 'src/word_automata.rs', lines 167:0-171:1 -/
+    Source: 'src/word_automata.rs', lines 171:0-175:1 -/
 structure word_automata.VisitIndex where
   nodes : alloc.vec.Vec word_automata.VisitNode
   left_width : Std.Usize
@@ -1030,6 +1030,45 @@ inductive demand_alias.Body where
 | Alias : Std.Usize → demand_alias.Body
 | Other : demand_alias.Body
 
+/-- [rwlog_core::equivalence_partition::Limits]
+    Source: 'src/equivalence_partition.rs', lines 6:0-9:1
+    Visibility: public -/
+structure equivalence_partition.Limits where
+  vertices : Std.Usize
+  work : Std.Usize
+
+/-- [rwlog_core::equivalence_partition::Partition]
+    Source: 'src/equivalence_partition.rs', lines 11:0-13:1
+    Visibility: public -/
+structure equivalence_partition.Partition where
+  representatives : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_core::equivalence_partition::Status]
+    Source: 'src/equivalence_partition.rs', lines 15:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive equivalence_partition.Status where
+| Complete : equivalence_partition.Partition → equivalence_partition.Status
+| InvalidVertex : Std.Usize → equivalence_partition.Status
+| VertexLimit : equivalence_partition.Status
+| WorkLimit : equivalence_partition.Status
+
+/-- [rwlog_core::equivalence_partition::Report]
+    Source: 'src/equivalence_partition.rs', lines 22:0-25:1
+    Visibility: public -/
+structure equivalence_partition.Report where
+  status : equivalence_partition.Status
+  charged : Std.Usize
+
+/-- [rwlog_core::equivalence_partition::Members]
+    Source: 'src/equivalence_partition.rs', lines 27:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive equivalence_partition.Members where
+| Complete : alloc.vec.Vec Std.Usize → equivalence_partition.Members
+| InvalidVertex : equivalence_partition.Members
+| WorkLimit : equivalence_partition.Members
+
 /-- [rwlog_core::failure_replay::Fact]
     Source: 'src/failure_replay.rs', lines 4:0-8:1
     Visibility: public -/
@@ -1256,7 +1295,7 @@ inductive word_pair.Mode where
 | Linked : word_pair.Mode
 
 /-- [rwlog_core::word_pair_source::Report]
-    Source: 'src/word_pair_source.rs', lines 32:0-37:1
+    Source: 'src/word_pair_source.rs', lines 33:0-38:1
     Visibility: public -/
 structure word_pair_source.Report where
   mode : word_pair.Mode
@@ -1265,7 +1304,7 @@ structure word_pair_source.Report where
   right : word_automata.Intersection
 
 /-- [rwlog_core::word_pair_source::Compilation]
-    Source: 'src/word_pair_source.rs', lines 15:0-20:1
+    Source: 'src/word_pair_source.rs', lines 16:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_pair_source.Compilation where
@@ -1292,7 +1331,7 @@ structure word_pair.Check where
   second_visits : Std.Usize
 
 /-- [rwlog_core::word_pair_source::Attempt]
-    Source: 'src/word_pair_source.rs', lines 23:0-29:1
+    Source: 'src/word_pair_source.rs', lines 24:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_pair_source.Attempt where
@@ -1672,6 +1711,98 @@ inductive parallel_source.Start where
 | Invalid : eval.Unfolding → parallel_source.Start
 | Unsupported : parallel_source.Fallback → parallel_source.Start
 | CapacityLimit : parallel_source.Fallback → parallel_source.Start
+
+/-- [rwlog_core::prefix_join::Node]
+    Source: 'src/prefix_join.rs', lines 6:0-11:1
+    Visibility: public -/
+structure prefix_join.Node where
+  parent : Std.Usize
+  first_child : Std.Usize
+  end_child : Std.Usize
+  accept : Bool
+
+/-- [rwlog_core::prefix_join::Range]
+    Source: 'src/prefix_join.rs', lines 13:0-16:1 -/
+structure prefix_join.Range where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_core::prefix_join::Index]
+    Source: 'src/prefix_join.rs', lines 18:0-20:1
+    Visibility: public -/
+structure prefix_join.Index where
+  nodes : alloc.vec.Vec prefix_join.Node
+
+/-- [rwlog_core::prefix_join::Check]
+    Source: 'src/prefix_join.rs', lines 22:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Check where
+| Ready : prefix_join.Index → prefix_join.Check
+| Invalid : prefix_join.Check
+| CapacityLimit : prefix_join.Check
+
+/-- [rwlog_core::prefix_join::Frame]
+    Source: 'src/prefix_join.rs', lines 94:0-101:1
+    Visibility: public -/
+structure prefix_join.Frame where
+  index : prefix_join.Index
+  front : alloc.vec.Vec Std.Usize
+  next : Std.Usize
+  ranges : alloc.vec.Vec prefix_join.Range
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_join::Start]
+    Source: 'src/prefix_join.rs', lines 88:0-92:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Start where
+| Ready : prefix_join.Frame → prefix_join.Start
+| InvalidFront : prefix_join.Index → prefix_join.Start
+| CapacityLimit : prefix_join.Index → prefix_join.Start
+
+/-- [rwlog_core::prefix_join::SeekWork]
+    Source: 'src/prefix_join.rs', lines 104:0-108:1
+    Visibility: public -/
+structure prefix_join.SeekWork where
+  seeks : Std.Usize
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_join::Final]
+    Source: 'src/prefix_join.rs', lines 192:0-199:1
+    Visibility: public -/
+structure prefix_join.Final where
+  index : prefix_join.Index
+  ranges : alloc.vec.Vec prefix_join.Range
+  range : Std.Usize
+  position : Std.Usize
+  tested : Std.U128
+  failed : Std.U128
+
+/-- [rwlog_core::prefix_join::Seal]
+    Source: 'src/prefix_join.rs', lines 110:0-113:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Seal where
+| Pending : prefix_join.Frame → prefix_join.Seal
+| Ready : prefix_join.Final → prefix_join.Seal
+
+/-- [rwlog_core::prefix_join::Test]
+    Source: 'src/prefix_join.rs', lines 202:0-205:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Test where
+| Candidate : Std.Usize → Bool → prefix_join.Test
+| Complete : prefix_join.Test
+
+/-- [rwlog_core::prefix_join::TestWork]
+    Source: 'src/prefix_join.rs', lines 208:0-211:1
+    Visibility: public -/
+structure prefix_join.TestWork where
+  tested : Std.U128
+  failed : Std.U128
 
 /-- [rwlog_core::producer_streams::Entry]
     Source: 'src/producer_streams.rs', lines 9:0-12:1
@@ -2145,6 +2276,44 @@ inductive synthesis_index.Error where
 | VisitLimit : synthesis_index.Error
 | TokenLimit : synthesis_index.Error
 
+/-- [rwlog_core::synthesis_step::Limits]
+    Source: 'src/synthesis_step.rs', lines 9:0-14:1
+    Visibility: public -/
+structure synthesis_step.Limits where
+  pairs : Std.Usize
+  values : Std.Usize
+  grouping : synthesis_buckets.Limits
+  count : Std.U128
+
+/-- [rwlog_core::synthesis_step::Step]
+    Source: 'src/synthesis_step.rs', lines 16:0-21:1
+    Visibility: public -/
+structure synthesis_step.Step where
+  nodes : alloc.vec.Vec synthesis_index.Node
+  buckets : alloc.vec.Vec synthesis_buckets.Bucket
+  values : alloc.vec.Vec Std.U128
+  index : synthesis_index.Index
+
+/-- [rwlog_core::synthesis_step::Error]
+    Source: 'src/synthesis_step.rs', lines 24:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_step.Error where
+| InvalidBucket : synthesis_step.Error
+| PairLimit : synthesis_step.Error
+| NodeLimit : synthesis_step.Error
+| ValueLimit : synthesis_step.Error
+| ValueOverflow : synthesis_step.Error
+| Group : synthesis_buckets.Error → synthesis_step.Error
+| Provenance : synthesis_index.Error → synthesis_step.Error
+
+/-- [rwlog_core::synthesis_step::Products]
+    Source: 'src/synthesis_step.rs', lines 34:0-38:1 -/
+structure synthesis_step.Products where
+  nodes : alloc.vec.Vec synthesis_index.Node
+  buckets : alloc.vec.Vec synthesis_buckets.Bucket
+  values : alloc.vec.Vec Std.U128
+
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1
     Visibility: public -/
@@ -2186,6 +2355,48 @@ inductive term_view.Head where
 | Var : term_view.ScopedVar → term_view.Head
 | Symbol : Std.U32 → term_view.Head
 | App : term_view.View → term_view.View → term_view.Head
+
+/-- [rwlog_core::tree_automata::SymbolRow]
+    Source: 'src/tree_automata.rs', lines 8:0-11:1
+    Visibility: public -/
+structure tree_automata.SymbolRow where
+  symbol : Std.U32
+  destination : Std.Usize
+
+/-- [rwlog_core::tree_automata::Machine]
+    Source: 'src/tree_automata.rs', lines 14:0-19:1
+    Visibility: public -/
+structure tree_automata.Machine where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  application : Slice Std.Usize
+  accepting : Slice Bool
+
+/-- [rwlog_core::tree_automata::TableError]
+    Source: 'src/tree_automata.rs', lines 22:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.TableError where
+| Capacity : tree_automata.TableError
+| Invalid : tree_automata.TableError
+
+/-- [rwlog_core::tree_automata::TermError]
+    Source: 'src/tree_automata.rs', lines 110:0-114:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.TermError where
+| Malformed : tree_automata.TermError
+| VisitLimit : tree_automata.TermError
+| DepthLimit : tree_automata.TermError
+
+/-- [rwlog_core::tree_automata::Emptiness]
+    Source: 'src/tree_automata.rs', lines 247:0-255:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.Emptiness where
+| Exact : Bool → Std.Usize → Std.Usize → tree_automata.Emptiness
+| SeedLimit : tree_automata.Emptiness
+| PairLimit : tree_automata.Emptiness
 
 /-- [rwlog_core::uniform_match::Binding]
     Source: 'src/uniform_match.rs', lines 10:0-13:1
@@ -2234,7 +2445,7 @@ structure word_pair.Membership where
   remote_visits : Std.Usize
 
 /-- [rwlog_core::word_pair_source::Restriction]
-    Source: 'src/word_pair_source.rs', lines 58:0-61:1
+    Source: 'src/word_pair_source.rs', lines 59:0-62:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_pair_source.Restriction where
@@ -2243,6 +2454,48 @@ inductive word_pair_source.Restriction where
   word_pair_source.Report →
   word_automata.CapacityError →
   word_pair_source.Restriction
+
+/-- [rwlog_core::word_pair_source::CompositionWork]
+    Source: 'src/word_pair_source.rs', lines 162:0-165:1
+    Visibility: public -/
+structure word_pair_source.CompositionWork where
+  middle_visits : Std.Usize
+  outer_visits : Std.Usize
+
+/-- [rwlog_core::word_pair_source::Composition]
+    Source: 'src/word_pair_source.rs', lines 169:0-174:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_pair_source.Composition where
+| Exact :
+  word_pair_source.Report →
+  word_pair_source.CompositionWork →
+  word_pair_source.Composition
+| Empty : word_pair_source.CompositionWork → word_pair_source.Composition
+| IncompatibleAlphabets :
+  word_pair_source.Report →
+  word_pair_source.Report →
+  word_pair_source.Composition
+| Limited :
+  word_pair_source.Report →
+  word_pair_source.Report →
+  word_automata.CapacityError →
+  word_pair_source.Composition
+
+/-- [rwlog_core::word_pair_source::CompositionPlan]
+    Source: 'src/word_pair_source.rs', lines 176:0-181:1 -/
+@[discriminant isize]
+inductive word_pair_source.CompositionPlan where
+| Empty : Std.Usize → word_pair_source.CompositionPlan
+| Independent : Std.Usize → word_pair_source.CompositionPlan
+| RefineLeft :
+  word_automata.Intersection →
+  Std.Usize →
+  word_pair_source.CompositionPlan
+| RefineRight :
+  word_automata.Intersection →
+  Std.Usize →
+  word_pair_source.CompositionPlan
 
 /-- [rwlog_core::word_transducer::Decision]
     Source: 'src/word_transducer.rs', lines 32:0-35:1

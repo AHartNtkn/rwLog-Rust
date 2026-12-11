@@ -207,23 +207,23 @@ def JointlyAccepting (left right : RustDfa) (pair : Pair) : Prop :=
     (rowAt left (pairState left right pair h).1).accepting = true ∧
     (rowAt right (pairState left right pair h).2).accepting = true
 
-private theorem scan_loop_spec (left right : RustDfa) (pairs : Vec Pair) (index : Usize)
+private theorem scan_loop_spec (left right : RustDfa) (pairs : Slice Pair) (index : Usize)
     (hbounded : ∀ pair ∈ pairs.val, InBounds left right pair)
     (hi : index.val ≤ pairs.val.length)
     (hprefix : ∀ pair ∈ pairs.val.take index.val, ¬JointlyAccepting left right pair) :
-    word_automata.scan_reachable_loop left.rows right.rows pairs index ⦃ empty =>
+    word_automata.scan_reached_view_loop left.rows right.rows pairs index ⦃ empty =>
       empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ := by
-  unfold word_automata.scan_reachable_loop
+  unfold word_automata.scan_reached_view_loop
   apply loop.spec_decr_nat (fun index : Usize => pairs.val.length - index.val)
     (fun index => index.val ≤ pairs.val.length ∧
       ∀ pair ∈ pairs.val.take index.val, ¬JointlyAccepting left right pair)
   · intro cursor ⟨hcursor, hp⟩
-    unfold word_automata.scan_reachable_loop.body
+    unfold word_automata.scan_reached_view_loop.body
     dsimp only
     split
     · rename_i hlt
       have hb : cursor.val < pairs.val.length := by scalar_tac
-      step with Vec.index_usize_spec pairs cursor hb as ⟨a, b, hpair⟩
+      step with Slice.index_usize_spec pairs cursor hb as ⟨a, b, hpair⟩
       have hm : (a, b) ∈ pairs.val := hpair ▸ List.getElem_mem hb
       have hbounds := hbounded _ hm
       step with Slice.index_usize_spec left.rows a hbounds.1 as ⟨lrow, hl⟩
@@ -263,11 +263,20 @@ private theorem scan_loop_spec (left right : RustDfa) (pairs : Vec Pair) (index 
   · exact ⟨hi, hprefix⟩
 
 /-- The final scan is a total test of joint accepting rows in its carrier. -/
+theorem scan_reached_view_spec (left right : RustDfa) (pairs : Slice Pair)
+    (hbounded : ∀ pair ∈ pairs.val, InBounds left right pair) :
+    word_automata.scan_reached_view left right pairs ⦃ empty =>
+      empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ := by
+  unfold word_automata.scan_reached_view
+  exact scan_loop_spec left right pairs 0#usize hbounded (by simp) (by simp)
+
 theorem scan_spec (left right : RustDfa) (pairs : Vec Pair)
     (hbounded : ∀ pair ∈ pairs.val, InBounds left right pair) :
     word_automata.scan_reachable left right pairs ⦃ empty =>
       empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ := by
   unfold word_automata.scan_reachable
-  exact scan_loop_spec left right pairs 0#usize hbounded (by simp) (by simp)
+  have hval : pairs.deref.val = pairs.val := by rw [Vec.deref, Slice.from_val]
+  have hb : ∀ pair ∈ pairs.deref.val, InBounds left right pair := by rwa [hval]
+  simpa only [hval] using scan_reached_view_spec left right pairs.deref hb
 
 end RwLogVerified.WordAutomata

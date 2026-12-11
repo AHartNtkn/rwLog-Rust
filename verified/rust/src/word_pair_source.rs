@@ -4,8 +4,9 @@ use crate::{
     eval::Expr,
     store::{Store, TermId},
     word_automata::{
-        accepting_state, intersection_reachable, start_state, step, validate_intersection,
-        Alphabet, CapacityError, Dfa, Intersection, ProductState, Row,
+        accepting_state, intersection_reachable, same_alphabet, scan_reached_view, start_state,
+        state_count, step, validate_intersection, Alphabet, CapacityError, Dfa, Intersection,
+        ProductState, Row,
     },
     word_grammar::{self, MAX_ROWS},
     word_pair::{self, Check, Endpoint, Mode},
@@ -127,15 +128,13 @@ fn read_rows(left: Dfa<'_>, right: Dfa<'_>, queue: &[ProductState]) -> Vec<Row> 
     rows
 }
 
-/// Reachability never enumerates words or unattached Cartesian states.
-/// The bounded row conversion uses at most two scans of its reached list
-/// per emitted row to recover the destination row numbers.
-fn materialize(
+/// Reindex only the known reachable rows. Recover each destination row
+/// number using at most two scans of the reached list per emitted row.
+fn materialize_reached(
     left: Dfa<'_>,
     right: Dfa<'_>,
-    capacity: usize,
+    reached: Vec<ProductState>,
 ) -> Result<Intersection, CapacityError> {
-    let reached = intersection_reachable(left, right, capacity)?;
     if reached.len() > MAX_ROWS {
         return Err(CapacityError::IndexLimit);
     }
@@ -147,6 +146,132 @@ fn materialize(
     match validate_intersection(rows, start, start) {
         Some(output) => Ok(output),
         None => Err(CapacityError::IndexLimit),
+    }
+}
+
+fn materialize(
+    left: Dfa<'_>,
+    right: Dfa<'_>,
+    capacity: usize,
+) -> Result<Intersection, CapacityError> {
+    let reached = intersection_reachable(left, right, capacity)?;
+    materialize_reached(left, right, reached)
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub struct CompositionWork {
+    pub middle_visits: usize,
+    pub outer_visits: usize,
+}
+
+/// An empty common middle gives an exact empty result. Other completed
+/// compositions own their regular endpoint rows. Refusals return both inputs.
+pub enum Composition {
+    Exact(Report, CompositionWork),
+    Empty(CompositionWork),
+    IncompatibleAlphabets(Report, Report),
+    Limited(Report, Report, CapacityError),
+}
+
+enum CompositionPlan {
+    Empty(usize),
+    Independent(usize),
+    RefineLeft(Intersection, usize),
+    RefineRight(Intersection, usize),
+}
+
+fn compose_plan(
+    left: &Report,
+    right: &Report,
+    capacity: usize,
+) -> Result<CompositionPlan, CapacityError> {
+    let from = left.right.first_dfa();
+    let into = right.left.first_dfa();
+    let reached = intersection_reachable(from, into, capacity)?;
+    let visits = reached.len();
+    if scan_reached_view(from, into, &reached) {
+        return Ok(CompositionPlan::Empty(visits));
+    }
+    match (left.mode, right.mode) {
+        (Mode::Independent, Mode::Independent) => Ok(CompositionPlan::Independent(visits)),
+        (Mode::Linked, _) => {
+            let middle = materialize_reached(from, into, reached)?;
+            let refined = materialize(left.left.first_dfa(), middle.first_dfa(), capacity)?;
+            Ok(CompositionPlan::RefineLeft(refined, visits))
+        }
+        (Mode::Independent, Mode::Linked) => {
+            let middle = materialize_reached(from, into, reached)?;
+            let refined = materialize(right.right.first_dfa(), middle.first_dfa(), capacity)?;
+            Ok(CompositionPlan::RefineRight(refined, visits))
+        }
+    }
+}
+
+impl Report {
+    pub fn converse(self) -> Self {
+        Self {
+            mode: self.mode,
+            alphabet: self.alphabet,
+            left: self.right,
+            right: self.left,
+        }
+    }
+
+    /// Compose through the shared word. Independent endpoints need only
+    /// its nonemptiness. A linked endpoint retains the middle restriction.
+    pub fn compose(self, right: Self, capacity: usize) -> Composition {
+        if !same_alphabet(self.alphabet, right.alphabet) {
+            return Composition::IncompatibleAlphabets(self, right);
+        }
+        match compose_plan(&self, &right, capacity) {
+            Ok(CompositionPlan::Empty(middle_visits)) => Composition::Empty(CompositionWork {
+                middle_visits,
+                outer_visits: 0,
+            }),
+            Ok(CompositionPlan::Independent(middle_visits)) => Composition::Exact(
+                Self {
+                    mode: Mode::Independent,
+                    alphabet: self.alphabet,
+                    left: self.left,
+                    right: right.right,
+                },
+                CompositionWork {
+                    middle_visits,
+                    outer_visits: 0,
+                },
+            ),
+            Ok(CompositionPlan::RefineLeft(refined, middle_visits)) => {
+                let outer_visits = state_count(refined.first_dfa());
+                Composition::Exact(
+                    Self {
+                        mode: right.mode,
+                        alphabet: self.alphabet,
+                        left: refined,
+                        right: right.right,
+                    },
+                    CompositionWork {
+                        middle_visits,
+                        outer_visits,
+                    },
+                )
+            }
+            Ok(CompositionPlan::RefineRight(refined, middle_visits)) => {
+                let outer_visits = state_count(refined.first_dfa());
+                Composition::Exact(
+                    Self {
+                        mode: Mode::Independent,
+                        alphabet: self.alphabet,
+                        left: self.left,
+                        right: refined,
+                    },
+                    CompositionWork {
+                        middle_visits,
+                        outer_visits,
+                    },
+                )
+            }
+            Err(error) => Composition::Limited(self, right, error),
+        }
     }
 }
 
@@ -455,6 +580,120 @@ mod tests {
                 .contains(&mut arena, long, 1),
             Err(CapacityError::PairLimit)
         );
+    }
+
+    #[test]
+    fn composition_uses_the_middle_language_and_preserves_links() {
+        let states = [2, 1, 0];
+        let mut arena = Store::new();
+        let definitions = [
+            body(&mut arena, true, 0, 0),
+            body(&mut arena, true, 1, 2),
+            body(&mut arena, false, 2, 1),
+        ];
+        let pair_query = |left, right| {
+            Expr::Seq(
+                Box::new(Expr::Conv(Box::new(generator(0, left)))),
+                Box::new(generator(0, right)),
+            )
+        };
+        let root = arena.root();
+        let diagonal = Expr::And(
+            Box::new(pair_query(1, 1)),
+            Box::new(span(&mut arena, root, root)),
+        );
+        let even_odd = pair_query(1, 2);
+        let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let one = bit(&mut arena, nil, true);
+        let report = |arena: &mut Store, query: &Expr| match try_report(
+            arena,
+            &definitions,
+            query,
+            &states,
+            SYMBOLS,
+            3,
+            2,
+        ) {
+            Compilation::Exact(report) => report,
+            _ => panic!("the regular generator pair compiles"),
+        };
+        let left = report(&mut arena, &diagonal);
+        let right = report(&mut arena, &even_odd);
+        let Composition::Exact(composed, work) = left.compose(right, 2) else {
+            panic!("the common even middle carries the left link");
+        };
+        assert_eq!(
+            work,
+            CompositionWork {
+                middle_visits: 2,
+                outer_visits: 2
+            }
+        );
+        assert!(composed.contains(&mut arena, nil, one));
+        assert!(!composed.contains(&mut arena, one, one));
+        let converse = composed.converse();
+        assert!(converse.contains(&mut arena, one, nil));
+        assert!(!converse.contains(&mut arena, nil, one));
+
+        let left = report(&mut arena, &even_odd);
+        let right = report(&mut arena, &even_odd);
+        assert!(matches!(
+            left.compose(right, 2),
+            Composition::Empty(CompositionWork {
+                middle_visits: 2,
+                outer_visits: 0
+            })
+        ));
+        let left = report(&mut arena, &diagonal);
+        let right = report(&mut arena, &even_odd);
+        let Composition::Limited(left, right, CapacityError::PairLimit) = left.compose(right, 1)
+        else {
+            panic!("a limited middle scan returns both reports");
+        };
+        assert!(left.contains(&mut arena, nil, nil));
+        assert!(right.contains(&mut arena, nil, one));
+
+        let left = report(&mut arena, &diagonal);
+        let right = report(&mut arena, &diagonal);
+        let Composition::Exact(linked, _) = left.compose(right, 2) else {
+            panic!("two linked reports retain a common even word");
+        };
+        let left = report(&mut arena, &even_odd);
+        let right = report(&mut arena, &pair_query(2, 1));
+        let Composition::Exact(independent, work) = left.compose(right, 2) else {
+            panic!("independent outer factors survive their common odd middle");
+        };
+        assert_eq!(
+            work,
+            CompositionWork {
+                middle_visits: 2,
+                outer_visits: 0
+            }
+        );
+        assert!(independent.contains(&mut arena, nil, nil));
+
+        let odd_diagonal = Expr::And(
+            Box::new(pair_query(2, 2)),
+            Box::new(span(&mut arena, root, root)),
+        );
+        let left = report(&mut arena, &even_odd);
+        let right = report(&mut arena, &odd_diagonal);
+        let Composition::Exact(independent, work) = left.compose(right, 2) else {
+            panic!("the right link restricts only the outer right factor");
+        };
+        assert_eq!(
+            work,
+            CompositionWork {
+                middle_visits: 2,
+                outer_visits: 2
+            }
+        );
+        assert!(independent.contains(&mut arena, nil, one));
+        assert!(!independent.contains(&mut arena, nil, nil));
+
+        let zero = bit(&mut arena, nil, false);
+        assert!(linked.contains(&mut arena, nil, nil));
+        assert!(!linked.contains(&mut arena, nil, zero));
     }
 
     #[test]

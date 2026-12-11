@@ -97,6 +97,10 @@ pub fn alphabet(nil: u32, zero: u32, one: u32) -> Option<Alphabet> {
     }
 }
 
+pub(crate) fn same_alphabet(left: Alphabet, right: Alphabet) -> bool {
+    left.nil == right.nil && left.zero == right.zero && left.one == right.one
+}
+
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub enum SourceObservation {
     Classified(bool),
@@ -313,6 +317,11 @@ pub fn intersection_reachable(
 
 /// Scan the reached product states for a jointly accepting row.
 pub(crate) fn scan_reachable(left: Dfa<'_>, right: Dfa<'_>, reached: Vec<ProductState>) -> bool {
+    scan_reached_view(left, right, &reached)
+}
+
+/// Scan a reached table whose rows will be reused after this observation.
+pub(crate) fn scan_reached_view(left: Dfa<'_>, right: Dfa<'_>, reached: &[ProductState]) -> bool {
     let mut index = 0;
     loop {
         if index < reached.len() {

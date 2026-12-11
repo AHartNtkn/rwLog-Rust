@@ -255,6 +255,45 @@ structure MaterializedAt (out : word_automata.Intersection) : Prop where
   checked : Checked out
   accepts : ∀ word, (WordAutomata.model (WordAutomataIntersection.left out) checked.left_valid).accepts word =
     (product left right hl hr).accepts word
+  rows_count : out.rows.val.length = (product left right hl hr).reachable.card
+
+theorem materialize_reached_spec (queue : Vec Pair) (hqueue : Complete left right hl hr queue) :
+    word_pair_source.materialize_reached left right queue ⦃ result =>
+      match result with
+      | .Ok out => MaterializedAt left right hl hr out
+      | .Err _ => True ⦄ := by
+  unfold word_pair_source.materialize_reached
+  step with WordGrammarNative.max_rows_spec as ⟨limit, hlimit⟩
+  split
+  · simp [WP.spec_ok]
+  · step with start_spec left as ⟨l, hleft⟩
+    step with start_spec right as ⟨r, hright⟩
+    subst l r
+    step with position_spec (Vec.deref queue) (left.start, right.start) as ⟨start, hstart⟩
+    have hbound (p : Pair) (hp : p ∈ (Vec.deref queue).val) : InBounds left right p :=
+      hqueue.2.1 p (by simpa only [Vec.deref, Slice.from_val] using hp)
+    step with read_rows_spec left right hl hr (Vec.deref queue) hbound as ⟨rows, hrows⟩
+    split
+    · simp [WP.spec_ok]
+    · have hb : start.val < (Vec.deref queue).val.length := by
+        simp only [Vec.deref, Slice.from_val]
+        scalar_tac
+      have hs : queue.val[start.val]? = some (left.start, right.start) := by
+        simpa only [Vec.deref, Slice.from_val] using hstart.1 hb
+      split
+      · simp [WP.spec_ok]
+      · have hlen : rows.val.length = queue.val.length := by scalar_tac
+        step with WordAutomataIntersection.validate_spec rows start start as ⟨out, hout⟩
+        cases out with
+        | none => simp [WP.spec_ok]
+        | some out =>
+          rw [WP.spec_ok]
+          obtain ⟨rfl, hv⟩ := hout out rfl
+          have hrows' : RowsAt left right hl hr queue.val rows := by
+            simpa only [Vec.deref, Slice.from_val] using hrows
+          refine ⟨hv, mapped_accepts left right hl hr hv.left_valid ?_ hqueue.2.1 hrows' hs,
+            hlen.trans (WordPair.complete_card left right hl hr queue hqueue)⟩
+          simpa only [WordAutomataIntersection.left, Vec.deref, Slice.from_val] using hlen
 
 theorem materialize_spec (capacity : Usize) :
     word_pair_source.materialize left right capacity ⦃ result =>
@@ -266,36 +305,7 @@ theorem materialize_spec (capacity : Usize) :
   cases result with
   | Err error => simp [core.result.Result.Insts.CoreOpsTry.branch, WordAutomataIndex.residual_same]
   | Ok queue =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch]
-    step with WordGrammarNative.max_rows_spec as ⟨limit, hlimit⟩
-    split
-    · simp [WP.spec_ok]
-    · step with start_spec left as ⟨l, hleft⟩
-      step with start_spec right as ⟨r, hright⟩
-      subst l r
-      step with position_spec (Vec.deref queue) (left.start, right.start) as ⟨start, hstart⟩
-      have hbound (p : Pair) (hp : p ∈ (Vec.deref queue).val) : InBounds left right p :=
-        hqueue.2.1 p (by simpa only [Vec.deref, Slice.from_val] using hp)
-      step with read_rows_spec left right hl hr (Vec.deref queue) hbound as ⟨rows, hrows⟩
-      split
-      · simp [WP.spec_ok]
-      · have hb : start.val < (Vec.deref queue).val.length := by
-          simp only [Vec.deref, Slice.from_val]
-          scalar_tac
-        have hs : queue.val[start.val]? = some (left.start, right.start) := by
-          simpa only [Vec.deref, Slice.from_val] using hstart.1 hb
-        split
-        · simp [WP.spec_ok]
-        · have hlen : rows.val.length = queue.val.length := by scalar_tac
-          step with WordAutomataIntersection.validate_spec rows start start as ⟨out, hout⟩
-          cases out with
-          | none => simp [WP.spec_ok]
-          | some out =>
-            rw [WP.spec_ok]
-            obtain ⟨rfl, hv⟩ := hout out rfl
-            have hrows' : RowsAt left right hl hr queue.val rows := by
-              simpa only [Vec.deref, Slice.from_val] using hrows
-            refine ⟨hv, mapped_accepts left right hl hr hv.left_valid ?_ hqueue.2.1 hrows' hs⟩
-            simpa only [WordAutomataIntersection.left, Vec.deref, Slice.from_val] using hlen
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    exact materialize_reached_spec left right hl hr queue hqueue
 
 end RwLogVerified.WordPairRows

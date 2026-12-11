@@ -38,7 +38,7 @@ theorem report_spec (m : word_pair.Mode) (alphabet : word_automata.Alphabet) (le
   unfold word_pair.report
   exact (WP.spec_ok _).mpr ⟨rfl, hl, hr⟩
 
-private theorem complete_card (left right : RustDfa) (hl : Valid left) (hr : Valid right)
+theorem complete_card (left right : RustDfa) (hl : Valid left) (hr : Valid right)
     (queue : Vec WordAutomata.Pair) (hq : Complete left right hl hr queue) :
     queue.val.length = (product left right hl hr).reachable.card := by
   let raw : WordAutomata.Pair → Nat × Nat := fun p => (p.1.val, p.2.val)

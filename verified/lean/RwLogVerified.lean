@@ -80,3 +80,10 @@ import RwLogVerified.ParallelService
 import RwLogVerified.RevisionSource
 import RwLogVerified.SearchRegistry
 import RwLogVerified.SynthesisBuckets
+import RwLogVerified.SynthesisStep
+import RwLogVerified.TreeAutomataNative
+import RwLogVerified.TreeAutomataReach
+import RwLogVerified.ClosureCompile
+import RwLogVerified.WordPairComposition
+import RwLogVerified.EquivalencePartition
+import RwLogVerified.PrefixJoinNative

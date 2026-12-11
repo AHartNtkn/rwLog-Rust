@@ -728,3 +728,84 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.SynthesisBuckets.group_keys_nodup' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.group_keys_nodup
+
+/-- info: 'RwLogVerified.ClosureCompile.linearize_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ClosureCompile.linearize_spec
+
+/-- info: 'RwLogVerified.EquivalencePartition.compile_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.EquivalencePartition.compile_spec
+
+/-- info: 'RwLogVerified.EquivalencePartition.same_class_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.EquivalencePartition.same_class_spec
+
+/-- info: 'RwLogVerified.EquivalencePartition.members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.EquivalencePartition.members_spec
+
+/-- info: 'RwLogVerified.EquivalencePartition.compiled_same_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.EquivalencePartition.compiled_same_exact
+
+/-- info: 'RwLogVerified.EquivalencePartition.MemberListAt.compiled_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.EquivalencePartition.MemberListAt.compiled_exact
+
+/-- info: 'RwLogVerified.PrefixJoinNative.index_check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.index_check_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.frame_start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.frame_start_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.advance_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.advance_preserves_ranges' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.advance_preserves_ranges
+
+/-- info: 'RwLogVerified.PrefixJoinNative.work_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.work_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.replay_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.replay_exact
+
+/-- info: 'RwLogVerified.PrefixJoinNative.exact_level' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.exact_level
+
+/-- info: 'RwLogVerified.PrefixJoinNative.seal_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.seal_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.test_next_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.test_next_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.test_work_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.test_work_spec
+
+/-- info: 'RwLogVerified.PrefixJoinNative.final_report_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixJoinNative.final_report_exact
+
+/-- info: 'RwLogVerified.TreeAutomataNative.validate_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeAutomataNative.validate_spec
+
+/-- info: 'RwLogVerified.TreeAutomataNative.accepts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeAutomataNative.accepts_spec
+
+/-- info: 'RwLogVerified.TreeAutomataNative.is_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeAutomataNative.is_empty_spec
+
+/-- info: 'RwLogVerified.WordPairComposition.compose_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairComposition.compose_spec
+
+/-- info: 'RwLogVerified.WordPairComposition.converse_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairComposition.converse_spec
+
+/-- info: 'RwLogVerified.SynthesisStep.sum_values_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.sum_values_spec
+
+/-- info: 'RwLogVerified.SynthesisStep.constructor_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.constructor_source_exact
+
+/-- info: 'RwLogVerified.SynthesisStep.add_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.add_spec
+
+/-- info: 'RwLogVerified.SynthesisStep.read_step_bucket_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.read_step_bucket_spec
+
+/-- info: 'RwLogVerified.SynthesisStep.constructor_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.constructor_exact
