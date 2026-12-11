@@ -88,9 +88,6 @@ def automaton (sorts : Sorts) (sort : Name) : Automaton (State sorts) where
   apply := apply sorts
   accepting := fun state => readSort sorts state sort
 
-def explicit (sorts : Sorts) : Bool :=
-  sorts.all fun entry => entry.2.rest.isNone
-
 def Explicit (sorts : Sorts) : Prop :=
   ∀ sort declaration, sorts.lookup sort = some declaration → declaration.rest = none
 
@@ -107,11 +104,6 @@ private theorem lookup_mem {sorts : Sorts} {sort : Name} {declaration : SortDef}
       exact List.mem_cons_self
     · have hb : (sort == key) = false := beq_eq_false_iff_ne.mpr he
       exact List.mem_cons_of_mem _ (ih (by simpa [List.lookup_cons, hb] using h))
-
-theorem explicit_sound {sorts : Sorts} (h : explicit sorts = true) : Explicit sorts := by
-  intro sort declaration hd
-  have he := List.all_eq_true.mp h (sort, declaration) (lookup_mem hd)
-  simpa using he
 
 private theorem caseOf_mem {sorts : Sorts} {sort : Name} {declaration : SortDef}
     {head : Sym} {arity : Nat} {requirements : List (Option Name)}
@@ -339,45 +331,6 @@ theorem accepts_exact {sorts : Sorts} (he : Explicit sorts) (sort : Name) (term 
     (automaton sorts sort).accepts term = true ↔ sorts.Mem sort term :=
   readSort_exact he (run_at he sort term) sort term (groundSpine_eq term)
 
-/-- Decline unsupported defaults or a finite carrier larger than the
-supplied cap before constructing the automaton. -/
-def tryCompile (sorts : Sorts) (sort : Name) (stateCap : Nat) : Option (Automaton (State sorts)) :=
-  if explicit sorts && decide (stateCount sorts ≤ stateCap) then some (automaton sorts sort) else none
-
-theorem tryCompile_spec {sorts : Sorts} {sort : Name} {stateCap : Nat}
-    {machine : Automaton (State sorts)} (h : tryCompile sorts sort stateCap = some machine) :
-    Fintype.card (State sorts) ≤ stateCap ∧ ∀ term, machine.accepts term = true ↔ sorts.Mem sort term := by
-  unfold tryCompile at h
-  split at h
-  · rename_i hs
-    obtain ⟨he, hc⟩ := Bool.and_eq_true_iff.mp hs
-    obtain rfl := Option.some.inj h.symm
-    exact ⟨by rw [stateCount_eq]; exact of_decide_eq_true hc, accepts_exact (explicit_sound he) sort⟩
-  · cases h
-
-def tryEmpty (sorts : Sorts) (sort : Name) (stateCap : Nat) : Option Bool :=
-  (tryCompile sorts sort stateCap).map fun machine => machine.isEmpty
-
-theorem tryEmpty_spec {sorts : Sorts} {sort : Name} {stateCap : Nat} {empty : Bool}
-    (h : tryEmpty sorts sort stateCap = some empty) :
-    empty = true ↔ ∀ term, ¬ sorts.Mem sort term := by
-  unfold tryEmpty at h
-  cases hc : tryCompile sorts sort stateCap with
-  | none => simp [hc] at h
-  | some machine =>
-    obtain ⟨_, exactness⟩ := tryCompile_spec hc
-    simp only [hc, Option.map_some, Option.some.injEq] at h
-    rw [← h, machine.isEmpty_iff]
-    exact forall_congr' fun term => by
-      rw [← exactness term]
-      cases machine.accepts term <;> simp
-
-theorem undeclared_empty {sorts : Sorts} {sort : Name} (h : sorts.lookup sort = none) :
-    (automaton sorts sort).isEmpty = true := by
-  rw [(automaton sorts sort).isEmpty_iff]
-  intro term
-  simp [Automaton.accepts, automaton, readSort, selected, h]
-
 namespace Examples
 
 private def fixture : Sorts :=
@@ -397,14 +350,6 @@ private def pair : GTerm := Term.mk "pair" [leaf, leaf]
 #guard !(automaton fixture "tree").accepts (.sym "outside")
 #guard !(automaton fixture "first").accepts pair
 #guard !(automaton fixture "missing").accepts leaf
-#guard (tryCompile fixture "tree" (stateCount fixture)).isSome
-#guard !(tryCompile fixture "tree" (stateCount fixture - 1)).isSome
-#guard tryEmpty [] "missing" 2 == some true
-
-private def cycle : Sorts := [("loop", ⟨[("s", [some "loop"])], none⟩)]
-
-/-- A recursive declaration with no accepting leaf is empty. -/
-theorem unseeded_cycle_empty : tryEmpty cycle "loop" (stateCount cycle) = some true := by decide
 
 end Examples
 

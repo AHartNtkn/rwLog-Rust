@@ -372,20 +372,6 @@ theorem accepts_exact (sorts : Sorts) (name : Name) (term : GTerm) :
     (automaton sorts name).accepts term = true ↔ sorts.Mem name term :=
   readSort_exact (run_at sorts name term) name term (groundSpine_eq term)
 
-def tryCompile (sorts : Sorts) (name : Name) (stateCap : Nat) : Option (Automaton (State sorts)) :=
-  if stateCount sorts ≤ stateCap then some (automaton sorts name) else none
-
-theorem tryCompile_spec {sorts : Sorts} {name : Name} {stateCap : Nat}
-    {machine : Automaton (State sorts)} (h : tryCompile sorts name stateCap = some machine) :
-    Fintype.card (State sorts) ≤ stateCap ∧ ∀ term, machine.accepts term = true ↔ sorts.Mem name term := by
-  unfold tryCompile at h
-  split at h
-  · rename_i hc
-    obtain rfl := Option.some.inj h.symm
-    exact ⟨stateCount_eq sorts ▸ hc, accepts_exact sorts name⟩
-  · cases h
-
-
 def intersection (sorts : Sorts) (names : Finset Name) : Automaton (State sorts) :=
   { automaton sorts "" with
     accepting := fun state => decide (∀ name ∈ names, readSort sorts state name = true) }
@@ -416,35 +402,6 @@ theorem admissible_intersection (sorts : Sorts) (names : Finset Name) :
     Set.ext (intersection_accepts sorts names)
   simpa only [hlang, ValidSet] using admissible_iff (intersection sorts names)
 
-/-- Check the specified condition for arbitrary ordered source declarations
-within the supplied finite state and intersection allowances. -/
-def tryWellFormed (sorts : Sorts) (stateCap subsetCap : Nat) : Option Bool :=
-  if stateCount sorts ≤ stateCap ∧ 2 ^ (declared sorts).card ≤ subsetCap then
-    let productive := (automaton sorts "").reachable
-    some (decide (∀ keys ∈ (declared sorts).powerset,
-      admissibleFrom (intersection sorts keys) productive = true))
-  else none
-
-theorem tryWellFormed_spec {sorts : Sorts} {stateCap subsetCap : Nat} {accepted : Bool}
-    (h : tryWellFormed sorts stateCap subsetCap = some accepted) :
-    Fintype.card (State sorts) ≤ stateCap ∧
-      (declared sorts).powerset.card ≤ subsetCap ∧
-      (accepted = true ↔ sorts.WellFormed) := by
-  unfold tryWellFormed at h
-  split at h
-  · rename_i hc
-    cases h
-    rw [stateCount_eq, Finset.card_powerset, decide_eq_true_eq]
-    refine ⟨hc.1, hc.2, ?_⟩
-    change (∀ keys ∈ (declared sorts).powerset, admissible (intersection sorts keys) = true) ↔ _
-    rw [wellFormed_iff_declared_subsets]
-    simp only [admissible_intersection]
-  · cases h
-
-theorem tryWellFormed_accepts {sorts : Sorts} {stateCap subsetCap : Nat}
-    (h : tryWellFormed sorts stateCap subsetCap = some true) : sorts.WellFormed :=
-  (tryWellFormed_spec h).2.2.mp rfl
-
 namespace Examples
 
 private def fixture : Sorts :=
@@ -461,16 +418,6 @@ private def leaf : GTerm := .sym "leaf"
 #guard !(automaton fixture "tree").accepts (Term.mk "many" [leaf, leaf, leaf])
 #guard (automaton fixture "tree").accepts (Term.mk "many" [leaf, leaf, leaf, leaf])
 #guard !(automaton fixture "missing").accepts leaf
-
-private def unrestricted : Sorts :=
-  [("all", ⟨[], some ([], none)⟩)]
-
-private def finiteChoice : Sorts :=
-  [("choice", ⟨[("a", []), ("b", [])], none⟩)]
-
-#guard tryWellFormed unrestricted (stateCount unrestricted) 2 == some true
-#guard tryWellFormed finiteChoice (stateCount finiteChoice) 2 == some false
-#guard tryWellFormed unrestricted (stateCount unrestricted) 1 == none
 
 end Examples
 

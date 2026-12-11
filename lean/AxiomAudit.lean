@@ -18,9 +18,6 @@ import RwLog
 /-- info: 'RwLog.Optimized.Graph.holds_of_projectSlots_eq' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.Graph.holds_of_projectSlots_eq
 
-/-- info: 'RwLog.Optimized.SortDecision.holds_iff' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms RwLog.Optimized.SortDecision.holds_iff
-
 /-- info: 'RwLog.Optimized.EpochTrace.trace_map' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.EpochTrace.trace_map
 

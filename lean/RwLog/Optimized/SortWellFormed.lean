@@ -92,48 +92,4 @@ theorem wellFormed_iff_subsets {sorts : Sorts} (he : Explicit sorts) :
   rw [wellFormed_iff_declared_subsets]
   simp only [intersection_admissible he]
 
-/-- Return a decision only for explicit declarations within both caps. -/
-def tryWellFormed (sorts : Sorts) (stateCap subsetCap : Nat) : Option Bool :=
-  if explicit sorts && decide (stateCount sorts ≤ stateCap ∧
-      2 ^ (declared sorts).card ≤ subsetCap) then
-    let productive := (automaton sorts "").reachable
-    some (decide (∀ keys ∈ (declared sorts).powerset,
-      admissibleFrom (intersection sorts keys) productive = true))
-  else none
-
-theorem tryWellFormed_spec {sorts : Sorts} {stateCap subsetCap : Nat} {accepted : Bool}
-    (h : tryWellFormed sorts stateCap subsetCap = some accepted) :
-    Fintype.card (State sorts) ≤ stateCap ∧
-      (declared sorts).powerset.card ≤ subsetCap ∧
-      (accepted = true ↔ sorts.WellFormed) := by
-  unfold tryWellFormed at h
-  split at h
-  · rename_i enabled
-    obtain ⟨explicitSorts, bounds⟩ := Bool.and_eq_true_iff.mp enabled
-    obtain ⟨states, subsets⟩ := of_decide_eq_true bounds
-    cases h
-    rw [decide_eq_true_eq, stateCount_eq, Finset.card_powerset]
-    exact ⟨states, subsets, (wellFormed_iff_subsets (explicit_sound explicitSorts)).symm⟩
-  · cases h
-
-/-- A positive check supplies the sort evidence used by native startup. -/
-theorem tryWellFormed_accepts {sorts : Sorts} {stateCap subsetCap : Nat}
-    (h : tryWellFormed sorts stateCap subsetCap = some true) : sorts.WellFormed :=
-  (tryWellFormed_spec h).2.2.mp rfl
-
-namespace Examples
-
-private def finiteChoice : Sorts := [("choice", ⟨[("zero", []), ("one", [])], none⟩)]
-
-private def recursive : Sorts :=
-  [("number", ⟨[("zero", []), ("s", [some "number"])], none⟩),
-    ("onlyZero", ⟨[("zero", [])], none⟩)]
-
-#guard tryWellFormed [] 2 1 == some true
-#guard tryWellFormed finiteChoice (stateCount finiteChoice) 2 == some false
-#guard tryWellFormed recursive (stateCount recursive) 4 == some true
-#guard tryWellFormed recursive (stateCount recursive) 3 == none
-
-end Examples
-
 end RwLog.Optimized.SortAutomata
