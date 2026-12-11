@@ -429,6 +429,11 @@ fn a_nested_hidden_sort_conflict_refutes_a_row_with_a_residual_disequality() {
         pairs(&query),
         BTreeSet::from([("retained".into(), "$0".into())])
     );
+    let [answer] = query.answers() else {
+        panic!("expected one exact retained row");
+    };
+    assert_eq!(answer.width, answer.visible_width);
+    assert_eq!(answer.constraints.len(), 1);
 }
 
 #[test]

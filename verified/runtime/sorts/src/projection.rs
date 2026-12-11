@@ -5,6 +5,14 @@ use crate::guard::{hidden_group_step, HiddenGroupStep};
 
 pub trait UnaryGuard {
     fn decode(&self, term: usize) -> Option<(usize, usize)>;
+    fn visible_only(&self, term: usize, visible: usize) -> bool;
+}
+
+pub fn in_scope(width: Option<usize>, visible: usize) -> bool {
+    match width {
+        Some(width) => width <= visible,
+        None => false,
+    }
 }
 
 pub struct Projection<Index> {
@@ -38,6 +46,18 @@ pub fn begin<Index>(index: Index) -> Projection<Index> {
     }
 }
 
+fn retain<Index: GroupIndex>(
+    project: &mut Projection<Index>,
+    term: usize,
+) -> Result<ProjectStep, GroupingError> {
+    if project.kept.len() == usize::MAX || !Index::reserve_column(&mut project.kept) {
+        return Err(GroupingError::Capacity);
+    }
+    project.kept.push(term);
+    project.next += 1;
+    Ok(ProjectStep::Pending)
+}
+
 /// Scan one guard or check one bit of one hidden variable's sort intersection.
 pub fn step<Index: GroupIndex, Decoder: UnaryGuard>(
     project: &mut Projection<Index>,
@@ -50,8 +70,10 @@ pub fn step<Index: GroupIndex, Decoder: UnaryGuard>(
 ) -> Result<ProjectStep, GroupingError> {
     if let Some(&term) = constraints.get(project.next) {
         let Some((slot, column)) = decoder.decode(term) else {
-            // An unrelated guard can block removal of hidden slots, but it
-            // cannot turn an empty recognized intersection into a witness.
+            if decoder.visible_only(term, visible) {
+                return retain(project, term);
+            }
+            // A residual guard using hidden slots blocks removing them.
             project.deferred = true;
             project.next += 1;
             return Ok(ProjectStep::Pending);
@@ -60,13 +82,9 @@ pub fn step<Index: GroupIndex, Decoder: UnaryGuard>(
             return Err(GroupingError::Invalid);
         }
         if slot < visible {
-            if project.kept.len() == usize::MAX || !Index::reserve_column(&mut project.kept) {
-                return Err(GroupingError::Capacity);
-            }
-            project.kept.push(term);
-        } else {
-            record(&mut project.groups, &mut project.index, slot, column)?;
+            return retain(project, term);
         }
+        record(&mut project.groups, &mut project.index, slot, column)?;
         project.next += 1;
         return Ok(ProjectStep::Pending);
     }

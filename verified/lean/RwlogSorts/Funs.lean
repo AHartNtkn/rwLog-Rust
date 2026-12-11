@@ -279,8 +279,17 @@ def guard.hidden_group_step
             let i ← state + 1#usize
             ok (guard.HiddenGroupStep.Continue i 0#usize)
 
+/-- [rwlog_sorts::projection::in_scope]:
+    Source: 'sorts/src/projection.rs', lines 11:0-16:1
+    Visibility: public -/
+def projection.in_scope
+  (width : Option Std.Usize) (visible : Std.Usize) : Result Bool := do
+  match width with
+  | none => ok false
+  | some width1 => ok (width1 <= visible)
+
 /-- [rwlog_sorts::projection::begin]:
-    Source: 'sorts/src/projection.rs', lines 28:0-39:1
+    Source: 'sorts/src/projection.rs', lines 36:0-47:1
     Visibility: public -/
 def projection.begin
   {Index : Type _} (index : Index) : Result (projection.Projection Index) := do
@@ -296,8 +305,31 @@ def projection.begin
       guard := 0#usize
     }
 
+/-- [rwlog_sorts::projection::retain]:
+    Source: 'sorts/src/projection.rs', lines 49:0-59:1 -/
+def projection.retain
+  {Index : Type _} (groupingGroupIndexInst : grouping.GroupIndex Index)
+  (project : projection.Projection Index) (term : Std.Usize) :
+  Result ((core.result.Result projection.ProjectStep grouping.GroupingError) ×
+    (projection.Projection Index))
+  := do
+  let i := alloc.vec.Vec.len project.kept
+  if i = core.num.Usize.MAX
+  then ok (core.result.Result.Err grouping.GroupingError.Capacity, project)
+  else
+    let (b, v) ← groupingGroupIndexInst.reserve_column project.kept
+    if b
+    then
+      let v1 ← alloc.vec.Vec.push v term
+      let i1 ← project.next + 1#usize
+      ok (core.result.Result.Ok projection.ProjectStep.Pending,
+        { project with next := i1, kept := v1 })
+    else
+      ok (core.result.Result.Err grouping.GroupingError.Capacity,
+        { project with kept := v })
+
 /-- [rwlog_sorts::projection::step]:
-    Source: 'sorts/src/projection.rs', lines 42:0-103:1
+    Source: 'sorts/src/projection.rs', lines 62:0-121:1
     Visibility: public -/
 def projection.step
   {Index : Type _} {Decoder : Type _} (groupingGroupIndexInst :
@@ -343,32 +375,20 @@ def projection.step
     let o1 ← UnaryGuardInst.decode decoder term
     match o1 with
     | none =>
-      let i ← project.next + 1#usize
-      ok (core.result.Result.Ok projection.ProjectStep.Pending,
-        { project with next := i, deferred := true })
+      let b ← UnaryGuardInst.visible_only decoder term visible
+      if b
+      then projection.retain groupingGroupIndexInst project term
+      else
+        let i ← project.next + 1#usize
+        ok (core.result.Result.Ok projection.ProjectStep.Pending,
+          { project with next := i, deferred := true })
     | some p =>
       let (slot, column) := p
       if slot >= width
       then ok (core.result.Result.Err grouping.GroupingError.Invalid, project)
       else
         if slot < visible
-        then
-          let i := alloc.vec.Vec.len project.kept
-          if i = core.num.Usize.MAX
-          then
-            ok (core.result.Result.Err grouping.GroupingError.Capacity,
-              project)
-          else
-            let (b, v) ← groupingGroupIndexInst.reserve_column project.kept
-            if b
-            then
-              let v1 ← alloc.vec.Vec.push v term
-              let i1 ← project.next + 1#usize
-              ok (core.result.Result.Ok projection.ProjectStep.Pending,
-                { project with next := i1, kept := v1 })
-            else
-              ok (core.result.Result.Err grouping.GroupingError.Capacity,
-                { project with kept := v })
+        then projection.retain groupingGroupIndexInst project term
         else
           let (r, v, t) ←
             grouping.record groupingGroupIndexInst project.groups project.index

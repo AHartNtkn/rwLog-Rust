@@ -228,9 +228,6 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_correct
 
-/-- info: 'RwLogVerified.Runtime.Sorts.Projection.projected_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.projected_exact
-
 /-- info: 'RwLogVerified.Runtime.Sorts.Projection.empty_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.empty_refutes
 
@@ -351,8 +348,8 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Term.GuardHead.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.GuardHead.step_spec
 
-/-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_mixed_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_mixed_exact
 
 /-- info: 'RwLogVerified.RuntimeProducer.admit_preserves_owed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.admit_preserves_owed
@@ -368,3 +365,6 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphArenaStorage.width_covers_pattern' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphArenaStorage.width_covers_pattern
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec

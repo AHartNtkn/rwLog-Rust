@@ -112,13 +112,14 @@ inductive guard.HiddenGroupStep where
 | Invalid : guard.HiddenGroupStep
 
 /-- Trait declaration: [rwlog_sorts::projection::UnaryGuard]
-    Source: 'sorts/src/projection.rs', lines 6:0-8:1
+    Source: 'sorts/src/projection.rs', lines 6:0-9:1
     Visibility: public -/
 structure projection.UnaryGuard (Self : Type _) where
   decode : Self → Std.Usize → Result (Option (Std.Usize × Std.Usize))
+  visible_only : Self → Std.Usize → Std.Usize → Result Bool
 
 /-- [rwlog_sorts::projection::Projection]
-    Source: 'sorts/src/projection.rs', lines 10:0-19:1
+    Source: 'sorts/src/projection.rs', lines 18:0-27:1
     Visibility: public -/
 structure projection.Projection (Index : Type _) where
   next : Std.Usize
@@ -131,7 +132,7 @@ structure projection.Projection (Index : Type _) where
   guard : Std.Usize
 
 /-- [rwlog_sorts::projection::ProjectStep]
-    Source: 'sorts/src/projection.rs', lines 21:0-26:1
+    Source: 'sorts/src/projection.rs', lines 29:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive projection.ProjectStep where

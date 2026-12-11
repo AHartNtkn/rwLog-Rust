@@ -46,6 +46,10 @@ impl UnaryGuard for GuardDecoder<'_> {
         let (name, slot) = unary_local(self.arena.nodes(), term)?;
         Some((slot, self.sorts.sort_column(name)?))
     }
+
+    fn visible_only(&self, term: TermId, visible: usize) -> bool {
+        projection::in_scope(self.arena.scope_width(term), visible)
+    }
 }
 
 struct GuardCheck<'a> {
