@@ -20,6 +20,21 @@ pub fn contains(domain: BoolDomain, value: bool) -> bool {
     }
 }
 
+/// Check an ordered tuple against every factor, including the tuple width.
+pub fn accepts(factors: &[BoolDomain], values: &[bool]) -> bool {
+    if factors.len() != values.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < factors.len() {
+        if !contains(factors[index], values[index]) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
 pub fn unrestricted(count: usize) -> Vec<BoolDomain> {
     let mut factors = Vec::new();
     let mut index = 0;

@@ -50,3 +50,6 @@ import RwLogVerified.ContextGrammar
 import RwLogVerified.FiniteProductPlan
 import RwLogVerified.RevisionClosureRefinement
 import RwLogVerified.SnapshotJoin
+import RwLogVerified.BooleanUnionPlan
+import RwLogVerified.FailureReplay
+import RwLogVerified.WordTransducerNative

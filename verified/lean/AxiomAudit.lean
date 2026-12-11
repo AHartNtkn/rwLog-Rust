@@ -390,3 +390,39 @@ info: 'RwLogVerified.AnswerEntry.StartAt.pending_preserves_reference_completion'
 
 /-- info: 'RwLogVerified.SnapshotJoin.expected_refines_snapshot' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.SnapshotJoin.expected_refines_snapshot
+
+/-- info: 'RwLogVerified.FailureReplay.replay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FailureReplay.replay_spec
+
+/-- info: 'RwLogVerified.FailureReplay.probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FailureReplay.probe_spec
+
+/-- info: 'RwLogVerified.FailureReplay.probe_source_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FailureReplay.probe_source_empty_spec
+
+/-- info: 'RwLogVerified.WordTransducerNative.compile_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordTransducerNative.compile_spec
+
+/-- info: 'RwLogVerified.WordTransducerNative.accepts_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordTransducerNative.accepts_source_spec
+
+/-- info: 'RwLogVerified.WordTransducerNative.is_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordTransducerNative.is_empty_spec
+
+/-- info: 'RwLogVerified.WordTransducerNative.is_empty_preimage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordTransducerNative.is_empty_preimage_spec
+
+/-- info: 'RwLogVerified.WordTransducerNative.is_empty_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordTransducerNative.is_empty_source_spec
+
+/-- info: 'RwLogVerified.BooleanUnionPlan.try_product_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.BooleanUnionPlan.try_product_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.start_product_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.start_product_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.accepts_tuple_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.accepts_tuple_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.is_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.is_empty_spec

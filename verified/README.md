@@ -59,13 +59,22 @@ proof `RwLogVerified.AnswerEntry.start_plans_spec` covers all startup outcomes.
 `finite_product_plan::try_product` verifies compact Boolean products and
 indexed restrictions for the two-element named-sort encoding. The
 well-formed source interface uses relation unions for finite choices.
-The Lean `BooleanUnionPlan` and `BooleanUnionSolver` implement that union
-encoding with exact product and circuit results.
+`answer::start_product` recognizes a meet of legal coordinate unions and
+pins. It returns one factor per coordinate with direct membership and
+emptiness observations. Lean verifies the whole source relation and the
+retained search cursor after a refusal. The Lean `BooleanUnionSolver` also
+checks coupled disequalities over this finite domain.
 
 `snapshot_join::SnapshotJoin` joins two selected producer prefixes across
 publication and reclamation. `revision_closure::{prepare,repair}` gives exact
 finite unary closure across revisions, with separate counts for comparisons,
-boundary lookup, and rederivation.
+boundary lookup, and rederivation. `failure_replay::probe` checks reuse of
+failure explanations against finite join snapshots and source budgets.
+
+`word_transducer` checks deterministic binary word transducer tables and
+regular output restrictions. It uses lazy membership and sparse preimage
+emptiness with separate pair and emitted-bit limits. Lean connects these
+observations to canonical source bodies under the checked encoding.
 
 Run the recursive counting example and tests from the repository root.
 

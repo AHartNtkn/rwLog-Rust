@@ -1,8 +1,10 @@
 //! A runnable span evaluator translated to Lean by Charon and Aeneas.
 
 pub mod answer;
+pub mod boolean_union_plan;
 pub mod context_grammar;
 pub mod eval;
+pub mod failure_replay;
 pub mod epoch_complete;
 pub mod finite_closure;
 pub mod finite_factors;
@@ -38,3 +40,4 @@ pub mod uniform_match;
 pub mod word_automata;
 pub mod word_grammar;
 pub mod word_plan;
+pub mod word_transducer;

@@ -1,6 +1,7 @@
 import RwLogVerified.SearchOptimized
 import RwLogVerified.WordGrammarNative
 import RwLogVerified.RecurrencePlan
+import RwLogVerified.BooleanUnionPlan
 
 /-!
 # Typed native answer entry
@@ -26,14 +27,17 @@ def FamilyDen (nm : Option Nat → Sym) : answer.Family → PRel
   | .Words report => {p | ∃ h : WordAutomataIntersection.Checked report.language, p ∈ (reportModel report h).den}
   | .Recurrence summary =>
     (RecurrencePlan.model summary).pairs (RecurrencePlan.signature nm summary.symbols)
+  | .BooleanProduct product => FiniteProductPlan.denotes product
 
 def FamilyAt (nm : Option Nat → Sym) (P : Program) (q : Rel) : answer.Family → Prop
   | .Words report => ExactAt nm P q report
   | .Recurrence summary => RecurrencePlan.SummaryAt nm P q summary
+  | .BooleanProduct product => FiniteProductPlan.denotes product = P.pairs q
 
 theorem FamilyAt.exact {family : answer.Family} (h : FamilyAt nm P q family) :
     FamilyDen nm family = P.pairs q := by
   cases family with
+  | BooleanProduct _ => exact h
   | Recurrence summary =>
     change (RecurrencePlan.model summary).pairs (RecurrencePlan.signature nm summary.symbols) = P.pairs q
     exact (RecurrencePlan.SummaryAt.semAt h P.sorts.interp).symm
@@ -326,6 +330,76 @@ theorem start_plans_spec (hnm : Function.Injective nm) (initial : eval.Unfolding
         exact start_word_checked_spec initial next P q query word (RecurrencePlan.compileBudget config.stride_limit)
           hd.injective hadmit hw hnext hroomWord
 
+private theorem unfolding_try_product_spec (unfolding : eval.Unfolding) (P : Program) (q : Rel)
+    (query : eval.Expr) (config : answer.ProductConfig) (hu : UnfoldingAt nm names P unfolding)
+    (hq : ExprAt nm names unfolding.arena query q) (hs : FiniteSource.SymbolsAt nm config.symbols)
+    (hr : Room unfolding.arena (BooleanUnionPlan.compileBudget config.inputs.val)) :
+    eval.Unfolding.try_boolean_product unfolding query config.symbols config.inputs config.coordinate_capacity ⦃
+      report next => Retains nm names P q query unfolding next (BooleanUnionPlan.compileBudget config.inputs.val) ∧
+        BooleanUnionPlan.ReportAt P config.inputs.val config.coordinate_capacity.val q report ⦄ := by
+  unfold eval.Unfolding.try_boolean_product
+  step with BooleanUnionPlan.try_product_spec unfolding.arena query config.symbols config.inputs
+    config.coordinate_capacity P hs hq hu.arena hr as ⟨report, arena, hi, hn, ht, hreport⟩
+  have he := Extends.of_eq hn
+  exact ⟨⟨⟨hi, hu.definitions.extends he, hu.memo.extends he⟩, hq.extends he, rfl, rfl, hn, ht⟩, hreport⟩
+
+/-- A product obtained from the public entry covers the whole valid query.
+Every valid refusal preserves the ordinary optimized cursor. -/
+theorem start_product_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (config : answer.ProductConfig) (hu : UnfoldingAt nm names P initial)
+    (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
+    (hq : ExprAt nm names initial.arena query q) (hs : FiniteSource.SymbolsAt nm config.symbols)
+    (hr : Room initial.arena (checkBudget P q + BooleanUnionPlan.compileBudget config.inputs.val)) :
+    answer.start_product initial query config ⦃
+      StartAt nm names P q query initial (BooleanUnionPlan.compileBudget config.inputs.val) ⦄ := by
+  unfold answer.start_product
+  step with unfolding_validate_source_spec hnm initial P q query hu hd hq (hr.mono (Nat.le_add_right _ _))
+    as ⟨valid, unfolding, hafter, hvalid⟩
+  have hkeep : Retains nm names P q query initial unfolding (checkBudget P q) :=
+    ⟨hafter.unfolding, hafter.query, hafter.definitions, hafter.memo, hafter.nodes, hafter.ticks⟩
+  cases valid
+  · simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+    exact ⟨hkeep.mono (Nat.le_add_right _ _), ⟨False.elim, fun ht => by simpa using hvalid.mpr ht⟩, trivial⟩
+  · simp only [ite_true]
+    have hadmit := hvalid.mp rfl
+    have hroom : Room unfolding.arena (BooleanUnionPlan.compileBudget config.inputs.val) := by
+      simpa only [Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
+    step with unfolding_try_product_spec unfolding P q query config hafter.unfolding hafter.query hs hroom
+      as ⟨report, next, hread, hreport⟩
+    have hnext := hkeep.trans hread
+    cases report with
+    | Complete product =>
+      exact (WP.spec_ok _).mpr
+        ⟨hnext, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hreport.complete_exact⟩
+    | Unsupported | CapacityLimit =>
+      exact pending_spec initial next query P q _ hd.injective hnext hadmit
+
+/-- Direct tuple membership agrees with the original source relation.
+A tuple must have the advertised width before decoding. -/
+theorem accepts_tuple_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete)
+    (values : Slice Bool) :
+    answer.Complete.accepts_tuple complete values ⦃ result =>
+      match complete.family with
+      | .Words _ | .Recurrence _ => result = none
+      | .BooleanProduct product => result = some true ↔ values.val.length = product.factors.val.length ∧
+          RwLog.Optimized.FiniteSource.decode product.factors.val.length values.val ∈ P.pairs q ⦄ := by
+  obtain ⟨family, _⟩ := complete
+  cases family with
+  | Words _ | Recurrence _ => exact (WP.spec_ok _).mpr rfl
+  | BooleanProduct product =>
+    unfold answer.Complete.accepts_tuple finite_product_plan.Product.impl.factors
+    simp only [bind_ok]
+    step with FiniteFactors.accepts_spec product.factors.deref values as ⟨accepted, haccepted⟩
+    simp only [alloc.vec.Vec.deref, Slice.from_val] at haccepted
+    have he : FiniteProductPlan.denotes product = P.pairs q := hc.family
+    rw [Option.some.injEq, haccepted, ← he]
+    constructor
+    · intro h
+      exact ⟨by simpa using h.length_eq, values.val, h, rfl⟩
+    · rintro ⟨hwidth, bits, hb, hd⟩
+      have hlength : bits.length = product.factors.val.length := by simpa using hb.length_eq
+      rwa [RwLog.Optimized.FiniteProductPlan.decode_inj hlength hwidth hd] at hb
+
 /-- A word observation is available exactly on a word report. -/
 theorem classify_output_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete)
     (output : store.TermId) (term : GTerm) (hnm : Function.Injective nm)
@@ -337,7 +411,7 @@ theorem classify_output_spec (complete : answer.Complete) (hc : CompleteAt nm na
         (result = some (.Classified true) ↔ (Term.sym "nil", term) ∈ P.pairs q) ∧
         (result = some .OutsideAlphabet ↔ ∀ word, WordAutomata.encode word ≠ term) ∧
         result ≠ some .InvalidTerm
-      | .Recurrence _ => result = none) ∧
+      | .Recurrence _ | .BooleanProduct _ => result = none) ∧
       CompleteAt nm names P q next ∧ next.family = complete.family ∧
       next.unfolding.definitions = complete.unfolding.definitions ∧
       next.unfolding.memo = complete.unfolding.memo ∧
@@ -345,7 +419,7 @@ theorem classify_output_spec (complete : answer.Complete) (hc : CompleteAt nm na
       next.unfolding.arena.ticks.val ≤ complete.unfolding.arena.ticks.val + 2 * spineReads term ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Recurrence _ => exact (WP.spec_ok _).mpr ⟨rfl, hc, rfl, rfl, rfl, rfl, by omega⟩
+  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨rfl, hc, rfl, rfl, rfl, rfl, by omega⟩
   | Words report =>
     unfold answer.Complete.classify_output eval.Unfolding.classify_word_output
     dsimp only
@@ -376,10 +450,10 @@ theorem classify_invalid_handle_spec (complete : answer.Complete) (output : stor
     answer.Complete.classify_output complete output ⦃ result next =>
       (match complete.family with
       | .Words _ => result = some .InvalidTerm
-      | .Recurrence _ => result = none) ∧ next = complete ⦄ := by
+      | .Recurrence _ | .BooleanProduct _ => result = none) ∧ next = complete ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Recurrence _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
   | Words report =>
     unfold answer.Complete.classify_output eval.Unfolding.classify_word_output word_grammar.Report.classify_output
     dsimp only
@@ -397,10 +471,10 @@ theorem accepts_word_spec (complete : answer.Complete) (hc : CompleteAt nm names
     answer.Complete.accepts_word complete word ⦃ accepted =>
       match complete.family with
       | .Words _ => accepted = some true ↔ (Term.sym "nil", WordAutomata.encode word.val) ∈ P.pairs q
-      | .Recurrence _ => accepted = none ⦄ := by
+      | .Recurrence _ | .BooleanProduct _ => accepted = none ⦄ := by
   obtain ⟨family, _⟩ := complete
   cases family with
-  | Recurrence _ => exact (WP.spec_ok _).mpr rfl
+  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr rfl
   | Words report =>
     unfold answer.Complete.accepts_word
     dsimp only
@@ -413,14 +487,14 @@ open RecurrencePlan (signature model SummaryAt)
 theorem accepts_numeric_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete)
     (left right : Usize) : answer.Complete.accepts_numeric complete left right ⦃ accepted =>
       match complete.family with
-      | .Words _ => accepted = none
+      | .Words _ | .BooleanProduct _ => accepted = none
       | .Recurrence report =>
         accepted = some true ↔
           (encode (signature nm report.symbols) left.val, encode (signature nm report.symbols) right.val) ∈
             P.pairs q ⦄ := by
   obtain ⟨family, _⟩ := complete
   cases family with
-  | Words _ => exact (WP.spec_ok _).mpr rfl
+  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr rfl
   | Recurrence report =>
     unfold answer.Complete.accepts_numeric
     dsimp only
@@ -447,6 +521,27 @@ theorem is_empty_spec (complete : answer.Complete) (hc : CompleteAt nm names P q
           (model report).pairs (signature nm report.symbols) := ⟨rfl, 0, by simp⟩
       rw [he] at hm
       exact False.elim hm⟩
+  | BooleanProduct product =>
+    unfold answer.Complete.is_empty finite_product_plan.Product.impl.factors
+    simp only [bind_ok]
+    step with FiniteFactors.is_empty_spec product.factors.deref as ⟨empty, hempty⟩
+    simp only [alloc.vec.Vec.deref, Slice.from_val] at hempty
+    have he : FiniteProductPlan.denotes product = P.pairs q := hc.family
+    rw [hempty, ← he]
+    constructor
+    · intro h
+      ext pair
+      refine ⟨fun ⟨bits, hbits, _⟩ => ?_, False.elim⟩
+      have hsat := (RwLog.Optimized.FiniteFactors.isSat_iff_exists _).mpr ⟨bits, hbits⟩
+      simp [hsat] at h
+    · intro h
+      cases hsat : RwLog.Optimized.FiniteFactors.isSat (product.factors.val.map FiniteFactors.decode)
+      · rfl
+      · obtain ⟨bits, hbits⟩ := (RwLog.Optimized.FiniteFactors.isSat_iff_exists _).mp hsat
+        have hm : RwLog.Optimized.FiniteSource.decode product.factors.val.length bits ∈
+            FiniteProductPlan.denotes product := ⟨bits, hbits, rfl⟩
+        rw [h] at hm
+        exact False.elim hm
 
 /-- Checking original handles uses the source membership decision when a
 capped numeral conversion succeeds. -/
@@ -457,7 +552,7 @@ theorem classify_recurrence_spec (complete : answer.Complete) (hc : CompleteAt n
     (limit : Usize) (hr : Room complete.unfolding.arena (RecurrencePlan.groundBudget limit)) :
     answer.Complete.classify_recurrence complete left right limit ⦃ result next =>
       (match complete.family, result with
-      | .Words _, none => True
+      | .Words _, none | .BooleanProduct _, none => True
       | .Recurrence report, some (.Decided accepted) =>
         tryMembership (signature nm report.symbols) P q (a, b) = some accepted ∧
           (accepted = true ↔ (a, b) ∈ P.pairs q)
@@ -470,7 +565,7 @@ theorem classify_recurrence_spec (complete : answer.Complete) (hc : CompleteAt n
       next.unfolding.arena.ticks.val ≤ complete.unfolding.arena.ticks.val + RecurrencePlan.groundBudget limit ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Words _ => exact (WP.spec_ok _).mpr ⟨trivial, hc, rfl, rfl, rfl, rfl, Nat.le_add_right _ _⟩
+  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨trivial, hc, rfl, rfl, rfl, rfl, Nat.le_add_right _ _⟩
   | Recurrence report =>
     unfold answer.Complete.classify_recurrence eval.Unfolding.classify_recurrence_pair
     dsimp only
@@ -494,7 +589,7 @@ theorem materialize_recurrence_spec (complete : answer.Complete) (hc : CompleteA
       next.unfolding.memo = complete.unfolding.memo ∧
       Extends complete.unfolding.arena next.unfolding.arena ∧
       match complete.family, result with
-      | .Words _, none => next.unfolding.arena = complete.unfolding.arena
+      | .Words _, none | .BooleanProduct _, none => next.unfolding.arena = complete.unfolding.arena
       | .Recurrence report, some (.Pair first last) =>
         let sig := signature nm report.symbols
         (encode sig 0, encode sig right.val) ∈ P.pairs q ∧ right.val ≤ limit.val ∧
@@ -512,7 +607,7 @@ theorem materialize_recurrence_spec (complete : answer.Complete) (hc : CompleteA
       | _, _ => False ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Words _ => exact (WP.spec_ok _).mpr ⟨hc, rfl, rfl, rfl, Extends.refl _, rfl⟩
+  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨hc, rfl, rfl, rfl, Extends.refl _, rfl⟩
   | Recurrence report =>
     unfold answer.Complete.materialize_recurrence eval.Unfolding.materialize_recurrence_pair
     dsimp only

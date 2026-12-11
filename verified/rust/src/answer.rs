@@ -2,6 +2,8 @@
 
 use crate::{
     eval::{Expr, Unfolding},
+    finite_factors,
+    finite_product_plan::{Product, Report as ProductReport},
     optimization_plan::WordConfig,
     recurrence_plan::{
         Compilation as RecurrenceCompilation, Materialization, Membership, Summary, Symbols,
@@ -16,6 +18,7 @@ use crate::{
 pub enum Family {
     Words(Report),
     Recurrence(Summary),
+    BooleanProduct(Product),
 }
 
 /// An exact final emission and the arena for its original source handles.
@@ -33,7 +36,7 @@ impl Complete {
     pub fn accepts_word(&self, word: &[bool]) -> Option<bool> {
         match &self.family {
             Family::Words(report) => Some(report.accepts_word(word)),
-            Family::Recurrence(_) => None,
+            Family::Recurrence(_) | Family::BooleanProduct(_) => None,
         }
     }
 
@@ -42,7 +45,7 @@ impl Complete {
     pub fn classify_output(&mut self, output: TermId) -> Option<SourceObservation> {
         match &self.family {
             Family::Words(report) => Some(self.unfolding.classify_word_output(report, output)),
-            Family::Recurrence(_) => None,
+            Family::Recurrence(_) | Family::BooleanProduct(_) => None,
         }
     }
 
@@ -50,7 +53,7 @@ impl Complete {
     pub fn accepts_numeric(&self, left: usize, right: usize) -> Option<bool> {
         match &self.family {
             Family::Recurrence(summary) => Some(summary.contains(left, right)),
-            Family::Words(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) => None,
         }
     }
 
@@ -68,7 +71,7 @@ impl Complete {
                 right,
                 conversion_limit,
             )),
-            Family::Words(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) => None,
         }
     }
 
@@ -84,7 +87,17 @@ impl Complete {
                 right,
                 conversion_limit,
             )),
-            Family::Words(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) => None,
+        }
+    }
+
+    /// Test one ordered tuple in a Boolean product report.
+    pub fn accepts_tuple(&self, values: &[bool]) -> Option<bool> {
+        match &self.family {
+            Family::BooleanProduct(product) => {
+                Some(finite_factors::accepts(product.factors(), values))
+            }
+            Family::Words(_) | Family::Recurrence(_) => None,
         }
     }
 
@@ -93,6 +106,7 @@ impl Complete {
         match &self.family {
             Family::Words(report) => report.is_empty(pair_capacity),
             Family::Recurrence(_) => Ok(false),
+            Family::BooleanProduct(product) => Ok(finite_factors::is_empty(product.factors())),
         }
     }
 
@@ -139,6 +153,38 @@ pub fn start(unfolding: Unfolding, query: Expr, word: Option<WordConfig<'_>>) ->
         return Start::Invalid(unfolding);
     }
     start_word_checked(unfolding, query, word)
+}
+
+/// Hints for the legal union-based Boolean tuple encoder.
+#[derive(Clone, Copy)]
+pub struct ProductConfig {
+    pub symbols: crate::finite_source::Symbols,
+    pub inputs: usize,
+    pub coordinate_capacity: usize,
+}
+
+/// Validate the query and report an exact compact product when recognized.
+/// A refused attempt leaves the original query available to optimized search.
+pub fn start_product(unfolding: Unfolding, query: Expr, config: ProductConfig) -> Start {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return Start::Invalid(unfolding);
+    }
+    let (compiled, unfolding) = unfolding.try_boolean_product(
+        &query,
+        config.symbols,
+        config.inputs,
+        config.coordinate_capacity,
+    );
+    match compiled {
+        ProductReport::Complete(product) => Start::Complete(Complete {
+            family: Family::BooleanProduct(product),
+            unfolding,
+        }),
+        ProductReport::Unsupported | ProductReport::CapacityLimit => {
+            Start::Pending(Search::new(unfolding, query))
+        }
+    }
 }
 
 /// Source symbols and the maximum number of unary constructors in a stride.

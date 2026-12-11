@@ -31,6 +31,49 @@ theorem contains_spec (domain : Domain) (value : Bool) :
     finite_factors.contains domain value ⦃ out => out = true ↔ value ∈ decode domain ⦄ := by
   cases domain <;> cases value <;> simp [finite_factors.contains, decode]
 
+private theorem accepts_loop_spec (factors : Slice Domain) (values : Slice Bool) (start : Usize)
+    (hlen : factors.val.length = values.val.length) (expected : Prop)
+    (initial : Accepts ((factors.val.drop start.val).map decode) (values.val.drop start.val) ↔ expected) :
+    finite_factors.accepts_loop factors values start ⦃ actual => actual = true ↔ expected ⦄ := by
+  unfold finite_factors.accepts_loop
+  apply loop.spec_decr_nat
+    (fun i : Usize => factors.val.length - i.val)
+    (fun i => Accepts ((factors.val.drop i.val).map decode) (values.val.drop i.val) ↔ expected)
+  · intro index hrest
+    unfold finite_factors.accepts_loop.body
+    dsimp only
+    split
+    · have hi : index.val < factors.val.length := by scalar_tac
+      have hv : index.val < values.val.length := by omega
+      step with Slice.index_usize_spec factors index hi as ⟨domain, hd⟩
+      step with Slice.index_usize_spec values index hv as ⟨bit, hb⟩
+      step with contains_spec domain bit as ⟨present, hmem⟩
+      rw [List.drop_eq_getElem_cons hi, List.drop_eq_getElem_cons hv, ← hd, ← hb] at hrest
+      simp only [List.map_cons, cons_accepts_cons, ← hmem] at hrest
+      cases present
+      · simpa [WP.spec_ok] using hrest
+      · simp only [ite_true]
+        step with Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac) as ⟨next, hn⟩
+        have hnext : next.val = index.val + 1 := by scalar_tac
+        exact ⟨by simpa [hnext] using hrest, by omega⟩
+    · have hi : factors.val.length ≤ index.val := by scalar_tac
+      have hv : values.val.length ≤ index.val := by omega
+      simpa [WP.spec_ok, List.drop_eq_nil_of_le hi, List.drop_eq_nil_of_le hv] using hrest
+  · exact initial
+
+theorem accepts_spec (factors : Slice Domain) (values : Slice Bool) :
+    finite_factors.accepts factors values ⦃ out => out = true ↔ Accepts (factors.val.map decode) values.val ⦄ := by
+  unfold finite_factors.accepts
+  dsimp only
+  split
+  · rename_i hne
+    have hl : factors.val.length ≠ values.val.length := by scalar_tac
+    have ha : ¬ Accepts (factors.val.map decode) values.val := fun accepted =>
+      hl (by simpa using accepted.length_eq.symm)
+    simp [WP.spec_ok, ha]
+  · have hl : factors.val.length = values.val.length := by scalar_tac
+    exact accepts_loop_spec factors values 0#usize hl _ (by simp)
+
 def narrow (values : List Bool) : Option Bool → List Bool
   | none => values
   | some value => values.filter fun candidate => candidate = value

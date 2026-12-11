@@ -29,7 +29,7 @@ structure word_automata.Row where
   accepting : Bool
 
 /-- [rwlog_core::word_automata::Intersection]
-    Source: 'src/word_automata.rs', lines 323:0-327:1
+    Source: 'src/word_automata.rs', lines 335:0-339:1
     Visibility: public -/
 structure word_automata.Intersection where
   rows : alloc.vec.Vec word_automata.Row
@@ -37,7 +37,7 @@ structure word_automata.Intersection where
   second : Std.Usize
 
 /-- [rwlog_core::word_automata::Alphabet]
-    Source: 'src/word_automata.rs', lines 74:0-78:1
+    Source: 'src/word_automata.rs', lines 86:0-90:1
     Visibility: public -/
 structure word_automata.Alphabet where
   nil : Std.U32
@@ -65,13 +65,30 @@ structure recurrence_plan.Summary where
   symbols : recurrence_plan.Symbols
   stride : Std.Usize
 
+/-- [rwlog_core::finite_factors::BoolDomain]
+    Source: 'src/finite_factors.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant u8]
+inductive finite_factors.BoolDomain where
+| Empty : finite_factors.BoolDomain
+| OnlyFalse : finite_factors.BoolDomain
+| OnlyTrue : finite_factors.BoolDomain
+| Both : finite_factors.BoolDomain
+
+/-- [rwlog_core::finite_product_plan::Product]
+    Source: 'src/finite_product_plan.rs', lines 15:0-17:1
+    Visibility: public -/
+structure finite_product_plan.Product where
+  factors : alloc.vec.Vec finite_factors.BoolDomain
+
 /-- [rwlog_core::answer::Family]
-    Source: 'src/answer.rs', lines 16:0-19:1
+    Source: 'src/answer.rs', lines 18:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive answer.Family where
 | Words : word_grammar.Report → answer.Family
 | Recurrence : recurrence_plan.Summary → answer.Family
+| BooleanProduct : finite_product_plan.Product → answer.Family
 
 /-- [rwlog_core::store::Trie]
     Source: 'src/store.rs', lines 80:0-83:1 -/
@@ -167,7 +184,7 @@ structure eval.Unfolding where
   memo : eval.Memo
 
 /-- [rwlog_core::answer::Complete]
-    Source: 'src/answer.rs', lines 22:0-25:1
+    Source: 'src/answer.rs', lines 25:0-28:1
     Visibility: public -/
 structure answer.Complete where
   family : answer.Family
@@ -181,7 +198,7 @@ structure word_automata.Dfa where
   start : Std.Usize
 
 /-- [rwlog_core::word_automata::SourceObservation]
-    Source: 'src/word_automata.rs', lines 89:0-93:1
+    Source: 'src/word_automata.rs', lines 101:0-105:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_automata.SourceObservation where
@@ -215,13 +232,13 @@ inductive recurrence_plan.Materialization where
 | CapacityLimit : recurrence_plan.Materialization
 
 /-- [rwlog_core::word_automata::VisitNode]
-    Source: 'src/word_automata.rs', lines 143:0-146:1 -/
+    Source: 'src/word_automata.rs', lines 155:0-158:1 -/
 structure word_automata.VisitNode where
   children : Array Std.Usize 2#usize
   reached : Bool
 
 /-- [rwlog_core::word_automata::VisitIndex]
-    Source: 'src/word_automata.rs', lines 155:0-159:1 -/
+    Source: 'src/word_automata.rs', lines 167:0-171:1 -/
 structure word_automata.VisitIndex where
   nodes : alloc.vec.Vec word_automata.VisitNode
   left_width : Std.Usize
@@ -245,7 +262,7 @@ structure search.Search where
   flags : alloc.vec.Vec Bool
 
 /-- [rwlog_core::answer::Start]
-    Source: 'src/answer.rs', lines 107:0-111:1
+    Source: 'src/answer.rs', lines 121:0-125:1
     Visibility: public -/
 @[discriminant isize]
 inductive answer.Start where
@@ -298,8 +315,36 @@ inductive store.Tbl where
 | A : store.Tbl
 | B : store.Tbl
 
+/-- [rwlog_core::finite_source::Symbols]
+    Source: 'src/finite_source.rs', lines 12:0-19:1
+    Visibility: public -/
+structure finite_source.Symbols where
+  tuple : Std.U32
+  unit : Std.U32
+  bit : Std.U32
+  bit0 : Std.U32
+  bit1 : Std.U32
+  ne : Std.U32
+
+/-- [rwlog_core::answer::ProductConfig]
+    Source: 'src/answer.rs', lines 160:0-164:1
+    Visibility: public -/
+structure answer.ProductConfig where
+  symbols : finite_source.Symbols
+  inputs : Std.Usize
+  coordinate_capacity : Std.Usize
+
+/-- [rwlog_core::finite_product_plan::Report]
+    Source: 'src/finite_product_plan.rs', lines 41:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_product_plan.Report where
+| Complete : finite_product_plan.Product → finite_product_plan.Report
+| Unsupported : finite_product_plan.Report
+| CapacityLimit : finite_product_plan.Report
+
 /-- [rwlog_core::answer::RecurrenceConfig]
-    Source: 'src/answer.rs', lines 146:0-149:1
+    Source: 'src/answer.rs', lines 192:0-195:1
     Visibility: public -/
 structure answer.RecurrenceConfig where
   symbols : recurrence_plan.Symbols
@@ -510,17 +555,6 @@ structure sort_decision.Declaration where
   cases : alloc.vec.Vec sort_decision.Case
   default : Option sort_decision.DefaultCase
 
-/-- [rwlog_core::finite_source::Symbols]
-    Source: 'src/finite_source.rs', lines 12:0-19:1
-    Visibility: public -/
-structure finite_source.Symbols where
-  tuple : Std.U32
-  unit : Std.U32
-  bit : Std.U32
-  bit0 : Std.U32
-  bit1 : Std.U32
-  ne : Std.U32
-
 /-- [rwlog_core::search::BooleanConfig]
     Source: 'src/search.rs', lines 29:0-33:1
     Visibility: public -/
@@ -639,30 +673,104 @@ inductive graded.GradedAnswers where
   graded.GradedAnswers →
   graded.GradedAnswers
 
-/-- [rwlog_core::finite_factors::BoolDomain]
-    Source: 'src/finite_factors.rs', lines 7:0-12:1
+/-- [rwlog_core::failure_replay::Fact]
+    Source: 'src/failure_replay.rs', lines 4:0-8:1
     Visibility: public -/
-@[discriminant u8]
-inductive finite_factors.BoolDomain where
-| Empty : finite_factors.BoolDomain
-| OnlyFalse : finite_factors.BoolDomain
-| OnlyTrue : finite_factors.BoolDomain
-| Both : finite_factors.BoolDomain
+structure failure_replay.Fact where
+  bindings : alloc.vec.Vec (Option Std.U32)
+  join_values : alloc.vec.Vec Std.U32
+  grade : Std.Usize
 
-/-- [rwlog_core::finite_product_plan::Product]
-    Source: 'src/finite_product_plan.rs', lines 15:0-17:1
+/-- [rwlog_core::failure_replay::Candidate]
+    Source: 'src/failure_replay.rs', lines 10:0-14:1
     Visibility: public -/
-structure finite_product_plan.Product where
-  factors : alloc.vec.Vec finite_factors.BoolDomain
+structure failure_replay.Candidate where
+  left : failure_replay.Fact
+  right : failure_replay.Fact
+  unfolded_calls : Std.Usize
 
-/-- [rwlog_core::finite_product_plan::Report]
-    Source: 'src/finite_product_plan.rs', lines 37:0-41:1
+/-- [rwlog_core::failure_replay::Entry]
+    Source: 'src/failure_replay.rs', lines 16:0-19:1
     Visibility: public -/
 @[discriminant isize]
-inductive finite_product_plan.Report where
-| Complete : finite_product_plan.Product → finite_product_plan.Report
-| Unsupported : finite_product_plan.Report
-| CapacityLimit : finite_product_plan.Report
+inductive failure_replay.Entry where
+| Alternative : failure_replay.Entry
+| Candidate : failure_replay.Candidate → failure_replay.Entry
+
+/-- [rwlog_core::failure_replay::Reason]
+    Source: 'src/failure_replay.rs', lines 22:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_replay.Reason where
+| GradeLimit : failure_replay.Reason
+| JoinMismatch : Std.Usize → failure_replay.Reason
+| IncompatibleFacts : Std.Usize → failure_replay.Reason
+| LeftDemand : Std.Usize → failure_replay.Reason
+| RightDemand : Std.Usize → failure_replay.Reason
+
+/-- [rwlog_core::failure_replay::ProofEntry]
+    Source: 'src/failure_replay.rs', lines 31:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_replay.ProofEntry where
+| Alternative : failure_replay.ProofEntry
+| Reject : failure_replay.Reason → failure_replay.ProofEntry
+
+/-- [rwlog_core::failure_replay::Snapshot]
+    Source: 'src/failure_replay.rs', lines 39:0-42:1
+    Visibility: public -/
+structure failure_replay.Snapshot where
+  parameters : Std.Usize
+  entries : Slice failure_replay.Entry
+
+/-- [rwlog_core::failure_replay::Cursor]
+    Source: 'src/failure_replay.rs', lines 51:0-57:1
+    Visibility: public -/
+structure failure_replay.Cursor where
+  snapshot : failure_replay.Snapshot
+  mask : Slice (Option Std.U32)
+  grade : Std.Usize
+  certificate : Slice failure_replay.ProofEntry
+  position : Std.Usize
+
+/-- [rwlog_core::failure_replay::Exclusion]
+    Source: 'src/failure_replay.rs', lines 59:0-64:1
+    Visibility: public -/
+structure failure_replay.Exclusion where
+  snapshot : failure_replay.Snapshot
+  mask : Slice (Option Std.U32)
+  grade : Std.Usize
+  certificate : Slice failure_replay.ProofEntry
+
+/-- [rwlog_core::failure_replay::Status]
+    Source: 'src/failure_replay.rs', lines 66:0-70:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_replay.Status where
+| Rejected : failure_replay.Exclusion → failure_replay.Status
+| Invalid : failure_replay.Status
+| Suspended : failure_replay.Cursor → failure_replay.Status
+
+/-- [rwlog_core::failure_replay::Report]
+    Source: 'src/failure_replay.rs', lines 72:0-75:1
+    Visibility: public -/
+structure failure_replay.Report where
+  status : failure_replay.Status
+  charged : Std.Usize
+
+/-- [rwlog_core::failure_replay::Scan]
+    Source: 'src/failure_replay.rs', lines 154:0-158:1 -/
+structure failure_replay.Scan where
+  position : Std.Usize
+  charged : Std.Usize
+  invalid : Bool
+
+/-- [rwlog_core::failure_replay::Probe]
+    Source: 'src/failure_replay.rs', lines 256:0-259:1
+    Visibility: public -/
+structure failure_replay.Probe where
+  answer : Option Bool
+  charged : Std.Usize
 
 /-- [rwlog_core::grade_buckets::Expression]
     Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
@@ -1207,5 +1315,71 @@ inductive uniform_match.Outcome where
 structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
+
+/-- [rwlog_core::word_transducer::Edge]
+    Source: 'src/word_transducer.rs', lines 5:0-8:1
+    Visibility: public -/
+structure word_transducer.Edge where
+  next : Std.Usize
+  output : alloc.vec.Vec Bool
+
+/-- [rwlog_core::word_transducer::Row]
+    Source: 'src/word_transducer.rs', lines 10:0-14:1
+    Visibility: public -/
+structure word_transducer.Row where
+  zero : word_transducer.Edge
+  one : word_transducer.Edge
+  finish : Option (alloc.vec.Vec Bool)
+
+/-- [rwlog_core::word_transducer::Preimage]
+    Source: 'src/word_transducer.rs', lines 18:0-22:1
+    Visibility: public -/
+structure word_transducer.Preimage where
+  rows : Slice word_transducer.Row
+  start : Std.Usize
+  output : word_automata.Dfa
+
+/-- [rwlog_core::word_transducer::Compilation]
+    Source: 'src/word_transducer.rs', lines 24:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Compilation where
+| Complete : word_transducer.Preimage → word_transducer.Compilation
+| InvalidTransducer : word_transducer.Compilation
+| InvalidOutput : word_transducer.Compilation
+| RowLimit : word_transducer.Compilation
+
+/-- [rwlog_core::word_transducer::Decision]
+    Source: 'src/word_transducer.rs', lines 32:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Decision where
+| Decided : Bool → Std.Usize → word_transducer.Decision
+| WorkLimit : word_transducer.Decision
+
+/-- [rwlog_core::word_transducer::Emptiness]
+    Source: 'src/word_transducer.rs', lines 38:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Emptiness where
+| Decided : Bool → Std.Usize → Std.Usize → word_transducer.Emptiness
+| Capacity : word_automata.CapacityError → word_transducer.Emptiness
+| WorkLimit : word_transducer.Emptiness
+
+/-- [rwlog_core::word_transducer::Visit]
+    Source: 'src/word_transducer.rs', lines 48:0-53:1 -/
+@[discriminant isize]
+inductive word_transducer.Visit where
+| Accepting : Std.Usize → word_transducer.Visit
+| Expanded : Std.Usize → word_transducer.Visit
+| Capacity : word_automata.CapacityError → word_transducer.Visit
+| WorkLimit : word_transducer.Visit
+
+/-- [rwlog_core::word_transducer::Walk]
+    Source: 'src/word_transducer.rs', lines 55:0-62:1 -/
+@[discriminant isize]
+inductive word_transducer.Walk where
+| End : Std.Usize → Std.Usize → Std.Usize → word_transducer.Walk
+| WorkLimit : word_transducer.Walk
 
 end rwlog_core

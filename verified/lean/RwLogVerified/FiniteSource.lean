@@ -158,7 +158,7 @@ private theorem scan_room (stride total remaining : Nat) (hr : 0 < remaining) (h
   rw [← Nat.mul_succ]
   exact Nat.mul_le_mul_left stride (by omega)
 
-private theorem tuple_spec (s : store.Store) (term : store.TermId) (root : U32) (inputs fuel : Usize)
+theorem tuple_spec (s : store.Store) (term : store.TermId) (root : U32) (inputs fuel : Usize)
     (hroot : nm (some root.val) = "bool_tuple") (hi : Inv s)
     (hr : Room s ((1 + fuel.val) * inputs.val + 1)) :
     finite_source.tuple s term root inputs fuel ⦃ b t => ReadPost s t ((1 + fuel.val) * inputs.val + 1) ∧

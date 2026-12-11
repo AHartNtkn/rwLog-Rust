@@ -10,13 +10,17 @@ use crate::{
 
 // Allow 64 binary digits and the terminal V0. The variable reader also
 // rejects indices that exceed the current machine's word width.
-const VARIABLE_FUEL: usize = 65;
+pub(crate) const VARIABLE_FUEL: usize = 65;
 
 pub struct Product {
     factors: Vec<BoolDomain>,
 }
 
 impl Product {
+    pub(crate) fn from_factors(factors: Vec<BoolDomain>) -> Self {
+        Self { factors }
+    }
+
     /// The complete product, in the source tuple's coordinate order.
     pub fn factors(&self) -> &[BoolDomain] {
         &self.factors

@@ -321,6 +321,23 @@ impl Unfolding {
         report.classify_output(&mut self.arena, output)
     }
 
+    pub(crate) fn try_boolean_product(
+        mut self,
+        query: &Expr,
+        symbols: crate::finite_source::Symbols,
+        inputs: usize,
+        coordinate_capacity: usize,
+    ) -> (crate::finite_product_plan::Report, Self) {
+        let report = crate::boolean_union_plan::try_product(
+            &mut self.arena,
+            query,
+            symbols,
+            inputs,
+            coordinate_capacity,
+        );
+        (report, self)
+    }
+
     /// Test the enabled empty-result plans on the retained query snapshot.
     pub(crate) fn try_optimized_empty(
         mut self,

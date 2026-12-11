@@ -50,12 +50,24 @@ pub fn validate(start: usize, rows: &[Row]) -> Result<Dfa<'_>, StateError> {
     }
 }
 
-fn step(dfa: Dfa<'_>, state: usize, bit: bool) -> usize {
+pub(crate) fn step(dfa: Dfa<'_>, state: usize, bit: bool) -> usize {
     if bit {
         dfa.rows[state].one
     } else {
         dfa.rows[state].zero
     }
+}
+
+pub(crate) fn start_state(dfa: Dfa<'_>) -> usize {
+    dfa.start
+}
+
+pub(crate) fn state_count(dfa: Dfa<'_>) -> usize {
+    dfa.rows.len()
+}
+
+pub(crate) fn accepting_state(dfa: Dfa<'_>, state: usize) -> bool {
+    dfa.rows[state].accepting
 }
 
 pub fn accepts_word(dfa: Dfa<'_>, word: &[bool]) -> bool {
@@ -140,25 +152,25 @@ const MAX_INDEX_LEN: usize = isize::MAX as usize / (8 * WORD_BYTES);
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct VisitNode {
+pub(crate) struct VisitNode {
     children: [usize; 2],
     reached: bool,
 }
 
-fn new_node() -> VisitNode {
+pub(crate) fn new_node() -> VisitNode {
     VisitNode {
         children: [0, 0],
         reached: false,
     }
 }
 
-struct VisitIndex {
-    nodes: Vec<VisitNode>,
-    left_width: usize,
-    right_width: usize,
+pub(crate) struct VisitIndex {
+    pub(crate) nodes: Vec<VisitNode>,
+    pub(crate) left_width: usize,
+    pub(crate) right_width: usize,
 }
 
-fn bit_width(mut max: usize) -> usize {
+pub(crate) fn bit_width(mut max: usize) -> usize {
     let mut width = 0;
     while max != 0 {
         max /= 2;
@@ -224,7 +236,7 @@ fn visited(index: &VisitIndex, state: ProductState) -> bool {
     }
 }
 
-fn enqueue(
+pub(crate) fn enqueue(
     index: &mut VisitIndex,
     queue: &mut Vec<ProductState>,
     state: ProductState,

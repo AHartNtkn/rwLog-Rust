@@ -424,7 +424,7 @@ private theorem pairOf_injective (n : Nat) : Function.Injective (@pairOf n) := b
   have h := congrArg (fun xs : List GTerm => xs[i.val]?) ha
   simpa [List.getElem?_ofFn, i.isLt] using h
 
-private theorem decode_inj {n : Nat} {xs ys : List Bool} (hx : xs.length = n) (hy : ys.length = n)
+theorem decode_inj {n : Nat} {xs ys : List Bool} (hx : xs.length = n) (hy : ys.length = n)
     (h : decode n xs = decode n ys) : xs = ys := by
   have hb : assignment (n := n) xs = assignment ys := pairOf_injective n h
   rw [← ofFn_assignment hx, ← ofFn_assignment hy, hb]
