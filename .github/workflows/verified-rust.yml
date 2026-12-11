@@ -1,0 +1,39 @@
+name: Verified Rust
+
+on:
+  push:
+    branches: [lean-core]
+  pull_request:
+
+jobs:
+  test-and-prove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test the runnable evaluator
+        working-directory: verified/rust
+        run: |
+          cargo test --locked --no-run
+          timeout 30 cargo test --locked
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: verified/lean
+          use-mathlib-cache: true
+          build-args: "--wfail"
+
+  extraction:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: verified/check-versions.sh
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            extra-substituters = https://hacl.cachix.org
+            extra-trusted-public-keys = hacl.cachix.org-1:FzsZ2xsByOwKwIWNPII7yMOelJNDZ12mDAj3d1eGX0c=
+      - name: Check generated Lean against the Rust source
+        run: |
+          source verified/versions.env
+          flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
+          nix shell "$flake#aeneas" "$flake#charon" -c verified/extract.sh --check

@@ -22,3 +22,6 @@ lake build --wfail
 ```
 
 The Lean toolchain and mathlib revision are pinned in the project files.
+
+The Rust reference implementation uses the same semantics. See its
+[build, run, and verification instructions](verified/README.md).
