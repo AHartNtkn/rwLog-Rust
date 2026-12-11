@@ -20,6 +20,52 @@ set_option maxRecDepth 2048
 
 namespace rwlog_term
 
+/-- [rwlog_term::ground::GroundFrame]
+    Source: 'term/src/ground.rs', lines 6:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ground.GroundFrame where
+| Visit : Std.Usize → ground.GroundFrame
+| Apply : Std.Usize → Std.Usize → Std.Usize → ground.GroundFrame
+
+/-- Trait declaration: [rwlog_term::ground::Transitions]
+    Source: 'term/src/ground.rs', lines 11:0-14:1
+    Visibility: public -/
+structure ground.Transitions (Self : Type _) where
+  atom : Self → Std.Usize → Result (Option Std.Usize)
+  apply : Self → Std.Usize → Std.Usize → Result Std.Usize
+
+/-- Trait declaration: [rwlog_term::ground::Storage]
+    Source: 'term/src/ground.rs', lines 16:0-21:1
+    Visibility: public -/
+structure ground.Storage (Self : Type _) where
+  find : Self → Std.Usize → Result (Option Std.Usize)
+  record : Self → Std.Usize → Std.Usize → Result (Bool × Self)
+  pop : alloc.vec.Vec ground.GroundFrame → Result ((Option
+    ground.GroundFrame) × (alloc.vec.Vec ground.GroundFrame))
+  reserve_branch : alloc.vec.Vec ground.GroundFrame → Result (Bool ×
+    (alloc.vec.Vec ground.GroundFrame))
+
+/-- [rwlog_term::ground::GroundProgress]
+    Source: 'term/src/ground.rs', lines 24:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ground.GroundProgress where
+| Pending : ground.GroundProgress
+| Open : ground.GroundProgress
+| Done : ground.GroundProgress
+| Invalid : ground.GroundProgress
+| Capacity : ground.GroundProgress
+
+/-- [rwlog_term::view::Node]
+    Source: 'term/src/view.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive view.Node where
+| Var : Std.Usize → view.Node
+| Sym : Std.Usize → view.Node
+| App : Std.Usize → Std.Usize → view.Node
+
 /-- [rwlog_term::unify::Status]
     Source: 'term/src/unify.rs', lines 19:0-24:1
     Visibility: public -/
@@ -97,15 +143,6 @@ inductive view.Hop where
 inductive view.Error where
 | Malformed : view.Error
 | Limit : view.Error
-
-/-- [rwlog_term::view::Node]
-    Source: 'term/src/view.rs', lines 4:0-8:1
-    Visibility: public -/
-@[discriminant isize]
-inductive view.Node where
-| Var : Std.Usize → view.Node
-| Sym : Std.Usize → view.Node
-| App : Std.Usize → Std.Usize → view.Node
 
 /-- [rwlog_term::view::JoinHead]
     Source: 'term/src/view.rs', lines 104:0-108:1

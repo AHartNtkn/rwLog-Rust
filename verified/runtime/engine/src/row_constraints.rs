@@ -9,7 +9,7 @@ use rwlog_sorts::grouping::GroupingError;
 use rwlog_sorts::projection::{self, ProjectStep, Projection, UnaryGuard};
 use rwlog_term::{unary_local, TermId};
 
-use crate::validation::{ConstraintError, ConstraintJob, PreparedSorts};
+use crate::validation::{ConstraintError, ConstraintJob, GroundStates, PreparedSorts};
 
 pub(crate) struct RowReduction {
     phase: Phase,
@@ -52,6 +52,7 @@ struct GuardCheck<'a> {
     sorts: &'a PreparedSorts,
     arena: &'a Arena,
     current: &'a mut Option<ConstraintJob>,
+    states: &'a mut GroundStates,
 }
 
 impl GuardPoll<ConstraintError> for GuardCheck<'_> {
@@ -60,7 +61,7 @@ impl GuardPoll<ConstraintError> for GuardCheck<'_> {
             *self.current = Some(self.sorts.start_constraint(term));
             return Ok(GuardStep::Pending);
         };
-        let result = job.advance(self.sorts, self.arena, &mut 1)?;
+        let result = job.advance(self.sorts, self.arena, self.states, &mut 1)?;
         if result != GuardStep::Pending {
             *self.current = None;
         }
@@ -83,9 +84,10 @@ impl RowReduction {
         self,
         sorts: &PreparedSorts,
         arena: &Arena,
+        states: &mut GroundStates,
     ) -> Result<ReductionStep, ConstraintError> {
         match self.phase {
-            Phase::Check(check) => check.step(sorts, arena),
+            Phase::Check(check) => check.step(sorts, arena, states),
             Phase::Project(project) => project.step(sorts, arena),
         }
     }
@@ -96,11 +98,13 @@ impl Check {
         mut self,
         sorts: &PreparedSorts,
         arena: &Arena,
+        states: &mut GroundStates,
     ) -> Result<ReductionStep, ConstraintError> {
         let mut poll = GuardCheck {
             sorts,
             arena,
             current: &mut self.current,
+            states,
         };
         match filter::step(&mut self.cursor, &mut self.row.constraints, &mut poll)? {
             FilterStep::Pending => Ok(ReductionStep::Pending(RowReduction {

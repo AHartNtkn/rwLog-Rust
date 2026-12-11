@@ -21,6 +21,82 @@ set_option maxRecDepth 2048
 
 namespace rwlog_term
 
+/-- [rwlog_term::ground::step]:
+    Source: 'term/src/ground.rs', lines 34:0-77:1
+    Visibility: public -/
+def ground.step
+  {M : Type _} {S : Type _} (TransitionsInst : ground.Transitions M)
+  (StorageInst : ground.Storage S) (nodes : Slice view.Node) (machine : M)
+  (storage : S) (frames : alloc.vec.Vec ground.GroundFrame) :
+  Result (ground.GroundProgress × S × (alloc.vec.Vec ground.GroundFrame))
+  := do
+  let (o, frames1) ← StorageInst.pop frames
+  match o with
+  | none => ok (ground.GroundProgress.Done, storage, frames1)
+  | some frame =>
+    let term ←
+      match frame with
+      | ground.GroundFrame.Visit term1 => ok term1
+      | ground.GroundFrame.Apply term1 _ _ => ok term1
+    let o1 ← StorageInst.find storage term
+    let b := core.option.Option.is_some o1
+    if b
+    then ok (ground.GroundProgress.Pending, storage, frames1)
+    else
+      match frame with
+      | ground.GroundFrame.Visit term1 =>
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            view.Node) nodes term1
+        match o2 with
+        | none => ok (ground.GroundProgress.Invalid, storage, frames1)
+        | some n =>
+          match n with
+          | view.Node.Var _ =>
+            ok (ground.GroundProgress.Open, storage, frames1)
+          | view.Node.Sym symbol =>
+            let o3 ← TransitionsInst.atom machine symbol
+            match o3 with
+            | none => ok (ground.GroundProgress.Invalid, storage, frames1)
+            | some state =>
+              let (b1, storage1) ← StorageInst.record storage term state
+              if b1
+              then ok (ground.GroundProgress.Pending, storage1, frames1)
+              else ok (ground.GroundProgress.Capacity, storage1, frames1)
+          | view.Node.App left right =>
+            if left < term1
+            then
+              if right < term1
+              then
+                let (b1, frames2) ← StorageInst.reserve_branch frames1
+                if b1
+                then
+                  let frames3 ←
+                    alloc.vec.Vec.push frames2 (ground.GroundFrame.Apply term1
+                      left right)
+                  let frames4 ←
+                    alloc.vec.Vec.push frames3 (ground.GroundFrame.Visit right)
+                  let frames5 ←
+                    alloc.vec.Vec.push frames4 (ground.GroundFrame.Visit left)
+                  ok (ground.GroundProgress.Pending, storage, frames5)
+                else ok (ground.GroundProgress.Capacity, storage, frames2)
+              else ok (ground.GroundProgress.Invalid, storage, frames1)
+            else ok (ground.GroundProgress.Invalid, storage, frames1)
+      | ground.GroundFrame.Apply _ left right =>
+        let o2 ← StorageInst.find storage left
+        let o3 ← StorageInst.find storage right
+        match o2 with
+        | none => ok (ground.GroundProgress.Invalid, storage, frames1)
+        | some left1 =>
+          match o3 with
+          | none => ok (ground.GroundProgress.Invalid, storage, frames1)
+          | some right1 =>
+            let state ← TransitionsInst.apply machine left1 right1
+            let (b1, storage1) ← StorageInst.record storage term state
+            if b1
+            then ok (ground.GroundProgress.Pending, storage1, frames1)
+            else ok (ground.GroundProgress.Capacity, storage1, frames1)
+
 /-- [rwlog_term::unify::take_last]:
     Source: 'term/src/unify.rs', lines 7:0-16:1 -/
 def unify.take_last

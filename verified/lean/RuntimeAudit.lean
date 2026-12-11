@@ -338,3 +338,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Sorts.Filter.step_span_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.step_span_spec
+
+/-- info: 'RwLogVerified.Runtime.Term.Ground.step_covered_roots' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.Ground.step_covered_roots
+
+/-- info: 'RwLogVerified.Runtime.Guard.cached_ground_sort_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.cached_ground_sort_spec
+
+/-- info: 'RwLogVerified.Runtime.Guard.cached_ground_different_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.cached_ground_different_spec

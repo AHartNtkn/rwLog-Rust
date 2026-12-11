@@ -1,5 +1,8 @@
 import RwlogSorts.Funs
 import RwLogVerified.RuntimeValidation
+import RwLogVerified.Runtime.Term.Ground
+import RwLogVerified.Runtime.Term.Model
+import RwLogVerified.ArenaCanonical
 
 /-!
 # Native constraint decisions
@@ -173,6 +176,26 @@ theorem ground_sort_reads_spec (source : Sorts) (key : Name) (argument : GTerm) 
   rw [← runArgument, List.getElem?_eq_getElem index, Option.some.injEq] at readArgument
   exact readArgument
 
+/-- A state read from the shared ground cache decides the source guard
+on the original arena term, using the prepared declaration's membership column. -/
+theorem cached_ground_sort_spec (source : Sorts) (key : Name) (column : Slice Bool)
+    (symbol : Nat → Sym) (width : Nat) (nodes : Slice Runtime.Term.Node)
+    (atom : Usize → Option Usize) (join : Usize → Usize → Usize)
+    (run : GTerm → Usize) (id state : Usize) (argument : Pat)
+    (decoded : Runtime.Term.TermAt nodes symbol width ⟨id, 0#usize⟩ argument)
+    (cached : Runtime.Term.Ground.ValueAt nodes atom join id state)
+    (older : ∀ id lhs rhs : Usize, nodes.val[id.val]? = some (.App lhs rhs) →
+      lhs.val < id.val ∧ rhs.val < id.val)
+    (runSym : ∀ code target, atom code = some target → run (.sym (symbol code.val)) = target)
+    (runApp : ∀ lhs rhs, run (.app lhs rhs) = join (run lhs) (run rhs))
+    (reads : Reads source key column (fun t => (run t).val))
+    (inside : state.val < column.val.length) :
+    guard.ground_sort column state ⦃ verdict => Exact source (.app (.sym key) argument) verdict ⦄ := by
+  obtain ⟨ground, exactTerm, computed⟩ := cached.decoded symbol width older run runSym runApp
+  rw [Runtime.Term.term_unique decoded exactTerm]
+  exact ground_sort_reads_spec source key ground column _ reads state
+    (congrArg UScalar.val computed.symm) inside
+
 private def EmptyPrefix (column : Slice Bool) (count : Nat) : Prop :=
   ∀ state < count, column.val[state]? ≠ some true
 
@@ -257,6 +280,35 @@ theorem ground_different_spec (source : Sorts) (left right : Usize) (a b : GTerm
     ((b.rename (Empty.elim : Empty → Nat)).bind subst)) ↔ (left != right) = true
   rw [ground_bind, ground_bind, ground_disequality_exact, bne_iff_ne]
   exact not_congr interned.symm
+
+/-- Finishing both root visits justifies the live handle comparison even
+when the two operands share cached descendants or equal ground terms. -/
+theorem cached_ground_different_spec (source : Sorts)
+    (symbol : Nat → Sym) (width : Nat) (nodes : Slice Runtime.Term.Node)
+    (canonical : Runtime.Term.CanonicalArena nodes symbol)
+    (atom : Usize → Option Usize) (join : Usize → Usize → Usize)
+    (run : GTerm → Usize) (left right leftState rightState : Usize) (lhs rhs : Pat)
+    (leftAt : Runtime.Term.TermAt nodes symbol width ⟨left, 0#usize⟩ lhs)
+    (rightAt : Runtime.Term.TermAt nodes symbol width ⟨right, 0#usize⟩ rhs)
+    (leftCache : Runtime.Term.Ground.ValueAt nodes atom join left leftState)
+    (rightCache : Runtime.Term.Ground.ValueAt nodes atom join right rightState)
+    (older : ∀ id l r : Usize, nodes.val[id.val]? = some (.App l r) → l.val < id.val ∧ r.val < id.val)
+    (runSym : ∀ code target, atom code = some target → run (.sym (symbol code.val)) = target)
+    (runApp : ∀ l r, run (.app l r) = join (run l) (run r)) :
+    guard.ground_different left right ⦃ verdict => Exact source (.app (.app (.sym neSym) lhs) rhs) verdict ⦄ := by
+  obtain ⟨a, decodedLeft, _⟩ := leftCache.decoded symbol width older run runSym runApp
+  obtain ⟨b, decodedRight, _⟩ := rightCache.decoded symbol width older run runSym runApp
+  rw [Runtime.Term.term_unique leftAt decodedLeft, Runtime.Term.term_unique rightAt decodedRight]
+  apply ground_different_spec source left right a b
+  constructor
+  · intro same
+    subst right
+    have terms := Runtime.Term.term_unique decodedLeft decodedRight
+    simpa only [ground_bind] using congrArg (fun p : Pat => p.bind (fun _ => a)) terms
+  · intro same
+    subst b
+    exact canonical.same_term_id (a := ⟨left, 0#usize⟩) (b := ⟨right, 0#usize⟩)
+      rfl decodedLeft decodedRight
 
 theorem drop_of_false {source : Sorts} {constraint : Pat} (span : Span) (present : constraint ∈ span.c)
     (decided : Exact source constraint false) : span.denAt source.interp = ∅ :=

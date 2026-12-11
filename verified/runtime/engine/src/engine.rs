@@ -2,7 +2,7 @@
 
 use crate::join_index::{head_key, Candidates, HeadIndex, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
-use crate::validation::PreparedSorts;
+use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
     begin_component, can_close, component_input_ready, input_progress, note_row_work,
@@ -375,6 +375,7 @@ impl Work {
 pub struct Engine {
     plan: Plan,
     sorts: PreparedSorts,
+    ground_states: GroundStates,
     root: Option<usize>,
     table_ids: HashMap<Demand, usize>,
     tables: Vec<Table>,
@@ -573,6 +574,7 @@ impl Engine {
         let mut engine = Self {
             plan,
             sorts,
+            ground_states: GroundStates::default(),
             root: None,
             table_ids: HashMap::new(),
             tables: Vec::new(),
@@ -1008,7 +1010,7 @@ impl Engine {
             state,
         } = reduction;
         match state
-            .step(&self.sorts, &self.plan.arena)
+            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
             .map_err(|_| EngineError::ConstraintKernel)?
         {
             ReductionStep::Pending(state) => {

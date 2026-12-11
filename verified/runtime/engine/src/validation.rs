@@ -19,7 +19,7 @@ use rwlog_sorts::{
     tree_cardinality::{self, Production},
     tree_cardinality_synth,
 };
-use rwlog_term::{Node, TermId};
+use rwlog_term::{ground, Node, TermId};
 
 /// Resource limits for deciding source sort admissibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,7 +358,6 @@ impl PreparedSorts {
         ConstraintJob {
             phase: ConstraintPhase::Read(term),
             frames: Vec::new(),
-            states: HashMap::new(),
         }
     }
 
@@ -412,20 +411,54 @@ enum ConstraintPhase {
     Ready(ConstraintStep),
 }
 
-enum GroundFrame {
-    Visit(TermId),
-    Apply {
-        term: TermId,
-        left: TermId,
-        right: TermId,
-    },
+/// Evaluated ground states belong to the immutable arena prefix and the
+/// query's prepared sort table. All suspended row checks share this index.
+#[derive(Default)]
+pub(crate) struct GroundStates(HashMap<TermId, usize>);
+
+impl ground::Storage for GroundStates {
+    fn find(&self, term: TermId) -> Option<usize> {
+        self.0.get(&term).copied()
+    }
+
+    fn record(&mut self, term: TermId, state: usize) -> bool {
+        if self.0.try_reserve(1).is_err() {
+            return false;
+        }
+        self.0.insert(term, state);
+        true
+    }
+
+    fn pop(frames: &mut Vec<ground::GroundFrame>) -> Option<ground::GroundFrame> {
+        frames.pop()
+    }
+
+    fn reserve_branch(frames: &mut Vec<ground::GroundFrame>) -> bool {
+        frames.try_reserve(3).is_ok()
+    }
+}
+
+struct SortMachine<'a> {
+    sorts: &'a PreparedSorts,
+    arena: &'a Arena,
+}
+
+impl ground::Transitions for SortMachine<'_> {
+    fn atom(&self, symbol: usize) -> Option<usize> {
+        self.arena
+            .contains_symbol(symbol)
+            .then(|| self.sorts.atom_state(symbol))
+    }
+
+    fn apply(&self, left: usize, right: usize) -> usize {
+        self.sorts.apply_state(left, right)
+    }
 }
 
 /// A charged bottom-up observation of one instantiated constraint.
 pub(crate) struct ConstraintJob {
     phase: ConstraintPhase,
-    frames: Vec<GroundFrame>,
-    states: HashMap<TermId, usize>,
+    frames: Vec<ground::GroundFrame>,
 }
 
 fn checked_node(arena: &Arena, term: TermId) -> Result<Node, ConstraintError> {
@@ -448,6 +481,7 @@ impl ConstraintJob {
         &mut self,
         sorts: &PreparedSorts,
         arena: &Arena,
+        states: &mut GroundStates,
         work: &mut usize,
     ) -> Result<ConstraintStep, ConstraintError> {
         loop {
@@ -458,11 +492,16 @@ impl ConstraintJob {
                 return Ok(ConstraintStep::Pending);
             }
             *work -= 1;
-            self.step(sorts, arena)?;
+            self.step(sorts, arena, states)?;
         }
     }
 
-    fn step(&mut self, sorts: &PreparedSorts, arena: &Arena) -> Result<(), ConstraintError> {
+    fn step(
+        &mut self,
+        sorts: &PreparedSorts,
+        arena: &Arena,
+        states: &mut GroundStates,
+    ) -> Result<(), ConstraintError> {
         match self.phase {
             ConstraintPhase::Read(term) => match checked_node(arena, term)? {
                 Node::Var(_) => self.follow(guard::classify(Head::Open))?,
@@ -498,7 +537,7 @@ impl ConstraintJob {
                 }
             },
             ConstraintPhase::Ground(check) => {
-                self.ground_step(sorts, arena, check)?;
+                self.ground_step(sorts, arena, states, check)?;
             }
             ConstraintPhase::Ready(_) => {}
         }
@@ -513,73 +552,47 @@ impl ConstraintJob {
                 self.frames
                     .try_reserve(1)
                     .map_err(|_| ConstraintError::Capacity)?;
-                self.frames.push(GroundFrame::Visit(argument));
+                self.frames.push(ground::GroundFrame::Visit(argument));
                 ConstraintPhase::Ground(GroundCheck::Sort { column, argument })
             }
             Route::Different(left, right) => {
                 self.frames
                     .try_reserve(2)
                     .map_err(|_| ConstraintError::Capacity)?;
-                self.frames.push(GroundFrame::Visit(right));
-                self.frames.push(GroundFrame::Visit(left));
+                self.frames.push(ground::GroundFrame::Visit(right));
+                self.frames.push(ground::GroundFrame::Visit(left));
                 ConstraintPhase::Ground(GroundCheck::Different { left, right })
             }
         };
         Ok(())
     }
 
-    fn remember(&mut self, term: TermId, state: usize) -> Result<(), ConstraintError> {
-        self.states
-            .try_reserve(1)
-            .map_err(|_| ConstraintError::Capacity)?;
-        self.states.insert(term, state);
-        Ok(())
-    }
-
-    fn state(&self, term: TermId) -> Result<usize, ConstraintError> {
-        self.states
-            .get(&term)
-            .copied()
-            .ok_or(ConstraintError::Malformed)
-    }
-
     fn ground_step(
         &mut self,
         sorts: &PreparedSorts,
         arena: &Arena,
+        states: &mut GroundStates,
         check: GroundCheck,
     ) -> Result<(), ConstraintError> {
-        match self.frames.pop() {
-            Some(GroundFrame::Visit(term)) if !self.states.contains_key(&term) => {
-                match checked_node(arena, term)? {
-                    Node::Var(_) => self.phase = ConstraintPhase::Ready(ConstraintStep::Residual),
-                    Node::Sym(symbol) => self.remember(term, sorts.atom_state(symbol))?,
-                    Node::App(left, right) => {
-                        self.frames
-                            .try_reserve(3)
-                            .map_err(|_| ConstraintError::Capacity)?;
-                        self.frames.push(GroundFrame::Apply { term, left, right });
-                        self.frames.push(GroundFrame::Visit(right));
-                        self.frames.push(GroundFrame::Visit(left));
-                    }
-                }
+        let machine = SortMachine { sorts, arena };
+        match ground::step(arena.nodes(), &machine, states, &mut self.frames) {
+            ground::GroundProgress::Pending => {}
+            ground::GroundProgress::Open => {
+                self.phase = ConstraintPhase::Ready(ConstraintStep::Residual);
             }
-            Some(GroundFrame::Visit(_)) => {}
-            Some(GroundFrame::Apply { term, left, right }) => {
-                self.remember(
-                    term,
-                    sorts.apply_state(self.state(left)?, self.state(right)?),
-                )?;
-            }
-            None => {
+            ground::GroundProgress::Done => {
                 let holds = match check {
                     GroundCheck::Sort { column, argument } => {
-                        guard::ground_sort(&sorts.members[column], self.state(argument)?)
+                        let state = ground::Storage::find(states, argument)
+                            .ok_or(ConstraintError::Malformed)?;
+                        guard::ground_sort(&sorts.members[column], state)
                     }
                     GroundCheck::Different { left, right } => guard::ground_different(left, right),
                 };
                 self.phase = ConstraintPhase::Ready(ConstraintStep::Holds(holds));
             }
+            ground::GroundProgress::Invalid => return Err(ConstraintError::Malformed),
+            ground::GroundProgress::Capacity => return Err(ConstraintError::Capacity),
         }
         Ok(())
     }
@@ -805,16 +818,17 @@ mod tests {
 
     fn result(sorts: &PreparedSorts, arena: &Arena, constraint: TermId) -> ConstraintStep {
         let mut job = sorts.start_constraint(constraint);
+        let mut states = GroundStates::default();
         assert_eq!(
-            job.advance(sorts, arena, &mut 0),
+            job.advance(sorts, arena, &mut states, &mut 0),
             Ok(ConstraintStep::Pending)
         );
         for _ in 0..50 {
             let mut budget = 1;
-            let value = job.advance(sorts, arena, &mut budget).unwrap();
+            let value = job.advance(sorts, arena, &mut states, &mut budget).unwrap();
             assert_eq!(budget, 0);
             if value != ConstraintStep::Pending {
-                assert_eq!(job.advance(sorts, arena, &mut 0), Ok(value));
+                assert_eq!(job.advance(sorts, arena, &mut states, &mut 0), Ok(value));
                 return value;
             }
         }
@@ -1052,6 +1066,47 @@ mod tests {
         assert_eq!(
             result(&checker, arena, constraint),
             ConstraintStep::Residual
+        );
+    }
+
+    #[test]
+    fn a_second_guard_job_reuses_ground_states_across_pauses() {
+        let program = sorts(vec![(
+            "All".into(),
+            SourceSortDef {
+                cases: Vec::new(),
+                rest: Some((Vec::new(), None)),
+            },
+        )]);
+        let mut plan = Plan::compile(program, Expr::Zero);
+        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        let sort = sym(&mut plan.arena, "All");
+        let leaf = sym(&mut plan.arena, "leaf");
+        let pair = app(&mut plan.arena, leaf, leaf);
+        let root = app(&mut plan.arena, pair, pair);
+        let guard = app(&mut plan.arena, sort, root);
+        let mut states = GroundStates::default();
+
+        let mut first = checker.start_constraint(guard);
+        assert_eq!(
+            first.advance(&checker, &plan.arena, &mut states, &mut 4),
+            Ok(ConstraintStep::Pending),
+        );
+
+        // Start before the first walk finishes. Only the root visit and final
+        // observation remain after the first job publishes its cached states.
+        let mut second = checker.start_constraint(guard);
+        assert_eq!(
+            second.advance(&checker, &plan.arena, &mut states, &mut 2),
+            Ok(ConstraintStep::Pending),
+        );
+        assert_eq!(
+            first.advance(&checker, &plan.arena, &mut states, &mut 32),
+            Ok(ConstraintStep::Holds(true)),
+        );
+        assert_eq!(
+            second.advance(&checker, &plan.arena, &mut states, &mut 2),
+            Ok(ConstraintStep::Holds(true)),
         );
     }
 
