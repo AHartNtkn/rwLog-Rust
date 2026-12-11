@@ -22,3 +22,6 @@ import RwLog.Optimized.Portfolio
 import RwLog.Optimized.ExceptionInclusion
 import RwLog.Optimized.FiniteSolver
 import RwLog.Optimized.ParallelClosure
+import RwLog.Optimized.FailureReplay
+import RwLog.Optimized.GradeBuckets
+import RwLog.Optimized.ProducerStreams

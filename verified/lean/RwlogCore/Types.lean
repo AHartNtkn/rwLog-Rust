@@ -251,6 +251,34 @@ inductive finite_factors.BoolDomain where
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
 
+/-- [rwlog_core::finite_solver::Gate]
+    Source: 'src/finite_solver.rs', lines 4:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.Gate where
+| Const : Bool → finite_solver.Gate
+| Input : Std.Usize → finite_solver.Gate
+| Neg : Std.Usize → finite_solver.Gate
+| Conj : Std.Usize → Std.Usize → finite_solver.Gate
+| Xor : Std.Usize → Std.Usize → finite_solver.Gate
+
+/-- [rwlog_core::finite_solver::CircuitError]
+    Source: 'src/finite_solver.rs', lines 13:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.CircuitError where
+| InvalidOutput : finite_solver.CircuitError
+| InvalidGate : Std.Usize → finite_solver.CircuitError
+| WidthLimit : finite_solver.CircuitError
+
+/-- [rwlog_core::finite_solver::Circuit]
+    Source: 'src/finite_solver.rs', lines 21:0-25:1
+    Visibility: public -/
+structure finite_solver.Circuit where
+  inputs : Std.Usize
+  gates : Slice finite_solver.Gate
+  output : Std.Usize
+
 /-- [rwlog_core::grade_frontier::Proof]
     Source: 'src/grade_frontier.rs', lines 11:0-15:1
     Visibility: public -/
@@ -509,5 +537,22 @@ structure word_automata.VisitIndex where
   nodes : alloc.vec.Vec word_automata.VisitNode
   left_width : Std.Usize
   right_width : Std.Usize
+
+/-- [rwlog_core::word_plan::WordSymbols]
+    Source: 'src/word_plan.rs', lines 12:0-16:1
+    Visibility: public -/
+structure word_plan.WordSymbols where
+  nil : Std.U32
+  zero : Std.U32
+  one : Std.U32
+
+/-- [rwlog_core::word_plan::Decision]
+    Source: 'src/word_plan.rs', lines 19:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_plan.Decision where
+| DecidedEmpty : Bool → word_plan.Decision
+| Unsupported : word_plan.Decision
+| CapacityLimit : word_plan.Decision
 
 end rwlog_core

@@ -137,3 +137,21 @@ info: 'RwLogVerified.startPlannedSearch_preserves_reference_completion' depends 
 
 /-- info: 'RwLogVerified.SortDecision.holds_ground_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.SortDecision.holds_ground_spec
+
+/-- info: 'RwLogVerified.WordPlan.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordPlan.try_empty_spec
+
+/-- info: 'RwLogVerified.FiniteSolver.solve_encoded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteSolver.solve_encoded_spec
+
+/-- info: 'RwLogVerified.FiniteSolver.solve_decision_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteSolver.solve_decision_spec
+
+/-- info: 'RwLogVerified.GradeFrontier.release_exact_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeFrontier.release_exact_spec
+
+/-- info: 'RwLogVerified.SourceValidation.check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SourceValidation.check_spec
+
+/-- info: 'RwLogVerified.SourceValidation.check_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SourceValidation.check_wellFormed_spec

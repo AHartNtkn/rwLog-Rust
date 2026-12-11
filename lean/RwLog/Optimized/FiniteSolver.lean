@@ -112,8 +112,9 @@ private theorem known_total {bits : List Bool} (hlen : bits.length = n) (i : Fin
   have hi : i.val < bits.length := hlen.symm ▸ i.isLt
   simp [assignment, List.getElem?_eq_getElem hi]
 
-/-- Return a witness and count the circuit evaluations at visited search nodes. -/
-private def solveFrom (c : Circuit n) (fixed : List Bool) (remaining : Nat) : Option (List Bool) × Nat :=
+/-- Continue from a fixed prefix with the given number of undecided inputs.
+The complete solver starts with an empty prefix and the circuit arity. -/
+def solveFrom (c : Circuit n) (fixed : List Bool) (remaining : Nat) : Option (List Bool) × Nat :=
   match c.propagate (fun i => fixed[i.val]?) with
   | some true => (some (fixed ++ List.replicate remaining false), 1)
   | some false => (none, 1)
@@ -201,7 +202,7 @@ theorem nodeBound_eq (k : Nat) : nodeBound k = 2 ^ (k + 1) - 1 := by
     have hp : 0 < 2 ^ (k + 1) := Nat.pow_pos (by decide)
     omega
 
-private theorem solveFrom_visited_le (c : Circuit n) (fixed : List Bool) (remaining : Nat) :
+theorem solveFrom_visited_le (c : Circuit n) (fixed : List Bool) (remaining : Nat) :
     (solveFrom c fixed remaining).2 ≤ nodeBound remaining := by
   induction remaining generalizing fixed with
   | zero =>

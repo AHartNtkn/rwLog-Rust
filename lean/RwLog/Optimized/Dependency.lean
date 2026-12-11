@@ -18,7 +18,7 @@ def mentioned (P : Program) (q : Rel) : List Name :=
 
 def carrier (P : Program) (q : Rel) : Finset Name := (mentioned P q).toFinset
 
-private theorem body_eq_zero_or_mem (P : Program) (name : Name) :
+theorem body_eq_zero_or_mem (P : Program) (name : Name) :
     P.body name = .zero ∨ (name, P.body name) ∈ P.defs := by
   unfold ProgramOf.body
   cases h : P.defs.lookup name with

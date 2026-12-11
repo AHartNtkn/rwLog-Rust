@@ -99,3 +99,22 @@ info: 'RwLog.Optimized.GradeFrontier.Frontier.advanceWith_successful' depends on
 
 /-- info: 'RwLog.Optimized.FiniteSolver.solve_none_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.FiniteSolver.solve_none_iff
+
+/-- info: 'RwLog.Optimized.FailureReplay.checkReuse_source_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FailureReplay.checkReuse_source_empty
+
+/-- info: 'RwLog.Optimized.GradeBuckets.start_read_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GradeBuckets.start_read_spec
+
+/-- info: 'RwLog.Optimized.GradeBuckets.run_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GradeBuckets.run_preserves
+
+/--
+info: 'RwLog.Optimized.ProducerStreams.resumed_after_reclaim_coverage' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.ProducerStreams.resumed_after_reclaim_coverage
+
+/-- info: 'RwLog.Optimized.ProducerStreams.unrelated_prefix_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ProducerStreams.unrelated_prefix_work

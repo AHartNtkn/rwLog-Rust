@@ -20,3 +20,7 @@ import RwLogVerified.WordAutomata
 import RwLogVerified.WordAutomataProduct
 import RwLogVerified.WordAutomataRows
 import RwLogVerified.SortDecision
+import RwLogVerified.GradeFrontier
+import RwLogVerified.WordPlan
+import RwLogVerified.FiniteSolver
+import RwLogVerified.SourceValidation
