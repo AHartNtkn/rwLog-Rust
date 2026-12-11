@@ -835,3 +835,93 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.CanonicalMapJoin.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.CanonicalMapJoin.source_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.preimageFormula_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.preimageFormula_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.preimageFormula_declined' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.preimageFormula_declined
+
+/-- info: 'RwLog.Optimized.MsoTree.treeSentence_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.treeSentence_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.checkOutputCover_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.checkOutputCover_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.checkFiniteEquivalent_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.checkFiniteEquivalent_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.outputCatalog_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.outputCatalog_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.rankedViews_of_checkDomain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.rankedViews_of_checkDomain
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.renders_evaluateTree_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.renders_evaluateTree_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.checkBoundedEquivalent_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.checkBoundedEquivalent_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.checkBoundedEquivalent_decides' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.checkBoundedEquivalent_decides
+
+/-- info: 'RwLog.Optimized.MacroTree.LookaheadMachine.evaluate_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.LookaheadMachine.evaluate_node
+
+/-- info: 'RwLog.Optimized.MacroTree.LookaheadMachine.preimage_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.LookaheadMachine.preimage_run
+
+/-- info: 'RwLog.Optimized.MacroTree.LookaheadMachine.restricted_preimage_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.LookaheadMachine.restricted_preimage_accepts
+
+/-- info: 'RwLog.Optimized.MacroTree.LookaheadMachine.restricted_preimage_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.LookaheadMachine.restricted_preimage_empty
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.follow_injective' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.follow_injective
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.pathLength_lt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.pathLength_lt
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.buildAt_exists' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.buildAt_exists
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.buildAt_address' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.buildAt_address
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_checked' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_checked
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_finiteView' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_finiteView
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compilePreimage_reconstructed_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compilePreimage_reconstructed_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compilePreimage_evaluateTree_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compilePreimage_evaluateTree_exact
+
+/-- info: 'RwLog.Optimized.TreeAutomata.FiniteTerm.accepts_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.FiniteTerm.accepts_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.RegularPreimages.preimage_singleton' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.RegularPreimages.preimage_singleton
+
+/-- info: 'RwLog.Optimized.MacroTree.RegularPreimages.covers_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.RegularPreimages.covers_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.RegularPreimages.tryEquivalent_decides' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.RegularPreimages.tryEquivalent_decides
+
+/-- info: 'RwLog.Optimized.MacroTree.RegularPreimages.tryEquivalent_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.RegularPreimages.tryEquivalent_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.UnaryExpansion.reconstruct_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.UnaryExpansion.reconstruct_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.UnaryExpansion.outputChain_encode' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.UnaryExpansion.outputChain_encode
+
+/-- info: 'RwLog.Optimized.MsoTree.UnaryExpansion.compile_tree_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.UnaryExpansion.compile_tree_source

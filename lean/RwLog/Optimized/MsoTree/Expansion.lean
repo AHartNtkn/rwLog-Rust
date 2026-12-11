@@ -1,4 +1,5 @@
 import RwLog.Optimized.MsoTree.Pullback
+import RwLog.Optimized.MsoTree.Reconstruction
 import RwLog.Optimized.MacroTree.UnarySource.Compile
 
 /-! A finite-copy MSO presentation of the checked unary source compiler. -/
@@ -180,7 +181,7 @@ theorem child_rank_iff {stride depth : Nat} {output : Relations 2 (stride + 1) 1
     have only : slot = 0 := Subsingleton.elim _ _
     exact only ▸ edge
 
-def outputArity (label : Fin 2) : Nat := label.val
+abbrev outputArity (label : Fin 2) : Nat := label.val
 
 theorem expansion_ranked {stride depth : Nat} {output : Relations 2 (stride + 1) 1 (depth + 1)}
     (evaluated : (expansion stride).evaluate (input depth) = some output) :
@@ -277,5 +278,106 @@ theorem compile_source (shape : Shape) (program : Program) (name : Name) (depth 
 #guard match (expansion 0).evaluateChecked outputArity (input 3) with
   | .ranked _ root => root == (0, 3)
   | _ => false
+
+open MacroTree
+
+private theorem viewed_size {stride depth : Nat} {output : Relations 2 (stride + 1) 1 (depth + 1)}
+    (evaluated : (expansion stride).evaluate (input depth) = some output)
+    (tree : Tree outputArity) (assign : Fin tree.addresses.length → Level stride depth)
+    (view : FiniteView output.structure tree.flatten assign) : tree.addresses.length = stride * depth + 1 := by
+  let ordinal : Fin tree.addresses.length → Fin (stride * depth + 1) := fun index =>
+    ⟨rank (assign index), Nat.lt_succ_of_le (rank_bound ((active_exact evaluated _).mp (view.active index)))⟩
+  have injective : Function.Injective ordinal := fun _ _ same => view.unique
+    (rank_unique ((active_exact evaluated _).mp (view.active _)) ((active_exact evaluated _).mp (view.active _))
+      (congrArg Fin.val same))
+  have surjective : Function.Surjective ordinal := by
+    intro i
+    obtain ⟨vertex, live, equal⟩ := rank_coverage stride depth i.val (Nat.le_of_lt_succ i.isLt)
+    obtain ⟨index, found⟩ := view.covers vertex ((active_exact evaluated _).mpr live)
+    refine ⟨index, Fin.ext ?_⟩
+    change rank (assign index) = i.val
+    rw [found, equal]
+  simpa only [Fintype.card_fin] using Fintype.card_congr (Equiv.ofBijective ordinal ⟨injective, surjective⟩)
+
+def outputChain : Nat → Tree outputArity
+  | 0 => .node 0 Fin.elim0
+  | n + 1 => .node 1 (fun _ => outputChain n)
+
+private theorem outputChain_complete (tree : Tree outputArity) : ∃ n, outputChain n = tree := by
+  induction tree with
+  | node label children ih =>
+    by_cases zero : label = 0
+    · subst label
+      exact ⟨0, congrArg (Tree.node 0) (funext fun i => i.elim0)⟩
+    · have one : label = 1 := by
+        have bound := label.isLt
+        have nonzero : label.val ≠ 0 := fun val => zero (Fin.ext val)
+        exact Fin.ext (by omega)
+      subst label
+      obtain ⟨n, branch⟩ := ih (0 : Fin 1)
+      refine ⟨n + 1, congrArg (Tree.node 1) (funext fun i => ?_)⟩
+      have bound : i.val < 1 := i.isLt
+      obtain rfl : i = (0 : Fin 1) := Fin.ext (by change i.val = 0; omega)
+      exact branch
+
+private theorem outputChain_size (n : Nat) : (outputChain n).addresses.length = n + 1 := by
+  rw [Tree.addresses, Tree.markedPaths_length]
+  induction n with
+  | zero =>
+    change markCount (fun _ => true) (.node (arity := outputArity) 0 Fin.elim0) = 1
+    rw [markCount, Tree.fold_node]
+    rfl
+  | succ n ih =>
+    change markCount (fun _ => true) (.node (arity := outputArity) 1 (fun _ => outputChain n)) = n + 1 + 1
+    rw [markCount, Tree.fold_node]
+    change 1 + (List.ofFn (fun _ : Fin 1 => markCount (fun _ => true) (outputChain n))).sum = _
+    rw [List.ofFn_succ, List.ofFn_zero, List.sum_cons, List.sum_nil, Nat.add_zero, ih]
+    omega
+
+theorem reconstruct_exact {stride depth : Nat} {output : Relations 2 (stride + 1) 1 (depth + 1)}
+    (evaluated : (expansion stride).evaluate (input depth) = some output) :
+    output.reconstruct outputArity = some (outputChain (stride * depth)) := by
+  obtain ⟨root, checked⟩ := (output.check_some_iff outputArity).mpr (expansion_ranked evaluated)
+  obtain ⟨tree, built, view⟩ := output.reconstruct_checked checked
+  obtain ⟨n, rfl⟩ := outputChain_complete tree
+  have size := viewed_size evaluated _ _ view
+  rw [outputChain_size] at size
+  rwa [Nat.succ.inj size] at built
+
+def outputSymbol (shape : Shape) (label : Fin 2) : Sym :=
+  if label = 0 then shape.output.zero else shape.output.successor
+
+theorem outputChain_encode (shape : Shape) (n : Nat) :
+    (outputChain n).encode (outputSymbol shape) = Recurrence.encode shape.output n := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [outputChain, Tree.encode, Tree.fold_node]
+    change Term.mk shape.output.successor (List.ofFn (fun _ : Fin 1 => (outputChain n).encode (outputSymbol shape))) = _
+    rw [List.ofFn_succ, List.ofFn_zero, ih]
+    rfl
+
+def evaluateAtDepth {stride : Nat} (spec : Interpretation Bool 2 (stride + 1) 1) (depth : Nat) : Option (Tree outputArity) :=
+  (spec.evaluate (input depth)).bind (fun output => output.reconstruct outputArity)
+
+theorem compile_tree_source (shape : Shape) (program : Program) (name : Name) (depth : Nat)
+    {compiled : Interpretation Bool 2 (shape.stride + 1) 1} (accepted : compile shape program name = some compiled) :
+    ∃ tree, evaluateAtDepth (stride := shape.stride) compiled depth = some tree ∧
+      ∀ term, (Recurrence.encode shape.input depth, term) ∈ program.pairs (.call name) ↔
+        term = tree.encode (outputSymbol shape) := by
+  obtain ⟨output, root, returned, _, source⟩ := compile_source shape program name depth accepted
+  have facts := compiled.evaluateChecked_spec outputArity (input depth)
+  rw [returned] at facts
+  have evaluated := facts.2.1
+  unfold compile at accepted
+  split at accepted
+  · obtain rfl := Option.some.inj accepted.symm
+    refine ⟨outputChain (shape.stride * depth), ?_, fun term => ?_⟩
+    · rw [evaluateAtDepth, evaluated, Option.bind_some, reconstruct_exact evaluated]
+    · rw [source, outputChain_encode]
+  · contradiction
+
+#guard ((evaluateAtDepth (expansion 3) 2).map (fun tree => tree.addresses.length)) == some 7
+#guard ((evaluateAtDepth (expansion 0) 5).map (fun tree => tree.addresses.length)) == some 1
 
 end RwLog.Optimized.MsoTree.UnaryExpansion
