@@ -174,7 +174,7 @@ inductive Lifecycle where
 | Unscheduled : Lifecycle
 
 /-- [rwlog_agenda::publication::KeyCell]
-    Source: 'agenda/src/publication.rs', lines 4:0-8:1
+    Source: 'agenda/src/publication.rs', lines 8:0-12:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.KeyCell where
@@ -183,7 +183,7 @@ inductive publication.KeyCell where
 | Constraint : Std.Usize → publication.KeyCell
 
 /-- [rwlog_agenda::publication::PublishPhase]
-    Source: 'agenda/src/publication.rs', lines 11:0-16:1
+    Source: 'agenda/src/publication.rs', lines 15:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.PublishPhase where
@@ -193,7 +193,7 @@ inductive publication.PublishPhase where
 | Finish : publication.PublishPhase
 
 /-- [rwlog_agenda::publication::KeyStep]
-    Source: 'agenda/src/publication.rs', lines 18:0-22:1
+    Source: 'agenda/src/publication.rs', lines 22:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.KeyStep where
@@ -203,6 +203,15 @@ inductive publication.KeyStep where
   publication.KeyStep
 | Skip : publication.PublishPhase → publication.KeyStep
 | Finish : publication.KeyStep
+
+/-- Trait declaration: [rwlog_agenda::publication::EdgeIndex]
+    Source: 'agenda/src/publication.rs', lines 30:0-33:1
+    Visibility: public -/
+structure publication.EdgeIndex (Self : Type _) where
+  find : Self → (Std.Usize × publication.KeyCell) → Result (Option
+    Std.Usize)
+  insert : Self → (Std.Usize × publication.KeyCell) → Std.Usize → Result
+    Self
 
 /-- Trait declaration: [rwlog_agenda::queue::Fifo]
     Source: 'agenda/src/queue.rs', lines 7:0-10:1

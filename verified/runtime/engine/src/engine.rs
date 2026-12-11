@@ -5,10 +5,9 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::delivery::{
-    commit_publication, consume_reader, register, wake_reader, DeliveryError,
-    Publication as Published, Reader,
+    consume_reader, register, wake_reader, DeliveryError, Publication as Published, Reader,
 };
-use rwlog_agenda::publication::{next_cell, KeyCell, KeyStep, PublishPhase};
+use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
 use rwlog_agenda::{classify, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
@@ -183,12 +182,6 @@ pub(crate) struct StepRecord {
     pub outstanding_after: Outstanding,
 }
 
-#[derive(Default)]
-struct IndexNode {
-    next: HashMap<KeyCell, usize>,
-    row: Option<usize>,
-}
-
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 struct Demand {
     instruction: usize,
@@ -199,7 +192,7 @@ struct Table {
     demand: Demand,
     inputs: Option<[usize; 2]>,
     rows: AnswerFamily,
-    index: Vec<IndexNode>,
+    index: RowIndex,
     readers: Vec<Reader<Consumer>>,
     left_seen: usize,
     right_seen: usize,
@@ -213,7 +206,7 @@ impl Table {
             demand,
             inputs: None,
             rows: Vec::new(),
-            index: vec![IndexNode::default()],
+            index: RowIndex::default(),
             readers: Vec::new(),
             left_seen: 0,
             right_seen: 0,
@@ -778,13 +771,9 @@ impl Engine {
             KeyStep::Cell(cell, phase) => (Some(cell), phase),
             KeyStep::Skip(phase) => (None, phase),
             KeyStep::Finish => {
-                let leaf = table
-                    .index
-                    .get_mut(work.path)
-                    .ok_or(EngineError::InvalidTask)?;
-                let committed = commit_publication(
+                let committed = table.index.commit(
+                    work.path,
                     &mut table.rows,
-                    &mut leaf.row,
                     table.readers.len(),
                     work.row,
                     self.outstanding,
@@ -807,15 +796,7 @@ impl Engine {
             }
         };
         if let Some(cell) = cell {
-            let parent = table.index.get(work.path).ok_or(EngineError::InvalidTask)?;
-            work.path = if let Some(next) = parent.next.get(&cell) {
-                *next
-            } else {
-                let next = table.index.len();
-                table.index.push(IndexNode::default());
-                table.index[work.path].next.insert(cell, next);
-                next
-            };
+            work.path = table.index.step(work.path, cell)?;
         }
         work.phase = next_phase;
         self.push(Work::Publish(work))?;

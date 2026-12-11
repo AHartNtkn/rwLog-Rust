@@ -471,8 +471,57 @@ def classify
       then ok Lifecycle.Complete
       else ok Lifecycle.Unscheduled
 
+/-- [rwlog_agenda::publication::descend]:
+    Source: 'agenda/src/publication.rs', lines 46:0-66:1
+    Visibility: public -/
+def publication.descend
+  {I : Type _} (EdgeIndexInst : publication.EdgeIndex I)
+  (leaves : alloc.vec.Vec (Option Std.Usize)) (edges : I) (parent : Std.Usize)
+  (cell : publication.KeyCell) :
+  Result ((core.result.Result Std.Usize delivery.DeliveryError) ×
+    (alloc.vec.Vec (Option Std.Usize)) × I)
+  := do
+  let «end» := alloc.vec.Vec.len leaves
+  if parent >= «end»
+  then
+    ok (core.result.Result.Err delivery.DeliveryError.Invalid, leaves, edges)
+  else
+    let o ← EdgeIndexInst.find edges (parent, cell)
+    match o with
+    | none =>
+      if «end» = core.num.Usize.MAX
+      then
+        ok (core.result.Result.Err delivery.DeliveryError.Capacity, leaves,
+          edges)
+      else
+        let leaves1 ← alloc.vec.Vec.push leaves none
+        let edges1 ← EdgeIndexInst.insert edges (parent, cell) «end»
+        ok (core.result.Result.Ok «end», leaves1, edges1)
+    | some child => ok (core.result.Result.Ok child, leaves, edges)
+
+/-- [rwlog_agenda::publication::commit_leaf]:
+    Source: 'agenda/src/publication.rs', lines 68:0-80:1
+    Visibility: public -/
+def publication.commit_leaf
+  {Row : Type _} (leaves : alloc.vec.Vec (Option Std.Usize)) (path : Std.Usize)
+  (rows : alloc.vec.Vec Row) (readers : Std.Usize) (row : Row)
+  (debt : Outstanding) :
+  Result ((core.result.Result delivery.Committed delivery.DeliveryError) ×
+    (alloc.vec.Vec (Option Std.Usize)) × (alloc.vec.Vec Row))
+  := do
+  let i := alloc.vec.Vec.len leaves
+  if path >= i
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, leaves, rows)
+  else
+    let (o, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) leaves path
+    let (r, rows1, o1) ← delivery.commit_publication rows o readers row debt
+    let leaves1 := index_mut_back o1
+    ok (r, leaves1, rows1)
+
 /-- [rwlog_agenda::publication::next_cell]:
-    Source: 'agenda/src/publication.rs', lines 24:0-52:1
+    Source: 'agenda/src/publication.rs', lines 114:0-142:1
     Visibility: public -/
 def publication.next_cell
   (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
