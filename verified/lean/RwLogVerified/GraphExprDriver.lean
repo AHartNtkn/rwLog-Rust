@@ -125,16 +125,18 @@ structure TapeAt (tape : Tape) : Prop where
   empty : tape.nodes.val[0]? = some .Empty
   fixups : FixupsAt tape.calls.val tape.nodes.val
   call_count : tape.calls.val.length ≤ tape.nodes.val.length
+  ordered : Postorder tape.nodes.val
 
 /-- A root can be read using any term decoder that respects the actual adapter state. -/
-def OpenAt {S : Type} (rep : S → Usize → Pat → Prop) (state : S) (tape : Tape)
-    (address : Usize) (graph : Graph) : Prop :=
-  ∀ term, DecodesTerms rep state term → OpenEncoded term tape.nodes.val tape.calls.val address.val graph
+structure OpenAt {S : Type} (rep : S → Usize → Pat → Prop) (state : S) (tape : Tape)
+    (address : Usize) (graph : Graph) : Prop where
+  inBounds : address.val < tape.nodes.val.length
+  encoded : ∀ term, DecodesTerms rep state term → OpenEncoded term tape.nodes.val tape.calls.val address.val graph
 
 theorem OpenAt.extend {S : Type} {rep : S → Usize → Pat → Prop} {s t : S} {before after : Tape}
     {atLocation : Usize} {graph : Graph} (known : OpenAt rep s before atLocation graph)
     (arena : Preserves rep s t) (append : TapeExtends before after) : OpenAt rep t after atLocation graph :=
-  fun term d => (known term (d.restrict arena)).extend append.1 append.2
+  ⟨known.inBounds.trans_le append.1.length_le, fun term d => (known.encoded term (d.restrict arena)).extend append.1 append.2⟩
 
 
 theorem TapeExtends.refl (tape : Tape) : TapeExtends tape tape :=
@@ -155,12 +157,13 @@ private theorem lookup_appended {T : Type} {old new : List T} (value : T)
   exact List.getElem?_concat_length
 
 theorem TapeAt.extend_nodes {tape : Tape} (known : TapeAt tape) (nodes : Vec Instruction)
-    (ext : tape.nodes.val <+: nodes.val) : TapeAt ⟨nodes, tape.calls⟩ where
+    (ext : tape.nodes.val <+: nodes.val) (ordered : Postorder nodes.val) : TapeAt ⟨nodes, tape.calls⟩ where
   empty := prefix_lookup ext known.empty
   fixups := ⟨fun i hi => by
     obtain ⟨old, left, right, read⟩ := known.fixups.read i hi
     exact ⟨old, left, right, prefix_lookup ext read⟩, known.fixups.unique⟩
   call_count := known.call_count.trans ext.length_le
+  ordered := ordered
 
 private theorem appended_call_at {tape : Tape} (known : TapeAt tape) (after : Tape)
     (address left right : Usize) (decl : Name) (addr : address.val = tape.nodes.val.length)
@@ -180,7 +183,8 @@ private theorem appended_call_at {tape : Tape} (known : TapeAt tape) (after : Ta
       exact List.getElem?_concat_length
     rw [List.getElem?_eq_getElem h] at read
     exact Option.some.inj read
-  refine ⟨⟨prefix_lookup nodesPrefix known.empty, ?_, by rw [nodesLen, callsLen]; exact Nat.succ_le_succ known.call_count⟩, ?_⟩
+  refine ⟨⟨prefix_lookup nodesPrefix known.empty, ?_, by rw [nodesLen, callsLen]; exact Nat.succ_le_succ known.call_count,
+    known.ordered.snoc nodesAppended trivial⟩, ?_⟩
   · constructor
     · intro i hi
       by_cases prior : i < tape.calls.val.length
@@ -335,6 +339,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             step with stack_push_spec currentResults lowering.EMPTY produced producedAt pushRoom
               as ⟨nextResults, nextResultsAt⟩
             have readZero : OpenAt rep currentSink currentTape lowering.EMPTY .empty := by
+              refine ⟨by simpa [lowering.EMPTY] using (List.getElem?_eq_some_iff.mp validTape.empty).1, ?_⟩
               intro term _
               simpa only [lowering.EMPTY, show (0#usize).val = 0 from rfl] using OpenEncoded.empty (term := term) (calls := currentTape.calls.val) validTape.empty
             have m := stack_work_eq suffixAt
@@ -358,16 +363,16 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             simp only [slotDemand] at leftScope rightScope
             step with compile_span_spec adapter valid rep scope footprint correct roots currentSink currentTape.nodes
               raw left right validSink workL workR workC (by omega) (by omega) (by omega) (by omega)
-              as ⟨root, nextSink, nextNodes, validNext, preserve, used, prefixNodes, lengthNodes, meaning⟩
+              as ⟨root, nextSink, nextNodes, validNext, preserve, used, prefixNodes, lengthNodes, rootInside, ordered, meaning⟩
             step with stack_push_spec currentResults root produced producedAt pushRoom as ⟨nextResults, nextResultsAt⟩
             let nextTape : Tape := ⟨nextNodes, currentTape.calls⟩
             have tapeStep : TapeExtends currentTape nextTape := ⟨prefixNodes, ⟨[], by simp [nextTape]⟩⟩
             have m := stack_work_eq suffixAt
             simp only [jobWork, work] at workRoom workBefore
             refine ⟨⟨tail, root :: produced, _, suffixAt, nextResultsAt, validNext, arena.trans preserve,
-              validTape.extend_nodes nextNodes prefixNodes, tapeExt.trans tapeStep, .cons ?_ ?_, restProof,
+              validTape.extend_nodes nextNodes prefixNodes (ordered validTape.ordered), tapeExt.trans tapeStep, .cons ?_ ?_, restProof,
               tailScopes, ?_, ?_, ?_⟩, ?_⟩
-            · exact fun term d => meaning term d currentTape.calls.val
+            · exact ⟨rootInside, fun term d => meaning term d currentTape.calls.val⟩
             · exact List.Forall₂.imp (fun _ _ read => read.extend preserve tapeStep) producedRoots
             · simp only [List.length_cons]; omega
             · change nextNodes.val.length + sumNodes tail = nodeBound; omega
@@ -398,7 +403,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             refine ⟨⟨tail, root :: produced, _, suffixAt, nextResultsAt, validSink, arena,
               nextAt, tapeExt.trans tapeStep, .cons ?_ ?_, restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
-            · exact fun term _ => openCall term
+            · exact ⟨by change root.val < grown.val.length; omega, fun term _ => openCall term⟩
             · exact List.Forall₂.imp (fun _ _ read => read.extend (Preserves.refl rep currentSink) tapeStep) producedRoots
             · simp only [List.length_cons]; omega
             · change grown.val.length + sumNodes tail = nodeBound; omega
@@ -511,12 +516,13 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           have tapeStep : TapeExtends currentTape nextTape := ⟨extra, ⟨[], by simp [nextTape]⟩⟩
           have keep := Preserves.refl rep currentSink
           have read : OpenAt rep currentSink nextTape root (.choice a b) := by
+            refine ⟨(List.getElem?_eq_some_iff.mp (lookup_appended _ appended root address)).1, ?_⟩
             intro term d
             exact .choice (lookup_appended _ appended root address)
-              (leftAt.extend keep tapeStep term d) (rightAt.extend keep tapeStep term d)
+              ((leftAt.extend keep tapeStep).encoded term d) ((rightAt.extend keep tapeStep).encoded term d)
           have grew : grown.val.length = currentTape.nodes.val.length + 1 := by simp [appended]
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validSink, arena,
-            validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
+            validTape.extend_nodes grown extra (validTape.ordered.snoc appended ⟨leftAt.inBounds, rightAt.inBounds⟩), tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
             restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega
@@ -541,12 +547,13 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           have extra : currentTape.nodes.val <+: grown.val := ⟨_, appended.symm⟩
           have tapeStep : TapeExtends currentTape nextTape := ⟨extra, ⟨[], by simp [nextTape]⟩⟩
           have read : OpenAt rep nextSink nextTape root (.both a b) := by
+            refine ⟨(List.getElem?_eq_some_iff.mp (lookup_appended _ appended root address)).1, ?_⟩
             intro term d
             exact .both (lookup_appended _ appended root address)
-              (leftAt.extend keep tapeStep term d) (rightAt.extend keep tapeStep term d)
+              ((leftAt.extend keep tapeStep).encoded term d) ((rightAt.extend keep tapeStep).encoded term d)
           have grew : grown.val.length = currentTape.nodes.val.length + 1 := by simp [appended]
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validNext, arena.trans keep,
-            validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
+            validTape.extend_nodes grown extra (validTape.ordered.snoc appended ⟨leftAt.inBounds, rightAt.inBounds⟩), tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
             restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega
@@ -570,11 +577,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           have tapeStep : TapeExtends currentTape nextTape := ⟨extra, ⟨[], by simp [nextTape]⟩⟩
           have keep := Preserves.refl rep currentSink
           have read : OpenAt rep currentSink nextTape root (.hide 1 graph) := by
+            refine ⟨(List.getElem?_eq_some_iff.mp (lookup_appended _ appended root address)).1, ?_⟩
             intro term d
-            exact .hide (lookup_appended _ appended root address) (bodyAt.extend keep tapeStep term d)
+            exact .hide (lookup_appended _ appended root address) ((bodyAt.extend keep tapeStep).encoded term d)
           have grew : grown.val.length = currentTape.nodes.val.length + 1 := by simp [appended]
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validSink, arena,
-            validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
+            validTape.extend_nodes grown extra (validTape.ordered.snoc appended bodyAt.inBounds), tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
             restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega

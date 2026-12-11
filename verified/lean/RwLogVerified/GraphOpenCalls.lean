@@ -1,5 +1,6 @@
 import RwLogVerified.GraphLowering
 import RwLog.Runtime.OpenCalls
+import Mathlib.Data.List.Induction
 
 /-! The native completion cut appends ordinary graph instructions. Their
 semantics are independent of the stage of external calls. -/
@@ -556,6 +557,61 @@ inductive SourceCell (term : Usize → Pat) (graphs : Nat → Graph) (pc : Nat) 
 def SourceTape (term : Usize → Pat) (graphs : Nat → Graph) (nodes : List Instruction) : Prop :=
   ∀ (pc : Nat) code, nodes[pc]? = some code → SourceCell term graphs pc code
 
+private theorem SourceCell.relabel {term : Usize → Pat} {before after : Nat → Graph}
+    {pc : Nat} {code : Instruction} (old : SourceCell term before pc code)
+    (same : ∀ i ≤ pc, after i = before i) : SourceCell term after pc code := by
+  cases old with
+  | terminal leaf => exact .terminal (by simpa only [same pc le_rfl] using leaf)
+  | call read => exact .call ((same pc le_rfl).trans read)
+  | choice left right read => exact .choice left right (by simp only [same _ le_rfl, same _ left.le, same _ right.le, read])
+  | both left right read => exact .both left right (by simp only [same _ le_rfl, same _ left.le, same _ right.le, read])
+  | hide child read => exact .hide child (by simp only [same _ le_rfl, same _ child.le, read])
+
+/-- A checked postorder tape supplies the graph labels required by the cut builder. -/
+theorem sourceTape_of_postorder (nodes : List Instruction) (ordered : GraphLowering.Postorder nodes)
+    (term : Usize → Pat) (declAt : Nat → Name) : ∃ graphs, SourceTape term graphs nodes := by
+  induction nodes using List.reverseRecOn with
+  | nil => exact ⟨fun _ => .empty, by simp [SourceTape]⟩
+  | append_singleton before code ih =>
+    have prior : GraphLowering.Postorder before := fun pc instruction read =>
+      ordered pc instruction ((List.getElem?_append_left (List.getElem?_eq_some_iff.mp read).1).trans read)
+    obtain ⟨graphs, known⟩ := ih prior
+    have operands := ordered before.length code List.getElem?_concat_length
+    let newest := match code with
+      | .Empty => Graph.empty
+      | .Unit => .unit
+      | .Equation l r => .equation (term l) (term r)
+      | .Domain c => .domain (term c)
+      | .Call _ l r => .call (declAt before.length) l.val r.val
+      | .Choice l r => .choice (graphs l.val) (graphs r.val)
+      | .Both l r => .both (graphs l.val) (graphs r.val)
+      | .Hide n body => .hide n.val (graphs body.val)
+    let updated (pc : Nat) := if pc = before.length then newest else graphs pc
+    have priorLabel (pc : Nat) (earlier : pc < before.length) : updated pc = graphs pc := by
+      simp [updated, Nat.ne_of_lt earlier]
+    refine ⟨updated, ?_⟩
+    intro pc instruction read
+    by_cases earlier : pc < before.length
+    · have source := known pc instruction ((List.getElem?_append_left earlier).symm.trans read)
+      exact source.relabel fun i below => priorLabel i (below.trans_lt earlier)
+    · have inBounds := (List.getElem?_eq_some_iff.mp read).1
+      simp at inBounds
+      have last : pc = before.length := by omega
+      subst pc
+      rw [List.getElem?_concat_length] at read
+      obtain rfl := Option.some.inj read
+      cases code with
+      | Empty => exact .terminal (by simpa [updated, newest] using (Terminal.empty (term := term)))
+      | Unit => exact .terminal (by simpa [updated, newest] using (Terminal.unit (term := term)))
+      | Equation l r => exact .terminal (by simpa [updated, newest] using (Terminal.equation (term := term) l r))
+      | Domain c => exact .terminal (by simpa [updated, newest] using (Terminal.domain (term := term) c))
+      | Call target l r => exact .call (callee := declAt before.length) (by simp [updated, newest])
+      | Choice l r =>
+        exact .choice operands.1 operands.2 (by simp [updated, newest, Nat.ne_of_lt operands.1, Nat.ne_of_lt operands.2])
+      | Both l r =>
+        exact .both operands.1 operands.2 (by simp [updated, newest, Nat.ne_of_lt operands.1, Nat.ne_of_lt operands.2])
+      | Hide n body => exact .hide operands (by simp [updated, newest, Nat.ne_of_lt operands])
+
 private theorem pure_source_at {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph}
     {nodes : List Instruction} (source : SourceTape term graphs nodes) (address : Usize)
     (inside : address.val < nodes.length) (free : CallFree (graphs address.val)) :
@@ -863,5 +919,15 @@ theorem build_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Inter
     change address = nodes.len at atBase
     subst address
     exact meaning
+
+theorem build_postorder_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp)
+    (ordered : GraphLowering.Postorder nodes.val) (declAt : Nat → Name)
+    (empty : nodes.val[open_calls.EMPTY.val]? = some .Empty)
+    (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max) :
+    open_calls.build nodes ⦃ result => ∃ graphs, SourceTape term graphs nodes.val ∧
+      ∀ cut, result = some cut → cut.probes.val.length = nodes.val.length ∧
+        ProbesAt term M nodes.val graphs ⟨nodes.len, cut⟩ ⦄ := by
+  obtain ⟨graphs, typed⟩ := sourceTape_of_postorder nodes.val ordered term declAt
+  exact WP.spec_mono (build_spec nodes term M graphs typed empty room) fun _ cut => ⟨graphs, typed, cut⟩
 
 end RwLogVerified.GraphOpenCalls

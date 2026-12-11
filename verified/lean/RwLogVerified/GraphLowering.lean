@@ -13,6 +13,30 @@ open GraphStack
 
 abbrev Instruction := plan.Instruction
 
+def OperandsBefore (pc : Nat) : Instruction → Prop
+  | .Choice left right | .Both left right => left.val < pc ∧ right.val < pc
+  | .Hide _ body => body.val < pc
+  | _ => True
+
+/-- Structural dependencies precede their uses. Resolved calls may cross the tape. -/
+def Postorder (nodes : List Instruction) : Prop :=
+  ∀ pc instruction, nodes[pc]? = some instruction → OperandsBefore pc instruction
+
+theorem Postorder.snoc {nodes next : List Instruction} {instruction : Instruction}
+    (ordered : Postorder nodes) (appended : next = nodes ++ [instruction])
+    (operands : OperandsBefore nodes.length instruction) : Postorder next := by
+  intro pc stored read
+  rw [appended] at read
+  by_cases earlier : pc < nodes.length
+  · exact ordered pc stored ((List.getElem?_append_left earlier).symm.trans read)
+  · have inBounds := (List.getElem?_eq_some_iff.mp read).1
+    simp at inBounds
+    have last : pc = nodes.length := by omega
+    subst pc
+    rw [List.getElem?_concat_length] at read
+    obtain rfl := Option.some.inj read
+    exact operands
+
 /-- Emission extends the tape by exactly one instruction and returns its address. -/
 theorem emit_spec {T : Type} (nodes : Vec T) (instruction : T)
     (room : nodes.val.length < Usize.max) :
@@ -160,19 +184,27 @@ theorem ConstraintsAt.extend {nodes next : List Instruction} {
   | unit read => exact .unit (prefix_read ext read)
   | cons both domain _ ih => exact .cons (prefix_read ext both) (prefix_read ext domain) ih
 
+theorem ConstraintsAt.inBounds {nodes : List Instruction} {root : Usize} {terms : List Usize}
+    (layout : ConstraintsAt nodes root terms) : root.val < nodes.length := by
+  cases layout with
+  | unit read => exact (List.getElem?_eq_some_iff.mp read).1
+  | cons read _ _ => exact (List.getElem?_eq_some_iff.mp read).1
+
 private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Slice Usize)
     (tail remaining : Usize) (bound : remaining.val ≤ constraints.val.length)
     (room : nodes.val.length + 2 * remaining.val ≤ Usize.max)
     (layout : ConstraintsAt nodes.val tail (constraints.val.drop remaining.val)) :
     lowering.emit_span_loop nodes constraints tail remaining ⦃ out =>
       nodes.val <+: out.1.val ∧ out.1.val.length = nodes.val.length + 2 * remaining.val ∧
+      (Postorder nodes.val → Postorder out.1.val) ∧
       ConstraintsAt out.1.val out.2 constraints.val ⦄ := by
   unfold lowering.emit_span_loop
   apply loop.spec_decr_nat (fun state : Vec Instruction × Usize × Usize => state.2.2.val)
     (fun state => state.2.2.val ≤ constraints.val.length ∧ nodes.val <+: state.1.val ∧
       state.1.val.length + 2 * state.2.2.val = nodes.val.length + 2 * remaining.val ∧
+      (Postorder nodes.val → Postorder state.1.val) ∧
       ConstraintsAt state.1.val state.2.1 (constraints.val.drop state.2.2.val))
-  · rintro ⟨tape, cursor, pending⟩ ⟨hbound, hprefix, hlen, hlayout⟩
+  · rintro ⟨tape, cursor, pending⟩ ⟨hbound, hprefix, hlen, ordered, hlayout⟩
     unfold lowering.emit_span_loop.body
     dsimp only at hbound hprefix hlen hlayout ⊢
     split
@@ -187,7 +219,11 @@ private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Sli
       have rootLen : afterBoth.val.length = tape.val.length + 2 := by simp [rootTape, domainLen]
       have domainPrefix : tape.val <+: afterDomain.val := ⟨_, domainTape.symm⟩
       have rootPrefix : afterDomain.val <+: afterBoth.val := ⟨_, rootTape.symm⟩
-      refine ⟨hi.le, hprefix.trans (domainPrefix.trans rootPrefix), by omega, ?_, by omega⟩
+      have cursorInside := hlayout.inBounds
+      have nextOrder (prior : Postorder nodes.val) : Postorder afterBoth.val :=
+        ((ordered prior).snoc domainTape trivial).snoc rootTape
+          (show domain.val < afterDomain.val.length ∧ cursor.val < afterDomain.val.length from ⟨by omega, by omega⟩)
+      refine ⟨hi.le, hprefix.trans (domainPrefix.trans rootPrefix), by omega, nextOrder, ?_, by omega⟩
       have drop : constraints.val.drop after.val = term :: constraints.val.drop pending.val := by
         rw [hterm, ← List.getElem_cons_drop hi, show after.val + 1 = pending.val by omega]
       rw [drop]
@@ -195,8 +231,8 @@ private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Sli
         (prefix_read rootPrefix (read_appended _ domainTape domainId))
         (hlayout.extend (domainPrefix.trans rootPrefix))
     · have zero : pending.val = 0 := by scalar_tac
-      exact (WP.spec_ok _).mpr ⟨hprefix, by change tape.val.length = _; omega, by simpa [zero] using hlayout⟩
-  · exact ⟨bound, ⟨[], by simp⟩, rfl, layout⟩
+      exact (WP.spec_ok _).mpr ⟨hprefix, by change tape.val.length = _; omega, ordered, by simpa [zero] using hlayout⟩
+  · exact ⟨bound, ⟨[], by simp⟩, rfl, id, layout⟩
 
 /-- A complete span points to its private scope, endpoint equations and ordered constraints. -/
 inductive SpanAt (nodes : List Instruction) (left right : Usize × Usize)
@@ -209,6 +245,11 @@ inductive SpanAt (nodes : List Instruction) (left right : Usize × Usize)
       nodes[rightEq.val]? = some (.Equation right.1 right.2) →
       ConstraintsAt nodes tail constraints → SpanAt nodes left right constraints locals root
 
+theorem SpanAt.inBounds {nodes : List Instruction} {left right : Usize × Usize} {constraints : List Usize}
+    {locals root : Usize} (layout : SpanAt nodes left right constraints locals root) : root.val < nodes.length := by
+  cases layout with
+  | span read _ _ _ _ _ => exact (List.getElem?_eq_some_iff.mp read).1
+
 /-- For each constraint this appends one domain and one conjunction. Six further instructions
 capture the two endpoint equations, empty constraint tail, conjunctions and local binder. -/
 theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
@@ -216,6 +257,7 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
     (room : nodes.val.length + 6 + 2 * constraints.val.length ≤ Usize.max) :
     lowering.emit_span nodes left right constraints locals ⦃ out =>
       nodes.val <+: out.2.val ∧ out.2.val.length = nodes.val.length + 6 + 2 * constraints.val.length ∧
+      (Postorder nodes.val → Postorder out.2.val) ∧
       SpanAt out.2.val left right constraints.val locals out.1 ⦄ := by
   obtain ⟨leftSlot, leftPat⟩ := left
   obtain ⟨rightSlot, rightPat⟩ := right
@@ -232,7 +274,7 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
     rw [allRemaining, List.drop_length]
     exact .unit (read_appended _ hu iu)
   step with emit_span_loop_spec three constraints unit (Slice.len constraints)
-    (by rw [allRemaining]) (by rw [allRemaining]; omega) initial as ⟨closed, tail, spanExt, spanLen, spine⟩
+    (by rw [allRemaining]) (by rw [allRemaining]; omega) initial as ⟨closed, tail, spanExt, spanLen, spanOrder, spine⟩
   rw [allRemaining] at spanLen
   step with emit_spec closed (.Both rightEq tail) (by omega) as ⟨rest, four, irest, hrest⟩
   have l4 : four.val.length = closed.val.length + 1 := by simp [hrest]
@@ -249,12 +291,20 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
   have h56 : five.val <+: six.val := ⟨_, hroot.symm⟩
   have tailExt := h34.trans (h45.trans h56)
   have eqExt := h23.trans (spanExt.trans tailExt)
-  refine ⟨h01.trans (h12.trans eqExt), by change six.val.length = _; omega, ?_⟩
-  exact .span (read_appended _ hroot iroot)
-    (prefix_read h56 (read_appended _ hbody ibody))
-    (prefix_read (h45.trans h56) (read_appended _ hrest irest))
-    (prefix_read (h12.trans eqExt) (read_appended _ hl il))
-    (prefix_read eqExt (read_appended _ hr ir)) (spine.extend tailExt)
+  refine ⟨h01.trans (h12.trans eqExt), by change six.val.length = _; omega, ?_, ?_⟩
+  · intro prior
+    have closedOrder := spanOrder (((prior.snoc hl trivial).snoc hr trivial).snoc hu trivial)
+    have tailInside := spine.inBounds
+    have restOrder := closedOrder.snoc hrest
+      (show rightEq.val < closed.val.length ∧ tail.val < closed.val.length from ⟨by omega, tailInside⟩)
+    have bodyOrder := restOrder.snoc hbody
+      (show leftEq.val < four.val.length ∧ rest.val < four.val.length from ⟨by omega, by omega⟩)
+    exact bodyOrder.snoc hroot (show body.val < five.val.length from by omega)
+  · exact .span (read_appended _ hroot iroot)
+      (prefix_read h56 (read_appended _ hbody ibody))
+      (prefix_read (h45.trans h56) (read_appended _ hrest irest))
+      (prefix_read (h12.trans eqExt) (read_appended _ hl il))
+      (prefix_read eqExt (read_appended _ hr ir)) (spine.extend tailExt)
 
 /-- Interpret tape operands under a fixed term decoding. A separate arena refinement
 supplies the patterns represented by the IDs. -/

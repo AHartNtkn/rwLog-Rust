@@ -196,6 +196,7 @@ theorem compile_span_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : R
     driver.compile_span adapter state nodes raw l r ⦃ out =>
       valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧
       footprint out.2.1 ≤ footprint state + spanArena raw ∧ nodes.val <+: out.2.2.val ∧ out.2.2.val.length = nodes.val.length + 6 + 2 * raw.c.val.length ∧
+      out.1.val < out.2.2.val.length ∧ (Postorder nodes.val → Postorder out.2.2.val) ∧
       ∀ term, DecodesTerms rep out.2.1 term → ∀ calls,
         OpenEncoded term out.2.2.val calls out.1.val (Optimized.compileWith l.val r.val (.span (decodeSpan raw))) ⦄ := by
   unfold driver.compile_span
@@ -223,12 +224,12 @@ theorem compile_span_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : R
     rw [vec_deref]
     simpa only [List.length_map] using compiledConstraints.length_eq
   step with emit_span_spec nodes (leftSlot, leftPat) (rightSlot, rightPat) constraints.deref count
-    (by rw [constraintCount]; exact tapeRoom) as ⟨address, added, tapePrefix, tapeLen, structureAt⟩
+    (by rw [constraintCount]; exact tapeRoom) as ⟨address, added, tapePrefix, tapeLen, ordered, structureAt⟩
   step with correct.note_span roots fromRightSlot address l r validR as ⟨final, validFinal, endKeep, finalSize⟩
   have fromC := slotLKeep.trans (slotRKeep.trans endKeep)
   have fromR := constraintsKeep.trans fromC
   refine ⟨validFinal, firstKeep.trans (Preserves.trans leftKeep (Preserves.trans rightKeep fromR)), by simp only [spanArena]; omega, tapePrefix,
-    by simpa only [constraintCount] using tapeLen, ?_⟩
+    by simpa only [constraintCount] using tapeLen, structureAt.inBounds, ordered, ?_⟩
   intro term decodes calls plan tape
   have leftVar := decodes _ _ ((slotRKeep.trans endKeep) _ _ leftSlotAt)
   have rightVar := decodes _ _ (endKeep _ _ rightSlotAt)

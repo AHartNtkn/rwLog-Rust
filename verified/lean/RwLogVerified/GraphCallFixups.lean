@@ -31,6 +31,36 @@ structure ResolvedPrefix (target : Target) (calls : List Fixup) (before after : 
     after[calls[i].index.val]? = some (.Call ((target calls[i].relation).getD 0#usize) left right)
   unchanged : ∀ address, ¬ Written calls position address → after[address]? = before[address]?
 
+private theorem ResolvedPrefix.changed_call {target : Target} {calls : List Fixup}
+    {before after : List Instruction} {position address : Nat} (resolved : ResolvedPrefix target calls before after position)
+    (records : FixupsAt calls before) (written : Written calls position address) :
+    ∃ old next left right : Usize, before[address]? = some (.Call old left right) ∧
+      after[address]? = some (.Call next left right) := by
+  obtain ⟨i, inside, visited, rfl⟩ := written
+  obtain ⟨old, left, right, stored⟩ := records.read i inside
+  exact ⟨old, _, left, right, stored, resolved.patched i inside visited old left right stored⟩
+
+theorem ResolvedPrefix.preserves_postorder {target : Target} {calls : List Fixup} {before after : List Instruction}
+    {position : Nat} (resolved : ResolvedPrefix target calls before after position) (records : FixupsAt calls before)
+    (ordered : Postorder before) : Postorder after := by
+  intro pc instruction read
+  by_cases written : Written calls position pc
+  · obtain ⟨_, next, left, right, _, stored⟩ := resolved.changed_call records written
+    rw [read] at stored
+    cases Option.some.inj stored
+    exact trivial
+  · exact ordered pc instruction ((resolved.unchanged pc written).symm.trans read)
+
+theorem ResolvedPrefix.preserves_empty {target : Target} {calls : List Fixup} {before after : List Instruction}
+    {position : Nat} (resolved : ResolvedPrefix target calls before after position) (records : FixupsAt calls before)
+    (empty : before[0]? = some .Empty) : after[0]? = some .Empty := by
+  have untouched : ¬ Written calls position 0 := by
+    intro written
+    obtain ⟨old, _, left, right, stored, _⟩ := resolved.changed_call records written
+    rw [empty] at stored
+    cases Option.some.inj stored
+  exact (resolved.unchanged 0 untouched).trans empty
+
 private theorem ResolvedPrefix.start (target : Target) (calls : List Fixup) (nodes : List Instruction) :
     ResolvedPrefix target calls nodes nodes 0 :=
   ⟨rfl, fun _ _ impossible => (Nat.not_lt_zero _ impossible).elim, fun _ _ => rfl⟩
