@@ -1,6 +1,7 @@
 import RwLog.Optimized.MsoTree.Preimage
 import RwLog.Optimized.MsoTree.Validity
-import RwLog.Optimized.MacroTreeEmpty
+import RwLog.Optimized.MacroTree.Discover
+import RwLog.Optimized.MsoTree.Simplify
 
 /-! A whole-domain ranked-output check by automaton emptiness. -/
 
@@ -115,19 +116,19 @@ theorem Interpretation.invalidOutputSentence_exact [DecidableEq Symbol]
     simp
 
 def FiniteMachine.empty [Fintype Symbol] (machine : FiniteMachine inputArity) : Bool :=
-  letI := machine.finite ()
+  letI : Finite machine.State := @Finite.of_fintype _ (machine.finite ())
   letI := machine.equality
-  machine.machine.isEmpty
+  machine.machine.isEmptyDiscovered
 
 theorem FiniteMachine.empty_exact [Fintype Symbol] (machine : FiniteMachine inputArity) :
     machine.empty = true ↔ ∀ tree, machine.accepts tree = false := by
-  let _ := machine.finite ()
+  let _ : Finite machine.State := @Finite.of_fintype _ (machine.finite ())
   let _ := machine.equality
-  exact machine.machine.isEmpty_iff
+  exact machine.machine.isEmptyDiscovered_exact
 
 def Interpretation.checkDomain [Fintype Symbol] [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (inputArity : Symbol → Nat) (outputArity : Fin labels → Nat) : Bool :=
-  ((spec.invalidOutputSentence outputArity).compileClosed inputArity).empty
+  ((spec.invalidOutputSentence outputArity).compileSimplified inputArity).empty
 
 theorem Interpretation.checkDomain_exact [Fintype Symbol] [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (outputArity : Fin labels → Nat) :
@@ -139,12 +140,12 @@ theorem Interpretation.checkDomain_exact [Fintype Symbol] [DecidableEq Symbol]
   · intro rejects tree graph result
     by_contra absent
     have invalid := (spec.invalidOutputSentence_exact outputArity tree).mpr ⟨graph, result, absent⟩
-    have accepts := (Formula.compileClosed_exact _ _).mpr invalid
+    have accepts := (Formula.compileSimplified_exact _ _).mpr invalid
     exact (Bool.eq_false_iff.mp (rejects tree)) accepts
   · intro valid tree
     rw [Bool.eq_false_iff]
     intro accepts
-    have invalid := (Formula.compileClosed_exact _ _).mp accepts
+    have invalid := (Formula.compileSimplified_exact _ _).mp accepts
     obtain ⟨graph, result, absent⟩ := (spec.invalidOutputSentence_exact outputArity tree).mp invalid
     exact absent (valid tree graph result)
 

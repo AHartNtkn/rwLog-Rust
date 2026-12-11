@@ -151,4 +151,22 @@ theorem Interpretation.checkBoundedEquivalent_decides [Fintype Symbol] [Decidabl
 #guard (outputCatalog (fun label : Fin 2 => label.val) 0).length == 0
 #guard (outputCatalog (fun label : Fin 2 => label.val) 3).length == 3
 
+private def leafOutput (selected : Fin 2) : Interpretation Unit 2 1 0 where
+  domain := .truth
+  label _ name := if name = selected then .truth else .negate .truth
+  child _ _ slot := slot.elim0
+
+#guard (leafOutput 0).checkDomain (fun _ => 0) (fun _ => 0)
+#guard (leafOutput 0).checkBoundedEquivalent (leafOutput 0) (fun _ => 0) (fun _ => 0) 1 == some true
+#guard (leafOutput 0).checkBoundedEquivalent (leafOutput 1) (fun _ => 0) (fun _ => 0) 1 == some false
+#guard ((leafOutput 0).checkBoundedEquivalent (leafOutput 0) (fun _ => 0) (fun _ => 0) 0).isNone
+
+private def unaryConstant (selected : Fin 2) : Interpretation Bool 2 1 0 where
+  domain := .truth
+  label _ name := if name = selected then .negate (.chooseNode (.child 0 0 1)) else .negate .truth
+  child _ _ slot := slot.elim0
+
+#guard (unaryConstant 0).checkDomain Bool.toNat (fun _ => 0)
+#guard (unaryConstant 0).checkBoundedEquivalent (unaryConstant 1) Bool.toNat (fun _ => 0) 1 == some false
+
 end RwLog.Optimized.MsoTree

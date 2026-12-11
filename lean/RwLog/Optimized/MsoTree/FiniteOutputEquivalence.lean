@@ -39,19 +39,19 @@ theorem Interpretation.preimageFormula_renders [DecidableEq Symbol]
 
 def Interpretation.compileOutputTree [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (output : Tree outputArity) : FiniteMachine inputArity :=
-  (spec.preimageFormula (treeSentence slots output)).compileClosed inputArity
+  (spec.preimageFormula (treeSentence slots output)).compileSimplified inputArity
 
 theorem Interpretation.compileOutputTree_exact [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (views : spec.HasRankedViews inputArity outputArity)
     (bounded : ∀ label, outputArity label ≤ slots) (input : Tree inputArity) (expected : Tree outputArity) :
     (spec.compileOutputTree (inputArity := inputArity) expected).accepts input = true ↔ spec.Renders input expected := by
-  rw [compileOutputTree, spec.preimageFormula_renders views]
+  rw [compileOutputTree, Formula.compileSimplified_agrees, spec.preimageFormula_renders views]
   simp only [treeSentence_exact slots bounded]
   exact ⟨fun ⟨_, renders, equalTree⟩ => equalTree ▸ renders, fun renders => ⟨expected, renders, rfl⟩⟩
 
 def Interpretation.checkOutputCover [Fintype Symbol] [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (inputArity : Symbol → Nat) (outputs : List (Tree outputArity)) : Bool :=
-  spec.compileDomain.isSubset ((spec.preimageFormula (anyOf (outputs.map (treeSentence slots)))).compileClosed inputArity)
+  spec.compileDomain.isSubset ((spec.preimageFormula (anyOf (outputs.map (treeSentence slots)))).compileSimplified inputArity)
 
 theorem Interpretation.checkOutputCover_exact [Fintype Symbol] [DecidableEq Symbol]
     (spec : Interpretation Symbol labels copies slots) (views : spec.HasRankedViews inputArity outputArity)
@@ -59,7 +59,7 @@ theorem Interpretation.checkOutputCover_exact [Fintype Symbol] [DecidableEq Symb
     spec.checkOutputCover inputArity outputs = true ↔ ∀ (input : Tree inputArity) graph,
       spec.evaluate input.flatten = some graph → ∃ output ∈ outputs, spec.Renders input output := by
   rw [checkOutputCover, FiniteMachine.isSubset_exact]
-  simp only [spec.compileDomain_exact, spec.preimageFormula_renders views, holdsOn_anyOf,
+  simp only [Formula.compileSimplified_agrees, spec.compileDomain_exact, spec.preimageFormula_renders views, holdsOn_anyOf,
     List.mem_map]
   constructor
   · intro every input graph evaluated
@@ -84,6 +84,7 @@ theorem Interpretation.renders_unique [DecidableEq Symbol]
     {first second : Tree outputArity} (one : spec.Renders input first) (two : spec.Renders input second) : first = second := by
   have accepted := (spec.compileOutputTree_exact views bounded input first).mpr one
   obtain ⟨graph, found, assign, view⟩ := two
+  rw [compileOutputTree, Formula.compileSimplified_agrees] at accepted
   have shapeHolds := (spec.preimageFormula_exact (treeSentence slots first) input second found view).mp accepted
   exact ((treeSentence_exact slots bounded first second).mp shapeHolds).symm
 

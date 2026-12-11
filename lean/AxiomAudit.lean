@@ -934,3 +934,81 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.GuardedClosure.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.GuardedClosure.source_exact
+
+/-- info: 'RwLog.Optimized.Table.runDiscovered_done' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.Table.runDiscovered_done
+
+/-- info: 'RwLog.Optimized.Table.discover_eq_saturate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.Table.discover_eq_saturate
+
+/-- info: 'RwLog.Optimized.MacroTree.BottomUp.isEmptyDiscovered_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.BottomUp.isEmptyDiscovered_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Formula.simplify_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Formula.simplify_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Formula.compileSimplified_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Formula.compileSimplified_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.GraphMap.rank' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.GraphMap.rank
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.GraphMap.reconstruct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.GraphMap.reconstruct
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compose_none_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compose_none_iff
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compose_graphMap' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compose_graphMap
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compose_evaluateTree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compose_evaluateTree
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.evaluateTree_none_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.evaluateTree_none_iff
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.preimageFormula_evaluateTree_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.preimageFormula_evaluateTree_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compilePipelinePreimage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compilePipelinePreimage_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedUnary.equivalent_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedUnary.equivalent_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedUnary.topDown_length' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedUnary.topDown_length
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedUnary.equivalent_topDown_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedUnary.equivalent_topDown_exact
+
+/-- info: 'RwLog.Optimized.MutualComposition.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.source_exact
+
+/-- info: 'RwLog.Optimized.MutualComposition.prepare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.prepare_spec
+
+/-- info: 'RwLog.Optimized.MutualComposition.mem_delta' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.mem_delta
+
+/-- info: 'RwLog.Optimized.MutualComposition.mem_next_pending' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.mem_next_pending
+
+/-- info: 'RwLog.Optimized.MutualComposition.candidates_disjoint_later' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.candidates_disjoint_later
+
+/-- info: 'RwLog.Optimized.MutualComposition.run_work_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.run_work_bound
+
+/-- info: 'RwLog.Optimized.MutualComposition.run_resume' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.run_resume
+
+/-- info: 'RwLog.Optimized.MutualComposition.Plan.resume_work_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.Plan.resume_work_bound
+
+/-- info: 'RwLog.Optimized.MutualComposition.Plan.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.Plan.advance_spec
+
+/-- info: 'RwLog.Optimized.MutualComposition.Plan.complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.Plan.complete

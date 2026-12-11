@@ -75,7 +75,8 @@ import RwLog.Optimized.MsoTree.CompileLogic
 import RwLog.Optimized.MsoTree.Preimage
 import RwLog.Optimized.MsoTree.Domain
 import RwLog.Optimized.MsoTree.Equivalence
-import RwLog.Optimized.MsoTree.OutputCatalog
+import RwLog.Optimized.MsoTree.CompositionView
+import RwLog.Optimized.MacroTree.WeightedUnary
 import RwLog.Optimized.MacroTree.FiniteRange
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.UnionFactor
@@ -93,3 +94,5 @@ import RwLog.Optimized.CanonicalMapJoin
 import RwLog.Optimized.ContextSource
 
 import RwLog.Optimized.GuardedClosure
+
+import RwLog.Optimized.MutualComposition

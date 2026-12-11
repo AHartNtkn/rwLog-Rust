@@ -28,12 +28,12 @@ theorem FiniteMachine.sameLanguage_exact [Fintype Symbol] (left right : FiniteMa
     fun equal => ⟨fun tree present => (equal tree) ▸ present, fun tree present => (equal tree).symm ▸ present⟩⟩
 
 def Interpretation.compileDomain [DecidableEq Symbol] {labels copies slots : Nat}
-    (spec : Interpretation Symbol labels copies slots) : FiniteMachine arity := spec.domain.compileClosed arity
+    (spec : Interpretation Symbol labels copies slots) : FiniteMachine arity := spec.domain.compileSimplified arity
 
 theorem Interpretation.compileDomain_exact [DecidableEq Symbol] {labels copies slots : Nat}
     (spec : Interpretation Symbol labels copies slots) (tree : Tree arity) :
     spec.compileDomain.accepts tree = true ↔ ∃ graph, spec.evaluate tree.flatten = some graph := by
-  rw [compileDomain, Formula.compileClosed_exact, ← Formula.holds_flatten]
+  rw [compileDomain, Formula.compileSimplified_exact, ← Formula.holds_flatten]
   have evaluated := spec.evaluate_spec tree.flatten
   cases found : spec.evaluate tree.flatten with
   | none =>
