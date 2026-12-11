@@ -1,6 +1,6 @@
 name = "RwLog"
 allowNonModules = true
-defaultTargets = ["RwLog", "AxiomAudit", "Manifest"]
+defaultTargets = ["RwLog", "AxiomAudit"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -19,8 +19,3 @@ allowNonModules = true
 [[lean_lib]]
 name = "AxiomAudit"
 allowNonModules = true
-
-[[lean_lib]]
-name = "Manifest"
-allowNonModules = true
-globs = ["Manifest.+"]
