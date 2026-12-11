@@ -93,17 +93,17 @@ theorem converse_spec {nm : Option Nat → Sym} {relation : PRel} (report : Repo
   ext p
   exact (RwLog.Optimized.WordPair.Report.mem_swap (WordPair.model (borrowed report) h.checked) p).symm
 
-private theorem first_dfa_spec (table : word_automata.Intersection) :
+theorem first_dfa_spec (table : word_automata.Intersection) :
     word_automata.Intersection.first_dfa table ⦃ view => view = left table ⦄ := by
   unfold word_automata.Intersection.first_dfa word_automata.Intersection.view
   exact (WP.spec_ok _).mpr rfl
 
-private theorem table_size_spec (table : RustDfa) : word_automata.state_count table ⦃ size =>
+theorem table_size_spec (table : RustDfa) : word_automata.state_count table ⦃ size =>
     size.val = table.rows.val.length ⦄ := by
   unfold word_automata.state_count
   exact (WP.spec_ok _).mpr rfl
 
-private theorem alphabets_total (a b : word_automata.Alphabet) :
+theorem alphabets_total (a b : word_automata.Alphabet) :
     word_automata.same_alphabet a b ⦃ result => result = true ↔ a = b ⦄ := by
   cases a
   cases b
@@ -210,7 +210,7 @@ variable {nm : Option Nat → Sym}
 private abbrev langL (a : Report) (ha : WordPair.Checked (borrowed a)) := language (model (leftD a) ha.left)
 private abbrev langR (a : Report) (ha : WordPair.Checked (borrowed a)) := language (model (rightD a) ha.right)
 
-private theorem materialized_language {l r : RustDfa} {hl : Valid l} {hr : Valid r}
+theorem materialized_language {l r : RustDfa} {hl : Valid l} {hr : Valid r}
     {out : word_automata.Intersection} (h : MaterializedAt l r hl hr out) :
     language (model (left out) h.checked.left_valid) = language (model l hl) ∩ language (model r hr) := by
   rw [← language_intersection]

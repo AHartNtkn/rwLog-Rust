@@ -147,6 +147,13 @@ linked or independent word-pair report after the shared validation.
 `synthesis_observation` verifies a behavior signature by evaluating the
 supplied point queries in one retained source snapshot.
 
+`CompetingSearch::start_linearized` runs a checked compiled alternative
+with an independent original cursor. The nonlinear closure and indexed
+triangle entries can complete supported ground source queries and preserve
+pinned service when their checks decline. `word_pair::intersect` carries
+linked equality through the resulting report. `synthesis_point` builds
+verified source observations for a pre-encoded candidate.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

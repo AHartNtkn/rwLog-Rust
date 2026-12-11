@@ -90,3 +90,12 @@ import RwLogVerified.PrefixJoinNative
 import RwLogVerified.LiveCompeting
 import RwLogVerified.SynthesisObservation
 import RwLogVerified.RegularSortStartup
+import RwLogVerified.NonlinearClosure
+import RwLogVerified.PrefixTriangle
+import RwLogVerified.SearchNonlinear
+import RwLogVerified.SynthesisPoint
+import RwLogVerified.WordPairIntersection
+import RwLogVerified.LiveLinearized
+import RwLogVerified.SearchIndexedTriangle
+import RwLogVerified.SortAutomataNative
+import RwLogVerified.LivePinned

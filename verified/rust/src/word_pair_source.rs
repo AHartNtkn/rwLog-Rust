@@ -159,6 +159,64 @@ fn materialize(
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub struct IntersectionWork {
+    pub left_visits: usize,
+    pub right_visits: usize,
+}
+
+/// The exact result owns both reachable endpoint products. Refusals return both inputs.
+pub enum ReportIntersection {
+    Exact(Report, IntersectionWork),
+    IncompatibleAlphabets(Report, Report),
+    Limited(Report, Report, CapacityError),
+}
+
+fn intersection_mode(left: Mode, right: Mode) -> Mode {
+    match (left, right) {
+        (Mode::Independent, Mode::Independent) => Mode::Independent,
+        _ => Mode::Linked,
+    }
+}
+
+fn intersect_tables(
+    left: &Report,
+    right: &Report,
+    capacity: usize,
+) -> Result<(Intersection, Intersection), CapacityError> {
+    let first = materialize(left.left.first_dfa(), right.left.first_dfa(), capacity)?;
+    let second = materialize(left.right.first_dfa(), right.right.first_dfa(), capacity)?;
+    Ok((first, second))
+}
+
+impl Report {
+    /// Intersect corresponding endpoint languages and require equality if either input does.
+    /// Each endpoint product uses the same capacity bound.
+    pub fn intersect(self, right: Self, capacity: usize) -> ReportIntersection {
+        if !same_alphabet(self.alphabet, right.alphabet) {
+            return ReportIntersection::IncompatibleAlphabets(self, right);
+        }
+        match intersect_tables(&self, &right, capacity) {
+            Ok((first, second)) => {
+                let work = IntersectionWork {
+                    left_visits: state_count(first.first_dfa()),
+                    right_visits: state_count(second.first_dfa()),
+                };
+                ReportIntersection::Exact(
+                    Self {
+                        mode: intersection_mode(self.mode, right.mode),
+                        alphabet: self.alphabet,
+                        left: first,
+                        right: second,
+                    },
+                    work,
+                )
+            }
+            Err(error) => ReportIntersection::Limited(self, right, error),
+        }
+    }
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub struct CompositionWork {
     pub middle_visits: usize,
     pub outer_visits: usize,
@@ -694,6 +752,88 @@ mod tests {
         let zero = bit(&mut arena, nil, false);
         assert!(linked.contains(&mut arena, nil, nil));
         assert!(!linked.contains(&mut arena, nil, zero));
+    }
+
+    #[test]
+    fn intersection_combines_endpoint_constraints_and_either_link() {
+        let mut arena = Store::new();
+        let definitions = [
+            body(&mut arena, true, 0, 0),
+            body(&mut arena, true, 1, 2),
+            body(&mut arena, false, 2, 1),
+        ];
+        let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let zero = bit(&mut arena, nil, false);
+        let one = bit(&mut arena, nil, true);
+        let report = |arena: &mut Store, l, r, linked| {
+            let pair = Expr::Seq(
+                Box::new(Expr::Conv(Box::new(generator(0, l)))),
+                Box::new(generator(0, r)),
+            );
+            let query = if linked {
+                let root = arena.root();
+                Expr::And(Box::new(pair), Box::new(span(arena, root, root)))
+            } else {
+                pair
+            };
+            match try_report(arena, &definitions, &query, &[2, 1, 0], SYMBOLS, 3, 2) {
+                Compilation::Exact(report) => report,
+                _ => panic!("both endpoint languages should compile"),
+            }
+        };
+        for left_linked in [false, true] {
+            for right_linked in [false, true] {
+                let left = report(&mut arena, 0, 0, left_linked);
+                let right = report(&mut arena, 1, 1, right_linked);
+                let ReportIntersection::Exact(overlap, work) = left.intersect(right, 2) else {
+                    panic!("both endpoint products fit");
+                };
+                assert_eq!(
+                    work,
+                    IntersectionWork {
+                        left_visits: 2,
+                        right_visits: 2
+                    }
+                );
+                assert!(overlap.contains(&mut arena, nil, nil));
+                assert_eq!(
+                    overlap.contains(&mut arena, nil, zero),
+                    !(left_linked || right_linked)
+                );
+                assert!(!overlap.contains(&mut arena, one, one));
+            }
+        }
+
+        let left = report(&mut arena, 1, 0, false);
+        let right = report(&mut arena, 2, 0, false);
+        let ReportIntersection::Exact(disjoint, _) = left.intersect(right, 2) else {
+            panic!("empty intersection retains a valid symbolic report");
+        };
+        assert!(disjoint.check(2).unwrap().empty);
+
+        let left = report(&mut arena, 0, 1, false);
+        let right = report(&mut arena, 0, 2, false);
+        let ReportIntersection::Limited(left, right, CapacityError::PairLimit) =
+            left.intersect(right, 1)
+        else {
+            panic!("limiting the second product returns both source reports");
+        };
+        assert!(left.contains(&mut arena, nil, nil));
+        assert!(right.contains(&mut arena, nil, one));
+
+        let original = report(&mut arena, 1, 1, false);
+        let other = Report {
+            alphabet: crate::word_automata::alphabet(21, 22, 23).unwrap(),
+            ..report(&mut arena, 1, 1, false)
+        };
+        let ReportIntersection::IncompatibleAlphabets(original, other) =
+            original.intersect(other, 0)
+        else {
+            panic!("different alphabets are refused before exploring any product");
+        };
+        let other_nil = arena.alloc(Node::Sym(21));
+        assert!(original.contains(&mut arena, nil, nil));
+        assert!(other.contains(&mut arena, other_nil, other_nil));
     }
 
     #[test]

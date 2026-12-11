@@ -857,3 +857,78 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.checkedOptimizedSearch_regularSorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.checkedOptimizedSearch_regularSorts_spec
+
+/-- info: 'RwLogVerified.LiveLinearized.start_linearized_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveLinearized.start_linearized_spec
+
+/-- info: 'RwLogVerified.LiveLinearized.audit_linearized' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveLinearized.audit_linearized
+
+/-- info: 'RwLogVerified.LivePinned.start_pinned_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.start_pinned_spec
+
+/-- info: 'RwLogVerified.LivePinned.start_linearized_pinned_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.start_linearized_pinned_spec
+
+/-- info: 'RwLogVerified.LivePinned.PinnedStartAt.observe_pinned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.PinnedStartAt.observe_pinned
+
+/-- info: 'RwLogVerified.LivePinned.PinnedStartAt.covers_reference_derivation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.PinnedStartAt.covers_reference_derivation
+
+/-- info: 'RwLogVerified.LivePinned.PinnedStartAt.covers_reference_emission' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.PinnedStartAt.covers_reference_emission
+
+/-- info: 'RwLogVerified.LivePinned.PinnedStartAt.preserves_reference_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.PinnedStartAt.preserves_reference_completion
+
+/-- info: 'RwLogVerified.LivePinned.completed_equals_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LivePinned.completed_equals_reference
+
+/-- info: 'RwLogVerified.NonlinearClosure.saturate_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NonlinearClosure.saturate_spec
+
+/-- info: 'RwLogVerified.NonlinearClosure.try_close_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NonlinearClosure.try_close_spec
+
+/-- info: 'RwLogVerified.NonlinearClosure.candidate_owner' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NonlinearClosure.candidate_owner
+
+/-- info: 'RwLogVerified.SearchIndexedTriangle.try_join_ticks_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchIndexedTriangle.try_join_ticks_spec
+
+/-- info: 'RwLogVerified.SearchIndexedTriangle.decline_eq_triangle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchIndexedTriangle.decline_eq_triangle
+
+/-- info: 'RwLogVerified.SearchIndexedTriangle.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchIndexedTriangle.advance_spec
+
+/-- info: 'RwLogVerified.SearchNonlinear.observe_nonlinear_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchNonlinear.observe_nonlinear_spec
+
+/-- info: 'RwLogVerified.SearchNonlinear.Retains.advance_pinned_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchNonlinear.Retains.advance_pinned_spec
+
+/-- info: 'RwLogVerified.PrefixTriangle.try_join_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixTriangle.try_join_spec
+
+/-- info: 'RwLogVerified.PrefixTriangle.solve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PrefixTriangle.solve_spec
+
+/-- info: 'RwLogVerified.SynthesisPoint.reserve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisPoint.reserve_spec
+
+/-- info: 'RwLogVerified.SynthesisPoint.prepare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisPoint.prepare_spec
+
+/-- info: 'RwLogVerified.WordPairIntersection.intersect_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairIntersection.intersect_spec
+
+/-- info: 'RwLogVerified.SortAutomataNative.check_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortAutomataNative.check_source_spec
+
+/-- info: 'RwLogVerified.SortAutomataNative.accepts_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortAutomataNative.accepts_source_spec
+
+/-- info: 'RwLogVerified.SortAutomataNative.is_empty_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortAutomataNative.is_empty_source_spec

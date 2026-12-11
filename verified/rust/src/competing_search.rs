@@ -29,6 +29,15 @@ pub enum Init {
     Invalid(Unfolding),
 }
 
+pub enum LinearizedInit {
+    /// `changed` reports whether the alternative compiled the selected definition.
+    Ready {
+        changed: bool,
+        cursor: CompetingSearch,
+    },
+    Invalid(Unfolding),
+}
+
 pub enum Turn {
     Emitted {
         side: Side,
@@ -159,6 +168,36 @@ impl CompetingSearch {
         })
     }
 
+    /// Check the original source, then try to linearize one definition in the
+    /// alternative's private copy. The required cursor uses the original source.
+    pub fn start_linearized(
+        unfolding: Unfolding,
+        query: Expr,
+        required: Policy,
+        alternative: Policy,
+        index: usize,
+    ) -> LinearizedInit {
+        let cursor = match Search::new_checked(unfolding, query) {
+            SearchInit::Ready(cursor) => cursor,
+            SearchInit::Invalid(unfolding) => return LinearizedInit::Invalid(unfolding),
+        };
+        let (changed, other) = cursor.fork_linearized(index);
+        LinearizedInit::Ready {
+            changed,
+            cursor: Self {
+                required: Some(Lane {
+                    search: cursor,
+                    policy: required,
+                }),
+                alternative: Some(Lane {
+                    search: other,
+                    policy: alternative,
+                }),
+                slot: 0,
+            },
+        }
+    }
+
     fn exhausted(&self) -> bool {
         self.required.is_none() && self.alternative.is_none()
     }
@@ -224,6 +263,100 @@ mod tests {
             panic!("the source is a valid productive alias chain");
         };
         cursor
+    }
+
+    fn start_closure(index: usize) -> LinearizedInit {
+        let mut arena = Store::new();
+        let nil = arena.alloc(Node::Nil);
+        let mut seed = Expr::Zero;
+        let mut left = arena.alloc(Node::Sym(0));
+        for name in 1..=5 {
+            let right = arena.alloc(Node::Sym(name));
+            let edge = Expr::Span(Span {
+                l: left,
+                r: right,
+                c: nil,
+            });
+            seed = Expr::Or(Box::new(edge), Box::new(seed));
+            left = right;
+        }
+        let both = Expr::Seq(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
+        let binary = Expr::Or(Box::new(Expr::Call(1)), Box::new(both));
+        CompetingSearch::start_linearized(
+            Unfolding::new(arena, vec![binary, seed]),
+            Expr::Call(0),
+            Policy::Planned(0),
+            Policy::Planned(0),
+            index,
+        )
+    }
+
+    #[test]
+    fn the_linearized_alternative_keeps_its_own_round_sequence() {
+        let LinearizedInit::Ready {
+            changed: true,
+            mut cursor,
+        } = start_closure(0)
+        else {
+            panic!("the shared seed supports checked closure linearization");
+        };
+        let mut original = None;
+        let mut compiled = None;
+        for _ in 0..10 {
+            let Turn::Emitted {
+                side,
+                depth,
+                mut answers,
+                next,
+            } = cursor.tick(Side::Alternative).turn
+            else {
+                panic!("both recursive closures remain open at these depths");
+            };
+            if depth == 4 {
+                let mut count = 0;
+                while let Answers::Cons(_, rest) = answers {
+                    count += 1;
+                    answers = *rest;
+                }
+                match side {
+                    Side::Required => original = Some(count),
+                    Side::Alternative => compiled = Some(count),
+                }
+            }
+            cursor = next;
+        }
+        let (Some(original), Some(compiled)) = (original, compiled) else {
+            panic!("both policies must visit depth four");
+        };
+        assert!(original > compiled && compiled > 5);
+    }
+
+    #[test]
+    fn an_inapplicable_edit_leaves_both_lanes_available() {
+        let LinearizedInit::Ready {
+            changed: false,
+            cursor,
+        } = start_closure(2)
+        else {
+            panic!("an absent edit target declines the optional compilation");
+        };
+        let Turn::Emitted {
+            side: Side::Required,
+            depth: 0,
+            next,
+            ..
+        } = cursor.tick(Side::Alternative).turn
+        else {
+            panic!("the required source round remains available");
+        };
+        assert!(matches!(
+            next.tick(Side::Required).turn,
+            Turn::Emitted {
+                side: Side::Alternative,
+                depth: 0,
+                ..
+            }
+        ));
     }
 
     #[test]

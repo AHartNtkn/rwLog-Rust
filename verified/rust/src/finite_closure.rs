@@ -11,7 +11,7 @@ pub enum Completion {
 
 // Two usize coordinates use usize::BITS / 4 bytes. A Vec cannot have
 // more than isize::MAX bytes of elements.
-const MAX_PAIR_SLOTS: usize = isize::MAX as usize / (usize::BITS as usize / 4);
+pub(crate) const MAX_PAIR_SLOTS: usize = isize::MAX as usize / (usize::BITS as usize / 4);
 
 pub(crate) fn fits_capacity(vertices: usize, pair_capacity: usize) -> bool {
     vertices == 0 || vertices <= pair_capacity / vertices
@@ -56,7 +56,7 @@ pub(crate) fn empty_membership(slots: usize) -> Vec<bool> {
     seen
 }
 
-fn publish(vertices: usize, fact: Fact, seen: &mut [bool], queue: &mut Vec<Fact>) {
+pub(crate) fn publish(vertices: usize, fact: Fact, seen: &mut [bool], queue: &mut Vec<Fact>) {
     let slot = fact.0 * vertices + fact.1;
     if !seen[slot] {
         seen[slot] = true;
@@ -64,7 +64,7 @@ fn publish(vertices: usize, fact: Fact, seen: &mut [bool], queue: &mut Vec<Fact>
     }
 }
 
-fn publish_seeds(vertices: usize, seeds: &[Fact], seen: &mut [bool], queue: &mut Vec<Fact>) {
+pub(crate) fn publish_seeds(vertices: usize, seeds: &[Fact], seen: &mut [bool], queue: &mut Vec<Fact>) {
     let mut index = 0;
     while index < seeds.len() {
         publish(vertices, seeds[index], seen, queue);

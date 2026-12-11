@@ -70,9 +70,12 @@ def LaneAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : R
   | none => True
   | some active => SearchAt nm names P q active.search ∧ PolicySymbolsAt nm P active.policy
 
-def CursorAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel)
-    (state : CompetingSearch) : Prop :=
-  ∀ side, LaneAt nm names P q (lane state side)
+def CursorAtBy (nm : Option Nat → Sym) (names : Nat → Name) (branch : Side → Program)
+    (q : Rel) (state : CompetingSearch) : Prop :=
+  ∀ side, LaneAt nm names (branch side) q (lane state side)
+
+abbrev CursorAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel) :=
+  CursorAtBy nm names (fun _ => P) q
 
 def CanAdvance (nil : Sym) (P : Program) (q : Rel) : Option Lane → Prop
   | none => True
@@ -200,7 +203,7 @@ private theorem run_selected_call (state : CompetingSearch) (side : Side) (slot 
 
 private theorem run_selected_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     {P : Program} {q : Rel} (state : CompetingSearch) (side : Side) (slot : Usize)
-    (hs : CursorAt nm names P q state) (hr : CanAdvance (nm none) P q (lane state side)) :
+    (hs : LaneAt nm names P q (lane state side)) (hr : CanAdvance (nm none) P q (lane state side)) :
     state.run_selected side slot ⦃ SelectedAt nm names P q state side slot ⦄ := by
   rw [run_selected_call]
   unfold competing_search.run_lane
@@ -210,10 +213,9 @@ private theorem run_selected_spec (hnm : Function.Injective nm) (hnames : Functi
     subst cursor
     exact .idle he
   | some active =>
-    have hactive := hs side
-    rw [he] at hactive hr
+    rw [he] at hs hr
     obtain ⟨event, hraw, hcorrect⟩ := resultOfSpec
-      (policy_advance_spec hnm hnames active.search active.policy hactive.1 hactive.2 hr)
+      (policy_advance_spec hnm hnames active.search active.policy hs.1 hs.2 hr)
     dsimp only
     rw [hraw]
     simp only [bind_ok]
@@ -227,23 +229,23 @@ private theorem run_selected_spec (hnm : Function.Injective nm) (hnames : Functi
       subst cursor
       exact .event active _ he hraw hcorrect
 
-inductive TickAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel)
+inductive TickAtBy (nm : Option Nat → Sym) (names : Nat → Name) (branch : Side → Program) (q : Rel)
     (state : CompetingSearch) (advice : Side) : Tick → Prop where
   | capped (h : state.slot.val = Usize.max) :
-      TickAt nm names P q state advice ⟨0#usize, .SlotLimit state⟩
+      TickAtBy nm names branch q state advice ⟨0#usize, .SlotLimit state⟩
   | exhausted (h : vacant state) :
-      TickAt nm names P q state advice ⟨0#usize, .Exhausted state⟩
+      TickAtBy nm names branch q state advice ⟨0#usize, .Exhausted state⟩
   | served (slot count : Usize) (turn : Turn)
       (hslot : slot.val = state.slot.val + 1)
       (hcount : count.val = (Portfolio.select state.slot.val).2)
-      (selected : SelectedAt nm names P q state (choose advice state.slot.val) slot turn) :
-      TickAt nm names P q state advice ⟨count, turn⟩
+      (selected : SelectedAt nm names (branch (choose advice state.slot.val)) q state (choose advice state.slot.val) slot turn) :
+      TickAtBy nm names branch q state advice ⟨count, turn⟩
 
-theorem tick_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
-    {P : Program} {q : Rel} (state : CompetingSearch) (advice : Side)
-    (hs : CursorAt nm names P q state)
-    (hr : CanAdvance (nm none) P q (lane state (choose advice state.slot.val))) :
-    state.tick advice ⦃ TickAt nm names P q state advice ⦄ := by
+theorem tick_spec_by (hnm : Function.Injective nm) (hnames : Function.Injective names)
+    {branch : Side → Program} {q : Rel} (state : CompetingSearch) (advice : Side)
+    (hs : CursorAtBy nm names branch q state)
+    (hr : CanAdvance (nm none) (branch (choose advice state.slot.val)) q (lane state (choose advice state.slot.val))) :
+    state.tick advice ⦃ TickAtBy nm names branch q state advice ⦄ := by
   unfold competing_search.CompetingSearch.tick
   split
   · rw [WP.spec_ok]
@@ -257,8 +259,19 @@ theorem tick_spec (hnm : Function.Injective nm) (hnames : Function.Injective nam
     · step with select_spec state.slot advice as ⟨side, count, hs', hc⟩
       subst side
       step with Usize.add_spec (x := state.slot) (y := 1#usize) (by scalar_tac) as ⟨slot, hslot⟩
-      step with run_selected_spec hnm hnames state (choose advice state.slot.val) slot hs hr as ⟨turn, ht⟩
+      step with run_selected_spec hnm hnames state (choose advice state.slot.val) slot
+        (hs (choose advice state.slot.val)) hr as ⟨turn, ht⟩
       exact .served slot count turn hslot hc ht
+
+abbrev TickAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel) :=
+  TickAtBy nm names (fun _ => P) q
+
+theorem tick_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
+    {P : Program} {q : Rel} (state : CompetingSearch) (advice : Side)
+    (hs : CursorAt nm names P q state)
+    (hr : CanAdvance (nm none) P q (lane state (choose advice state.slot.val))) :
+    state.tick advice ⦃ TickAt nm names P q state advice ⦄ :=
+  tick_spec_by hnm hnames state advice hs hr
 
 /-- The private trace contains only selected calls to its original native
 policy. A final or depth-limited lane has no subsequent calls. -/
@@ -336,17 +349,17 @@ private theorem nextLane_at {P : Program} {q : Rel} {active : Lane} {event : sea
     have hn := (hstep.next_state hnext).1
     simpa only [nextLane, hnext, Option.map_some, LaneAt] using And.intro hn hmode
 
-private theorem place_at {P : Program} {q : Rel} (side : Side) (selected other : Option Lane) (slot : Usize)
-    (hs : LaneAt nm names P q selected) (ho : LaneAt nm names P q other) :
-    CursorAt nm names P q (place side selected other slot) := by
+private theorem place_at {branch : Side → Program} {q : Rel} (side : Side) (selected other : Option Lane) (slot : Usize)
+    (hs : LaneAt nm names (branch side) q selected) (ho : LaneAt nm names (branch side.other) q other) :
+    CursorAtBy nm names branch q (place side selected other slot) := by
   intro which
   rcases side_partition side which with rfl | rfl
   · simpa only [place_lane] using hs
   · simpa only [place_other] using ho
 
-private theorem selected_cursor_at {P : Program} {q : Rel} {state : CompetingSearch}
-    {side : Side} {slot : Usize} {turn : Turn} (hs : CursorAt nm names P q state)
-    (h : SelectedAt nm names P q state side slot turn) : CursorAt nm names P q turn.cursor := by
+private theorem selected_cursor_at {branch : Side → Program} {q : Rel} {state : CompetingSearch}
+    {side : Side} {slot : Usize} {turn : Turn} (hs : CursorAtBy nm names branch q state)
+    (h : SelectedAt nm names (branch side) q state side slot turn) : CursorAtBy nm names branch q turn.cursor := by
   cases h with
   | idle => exact place_at side none _ slot trivial (hs side.other)
   | event active event ha _ hc =>
@@ -355,16 +368,16 @@ private theorem selected_cursor_at {P : Program} {q : Rel} {state : CompetingSea
     rw [ha] at hmode
     exact place_at side _ _ slot (nextLane_at hmode.2 hc) (hs side.other)
 
-theorem TickAt.cursor_at {P : Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
-    (h : TickAt nm names P q state advice out) (hs : CursorAt nm names P q state) :
-    CursorAt nm names P q out.turn.cursor := by
+theorem TickAt.cursor_at {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
+    (h : TickAtBy nm names branch q state advice out) (hs : CursorAtBy nm names branch q state) :
+    CursorAtBy nm names branch q out.turn.cursor := by
   cases h with
   | capped | exhausted => exact hs
   | served _ _ _ _ _ ht => exact selected_cursor_at hs ht
 
-theorem TickAt.sound {P : Program} {q : Rel} {state : CompetingSearch} {advice side : Side} {out : Tick}
-    {event : search.SearchStep} (h : TickAt nm names P q state advice out)
-    (hp : out.turn.publication = some (side, event)) : SoundReport nm P q event := by
+theorem TickAt.sound {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice side : Side} {out : Tick}
+    {event : search.SearchStep} (h : TickAtBy nm names branch q state advice out)
+    (hp : out.turn.publication = some (side, event)) : SoundReport nm (branch side) q event := by
   cases h with
   | capped | exhausted => simp [Turn.publication] at hp
   | served slot count turn hs hc ht =>
@@ -372,13 +385,16 @@ theorem TickAt.sound {P : Program} {q : Rel} {state : CompetingSearch} {advice s
     | idle => simp [Turn.publication] at hp
     | event active emitted ha hn he =>
       rw [eventTurn_publication] at hp
+      have hside := congrArg Prod.fst (Option.some.inj hp)
       have hevent := congrArg Prod.snd (Option.some.inj hp)
+      change choose advice state.slot.val = side at hside
       change emitted = event at hevent
       subst event
+      subst side
       exact ⟨he.sound, he.exact_report⟩
 
-theorem TickAt.project {P : Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
-    (h : TickAt nm names P q state advice out) (which : Side) :
+theorem TickAt.project {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
+    (h : TickAtBy nm names branch q state advice out) (which : Side) :
     LaneTrace (lane state which) (eventsFor which [out]) (lane out.turn.cursor which) := by
   cases h with
   | capped | exhausted => exact .nil _
@@ -399,8 +415,8 @@ theorem TickAt.project {P : Program} {q : Rel} {state : CompetingSearch} {advice
           side_key_other, ite_false, eventTurn_cursor, place_other]
         exact .nil _
 
-theorem TickAt.ordered_owner {P : Program} {q : Rel} {state : CompetingSearch} {advice : Nat → Side} {out : Tick}
-    (h : TickAt nm names P q state (advice state.slot.val) out) :
+theorem TickAt.ordered_owner {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice : Nat → Side} {out : Tick}
+    (h : TickAtBy nm names branch q state (advice state.slot.val) out) :
     owners [out] = CompetingSchedule.owners (CompetingSchedule.guided (fun i => (advice i).key))
       state.slot.val (owners [out]).length ∧ out.turn.cursor.slot.val = state.slot.val + (owners [out]).length := by
   cases h with
@@ -412,8 +428,8 @@ theorem TickAt.ordered_owner {P : Program} {q : Rel} {state : CompetingSearch} {
       | event active event => rw [eventTurn_side, eventTurn_cursor, place_slot]; exact ⟨rfl, rfl⟩
     simp [owners, hr.1, hr.2, hslot, choose_key, CompetingSchedule.owners]
 
-private theorem TickAt.checks_eq {P : Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
-    (h : TickAt nm names P q state advice out) :
+private theorem TickAt.checks_eq {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
+    (h : TickAtBy nm names branch q state advice out) :
     Portfolio.selectionWork state.slot.val + out.selection_checks.val =
       Portfolio.selectionWork out.turn.cursor.slot.val := by
   cases h with
@@ -425,8 +441,8 @@ private theorem TickAt.checks_eq {P : Program} {q : Rel} {state : CompetingSearc
       | event active event => rw [eventTurn_cursor, place_slot]
     simp only [hn, hslot, hcount, Portfolio.selectionWork]
 
-private theorem TickAt.live_count {P : Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
-    (h : TickAt nm names P q state advice out) (which : Side)
+private theorem TickAt.live_count {branch : Side → Program} {q : Rel} {state : CompetingSearch} {advice : Side} {out : Tick}
+    (h : TickAtBy nm names branch q state advice out) (which : Side)
     (live : ∃ active, lane out.turn.cursor which = some active) :
     (eventsFor which [out]).length = (owners [out]).count which.key := by
   cases h with
@@ -443,18 +459,21 @@ private theorem TickAt.live_count {P : Program} {q : Rel} {state : CompetingSear
 
 /-- Successful native observations under advice that can change on every slot.
 The only resource premise is room for the selected live policy’s next step. -/
-inductive Execution (nil : Sym) (P : Program) (q : Rel) (advice : Nat → Side) :
+inductive ExecutionBy (nil : Sym) (branch : Side → Program) (q : Rel) (advice : Nat → Side) :
     CompetingSearch → List Tick → CompetingSearch → Prop where
-  | nil (state : CompetingSearch) : Execution nil P q advice state [] state
+  | nil (state : CompetingSearch) : ExecutionBy nil branch q advice state [] state
   | step (state : CompetingSearch) (tick : Tick) {rest after}
-      (room : CanAdvance nil P q (lane state (choose (advice state.slot.val) state.slot.val)))
+      (room : CanAdvance nil (branch (choose (advice state.slot.val) state.slot.val)) q
+        (lane state (choose (advice state.slot.val) state.slot.val)))
       (native : state.tick (advice state.slot.val) = ok tick)
-      (continuation : Execution nil P q advice tick.turn.cursor rest after) :
-      Execution nil P q advice state (tick :: rest) after
+      (continuation : ExecutionBy nil branch q advice tick.turn.cursor rest after) :
+      ExecutionBy nil branch q advice state (tick :: rest) after
 
-structure Audit (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel)
+abbrev Execution (nil : Sym) (P : Program) (q : Rel) := ExecutionBy nil (fun _ => P) q
+
+structure AuditBy (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (branch : Side → Program) (q : Rel)
     (advice : Nat → Side) (before : CompetingSearch) (ticks : List Tick) (after : CompetingSearch) : Prop where
-  cursorAt : CursorAt nm names P q after
+  cursorAt : CursorAtBy nm names branch q after
   ordered : ∀ side, LaneTrace (lane before side) (eventsFor side ticks) (lane after side)
   sound : ∀ packet ∈ reports ticks, SoundReport nm P q packet.2
   allocated : owners ticks = CompetingSchedule.owners
@@ -464,21 +483,30 @@ structure Audit (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (
     (eventsFor side ticks).length = (owners ticks).count side.key
   selection_checks : Portfolio.selectionWork before.slot.val + checks ticks = Portfolio.selectionWork after.slot.val
 
+abbrev Audit (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel) :=
+  AuditBy nm names P (fun _ => P) q
+
+private theorem sound_report_transport {P compiled : Program} {q : Rel} {event : search.SearchStep}
+    (hsorts : compiled.sorts = P.sorts) (hpairs : compiled.pairs q = P.pairs q)
+    (h : SoundReport nm compiled q event) : SoundReport nm P q event := by
+  simpa only [SoundReport, SearchStep.pairs, hsorts, hpairs] using h
+
 /-- Every run follows the declared reservation, preserves both ordered
 private traces and publishes only sound pairs. A Complete event is exact for
 the common source regardless of which lane or advice produced it. -/
-theorem audit (hnm : Function.Injective nm) (hnames : Function.Injective names) {P : Program} {q : Rel}
-    {advice : Nat → Side} {before after : CompetingSearch} {ticks : List Tick}
-    (run : Execution (nm none) P q advice before ticks after) (hs : CursorAt nm names P q before) :
-    Audit nm names P q advice before ticks after := by
+theorem audit_by (hnm : Function.Injective nm) (hnames : Function.Injective names) {P : Program} {q : Rel}
+    {branch : Side → Program} {advice : Nat → Side} {before after : CompetingSearch} {ticks : List Tick}
+    (hsorts : ∀ side, (branch side).sorts = P.sorts) (hpairs : ∀ side, (branch side).pairs q = P.pairs q)
+    (run : ExecutionBy (nm none) branch q advice before ticks after) (hs : CursorAtBy nm names branch q before) :
+    AuditBy nm names P branch q advice before ticks after := by
   induction run with
   | nil cursor =>
     exact ⟨hs, fun _ => .nil _, by simp [reports], rfl, by simp [owners], fun _ _ => rfl, by simp [checks]⟩
   | @step cursor tick tail after hr hn _ ih =>
-    have ht : TickAt nm names P q cursor (advice cursor.slot.val) tick :=
-      (WP.spec_ok tick).mp (hn ▸ tick_spec hnm hnames cursor (advice cursor.slot.val) hs hr)
-    have htail := ih (ht.cursor_at hs)
-    have howners := ht.ordered_owner
+    have ht : TickAtBy nm names branch q cursor (advice cursor.slot.val) tick :=
+      (WP.spec_ok tick).mp (hn ▸ tick_spec_by hnm hnames cursor (advice cursor.slot.val) hs hr)
+    have htail := ih (TickAt.cursor_at ht hs)
+    have howners := TickAt.ordered_owner ht
     have htrace : owners (tick :: tail) = owners [tick] ++ owners tail := by
       change owners ([tick] ++ tail) = _
       simp only [owners, List.filterMap_append]
@@ -488,7 +516,7 @@ theorem audit (hnm : Function.Injective nm) (hnames : Function.Injective names) 
     refine ⟨htail.cursorAt, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro side
       rw [hevents side]
-      exact (ht.project side).append (htail.ordered side)
+      exact (TickAt.project ht side).append (htail.ordered side)
     · intro packet hp
       cases he : tick.turn.publication with
       | none =>
@@ -498,57 +526,63 @@ theorem audit (hnm : Function.Injective nm) (hnames : Function.Injective names) 
         have hm : packet ∈ stamped :: reports tail := by simpa [reports, he] using hp
         rcases List.mem_cons.mp hm with rfl | hm
         · cases packet with
-          | mk side event => exact ht.sound he
+          | mk side event => exact sound_report_transport (hsorts side) (hpairs side) (TickAt.sound ht he)
         · exact htail.sound packet hm
     · rw [htrace, List.length_append, CompetingSchedule.owners_append, ← howners.2, ← htail.allocated, ← howners.1]
     · rw [htrace, List.length_append, htail.slot, howners.2, Nat.add_assoc]
     · intro side live
       rw [hevents side, htrace, List.length_append, List.count_append,
-        ht.live_count side ((htail.ordered side).before_live live), htail.live_count side live]
-    · have hc := ht.checks_eq
+        TickAt.live_count ht side ((htail.ordered side).before_live live), htail.live_count side live]
+    · have hc := TickAt.checks_eq ht
       have hrest := htail.selection_checks
       simp only [checks, List.map_cons, List.sum_cons] at hrest ⊢
       omega
 
-theorem Audit.standalone_reports {P : Program} {q : Rel} {advice : Nat → Side}
+theorem audit (hnm : Function.Injective nm) (hnames : Function.Injective names) {P : Program} {q : Rel}
+    {advice : Nat → Side} {before after : CompetingSearch} {ticks : List Tick}
+    (run : Execution (nm none) P q advice before ticks after) (hs : CursorAt nm names P q before) :
+    Audit nm names P q advice before ticks after :=
+  audit_by hnm hnames (fun _ => rfl) (fun _ => rfl) run hs
+
+theorem Audit.standalone_reports {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (side : Side) (arena : store.Store) :
+    (h : AuditBy nm names P branch q advice before ticks after) (side : Side) (arena : store.Store) :
     runLane (nm none) P q arena (eventsFor side ticks).length (lane before side) = ok (eventsFor side ticks) :=
   (h.ordered side).standalone (nm none) P q arena
 
-theorem Audit.public_union_sound {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.public_union_sound {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) :
+    (h : AuditBy nm names P branch q advice before ticks after) :
     (⋃ packet ∈ reports ticks, packet.2.pairs nm P) ⊆ P.pairs q := by
   simp only [Set.iUnion_subset_iff]
   exact fun packet hp => (h.sound packet hp).1
 
-theorem Audit.complete_report {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.complete_report {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) {side : Side} {depth : Usize}
+    (h : AuditBy nm names P branch q advice before ticks after) {side : Side} {depth : Usize}
     {answers : eval.Answers} {session : eval.Unfolding}
     (hp : (side, .Complete depth answers session) ∈ reports ticks) :
     rustAnswerPairs nm session.arena P.sorts.interp answers = P.pairs q :=
   (h.sound _ hp).2 trivial
 
-theorem Audit.required_reservation {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.required_reservation {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (hzero : before.slot.val = 0)
+    (h : AuditBy nm names P branch q advice before ticks after) (hzero : before.slot.val = 0)
     (n : Nat) (hhorizon : (owners ticks).length = 2 * n) :
     n ≤ (owners ticks).count .required := by
   conv_rhs => rw [h.allocated, hzero, hhorizon]
   exact CompetingSchedule.guided_required_bound _ n
 
-theorem Audit.alternative_reservation {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.alternative_reservation {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (hzero : before.slot.val = 0)
+    (h : AuditBy nm names P branch q advice before ticks after) (hzero : before.slot.val = 0)
     (n : Nat) (hhorizon : (owners ticks).length = 4 * n) :
     n ≤ (owners ticks).count .alternative := by
   conv_rhs => rw [h.allocated, hzero, hhorizon]
   exact CompetingSchedule.guided_alternative_bound _ n
 
-theorem Audit.equal_reservation {P : Program} {q : Rel} {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q (fun _ => .Alternative) before ticks after) (hzero : before.slot.val = 0)
+theorem Audit.equal_reservation {P : Program} {q : Rel} {branch : Side → Program} {before after : CompetingSearch} {ticks : List Tick}
+    (h : AuditBy nm names P branch q (fun _ => .Alternative) before ticks after) (hzero : before.slot.val = 0)
     (n : Nat) (hhorizon : (owners ticks).length = 2 * n) :
     (owners ticks).count .required = n ∧ (owners ticks).count .alternative = n := by
   have hg : CompetingSchedule.guided (fun _ => (Side.Alternative : Side).key) = CompetingSchedule.alternate := by
@@ -559,25 +593,25 @@ theorem Audit.equal_reservation {P : Program} {q : Rel} {before after : Competin
   rw [howners]
   exact CompetingSchedule.alternate_visits n
 
-theorem Audit.required_live_progress {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.required_live_progress {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (hzero : before.slot.val = 0)
+    (h : AuditBy nm names P branch q advice before ticks after) (hzero : before.slot.val = 0)
     (n : Nat) (hhorizon : (owners ticks).length = 2 * n) (hlive : ∃ active, after.required = some active) :
     n ≤ (eventsFor .Required ticks).length := by
   rw [h.live_count .Required hlive]
-  exact h.required_reservation hzero n hhorizon
+  exact Audit.required_reservation h hzero n hhorizon
 
-theorem Audit.alternative_live_progress {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.alternative_live_progress {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (hzero : before.slot.val = 0)
+    (h : AuditBy nm names P branch q advice before ticks after) (hzero : before.slot.val = 0)
     (n : Nat) (hhorizon : (owners ticks).length = 4 * n) (hlive : ∃ active, after.alternative = some active) :
     n ≤ (eventsFor .Alternative ticks).length := by
   rw [h.live_count .Alternative hlive]
-  exact h.alternative_reservation hzero n hhorizon
+  exact Audit.alternative_reservation h hzero n hhorizon
 
-theorem Audit.selection_budget {P : Program} {q : Rel} {advice : Nat → Side}
+theorem Audit.selection_budget {P : Program} {q : Rel} {branch : Side → Program} {advice : Nat → Side}
     {before after : CompetingSearch} {ticks : List Tick}
-    (h : Audit nm names P q advice before ticks after) (hzero : before.slot.val = 0) :
+    (h : AuditBy nm names P branch q advice before ticks after) (hzero : before.slot.val = 0) :
     checks ticks ≤ 2 * (owners ticks).length := by
   have hc := h.selection_checks
   rw [hzero, Portfolio.selectionWork, Nat.zero_add, h.slot, hzero, Nat.zero_add] at hc

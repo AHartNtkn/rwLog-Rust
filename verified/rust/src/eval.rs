@@ -243,6 +243,12 @@ impl Unfolding {
         Self::new(self.arena.fork(), definitions)
     }
 
+    pub(crate) fn fork_linearized(&self, index: usize) -> (bool, Self) {
+        let mut fork = self.fork_source();
+        let changed = crate::closure_compile::linearize(&mut fork.definitions, index);
+        (changed, fork)
+    }
+
     /// Evaluate a demand and return the updated snapshot for later depths or
     /// queries using the same definitions and arena.
     pub fn evaluate(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
@@ -621,6 +627,17 @@ impl Unfolding {
         (result, Self { definitions, arena, memo })
     }
 
+    /// Try binary recursive closure while retaining the unfolding snapshot.
+    pub(crate) fn try_nonlinear_plan(
+        self,
+        query: &Expr,
+        pair_capacity: usize,
+    ) -> (crate::finite_plan::PlanResult, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::nonlinear_closure::try_close(&mut arena, &definitions, query, pair_capacity);
+        (result, Self { definitions, arena, memo })
+    }
+
     /// Recognize a finite ground triangle while retaining the session.
     pub(crate) fn try_triangle_plan(
         self,
@@ -629,6 +646,18 @@ impl Unfolding {
     ) -> (crate::finite_plan::PlanResult, Self) {
         let Self { definitions, mut arena, memo } = self;
         let result = crate::finite_plan::try_triangle(&mut arena, query, pair_capacity);
+        (result, Self { definitions, arena, memo })
+    }
+
+    /// Try the indexed triangle while retaining the definitions and memo.
+    pub(crate) fn try_indexed_triangle(
+        self,
+        query: &Expr,
+        pair_capacity: usize,
+        record_capacity: usize,
+    ) -> (crate::prefix_triangle::Outcome, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::prefix_triangle::try_join(&mut arena, query, pair_capacity, record_capacity);
         (result, Self { definitions, arena, memo })
     }
 
@@ -678,6 +707,27 @@ impl Unfolding {
                 memo,
             },
         )
+    }
+
+    /// Prepare a finite source observation in this definition snapshot.
+    pub(crate) fn prepare_synthesis_point(
+        mut self,
+        request: crate::synthesis_point::Request,
+        environment: &[u128],
+        symbols: crate::synthesis_point::Symbols,
+        allowance: usize,
+    ) -> (
+        Result<crate::synthesis_observation::Point, crate::synthesis_point::Error>,
+        Self,
+    ) {
+        let point = crate::synthesis_point::build(
+            &mut self.arena,
+            request,
+            environment,
+            symbols,
+            allowance,
+        );
+        (point, self)
     }
 
     /// Arena operations charged so far.

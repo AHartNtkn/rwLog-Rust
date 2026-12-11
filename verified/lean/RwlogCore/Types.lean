@@ -664,8 +664,19 @@ inductive competing_search.Init where
 | Ready : competing_search.CompetingSearch → competing_search.Init
 | Invalid : eval.Unfolding → competing_search.Init
 
+/-- [rwlog_core::competing_search::LinearizedInit]
+    Source: 'src/competing_search.rs', lines 32:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive competing_search.LinearizedInit where
+| Ready :
+  Bool →
+  competing_search.CompetingSearch →
+  competing_search.LinearizedInit
+| Invalid : eval.Unfolding → competing_search.LinearizedInit
+
 /-- [rwlog_core::competing_search::Turn]
-    Source: 'src/competing_search.rs', lines 32:0-61:1
+    Source: 'src/competing_search.rs', lines 41:0-70:1
     Visibility: public -/
 @[discriminant isize]
 inductive competing_search.Turn where
@@ -697,7 +708,7 @@ inductive competing_search.Turn where
 | SlotLimit : competing_search.CompetingSearch → competing_search.Turn
 
 /-- [rwlog_core::competing_search::Tick]
-    Source: 'src/competing_search.rs', lines 63:0-66:1
+    Source: 'src/competing_search.rs', lines 72:0-75:1
     Visibility: public -/
 structure competing_search.Tick where
   selection_checks : Std.Usize
@@ -1439,6 +1450,128 @@ structure parallel_source.Graph where
   seeds : alloc.vec.Vec (Std.Usize × Std.Usize)
   edges : alloc.vec.Vec (Std.Usize × Std.Usize)
 
+/-- [rwlog_core::prefix_join::TestWork]
+    Source: 'src/prefix_join.rs', lines 208:0-211:1
+    Visibility: public -/
+structure prefix_join.TestWork where
+  tested : Std.U128
+  failed : Std.U128
+
+/-- [rwlog_core::prefix_join::Node]
+    Source: 'src/prefix_join.rs', lines 6:0-11:1
+    Visibility: public -/
+structure prefix_join.Node where
+  parent : Std.Usize
+  first_child : Std.Usize
+  end_child : Std.Usize
+  accept : Bool
+
+/-- [rwlog_core::prefix_join::Index]
+    Source: 'src/prefix_join.rs', lines 18:0-20:1
+    Visibility: public -/
+structure prefix_join.Index where
+  nodes : alloc.vec.Vec prefix_join.Node
+
+/-- [rwlog_core::prefix_join::Range]
+    Source: 'src/prefix_join.rs', lines 13:0-16:1 -/
+structure prefix_join.Range where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_core::prefix_join::Final]
+    Source: 'src/prefix_join.rs', lines 192:0-199:1
+    Visibility: public -/
+structure prefix_join.Final where
+  index : prefix_join.Index
+  ranges : alloc.vec.Vec prefix_join.Range
+  range : Std.Usize
+  position : Std.Usize
+  tested : Std.U128
+  failed : Std.U128
+
+/-- [rwlog_core::prefix_join::Test]
+    Source: 'src/prefix_join.rs', lines 202:0-205:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Test where
+| Candidate : Std.Usize → Bool → prefix_join.Test
+| Complete : prefix_join.Test
+
+/-- [rwlog_core::prefix_triangle::Headers]
+    Source: 'src/prefix_triangle.rs', lines 51:0-55:1 -/
+structure prefix_triangle.Headers where
+  nodes : alloc.vec.Vec prefix_join.Node
+  front : alloc.vec.Vec Std.Usize
+  indexed : Std.Usize
+
+/-- [rwlog_core::prefix_triangle::GroundInput]
+    Source: 'src/prefix_triangle.rs', lines 24:0-29:1 -/
+structure prefix_triangle.GroundInput where
+  vertices : alloc.vec.Vec store.TermId
+  left : alloc.vec.Vec (Std.Usize × Std.Usize)
+  middle : alloc.vec.Vec (Std.Usize × Std.Usize)
+  closing : alloc.vec.Vec (Std.Usize × Std.Usize)
+
+/-- [rwlog_core::prefix_join::SeekWork]
+    Source: 'src/prefix_join.rs', lines 104:0-108:1
+    Visibility: public -/
+structure prefix_join.SeekWork where
+  seeks : Std.Usize
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_triangle::Outcome]
+    Source: 'src/prefix_triangle.rs', lines 12:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_triangle.Outcome where
+| Complete :
+  eval.Answers →
+  Std.Usize →
+  Std.Usize →
+  prefix_join.SeekWork →
+  prefix_join.TestWork →
+  prefix_triangle.Outcome
+| Unsupported : prefix_triangle.Outcome
+| CapacityLimit : prefix_triangle.Outcome
+
+/-- [rwlog_core::prefix_join::Frame]
+    Source: 'src/prefix_join.rs', lines 94:0-101:1
+    Visibility: public -/
+structure prefix_join.Frame where
+  index : prefix_join.Index
+  front : alloc.vec.Vec Std.Usize
+  next : Std.Usize
+  ranges : alloc.vec.Vec prefix_join.Range
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_join::Seal]
+    Source: 'src/prefix_join.rs', lines 110:0-113:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Seal where
+| Pending : prefix_join.Frame → prefix_join.Seal
+| Ready : prefix_join.Final → prefix_join.Seal
+
+/-- [rwlog_core::prefix_join::Start]
+    Source: 'src/prefix_join.rs', lines 88:0-92:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Start where
+| Ready : prefix_join.Frame → prefix_join.Start
+| InvalidFront : prefix_join.Index → prefix_join.Start
+| CapacityLimit : prefix_join.Index → prefix_join.Start
+
+/-- [rwlog_core::prefix_join::Check]
+    Source: 'src/prefix_join.rs', lines 22:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Check where
+| Ready : prefix_join.Index → prefix_join.Check
+| Invalid : prefix_join.Check
+| CapacityLimit : prefix_join.Check
+
 /-- [rwlog_core::graded::Operation]
     Source: 'src/graded.rs', lines 65:0-68:1 -/
 @[discriminant isize]
@@ -1457,6 +1590,40 @@ inductive graded.GradedAnswers where
   span.Span →
   graded.GradedAnswers →
   graded.GradedAnswers
+
+/-- [rwlog_core::synthesis_point::Error]
+    Source: 'src/synthesis_point.rs', lines 29:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_point.Error where
+| CapacityLimit : synthesis_point.Error
+| InvalidProgram : synthesis_point.Error
+
+/-- [rwlog_core::synthesis_point::Request]
+    Source: 'src/synthesis_point.rs', lines 20:0-26:1
+    Visibility: public -/
+structure synthesis_point.Request where
+  evaluator : Std.Usize
+  program : store.TermId
+  argument : Std.U128
+  result : Std.U128
+
+/-- [rwlog_core::synthesis_point::Symbols]
+    Source: 'src/synthesis_point.rs', lines 11:0-17:1
+    Visibility: public -/
+structure synthesis_point.Symbols where
+  zero : Std.U32
+  successor : Std.U32
+  run : Std.U32
+  «example» : Std.U32
+  environment : Std.U32
+
+/-- [rwlog_core::synthesis_observation::Point]
+    Source: 'src/synthesis_observation.rs', lines 11:0-14:1
+    Visibility: public -/
+structure synthesis_observation.Point where
+  query : eval.Expr
+  value : Std.U128
 
 /-- [rwlog_core::failure_replay::Cursor]
     Source: 'src/failure_replay.rs', lines 51:0-57:1
@@ -1803,98 +1970,6 @@ inductive parallel_source.Start where
 | Unsupported : parallel_source.Fallback → parallel_source.Start
 | CapacityLimit : parallel_source.Fallback → parallel_source.Start
 
-/-- [rwlog_core::prefix_join::Node]
-    Source: 'src/prefix_join.rs', lines 6:0-11:1
-    Visibility: public -/
-structure prefix_join.Node where
-  parent : Std.Usize
-  first_child : Std.Usize
-  end_child : Std.Usize
-  accept : Bool
-
-/-- [rwlog_core::prefix_join::Range]
-    Source: 'src/prefix_join.rs', lines 13:0-16:1 -/
-structure prefix_join.Range where
-  first : Std.Usize
-  «end» : Std.Usize
-
-/-- [rwlog_core::prefix_join::Index]
-    Source: 'src/prefix_join.rs', lines 18:0-20:1
-    Visibility: public -/
-structure prefix_join.Index where
-  nodes : alloc.vec.Vec prefix_join.Node
-
-/-- [rwlog_core::prefix_join::Check]
-    Source: 'src/prefix_join.rs', lines 22:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Check where
-| Ready : prefix_join.Index → prefix_join.Check
-| Invalid : prefix_join.Check
-| CapacityLimit : prefix_join.Check
-
-/-- [rwlog_core::prefix_join::Frame]
-    Source: 'src/prefix_join.rs', lines 94:0-101:1
-    Visibility: public -/
-structure prefix_join.Frame where
-  index : prefix_join.Index
-  front : alloc.vec.Vec Std.Usize
-  next : Std.Usize
-  ranges : alloc.vec.Vec prefix_join.Range
-  empty_seeks : Std.Usize
-  returned : Std.U128
-
-/-- [rwlog_core::prefix_join::Start]
-    Source: 'src/prefix_join.rs', lines 88:0-92:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Start where
-| Ready : prefix_join.Frame → prefix_join.Start
-| InvalidFront : prefix_join.Index → prefix_join.Start
-| CapacityLimit : prefix_join.Index → prefix_join.Start
-
-/-- [rwlog_core::prefix_join::SeekWork]
-    Source: 'src/prefix_join.rs', lines 104:0-108:1
-    Visibility: public -/
-structure prefix_join.SeekWork where
-  seeks : Std.Usize
-  empty_seeks : Std.Usize
-  returned : Std.U128
-
-/-- [rwlog_core::prefix_join::Final]
-    Source: 'src/prefix_join.rs', lines 192:0-199:1
-    Visibility: public -/
-structure prefix_join.Final where
-  index : prefix_join.Index
-  ranges : alloc.vec.Vec prefix_join.Range
-  range : Std.Usize
-  position : Std.Usize
-  tested : Std.U128
-  failed : Std.U128
-
-/-- [rwlog_core::prefix_join::Seal]
-    Source: 'src/prefix_join.rs', lines 110:0-113:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Seal where
-| Pending : prefix_join.Frame → prefix_join.Seal
-| Ready : prefix_join.Final → prefix_join.Seal
-
-/-- [rwlog_core::prefix_join::Test]
-    Source: 'src/prefix_join.rs', lines 202:0-205:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Test where
-| Candidate : Std.Usize → Bool → prefix_join.Test
-| Complete : prefix_join.Test
-
-/-- [rwlog_core::prefix_join::TestWork]
-    Source: 'src/prefix_join.rs', lines 208:0-211:1
-    Visibility: public -/
-structure prefix_join.TestWork where
-  tested : Std.U128
-  failed : Std.U128
-
 /-- [rwlog_core::producer_streams::Entry]
     Source: 'src/producer_streams.rs', lines 9:0-12:1
     Visibility: public -/
@@ -2203,6 +2278,20 @@ structure scheduled_snapshot.Observation where
   snapshot : snapshot_join.SnapshotJoin
   spare : scheduled_snapshot.SpareReports
 
+/-- [rwlog_core::search::NonlinearObservation]
+    Source: 'src/search.rs', lines 59:0-68:1
+    Visibility: public -/
+@[discriminant isize]
+inductive search.NonlinearObservation where
+| Complete :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  search.NonlinearObservation
+| Unsupported : search.Search → search.NonlinearObservation
+| CapacityLimit : search.Search → search.NonlinearObservation
+| InvalidSource : search.Search → search.NonlinearObservation
+
 /-- [rwlog_core::snapshot_join::Start]
     Source: 'src/snapshot_join.rs', lines 18:0-22:1
     Visibility: public -/
@@ -2211,6 +2300,66 @@ inductive snapshot_join.Start where
 | Ready : snapshot_join.SnapshotJoin → snapshot_join.Start
 | InvalidProducer : producer_streams.Store → snapshot_join.Start
 | CapacityLimit : producer_streams.Store → snapshot_join.Start
+
+/-- [rwlog_core::sort_automata::Shape]
+    Source: 'src/sort_automata.rs', lines 9:0-13:1
+    Visibility: public -/
+structure sort_automata.Shape where
+  root : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_core::tree_automata::SymbolRow]
+    Source: 'src/tree_automata.rs', lines 8:0-11:1
+    Visibility: public -/
+structure tree_automata.SymbolRow where
+  symbol : Std.U32
+  destination : Std.Usize
+
+/-- [rwlog_core::sort_automata::Candidate]
+    Source: 'src/sort_automata.rs', lines 15:0-23:1
+    Visibility: public -/
+structure sort_automata.Candidate where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  applications : Slice Std.Usize
+  accepting : Slice Bool
+  shapes : Slice sort_automata.Shape
+  passed : Slice Bool
+
+/-- [rwlog_core::sort_automata::Limits]
+    Source: 'src/sort_automata.rs', lines 25:0-30:1
+    Visibility: public -/
+structure sort_automata.Limits where
+  states : Std.Usize
+  cases : Std.Usize
+  pairs : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_core::sort_automata::CheckError]
+    Source: 'src/sort_automata.rs', lines 33:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_automata.CheckError where
+| UnsupportedSource : sort_automata.CheckError
+| InvalidTable : sort_automata.CheckError
+| Capacity : sort_automata.CheckError
+
+/-- [rwlog_core::tree_automata::TableError]
+    Source: 'src/tree_automata.rs', lines 22:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.TableError where
+| Capacity : tree_automata.TableError
+| Invalid : tree_automata.TableError
+
+/-- [rwlog_core::tree_automata::Machine]
+    Source: 'src/tree_automata.rs', lines 14:0-19:1
+    Visibility: public -/
+structure tree_automata.Machine where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  application : Slice Std.Usize
+  accepting : Slice Bool
 
 /-- [rwlog_core::sort_decision::GroundDecision]
     Source: 'src/sort_decision.rs', lines 25:0-28:1
@@ -2359,13 +2508,6 @@ inductive synthesis_index.Error where
 | VisitLimit : synthesis_index.Error
 | TokenLimit : synthesis_index.Error
 
-/-- [rwlog_core::synthesis_observation::Point]
-    Source: 'src/synthesis_observation.rs', lines 11:0-14:1
-    Visibility: public -/
-structure synthesis_observation.Point where
-  query : eval.Expr
-  value : Std.U128
-
 /-- [rwlog_core::synthesis_observation::Limits]
     Source: 'src/synthesis_observation.rs', lines 17:0-21:1
     Visibility: public -/
@@ -2480,30 +2622,6 @@ inductive term_view.Head where
 | Symbol : Std.U32 → term_view.Head
 | App : term_view.View → term_view.View → term_view.Head
 
-/-- [rwlog_core::tree_automata::SymbolRow]
-    Source: 'src/tree_automata.rs', lines 8:0-11:1
-    Visibility: public -/
-structure tree_automata.SymbolRow where
-  symbol : Std.U32
-  destination : Std.Usize
-
-/-- [rwlog_core::tree_automata::Machine]
-    Source: 'src/tree_automata.rs', lines 14:0-19:1
-    Visibility: public -/
-structure tree_automata.Machine where
-  symbols : Slice tree_automata.SymbolRow
-  default : Std.Usize
-  application : Slice Std.Usize
-  accepting : Slice Bool
-
-/-- [rwlog_core::tree_automata::TableError]
-    Source: 'src/tree_automata.rs', lines 22:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive tree_automata.TableError where
-| Capacity : tree_automata.TableError
-| Invalid : tree_automata.TableError
-
 /-- [rwlog_core::tree_automata::TermError]
     Source: 'src/tree_automata.rs', lines 110:0-114:1
     Visibility: public -/
@@ -2579,15 +2697,41 @@ inductive word_pair_source.Restriction where
   word_automata.CapacityError →
   word_pair_source.Restriction
 
-/-- [rwlog_core::word_pair_source::CompositionWork]
+/-- [rwlog_core::word_pair_source::IntersectionWork]
     Source: 'src/word_pair_source.rs', lines 162:0-165:1
+    Visibility: public -/
+structure word_pair_source.IntersectionWork where
+  left_visits : Std.Usize
+  right_visits : Std.Usize
+
+/-- [rwlog_core::word_pair_source::ReportIntersection]
+    Source: 'src/word_pair_source.rs', lines 168:0-172:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_pair_source.ReportIntersection where
+| Exact :
+  word_pair_source.Report →
+  word_pair_source.IntersectionWork →
+  word_pair_source.ReportIntersection
+| IncompatibleAlphabets :
+  word_pair_source.Report →
+  word_pair_source.Report →
+  word_pair_source.ReportIntersection
+| Limited :
+  word_pair_source.Report →
+  word_pair_source.Report →
+  word_automata.CapacityError →
+  word_pair_source.ReportIntersection
+
+/-- [rwlog_core::word_pair_source::CompositionWork]
+    Source: 'src/word_pair_source.rs', lines 220:0-223:1
     Visibility: public -/
 structure word_pair_source.CompositionWork where
   middle_visits : Std.Usize
   outer_visits : Std.Usize
 
 /-- [rwlog_core::word_pair_source::Composition]
-    Source: 'src/word_pair_source.rs', lines 169:0-174:1
+    Source: 'src/word_pair_source.rs', lines 227:0-232:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_pair_source.Composition where
@@ -2607,7 +2751,7 @@ inductive word_pair_source.Composition where
   word_pair_source.Composition
 
 /-- [rwlog_core::word_pair_source::CompositionPlan]
-    Source: 'src/word_pair_source.rs', lines 176:0-181:1 -/
+    Source: 'src/word_pair_source.rs', lines 234:0-239:1 -/
 @[discriminant isize]
 inductive word_pair_source.CompositionPlan where
 | Empty : Std.Usize → word_pair_source.CompositionPlan

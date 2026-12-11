@@ -337,25 +337,25 @@ private theorem bit_get {seen : List Bool} {i : Nat} (hi : i < seen.length) :
     bit seen i = seen[i] := by
   simp only [bit, List.getElem?_eq_getElem hi, Option.getD_some]
 
-private structure WorklistAt (vertices : Nat) (seen : List Bool) (queue : List Fact) : Prop where
+structure WorklistAt (vertices : Nat) (seen : List Bool) (queue : List Fact) : Prop where
   size : seen.length = vertices * vertices
   unique : queue.Nodup
   bounded : ∀ p ∈ queue, Within vertices p
   count : queue.length = seen.countP id
   lookup : ∀ p, Within vertices p → (bit seen (slot vertices p) = true ↔ p ∈ queue)
 
-private structure Adds (initial : List Fact) (published : Fact → Prop) (out : List Fact) : Prop where
+structure Adds (initial : List Fact) (published : Fact → Prop) (out : List Fact) : Prop where
   order : initial <+: out
   facts : ∀ p, p ∈ out ↔ p ∈ initial ∨ published p
 
-private theorem initial_worklist {vertices : Nat} {seen : List Bool}
+theorem initial_worklist {vertices : Nat} {seen : List Bool}
     (hseen : seen = List.replicate (vertices * vertices) false) : WorklistAt vertices seen [] := by
   have hbit (i : Nat) : bit seen i = false := by
     rw [bit, hseen, List.getElem?_replicate]
     split <;> rfl
   exact ⟨by simp [hseen], by simp, by simp, by simp [hseen], by simp [hbit]⟩
 
-private theorem publish_spec (vertices : Usize) (p : Fact) (seen : Slice Bool) (queue : Vec Fact)
+theorem publish_spec (vertices : Usize) (p : Fact) (seen : Slice Bool) (queue : Vec Fact)
     (hq : WorklistAt vertices.val seen.val queue.val) (hp : Within vertices.val p) :
     finite_closure.publish vertices p seen queue ⦃ out =>
       WorklistAt vertices.val out.1.val out.2.val ∧ Adds queue.val (· = p) out.2.val ⦄ := by
@@ -464,7 +464,7 @@ private theorem publish_seeds_loop_spec (vertices : Usize) (seeds : Slice Fact)
       exact ⟨hq, by simpa only [he, List.take_length] using ha⟩
   · exact ⟨hi, hq, ha⟩
 
-private theorem publish_seeds_spec (vertices : Usize) (seeds : Slice Fact)
+theorem publish_seeds_spec (vertices : Usize) (seeds : Slice Fact)
     (hvalid : ∀ p ∈ seeds.val, Within vertices.val p) (seen : Slice Bool) (queue : Vec Fact)
     (hq : WorklistAt vertices.val seen.val queue.val) :
     finite_closure.publish_seeds vertices seeds seen queue ⦃ out =>
@@ -524,7 +524,7 @@ private theorem expand_spec (vertices source : Usize) (successors : Slice Usize)
   exact expand_loop_spec vertices source successors hsource hvalid queue.val seen queue 0#usize
     (by simp) hq ⟨(adds_empty queue.val).order, by simp [RowFact]⟩
 
-private theorem WorklistAt.length_le {vertices : Nat} {seen : List Bool} {queue : List Fact}
+theorem WorklistAt.length_le {vertices : Nat} {seen : List Bool} {queue : List Fact}
     (h : WorklistAt vertices seen queue) : queue.length ≤ vertices * vertices := by
   rw [h.count, ← h.size]
   exact List.countP_le_length
@@ -635,7 +635,7 @@ address-space bound. -/
 def maxPairSlots : Nat :=
   core.num.Isize.MAX.val.toNat / (System.Platform.numBits / 4)
 
-private theorem max_pair_slots_spec :
+theorem max_pair_slots_spec :
     finite_closure.MAX_PAIR_SLOTS ⦃ slots => slots.val = maxPairSlots ⦄ := by
   unfold finite_closure.MAX_PAIR_SLOTS
   have hs : 0 ≤ core.num.Isize.MAX.val ∧
@@ -964,12 +964,12 @@ private theorem triangleProjected_snoc (ab bc ac : List Fact) (x y : Usize) (p :
     · exact ⟨k, Or.inl h, hbc, hac⟩
     · exact ⟨y, Or.inr ⟨rfl, rfl⟩, hbc, hac⟩
 
-private theorem adds_merge {initial old new : List Fact} {P Q : Fact → Prop}
+theorem adds_merge {initial old new : List Fact} {P Q : Fact → Prop}
     (prior : Adds initial P old) (added : Adds old Q new) :
     Adds initial (fun p => P p ∨ Q p) new :=
   ⟨prior.order.trans added.order, fun p => by rw [added.facts, prior.facts, or_assoc]⟩
 
-private theorem adds_equiv {initial out : List Fact} {P Q : Fact → Prop}
+theorem adds_equiv {initial out : List Fact} {P Q : Fact → Prop}
     (h : Adds initial P out) (he : ∀ p, P p ↔ Q p) : Adds initial Q out :=
   ⟨h.order, fun p => by rw [h.facts, he]⟩
 

@@ -55,6 +55,18 @@ pub enum SearchStep {
     },
 }
 
+/// A checked exact nonlinear observation or the retained search cursor.
+pub enum NonlinearObservation {
+    Complete {
+        depth: usize,
+        answers: Answers,
+        unfolding: Unfolding,
+    },
+    Unsupported(Search),
+    CapacityLimit(Search),
+    InvalidSource(Search),
+}
+
 fn finish_round(
     unfolding: Unfolding,
     query: Expr,
@@ -103,6 +115,11 @@ impl Search {
     /// Start another policy on this source with independent working state.
     pub(crate) fn fork_source(&self) -> Self {
         Self::new(self.unfolding.fork_source(), crate::eval::copy_expr(&self.query))
+    }
+
+    pub(crate) fn fork_linearized(&self, index: usize) -> (bool, Self) {
+        let (changed, source) = self.unfolding.fork_linearized(index);
+        (changed, Self::new(source, crate::eval::copy_expr(&self.query)))
     }
 
     /// Start a search only for structurally valid source definitions and query.
@@ -156,6 +173,31 @@ impl Search {
         }
     }
 
+    /// Report the entire finite binary recursive relation when recognized.
+    /// A refusal preserves the query and the current unfolding depth.
+    pub fn observe_nonlinear(self, pair_capacity: usize) -> NonlinearObservation {
+        let Self { unfolding, query, depth, flags } = self;
+        let (valid, unfolding) = unfolding.validate_source(&query);
+        if !valid {
+            return NonlinearObservation::InvalidSource(Self { unfolding, query, depth, flags });
+        }
+
+        let (result, unfolding) = unfolding.try_nonlinear_plan(&query, pair_capacity);
+        match result {
+            PlanResult::Complete(answers) => NonlinearObservation::Complete {
+                depth,
+                answers,
+                unfolding,
+            },
+            PlanResult::Unsupported => NonlinearObservation::Unsupported(Self {
+                unfolding, query, depth, flags,
+            }),
+            PlanResult::CapacityLimit => NonlinearObservation::CapacityLimit(Self {
+                unfolding, query, depth, flags,
+            }),
+        }
+    }
+
     /// Try a finite triangle at depth zero using the requested pair slot bound.
     /// A declined triangle follows the finite-closure and pinned search policy.
     pub fn advance_triangle(self, pair_capacity: usize) -> SearchStep {
@@ -168,6 +210,30 @@ impl Search {
             PlanResult::Complete(answers) => finish_round(unfolding, query, depth, flags, answers, true),
             PlanResult::Unsupported | PlanResult::CapacityLimit => {
                 Self { unfolding, query, depth, flags }.advance_planned(pair_capacity)
+            }
+        }
+    }
+
+    /// Try the indexed ground triangle at depth zero with separate pair and
+    /// prefix-record caps. Declines resume the earlier triangle and pinned policy.
+    pub fn advance_indexed_triangle(
+        self,
+        pair_capacity: usize,
+        record_capacity: usize,
+    ) -> SearchStep {
+        use crate::prefix_triangle::Outcome;
+
+        if self.depth != 0 {
+            return self.advance_triangle(pair_capacity);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (result, unfolding) = unfolding.try_indexed_triangle(&query, pair_capacity, record_capacity);
+        match result {
+            Outcome::Complete { answers, .. } => {
+                finish_round(unfolding, query, depth, flags, answers, true)
+            }
+            Outcome::Unsupported | Outcome::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_triangle(pair_capacity)
             }
         }
     }
@@ -439,6 +505,64 @@ mod tests {
     };
 
     #[test]
+    fn nonlinear_observation_keeps_the_cursor_across_refusal() {
+        let mut arena = Store::new();
+        let a = arena.alloc(Node::Sym(0));
+        let b = arena.alloc(Node::Sym(1));
+        let c = arena.alloc(Node::Sym(2));
+        let nil = arena.alloc(Node::Nil);
+        let seed = Expr::Or(
+            Box::new(Expr::Span(Span { l: a, r: b, c: nil })),
+            Box::new(Expr::Span(Span { l: b, r: c, c: nil })),
+        );
+        let product = Expr::Seq(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
+        let body = Expr::Or(Box::new(seed), Box::new(product));
+        let initial = Search::new(Unfolding::new(arena, vec![body]), Expr::Call(0));
+        let SearchStep::Emitted { next: active, .. } = initial.advance_pinned() else {
+            panic!("the starting unfolding round should remain open");
+        };
+        let NonlinearObservation::CapacityLimit(resumed) = active.observe_nonlinear(8) else {
+            panic!("the three vertices need nine slots");
+        };
+        assert_eq!(resumed.depth, 1);
+        assert!(matches!(resumed.query, Expr::Call(0)));
+        let SearchStep::Emitted { next: resumed, .. } = resumed.advance_pinned() else {
+            panic!("the returned cursor should take the next pinned step");
+        };
+        let NonlinearObservation::Complete { depth, mut answers, unfolding } =
+            resumed.observe_nonlinear(9)
+        else {
+            panic!("the binary recursive closure should complete");
+        };
+        assert_eq!(depth, 2);
+        let mut arena = unfolding.into_arena();
+        for (left, right) in [(a, b), (b, c), (a, c)] {
+            let Answers::Cons(span, tail) = answers else {
+                panic!("source pair missing");
+            };
+            assert!(arena.same(left, span.l) && arena.same(right, span.r));
+            answers = *tail;
+        }
+        assert!(matches!(answers, Answers::Nil));
+    }
+
+    #[test]
+    fn nonlinear_observation_distinguishes_invalid_source_and_unsupported_shape() {
+        let invalid = Search::new(Unfolding::new(Store::new(), vec![]), Expr::Call(0));
+        let NonlinearObservation::InvalidSource(saved) = invalid.observe_nonlinear(9) else {
+            panic!("the undefined call must be rejected");
+        };
+        assert!(matches!(saved.query, Expr::Call(0)));
+        assert_eq!(saved.depth, 0);
+
+        let unsupported = Search::new(Unfolding::new(Store::new(), vec![]), Expr::Zero);
+        let NonlinearObservation::Unsupported(saved) = unsupported.observe_nonlinear(9) else {
+            panic!("the zero query is valid and uses pinned evaluation");
+        };
+        assert!(matches!(saved.advance_pinned(), SearchStep::Complete { depth: 0, .. }));
+    }
+
+    #[test]
     fn replay_search_pays_capture_and_probe_before_closing() {
         fn state(middle: u32) -> Search {
             let mut arena = Store::new();
@@ -701,6 +825,59 @@ mod tests {
             panic!("both plans decline within three pair slots");
         };
         assert!(matches!(next.advance_triangle(4), SearchStep::Emitted { depth: 1, .. }));
+    }
+
+    #[test]
+    fn indexed_triangle_publishes_both_witnesses_or_uses_ground_fallback() {
+        fn triangle() -> Search {
+            let mut arena = Store::new();
+            let x = arena.alloc(Node::Sym(0));
+            let b1 = arena.alloc(Node::Sym(1));
+            let b2 = arena.alloc(Node::Sym(2));
+            let z = arena.alloc(Node::Sym(3));
+            let nil = arena.alloc(Node::Nil);
+            let fact = |l, r| Box::new(Expr::Span(Span { l, r, c: nil }));
+            let ab = Expr::Or(fact(x, b1), fact(x, b2));
+            let bc = Expr::Or(fact(b1, z), fact(b2, z));
+            let seq = Expr::Seq(Box::new(ab), Box::new(bc));
+            let query = Expr::And(Box::new(seq), fact(x, z));
+            Search::new(Unfolding::new(arena, vec![]), query)
+        }
+
+        let SearchStep::Complete {
+            depth: 0,
+            answers: Answers::Cons(first, rest),
+            unfolding,
+        } = triangle().advance_indexed_triangle(16, 5) else {
+            panic!("the indexed ground triangle should finish on its first round");
+        };
+        let Answers::Cons(second, end) = *rest else {
+            panic!("the indexed answer must contain both positional witnesses");
+        };
+        assert!(matches!(*end, Answers::Nil));
+        let mut arena = unfolding.into_arena();
+        assert!(arena.same(first.l, second.l) && arena.same(first.r, second.r));
+
+        let SearchStep::Complete { depth: 0, answers: Answers::Cons(_, rest), .. } =
+            triangle().advance_indexed_triangle(16, 4)
+        else {
+            panic!("the old ground triangle must keep its own capacity allowance");
+        };
+        assert!(matches!(*rest, Answers::Nil));
+    }
+
+    #[test]
+    fn an_unsupported_indexed_triangle_preserves_required_rounds() {
+        let (search, _, _) = ground_cycle();
+        let SearchStep::Emitted { depth: 0, answers: Answers::Nil, next } =
+            search.advance_indexed_triangle(3, 10)
+        else {
+            panic!("the unsupported initial attempt should take the same open required step");
+        };
+        assert!(matches!(
+            next.advance_indexed_triangle(4, 10),
+            SearchStep::Emitted { depth: 1, answers: Answers::Cons(..), .. }
+        ));
     }
 
     #[test]
