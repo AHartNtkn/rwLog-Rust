@@ -39,7 +39,8 @@ theorem intersection_accepts {sorts : Sorts} (he : Explicit sorts)
   exact forall_congr' fun name => imp_congr_right fun _ =>
     readSort_exact he (run_at he "" term) name term (groundSpine_eq term)
 
-private def ValidSet (members : Set GTerm) : Prop :=
+/-- The admissible cardinalities for a source sort intersection. -/
+def ValidSet (members : Set GTerm) : Prop :=
   members = ∅ ∨ (∃ term, members = {term}) ∨ members.Infinite
 
 theorem intersection_admissible {sorts : Sorts} (he : Explicit sorts) (names : Finset Name) :
@@ -66,12 +67,11 @@ private theorem undeclared_not_mem {sorts : Sorts} {name : Name} {term : GTerm}
   | case lookup => rw [hnone] at lookup; cases lookup
   | rest lookup => rw [hnone] at lookup; cases lookup
 
-theorem wellFormed_iff_subsets {sorts : Sorts} (he : Explicit sorts) :
+theorem wellFormed_iff_declared_subsets (sorts : Sorts) :
     sorts.WellFormed ↔ ∀ keys ∈ (declared sorts).powerset,
-      admissible (intersection sorts keys) = true := by
+      ValidSet {term | ∀ name ∈ keys, sorts.Mem name term} := by
   constructor
   · intro wf keys _
-    apply (intersection_admissible he keys).mpr
     have hs : {term : GTerm | ∀ name ∈ keys.toList, sorts.Mem name term} =
       {term | ∀ name ∈ keys, sorts.Mem name term} := by
       ext term
@@ -79,13 +79,18 @@ theorem wellFormed_iff_subsets {sorts : Sorts} (he : Explicit sorts) :
     exact hs ▸ wf keys.toList
   · intro checked names
     by_cases contained : names.toFinset ⊆ declared sorts
-    · have h := (intersection_admissible he names.toFinset).mp
-        (checked _ (Finset.mem_powerset.mpr contained))
+    · have h := checked _ (Finset.mem_powerset.mpr contained)
       simpa only [ValidSet, List.mem_toFinset] using h
     · obtain ⟨name, present, outside⟩ := Finset.not_subset.mp contained
       refine .inl (Set.eq_empty_iff_forall_notMem.mpr ?_)
       intro term occurs
       exact undeclared_not_mem outside (occurs name (List.mem_toFinset.mp present))
+
+theorem wellFormed_iff_subsets {sorts : Sorts} (he : Explicit sorts) :
+    sorts.WellFormed ↔ ∀ keys ∈ (declared sorts).powerset,
+      admissible (intersection sorts keys) = true := by
+  rw [wellFormed_iff_declared_subsets]
+  simp only [intersection_admissible he]
 
 /-- Return a decision only for explicit declarations within both caps. -/
 def tryWellFormed (sorts : Sorts) (stateCap subsetCap : Nat) : Option Bool :=

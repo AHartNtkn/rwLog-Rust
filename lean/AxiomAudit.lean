@@ -598,3 +598,18 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.NonlinearClosure.recognize_exact' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.recognize_exact
+
+/-- info: 'RwLog.Optimized.RegularSorts.allowed_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.allowed_exact
+
+/-- info: 'RwLog.Optimized.RegularSorts.accepts_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.accepts_exact
+
+/-- info: 'RwLog.Optimized.RegularSorts.tryCompile_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.tryCompile_spec
+
+/-- info: 'RwLog.Optimized.RegularSorts.tryWellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.tryWellFormed_spec
+
+/-- info: 'RwLog.Optimized.RegularSorts.tryWellFormed_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.tryWellFormed_accepts
