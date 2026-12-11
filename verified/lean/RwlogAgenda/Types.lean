@@ -68,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 31:0-35:1
+    Source: 'agenda/src/lib.rs', lines 32:0-36:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -91,6 +91,37 @@ inductive candidates.Next where
 | Finished : candidates.Next
 | Row : Std.Usize → candidates.Cursor → candidates.Next
 
+/-- [rwlog_agenda::completion::InputProgress]
+    Source: 'agenda/src/completion.rs', lines 6:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive completion.InputProgress where
+| Open : completion.InputProgress
+| Unread : completion.InputProgress
+| Drained : completion.InputProgress
+| Empty : completion.InputProgress
+
+/-- [rwlog_agenda::Lifecycle]
+    Source: 'agenda/src/lib.rs', lines 112:0-117:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Lifecycle where
+| Pending : Lifecycle
+| Complete : Lifecycle
+| Failed : Lifecycle
+| Unscheduled : Lifecycle
+
+/-- [rwlog_agenda::Outstanding]
+    Source: 'agenda/src/lib.rs', lines 81:0-88:1
+    Visibility: public -/
+structure Outstanding where
+  activations : Std.Usize
+  deliveries : Std.Usize
+  pairs : Std.Usize
+  kernels : Std.Usize
+  reductions : Std.Usize
+  publications : Std.Usize
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 7:0-10:1
     Visibility: public -/
@@ -107,7 +138,7 @@ structure delivery.DeliveryWork (Self : Type _) where
   wake : Std.Usize → Std.Usize → Std.Usize → Result Self
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 11:0-15:1
+    Source: 'agenda/src/lib.rs', lines 12:0-16:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -174,33 +205,12 @@ inductive delivery.Publication where
 | Duplicate : delivery.Publication
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
-/-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 80:0-87:1
-    Visibility: public -/
-structure Outstanding where
-  activations : Std.Usize
-  deliveries : Std.Usize
-  pairs : Std.Usize
-  kernels : Std.Usize
-  reductions : Std.Usize
-  publications : Std.Usize
-
 /-- [rwlog_agenda::delivery::Committed]
     Source: 'agenda/src/delivery.rs', lines 127:0-130:1
     Visibility: public -/
 structure delivery.Committed where
   updated : Outstanding
   publication : delivery.Publication
-
-/-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 111:0-116:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Lifecycle where
-| Pending : Lifecycle
-| Complete : Lifecycle
-| Failed : Lifecycle
-| Unscheduled : Lifecycle
 
 /-- [rwlog_agenda::publication::KeyCell]
     Source: 'agenda/src/publication.rs', lines 9:0-13:1
@@ -256,7 +266,7 @@ inductive queue.Offer (T : Type _) where
     Visibility: public -/
 structure queue.Pump (Self : Type _) (Work : Type _) (Effect : Type _) (Error :
   Type _) where
-  failed : Self → Result Bool
+  stopped : Self → Result Bool
   offer : Self → Result ((queue.Offer Work) × Self)
   run : Self → Work → Result ((core.result.Result Effect Error) × Self)
   fail : Self → Error → Result (Effect × Self)

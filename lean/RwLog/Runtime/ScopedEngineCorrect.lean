@@ -29,6 +29,27 @@ facts. Such a table has no valid assignment at any source stage. -/
 def EmptyDemand (demand : Demand) : Prop :=
   ∀ depth σ, ¬ Allowed plan M demand depth σ
 
+/-- Exact emptiness of either closed restricted operand refutes the
+parent conjunction at every source stage. The other producer may remain live. -/
+theorem empty_both_of_closed_operand {demand : Demand} {left right : Nat}
+    {leftFacts rightFacts leftKey rightKey : Bindings}
+    (instruction : plan.nodes[demand.pc]? = some (.both left right))
+    (leftNarrow : Narrowed demand.key rightFacts leftKey) (rightNarrow : Narrowed demand.key leftFacts rightKey)
+    (mandatoryL : ∀ k σ, plan.DerivesWithin M k left σ → Holds leftFacts σ)
+    (mandatoryR : ∀ k σ, plan.DerivesWithin M k right σ → Holds rightFacts σ)
+    (empty : EmptyDemand plan M ⟨left, leftKey⟩ ∨ EmptyDemand plan M ⟨right, rightKey⟩) :
+    EmptyDemand plan M demand := by
+  rintro depth σ ⟨requested, derived⟩
+  have premises : plan.DerivesWithin M depth left σ ∧ plan.DerivesWithin M depth right σ := by
+    cases derived with
+    | both other a b =>
+      cases Option.some.inj (instruction.symm.trans other)
+      exact ⟨a, b⟩
+    | _ => simp_all
+  have restricted := (both_restricted leftNarrow rightNarrow (mandatoryL depth) (mandatoryR depth) σ).mp
+    ⟨requested, premises.1, premises.2⟩
+  exact empty.elim (fun absent => absent depth σ restricted.1) (fun absent => absent depth σ restricted.2)
+
 def Supported (obs : Observed) : Prop :=
   ∀ fuel demand σ, obs fuel demand σ → ∃ depth, Allowed plan M demand depth σ
 

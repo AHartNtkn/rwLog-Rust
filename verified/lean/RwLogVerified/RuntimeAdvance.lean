@@ -71,32 +71,32 @@ theorem offer_from_aligned {S Storage Work Row : Type}
       simp [same]
 
 /-- Contracts at the production pump's storage and work boundaries. The
-outer control flow and sticky-failure branch come from extracted Rust. -/
+outer control flow and stop/failure handling come from extracted Rust. -/
 structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
-    (valid failed : S → Prop) (queue : S → List Work) (rows : S → List Row) : Prop where
-  failedAt : ∀ state, valid state → pump.failed state ⦃ b => b = true ↔ failed state ⦄
-  front : ∀ state, valid state → ¬failed state → pump.offer state ⦃ out => offerAt valid queue rows state out ⦄
+    (valid stopped : S → Prop) (queue : S → List Work) (rows : S → List Row) : Prop where
+  stoppedAt : ∀ state, valid state → pump.stopped state ⦃ b => b = true ↔ stopped state ⦄
+  front : ∀ state, valid state → ¬stopped state → pump.offer state ⦃ out => offerAt valid queue rows state out ⦄
   work : ∀ state task, valid state → pump.run state task ⦃ out =>
     valid out.2 ∧ (∃ spawned, queue out.2 = queue state ++ spawned) ∧ ∃ added, rows out.2 = rows state ++ added ⦄
   fail : ∀ state error, valid state → pump.fail state error ⦃ out =>
-    valid out.2 ∧ failed out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
+    valid out.2 ∧ stopped out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
 
 /-- Each charged pulse is exactly one checked FIFO offer. Successful
 dispatch and reported dispatch failure both preserve previously emitted rows. -/
 theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
-    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid failed queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped queue rows) (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pump pump state invalid ⦃ (effect, final) =>
       valid final ∧ (match effect with
-        | none => final = state ∧ (queue state = [] ∨ failed state)
+        | none => final = state ∧ (queue state = [] ∨ stopped state)
         | some _ => Offered queue rows state final) ⦄ := by
   unfold rwlog_agenda.queue.pump
-  step with laws.failedAt state initial as ⟨failedNow, reflects⟩
-  cases failedNow with
+  step with laws.stoppedAt state initial as ⟨stoppedNow, reflects⟩
+  cases stoppedNow with
   | true =>
     exact (WP.spec_ok _).mpr ⟨initial, rfl, Or.inr (reflects.mp rfl)⟩
   | false =>
-    have running : ¬failed state := fun seen => Bool.noConfusion (reflects.mpr seen)
+    have running : ¬stopped state := fun seen => Bool.noConfusion (reflects.mpr seen)
     simp only [Bool.false_eq_true, ↓reduceIte]
     step with laws.front state initial running as ⟨event, popped, front⟩
     cases event with
@@ -120,12 +120,12 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
 /-- The production credit counter observes the same checked offer
 whether dispatch returned an effect or latched a failure. -/
 theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
-    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid failed queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped queue rows) (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pulse pump state invalid ⦃ result =>
       match result.1 with
       | some () => valid result.2 ∧ Offered queue rows state result.2
-      | none => result.2 = state ∧ (queue state = [] ∨ failed state) ⦄ := by
+      | none => result.2 = state ∧ (queue state = [] ∨ stopped state) ⦄ := by
   unfold rwlog_agenda.queue.pulse
   step with pump_spec laws state invalid initial as ⟨effect, final, healthy, transition⟩
   cases effect with
@@ -136,12 +136,12 @@ theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Ef
 The remaining native observations read the root count and lifecycle. -/
 theorem service_of_pulse {S Work Effect Error Row Status : Type}
     {service : advance.Service S Status} {pump : queue.Pump S Work Effect Error}
-    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row} {status : S → Status}
-    (laws : PumpLaws pump valid failed queue rows) (invalid : Error)
+    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row} {status : S → Status}
+    (laws : PumpLaws pump valid stopped queue rows) (invalid : Error)
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
     (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
     (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :
-    ServiceAt service valid (Offered queue rows) (fun state => queue state = [] ∨ failed state) rows status := by
+    ServiceAt service valid (Offered queue rows) (fun state => queue state = [] ∨ stopped state) rows status := by
   refine ⟨?_, count, observe, fun _ _ h => h.2⟩
   intro state healthy
   rw [usesPulse]
@@ -244,15 +244,15 @@ theorem advance_spec {S Status Row : Type} {service : advance.Service S Status}
   rw [finish, start, appends, List.length_append]
 
 /-- An obligation already in the queue is visited within its FIFO position
-when the caller supplies that many credits and service does not fail. -/
+when the caller supplies that many credits and the query still requires service. -/
 theorem advance_visits_queued {Status Row : Type} {service : advance.Service S Status}
-    {valid : S → Prop} {idle failed : S → Prop} {rows : S → List Row} {status : S → Status}
+    {valid : S → Prop} {idle retired : S → Prop} {rows : S → List Row} {status : S → Status}
     (laws : ServiceAt service valid offered idle rows status)
     (fifo : ∀ before after, offered before after → ∃ task, FifoStep (queue before) task (queue after))
-    (stops : ∀ state, valid state → idle state → queue state = [] ∨ failed state)
+    (stops : ∀ state, valid state → idle state → queue state = [] ∨ retired state)
     (state : S) (work : Usize) (initial : valid state) {offset : Nat} {task : Task}
     (pending : (queue state)[offset]? = some task) (credit : offset < work.val) :
-    advance.advance service state work ⦃ (_, final) => failed final ∨
+    advance.advance service state work ⦃ (_, final) => retired final ∨
       ∃ before after, Runs offered offset state before ∧ offered before after ∧
         FifoStep (queue before) task (queue after) ⦄ := by
   apply WP.spec_mono (advance_spec laws state work initial)

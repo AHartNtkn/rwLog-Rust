@@ -212,6 +212,35 @@ fn a_bound_endpoint_closes_without_searching_the_unrelated_infinite_branch() {
 }
 
 #[test]
+fn a_nested_join_closes_when_one_operand_finishes_empty() {
+    let x = SourceTerm::Var(0);
+    let empty_after_matching = Expr::And(
+        Box::new(span(x.clone(), x.clone())),
+        Box::new(span(x.clone(), app("f", x.clone()))),
+    );
+    let body = union(
+        pair("seed", "zero"),
+        seq(call("grow"), span(x.clone(), app("s", x))),
+    );
+    let program = SourceProgram {
+        defs: vec![("grow".into(), body)],
+        ..SourceProgram::default()
+    };
+    let conjunction = Expr::And(Box::new(call("grow")), Box::new(empty_after_matching));
+    let goal = union(
+        Expr::Conv(Box::new(conjunction)),
+        pair("surviving", "answer"),
+    );
+
+    let mut query = start(program, goal, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("surviving".into(), "answer".into())])
+    );
+}
+
+#[test]
 fn incompatible_constructor_heads_close_before_opening_an_infinite_tail() {
     let x = SourceTerm::Var(0);
     let grow = "grow";

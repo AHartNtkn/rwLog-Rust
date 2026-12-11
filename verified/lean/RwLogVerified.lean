@@ -5,6 +5,7 @@ import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeAdvance
+import RwLogVerified.RuntimeCompletion
 import RwLogVerified.RuntimeConstructorIndex
 import RwLogVerified.RuntimeConstructors
 import RwLogVerified.RuntimeDeliveryInvariant

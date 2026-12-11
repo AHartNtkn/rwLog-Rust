@@ -63,18 +63,18 @@ pub fn offer<T, Storage: Fifo<Ticketed<T>>>(
 }
 
 pub trait Pump<Work, Effect, Error> {
-    fn failed(&self) -> bool;
+    fn stopped(&self) -> bool;
     fn offer(&mut self) -> Offer<Work>;
     fn run(&mut self, work: Work) -> Result<Effect, Error>;
     fn fail(&mut self, error: Error) -> Effect;
 }
 
-/// Service one checked offer. All failed operations leave a sticky failure.
+/// Service one checked offer until the query is closed or has failed.
 pub fn pump<State: Pump<Work, Effect, Error>, Work, Effect, Error>(
     state: &mut State,
     invalid: Error,
 ) -> Option<Effect> {
-    if state.failed() {
+    if state.stopped() {
         return None;
     }
     let result = match state.offer() {

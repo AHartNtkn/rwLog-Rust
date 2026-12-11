@@ -2,6 +2,7 @@
 
 pub mod advance;
 pub mod candidates;
+pub mod completion;
 pub mod delivery;
 pub mod publication;
 pub mod queue;

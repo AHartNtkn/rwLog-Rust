@@ -4,6 +4,7 @@ use crate::join_index::{Candidates, HeadIndex, HeadKey, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
+use rwlog_agenda::completion::{can_close, input_progress, query_lifecycle, InputProgress};
 use rwlog_agenda::delivery::{
     consume_payload, register_active, service_wake, DeliveryError, DeliveryWork,
     Publication as Published, Reader,
@@ -11,7 +12,7 @@ use rwlog_agenda::delivery::{
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
-use rwlog_agenda::{checked_lifecycle, Lifecycle, Outstanding};
+use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
 use rwlog_graph::{Arena, GroundKey, Plan};
@@ -83,12 +84,46 @@ pub enum Consumer {
     },
 }
 
+impl Consumer {
+    fn target(self) -> usize {
+        match self {
+            Self::Forward { target }
+            | Self::Transport { target, .. }
+            | Self::Hide { target, .. }
+            | Self::JoinLeft { target }
+            | Self::JoinRight { target } => target,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Registration {
     pub source: usize,
     pub reader: usize,
     pub consumer: Consumer,
     pub retained: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Input {
+    source: usize,
+    reader: usize,
+}
+
+impl From<Registration> for Input {
+    fn from(registration: Registration) -> Self {
+        Self {
+            source: registration.source,
+            reader: registration.reader,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Inputs {
+    Independent,
+    Forward([Option<Input>; 2]),
+    Join([Input; 2]),
 }
 
 /// Exact parameters of a popped agenda entry. A publication entry retains
@@ -124,6 +159,11 @@ pub(crate) enum TaskTag {
         source: usize,
         reader: usize,
     },
+    CloseReaders {
+        source: usize,
+        next: usize,
+        limit: usize,
+    },
     #[cfg(test)]
     Join {
         target: usize,
@@ -156,6 +196,7 @@ pub(crate) enum StepEffect {
     Woke {
         armed: bool,
     },
+    NotifiedClose,
     Consumed {
         row: RowId,
         reader: usize,
@@ -186,7 +227,9 @@ pub(crate) struct StepRecord {
 
 struct Table {
     demand: Demand,
-    inputs: Option<[usize; 2]>,
+    inputs: Inputs,
+    row_work: usize,
+    closed: bool,
     rows: AnswerFamily,
     index: RowIndex,
     readers: Vec<Reader<Consumer>>,
@@ -200,7 +243,9 @@ impl Table {
     fn new(demand: Demand) -> Self {
         Self {
             demand,
-            inputs: None,
+            inputs: Inputs::Independent,
+            row_work: 0,
+            closed: false,
             rows: Vec::new(),
             index: RowIndex::default(),
             readers: Vec::new(),
@@ -258,6 +303,18 @@ enum Work {
     },
     Reduce(Reduction),
     Join(JoinWork),
+}
+
+impl Work {
+    fn producer(&self) -> Option<usize> {
+        match self {
+            Self::Agenda(TaskTag::Activate { node }) | Self::Kernel { node, .. } => Some(*node),
+            Self::Publish(publication) => Some(publication.node),
+            Self::Reduce(reduction) => Some(reduction.node),
+            Self::Join(join) => Some(join.target),
+            Self::Agenda(_) => None,
+        }
+    }
 }
 
 impl DeliveryWork for Work {
@@ -336,8 +393,8 @@ impl Service for Engine {
 }
 
 impl Pump<Work, StepEffect, EngineError> for Engine {
-    fn failed(&self) -> bool {
-        self.failure.is_some()
+    fn stopped(&self) -> bool {
+        self.failure.is_some() || self.root_closed()
     }
 
     fn offer(&mut self) -> Offer<Work> {
@@ -345,7 +402,17 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
     }
 
     fn run(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        self.dispatch(work)
+        let producer = work.producer();
+        let result = self.dispatch(work)?;
+        if let Some(node) = producer {
+            let table = &mut self.tables[node];
+            table.row_work = table
+                .row_work
+                .checked_sub(1)
+                .ok_or(EngineError::InvalidTask)?;
+            self.try_close(node)?;
+        }
+        Ok(result)
     }
 
     fn fail(&mut self, error: EngineError) -> StepEffect {
@@ -406,12 +473,13 @@ impl Engine {
 
     pub fn status(&self) -> EngineStatus {
         let queued = !self.pending.is_empty();
-        match checked_lifecycle(
+        match query_lifecycle(
             queued,
             self.outstanding,
             self.failure.is_some(),
             self.first_ticket,
             self.next_ticket,
+            self.root_closed(),
         ) {
             Lifecycle::Failed => {
                 EngineStatus::Failed(self.failure.unwrap_or(EngineError::InvalidTask))
@@ -451,10 +519,92 @@ impl Engine {
         }
     }
 
+    fn root_closed(&self) -> bool {
+        self.root.is_some_and(|root| self.tables[root].closed)
+    }
+
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
+        let producer = if let Some(node) = work.producer() {
+            let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
+            if table.closed {
+                return Err(EngineError::InvalidTask);
+            }
+            let owed = table.row_work.checked_add(1).ok_or(EngineError::Capacity)?;
+            Some((node, owed))
+        } else {
+            None
+        };
         self.next_ticket =
             schedule(&mut self.pending, self.next_ticket, work).ok_or(EngineError::Capacity)?;
+        if let Some((node, owed)) = producer {
+            self.tables[node].row_work = owed;
+        }
         Ok(())
+    }
+
+    fn read_progress(&self, input: Option<Input>) -> Result<InputProgress, EngineError> {
+        let Some(input) = input else {
+            return Ok(InputProgress::Drained);
+        };
+        let table = self
+            .tables
+            .get(input.source)
+            .ok_or(EngineError::InvalidTask)?;
+        let cursor = table
+            .readers
+            .get(input.reader)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(input_progress(table.closed, cursor.next, table.rows.len()))
+    }
+
+    fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
+        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
+        if table.closed || table.row_work != 0 {
+            return Ok(());
+        }
+        let (join, left, right) = match table.inputs {
+            Inputs::Independent => (false, None, None),
+            Inputs::Forward([left, right]) => (false, left, right),
+            Inputs::Join([left, right]) => (true, Some(left), Some(right)),
+        };
+        let left = self.read_progress(left)?;
+        let right = self.read_progress(right)?;
+        if !can_close(table.row_work, join, left, right) {
+            return Ok(());
+        }
+        let limit = table.readers.len();
+        self.tables[node].closed = true;
+        if limit != 0 {
+            self.enqueue(TaskTag::CloseReaders {
+                source: node,
+                next: 0,
+                limit,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Each notice rechecks one registered consumer at the closed frontier.
+    fn close_readers(
+        &mut self,
+        source: usize,
+        next: usize,
+        limit: usize,
+    ) -> Result<StepEffect, EngineError> {
+        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+        if !table.closed || next >= limit || limit > table.readers.len() {
+            return Err(EngineError::InvalidTask);
+        }
+        let target = table.readers[next].route.target();
+        self.try_close(target)?;
+        if let Some(after) = resume_prefix(next, limit) {
+            self.enqueue(TaskTag::CloseReaders {
+                source,
+                next: after,
+                limit,
+            })?;
+        }
+        Ok(StepEffect::NotifiedClose)
     }
 
     fn enqueue(&mut self, work: TaskTag) -> Result<(), EngineError> {
@@ -698,6 +848,8 @@ impl Engine {
                 if let Some(second) = second {
                     registrations[1] = Some(self.subscribe_route(node, second)?);
                 }
+                self.tables[node].inputs =
+                    Inputs::Forward(registrations.map(|route| route.map(Input::from)));
             }
             Activation::Join(left, right) => {
                 let lhs = self.subscribe(
@@ -710,7 +862,7 @@ impl Engine {
                     right.key,
                     Consumer::JoinRight { target: node },
                 )?;
-                self.tables[node].inputs = Some([lhs.source, rhs.source]);
+                self.tables[node].inputs = Inputs::Join([lhs.into(), rhs.into()]);
                 registrations = [Some(lhs), Some(rhs)];
             }
         }
@@ -896,31 +1048,47 @@ impl Engine {
             node: source,
             index: position.row,
         };
-        let arrival = match consumer {
-            Consumer::Forward { target } => {
-                self.start_publication(target, row)?;
-                None
+        let target = consumer.target();
+        let arrival = if self
+            .tables
+            .get(target)
+            .ok_or(EngineError::InvalidTask)?
+            .closed
+        {
+            None
+        } else {
+            match consumer {
+                Consumer::Forward { target } => {
+                    self.start_publication(target, row)?;
+                    None
+                }
+                Consumer::Transport {
+                    target,
+                    left,
+                    right,
+                } => {
+                    self.start_restricted_kernel(
+                        target,
+                        AnswerJob::start_transport(row, left, right),
+                    )?;
+                    None
+                }
+                Consumer::Hide { target, count } => {
+                    self.start_kernel(target, AnswerJob::start_hide_prefix(row, count))?;
+                    None
+                }
+                Consumer::JoinLeft { target } => Some(self.arrive(target, id, true, &row)?),
+                Consumer::JoinRight { target } => Some(self.arrive(target, id, false, &row)?),
             }
-            Consumer::Transport {
-                target,
-                left,
-                right,
-            } => {
-                self.start_restricted_kernel(target, AnswerJob::start_transport(row, left, right))?;
-                None
-            }
-            Consumer::Hide { target, count } => {
-                self.start_kernel(target, AnswerJob::start_hide_prefix(row, count))?;
-                None
-            }
-            Consumer::JoinLeft { target } => Some(self.arrive(target, id, true, &row)?),
-            Consumer::JoinRight { target } => Some(self.arrive(target, id, false, &row)?),
         };
         if position.more {
             self.enqueue(TaskTag::Consume {
                 source,
                 reader: reader_id,
             })?;
+        }
+        if !position.more {
+            self.try_close(target)?;
         }
         Ok(StepEffect::Consumed {
             row: id,
@@ -936,7 +1104,10 @@ impl Engine {
             .tables
             .get(work.target)
             .ok_or(EngineError::InvalidTask)?;
-        let [left, right] = table.inputs.ok_or(EngineError::InvalidTask)?;
+        let Inputs::Join([left, right]) = table.inputs else {
+            return Err(EngineError::InvalidTask);
+        };
+        let (left, right) = (left.source, right.source);
         let (expected, other, index) = if work.arrived_left {
             (left, right, &table.right_index)
         } else {
@@ -996,6 +1167,11 @@ impl Engine {
                     limit,
                 } => self.wake(source, next, limit),
                 TaskTag::Consume { source, reader } => self.consume(source, reader),
+                TaskTag::CloseReaders {
+                    source,
+                    next,
+                    limit,
+                } => self.close_readers(source, next, limit),
                 #[cfg(test)]
                 TaskTag::Publish { .. }
                 | TaskTag::Kernel { .. }

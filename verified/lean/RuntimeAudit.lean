@@ -129,6 +129,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.service_of_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_of_pulse
 
+/-- info: 'RwLogVerified.RuntimeCompletion.input_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.input_progress_spec
+
+/-- info: 'RwLogVerified.RuntimeCompletion.can_close_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.can_close_exact
+
+/-- info: 'RwLogVerified.RuntimeCompletion.query_lifecycle_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.query_lifecycle_spec
+
+/-- info: 'RwLog.Runtime.ScopedEngineCorrect.empty_both_of_closed_operand' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.empty_both_of_closed_operand
+
 /-- info: 'RwLogVerified.RuntimeAdvance.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.advance_spec
 

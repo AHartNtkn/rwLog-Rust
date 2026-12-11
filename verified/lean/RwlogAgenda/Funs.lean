@@ -101,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 39:0-65:1
+    Source: 'agenda/src/lib.rs', lines 40:0-66:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -258,8 +258,166 @@ def candidates.append_index
     else let bucket1 ← alloc.vec.Vec.push bucket row
          ok (true, bucket1)
 
+/-- [rwlog_agenda::completion::input_progress]:
+    Source: 'agenda/src/completion.rs', lines 13:0-23:1
+    Visibility: public -/
+def completion.input_progress
+  (closed : Bool) (cursor : Std.Usize) (rows : Std.Usize) :
+  Result completion.InputProgress
+  := do
+  if closed
+  then
+    if rows = 0#usize
+    then ok completion.InputProgress.Empty
+    else
+      if cursor = rows
+      then ok completion.InputProgress.Drained
+      else ok completion.InputProgress.Unread
+  else ok completion.InputProgress.Open
+
+/-- [rwlog_agenda::completion::drained]:
+    Source: 'agenda/src/completion.rs', lines 25:0-27:1 -/
+def completion.drained (input : completion.InputProgress) : Result Bool := do
+  match input with
+  | completion.InputProgress.Open => ok false
+  | completion.InputProgress.Unread => ok false
+  | completion.InputProgress.Drained => ok true
+  | completion.InputProgress.Empty => ok true
+
+/-- [rwlog_agenda::completion::can_close]:
+    Source: 'agenda/src/completion.rs', lines 31:0-36:1
+    Visibility: public -/
+def completion.can_close
+  (pending : Std.Usize) (join : Bool) (left : completion.InputProgress)
+  (right : completion.InputProgress) :
+  Result Bool
+  := do
+  if pending = 0#usize
+  then
+    let b ← completion.drained left
+    if b
+    then
+      let b1 ← completion.drained right
+      if b1
+      then ok true
+      else
+        if join
+        then
+          let b2 ←
+            match left with
+            | completion.InputProgress.Open => ok false
+            | completion.InputProgress.Unread => ok false
+            | completion.InputProgress.Drained => ok false
+            | completion.InputProgress.Empty => ok true
+          if b2
+          then ok true
+          else
+            match right with
+            | completion.InputProgress.Open => ok false
+            | completion.InputProgress.Unread => ok false
+            | completion.InputProgress.Drained => ok false
+            | completion.InputProgress.Empty => ok true
+        else ok false
+    else
+      if join
+      then
+        let b1 ←
+          match left with
+          | completion.InputProgress.Open => ok false
+          | completion.InputProgress.Unread => ok false
+          | completion.InputProgress.Drained => ok false
+          | completion.InputProgress.Empty => ok true
+        if b1
+        then ok true
+        else
+          match right with
+          | completion.InputProgress.Open => ok false
+          | completion.InputProgress.Unread => ok false
+          | completion.InputProgress.Drained => ok false
+          | completion.InputProgress.Empty => ok true
+      else ok false
+  else ok false
+
+/-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
+    Source: 'agenda/src/lib.rs', lines 91:4-98:5
+    Visibility: public -/
+def Outstanding.is_empty (self : Outstanding) : Result Bool := do
+  if self.activations = 0#usize
+  then
+    if self.deliveries = 0#usize
+    then
+      if self.pairs = 0#usize
+      then
+        if self.kernels = 0#usize
+        then
+          if self.reductions = 0#usize
+          then ok (self.publications = 0#usize)
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_agenda::classify]:
+    Source: 'agenda/src/lib.rs', lines 120:0-130:1
+    Visibility: public -/
+def classify
+  (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
+  Result Lifecycle
+  := do
+  if failed
+  then ok Lifecycle.Failed
+  else
+    if queued
+    then ok Lifecycle.Pending
+    else
+      let b ← Outstanding.is_empty outstanding
+      if b
+      then ok Lifecycle.Complete
+      else ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::checked_lifecycle]:
+    Source: 'agenda/src/lib.rs', lines 132:0-145:1
+    Visibility: public -/
+def checked_lifecycle
+  (queued : Bool) (outstanding : Outstanding) (failed : Bool)
+  (first_ticket : Std.U64) (next_ticket : Std.U64) :
+  Result Lifecycle
+  := do
+  let l ← classify queued outstanding failed
+  match l with
+  | Lifecycle.Pending =>
+    if first_ticket < next_ticket
+    then ok Lifecycle.Pending
+    else ok Lifecycle.Unscheduled
+  | Lifecycle.Complete =>
+    if first_ticket = next_ticket
+    then ok Lifecycle.Complete
+    else ok Lifecycle.Unscheduled
+  | Lifecycle.Failed => ok Lifecycle.Failed
+  | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::completion::query_lifecycle]:
+    Source: 'agenda/src/completion.rs', lines 39:0-51:1
+    Visibility: public -/
+def completion.query_lifecycle
+  (queued : Bool) (outstanding : Outstanding) (failed : Bool)
+  (first_ticket : Std.U64) (next_ticket : Std.U64) (root_closed : Bool) :
+  Result Lifecycle
+  := do
+  let l ←
+    checked_lifecycle queued outstanding failed first_ticket next_ticket
+  match l with
+  | Lifecycle.Pending =>
+    if root_closed
+    then ok Lifecycle.Complete
+    else ok Lifecycle.Pending
+  | Lifecycle.Complete => ok Lifecycle.Complete
+  | Lifecycle.Failed => ok Lifecycle.Failed
+  | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
+
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 18:0-28:1
+    Source: 'agenda/src/lib.rs', lines 19:0-29:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -355,7 +513,7 @@ def queue.schedule
     ok (o, storage1)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 67:0-77:1
+    Source: 'agenda/src/lib.rs', lines 68:0-78:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -578,28 +736,8 @@ def delivery.commit_publication
           publication := delivery.Publication.Duplicate
         }, rows, leaf)
 
-/-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 90:4-97:5
-    Visibility: public -/
-def Outstanding.is_empty (self : Outstanding) : Result Bool := do
-  if self.activations = 0#usize
-  then
-    if self.deliveries = 0#usize
-    then
-      if self.pairs = 0#usize
-      then
-        if self.kernels = 0#usize
-        then
-          if self.reductions = 0#usize
-          then ok (self.publications = 0#usize)
-          else ok false
-        else ok false
-      else ok false
-    else ok false
-  else ok false
-
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 102:0-108:1
+    Source: 'agenda/src/lib.rs', lines 103:0-109:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -612,45 +750,6 @@ def dispatch_ticket
     then ok none
     else let i ← first + 1#u64
          ok (some i)
-
-/-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 119:0-129:1
-    Visibility: public -/
-def classify
-  (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
-  Result Lifecycle
-  := do
-  if failed
-  then ok Lifecycle.Failed
-  else
-    if queued
-    then ok Lifecycle.Pending
-    else
-      let b ← Outstanding.is_empty outstanding
-      if b
-      then ok Lifecycle.Complete
-      else ok Lifecycle.Unscheduled
-
-/-- [rwlog_agenda::checked_lifecycle]:
-    Source: 'agenda/src/lib.rs', lines 131:0-144:1
-    Visibility: public -/
-def checked_lifecycle
-  (queued : Bool) (outstanding : Outstanding) (failed : Bool)
-  (first_ticket : Std.U64) (next_ticket : Std.U64) :
-  Result Lifecycle
-  := do
-  let l ← classify queued outstanding failed
-  match l with
-  | Lifecycle.Pending =>
-    if first_ticket < next_ticket
-    then ok Lifecycle.Pending
-    else ok Lifecycle.Unscheduled
-  | Lifecycle.Complete =>
-    if first_ticket = next_ticket
-    then ok Lifecycle.Complete
-    else ok Lifecycle.Unscheduled
-  | Lifecycle.Failed => ok Lifecycle.Failed
-  | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::publication::descend]:
     Source: 'agenda/src/publication.rs', lines 47:0-67:1
@@ -814,7 +913,7 @@ def queue.pump
   : queue.Pump State Work Effect Error) (state : State) (invalid : Error) :
   Result ((Option Effect) × State)
   := do
-  let b ← PumpInst.failed state
+  let b ← PumpInst.stopped state
   if b
   then ok (none, state)
   else
