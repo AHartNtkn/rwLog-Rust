@@ -9,3 +9,7 @@ import RwLog.Optimized.UnaryContext
 import RwLog.Optimized.Productivity
 import RwLog.Optimized.TermView
 import RwLog.Optimized.FiniteFactors
+import RwLog.Optimized.Closure
+import RwLog.Optimized.SortDecision
+import RwLog.Optimized.Validation
+import RwLog.Optimized.EpochTrace

@@ -241,6 +241,11 @@ impl Unfolding {
         )
     }
 
+    /// Infer candidate productivity flags from the immutable definition table.
+    pub fn infer_productivity(&self) -> Vec<bool> {
+        crate::productivity_infer::infer(&self.definitions)
+    }
+
     /// Try an emptiness certificate before unfolding the query.
     pub fn evaluate_certified(
         self,

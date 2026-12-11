@@ -48,3 +48,27 @@ import RwLog.Naive.Correct
 
 /-- info: 'RwLogVerified.FiniteFactors.singleton_of_fixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.FiniteFactors.singleton_of_fixed_spec
+
+/-- info: 'RwLogVerified.UniformMatch.match_uniform_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.UniformMatch.match_uniform_spec
+
+/-- info: 'RwLogVerified.infer_productivity_least_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.infer_productivity_least_spec
+
+/-- info: 'RwLogVerified.search_advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.search_advance_spec
+
+/-- info: 'RwLogVerified.startSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.startSearch_spec
+
+/-- info: 'RwLogVerified.allSearchPairs_eq_naive' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.allSearchPairs_eq_naive
+
+/-- info: 'RwLogVerified.startSearch_covers_derivable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.startSearch_covers_derivable
+
+/-- info: 'RwLogVerified.startSearch_preserves_naive_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.startSearch_preserves_naive_completion
+
+/-- info: 'RwLogVerified.allSearchPairs_eq_epoch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.allSearchPairs_eq_epoch

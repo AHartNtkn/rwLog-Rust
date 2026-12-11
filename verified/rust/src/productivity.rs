@@ -2,7 +2,7 @@
 
 use crate::eval::Expr;
 
-fn possible(flags: &[bool], query: &Expr) -> bool {
+pub(crate) fn possible(flags: &[bool], query: &Expr) -> bool {
     match query {
         Expr::Zero => false,
         Expr::Span(_) => true,

@@ -9,6 +9,12 @@ the same depth, including subproblems shared by different depth requests.
 budget. `evaluate_certified` can finish an empty query early when the supplied
 Boolean flags pass the productivity check.
 
+`search::Search` owns a query together with its snapshot. It infers the least
+Boolean productivity assignment at construction and starts at depth zero.
+`advance` returns answers with a continuation, an exact final report, or a
+partial report at the depth limit. The final report also counts as an emission.
+The counting example drives this interface through a caller-specified depth.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh
@@ -22,8 +28,14 @@ Charon translates the same Rust library that Cargo runs. Aeneas extracts its
 Lean model into `lean/RwlogCore/`. The proofs `RwLogVerified.unfolding_evaluate_spec` and
 `RwLogVerified.unfolding_evaluate_observation` connect the extracted Rust
 evaluator to `RwLog.Naive.round` and the ground semantics. They preserve both
-the exact spans and the completion flag as the arena and memo grow. The proof assumes that inputs represent a program and query in the
-arena and that the machine counters and indices have room for the round.
+the exact spans and the completion flag as the arena and memo grow. The
+`RwLogVerified.runSearch_spec` theorem checks finite prefixes of the resumable
+interface, including exact final reports and preservation of finite completion
+of the current Lean naive evaluator. The proofs assume that the inputs represent
+a program and query and that the arena counters and indices have room for the
+requested rounds. The executable boundary uses the pinned Charon and Aeneas
+translation and the Rust compiler and runtime. Host allocation and stack
+limits are outside the arena tick bound.
 
 With Elan installed, run the Lean build and axiom audit.
 

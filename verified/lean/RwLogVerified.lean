@@ -7,3 +7,5 @@ import RwLogVerified.CheckedEvaluation
 import RwLogVerified.TermView
 import RwLogVerified.Graded
 import RwLogVerified.FiniteFactors
+import RwLogVerified.UniformMatch
+import RwLogVerified.SearchTrace

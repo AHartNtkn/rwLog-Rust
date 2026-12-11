@@ -914,6 +914,143 @@ def productivity.possible
     else ok false
 partial_fixpoint
 
+/-- [rwlog_core::productivity_infer::promote_pass]: loop body 0:
+    Source: 'src/productivity_infer.rs', lines 18:4-24:5 -/
+@[rust_loop_body]
+def productivity_infer.promote_pass_loop.body
+  (definitions : Slice eval.Expr) (flags : Slice Bool) (changed : Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow ((Slice Bool) × Bool × Std.Usize) (Bool × (Slice
+    Bool)))
+  := do
+  let i := Slice.len definitions
+  if index < i
+  then
+    let b ← Slice.index_usize flags index
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont (flags, changed, index1))
+    else
+      let e ← Slice.index_usize definitions index
+      let b1 ← productivity.possible flags e
+      if b1
+      then
+        let s ← Slice.update flags index true
+        let index1 ← index + 1#usize
+        ok (cont (s, true, index1))
+      else let index1 ← index + 1#usize
+           ok (cont (flags, changed, index1))
+  else ok (done (changed, flags))
+
+/-- [rwlog_core::productivity_infer::promote_pass]: loop 0:
+    Source: 'src/productivity_infer.rs', lines 18:4-24:5 -/
+@[rust_loop]
+def productivity_infer.promote_pass_loop
+  (definitions : Slice eval.Expr) (flags : Slice Bool) (changed : Bool)
+  (index : Std.Usize) :
+  Result (Bool × (Slice Bool))
+  := do
+  loop
+    (fun (flags1, changed1, index1) =>
+      productivity_infer.promote_pass_loop.body definitions flags1 changed1
+      index1)
+    (flags, changed, index)
+
+/-- [rwlog_core::productivity_infer::promote_pass]:
+    Source: 'src/productivity_infer.rs', lines 15:0-26:1 -/
+@[reducible]
+def productivity_infer.promote_pass
+  (definitions : Slice eval.Expr) (flags : Slice Bool) :
+  Result (Bool × (Slice Bool))
+  := do
+  productivity_infer.promote_pass_loop definitions flags false 0#usize
+
+/-- [rwlog_core::productivity_infer::initial_flags]: loop body 0:
+    Source: 'src/productivity_infer.rs', lines 8:4-11:5 -/
+@[rust_loop_body]
+def productivity_infer.initial_flags_loop.body
+  (count : Std.Usize) (flags : alloc.vec.Vec Bool) (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  if index < count
+  then
+    let flags1 ← alloc.vec.Vec.push flags false
+    let index1 ← index + 1#usize
+    ok (cont (flags1, index1))
+  else ok (done flags)
+
+/-- [rwlog_core::productivity_infer::initial_flags]: loop 0:
+    Source: 'src/productivity_infer.rs', lines 8:4-11:5 -/
+@[rust_loop]
+def productivity_infer.initial_flags_loop
+  (count : Std.Usize) (flags : alloc.vec.Vec Bool) (index : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (flags1, index1) => productivity_infer.initial_flags_loop.body count
+      flags1 index1)
+    (flags, index)
+
+/-- [rwlog_core::productivity_infer::initial_flags]:
+    Source: 'src/productivity_infer.rs', lines 5:0-13:1 -/
+@[reducible]
+def productivity_infer.initial_flags
+  (count : Std.Usize) : Result (alloc.vec.Vec Bool) := do
+  productivity_infer.initial_flags_loop count (alloc.vec.Vec.new Bool) 0#usize
+
+/-- [rwlog_core::productivity_infer::infer]: loop body 0:
+    Source: 'src/productivity_infer.rs', lines 35:4-40:5
+    Visibility: public -/
+@[rust_loop_body]
+def productivity_infer.infer_loop.body
+  (definitions : Slice eval.Expr) (flags : alloc.vec.Vec Bool)
+  (remaining : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  if remaining != 0#usize
+  then
+    let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut flags)
+    let (b, s1) ← productivity_infer.promote_pass definitions s
+    if b
+    then
+      let remaining1 ← remaining - 1#usize
+      let flags1 := deref_mut_back s1
+      ok (cont (flags1, remaining1))
+    else let flags1 := deref_mut_back s1
+         ok (done flags1)
+  else ok (done flags)
+
+/-- [rwlog_core::productivity_infer::infer]: loop 0:
+    Source: 'src/productivity_infer.rs', lines 35:4-40:5
+    Visibility: public -/
+@[rust_loop]
+def productivity_infer.infer_loop
+  (definitions : Slice eval.Expr) (flags : alloc.vec.Vec Bool)
+  (remaining : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (flags1, remaining1) => productivity_infer.infer_loop.body definitions
+      flags1 remaining1)
+    (flags, remaining)
+
+/-- [rwlog_core::productivity_infer::infer]:
+    Source: 'src/productivity_infer.rs', lines 31:0-42:1
+    Visibility: public -/
+def productivity_infer.infer
+  (definitions : Slice eval.Expr) : Result (alloc.vec.Vec Bool) := do
+  let count := Slice.len definitions
+  let flags ← productivity_infer.initial_flags count
+  productivity_infer.infer_loop definitions flags count
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::infer_productivity]:
+    Source: 'src/eval.rs', lines 245:4-247:5
+    Visibility: public -/
+def eval.Unfolding.infer_productivity
+  (self : eval.Unfolding) : Result (alloc.vec.Vec Bool) := do
+  let s := alloc.vec.Vec.deref self.definitions
+  productivity_infer.infer s
+
 /-- [rwlog_core::productivity::check_suffix]:
     Source: 'src/productivity.rs', lines 18:0-26:1 -/
 def productivity.check_suffix
@@ -961,7 +1098,7 @@ def productivity.certifies_empty
     else ok false
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_certified]:
-    Source: 'src/eval.rs', lines 245:4-256:5
+    Source: 'src/eval.rs', lines 250:4-261:5
     Visibility: public -/
 def eval.Unfolding.evaluate_certified
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr)
@@ -1130,7 +1267,7 @@ def graded.graded_answers
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_graded]:
-    Source: 'src/eval.rs', lines 259:4-278:5
+    Source: 'src/eval.rs', lines 264:4-283:5
     Visibility: public -/
 def eval.Unfolding.evaluate_graded
   (self : eval.Unfolding) (budget : Std.Usize) (query : eval.Expr) :
@@ -1147,13 +1284,13 @@ def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
   ok self.ticks
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
-    Source: 'src/eval.rs', lines 281:4-283:5
+    Source: 'src/eval.rs', lines 286:4-288:5
     Visibility: public -/
 def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
-    Source: 'src/eval.rs', lines 286:4-288:5
+    Source: 'src/eval.rs', lines 291:4-293:5
     Visibility: public -/
 def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
@@ -1420,6 +1557,60 @@ def graded.Operation.Insts.CoreMarkerCopy : core.marker.Copy graded.Operation
   := {
   cloneInst := graded.Operation.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::search::finish_round]:
+    Source: 'src/search.rs', lines 36:0-68:1 -/
+def search.finish_round
+  (unfolding : eval.Unfolding) (query : eval.Expr) (depth : Std.Usize)
+  (flags : alloc.vec.Vec Bool) (answers : eval.Answers) (closed : Bool) :
+  Result search.SearchStep
+  := do
+  if closed
+  then ok (search.SearchStep.Complete depth answers unfolding)
+  else
+    if depth = core.num.Usize.MAX
+    then ok (search.SearchStep.DepthLimit depth answers unfolding)
+    else
+      let i ← depth + 1#usize
+      ok (search.SearchStep.Emitted depth answers
+        { unfolding, query, depth := i, flags })
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::new]:
+    Source: 'src/search.rs', lines 71:4-79:5
+    Visibility: public -/
+def search.Search.new
+  (unfolding : eval.Unfolding) (query : eval.Expr) : Result search.Search := do
+  let flags ← eval.Unfolding.infer_productivity unfolding
+  ok { unfolding, query, depth := 0#usize, flags }
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
+    Source: 'src/search.rs', lines 82:4-91:5
+    Visibility: public -/
+def search.Search.advance
+  (self : search.Search) : Result search.SearchStep := do
+  let s := alloc.vec.Vec.deref self.flags
+  let ((answers, closed), unfolding) ←
+    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
+  search.finish_round unfolding self.query self.depth self.flags answers closed
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::advance_certified]:
+    Source: 'src/search.rs', lines 95:4-104:5
+    Visibility: public -/
+def search.Search.advance_certified
+  (self : search.Search) (supplied : Slice Bool) :
+  Result search.SearchStep
+  := do
+  let ((answers, closed), unfolding) ←
+    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query
+      supplied
+  search.finish_round unfolding self.query self.depth self.flags answers closed
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::into_unfolding]:
+    Source: 'src/search.rs', lines 107:4-109:5
+    Visibility: public -/
+def search.Search.into_unfolding
+  (self : search.Search) : Result eval.Unfolding := do
+  ok self.unfolding
 
 /-- [rwlog_core::span::{impl core::clone::Clone for rwlog_core::span::Span}::clone]:
     Source: 'src/span.rs', lines 7:9-7:14
@@ -1907,5 +2098,115 @@ def unary_context.prefix_residual
         ok (some { target with depth := i })
       else ok none
     else ok none
+
+/-- [rwlog_core::uniform_match::wrapped]:
+    Source: 'src/uniform_match.rs', lines 26:0-34:1 -/
+def uniform_match.wrapped
+  (context : unary_context.Context) (index : Std.Usize) (scope : Std.Usize) :
+  Result uniform_match.UniformView
+  := do
+  ok
+    {
+      context,
+      tail := { location := (term_view.Location.Template index), scope }
+    }
+
+/-- [rwlog_core::uniform_match::inspect]:
+    Source: 'src/uniform_match.rs', lines 36:0-74:1 -/
+def uniform_match.inspect
+  (templates : Slice term_view.Template) (view : term_view.View) :
+  Result (Option uniform_match.UniformView)
+  := do
+  match view.location with
+  | term_view.Location.Template index =>
+    let i := Slice.len templates
+    if index >= i
+    then ok none
+    else
+      let t ← Slice.index_usize templates index
+      match t with
+      | term_view.Template.Slot _ =>
+        ok (some
+          { context := { constructor := 0#u32, depth := 0#u64 }, tail := view })
+      | term_view.Template.Symbol _ =>
+        ok (some
+          { context := { constructor := 0#u32, depth := 0#u64 }, tail := view })
+      | term_view.Template.App _ _ => ok none
+      | term_view.Template.Uniform context tail =>
+        if tail < index
+        then
+          let uv ← uniform_match.wrapped context tail view.scope
+          ok (some uv)
+        else ok none
+  | term_view.Location.Symbol _ =>
+    ok (some
+      { context := { constructor := 0#u32, depth := 0#u64 }, tail := view })
+  | term_view.Location.Uniform context tail =>
+    let i := Slice.len templates
+    if tail < i
+    then let uv ← uniform_match.wrapped context tail view.scope
+         ok (some uv)
+    else ok none
+
+/-- [rwlog_core::uniform_match::residual_view]:
+    Source: 'src/uniform_match.rs', lines 76:0-87:1 -/
+def uniform_match.residual_view
+  (context : unary_context.Context) (atom : term_view.View) :
+  Result (Option term_view.View)
+  := do
+  if context.depth = 0#u64
+  then ok (some atom)
+  else
+    match atom.location with
+    | term_view.Location.Template index =>
+      ok (some
+        { atom with location := (term_view.Location.Uniform context index) })
+    | term_view.Location.Symbol _ => ok none
+    | term_view.Location.Uniform _ _ => ok none
+
+/-- [rwlog_core::uniform_match::match_uniform]:
+    Source: 'src/uniform_match.rs', lines 92:0-114:1
+    Visibility: public -/
+def uniform_match.match_uniform
+  (templates : Slice term_view.Template) (pattern : term_view.View)
+  (target : term_view.View) :
+  Result uniform_match.Outcome
+  := do
+  let o ← uniform_match.inspect templates pattern
+  match o with
+  | none => ok uniform_match.Outcome.Unsupported
+  | some pattern_view =>
+    let o1 ← uniform_match.inspect templates target
+    match o1 with
+    | none => ok uniform_match.Outcome.Unsupported
+    | some target_view =>
+      let o2 ← term_view.read templates pattern_view.tail
+      match o2 with
+      | none => ok uniform_match.Outcome.Unsupported
+      | some h =>
+        match h with
+        | term_view.Head.Var «variable» =>
+          let o3 ← term_view.read templates target_view.tail
+          match o3 with
+          | none => ok uniform_match.Outcome.Unsupported
+          | some h1 =>
+            match h1 with
+            | term_view.Head.Var _ => ok uniform_match.Outcome.Unsupported
+            | term_view.Head.Symbol _ =>
+              let o4 ←
+                unary_context.prefix_residual pattern_view.context
+                  target_view.context
+              match o4 with
+              | none => ok uniform_match.Outcome.NoMatch
+              | some residual =>
+                let o5 ←
+                  uniform_match.residual_view residual target_view.tail
+                match o5 with
+                | none => ok uniform_match.Outcome.Unsupported
+                | some value =>
+                  ok (uniform_match.Outcome.Bound { «variable», value })
+            | term_view.Head.App _ _ => ok uniform_match.Outcome.Unsupported
+        | term_view.Head.Symbol _ => ok uniform_match.Outcome.Unsupported
+        | term_view.Head.App _ _ => ok uniform_match.Outcome.Unsupported
 
 end rwlog_core

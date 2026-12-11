@@ -1,5 +1,6 @@
 use rwlog_core::{
     eval::{Answers, Expr, Unfolding},
+    search::{Search, SearchStep},
     span::Span,
     store::{Node, Store, TermId},
 };
@@ -40,8 +41,25 @@ fn main() {
         Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(advance))),
     )];
 
-    let unfolding = Unfolding::new(store, Vec::from(defs));
-    let ((mut answers, closed), unfolding) = unfolding.evaluate(depth, &Expr::Call(0));
+    let mut search = Search::new(Unfolding::new(store, Vec::from(defs)), Expr::Call(0));
+    let (mut answers, closed, unfolding) = loop {
+        match search.advance() {
+            SearchStep::Emitted {
+                depth: current,
+                answers,
+                next,
+            } if current == depth => {
+                break (answers, false, next.into_unfolding());
+            }
+            SearchStep::Emitted { next, .. } => search = next,
+            SearchStep::Complete {
+                answers, unfolding, ..
+            } => break (answers, true, unfolding),
+            SearchStep::DepthLimit {
+                answers, unfolding, ..
+            } => break (answers, false, unfolding),
+        }
+    };
     let mut store = unfolding.into_arena();
     while let Answers::Cons(span, rest) = answers {
         println!(

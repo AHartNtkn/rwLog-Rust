@@ -150,6 +150,20 @@ theorem final_pairs_eq_pairs {P : Program} {q : Rel} {n : Nat} {answers : List S
   obtain ⟨_, hc, rfl⟩ := final_of_search n 0 h
   exact closed_round_pairs hc
 
+/-- A finite termination witness identifies a depth whose round is closed.
+The number of runtime steps also counts the distinct final-report event. -/
+theorem terminates_iff_closedRound {P : Program} {q : Rel} :
+    runtime.Terminates P q ↔ ∃ depth, (round P depth q).2 = true := by
+  constructor
+  · rintro ⟨n, hn⟩
+    cases h : runtime.final (runtime.init P q) n with
+    | none => simp [Runtime.Halts, h] at hn
+    | some answers =>
+      obtain ⟨depth, hclosed, _⟩ := final_of_search n 0 h
+      exact ⟨depth, hclosed⟩
+  · rintro ⟨depth, hclosed⟩
+    exact terminates_of_closed hclosed
+
 end Naive
 
 namespace Runtime

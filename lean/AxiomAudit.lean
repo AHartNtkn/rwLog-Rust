@@ -31,3 +31,24 @@ The build checks that the main semantic theorems use only Lean's standard axioms
 
 /-- info: 'RwLog.Optimized.FiniteFactors.booleanProduct_restrict_all' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.FiniteFactors.booleanProduct_restrict_all
+
+/-- info: 'RwLog.Optimized.Closure.pairs_eq_saturate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Closure.pairs_eq_saturate
+
+/-- info: 'RwLog.Optimized.SortDecision.holds_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortDecision.holds_iff
+
+/-- info: 'RwLog.Optimized.Validation.check_accepts_of_wellFormed' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Validation.check_accepts_of_wellFormed
+
+/-- info: 'RwLog.Optimized.EpochTrace.trace_map' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.EpochTrace.trace_map
+
+/-- info: 'RwLog.Optimized.EpochTrace.terminates_iff_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.EpochTrace.terminates_iff_reference
+
+/-- info: 'RwLog.Optimized.EpochTrace.coversDerivable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.EpochTrace.coversDerivable
+
+/-- info: 'RwLog.Optimized.EpochTrace.final_pairs_eq_emitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.EpochTrace.final_pairs_eq_emitted

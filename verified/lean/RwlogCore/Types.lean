@@ -189,6 +189,32 @@ inductive finite_factors.BoolDomain where
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
 
+/-- [rwlog_core::search::Search]
+    Source: 'src/search.rs', lines 6:0-11:1
+    Visibility: public -/
+structure search.Search where
+  unfolding : eval.Unfolding
+  query : eval.Expr
+  depth : Std.Usize
+  flags : alloc.vec.Vec Bool
+
+/-- [rwlog_core::search::SearchStep]
+    Source: 'src/search.rs', lines 15:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive search.SearchStep where
+| Emitted : Std.Usize → eval.Answers → search.Search → search.SearchStep
+| Complete :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  search.SearchStep
+| DepthLimit :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  search.SearchStep
+
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1
     Visibility: public -/
@@ -237,5 +263,27 @@ inductive term_view.Head where
 | Var : term_view.ScopedVar → term_view.Head
 | Symbol : Std.U32 → term_view.Head
 | App : term_view.View → term_view.View → term_view.Head
+
+/-- [rwlog_core::uniform_match::Binding]
+    Source: 'src/uniform_match.rs', lines 10:0-13:1
+    Visibility: public -/
+structure uniform_match.Binding where
+  «variable» : term_view.ScopedVar
+  value : term_view.View
+
+/-- [rwlog_core::uniform_match::Outcome]
+    Source: 'src/uniform_match.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive uniform_match.Outcome where
+| Unsupported : uniform_match.Outcome
+| NoMatch : uniform_match.Outcome
+| Bound : uniform_match.Binding → uniform_match.Outcome
+
+/-- [rwlog_core::uniform_match::UniformView]
+    Source: 'src/uniform_match.rs', lines 21:0-24:1 -/
+structure uniform_match.UniformView where
+  context : unary_context.Context
+  tail : term_view.View
 
 end rwlog_core

@@ -19,7 +19,7 @@ open rwlog_core RwLog RwLog.Optimized
 variable {nm : Option Nat → Sym} {names : Nat → Name}
 
 /-- The Boolean assignment as read at a Rust call index. -/
-private def indexedFlag (flags : Slice Bool) (i : Nat) : Bool :=
+def indexedFlag (flags : Slice Bool) (i : Nat) : Bool :=
   (flags.val[i]?).getD false
 
 /-- Lift an indexed certificate to all source names. Unrepresented names
@@ -28,7 +28,7 @@ noncomputable def liftFlags (names : Nat → Name) (flags : Slice Bool) (n : Nam
   classical
   exact if ∃ i, names i = n ∧ indexedFlag flags i = false then false else true
 
-private theorem liftFlags_at (hnames : Function.Injective names) (flags : Slice Bool) (i : Nat) :
+theorem liftFlags_at (hnames : Function.Injective names) (flags : Slice Bool) (i : Nat) :
     liftFlags names flags (names i) = indexedFlag flags i := by
   classical
   unfold liftFlags
@@ -47,13 +47,13 @@ private theorem liftFlags_unseen (flags : Slice Bool) (n : Name)
   exact ite_eq_right fun ⟨i, hi, _⟩ => hn i hi
 
 /-- The equations in a suffix of the definition table satisfy the certificate. -/
-private def SuffixValid (names : Nat → Name) (P : Program) (flags : Slice Bool)
+def SuffixValid (names : Nat → Name) (P : Program) (flags : Slice Bool)
     (length start : Nat) : Prop :=
   ∀ i, start ≤ i → i < length →
     RwLog.Optimized.Productivity.possible (liftFlags names flags) (P.body (names i)) = true →
     indexedFlag flags i = true
 
-private theorem upper_of_suffix {s : store.Store} {defs : Slice eval.Expr} {P : Program}
+theorem upper_of_suffix {s : store.Store} {defs : Slice eval.Expr} {P : Program}
     {flags : Slice Bool} (hnames : Function.Injective names)
     (hP : ProgramAt nm names s defs P) (hvalid : SuffixValid names P flags defs.val.length 0) :
     RwLog.Optimized.Productivity.Upper P (liftFlags names flags) := by
@@ -69,7 +69,7 @@ private theorem upper_of_suffix {s : store.Store} {defs : Slice eval.Expr} {P : 
       simp [hbody, RwLog.Optimized.Productivity.possible] at h
   · exact liftFlags_unseen flags n (fun i hi => represented ⟨i, hi⟩)
 
-private theorem indexedFlag_get {flags : Slice Bool} {i : Nat} (hi : i < flags.val.length) :
+theorem indexedFlag_get {flags : Slice Bool} {i : Nat} (hi : i < flags.val.length) :
     indexedFlag flags i = flags.val[i] := by
   simp [indexedFlag, List.getElem?_eq_getElem hi]
 
@@ -93,7 +93,7 @@ private theorem suffixValid_step {P : Program} {flags : Slice Bool} {length star
     exact head hp
   · exact tail i (by omega) hl hp
 
-private theorem possible_refines {s : store.Store} {e : eval.Expr} {q : Rel}
+theorem possible_refines {s : store.Store} {e : eval.Expr} {q : Rel}
     (hnames : Function.Injective names) (flags : Slice Bool) (hq : ExprAt nm names s e q) :
     productivity.possible flags e ⦃ result => result = Productivity.possible (liftFlags names flags) q ⦄ := by
   induction hq with
