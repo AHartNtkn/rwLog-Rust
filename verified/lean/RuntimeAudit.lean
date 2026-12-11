@@ -294,6 +294,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRoutes.pair_from_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_from_spec
 
+/-- info: 'RwLogVerified.RuntimeActivation.install_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.install_spec
+
+/-- info: 'RwLogVerified.RuntimeActivation.checked_install_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.checked_install_spec
+
 /-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
 

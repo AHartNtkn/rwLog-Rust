@@ -455,6 +455,101 @@ def activation.activation_at
                 } none))
       else ok (core.result.Result.Ok activation.Activation.Empty)
 
+/-- [rwlog_graph::activation::install]:
+    Source: 'graph/src/activation.rs', lines 173:0-199:1
+    Visibility: public -/
+def activation.install
+  {S : Type _} {Reader : Type _} {Error : Type _} (ActivationSinkInst :
+  activation.ActivationSink S Reader Error) (sink : S) (target : Std.Usize)
+  (key : demand.GroundKey) (selected : activation.Activation) :
+  Result ((core.result.Result (activation.Installed Reader) Error) × S)
+  := do
+  match selected with
+  | activation.Activation.Empty =>
+    ok (core.result.Result.Ok activation.Installed.Independent, sink)
+  | activation.Activation.Unit =>
+    let (r, sink1) ← ActivationSinkInst.unit sink target key
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok activation.Installed.Independent, sink1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (activation.Installed Reader) (core.convert.FromSame Error) residual
+      ok (r1, sink1)
+  | activation.Activation.Equation left right =>
+    let (r, sink1) ← ActivationSinkInst.equation sink target left right
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok activation.Installed.Independent, sink1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (activation.Installed Reader) (core.convert.FromSame Error) residual
+      ok (r1, sink1)
+  | activation.Activation.Domain term =>
+    let (r, sink1) ← ActivationSinkInst.domain sink target term
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok activation.Installed.Independent, sink1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (activation.Installed Reader) (core.convert.FromSame Error) residual
+      ok (r1, sink1)
+  | activation.Activation.Subscribe first second =>
+    let (r, sink1) ← ActivationSinkInst.subscribe sink target first
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match second with
+      | none =>
+        ok (core.result.Result.Ok (activation.Installed.Forward val none),
+          sink1)
+      | some edge =>
+        let (r1, sink2) ← ActivationSinkInst.subscribe sink1 target edge
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok (activation.Installed.Forward val (some
+            val1)), sink2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (activation.Installed Reader) (core.convert.FromSame Error)
+              residual
+          ok (r2, sink2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (activation.Installed Reader) (core.convert.FromSame Error) residual
+      ok (r1, sink1)
+  | activation.Activation.Join left right =>
+    let (r, sink1) ← ActivationSinkInst.join_input sink target left true
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r1, sink2) ←
+        ActivationSinkInst.join_input sink1 target right false
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        ok (core.result.Result.Ok (activation.Installed.Join val val1), sink2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (activation.Installed Reader) (core.convert.FromSame Error)
+            residual
+        ok (r2, sink2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (activation.Installed Reader) (core.convert.FromSame Error) residual
+      ok (r1, sink1)
+
 /-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::DefinitionLookup for rwlog_graph::adapter::Adapter<S>}::definition]:
     Source: 'graph/src/adapter.rs', lines 24:4-26:5 -/
 def adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition

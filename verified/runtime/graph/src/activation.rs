@@ -153,3 +153,47 @@ pub(crate) fn activation_at(
         }
     })
 }
+
+pub trait ActivationSink<Reader, Error> {
+    fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), Error>;
+    fn equation(&mut self, target: usize, left: TermId, right: TermId) -> Result<(), Error>;
+    fn domain(&mut self, target: usize, term: TermId) -> Result<(), Error>;
+    fn subscribe(&mut self, target: usize, edge: Subscription) -> Result<Reader, Error>;
+    fn join_input(&mut self, target: usize, demand: Demand, left: bool) -> Result<Reader, Error>;
+}
+
+pub enum Installed<Reader> {
+    Independent,
+    Forward(Reader, Option<Reader>),
+    Join(Reader, Reader),
+}
+
+/// Issue the work of one compiled activation. Registrations preserve the
+/// layout of the activation's input routes.
+pub fn install<S: ActivationSink<Reader, Error>, Reader, Error>(
+    sink: &mut S,
+    target: usize,
+    key: GroundKey,
+    selected: Activation,
+) -> Result<Installed<Reader>, Error> {
+    match selected {
+        Activation::Empty => {}
+        Activation::Unit => sink.unit(target, key)?,
+        Activation::Equation(left, right) => sink.equation(target, left, right)?,
+        Activation::Domain(term) => sink.domain(target, term)?,
+        Activation::Subscribe(first, second) => {
+            let first = sink.subscribe(target, first)?;
+            let second = match second {
+                Some(edge) => Some(sink.subscribe(target, edge)?),
+                None => None,
+            };
+            return Ok(Installed::Forward(first, second));
+        }
+        Activation::Join(left, right) => {
+            let left = sink.join_input(target, left, true)?;
+            let right = sink.join_input(target, right, false)?;
+            return Ok(Installed::Join(left, right));
+        }
+    }
+    Ok(Installed::Independent)
+}

@@ -133,4 +133,138 @@ theorem activation_at_spec (plan : DecodedPlan) (M : Interp) (pattern : Nat → 
     · have denied : permitted = false := Bool.eq_false_of_not_eq_true (by assumption)
       exact (WP.spec_ok _).mpr (ifDenied denied)
 
+structure Effects (S Reader : Type) where
+  unit : S → Usize → Key → S → Prop
+  equation : S → Usize → Usize → Usize → S → Prop
+  domain : S → Usize → Usize → S → Prop
+  subscribe : S → Usize → activation.Subscription → Reader → S → Prop
+  joinInput : S → Usize → activation.Demand → Bool → Reader → S → Prop
+
+def WhenOk {Value Error : Type} (result : core.result.Result Value Error) (post : Value → Prop) : Prop :=
+  match result with
+  | .Ok value => post value
+  | .Err _ => True
+
+structure SinkAt {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) : Prop where
+  unit : ∀ before target key, native.unit before target key ⦃ (outcome, after) =>
+    WhenOk outcome fun _ => effects.unit before target key after ⦄
+  equation : ∀ before target left right, native.equation before target left right ⦃ (outcome, after) =>
+    WhenOk outcome fun _ => effects.equation before target left right after ⦄
+  domain : ∀ before target term, native.domain before target term ⦃ (outcome, after) =>
+    WhenOk outcome fun _ => effects.domain before target term after ⦄
+  subscribe : ∀ before target edge, native.subscribe before target edge ⦃ (outcome, after) =>
+    WhenOk outcome fun reader => effects.subscribe before target edge reader after ⦄
+  joinInput : ∀ before target source left, native.join_input before target source left ⦃ (outcome, after) =>
+    WhenOk outcome fun reader => effects.joinInput before target source left reader after ⦄
+
+def InstalledAt {S Reader : Type} (effects : Effects S Reader) (before : S) (target : Usize)
+    (key : Key) (event : activation.Activation) (issued : activation.Installed Reader) (after : S) : Prop :=
+  match event, issued with
+  | .Empty, .Independent => after = before
+  | .Unit, .Independent => effects.unit before target key after
+  | .Equation left right, .Independent => effects.equation before target left right after
+  | .Domain term, .Independent => effects.domain before target term after
+  | .Subscribe first none, .Forward reader none => effects.subscribe before target first reader after
+  | .Subscribe first (some second), .Forward left (some right) =>
+    ∃ between, effects.subscribe before target first left between ∧ effects.subscribe between target second right after
+  | .Join left right, .Join lhs rhs =>
+    ∃ between, effects.joinInput before target left true lhs between ∧ effects.joinInput between target right false rhs after
+  | _, _ => False
+
+/-- Successful native installation starts exactly the selected primitive
+or registers the advertised readers in order. An empty activation has
+no effect on the sink. -/
+theorem install_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (laws : SinkAt native effects) (before : S) (target : Usize)
+    (key : Key) (event : activation.Activation) :
+    activation.install native before target key event ⦃ (outcome, after) =>
+      WhenOk outcome fun issued => InstalledAt effects before target key event issued after ⦄ := by
+  unfold activation.install
+  cases event with
+  | Empty => exact (WP.spec_ok _).mpr rfl
+  | Unit =>
+    step with laws.unit before target key as ⟨outcome, after, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Equation left right =>
+    step with laws.equation before target left right as ⟨outcome, after, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Domain term =>
+    step with laws.domain before target term as ⟨outcome, after, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Subscribe first second =>
+    step with laws.subscribe before target first as ⟨outcome, between, installedFirst⟩
+    cases outcome with
+    | Err =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+    | Ok left =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      cases second with
+      | none => exact (WP.spec_ok _).mpr installedFirst
+      | some dependency =>
+        step with laws.subscribe between target dependency as ⟨secondResult, after, installedSecond⟩
+        cases secondResult with
+        | Err =>
+          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+        | Ok right =>
+          simp [WhenOk, InstalledAt, WP.spec_ok]
+          exact ⟨between, installedFirst, installedSecond⟩
+  | Join left right =>
+    step with laws.joinInput before target left true as ⟨outcome, between, installedLeft⟩
+    cases outcome with
+    | Err =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+    | Ok lhs =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      step with laws.joinInput between target right false as ⟨secondResult, after, installedRight⟩
+      cases secondResult with
+      | Err =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+      | Ok rhs =>
+        simp [WhenOk, InstalledAt, WP.spec_ok]
+        exact ⟨between, installedLeft, installedRight⟩
+
+/-- Connect the two actual steps of a successful graph activation. The
+installed readers refer to the exact scoped source demands certified by
+the checked compiler and routing proofs. -/
+theorem checked_install_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (laws : SinkAt native effects) (before : S) (target : Usize)
+    (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
+    (identify : Usize → GTerm) (valid : Usize → Prop) (terms : Slice RawNode)
+    (nodes : Slice rwlog_graph.plan.Instruction) (empty : Slice Bool) (mandatory : Slice (Option Key))
+    (slots : Slice demand.Slots) (pc : Usize) (key : Key)
+    (inside : pc.val < nodes.val.length) (tape : SourceTape plan pattern terms nodes)
+    (normal : Normal key) (ground : Grounds valid key)
+    (knowledge : FullReadout (KeyCertified plan identify valid) nodes mandatory.val)
+    (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
+    (label : Usize → Shape) (known : Usize → Prop)
+    (bounds : EmptyFlagsAt (CertifiedBound plan label known) nodes empty.val) :
+    (do
+      let resolved ← activation.activation_at nodes empty mandatory slots pc key
+      match resolved with
+      | .Err _ => ok none
+      | .Ok event =>
+        let receipt ← activation.install native before target key event
+        ok (some receipt)) ⦃ out =>
+      match out with
+      | some (.Ok issued, after) =>
+        ∃ event, ActivationAt plan M pattern identify valid pc key (.Ok event) ∧
+          InstalledAt effects before target key event issued after
+      | _ => True ⦄ := by
+  step with activation_at_spec plan M pattern identify valid terms nodes empty mandatory slots pc key
+    inside tape normal ground knowledge canonical label known bounds as ⟨resolved, justified⟩
+  cases resolved with
+  | Err => exact (WP.spec_ok _).mpr trivial
+  | Ok event =>
+    refine WP.spec_bind (install_spec native effects laws before target key event) ?_
+    rintro ⟨outcome, after⟩ receipt
+    cases outcome with
+    | Err => exact (WP.spec_ok _).mpr trivial
+    | Ok installed => exact (WP.spec_ok _).mpr ⟨event, justified, receipt⟩
+
 end RwLogVerified.RuntimeActivation

@@ -114,6 +114,31 @@ inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
 | Unknown : demand.Slots
 
+/-- Trait declaration: [rwlog_graph::activation::ActivationSink]
+    Source: 'graph/src/activation.rs', lines 157:0-163:1
+    Visibility: public -/
+structure activation.ActivationSink (Self : Type _) (Reader : Type _) (Error :
+  Type _) where
+  unit : Self → Std.Usize → demand.GroundKey → Result
+    ((core.result.Result Unit Error) × Self)
+  equation : Self → Std.Usize → Std.Usize → Std.Usize → Result
+    ((core.result.Result Unit Error) × Self)
+  domain : Self → Std.Usize → Std.Usize → Result ((core.result.Result
+    Unit Error) × Self)
+  subscribe : Self → Std.Usize → activation.Subscription → Result
+    ((core.result.Result Reader Error) × Self)
+  join_input : Self → Std.Usize → activation.Demand → Bool → Result
+    ((core.result.Result Reader Error) × Self)
+
+/-- [rwlog_graph::activation::Installed]
+    Source: 'graph/src/activation.rs', lines 165:0-169:1
+    Visibility: public -/
+@[discriminant isize]
+inductive activation.Installed (Reader : Type _) where
+| Independent : activation.Installed Reader
+| Forward : Reader → Option Reader → activation.Installed Reader
+| Join : Reader → Reader → activation.Installed Reader
+
 /-- Trait declaration: [rwlog_graph::adapter::Storage]
     Source: 'graph/src/adapter.rs', lines 7:0-17:1 -/
 structure adapter.Storage (Self : Type _) where

@@ -18,8 +18,11 @@ use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
 use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
+use rwlog_graph::activation::{
+    install, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
+};
 use rwlog_graph::{Arena, GroundKey, Plan};
+use rwlog_term::TermId;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
@@ -494,6 +497,51 @@ impl ComponentGraph for Engine {
 
     fn pop(work: &mut Vec<usize>) -> Option<usize> {
         work.pop()
+    }
+}
+
+impl ActivationSink<Registration, EngineError> for Engine {
+    fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
+        self.start_reduction(target, Self::key_answer(key))
+    }
+
+    fn equation(&mut self, target: usize, left: TermId, right: TermId) -> Result<(), EngineError> {
+        self.start_restricted_kernel(target, AnswerJob::start_equation(left, right))
+    }
+
+    fn domain(&mut self, target: usize, term: TermId) -> Result<(), EngineError> {
+        self.start_restricted_kernel(target, AnswerJob::start_domain(term))
+    }
+
+    fn subscribe(
+        &mut self,
+        target: usize,
+        edge: Subscription,
+    ) -> Result<Registration, EngineError> {
+        let consumer = match edge.route {
+            Route::Forward => Consumer::Forward { target },
+            Route::Transport(left, right) => Consumer::Transport {
+                target,
+                left,
+                right,
+            },
+            Route::Hide(count) => Consumer::Hide { target, count },
+        };
+        self.subscribe(edge.demand.instruction, edge.demand.key, consumer)
+    }
+
+    fn join_input(
+        &mut self,
+        target: usize,
+        demand: Demand,
+        left: bool,
+    ) -> Result<Registration, EngineError> {
+        let consumer = if left {
+            Consumer::JoinLeft { target }
+        } else {
+            Consumer::JoinRight { target }
+        };
+        self.subscribe(demand.instruction, demand.key, consumer)
     }
 }
 
@@ -983,50 +1031,30 @@ impl Engine {
     }
 
     fn activate(&mut self, node: usize) -> Result<StepEffect, EngineError> {
-        let mut registrations = [None; 2];
         let Demand { instruction, key } = self
             .tables
             .get(node)
             .ok_or(EngineError::InvalidTask)?
             .demand;
-        match self
+        let activation = self
             .plan
             .activation(instruction, key)
             .map_err(|error| match error {
                 ActivationError::InvalidPlan => EngineError::InvalidPlan,
                 ActivationError::Capacity => EngineError::Capacity,
-            })? {
-            Activation::Empty => {}
-            Activation::Unit => self.start_reduction(node, Self::key_answer(key))?,
-            Activation::Equation(left, right) => {
-                self.start_restricted_kernel(node, AnswerJob::start_equation(left, right))?;
-            }
-            Activation::Domain(term) => {
-                self.start_restricted_kernel(node, AnswerJob::start_domain(term))?;
-            }
-            Activation::Subscribe(first, second) => {
-                registrations[0] = Some(self.subscribe_route(node, first)?);
-                if let Some(second) = second {
-                    registrations[1] = Some(self.subscribe_route(node, second)?);
-                }
+            })?;
+        let registrations = match install(self, node, key, activation)? {
+            Installed::Independent => [None, None],
+            Installed::Forward(first, second) => {
                 self.tables[node].inputs =
-                    Inputs::Forward(registrations.map(|route| route.map(Input::from)));
+                    Inputs::Forward([Some(first.into()), second.map(Input::from)]);
+                [Some(first), second]
             }
-            Activation::Join(left, right) => {
-                let lhs = self.subscribe(
-                    left.instruction,
-                    left.key,
-                    Consumer::JoinLeft { target: node },
-                )?;
-                let rhs = self.subscribe(
-                    right.instruction,
-                    right.key,
-                    Consumer::JoinRight { target: node },
-                )?;
-                self.tables[node].inputs = Inputs::Join([lhs.into(), rhs.into()]);
-                registrations = [Some(lhs), Some(rhs)];
+            Installed::Join(left, right) => {
+                self.tables[node].inputs = Inputs::Join([left.into(), right.into()]);
+                [Some(left), Some(right)]
             }
-        }
+        };
         self.outstanding.activations = self
             .outstanding
             .activations
@@ -1036,27 +1064,6 @@ impl Engine {
             node,
             registrations,
         })
-    }
-
-    fn subscribe_route(
-        &mut self,
-        target: usize,
-        subscription: Subscription,
-    ) -> Result<Registration, EngineError> {
-        let consumer = match subscription.route {
-            Route::Forward => Consumer::Forward { target },
-            Route::Transport(left, right) => Consumer::Transport {
-                target,
-                left,
-                right,
-            },
-            Route::Hide(count) => Consumer::Hide { target, count },
-        };
-        self.subscribe(
-            subscription.demand.instruction,
-            subscription.demand.key,
-            consumer,
-        )
     }
 
     /// Walk one structural key cell or commit a completed key. Cells compare
