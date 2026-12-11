@@ -291,6 +291,45 @@ theorem map_spec {Space : Type} (native : assemble.Reserve Space) (law : Reserve
             exact ⟨kept, rfl, written⟩
 
 
+def remaining (row : NativeAnswer) (position : Position) : Nat :=
+  row.columns.val.length - position.column.val + (row.constraints.val.length - position.constraint.val)
+
+theorem Mapped.progress {row : NativeAnswer} {route : assemble.PortMap} {draft afterDraft : NativeDraft}
+    {before after : Position} {finished : Bool} (mapped : Mapped row route before draft finished after afterDraft) :
+    if finished then remaining row after = 0 else remaining row after + 1 = remaining row before := by
+  cases mapped with
+  | column slot term after updated read next kept wrote =>
+    have inBounds := (List.getElem?_eq_some_iff.mp read).1
+    simp only [Bool.false_eq_true, ite_false, remaining, next, kept]
+    omega
+  | constraint term after updated exhausted read kept next width cols eqs wrote =>
+    have inBounds := (List.getElem?_eq_some_iff.mp read).1
+    simp only [Bool.false_eq_true, ite_false, remaining, next, kept]
+    omega
+  | done cols guards =>
+    have columnsDone := List.getElem?_eq_none_iff.mp cols
+    have guardsDone := List.getElem?_eq_none_iff.mp guards
+    simp only [ite_true, remaining]
+    omega
+
+/-- Each successful native step consumes exactly one row item or reports
+that both retained prefixes are exhausted. -/
+theorem map_progress {Space : Type} (native : assemble.Reserve Space) (law : Reserves native)
+    (row : NativeAnswer) (route : assemble.PortMap) (position : Position) (draft : NativeDraft) :
+    assemble.map native row route position draft ⦃ out => MapPost row route position draft out ∧
+      match out.1 with
+      | .Err _ => True
+      | .Ok true => remaining row out.2.1 = 0
+      | .Ok false => remaining row out.2.1 + 1 = remaining row position ⦄ := by
+  refine WP.spec_mono (map_spec native law row route position draft) ?_
+  rintro ⟨result, after, updated⟩ mapped
+  refine ⟨mapped, ?_⟩
+  cases result with
+  | Err => trivial
+  | Ok done =>
+    change Mapped row route position draft done after updated at mapped
+    cases done <;> exact mapped.progress
+
 open RwLog (Pat Eqns Sorts)
 
 abbrev decode (term : NativeView → Pat) := JoinAssembly.decodedDraft term

@@ -455,3 +455,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeReadStore.inspect_unbound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.inspect_unbound
+
+/-- info: 'RwLogAnswers.ScopeAssembly.map_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ScopeAssembly.map_progress
+
+/-- info: 'RwLogAnswers.ReadbackFlow.Receipt.preserves_origins' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.Receipt.preserves_origins

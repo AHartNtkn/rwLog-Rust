@@ -1,4 +1,5 @@
 import RwLogAnswers.ReadbackFlow
+import RwLogAnswers.ReadbackStep
 import RwLogAnswers.CapturedViews
 import RwLogAnswers.MatchFinite
 
@@ -40,6 +41,71 @@ theorem RootAt.beforeAppend {original later : Slice Node} {env : Slice (Option V
     obtain ⟨code, actual⟩ := checked
     exact ⟨code, originalAt _ actual.1, actual.2⟩
   | Application l r => exact originalAt (.App l r) checked
+
+def OriginFrame (nodes : Slice Node) (env : Slice (Option View)) : readback.Frame View → Prop
+  | .Enter _ => True
+  | .Follow original cursor => ∃ hops, RootPath nodes env original hops cursor
+  | .Exit original cursor left right =>
+      (∃ hops, RootPath nodes env original hops cursor) ∧ Ready nodes env cursor (.App left right)
+
+def OriginStack (nodes : Slice Node) (env : Slice (Option View)) (stack : List (readback.Frame View)) : Prop :=
+  ∀ frame ∈ stack, OriginFrame nodes env frame
+
+theorem OriginStack.stable {prior next : Slice Node} {env : Slice (Option View)}
+    {stack : List (readback.Frame View)} (current : OriginStack prior env stack)
+    (extension : PrefixAt prior next) : OriginStack next env stack := by
+  intro frame present
+  have known := current frame present
+  cases frame with
+  | Enter => trivial
+  | Follow original cursor =>
+    obtain ⟨hops, path⟩ := known
+    exact ⟨hops, RwLogAnswers.RootPath.stable extension path⟩
+  | Exit original cursor left right =>
+    obtain ⟨⟨hops, path⟩, ready⟩ := known
+    exact ⟨⟨hops, RwLogAnswers.RootPath.stable extension path⟩, Readiness_stable extension ready⟩
+
+/-- A readback step retains the original binding path when advancing to a
+resolved view. It records the application head before visiting either child. -/
+theorem Receipt.preserves_origins {S : Type}
+    {memo : S → View → Option Usize} {observed : S → View → readback.Root View → Prop}
+    {nodes : Slice Node} {env : Slice (Option View)} {old after : S}
+    {previous next : List (readback.Frame View)}
+    (received : Receipt memo observed old previous after next)
+    (inspected : ∀ key root, observed old key root → RootAt nodes env key root)
+    (origins : OriginStack nodes env previous) : OriginStack nodes env next := by
+  have priorFrames {tail active : List (readback.Frame View)} (valid : OriginStack nodes env (tail ++ active)) :
+      OriginStack nodes env tail :=
+    fun frame present => valid frame (List.mem_append_left _ present)
+  have extend {tail suffix : List (readback.Frame View)} (left : OriginStack nodes env tail)
+      (right : OriginStack nodes env suffix) : OriginStack nodes env (tail ++ suffix) :=
+    fun frame present => (List.mem_append.mp present).elim (left frame) (right frame)
+  cases received with
+  | cachedEnter known => exact priorFrames origins
+  | @freshEnter tail key _ =>
+    refine extend (priorFrames origins) ?_
+    intro frame present
+    obtain rfl := List.mem_singleton.mp present
+    exact ⟨0, .root⟩
+  | cachedFollow known saved => exact priorFrames origins
+  | @link tail original cursor next missing observed =>
+    have path := origins (.Follow original cursor) (by simp)
+    obtain ⟨hops, trace⟩ := path
+    refine extend (priorFrames origins) ?_
+    intro frame present
+    obtain rfl := List.mem_singleton.mp present
+    exact ⟨hops + 1, .next trace (inspected cursor (.Link next) observed)⟩
+  | leaf missing read saved => exact priorFrames origins
+  | @fork tail original cursor left right missing observed =>
+    have path := origins (.Follow original cursor) (by simp)
+    refine extend (priorFrames origins) ?_
+    intro frame present
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at present
+    rcases present with rfl | rfl | rfl
+    · exact ⟨path, inspected cursor (.Application left right) observed, trivial⟩
+    · trivial
+    · trivial
+  | exit left right saved => exact priorFrames origins
 
 def FrameScoped (allowed : Finset View) : readback.Frame View → Prop
   | .Enter v | .Follow _ v => v ∈ allowed
