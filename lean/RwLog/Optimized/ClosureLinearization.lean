@@ -179,7 +179,7 @@ theorem replace_with_linear (P : Program) (key : Name) (seed query : Rel)
     rfl hbody (replaceBody_key P _ hk)
     (fun _ => replaceBody_other P _) query
 
-private theorem replaceBody_dependencies {Item : Type} (collect : Rel → List Item)
+theorem replaceBody_dependencies {Item : Type} (collect : Rel → List Item)
     (empty : collect .zero = []) (P : Program) (key : Name) (newBody : Rel)
     (covered : collect newBody ⊆ collect (P.body key)) :
     ((replaceBody P key newBody).defs.flatMap fun d => collect d.2) ⊆

@@ -478,6 +478,49 @@ theorem intersectionRows_cons (a b : Entry Key Value) (left right : List (Entry 
   rw [intersectionRows, mergeRows]
   cases KeyOrder.compare a.1 b.1 <;> rfl
 
+omit [DecidableEq Key] in
+private theorem mergeRows_map {Output : Type} (mode : Mode) (payload : Key → Value → Output)
+    (left right : List (Entry Key Value)) :
+    (mergeRows mode left right).map (fun row => (row.1, payload row.1 row.2)) =
+      mergeRows mode (left.map fun row => (row.1, payload row.1 row.2))
+        (right.map fun row => (row.1, payload row.1 row.2)) := by
+  cases left with
+  | nil => cases mode <;> simp [mergeRows]
+  | cons a left =>
+    cases right with
+    | nil => cases mode <;> simp [mergeRows]
+    | cons b right =>
+      simp only [List.map_cons]
+      conv_lhs => rw [mergeRows]
+      conv_rhs => rw [mergeRows]
+      cases KeyOrder.compare a.1 b.1 with
+      | lt =>
+        have ih := mergeRows_map mode payload left (b :: right)
+        cases mode <;> simp [emit, ih]
+      | eq => simp [mergeRows_map mode payload left right]
+      | gt =>
+        have ih := mergeRows_map mode payload (a :: left) right
+        cases mode <;> simp [emit, ih]
+termination_by left.length + right.length
+
+omit [DecidableEq Key] in
+/-- Changing payloads without changing keys commutes with the ordered union. -/
+theorem map_unionRows {Output : Type} (payload : Key → Value → Output)
+    (left right : List (Entry Key Value)) :
+    (unionRows left right).map (fun row => (row.1, payload row.1 row.2)) =
+      unionRows (left.map fun row => (row.1, payload row.1 row.2))
+        (right.map fun row => (row.1, payload row.1 row.2)) :=
+  mergeRows_map .union payload left right
+
+omit [DecidableEq Key] in
+/-- Changing payloads without changing keys commutes with the ordered intersection. -/
+theorem map_intersectionRows {Output : Type} (payload : Key → Value → Output)
+    (left right : List (Entry Key Value)) :
+    (intersectionRows left right).map (fun row => (row.1, payload row.1 row.2)) =
+      intersectionRows (left.map fun row => (row.1, payload row.1 row.2))
+        (right.map fun row => (row.1, payload row.1 row.2)) :=
+  mergeRows_map .intersection payload left right
+
 /-- Retain the shared keys and take their values from the right map. -/
 def intersection (left right : Map Key Value) : Map Key Value :=
   ⟨intersectionRows left.rows right.rows, (merge_spec .intersection _ _ left.sorted right.sorted).sorted⟩

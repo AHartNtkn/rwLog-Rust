@@ -69,6 +69,7 @@ import RwLog.Optimized.PrefixJoin
 import RwLog.Optimized.TreeAutomata
 import RwLog.Optimized.MacroTreeEmpty
 import RwLog.Optimized.ClosureLinearization
+import RwLog.Optimized.UnionFactor
 import RwLog.Optimized.EquivalencePartition
 import RwLog.Optimized.SortAutomata
 import RwLog.Optimized.SortAutomataCertificate

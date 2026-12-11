@@ -652,3 +652,12 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MacroTree.SourceAt.tryRestrictedEmpty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.SourceAt.tryRestrictedEmpty_spec
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.Map.map_unionRows' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.GroundCanonicalMaps.Map.map_unionRows
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.Map.map_intersectionRows' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.GroundCanonicalMaps.Map.map_intersectionRows
+
+/-- info: 'RwLog.Optimized.UnionFactor.replace_pairs_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.UnionFactor.replace_pairs_eq

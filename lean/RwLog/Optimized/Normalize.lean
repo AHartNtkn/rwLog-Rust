@@ -577,7 +577,7 @@ private def factorOr (a b : Rel) : Rel :=
     else .or a b
   | _, _ => .or a b
 
-private theorem pcomp_union (R S T : PRel) : R.comp (S ∪ T) = R.comp S ∪ R.comp T := by
+theorem pcomp_union (R S T : PRel) : R.comp (S ∪ T) = R.comp S ∪ R.comp T := by
   ext p
   constructor
   · rintro ⟨m, hr, hs | ht⟩
@@ -587,7 +587,7 @@ private theorem pcomp_union (R S T : PRel) : R.comp (S ∪ T) = R.comp S ∪ R.c
     · exact ⟨m, hr, Or.inl hs⟩
     · exact ⟨m, hr, Or.inr ht⟩
 
-private theorem union_pcomp (R S T : PRel) : (R ∪ S).comp T = R.comp T ∪ S.comp T := by
+theorem union_pcomp (R S T : PRel) : (R ∪ S).comp T = R.comp T ∪ S.comp T := by
   ext p
   constructor
   · rintro ⟨m, hr | hs, ht⟩
