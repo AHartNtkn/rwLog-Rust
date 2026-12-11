@@ -18,6 +18,33 @@ def Identifies (identify : Usize → GTerm) (left right : Key) : Prop :=
   ∀ {a b slot₁ slot₂ : Usize}, (slot₁, a) ∈ cells left → (slot₂, b) ∈ cells right →
     identify a = identify b → a = b
 
+private theorem decoded_cells_injective (identify : Usize → GTerm) (left right : List Cell)
+    (canonical : ∀ a ∈ left, ∀ b ∈ right, identify a.2 = identify b.2 → a.2 = b.2)
+    (same : left.map (fun (slot, term) => (slot.val, identify term)) =
+      right.map (fun (slot, term) => (slot.val, identify term))) : left = right := by
+  induction left generalizing right with
+  | nil => simpa using same
+  | cons a rest ih =>
+    cases right with
+    | nil => simp at same
+    | cons b tail =>
+      have pair := List.cons.inj same
+      have head : a = b := Prod.ext (UScalar.eq_of_val_eq (congrArg Prod.fst pair.1))
+        (canonical a (by simp) b (by simp) (congrArg Prod.snd pair.1))
+      have remaining := ih tail (fun x hx y hy => canonical x (List.mem_cons_of_mem _ hx)
+        y (List.mem_cons_of_mem _ hy)) pair.2
+      rw [head, remaining]
+
+/-- Normalized keys represent distinct bindings in a canonical ground arena. -/
+theorem decodeBindings_injective {identify : Usize → GTerm} {left right : Key}
+    (first : Normal left) (second : Normal right) (canonical : Identifies identify left right)
+    (same : decodeBindings identify left = decodeBindings identify right) : left = right := by
+  have raw := decoded_cells_injective identify (cells left) (cells right)
+    (fun a ha b hb => canonical ha hb) same
+  rcases left with ⟨a, b⟩
+  rcases right with ⟨c, d⟩
+  cases a <;> cases b <;> cases c <;> cases d <;> simp_all [Normal, cells]
+
 theorem mem_decodeBindings (identify : Usize → GTerm) (key : Key) (slot : Nat) (term : GTerm) :
     (slot, term) ∈ decodeBindings identify key ↔
       ∃ rawSlot value : Usize, (rawSlot, value) ∈ cells key ∧ rawSlot.val = slot ∧ identify value = term := by

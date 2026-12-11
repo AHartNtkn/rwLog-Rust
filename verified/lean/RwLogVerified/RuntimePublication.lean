@@ -1,5 +1,6 @@
 import RwLog.Runtime.ScopedPublication
 import RwLogAnswers.ScopeAssembly
+import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimePublicationKey
 
@@ -160,6 +161,72 @@ theorem map_publication (plan : DecodedPlan) (sorts : Sorts)
     obtain ⟨body, key, registered, input⟩ := installed
     obtain ⟨inner, valid, lhs, rhs⟩ := meaning
     exact .call registered keyed lhs rhs (input inner valid)
+
+open RuntimeDemand (Key decodeBindings)
+
+private def decodedDemand (identify : Usize → GTerm) (demand : rwlog_graph.activation.Demand) : Demand :=
+  ⟨demand.instruction.val, decodeBindings identify demand.key⟩
+
+/-- The exact relation a captured producer applies to its operands.
+This observation includes ground restrictions and all installed routes. -/
+def ProductionAt (M : Interp) (pattern : Nat → Pat) (identify : Usize → GTerm)
+    (before : Demand → Assignment → Prop) (key : Key)
+    (event : rwlog_graph.activation.Activation) (σ : Assignment) : Prop :=
+  match event with
+  | .Empty => False
+  | .Unit => DemandSemantics.Holds (decodeBindings identify key) σ
+  | .Equation left right =>
+      DemandSemantics.Holds (decodeBindings identify key) σ ∧ (pattern left.val).bind σ = (pattern right.val).bind σ
+  | .Domain term => DemandSemantics.Holds (decodeBindings identify key) σ ∧ (pattern term.val).bind σ ∈ M
+  | .Join left right => before (decodedDemand identify left) σ ∧ before (decodedDemand identify right) σ
+  | .Subscribe first (some second) => before (decodedDemand identify first.demand) σ ∨
+      before (decodedDemand identify second.demand) σ
+  | .Subscribe first none =>
+    match first.route with
+    | .Forward => False
+    | .Hide count => ∃ hidden : Fin count.val → GTerm, before (decodedDemand identify first.demand) (σ.enter hidden)
+    | .Transport left right => DemandSemantics.Holds (decodeBindings identify key) σ ∧
+        ∃ inner, before (decodedDemand identify first.demand) inner ∧
+          inner 0 = σ left.val ∧ inner 1 = σ right.val
+
+/-- The real graph activation receipt authorizes the candidate relation for
+every producer. Source support follows by induction on native publications. -/
+theorem activated_production {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {pc : Usize} {key : Key} {valid : Usize → Prop}
+    {event : rwlog_graph.activation.Activation}
+    (checked : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    {before : Demand → Assignment → Prop} {σ : Assignment}
+    (observed : ProductionAt M pattern identify before key event σ) :
+    Publication plan M before ⟨pc.val, decodeBindings identify key⟩ σ := by
+  cases event with
+  | Empty => exact False.elim observed
+  | Unit => exact .unit checked observed
+  | Equation left right => exact .equation checked observed.1 observed.2
+  | Domain term => exact .domain checked observed.1 observed.2
+  | Join left right =>
+    obtain ⟨instruction, producers⟩ := checked
+    have ⟨_, optional, narrowed, _, _, _⟩ := producers.2.2.2.2.1
+    exact .both instruction narrowed observed.1 observed.2
+  | Subscribe first optional =>
+    cases optional with
+    | some second =>
+      obtain ⟨_, _, leftKey, rightKey, instruction⟩ := checked
+      rcases observed with fromLeft | fromRight
+      · exact .choiceLeft instruction (by simpa [decodedDemand, leftKey] using fromLeft)
+      · exact .choiceRight instruction (by simpa [decodedDemand, rightKey] using fromRight)
+    | none =>
+      cases route : first.route with
+      | Forward => simp [ProductionAt, route] at observed
+      | Hide count =>
+        simp only [RuntimeActivation.ActivationAt, route] at checked
+        simp only [ProductionAt, route] at observed
+        obtain ⟨hidden, row⟩ := observed
+        exact .hide checked.1 checked.2.2 row
+      | Transport left right =>
+        simp only [RuntimeActivation.ActivationAt, route] at checked
+        simp only [ProductionAt, route] at observed
+        obtain ⟨keyed, inner, row, lhs, rhs⟩ := observed
+        exact .call checked.1 keyed lhs rhs row
 
 open RuntimeDeliveryInvariant (WakeWorkAt snapshot owed publish_leaf_healthy publish_leaf_service_spec)
 open RwLog.Runtime.DeliveryInvariant (GlobalJob Healthy)

@@ -420,8 +420,20 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePublication.map_publication' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.map_publication
 
+/-- info: 'RwLogVerified.RuntimePublication.activated_production' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.activated_production
+
 /-- info: 'RwLogVerified.RuntimePublication.publish_row_operation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.publish_row_operation
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.owns_registered' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.owns_registered
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.observe_published' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_published
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.observe_arena_stable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_arena_stable
 
 /-- info: 'RwLogVerified.RuntimeRowArena.join_inputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.join_inputs
