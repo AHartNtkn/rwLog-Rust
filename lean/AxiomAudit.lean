@@ -517,3 +517,27 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.TreeAutomata.Examples.parity_pair_attempts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Examples.parity_pair_attempts
+
+/-- info: 'RwLog.Optimized.ClosureLinearization.linear_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ClosureLinearization.linear_meaning
+
+/-- info: 'RwLog.Optimized.ClosureLinearization.meaning_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ClosureLinearization.meaning_eq
+
+/-- info: 'RwLog.Optimized.ClosureLinearization.replace_with_linear' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ClosureLinearization.replace_with_linear
+
+/-- info: 'RwLog.Optimized.EquivalencePartition.same_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.same_exact
+
+/-- info: 'RwLog.Optimized.EquivalencePartition.representative_minimum' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.representative_minimum
+
+/-- info: 'RwLog.Optimized.EquivalencePartition.member_projection_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.member_projection_exact
+
+/-- info: 'RwLog.Optimized.EquivalencePartition.compile_work' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.compile_work
+
+/-- info: 'RwLog.Optimized.EquivalencePartition.members_nodup' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.members_nodup

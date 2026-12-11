@@ -66,3 +66,5 @@ import RwLog.Optimized.DemandAlias
 import RwLog.Optimized.SingleGuard
 import RwLog.Optimized.PrefixJoin
 import RwLog.Optimized.TreeAutomata
+import RwLog.Optimized.ClosureLinearization
+import RwLog.Optimized.EquivalencePartition
