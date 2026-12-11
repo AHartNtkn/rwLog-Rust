@@ -21,6 +21,52 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- [rwlog_agenda::advance::advance]: loop body 0:
+    Source: 'agenda/src/advance.rs', lines 21:4-26:5
+    Visibility: public -/
+@[rust_loop_body]
+def advance.advance_loop.body
+  {S : Type _} {Clause0_Status : Type _} (ServiceInst : advance.Service S
+  Clause0_Status) (work : Std.Usize) (state : S) (spent : Std.Usize) :
+  Result (ControlFlow (S × Std.Usize) (S × Std.Usize))
+  := do
+  if spent < work
+  then
+    let (o, state1) ← ServiceInst.pump_one state
+    match o with
+    | none => ok (done (state1, spent))
+    | some _ => let spent1 ← spent + 1#usize
+                ok (cont (state1, spent1))
+  else ok (done (state, spent))
+
+/-- [rwlog_agenda::advance::advance]: loop 0:
+    Source: 'agenda/src/advance.rs', lines 21:4-26:5
+    Visibility: public -/
+@[rust_loop]
+def advance.advance_loop
+  {S : Type _} {Clause0_Status : Type _} (ServiceInst : advance.Service S
+  Clause0_Status) (state : S) (work : Std.Usize) (spent : Std.Usize) :
+  Result (S × Std.Usize)
+  := do
+  loop
+    (fun (state1, spent1) => advance.advance_loop.body ServiceInst work state1
+      spent1)
+    (state, spent)
+
+/-- [rwlog_agenda::advance::advance]:
+    Source: 'agenda/src/advance.rs', lines 18:0-33:1
+    Visibility: public -/
+def advance.advance
+  {S : Type _} {Clause0_Status : Type _} (ServiceInst : advance.Service S
+  Clause0_Status) (state : S) (work : Std.Usize) :
+  Result ((advance.Report Clause0_Status) × S)
+  := do
+  let first ← ServiceInst.rows state
+  let (state1, spent) ← advance.advance_loop ServiceInst state work 0#usize
+  let t ← ServiceInst.status state1
+  let i ← ServiceInst.rows state1
+  ok ({ status := t, spent, first, «end» := i }, state1)
+
 /-- [rwlog_agenda::candidates::freeze_all]:
     Source: 'agenda/src/candidates.rs', lines 23:0-31:1
     Visibility: public -/
@@ -55,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 36:0-62:1
+    Source: 'agenda/src/lib.rs', lines 37:0-63:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -278,7 +324,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 64:0-74:1
+    Source: 'agenda/src/lib.rs', lines 65:0-75:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -324,7 +370,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 15:0-25:1
+    Source: 'agenda/src/lib.rs', lines 16:0-26:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -373,7 +419,7 @@ def delivery.consume_reader
       ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 87:4-94:5
+    Source: 'agenda/src/lib.rs', lines 88:4-95:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -393,7 +439,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 99:0-105:1
+    Source: 'agenda/src/lib.rs', lines 100:0-106:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -408,7 +454,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 116:0-126:1
+    Source: 'agenda/src/lib.rs', lines 117:0-127:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :

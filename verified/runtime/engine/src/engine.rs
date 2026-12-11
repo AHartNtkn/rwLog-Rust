@@ -3,6 +3,7 @@
 use crate::join_index::{Candidates, HeadIndex, HeadKey, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
+use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::delivery::{
     commit_publication, consume_reader, register, wake_reader, DeliveryError,
     Publication as Published, Reader,
@@ -320,6 +321,22 @@ pub struct Engine {
     failure: Option<EngineError>,
 }
 
+impl Service for Engine {
+    type Status = EngineStatus;
+
+    fn rows(&self) -> usize {
+        self.answers().len()
+    }
+
+    fn pump_one(&mut self) -> Option<()> {
+        self.pump().map(|_| ())
+    }
+
+    fn status(&self) -> Self::Status {
+        Engine::status(self)
+    }
+}
+
 impl Engine {
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
         let root = plan.root;
@@ -425,15 +442,11 @@ impl Engine {
 
     /// Run at most `work` agenda entries, saving the exact current cursors.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let first = self.answers().len();
-        let mut spent = 0;
-        while spent < work && self.pump().is_some() {
-            spent += 1;
-        }
+        let report = advance(self, work);
         Advance {
-            status: self.status(),
-            spent,
-            emitted: first..self.answers().len(),
+            status: report.status,
+            spent: report.spent,
+            emitted: report.first..report.end,
         }
     }
 

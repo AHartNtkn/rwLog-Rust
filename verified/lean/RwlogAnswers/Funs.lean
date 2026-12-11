@@ -76,4 +76,298 @@ def readback.alpha
     then ok (readback.Alpha.Retained slot)
     else ok readback.Alpha.Invalid
 
+/-- [rwlog_answers::readback::{impl core::clone::Clone for rwlog_answers::readback::Frame<K>}::clone]:
+    Source: 'answers/src/readback.rs', lines 20:9-20:14
+    Visibility: public -/
+def readback.Frame.Insts.CoreCloneClone.clone
+  {K : Type _} (corecloneCloneInst : core.clone.Clone K)
+  (self : readback.Frame K) :
+  Result (readback.Frame K)
+  := do
+  match self with
+  | readback.Frame.Enter __self_0 =>
+    let t ← corecloneCloneInst.clone __self_0
+    ok (readback.Frame.Enter t)
+  | readback.Frame.Follow __self_0 __self_1 =>
+    let t ← corecloneCloneInst.clone __self_0
+    let t1 ← corecloneCloneInst.clone __self_1
+    ok (readback.Frame.Follow t t1)
+  | readback.Frame.Exit __self_0 __self_1 __self_2 __self_3 =>
+    let t ← corecloneCloneInst.clone __self_0
+    let t1 ← corecloneCloneInst.clone __self_1
+    let t2 ← corecloneCloneInst.clone __self_2
+    let t3 ← corecloneCloneInst.clone __self_3
+    ok (readback.Frame.Exit t t1 t2 t3)
+
+/-- Trait implementation: [rwlog_answers::readback::{impl core::clone::Clone for rwlog_answers::readback::Frame<K>}]
+    Source: 'answers/src/readback.rs', lines 20:9-20:14 -/
+@[reducible]
+def readback.Frame.Insts.CoreCloneClone {K : Type _} (corecloneCloneInst :
+  core.clone.Clone K) : core.clone.Clone (readback.Frame K) := {
+  clone := readback.Frame.Insts.CoreCloneClone.clone corecloneCloneInst
+}
+
+/-- [rwlog_answers::readback::take_last]:
+    Source: 'answers/src/readback.rs', lines 58:0-66:1 -/
+def readback.take_last
+  {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (stack : alloc.vec.Vec (readback.Frame K)) :
+  Result ((Option (readback.Frame K)) × (alloc.vec.Vec (readback.Frame K)))
+  := do
+  let b ← alloc.vec.Vec.is_empty stack
+  if b
+  then ok (none, stack)
+  else
+    let i := alloc.vec.Vec.len stack
+    let last ← i - 1#usize
+    let item ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        (readback.Frame K)) stack last
+    let stack1 ←
+      alloc.vec.Vec.resize (readback.Frame.Insts.CoreCloneClone
+        coremarkerCopyInst.cloneInst) stack last item
+    ok (some item, stack1)
+
+/-- [rwlog_answers::readback::process_active]:
+    Source: 'answers/src/readback.rs', lines 68:0-125:1 -/
+def readback.process_active
+  {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (ReadStoreInst : readback.ReadStore S K)
+  (pending : alloc.vec.Vec (readback.Frame K)) (store : S) :
+  Result ((core.result.Result Unit AnswerError) × (alloc.vec.Vec
+    (readback.Frame K)) × S)
+  := do
+  let (o, pending1) ← readback.take_last coremarkerCopyInst pending
+  let r ← core.option.Option.ok_or o AnswerError.Malformed
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | readback.Frame.Enter original =>
+      let o1 ← ReadStoreInst.lookup store original
+      match o1 with
+      | none =>
+        let (r1, pending2) ←
+          ReadStoreInst.push pending1 (readback.Frame.Follow original original)
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok (), pending2, store)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame AnswerError) residual
+          ok (r2, pending2, store)
+      | some _ => ok (core.result.Result.Ok (), pending1, store)
+    | readback.Frame.Follow original cursor =>
+      let o1 ← ReadStoreInst.lookup store cursor
+      match o1 with
+      | none =>
+        let r1 ← ReadStoreInst.inspect store cursor
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          match val1 with
+          | readback.Root.Link next =>
+            let (r2, pending2) ←
+              ReadStoreInst.push pending1 (readback.Frame.Follow original next)
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              ok (core.result.Result.Ok (), pending2, store)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame AnswerError) residual
+              ok (r3, pending2, store)
+          | readback.Root.Variable slot =>
+            let (r2, store1) ←
+              ReadStoreInst.«variable» store original cursor slot
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              ok (core.result.Result.Ok (), pending1, store1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame AnswerError) residual
+              ok (r3, pending1, store1)
+          | readback.Root.Symbol =>
+            let (r2, store1) ← ReadStoreInst.symbol store original cursor
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              ok (core.result.Result.Ok (), pending1, store1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame AnswerError) residual
+              ok (r3, pending1, store1)
+          | readback.Root.Application left right =>
+            let (r2, pending2) ←
+              ReadStoreInst.push pending1 (readback.Frame.Exit original cursor
+                left right)
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let (r3, pending3) ←
+                ReadStoreInst.push pending2 (readback.Frame.Enter right)
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                let (r4, pending4) ←
+                  ReadStoreInst.push pending3 (readback.Frame.Enter left)
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  ok (core.result.Result.Ok (), pending4, store)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r5 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame AnswerError) residual
+                  ok (r5, pending4, store)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r4 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame AnswerError) residual
+                ok (r4, pending3, store)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame AnswerError) residual
+              ok (r3, pending2, store)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame AnswerError) residual
+          ok (r2, pending1, store)
+      | some cached =>
+        let (r1, store1) ← ReadStoreInst.remember store original cached
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok (), pending1, store1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame AnswerError) residual
+          ok (r2, pending1, store1)
+    | readback.Frame.Exit original resolved left right =>
+      let o1 ← ReadStoreInst.lookup store left
+      let r1 ← core.option.Option.ok_or o1 AnswerError.Malformed
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let o2 ← ReadStoreInst.lookup store right
+        let r2 ← core.option.Option.ok_or o2 AnswerError.Malformed
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let (r3, store1) ←
+            ReadStoreInst.application store original resolved val1 val2
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (), pending1, store1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r4 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame AnswerError) residual
+            ok (r4, pending1, store1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame AnswerError) residual
+          ok (r3, pending1, store)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame AnswerError) residual
+        ok (r2, pending1, store)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame AnswerError) residual
+    ok (r1, pending1, store)
+
+/-- [rwlog_answers::readback::service]:
+    Source: 'answers/src/readback.rs', lines 129:0-146:1 -/
+def readback.service
+  {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (ReadStoreInst : readback.ReadStore S K)
+  (pending : alloc.vec.Vec (readback.Frame K)) (store : S) (root : K) :
+  Result ((core.result.Result (Option Std.Usize) AnswerError) × (alloc.vec.Vec
+    (readback.Frame K)) × S)
+  := do
+  let b ← alloc.vec.Vec.is_empty pending
+  if b
+  then
+    let o ← ReadStoreInst.lookup store root
+    match o with
+    | none =>
+      let (r, pending1) ←
+        ReadStoreInst.push pending (readback.Frame.Enter root)
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r1, pending2, store1) ←
+          readback.process_active coremarkerCopyInst ReadStoreInst pending1
+            store
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let b1 ← alloc.vec.Vec.is_empty pending2
+          if b1
+          then
+            let o1 ← ReadStoreInst.lookup store1 root
+            let r2 ← core.option.Option.ok_or o1 AnswerError.Malformed
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val =>
+              ok (core.result.Result.Ok (some val), pending2, store1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  (Option Std.Usize) (core.convert.FromSame AnswerError)
+                  residual
+              ok (r3, pending2, store1)
+          else ok (core.result.Result.Ok none, pending2, store1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option Std.Usize) (core.convert.FromSame AnswerError) residual
+          ok (r2, pending2, store1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Option Std.Usize) (core.convert.FromSame AnswerError) residual
+        ok (r1, pending1, store)
+    | some _ => ok (core.result.Result.Ok o, pending, store)
+  else
+    let (r, pending1, store1) ←
+      readback.process_active coremarkerCopyInst ReadStoreInst pending store
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let b1 ← alloc.vec.Vec.is_empty pending1
+      if b1
+      then
+        let o ← ReadStoreInst.lookup store1 root
+        let r1 ← core.option.Option.ok_or o AnswerError.Malformed
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          ok (core.result.Result.Ok (some val), pending1, store1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option Std.Usize) (core.convert.FromSame AnswerError) residual
+          ok (r2, pending1, store1)
+      else ok (core.result.Result.Ok none, pending1, store1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Option Std.Usize) (core.convert.FromSame AnswerError) residual
+      ok (r1, pending1, store1)
+
 end rwlog_answers

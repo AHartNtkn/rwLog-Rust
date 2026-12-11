@@ -102,10 +102,11 @@ for kernel in "${kernels[@]}"; do
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
       constructors::rigid_constructor constructors::empty_from_heads constructors::refutes ;;
-    answers) extract answers RwlogAnswers 'columns::*' readback::alpha ;;
+    answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
+      advance::advance \
       candidates::admit candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts sort_input::encode guard::classify guard::column_empty guard::ground_sort \

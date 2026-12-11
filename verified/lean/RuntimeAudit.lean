@@ -87,6 +87,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeQueue.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.dispatch_spec
 
+/-- info: 'RwLogVerified.RuntimeAdvance.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.advance_spec
+
+/-- info: 'RwLogVerified.RuntimeAdvance.advance_visits_queued' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.advance_visits_queued
+
 /-- info: 'RwLogVerified.RuntimeJoinCursor.step_after_append_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinCursor.step_after_append_spec
 
@@ -128,3 +134,9 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.finite_native_join_match' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.finite_native_join_match
+
+/-- info: 'RwLogAnswers.ReadbackFlow.service_receipt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.service_receipt
+
+/-- info: 'RwLogAnswers.ReadbackFlow.root_sequence_returns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.root_sequence_returns

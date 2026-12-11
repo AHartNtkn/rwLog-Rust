@@ -106,18 +106,83 @@ fn intern_checked(arena: &mut Arena, requested: Node) -> Result<TermId, AnswerEr
     }
 }
 
-enum Visit {
-    Enter(View),
-    Follow {
+fn reify_variable(
+    variables: &mut HashMap<usize, usize>,
+    variable: usize,
+    arena: &mut Arena,
+) -> Result<TermId, AnswerError> {
+    let previous = variables.get(&variable).copied();
+    let local = match readback::alpha(previous, variables.len()) {
+        readback::Alpha::Retained(slot) => slot,
+        readback::Alpha::Fresh(slot) => {
+            insert(variables, variable, slot)?;
+            slot
+        }
+        readback::Alpha::Invalid => return Err(AnswerError::Malformed),
+    };
+    intern_checked(arena, Node::Var(local))
+}
+
+struct ArenaReadStore<'a> {
+    scope: &'a Scope,
+    nodes: &'a mut HashMap<View, TermId>,
+    variables: &'a mut HashMap<usize, usize>,
+    arena: &'a mut Arena,
+}
+
+impl ArenaReadStore<'_> {
+    fn save(&mut self, original: View, resolved: View, term: TermId) -> Result<(), AnswerError> {
+        if original != resolved {
+            insert(self.nodes, resolved, term)?;
+        }
+        insert(self.nodes, original, term)
+    }
+}
+
+impl readback::ReadStore<View> for ArenaReadStore<'_> {
+    fn lookup(&self, key: View) -> Option<usize> {
+        self.nodes.get(&key).copied()
+    }
+
+    fn inspect(&self, key: View) -> Result<readback::Root<View>, AnswerError> {
+        Ok(match self.scope.hop(self.arena, key)? {
+            Hop::Link(next) => readback::Root::Link(next),
+            Hop::Ready(Head::Var(slot)) => readback::Root::Variable(slot),
+            Hop::Ready(Head::Sym(_)) => readback::Root::Symbol,
+            Hop::Ready(Head::App(left, right)) => readback::Root::Application(left, right),
+        })
+    }
+
+    fn remember(&mut self, key: View, value: usize) -> Result<(), AnswerError> {
+        insert(self.nodes, key, value)
+    }
+
+    fn variable(&mut self, original: View, cursor: View, slot: usize) -> Result<(), AnswerError> {
+        let local = reify_variable(self.variables, slot, self.arena)?;
+        self.save(original, cursor, local)
+    }
+
+    fn symbol(&mut self, original: View, cursor: View) -> Result<(), AnswerError> {
+        self.save(original, cursor, cursor.term)
+    }
+
+    fn application(
+        &mut self,
         original: View,
         cursor: View,
-    },
-    Exit {
-        original: View,
-        resolved: View,
-        left: View,
-        right: View,
-    },
+        left: usize,
+        right: usize,
+    ) -> Result<(), AnswerError> {
+        let term = intern_checked(self.arena, Node::App(left, right))?;
+        self.save(original, cursor, term)
+    }
+
+    fn push(
+        stack: &mut Vec<readback::Frame<View>>,
+        frame: readback::Frame<View>,
+    ) -> Result<(), AnswerError> {
+        push(stack, frame)
+    }
 }
 
 /// Read back the shared resolved DAG. The continuation stores both the
@@ -126,7 +191,7 @@ struct Reifier {
     scope: Scope,
     nodes: HashMap<View, TermId>,
     variables: HashMap<usize, usize>,
-    pending: Vec<Visit>,
+    pending: Vec<readback::Frame<View>>,
 }
 
 impl Reifier {
@@ -140,101 +205,17 @@ impl Reifier {
     }
 
     fn variable(&mut self, variable: usize, arena: &mut Arena) -> Result<TermId, AnswerError> {
-        let previous = self.variables.get(&variable).copied();
-        let local = match readback::alpha(previous, self.variables.len()) {
-            readback::Alpha::Retained(slot) => slot,
-            readback::Alpha::Fresh(slot) => {
-                insert(&mut self.variables, variable, slot)?;
-                slot
-            }
-            readback::Alpha::Invalid => return Err(AnswerError::Malformed),
-        };
-        intern_checked(arena, Node::Var(local))
+        reify_variable(&mut self.variables, variable, arena)
     }
 
-    fn recall(&self, view: View) -> Result<TermId, AnswerError> {
-        self.nodes.get(&view).copied().ok_or(AnswerError::Malformed)
-    }
-
-    fn save(&mut self, original: View, resolved: View, term: TermId) -> Result<(), AnswerError> {
-        if original != resolved {
-            insert(&mut self.nodes, resolved, term)?;
-        }
-        insert(&mut self.nodes, original, term)
-    }
-
-    /// One DAG visit, application reconstruction, or variable-binding hop.
     fn step(&mut self, root: View, arena: &mut Arena) -> Result<Option<TermId>, AnswerError> {
-        if self.pending.is_empty() {
-            if let Some(&cached) = self.nodes.get(&root) {
-                return Ok(Some(cached));
-            }
-            push(&mut self.pending, Visit::Enter(root))?;
-        }
-        match self.pending.pop().ok_or(AnswerError::Malformed)? {
-            Visit::Enter(original) => {
-                if !self.nodes.contains_key(&original) {
-                    push(
-                        &mut self.pending,
-                        Visit::Follow {
-                            original,
-                            cursor: original,
-                        },
-                    )?;
-                }
-            }
-            Visit::Follow { original, cursor } => {
-                if let Some(&cached) = self.nodes.get(&cursor) {
-                    insert(&mut self.nodes, original, cached)?;
-                } else {
-                    match self.scope.hop(arena, cursor)? {
-                        Hop::Link(next) => {
-                            push(
-                                &mut self.pending,
-                                Visit::Follow {
-                                    original,
-                                    cursor: next,
-                                },
-                            )?;
-                        }
-                        Hop::Ready(Head::Var(variable)) => {
-                            let local = self.variable(variable, arena)?;
-                            self.save(original, cursor, local)?;
-                        }
-                        Hop::Ready(Head::Sym(_)) => self.save(original, cursor, cursor.term)?,
-                        Hop::Ready(Head::App(left, right)) => {
-                            push(
-                                &mut self.pending,
-                                Visit::Exit {
-                                    original,
-                                    resolved: cursor,
-                                    left,
-                                    right,
-                                },
-                            )?;
-                            push(&mut self.pending, Visit::Enter(right))?;
-                            push(&mut self.pending, Visit::Enter(left))?;
-                        }
-                    }
-                }
-            }
-            Visit::Exit {
-                original,
-                resolved,
-                left,
-                right,
-            } => {
-                let left = self.recall(left)?;
-                let right = self.recall(right)?;
-                let term = intern_checked(arena, Node::App(left, right))?;
-                self.save(original, resolved, term)?;
-            }
-        }
-        if self.pending.is_empty() {
-            Ok(Some(self.recall(root)?))
-        } else {
-            Ok(None)
-        }
+        let mut store = ArenaReadStore {
+            scope: &self.scope,
+            nodes: &mut self.nodes,
+            variables: &mut self.variables,
+            arena,
+        };
+        readback::service(&mut self.pending, &mut store, root)
     }
 }
 
@@ -877,6 +858,45 @@ mod tests {
             right.transport(7, 7, &mut arena).unwrap().unwrap().columns,
             vec![(7, b)]
         );
+    }
+
+    #[test]
+    fn joined_readback_reuses_a_bound_shared_dag_across_tickets() {
+        let mut arena = Arena::new();
+        let variable = arena.intern(Node::Var(0));
+        let value = atom(&mut arena, "value");
+        let constructor = atom(&mut arena, "constraint");
+        let mut expression = variable;
+        let mut expected = value;
+        for _ in 0..30 {
+            expression = app(&mut arena, expression, expression);
+            expected = app(&mut arena, expected, expected);
+        }
+        let condition = app(&mut arena, constructor, expression);
+        let answer = Answer::domain(condition, &mut arena).unwrap().unwrap();
+        let binding = Answer::equation(variable, value, &mut arena)
+            .unwrap()
+            .unwrap();
+        let expected = app(&mut arena, constructor, expected);
+        let mut job = AnswerJob::start_join(Arc::new(answer), Arc::new(binding));
+        let mut read_visits = 0;
+
+        for _ in 0..300 {
+            read_visits += usize::from(matches!(&job.phase, Phase::Read(_)));
+            match job.step(&mut arena).unwrap() {
+                JobStep::Pending(next) => job = next,
+                JobStep::Ready(row) => {
+                    assert!(read_visits > 30);
+                    let row = row.unwrap();
+                    assert_eq!(row.width, 0);
+                    assert_eq!(row.columns, vec![(0, value)]);
+                    assert_eq!(row.constraints, vec![expected]);
+                    assert!(arena.nodes().len() < 75);
+                    return;
+                }
+            }
+        }
+        panic!("a scoped readback should stay proportional to its shared input");
     }
 
     #[test]

@@ -20,6 +20,23 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- Trait declaration: [rwlog_agenda::advance::Service]
+    Source: 'agenda/src/advance.rs', lines 3:0-9:1
+    Visibility: public -/
+structure advance.Service (Self : Type _) (Self_Status : Type _) where
+  rows : Self → Result Std.Usize
+  pump_one : Self → Result ((Option Unit) × Self)
+  status : Self → Result Self_Status
+
+/-- [rwlog_agenda::advance::Report]
+    Source: 'agenda/src/advance.rs', lines 11:0-16:1
+    Visibility: public -/
+structure advance.Report (Status : Type _) where
+  status : Status
+  spent : Std.Usize
+  first : Std.Usize
+  «end» : Std.Usize
+
 /-- [rwlog_agenda::candidates::Interval]
     Source: 'agenda/src/candidates.rs', lines 6:0-9:1
     Visibility: public -/
@@ -51,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 28:0-32:1
+    Source: 'agenda/src/lib.rs', lines 29:0-33:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -107,7 +124,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 77:0-84:1
+    Source: 'agenda/src/lib.rs', lines 78:0-85:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -132,7 +149,7 @@ structure delivery.Woken where
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 8:0-12:1
+    Source: 'agenda/src/lib.rs', lines 9:0-13:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -147,7 +164,7 @@ structure delivery.Consumed where
   debt : Std.Usize
 
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 108:0-113:1
+    Source: 'agenda/src/lib.rs', lines 109:0-114:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where

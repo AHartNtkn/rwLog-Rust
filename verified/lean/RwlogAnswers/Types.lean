@@ -29,6 +29,15 @@ inductive columns.Merge where
 | Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
 | End : columns.Merge
 
+/-- [rwlog_answers::AnswerError]
+    Source: 'answers/src/lib.rs', lines 30:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive AnswerError where
+| Malformed : AnswerError
+| WorkLimit : AnswerError
+| Capacity : AnswerError
+
 /-- [rwlog_answers::readback::Alpha]
     Source: 'answers/src/readback.rs', lines 4:0-8:1 -/
 @[discriminant isize]
@@ -36,5 +45,40 @@ inductive readback.Alpha where
 | Retained : Std.Usize → readback.Alpha
 | Fresh : Std.Usize → readback.Alpha
 | Invalid : readback.Alpha
+
+/-- [rwlog_answers::readback::Frame]
+    Source: 'answers/src/readback.rs', lines 21:0-33:1 -/
+@[discriminant isize]
+inductive readback.Frame (K : Type _) where
+| Enter : K → readback.Frame K
+| Follow : K → K → readback.Frame K
+| Exit : K → K → K → K → readback.Frame K
+
+/-- [rwlog_answers::readback::Root]
+    Source: 'answers/src/readback.rs', lines 35:0-40:1 -/
+@[discriminant isize]
+inductive readback.Root (K : Type _) where
+| Link : K → readback.Root K
+| Variable : Std.Usize → readback.Root K
+| Symbol : readback.Root K
+| Application : K → K → readback.Root K
+
+/-- Trait declaration: [rwlog_answers::readback::ReadStore]
+    Source: 'answers/src/readback.rs', lines 42:0-56:1 -/
+structure readback.ReadStore (Self : Type _) (K : Type _) where
+  lookup : Self → K → Result (Option Std.Usize)
+  inspect : Self → K → Result (core.result.Result (readback.Root K)
+    AnswerError)
+  remember : Self → K → Std.Usize → Result ((core.result.Result Unit
+    AnswerError) × Self)
+  «variable» : Self → K → K → Std.Usize → Result ((core.result.Result
+    Unit AnswerError) × Self)
+  symbol : Self → K → K → Result ((core.result.Result Unit AnswerError)
+    × Self)
+  application : Self → K → K → Std.Usize → Std.Usize → Result
+    ((core.result.Result Unit AnswerError) × Self)
+  push : alloc.vec.Vec (readback.Frame K) → readback.Frame K → Result
+    ((core.result.Result Unit AnswerError) × (alloc.vec.Vec (readback.Frame
+    K)))
 
 end rwlog_answers
