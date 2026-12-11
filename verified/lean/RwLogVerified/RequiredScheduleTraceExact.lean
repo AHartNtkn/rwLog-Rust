@@ -23,6 +23,7 @@ private def nativePolicyStep (model : required_schedule.Policy) (state : search.
   | .Planned cap => search.Search.advance_planned state cap
   | .Word symbols cap => search.Search.advance_word state symbols cap
   | .Optimized config => required_schedule.ScheduledConfig.advance config state
+  | .Preimage config => required_schedule.ScheduledPreimage.advance config state
 
 private theorem nativePolicyStep_eq (nil : Sym) (P : Program) (q : Rel) (arena : store.Store)
     (model : required_schedule.Policy) (state : search.Search) :
@@ -30,6 +31,7 @@ private theorem nativePolicyStep_eq (nil : Sym) (P : Program) (q : Rel) (arena :
   cases model with
   | Planned _ | Word _ _ => rfl
   | Optimized config => exact scheduledConfig_advance_eq config state
+  | Preimage config => exact scheduledPreimage_advance_eq config state
 
 private def wrapRequired (state : Scheduled) (nextSlot : Usize) :
     search.SearchStep → required_schedule.Slot

@@ -417,6 +417,28 @@ impl Unfolding {
         )
     }
 
+    /// Check a source preimage while retaining the definition table and memo.
+    pub(crate) fn try_preimage_plan(
+        self,
+        query: &Expr,
+        config: crate::word_preimage_plan::Config<'_>,
+    ) -> (crate::word_preimage_plan::Decision, Self) {
+        let Self {
+            definitions,
+            mut arena,
+            memo,
+        } = self;
+        let result = crate::word_preimage_plan::try_empty(&mut arena, &definitions, query, config);
+        (
+            result,
+            Self {
+                definitions,
+                arena,
+                memo,
+            },
+        )
+    }
+
     /// Try finite closure while retaining the definition table and memo.
     pub(crate) fn try_finite_plan(
         self,

@@ -52,7 +52,7 @@ def SortsAt (nm : Option Nat → Sym) (sorts : Slice sort_decision.Declaration) 
 the distinct arena nodes reachable from the input. -/
 def validationBudget (nodes : Nat) : Nat := 3 + 4 * nodes
 
-private theorem valid_ground_spec (arena : store.Store) (term : store.TermId)
+theorem valid_ground_spec (arena : store.Store) (term : store.TermId)
     (hi : Inv arena) (hr : Room arena (validationBudget arena.nodes.val.length)) :
     sort_decision.valid_ground arena term ⦃ b out =>
       Inv out ∧ out.nodes.val = arena.nodes.val ∧

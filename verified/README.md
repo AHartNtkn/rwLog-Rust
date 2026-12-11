@@ -72,6 +72,8 @@ finite unary closure across revisions, with separate counts for comparisons,
 boundary lookup, and rederivation. `failure_replay::probe` checks reuse of
 failure explanations against finite join snapshots and source budgets.
 `try_weaken` charges replay before re-evaluating with the remaining fuel.
+`failure_capture::capture` checks a source join and builds the finite snapshot
+from its actual Rust arena under explicit read and entry limits.
 
 `word_transducer` checks deterministic binary word transducer tables and
 regular output restrictions. It uses lazy membership and sparse preimage
@@ -79,12 +81,19 @@ emptiness with separate pair and emitted-bit limits. Lean connects these
 observations to canonical source bodies under the checked encoding.
 `word_preimage_plan::try_empty` checks the actual source composition and
 recognizes the one-state transform with a selected ordered output grammar.
+`Search::advance_preimage` connects a checked empty result to search completion
+and preserves the pinned step on nonempty and declined observations. The
+protected scheduler runs that same step through an owned `Policy::Preimage`.
 
 The native `sort_shapes` kernel checks ordinary inclusion and cardinality
-for the supported sort declarations. `context_match::match_periodic`
+for the supported sort declarations. `sort_except::try_except` also checks
+inclusion outside a finite list of checked ground exceptions.
+`context_match::match_periodic`
 returns a scoped compressed residual. `parallel_closure::Coordinator`
 accounts for delayed delivery in finite unary closure under explicit worker
 events, including a bound on events and adjacency scans.
+`scheduled_snapshot` operates one bounded join action in spare scheduler slots
+while preserving the protected trace and the captured input prefixes.
 
 Run the recursive counting example and tests from the repository root.
 

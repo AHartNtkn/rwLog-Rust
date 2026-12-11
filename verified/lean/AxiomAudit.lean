@@ -500,3 +500,45 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.WordPreimagePlan.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.WordPreimagePlan.try_empty_spec
+
+/-- info: 'RwLogVerified.FailureCapture.snapshot_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureCapture.snapshot_spec
+
+/-- info: 'RwLogVerified.FailureCapture.capture_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureCapture.capture_spec
+
+/-- info: 'RwLogVerified.FailureCapture.captured_sourceBridge' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureCapture.captured_sourceBridge
+
+/-- info: 'RwLogVerified.ScheduledSnapshot.observe_protected_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScheduledSnapshot.observe_protected_eq
+
+/-- info: 'RwLogVerified.ScheduledSnapshot.observe_snapshot_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScheduledSnapshot.observe_snapshot_preserves
+
+/-- info: 'RwLogVerified.ScheduledSnapshot.observe_snapshot_pairs_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScheduledSnapshot.observe_snapshot_pairs_sound
+
+/-- info: 'RwLogVerified.ScheduledSnapshot.observe_preserves_pinned_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ScheduledSnapshot.observe_preserves_pinned_completion
+
+/-- info: 'RwLogVerified.unfolding_try_preimage_plan_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.unfolding_try_preimage_plan_spec
+
+/-- info: 'RwLogVerified.advance_preimage_decline_eq_pinned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.advance_preimage_decline_eq_pinned
+
+/-- info: 'RwLogVerified.search_advance_preimage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.search_advance_preimage_spec
+
+/-- info: 'RwLogVerified.run_preimage_search_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.run_preimage_search_spec
+
+/-- info: 'RwLogVerified.SortExcept.mask_exceptions_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortExcept.mask_exceptions_spec
+
+/-- info: 'RwLogVerified.SortExcept.try_except_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortExcept.try_except_spec
+
+/-- info: 'RwLogVerified.RequiredSchedule.scheduledPreimage_advance_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RequiredSchedule.scheduledPreimage_advance_eq

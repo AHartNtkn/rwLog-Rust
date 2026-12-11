@@ -167,6 +167,39 @@ impl Search {
         }
     }
 
+    /// Check for an empty deterministic preimage on the initial round.
+    /// An inconclusive or nonempty result takes the pinned search step.
+    pub fn advance_preimage(self, config: crate::word_preimage_plan::Config<'_>) -> SearchStep {
+        use crate::word_preimage_plan::Decision;
+
+        if self.depth != 0 {
+            return self.advance_pinned();
+        }
+        let Self {
+            unfolding,
+            query,
+            depth,
+            flags,
+        } = self;
+        let (result, unfolding) = unfolding.try_preimage_plan(&query, config);
+        match result {
+            Decision::DecidedEmpty(true) => {
+                finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+            }
+            Decision::DecidedEmpty(false)
+            | Decision::Unsupported
+            | Decision::RowLimit
+            | Decision::Capacity(_)
+            | Decision::WorkLimit => Self {
+                unfolding,
+                query,
+                depth,
+                flags,
+            }
+            .advance_pinned(),
+        }
+    }
+
     /// Try the checked binary-word plan at depth zero. An empty product
     /// completes the query while all other results use the planned step.
     pub fn advance_word(self, symbols: WordSymbols, pair_capacity: usize) -> SearchStep {

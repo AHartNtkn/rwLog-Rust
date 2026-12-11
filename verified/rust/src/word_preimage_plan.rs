@@ -348,6 +348,116 @@ mod tests {
     }
 
     #[test]
+    fn search_closes_only_checked_empty_preimages() {
+        use crate::eval::{Answers, Unfolding};
+        use crate::search::{Search, SearchStep};
+
+        let transducer = hints(vec![true, true]);
+        let config = Config {
+            symbols: SYMBOLS,
+            transducer_rows: &transducer,
+            output_states: &[2, 1],
+            row_limit: 3,
+            pair_limit: 1,
+            emitted_limit: 3,
+        };
+        let (arena, defs, query) = fixture(&[true, true]);
+        let search = Search::new(Unfolding::new(arena, Vec::from(defs)), query);
+        assert!(matches!(
+            search.advance_preimage(config),
+            SearchStep::Complete {
+                depth: 0,
+                answers: Answers::Nil,
+                ..
+            }
+        ));
+
+        let (arena, defs, query) = fixture(&[true, true]);
+        let search = Search::new(Unfolding::new(arena, Vec::from(defs)), query);
+        let SearchStep::Emitted { depth: 0, next, .. } = search.advance_preimage(Config {
+            emitted_limit: 2,
+            ..config
+        }) else {
+            panic!("a work refusal must emit the initial pinned round");
+        };
+        assert!(matches!(
+            next.advance_preimage(config),
+            SearchStep::Emitted { depth: 1, .. }
+        ));
+
+        let witness_hint = hints(vec![true]);
+        let (arena, defs, query) = fixture(&[true]);
+        let search = Search::new(Unfolding::new(arena, Vec::from(defs)), query);
+        assert!(matches!(
+            search.advance_preimage(Config {
+                transducer_rows: &witness_hint,
+                pair_limit: 2,
+                ..config
+            }),
+            SearchStep::Emitted { depth: 0, .. }
+        ));
+    }
+
+    #[test]
+    fn reserved_preimage_retains_its_required_rounds() {
+        use crate::eval::{Answers, Unfolding};
+        use crate::required_schedule::{
+            Init, Policy, PreviewMode, ScheduledPreimage, ScheduledSearch, Slot,
+        };
+
+        for mode in [PreviewMode::Run, PreviewMode::Paused] {
+            let (arena, defs, query) = fixture(&[true, true]);
+            let config = ScheduledPreimage {
+                symbols: SYMBOLS,
+                transducer_rows: Vec::from(hints(vec![true, true])),
+                output_states: vec![2, 1],
+                row_limit: 3,
+                pair_limit: 1,
+                emitted_limit: 2,
+            };
+            let init = ScheduledSearch::start(
+                Unfolding::new(arena, Vec::from(defs)),
+                query,
+                Policy::Preimage(config),
+                mode,
+            );
+            let Init::Ready(search) = init else {
+                panic!("the preimage fixture must pass checked startup");
+            };
+            let Slot::Emitted { depth: 0, next, .. } = search.tick() else {
+                panic!("the capped preimage must use the required round");
+            };
+            let Slot::Speculated(next) = next.tick() else {
+                panic!("preview owns the second slot");
+            };
+            assert!(matches!(next.tick(), Slot::Emitted { depth: 1, .. }));
+        }
+
+        let (arena, defs, query) = fixture(&[true, true]);
+        let config = ScheduledPreimage {
+            symbols: SYMBOLS,
+            transducer_rows: Vec::from(hints(vec![true, true])),
+            output_states: vec![2, 1],
+            row_limit: 3,
+            pair_limit: 1,
+            emitted_limit: 3,
+        };
+        let init = ScheduledSearch::start(
+            Unfolding::new(arena, Vec::from(defs)),
+            query,
+            Policy::Preimage(config),
+            PreviewMode::Run,
+        );
+        let Init::Ready(search) = init else {
+            panic!("the preimage fixture must pass checked startup");
+        };
+        assert!(matches!(
+            search.tick(),
+            Slot::Complete { depth: 0, answers: Answers::Nil, .. }
+        ));
+    }
+
+    #[test]
     fn a_reached_odd_word_refutes_emptiness() {
         let (mut arena, defs, query) = fixture(&[true]);
         let transducer = hints(vec![true]);

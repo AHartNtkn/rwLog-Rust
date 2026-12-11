@@ -142,7 +142,7 @@ fn member(arena: &mut Store, sorts: &[Declaration], name: u32, term: TermId) -> 
     }
 }
 
-fn valid_ground(arena: &mut Store, term: TermId) -> bool {
+pub(crate) fn valid_ground(arena: &mut Store, term: TermId) -> bool {
     if arena.inspect(term).is_none() {
         return false;
     }

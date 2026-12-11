@@ -2,6 +2,7 @@ import RwLogVerified.Portfolio
 import RwLogVerified.SearchInit
 import RwLogVerified.SearchWord
 import RwLogVerified.SearchOptimized
+import RwLogVerified.SearchPreimage
 
 /-!
 # Refinement of required native search service
@@ -160,12 +161,22 @@ theorem scheduledConfig_advance_eq (config : required_schedule.ScheduledConfig)
   | none => simp only [wordView, bind_ok]
   | some word => cases word <;> simp only [wordView, bind_ok]
 
+def preimageConfigView (config : required_schedule.ScheduledPreimage) : word_preimage_plan.Config :=
+  ⟨config.symbols, config.transducer_rows.deref, config.output_states.deref,
+    config.row_limit, config.pair_limit, config.emitted_limit⟩
+
+theorem scheduledPreimage_advance_eq (config : required_schedule.ScheduledPreimage)
+    (state : search.Search) :
+    required_schedule.ScheduledPreimage.advance config state =
+      search.Search.advance_preimage state (preimageConfigView config) := rfl
+
 def policy (nil : Sym) (P : Program) (q : Rel) (initial : store.Store)
     (implementation : required_schedule.Policy) : SearchPolicy P q :=
   match implementation with
   | .Planned cap => plannedPolicy nil P q initial cap
   | .Word syms cap => wordPolicy nil P q initial syms cap
   | .Optimized config => OptimizationPlan.policy nil P q initial config.sorts.deref (configView config)
+  | .Preimage config => preimagePolicy nil P q (preimageConfigView config)
 
 def PolicySymbolsAt (nm : Option Nat → Sym) (P : Program) (implementation : required_schedule.Policy) : Prop :=
   match implementation with
@@ -174,6 +185,7 @@ def PolicySymbolsAt (nm : Option Nat → Sym) (P : Program) (implementation : re
   | .Optimized config =>
     OptimizationPlan.BooleanAt nm P config.sorts.deref config.boolean ∧
       OptimizationPlan.WordsAt nm (wordView config.word)
+  | .Preimage config => WordPlan.SymbolsAt nm config.symbols
 
 def Init.unfolding : required_schedule.Init → eval.Unfolding
   | .Ready s => s.required.unfolding
@@ -244,6 +256,9 @@ private theorem do_required_spec (hnm : Function.Injective nm) (hnames : Functio
         ok (implementation, event)
       | .Optimized config => do
         let event ← required_schedule.ScheduledConfig.advance config state
+        ok (implementation, event)
+      | .Preimage config => do
+        let event ← required_schedule.ScheduledPreimage.advance config state
         ok (implementation, event))
       ⦃ out => out.1 = implementation ∧
         PolicyStep nm names (policy (nm none) P q state.unfolding.arena implementation) state out.2 ⦄ := by
@@ -260,6 +275,14 @@ private theorem do_required_spec (hnm : Function.Injective nm) (hnames : Functio
       rw [scheduledConfig_advance_eq]
       exact OptimizationPlan.search_advance_optimized_spec hnm hnames state
         config.sorts.deref (configView config) hs hsyms.1 hsyms.2 hr
+    step with hstep as ⟨event, he⟩
+    exact he
+
+  | Preimage config =>
+    have hstep : required_schedule.ScheduledPreimage.advance config state ⦃
+        PolicyStep nm names (policy (nm none) P q state.unfolding.arena (.Preimage config)) state ⦄ := by
+      rw [scheduledPreimage_advance_eq]
+      exact search_advance_preimage_spec hnm hnames state (preimageConfigView config) hs hsyms hr
     step with hstep as ⟨event, he⟩
     exact he
 

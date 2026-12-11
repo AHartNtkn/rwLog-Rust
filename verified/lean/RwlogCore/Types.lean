@@ -667,6 +667,90 @@ structure optimization_plan.Config where
   boolean : Option search.BooleanConfig
   word : Option optimization_plan.WordConfig
 
+/-- [rwlog_core::word_transducer::Edge]
+    Source: 'src/word_transducer.rs', lines 5:0-8:1
+    Visibility: public -/
+structure word_transducer.Edge where
+  next : Std.Usize
+  output : alloc.vec.Vec Bool
+
+/-- [rwlog_core::word_transducer::Row]
+    Source: 'src/word_transducer.rs', lines 10:0-14:1
+    Visibility: public -/
+structure word_transducer.Row where
+  zero : word_transducer.Edge
+  one : word_transducer.Edge
+  finish : Option (alloc.vec.Vec Bool)
+
+/-- [rwlog_core::word_transducer::Visit]
+    Source: 'src/word_transducer.rs', lines 48:0-53:1 -/
+@[discriminant isize]
+inductive word_transducer.Visit where
+| Accepting : Std.Usize → word_transducer.Visit
+| Expanded : Std.Usize → word_transducer.Visit
+| Capacity : word_automata.CapacityError → word_transducer.Visit
+| WorkLimit : word_transducer.Visit
+
+/-- [rwlog_core::word_transducer::Emptiness]
+    Source: 'src/word_transducer.rs', lines 38:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Emptiness where
+| Decided : Bool → Std.Usize → Std.Usize → word_transducer.Emptiness
+| Capacity : word_automata.CapacityError → word_transducer.Emptiness
+| WorkLimit : word_transducer.Emptiness
+
+/-- [rwlog_core::word_transducer::Preimage]
+    Source: 'src/word_transducer.rs', lines 18:0-22:1
+    Visibility: public -/
+structure word_transducer.Preimage where
+  rows : Slice word_transducer.Row
+  start : Std.Usize
+  output : word_automata.Dfa
+
+/-- [rwlog_core::word_transducer::Compilation]
+    Source: 'src/word_transducer.rs', lines 24:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Compilation where
+| Complete : word_transducer.Preimage → word_transducer.Compilation
+| InvalidTransducer : word_transducer.Compilation
+| InvalidOutput : word_transducer.Compilation
+| RowLimit : word_transducer.Compilation
+
+/-- [rwlog_core::word_preimage_plan::Decision]
+    Source: 'src/word_preimage_plan.rs', lines 26:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_preimage_plan.Decision where
+| DecidedEmpty : Bool → word_preimage_plan.Decision
+| Unsupported : word_preimage_plan.Decision
+| RowLimit : word_preimage_plan.Decision
+| Capacity : word_automata.CapacityError → word_preimage_plan.Decision
+| WorkLimit : word_preimage_plan.Decision
+
+/-- [rwlog_core::word_preimage_plan::Config]
+    Source: 'src/word_preimage_plan.rs', lines 16:0-23:1
+    Visibility: public -/
+structure word_preimage_plan.Config where
+  symbols : word_plan.WordSymbols
+  transducer_rows : Slice word_transducer.Row
+  output_states : Slice Std.Usize
+  row_limit : Std.Usize
+  pair_limit : Std.Usize
+  emitted_limit : Std.Usize
+
+/-- [rwlog_core::word_grammar::DfaCompilation]
+    Source: 'src/word_grammar.rs', lines 109:0-113:1 -/
+@[discriminant isize]
+inductive word_grammar.DfaCompilation where
+| Exact :
+  Std.Usize →
+  alloc.vec.Vec word_automata.Row →
+  word_grammar.DfaCompilation
+| Unsupported : word_grammar.DfaCompilation
+| StateLimit : word_grammar.DfaCompilation
+
 /-- [rwlog_core::finite_plan::PlanResult]
     Source: 'src/finite_plan.rs', lines 10:0-14:1
     Visibility: public -/
@@ -706,6 +790,15 @@ inductive graded.GradedAnswers where
   graded.GradedAnswers →
   graded.GradedAnswers
 
+/-- [rwlog_core::failure_capture::Decline]
+    Source: 'src/failure_capture.rs', lines 13:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_capture.Decline where
+| Unsupported : failure_capture.Decline
+| BudgetLimit : failure_capture.Decline
+| CapacityLimit : failure_capture.Decline
+
 /-- [rwlog_core::failure_replay::Fact]
     Source: 'src/failure_replay.rs', lines 4:0-8:1
     Visibility: public -/
@@ -730,6 +823,41 @@ inductive failure_replay.Entry where
 | Alternative : failure_replay.Entry
 | Candidate : failure_replay.Candidate → failure_replay.Entry
 
+/-- [rwlog_core::failure_capture::Captured]
+    Source: 'src/failure_capture.rs', lines 19:0-21:1
+    Visibility: public -/
+structure failure_capture.Captured where
+  entries : alloc.vec.Vec failure_replay.Entry
+
+/-- [rwlog_core::failure_replay::Snapshot]
+    Source: 'src/failure_replay.rs', lines 39:0-42:1
+    Visibility: public -/
+structure failure_replay.Snapshot where
+  parameters : Std.Usize
+  entries : Slice failure_replay.Entry
+
+/-- [rwlog_core::failure_capture::CaptureStatus]
+    Source: 'src/failure_capture.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_capture.CaptureStatus where
+| Ready : failure_capture.Captured → failure_capture.CaptureStatus
+| Declined : failure_capture.Decline → failure_capture.CaptureStatus
+
+/-- [rwlog_core::failure_capture::CaptureReport]
+    Source: 'src/failure_capture.rs', lines 35:0-38:1
+    Visibility: public -/
+structure failure_capture.CaptureReport where
+  status : failure_capture.CaptureStatus
+  charged : Std.Usize
+
+/-- [rwlog_core::failure_capture::Rows]
+    Source: 'src/failure_capture.rs', lines 40:0-44:1 -/
+structure failure_capture.Rows where
+  pairs : alloc.vec.Vec (Std.U32 × Std.U32)
+  remaining : Std.Usize
+  declined : Option failure_capture.Decline
+
 /-- [rwlog_core::failure_replay::Reason]
     Source: 'src/failure_replay.rs', lines 22:0-28:1
     Visibility: public -/
@@ -748,13 +876,6 @@ inductive failure_replay.Reason where
 inductive failure_replay.ProofEntry where
 | Alternative : failure_replay.ProofEntry
 | Reject : failure_replay.Reason → failure_replay.ProofEntry
-
-/-- [rwlog_core::failure_replay::Snapshot]
-    Source: 'src/failure_replay.rs', lines 39:0-42:1
-    Visibility: public -/
-structure failure_replay.Snapshot where
-  parameters : Std.Usize
-  entries : Slice failure_replay.Entry
 
 /-- [rwlog_core::failure_replay::Cursor]
     Source: 'src/failure_replay.rs', lines 51:0-57:1
@@ -1116,7 +1237,7 @@ structure producer_streams.Store where
   reader_capacity : Std.Usize
 
 /-- [rwlog_core::required_schedule::ScheduledWord]
-    Source: 'src/required_schedule.rs', lines 13:0-20:1
+    Source: 'src/required_schedule.rs', lines 15:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.ScheduledWord where
@@ -1128,7 +1249,7 @@ inductive required_schedule.ScheduledWord where
   required_schedule.ScheduledWord
 
 /-- [rwlog_core::required_schedule::ScheduledConfig]
-    Source: 'src/required_schedule.rs', lines 23:0-29:1
+    Source: 'src/required_schedule.rs', lines 25:0-31:1
     Visibility: public -/
 structure required_schedule.ScheduledConfig where
   sorts : alloc.vec.Vec sort_decision.Declaration
@@ -1154,17 +1275,29 @@ inductive search.SearchStep where
   eval.Unfolding →
   search.SearchStep
 
+/-- [rwlog_core::required_schedule::ScheduledPreimage]
+    Source: 'src/required_schedule.rs', lines 57:0-64:1
+    Visibility: public -/
+structure required_schedule.ScheduledPreimage where
+  symbols : word_plan.WordSymbols
+  transducer_rows : alloc.vec.Vec word_transducer.Row
+  output_states : alloc.vec.Vec Std.Usize
+  row_limit : Std.Usize
+  pair_limit : Std.Usize
+  emitted_limit : Std.Usize
+
 /-- [rwlog_core::required_schedule::Policy]
-    Source: 'src/required_schedule.rs', lines 55:0-59:1
+    Source: 'src/required_schedule.rs', lines 81:0-86:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Policy where
 | Planned : Std.Usize → required_schedule.Policy
 | Word : word_plan.WordSymbols → Std.Usize → required_schedule.Policy
 | Optimized : required_schedule.ScheduledConfig → required_schedule.Policy
+| Preimage : required_schedule.ScheduledPreimage → required_schedule.Policy
 
 /-- [rwlog_core::required_schedule::PreviewMode]
-    Source: 'src/required_schedule.rs', lines 62:0-65:1
+    Source: 'src/required_schedule.rs', lines 89:0-92:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.PreviewMode where
@@ -1172,7 +1305,7 @@ inductive required_schedule.PreviewMode where
 | Paused : required_schedule.PreviewMode
 
 /-- [rwlog_core::required_schedule::Calls]
-    Source: 'src/required_schedule.rs', lines 68:0-71:1
+    Source: 'src/required_schedule.rs', lines 95:0-98:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Calls where
@@ -1180,7 +1313,7 @@ inductive required_schedule.Calls where
 | Entry : Std.Usize → required_schedule.Calls → required_schedule.Calls
 
 /-- [rwlog_core::required_schedule::Inventory]
-    Source: 'src/required_schedule.rs', lines 74:0-78:1
+    Source: 'src/required_schedule.rs', lines 101:0-105:1
     Visibility: public -/
 structure required_schedule.Inventory where
   calls : required_schedule.Calls
@@ -1188,21 +1321,21 @@ structure required_schedule.Inventory where
   contains_conjunction : Bool
 
 /-- [rwlog_core::required_schedule::Agenda]
-    Source: 'src/required_schedule.rs', lines 80:0-83:1 -/
+    Source: 'src/required_schedule.rs', lines 107:0-110:1 -/
 @[discriminant isize]
 inductive required_schedule.Agenda where
 | Empty : required_schedule.Agenda
 | Entry : eval.Expr → required_schedule.Agenda → required_schedule.Agenda
 
 /-- [rwlog_core::required_schedule::Preview]
-    Source: 'src/required_schedule.rs', lines 85:0-89:1 -/
+    Source: 'src/required_schedule.rs', lines 112:0-116:1 -/
 structure required_schedule.Preview where
   pending : required_schedule.Agenda
   inventory : required_schedule.Inventory
   mode : required_schedule.PreviewMode
 
 /-- [rwlog_core::required_schedule::ScheduledSearch]
-    Source: 'src/required_schedule.rs', lines 142:0-147:1
+    Source: 'src/required_schedule.rs', lines 169:0-174:1
     Visibility: public -/
 structure required_schedule.ScheduledSearch where
   required : search.Search
@@ -1211,7 +1344,7 @@ structure required_schedule.ScheduledSearch where
   slot : Std.Usize
 
 /-- [rwlog_core::required_schedule::Init]
-    Source: 'src/required_schedule.rs', lines 149:0-152:1
+    Source: 'src/required_schedule.rs', lines 176:0-179:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Init where
@@ -1219,7 +1352,7 @@ inductive required_schedule.Init where
 | Invalid : eval.Unfolding → required_schedule.Init
 
 /-- [rwlog_core::required_schedule::Slot]
-    Source: 'src/required_schedule.rs', lines 154:0-173:1
+    Source: 'src/required_schedule.rs', lines 181:0-200:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Slot where
@@ -1357,26 +1490,19 @@ inductive revision_reuse.Reuse where
 | ChangedDefinition : Std.Usize → revision_reuse.Reuse
 | CapacityLimit : revision_reuse.Reuse
 
-/-- [rwlog_core::snapshot_join::Prefix]
-    Source: 'src/snapshot_join.rs', lines 7:0-10:1
-    Visibility: public -/
-structure snapshot_join.Prefix where
-  producer : Std.Usize
-  limit : Std.Usize
-
-/-- [rwlog_core::snapshot_join::Candidate]
-    Source: 'src/snapshot_join.rs', lines 13:0-16:1
-    Visibility: public -/
-structure snapshot_join.Candidate where
-  left : Std.Usize
-  right : Std.Usize
-
 /-- [rwlog_core::snapshot_join::Active]
     Source: 'src/snapshot_join.rs', lines 35:0-39:1 -/
 structure snapshot_join.Active where
   left : Std.Usize
   key : Std.Usize
   remaining : Std.Usize
+
+/-- [rwlog_core::snapshot_join::Prefix]
+    Source: 'src/snapshot_join.rs', lines 7:0-10:1
+    Visibility: public -/
+structure snapshot_join.Prefix where
+  producer : Std.Usize
+  limit : Std.Usize
 
 /-- [rwlog_core::snapshot_join::SnapshotJoin]
     Source: 'src/snapshot_join.rs', lines 41:0-49:1
@@ -1390,14 +1516,12 @@ structure snapshot_join.SnapshotJoin where
   right_pos : Std.Usize
   active : Option snapshot_join.Active
 
-/-- [rwlog_core::snapshot_join::Start]
-    Source: 'src/snapshot_join.rs', lines 18:0-22:1
+/-- [rwlog_core::snapshot_join::Candidate]
+    Source: 'src/snapshot_join.rs', lines 13:0-16:1
     Visibility: public -/
-@[discriminant isize]
-inductive snapshot_join.Start where
-| Ready : snapshot_join.SnapshotJoin → snapshot_join.Start
-| InvalidProducer : producer_streams.Store → snapshot_join.Start
-| CapacityLimit : producer_streams.Store → snapshot_join.Start
+structure snapshot_join.Candidate where
+  left : Std.Usize
+  right : Std.Usize
 
 /-- [rwlog_core::snapshot_join::Step]
     Source: 'src/snapshot_join.rs', lines 25:0-32:1
@@ -1411,6 +1535,42 @@ inductive snapshot_join.Step where
 | KeyLimit : snapshot_join.Step
 | MissingPremise : snapshot_join.Step
 
+/-- [rwlog_core::scheduled_snapshot::Tick]
+    Source: 'src/scheduled_snapshot.rs', lines 10:0-14:1
+    Visibility: public -/
+structure scheduled_snapshot.Tick where
+  «protected» : required_schedule.Slot
+  snapshot : snapshot_join.SnapshotJoin
+  spare : Option snapshot_join.Step
+
+/-- [rwlog_core::scheduled_snapshot::SpareReports]
+    Source: 'src/scheduled_snapshot.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive scheduled_snapshot.SpareReports where
+| Empty : scheduled_snapshot.SpareReports
+| Observed :
+  snapshot_join.Step →
+  scheduled_snapshot.SpareReports →
+  scheduled_snapshot.SpareReports
+
+/-- [rwlog_core::scheduled_snapshot::Observation]
+    Source: 'src/scheduled_snapshot.rs', lines 37:0-41:1
+    Visibility: public -/
+structure scheduled_snapshot.Observation where
+  «protected» : required_schedule_trace.Trace
+  snapshot : snapshot_join.SnapshotJoin
+  spare : scheduled_snapshot.SpareReports
+
+/-- [rwlog_core::snapshot_join::Start]
+    Source: 'src/snapshot_join.rs', lines 18:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive snapshot_join.Start where
+| Ready : snapshot_join.SnapshotJoin → snapshot_join.Start
+| InvalidProducer : producer_streams.Store → snapshot_join.Start
+| CapacityLimit : producer_streams.Store → snapshot_join.Start
+
 /-- [rwlog_core::sort_decision::GroundDecision]
     Source: 'src/sort_decision.rs', lines 25:0-28:1
     Visibility: public -/
@@ -1418,6 +1578,23 @@ inductive snapshot_join.Step where
 inductive sort_decision.GroundDecision where
 | Decided : Bool → sort_decision.GroundDecision
 | InvalidTerm : sort_decision.GroundDecision
+
+/-- [rwlog_core::sort_shapes::Failure]
+    Source: 'src/sort_shapes.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Failure where
+| Unsupported : sort_shapes.Failure
+| CapacityLimit : sort_shapes.Failure
+
+/-- [rwlog_core::sort_except::Failure]
+    Source: 'src/sort_except.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_except.Failure where
+| Shape : sort_shapes.Failure → sort_except.Failure
+| ExceptionLimit : sort_except.Failure
+| InvalidException : sort_except.Failure
 
 /-- [rwlog_core::sort_shapes::Shape]
     Source: 'src/sort_shapes.rs', lines 8:0-12:1
@@ -1427,14 +1604,6 @@ inductive sort_shapes.Shape where
 | Empty : sort_shapes.Shape
 | Singleton : Std.U32 → sort_shapes.Shape
 | Outside : alloc.vec.Vec (Std.U32 × Std.Usize) → sort_shapes.Shape
-
-/-- [rwlog_core::sort_shapes::Failure]
-    Source: 'src/sort_shapes.rs', lines 15:0-18:1
-    Visibility: public -/
-@[discriminant isize]
-inductive sort_shapes.Failure where
-| Unsupported : sort_shapes.Failure
-| CapacityLimit : sort_shapes.Failure
 
 /-- [rwlog_core::sort_shapes::Cardinality]
     Source: 'src/sort_shapes.rs', lines 21:0-25:1
@@ -1508,90 +1677,6 @@ inductive uniform_match.Outcome where
 structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
-
-/-- [rwlog_core::word_grammar::DfaCompilation]
-    Source: 'src/word_grammar.rs', lines 109:0-113:1 -/
-@[discriminant isize]
-inductive word_grammar.DfaCompilation where
-| Exact :
-  Std.Usize →
-  alloc.vec.Vec word_automata.Row →
-  word_grammar.DfaCompilation
-| Unsupported : word_grammar.DfaCompilation
-| StateLimit : word_grammar.DfaCompilation
-
-/-- [rwlog_core::word_transducer::Edge]
-    Source: 'src/word_transducer.rs', lines 5:0-8:1
-    Visibility: public -/
-structure word_transducer.Edge where
-  next : Std.Usize
-  output : alloc.vec.Vec Bool
-
-/-- [rwlog_core::word_transducer::Row]
-    Source: 'src/word_transducer.rs', lines 10:0-14:1
-    Visibility: public -/
-structure word_transducer.Row where
-  zero : word_transducer.Edge
-  one : word_transducer.Edge
-  finish : Option (alloc.vec.Vec Bool)
-
-/-- [rwlog_core::word_preimage_plan::Config]
-    Source: 'src/word_preimage_plan.rs', lines 16:0-23:1
-    Visibility: public -/
-structure word_preimage_plan.Config where
-  symbols : word_plan.WordSymbols
-  transducer_rows : Slice word_transducer.Row
-  output_states : Slice Std.Usize
-  row_limit : Std.Usize
-  pair_limit : Std.Usize
-  emitted_limit : Std.Usize
-
-/-- [rwlog_core::word_preimage_plan::Decision]
-    Source: 'src/word_preimage_plan.rs', lines 26:0-32:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_preimage_plan.Decision where
-| DecidedEmpty : Bool → word_preimage_plan.Decision
-| Unsupported : word_preimage_plan.Decision
-| RowLimit : word_preimage_plan.Decision
-| Capacity : word_automata.CapacityError → word_preimage_plan.Decision
-| WorkLimit : word_preimage_plan.Decision
-
-/-- [rwlog_core::word_transducer::Visit]
-    Source: 'src/word_transducer.rs', lines 48:0-53:1 -/
-@[discriminant isize]
-inductive word_transducer.Visit where
-| Accepting : Std.Usize → word_transducer.Visit
-| Expanded : Std.Usize → word_transducer.Visit
-| Capacity : word_automata.CapacityError → word_transducer.Visit
-| WorkLimit : word_transducer.Visit
-
-/-- [rwlog_core::word_transducer::Emptiness]
-    Source: 'src/word_transducer.rs', lines 38:0-46:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_transducer.Emptiness where
-| Decided : Bool → Std.Usize → Std.Usize → word_transducer.Emptiness
-| Capacity : word_automata.CapacityError → word_transducer.Emptiness
-| WorkLimit : word_transducer.Emptiness
-
-/-- [rwlog_core::word_transducer::Preimage]
-    Source: 'src/word_transducer.rs', lines 18:0-22:1
-    Visibility: public -/
-structure word_transducer.Preimage where
-  rows : Slice word_transducer.Row
-  start : Std.Usize
-  output : word_automata.Dfa
-
-/-- [rwlog_core::word_transducer::Compilation]
-    Source: 'src/word_transducer.rs', lines 24:0-29:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_transducer.Compilation where
-| Complete : word_transducer.Preimage → word_transducer.Compilation
-| InvalidTransducer : word_transducer.Compilation
-| InvalidOutput : word_transducer.Compilation
-| RowLimit : word_transducer.Compilation
 
 /-- [rwlog_core::word_transducer::Decision]
     Source: 'src/word_transducer.rs', lines 32:0-35:1

@@ -59,3 +59,7 @@ import RwLogVerified.ParallelClosure
 import RwLogVerified.SearchBooleanUnion
 import RwLogVerified.SortShapes
 import RwLogVerified.WordPreimagePlan
+import RwLogVerified.FailureCapture
+import RwLogVerified.ScheduledSnapshotWork
+import RwLogVerified.SearchPreimage
+import RwLogVerified.SortExcept

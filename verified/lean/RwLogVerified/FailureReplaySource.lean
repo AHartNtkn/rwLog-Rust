@@ -24,7 +24,7 @@ private def readAtomicPair (encode : Sym → Option V) : GTerm × GTerm → Opti
   | (.sym left, .sym right) => (encode left).bind fun l => (encode right).map (fun r => (l, r))
   | _ => none
 
-private def decodePair (label : V → Sym) (p : V × V) : GTerm × GTerm :=
+def decodePair (label : V → Sym) (p : V × V) : GTerm × GTerm :=
   (.sym (label p.1), .sym (label p.2))
 
 private def factor (encode : Sym → Option V) (body : Rel) : Option (Rows V) :=
@@ -63,7 +63,7 @@ private theorem factor_exact (hkeys : ∀ name key, encode name = some key → l
 def observe (label : V → Sym) (values : Assignment 2 V) : GTerm × GTerm :=
   decodePair label (values 0, values 1)
 
-private def pin (slot : Fin 2) (value : V) : Mask 2 V := fun i => if i = slot then some value else none
+def pin (slot : Fin 2) (value : V) : Mask 2 V := fun i => if i = slot then some value else none
 
 @[simp] private theorem accepts_pin (i : Fin 2) (x : V) (v : Assignment 2 V) :
     Mask.Accepts (pin i x) v ↔ v i = x := by
@@ -78,7 +78,7 @@ private def pin (slot : Fin 2) (value : V) : Mask 2 V := fun i => if i = slot th
       exact h
     · simp [pin, he] at hj
 
-private def branch (left right : Rows V) : Alternative 2 V :=
+def branch (left right : Rows V) : Alternative 2 V :=
   ⟨1, 0, left.map (fun (x, key) => ⟨pin 0 x, fun _ => key, 1⟩),
     right.map (fun (key, y) => ⟨pin 1 y, fun _ => key, 1⟩)⟩
 
@@ -91,6 +91,27 @@ def branches (encode : Sym → Option V) : Rel → Option (List (Alternative 2 V
 
 def compile (encode : Sym → Option V) (snapshotId : Nat) (q : Rel) : Option (Snapshot 2 V) :=
   (branches encode q).map (Snapshot.compile snapshotId)
+
+private theorem factor_of_rows (hkeys : ∀ key, encode (label key) = some key)
+    {q : Rel} (keys : Rows V) (h : readRows q = some (keys.map (decodePair label))) : factor encode q = some keys := by
+  unfold factor
+  rw [h]
+  change (keys.map (decodePair label)).mapM (readAtomicPair encode) = some keys
+  clear h
+  induction keys with
+  | nil => rfl
+  | cons pair rest ih =>
+    rcases pair with ⟨left, right⟩
+    simp only [List.map_cons, List.mapM_cons, ih]
+    simp [decodePair, readAtomicPair, hkeys]
+
+/-- The canonical single-composition table uses the same checked recognizer
+as a general union of atomic compositions. -/
+theorem compile_single_join (hkeys : ∀ key, encode (label key) = some key) (id : Nat) (left right : Rows V)
+    {l r : Rel} (hl : readRows l = some (left.map (decodePair label)))
+    (hr : readRows r = some (right.map (decodePair label))) :
+    compile encode id (.seq l r) = some (Snapshot.compile id [branch left right]) := by
+  simp [compile, branches, factor_of_rows hkeys left hl, factor_of_rows hkeys right hr]
 
 private theorem branch_holds (label : V → Sym) (hl : Function.Injective label) (left right : Rows V)
     (grade : Nat) (v : Assignment 2 V) : (branch left right).Holds grade v ↔

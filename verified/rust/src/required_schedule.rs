@@ -7,6 +7,8 @@ use crate::{
     search::{BooleanConfig, Search, SearchInit, SearchStep},
     sort_decision::Declaration,
     word_plan::WordSymbols,
+    word_preimage_plan,
+    word_transducer::Row,
 };
 
 /// Owned grammar hints for protected execution of the optimized policy.
@@ -51,11 +53,36 @@ impl ScheduledConfig {
     }
 }
 
+/// Owned source hints and independent caps for a checked initial preimage check.
+pub struct ScheduledPreimage {
+    pub symbols: WordSymbols,
+    pub transducer_rows: Vec<Row>,
+    pub output_states: Vec<usize>,
+    pub row_limit: usize,
+    pub pair_limit: usize,
+    pub emitted_limit: usize,
+}
+
+impl ScheduledPreimage {
+    fn advance(&self, state: Search) -> SearchStep {
+        let config = word_preimage_plan::Config {
+            symbols: self.symbols,
+            transducer_rows: &self.transducer_rows,
+            output_states: &self.output_states,
+            row_limit: self.row_limit,
+            pair_limit: self.pair_limit,
+            emitted_limit: self.emitted_limit,
+        };
+        state.advance_preimage(config)
+    }
+}
+
 /// The same verified policy is used for every required round.
 pub enum Policy {
     Planned(usize),
     Word(WordSymbols, usize),
     Optimized(ScheduledConfig),
+    Preimage(ScheduledPreimage),
 }
 
 #[derive(Clone, Copy)]
@@ -220,6 +247,7 @@ impl ScheduledSearch {
                 Policy::Planned(capacity) => required.advance_planned(*capacity),
                 Policy::Word(symbols, capacity) => required.advance_word(*symbols, *capacity),
                 Policy::Optimized(config) => config.advance(required),
+                Policy::Preimage(config) => config.advance(required),
             };
             match event {
                 SearchStep::Emitted {
