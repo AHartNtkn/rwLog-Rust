@@ -58,10 +58,14 @@ def groundBudget (arena : store.Store) (P : Program) (q : Rel) (ground : answer.
   triangleBudget arena q ground.indexed_triangle +
     groundTailBudget arena P q ground.nonlinear_pairs ground.separator_path
 
+def checkedBudget (arena : store.Store) (P : Program) (q : Rel) (ground : answer.GroundPlans)
+    (symbolic : answer.Plans) (wordPair : Option answer.WordPairConfig) : Nat :=
+  groundBudget arena P q ground +
+    (AnswerEntry.wordPairBudget wordPair + AnswerEntry.configuredBudget symbolic)
+
 def budget (arena : store.Store) (P : Program) (q : Rel) (ground : answer.GroundPlans)
     (symbolic : answer.Plans) (wordPair : Option answer.WordPairConfig) : Nat :=
-  checkBudget P q + (groundBudget arena P q ground +
-    (AnswerEntry.wordPairBudget wordPair + AnswerEntry.configuredBudget symbolic))
+  checkBudget P q + checkedBudget arena P q ground symbolic wordPair
 
 structure Prefix (nm : Option Nat → Sym) (names : Nat → Name) (P : Program) (q : Rel)
     (query : eval.Expr) (initial next : eval.Unfolding) (cost : Nat) : Prop where
@@ -284,6 +288,58 @@ private theorem same_groundBudget (P : Program) (q : Rel) (ground : answer.Groun
   simp only [groundBudget, htriangle,
     groundTailBudget_unchanged P q ground.nonlinear_pairs ground.separator_path hnodes]
 
+def retainsNodes (initial : eval.Unfolding) : answer.QueryStart → Prop
+  | .Ground .. => True
+  | other => (snapshot other).arena.nodes.val = initial.arena.nodes.val
+
+/-- The common checked entry can follow a read-only plan on the same
+validated query without repeating source validation. -/
+theorem start_query_checked_spec (hnm : Function.Injective nm) (initial checked : eval.Unfolding)
+    (P : Program) (q : Rel) (query : eval.Expr) (ground : answer.GroundPlans)
+    (symbolic : answer.Plans) (wordPair : Option answer.WordPairConfig) (prior : Nat)
+    (hnames : Function.Injective names) (hadmit : Validation.structural P q = true)
+    (hchecked : AnswerEntry.Retains nm names P q query initial checked (checkBudget P q + prior))
+    (hp : WordPairSettingsAt nm wordPair)
+    (hs : ∀ product, symbolic.product = some product → FiniteSource.SymbolsAt nm product.symbols)
+    (hw : WordSettingsAt nm symbolic.word)
+    (hr : Room checked.arena (checkedBudget initial.arena P q ground symbolic wordPair)) :
+    answer.start_query_checked checked query ground symbolic wordPair ⦃ result =>
+      QueryStartAt nm names P q query initial (checkBudget P q +
+        (prior + checkedBudget initial.arena P q ground symbolic wordPair)) result ∧ retainsNodes initial result ⦄ := by
+  let groundCost := groundBudget initial.arena P q ground
+  let symbolicCost := AnswerEntry.wordPairBudget wordPair + AnswerEntry.configuredBudget symbolic
+  have hremaining : Room checked.arena (groundCost + symbolicCost) := hr
+  unfold answer.start_query_checked
+  have hcost := same_groundBudget P q ground hchecked.nodes
+  have hroom : Room checked.arena (groundBudget checked.arena P q ground) := by
+    rw [hcost]
+    exact hremaining.mono (Nat.le_add_right _ _)
+  step with try_ground_spec hnm checked P q query ground hchecked.unfolding hchecked.query hroom
+    as ⟨out, next, hpost⟩
+  obtain ⟨hnext, hresult⟩ := hpost
+  have hnext' : Prefix nm names P q query checked next groundCost := by
+    simpa only [hcost] using hnext
+  have hprefix := (Prefix.of_retains hchecked).trans hnext'
+  cases out with
+  | some answers =>
+    rw [WP.spec_ok]
+    exact ⟨⟨hprefix.mono (by unfold checkedBudget; omega), ⟨fun _ => hadmit, fun _ => trivial⟩, hresult⟩, trivial⟩
+  | none =>
+    have hnodes : next.arena.nodes.val = initial.arena.nodes.val := hresult.trans hchecked.nodes
+    have hretain : AnswerEntry.Retains nm names P q query initial next (checkBudget P q + (prior + groundCost)) :=
+      ⟨hprefix.unfolding, hprefix.query, hprefix.definitions, hprefix.memo, hnodes, by
+        simpa only [Nat.add_assoc] using hprefix.ticks⟩
+    have hfuel : Room next.arena symbolicCost := by
+      simpa only [Nat.add_sub_cancel_left] using hremaining.next hnext'.ticks (Nat.le_add_right _ _)
+    step with AnswerEntry.start_word_pair_checked_spec hnm initial next P q query symbolic wordPair
+      (prior + groundCost) hnames hadmit hretain hp hs hw hfuel as ⟨result, hstart⟩
+    have hfinal := Prefix.of_retains hstart.retained
+    have hfinal' : Prefix nm names P q query initial (AnswerEntry.snapshot result)
+        (checkBudget P q + (prior + checkedBudget initial.arena P q ground symbolic wordPair)) := by
+      simpa only [checkedBudget, groundCost, Nat.add_assoc] using hfinal
+    cases result <;> rw [WP.spec_ok] <;>
+      exact ⟨⟨hfinal', hstart.validated, hstart.status⟩, hstart.retained.nodes⟩
+
 /-- Exact publication, one source validation, and a retained optimized
 cursor when the selected complete plans decline. -/
 theorem start_query_spec (hnm : Function.Injective nm) (initial : eval.Unfolding)
@@ -298,46 +354,23 @@ theorem start_query_spec (hnm : Function.Injective nm) (initial : eval.Unfolding
     (hr : Room initial.arena (budget initial.arena P q ground symbolic wordPair)) :
     answer.start_query initial query ground symbolic wordPair ⦃ result =>
       QueryStartAt nm names P q query initial (budget initial.arena P q ground symbolic wordPair) result ⦄ := by
-  let groundCost := groundBudget initial.arena P q ground
-  let symbolicCost := AnswerEntry.wordPairBudget wordPair + AnswerEntry.configuredBudget symbolic
-  have hall : Room initial.arena (checkBudget P q + (groundCost + symbolicCost)) := hr
   unfold answer.start_query
-  step with unfolding_validate_source_spec hnm initial P q query hu hd hq (hall.mono (Nat.le_add_right _ _))
+  step with unfolding_validate_source_spec hnm initial P q query hu hd hq (hr.mono (Nat.le_add_right _ _))
     as ⟨valid, checked, hafter, hvalid⟩
-  have hchecked : Prefix nm names P q query initial checked (checkBudget P q) :=
-    ⟨hafter.unfolding, hafter.query, hafter.definitions, hafter.memo, Extends.of_eq hafter.nodes, hafter.ticks⟩
+  have hchecked : AnswerEntry.Retains nm names P q query initial checked (checkBudget P q) :=
+    ⟨hafter.unfolding, hafter.query, hafter.definitions, hafter.memo, hafter.nodes, hafter.ticks⟩
   cases valid with
   | false =>
     rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
-    exact ⟨hchecked.mono (Nat.le_add_right _ _), ⟨False.elim, fun ht => by simpa using hvalid.mpr ht⟩, trivial⟩
+    exact ⟨(Prefix.of_retains hchecked).mono (Nat.le_add_right _ _),
+      ⟨False.elim, fun ht => by simpa using hvalid.mpr ht⟩, trivial⟩
   | true =>
     rw [ite_eq_left (rfl : (true : Bool) = true)]
-    have hadmit := hvalid.mp rfl
-    have hcost := same_groundBudget P q ground hafter.nodes
-    have hremaining : Room checked.arena (groundCost + symbolicCost) := by
-      simpa only [Nat.add_sub_cancel_left] using hall.next hafter.ticks (Nat.le_add_right _ _)
-    have hroom : Room checked.arena (groundBudget checked.arena P q ground) := by
-      rw [hcost]
-      exact hremaining.mono (Nat.le_add_right _ _)
-    step with try_ground_spec hnm checked P q query ground hafter.unfolding hafter.query hroom
-      as ⟨out, next, hpost⟩
-    obtain ⟨hnext, hresult⟩ := hpost
-    have hnext' : Prefix nm names P q query checked next groundCost := by
-      simpa only [hcost] using hnext
-    have hprefix := hchecked.trans hnext'
-    cases out with
-    | some answers =>
-      rw [WP.spec_ok]
-      exact ⟨hprefix.mono (by unfold budget; omega), ⟨fun _ => hadmit, fun _ => trivial⟩, hresult⟩
-    | none =>
-      have hnodes : next.arena.nodes.val = initial.arena.nodes.val := hresult.trans hafter.nodes
-      have hretain : AnswerEntry.Retains nm names P q query initial next (checkBudget P q + groundCost) :=
-        ⟨hprefix.unfolding, hprefix.query, hprefix.definitions, hprefix.memo, hnodes, hprefix.ticks⟩
-      have hfuel : Room next.arena symbolicCost := by
-        simpa only [Nat.add_sub_cancel_left] using hremaining.next hnext'.ticks (Nat.le_add_right _ _)
-      step with AnswerEntry.start_word_pair_checked_spec hnm initial next P q query symbolic wordPair
-        groundCost hd.injective hadmit hretain hp hs hw hfuel as ⟨result, hstart⟩
-      cases result <;> rw [WP.spec_ok] <;>
-        exact ⟨Prefix.of_retains hstart.retained, hstart.validated, hstart.status⟩
+    have hremaining : Room checked.arena (checkedBudget initial.arena P q ground symbolic wordPair) := by
+      simpa only [budget, Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
+    refine WP.spec_mono (start_query_checked_spec hnm initial checked P q query ground symbolic wordPair
+      0 hd.injective (hvalid.mp rfl) (by simpa only [Nat.add_zero] using hchecked) hp hs hw hremaining) ?_
+    intro result hresult
+    simpa only [budget, Nat.zero_add] using hresult.1
 
 end RwLogVerified.IntegratedEntry

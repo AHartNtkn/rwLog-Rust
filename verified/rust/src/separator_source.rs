@@ -1,5 +1,7 @@
 //! Source compilation for finite ground composition chains.
 
+pub mod session;
+
 use crate::{
     eval::Expr,
     finite_closure::Fact,

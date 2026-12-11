@@ -104,6 +104,17 @@ pub fn start(session: Unfolding, plan: Plan, candidate_limit: u128) -> Start {
     })
 }
 
+/// Check a suffix for an already accepted ordinal in its original arena.
+pub(crate) fn start_selected(session: Unfolding, plan: Plan, witness: Witness) -> State {
+    State {
+        plan,
+        session,
+        ordinal: witness.ordinal,
+        end: witness.next,
+        phase: Phase::Prepare(witness, 0),
+    }
+}
+
 pub fn cursor(state: &State) -> u128 {
     state.ordinal
 }

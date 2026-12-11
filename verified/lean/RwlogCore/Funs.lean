@@ -769,7 +769,7 @@ def word_pair_source.Report.intersect_ref
   else ok word_pair_source.IntersectionResult.IncompatibleAlphabets
 
 /-- [rwlog_core::answer::intersect_pairs]:
-    Source: 'src/answer.rs', lines 39:0-49:1 -/
+    Source: 'src/answer.rs', lines 44:0-54:1 -/
 def answer.intersect_pairs
   (left : word_pair_source.Report) (right : word_pair_source.Report)
   (capacity : Std.Usize) :
@@ -837,7 +837,7 @@ def word_pair_source.Report.from_words
         word_automata.CapacityError) residual
 
 /-- [rwlog_core::answer::intersect_word]:
-    Source: 'src/answer.rs', lines 51:0-60:1 -/
+    Source: 'src/answer.rs', lines 56:0-65:1 -/
 def answer.intersect_word
   (left : word_pair_source.Report) (right : word_grammar.Report)
   (capacity : Std.Usize) :
@@ -850,7 +850,7 @@ def answer.intersect_word
     ok (answer.RegularIntersection.Limited error)
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Family}::intersect_regular]:
-    Source: 'src/answer.rs', lines 65:4-78:5
+    Source: 'src/answer.rs', lines 70:4-83:5
     Visibility: public -/
 def answer.Family.intersect_regular
   (self : answer.Family) (right : answer.Family) (capacity : Std.Usize) :
@@ -883,7 +883,7 @@ def answer.Family.intersect_regular
       answer.intersect_pairs left right1 capacity
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::family]:
-    Source: 'src/answer.rs', lines 88:4-90:5
+    Source: 'src/answer.rs', lines 93:4-95:5
     Visibility: public -/
 def answer.Complete.impl.family
   (self : answer.Complete) : Result answer.Family := do
@@ -952,7 +952,7 @@ def word_grammar.Report.accepts_word
   word_automata.Intersection.accepts self.language word
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::accepts_word]:
-    Source: 'src/answer.rs', lines 93:4-98:5
+    Source: 'src/answer.rs', lines 98:4-103:5
     Visibility: public -/
 def answer.Complete.accepts_word
   (self : answer.Complete) (word : Slice Bool) : Result (Option Bool) := do
@@ -1128,7 +1128,7 @@ def eval.Unfolding.classify_word_output
   ok (so, { self with arena := s })
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::classify_output]:
-    Source: 'src/answer.rs', lines 102:4-107:5
+    Source: 'src/answer.rs', lines 107:4-112:5
     Visibility: public -/
 def answer.Complete.classify_output
   (self : answer.Complete) (output : store.TermId) :
@@ -1159,7 +1159,7 @@ def recurrence_plan.Summary.contains
   else ok false
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::accepts_numeric]:
-    Source: 'src/answer.rs', lines 110:4-115:5
+    Source: 'src/answer.rs', lines 115:4-120:5
     Visibility: public -/
 def answer.Complete.accepts_numeric
   (self : answer.Complete) (left : Std.Usize) (right : Std.Usize) :
@@ -1293,7 +1293,7 @@ def eval.Unfolding.classify_recurrence_pair
   ok (m, { self with arena := s })
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::classify_recurrence]:
-    Source: 'src/answer.rs', lines 118:4-133:5
+    Source: 'src/answer.rs', lines 123:4-138:5
     Visibility: public -/
 def answer.Complete.classify_recurrence
   (self : answer.Complete) (left : store.TermId) (right : store.TermId)
@@ -1526,7 +1526,7 @@ def eval.Unfolding.materialize_recurrence_pair
   ok (m, { self with arena := s })
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::materialize_recurrence]:
-    Source: 'src/answer.rs', lines 136:4-149:5
+    Source: 'src/answer.rs', lines 141:4-154:5
     Visibility: public -/
 def answer.Complete.materialize_recurrence
   (self : answer.Complete) (right : Std.Usize) (conversion_limit : Std.Usize) :
@@ -1610,7 +1610,7 @@ def finite_factors.accepts
   else finite_factors.accepts_loop factors values 0#usize
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::accepts_tuple]:
-    Source: 'src/answer.rs', lines 152:4-159:5
+    Source: 'src/answer.rs', lines 157:4-164:5
     Visibility: public -/
 def answer.Complete.accepts_tuple
   (self : answer.Complete) (values : Slice Bool) : Result (Option Bool) := do
@@ -1709,7 +1709,7 @@ def word_pair_source.Report.contains
   word_pair.Report.contains r arena left right
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::contains_word_pair]:
-    Source: 'src/eval.rs', lines 388:4-395:5 -/
+    Source: 'src/eval.rs', lines 421:4-428:5 -/
 def eval.Unfolding.contains_word_pair
   (self : eval.Unfolding) (report : word_pair_source.Report)
   (left : store.TermId) (right : store.TermId) :
@@ -1719,7 +1719,7 @@ def eval.Unfolding.contains_word_pair
   ok (b, { self with arena := s })
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::contains_word_pair]:
-    Source: 'src/answer.rs', lines 162:4-169:5
+    Source: 'src/answer.rs', lines 167:4-174:5
     Visibility: public -/
 def answer.Complete.contains_word_pair
   (self : answer.Complete) (left : store.TermId) (right : store.TermId) :
@@ -1959,7 +1959,7 @@ def finite_factors.is_empty
   finite_factors.is_empty_loop factors 0#usize
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::is_empty]:
-    Source: 'src/answer.rs', lines 172:4-182:5
+    Source: 'src/answer.rs', lines 177:4-187:5
     Visibility: public -/
 def answer.Complete.is_empty
   (self : answer.Complete) (pair_capacity : Std.Usize) :
@@ -1980,14 +1980,14 @@ def answer.Complete.is_empty
     | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::into_parts]:
-    Source: 'src/answer.rs', lines 185:4-187:5
+    Source: 'src/answer.rs', lines 190:4-192:5
     Visibility: public -/
 def answer.Complete.into_parts
   (self : answer.Complete) : Result (answer.Family × eval.Unfolding) := do
   ok (self.family, self.unfolding)
 
 /-- [rwlog_core::answer::{rwlog_core::answer::Complete}::into_unfolding]:
-    Source: 'src/answer.rs', lines 190:4-192:5
+    Source: 'src/answer.rs', lines 195:4-197:5
     Visibility: public -/
 def answer.Complete.into_unfolding
   (self : answer.Complete) : Result eval.Unfolding := do
@@ -2606,7 +2606,7 @@ def eval.Unfolding.try_word_report
   ok (compiled, { self with arena := s1 })
 
 /-- [rwlog_core::answer::start_word_checked]:
-    Source: 'src/answer.rs', lines 203:0-224:1 -/
+    Source: 'src/answer.rs', lines 208:0-229:1 -/
 def answer.start_word_checked
   (unfolding : eval.Unfolding) (query : eval.Expr)
   (word : Option optimization_plan.WordConfig) :
@@ -2903,7 +2903,7 @@ def source_validation.check
   else ok (false, arena3)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::validate_source]:
-    Source: 'src/eval.rs', lines 592:4-607:5
+    Source: 'src/eval.rs', lines 625:4-640:5
     Visibility: public -/
 def eval.Unfolding.validate_source
   (self : eval.Unfolding) (query : eval.Expr) :
@@ -2914,7 +2914,7 @@ def eval.Unfolding.validate_source
   ok (valid, { self with arena })
 
 /-- [rwlog_core::answer::start]:
-    Source: 'src/answer.rs', lines 226:0-232:1
+    Source: 'src/answer.rs', lines 231:0-237:1
     Visibility: public -/
 def answer.start
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -2927,14 +2927,14 @@ def answer.start
   else ok (answer.Start.Invalid unfolding1)
 
 /-- [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::ProductConfig}::clone]:
-    Source: 'src/answer.rs', lines 235:9-235:14
+    Source: 'src/answer.rs', lines 240:9-240:14
     Visibility: public -/
 def answer.ProductConfig.Insts.CoreCloneClone.clone
   (self : answer.ProductConfig) : Result answer.ProductConfig := do
   ok self
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::ProductConfig}]
-    Source: 'src/answer.rs', lines 235:9-235:14 -/
+    Source: 'src/answer.rs', lines 240:9-240:14 -/
 @[reducible]
 def answer.ProductConfig.Insts.CoreCloneClone : core.clone.Clone
   answer.ProductConfig := {
@@ -2942,7 +2942,7 @@ def answer.ProductConfig.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::marker::Copy for rwlog_core::answer::ProductConfig}]
-    Source: 'src/answer.rs', lines 235:16-235:20 -/
+    Source: 'src/answer.rs', lines 240:16-240:20 -/
 @[reducible]
 def answer.ProductConfig.Insts.CoreMarkerCopy : core.marker.Copy
   answer.ProductConfig := {
@@ -3445,7 +3445,7 @@ def boolean_union_plan.try_product
       (alloc.vec.Vec.new finite_factors.BoolDomain)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_product]:
-    Source: 'src/eval.rs', lines 397:4-412:5 -/
+    Source: 'src/eval.rs', lines 430:4-445:5 -/
 def eval.Unfolding.try_boolean_product
   (self : eval.Unfolding) (query : eval.Expr) (symbols : finite_source.Symbols)
   (inputs : Std.Usize) (coordinate_capacity : Std.Usize) :
@@ -3646,7 +3646,7 @@ def eval.Unfolding.try_recurrence_report
   ok (result, { self with arena })
 
 /-- [rwlog_core::answer::start_plans_checked]:
-    Source: 'src/answer.rs', lines 273:0-293:1 -/
+    Source: 'src/answer.rs', lines 278:0-298:1 -/
 def answer.start_plans_checked
   (unfolding : eval.Unfolding) (query : eval.Expr)
   (recurrence : Option answer.RecurrenceConfig)
@@ -3670,7 +3670,7 @@ def answer.start_plans_checked
       answer.start_word_checked unfolding1 query word
 
 /-- [rwlog_core::answer::start_configured_checked]:
-    Source: 'src/answer.rs', lines 461:0-480:1 -/
+    Source: 'src/answer.rs', lines 560:0-579:1 -/
 def answer.start_configured_checked
   (unfolding : eval.Unfolding) (query : eval.Expr) (plans : answer.Plans) :
   Result answer.Start
@@ -3695,7 +3695,7 @@ def answer.start_configured_checked
       answer.start_plans_checked unfolding1 query plans.recurrence plans.word
 
 /-- [rwlog_core::answer::start_word_pair_checked]:
-    Source: 'src/answer.rs', lines 333:0-358:1 -/
+    Source: 'src/answer.rs', lines 338:0-363:1 -/
 def answer.start_word_pair_checked
   (unfolding : eval.Unfolding) (query : eval.Expr) (plans : answer.Plans)
   (word_pair : Option answer.WordPairConfig) :
@@ -3719,7 +3719,7 @@ def answer.start_word_pair_checked
       answer.start_configured_checked unfolding1 query plans
 
 /-- [rwlog_core::answer::start_configured_with_word_pair]:
-    Source: 'src/answer.rs', lines 320:0-331:1
+    Source: 'src/answer.rs', lines 325:0-336:1
     Visibility: public -/
 def answer.start_configured_with_word_pair
   (unfolding : eval.Unfolding) (query : eval.Expr) (plans : answer.Plans)
@@ -3732,7 +3732,7 @@ def answer.start_configured_with_word_pair
   else ok (answer.Start.Invalid unfolding1)
 
 /-- [rwlog_core::answer::start_configured]:
-    Source: 'src/answer.rs', lines 305:0-307:1
+    Source: 'src/answer.rs', lines 310:0-312:1
     Visibility: public -/
 def answer.start_configured
   (unfolding : eval.Unfolding) (query : eval.Expr) (plans : answer.Plans) :
@@ -3741,7 +3741,7 @@ def answer.start_configured
   answer.start_configured_with_word_pair unfolding query plans none
 
 /-- [rwlog_core::answer::start_product]:
-    Source: 'src/answer.rs', lines 244:0-250:1
+    Source: 'src/answer.rs', lines 249:0-255:1
     Visibility: public -/
 def answer.start_product
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -3752,14 +3752,14 @@ def answer.start_product
     { product := (some config), recurrence := none, word := none }
 
 /-- [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::RecurrenceConfig}::clone]:
-    Source: 'src/answer.rs', lines 253:9-253:14
+    Source: 'src/answer.rs', lines 258:9-258:14
     Visibility: public -/
 def answer.RecurrenceConfig.Insts.CoreCloneClone.clone
   (self : answer.RecurrenceConfig) : Result answer.RecurrenceConfig := do
   ok self
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::RecurrenceConfig}]
-    Source: 'src/answer.rs', lines 253:9-253:14 -/
+    Source: 'src/answer.rs', lines 258:9-258:14 -/
 @[reducible]
 def answer.RecurrenceConfig.Insts.CoreCloneClone : core.clone.Clone
   answer.RecurrenceConfig := {
@@ -3767,7 +3767,7 @@ def answer.RecurrenceConfig.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::marker::Copy for rwlog_core::answer::RecurrenceConfig}]
-    Source: 'src/answer.rs', lines 253:16-253:20 -/
+    Source: 'src/answer.rs', lines 258:16-258:20 -/
 @[reducible]
 def answer.RecurrenceConfig.Insts.CoreMarkerCopy : core.marker.Copy
   answer.RecurrenceConfig := {
@@ -3775,7 +3775,7 @@ def answer.RecurrenceConfig.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [rwlog_core::answer::start_plans]:
-    Source: 'src/answer.rs', lines 260:0-271:1
+    Source: 'src/answer.rs', lines 265:0-276:1
     Visibility: public -/
 def answer.start_plans
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -3789,35 +3789,35 @@ def answer.start_plans
   else ok (answer.Start.Invalid unfolding1)
 
 /-- [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::Plans<'a>}::clone]:
-    Source: 'src/answer.rs', lines 296:9-296:14
+    Source: 'src/answer.rs', lines 301:9-301:14
     Visibility: public -/
 def answer.Plans.Insts.CoreCloneClone.clone
   (self : answer.Plans) : Result answer.Plans := do
   ok self
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::Plans<'a>}]
-    Source: 'src/answer.rs', lines 296:9-296:14 -/
+    Source: 'src/answer.rs', lines 301:9-301:14 -/
 @[reducible]
 def answer.Plans.Insts.CoreCloneClone : core.clone.Clone answer.Plans := {
   clone := answer.Plans.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::marker::Copy for rwlog_core::answer::Plans<'a>}]
-    Source: 'src/answer.rs', lines 296:16-296:20 -/
+    Source: 'src/answer.rs', lines 301:16-301:20 -/
 @[reducible]
 def answer.Plans.Insts.CoreMarkerCopy : core.marker.Copy answer.Plans := {
   cloneInst := answer.Plans.Insts.CoreCloneClone
 }
 
 /-- [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::WordPairConfig<'a>}::clone]:
-    Source: 'src/answer.rs', lines 310:9-310:14
+    Source: 'src/answer.rs', lines 315:9-315:14
     Visibility: public -/
 def answer.WordPairConfig.Insts.CoreCloneClone.clone
   (self : answer.WordPairConfig) : Result answer.WordPairConfig := do
   ok self
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::clone::Clone for rwlog_core::answer::WordPairConfig<'a>}]
-    Source: 'src/answer.rs', lines 310:9-310:14 -/
+    Source: 'src/answer.rs', lines 315:9-315:14 -/
 @[reducible]
 def answer.WordPairConfig.Insts.CoreCloneClone : core.clone.Clone
   answer.WordPairConfig := {
@@ -3825,7 +3825,7 @@ def answer.WordPairConfig.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [rwlog_core::answer::{impl core::marker::Copy for rwlog_core::answer::WordPairConfig<'a>}]
-    Source: 'src/answer.rs', lines 310:16-310:20 -/
+    Source: 'src/answer.rs', lines 315:16-315:20 -/
 @[reducible]
 def answer.WordPairConfig.Insts.CoreMarkerCopy : core.marker.Copy
   answer.WordPairConfig := {
@@ -4913,7 +4913,7 @@ def prefix_triangle.try_join
   | eval.Expr.Call _ => ok (prefix_triangle.Outcome.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_indexed_triangle]:
-    Source: 'src/eval.rs', lines 684:4-693:5 -/
+    Source: 'src/eval.rs', lines 717:4-726:5 -/
 def eval.Unfolding.try_indexed_triangle
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize)
   (record_capacity : Std.Usize) :
@@ -4924,7 +4924,7 @@ def eval.Unfolding.try_indexed_triangle
   ok (result, { self with arena })
 
 /-- [rwlog_core::separator_source::append_facts]: loop body 0:
-    Source: 'src/separator_source.rs', lines 98:4-101:5 -/
+    Source: 'src/separator_source.rs', lines 100:4-103:5 -/
 @[rust_loop_body]
 def separator_source.append_facts_loop.body
   (row : Slice (Std.Usize × Std.Usize))
@@ -4942,7 +4942,7 @@ def separator_source.append_facts_loop.body
   else ok (done out)
 
 /-- [rwlog_core::separator_source::append_facts]: loop 0:
-    Source: 'src/separator_source.rs', lines 98:4-101:5 -/
+    Source: 'src/separator_source.rs', lines 100:4-103:5 -/
 @[rust_loop]
 def separator_source.append_facts_loop
   (out : alloc.vec.Vec (Std.Usize × Std.Usize))
@@ -4955,7 +4955,7 @@ def separator_source.append_facts_loop
     (out, next)
 
 /-- [rwlog_core::separator_source::append_facts]:
-    Source: 'src/separator_source.rs', lines 96:0-102:1 -/
+    Source: 'src/separator_source.rs', lines 98:0-104:1 -/
 @[reducible]
 def separator_source.append_facts
   (out : alloc.vec.Vec (Std.Usize × Std.Usize))
@@ -5034,7 +5034,7 @@ def separator_path.Path.project
       ok (separator_path.Projection.Complete v2)
 
 /-- [rwlog_core::separator_source::collect]: loop body 0:
-    Source: 'src/separator_source.rs', lines 107:4-115:1 -/
+    Source: 'src/separator_source.rs', lines 109:4-117:1 -/
 @[rust_loop_body]
 def separator_source.collect_loop.body
   (path : separator_path.Path) (width : Std.Usize)
@@ -5056,7 +5056,7 @@ def separator_source.collect_loop.body
   else ok (done (some output))
 
 /-- [rwlog_core::separator_source::collect]: loop 0:
-    Source: 'src/separator_source.rs', lines 107:4-115:1 -/
+    Source: 'src/separator_source.rs', lines 109:4-117:1 -/
 @[rust_loop]
 def separator_source.collect_loop
   (path : separator_path.Path) (width : Std.Usize)
@@ -5069,7 +5069,7 @@ def separator_source.collect_loop
     (output, source)
 
 /-- [rwlog_core::separator_source::collect]:
-    Source: 'src/separator_source.rs', lines 104:0-115:1 -/
+    Source: 'src/separator_source.rs', lines 106:0-117:1 -/
 @[reducible]
 def separator_source.collect
   (path : separator_path.Path) (width : Std.Usize) :
@@ -5250,7 +5250,7 @@ def separator_path.Path.tick
         { self with building })
 
 /-- [rwlog_core::separator_source::complete]: loop body 0:
-    Source: 'src/separator_source.rs', lines 87:4-93:5 -/
+    Source: 'src/separator_source.rs', lines 89:4-95:5 -/
 @[rust_loop_body]
 def separator_source.complete_loop.body
   (current : separator_path.Path) :
@@ -5263,7 +5263,7 @@ def separator_source.complete_loop.body
   | separator_path.Tick.Complete => ok (done next)
 
 /-- [rwlog_core::separator_source::complete]: loop 0:
-    Source: 'src/separator_source.rs', lines 87:4-93:5 -/
+    Source: 'src/separator_source.rs', lines 89:4-95:5 -/
 @[rust_loop]
 def separator_source.complete_loop
   (current : separator_path.Path) : Result separator_path.Path := do
@@ -5272,14 +5272,14 @@ def separator_source.complete_loop
     current
 
 /-- [rwlog_core::separator_source::complete]:
-    Source: 'src/separator_source.rs', lines 86:0-94:1 -/
+    Source: 'src/separator_source.rs', lines 88:0-96:1 -/
 @[reducible]
 def separator_source.complete
   (current : separator_path.Path) : Result separator_path.Path := do
   separator_source.complete_loop current
 
 /-- [rwlog_core::separator_source::all_allowed]: loop body 0:
-    Source: 'src/separator_source.rs', lines 65:4-67:5 -/
+    Source: 'src/separator_source.rs', lines 67:4-69:5 -/
 @[rust_loop_body]
 def separator_source.all_allowed_loop.body
   (width : Std.Usize) (mask : alloc.vec.Vec Bool) :
@@ -5292,7 +5292,7 @@ def separator_source.all_allowed_loop.body
   else ok (done mask)
 
 /-- [rwlog_core::separator_source::all_allowed]: loop 0:
-    Source: 'src/separator_source.rs', lines 65:4-67:5 -/
+    Source: 'src/separator_source.rs', lines 67:4-69:5 -/
 @[rust_loop]
 def separator_source.all_allowed_loop
   (width : Std.Usize) (mask : alloc.vec.Vec Bool) :
@@ -5303,7 +5303,7 @@ def separator_source.all_allowed_loop
     mask
 
 /-- [rwlog_core::separator_source::all_allowed]:
-    Source: 'src/separator_source.rs', lines 63:0-69:1 -/
+    Source: 'src/separator_source.rs', lines 65:0-71:1 -/
 @[reducible]
 def separator_source.all_allowed
   (width : Std.Usize) : Result (alloc.vec.Vec Bool) := do
@@ -5384,7 +5384,7 @@ def separator_path.Stage.check
           else ok separator_path.StageCheck.Invalid
 
 /-- [rwlog_core::separator_source::compile]: loop body 0:
-    Source: 'src/separator_source.rs', lines 74:4-84:1 -/
+    Source: 'src/separator_source.rs', lines 76:4-86:1 -/
 @[rust_loop_body]
 def separator_source.compile_loop.body
   (parts : Slice (alloc.vec.Vec (Std.Usize × Std.Usize))) (width : Std.Usize)
@@ -5410,7 +5410,7 @@ def separator_source.compile_loop.body
   else ok (done (some stages))
 
 /-- [rwlog_core::separator_source::compile]: loop 0:
-    Source: 'src/separator_source.rs', lines 74:4-84:1 -/
+    Source: 'src/separator_source.rs', lines 76:4-86:1 -/
 @[rust_loop]
 def separator_source.compile_loop
   (parts : Slice (alloc.vec.Vec (Std.Usize × Std.Usize))) (width : Std.Usize)
@@ -5424,7 +5424,7 @@ def separator_source.compile_loop
     (stages, next)
 
 /-- [rwlog_core::separator_source::compile]:
-    Source: 'src/separator_source.rs', lines 71:0-84:1 -/
+    Source: 'src/separator_source.rs', lines 73:0-86:1 -/
 @[reducible]
 def separator_source.compile
   (parts : Slice (alloc.vec.Vec (Std.Usize × Std.Usize))) (width : Std.Usize)
@@ -5537,7 +5537,7 @@ def separator_path.Path.start
         else ok separator_path.Start.CapacityLimit
 
 /-- [rwlog_core::separator_source::solve]:
-    Source: 'src/separator_source.rs', lines 117:0-139:1 -/
+    Source: 'src/separator_source.rs', lines 119:0-141:1 -/
 def separator_source.solve
   (arena : store.Store) (vertices : Slice store.TermId)
   (parts : Slice (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -5572,7 +5572,7 @@ def separator_source.solve
         ok (finite_plan.PlanResult.CapacityLimit, arena)
 
 /-- [rwlog_core::separator_source::read_leaf]:
-    Source: 'src/separator_source.rs', lines 24:0-43:1 -/
+    Source: 'src/separator_source.rs', lines 26:0-45:1 -/
 def separator_source.read_leaf
   (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
   (parts : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -5598,7 +5598,7 @@ def separator_source.read_leaf
     else ok (separator_source.Read.Unsupported, arena1, vertices1, parts)
 
 /-- [rwlog_core::separator_source::read_chain]:
-    Source: 'src/separator_source.rs', lines 45:0-61:1 -/
+    Source: 'src/separator_source.rs', lines 47:0-63:1 -/
 def separator_source.read_chain
   (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
   (parts : alloc.vec.Vec (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -5632,7 +5632,7 @@ def separator_source.read_chain
 partial_fixpoint
 
 /-- [rwlog_core::separator_source::try_path]:
-    Source: 'src/separator_source.rs', lines 143:0-159:1
+    Source: 'src/separator_source.rs', lines 145:0-161:1
     Visibility: public -/
 def separator_source.try_path
   (arena : store.Store) (query : eval.Expr) (limits : separator_source.Limits)
@@ -5677,7 +5677,7 @@ def separator_source.try_path
   else ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_separator_plan]:
-    Source: 'src/eval.rs', lines 696:4-704:5 -/
+    Source: 'src/eval.rs', lines 729:4-737:5 -/
 def eval.Unfolding.try_separator_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (limits : separator_source.Limits) :
@@ -5988,7 +5988,7 @@ def nonlinear_closure.try_close
       | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_nonlinear_plan]:
-    Source: 'src/eval.rs', lines 662:4-670:5 -/
+    Source: 'src/eval.rs', lines 695:4-703:5 -/
 def eval.Unfolding.try_nonlinear_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -5999,7 +5999,7 @@ def eval.Unfolding.try_nonlinear_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::answer::try_ground_tail]:
-    Source: 'src/answer.rs', lines 399:0-420:1 -/
+    Source: 'src/answer.rs', lines 404:0-425:1 -/
 def answer.try_ground_tail
   (unfolding : eval.Unfolding) (query : eval.Expr)
   (nonlinear_pairs : Option Std.Usize)
@@ -6044,7 +6044,7 @@ def answer.try_ground_tail
         | finite_plan.PlanResult.CapacityLimit => ok (none, next1)
 
 /-- [rwlog_core::answer::try_ground]:
-    Source: 'src/answer.rs', lines 383:0-397:1 -/
+    Source: 'src/answer.rs', lines 388:0-402:1 -/
 def answer.try_ground
   (unfolding : eval.Unfolding) (query : eval.Expr)
   (ground : answer.GroundPlans) :
@@ -6068,8 +6068,29 @@ def answer.try_ground
       answer.try_ground_tail next query ground.nonlinear_pairs
         ground.separator_path
 
+/-- [rwlog_core::answer::start_query_checked]:
+    Source: 'src/answer.rs', lines 444:0-460:1 -/
+def answer.start_query_checked
+  (unfolding : eval.Unfolding) (query : eval.Expr)
+  (ground : answer.GroundPlans) (symbolic : answer.Plans)
+  (word_pair : Option answer.WordPairConfig) :
+  Result answer.QueryStart
+  := do
+  let (ground1, unfolding1) ← answer.try_ground unfolding query ground
+  match ground1 with
+  | none =>
+    let s ←
+      answer.start_word_pair_checked unfolding1 query symbolic word_pair
+    match s with
+    | answer.Start.Complete complete =>
+      ok (answer.QueryStart.Symbolic complete)
+    | answer.Start.Pending search => ok (answer.QueryStart.Pending search)
+    | answer.Start.Invalid unfolding2 =>
+      ok (answer.QueryStart.Invalid unfolding2)
+  | some answers => ok (answer.QueryStart.Ground answers unfolding1)
+
 /-- [rwlog_core::answer::start_query]:
-    Source: 'src/answer.rs', lines 425:0-445:1
+    Source: 'src/answer.rs', lines 430:0-442:1
     Visibility: public -/
 def answer.start_query
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -6079,23 +6100,425 @@ def answer.start_query
   := do
   let (valid, unfolding1) ← eval.Unfolding.validate_source unfolding query
   if valid
-  then
-    let (ground1, unfolding2) ← answer.try_ground unfolding1 query ground
-    match ground1 with
-    | none =>
-      let s ←
-        answer.start_word_pair_checked unfolding2 query symbolic word_pair
-      match s with
-      | answer.Start.Complete complete =>
-        ok (answer.QueryStart.Symbolic complete)
-      | answer.Start.Pending search => ok (answer.QueryStart.Pending search)
-      | answer.Start.Invalid unfolding3 =>
-        ok (answer.QueryStart.Invalid unfolding3)
-    | some answers => ok (answer.QueryStart.Ground answers unfolding2)
+  then answer.start_query_checked unfolding1 query ground symbolic word_pair
   else ok (answer.QueryStart.Invalid unfolding1)
 
+/-- [rwlog_core::answer::{rwlog_core::answer::WordPairUnionComplete}::report]:
+    Source: 'src/answer.rs', lines 477:4-479:5
+    Visibility: public -/
+def answer.WordPairUnionComplete.impl.report
+  (self : answer.WordPairUnionComplete) : Result word_pair_union.Report := do
+  ok self.report
+
+/-- [rwlog_core::answer::{rwlog_core::answer::WordPairUnionComplete}::work]:
+    Source: 'src/answer.rs', lines 481:4-483:5
+    Visibility: public -/
+def answer.WordPairUnionComplete.impl.work
+  (self : answer.WordPairUnionComplete) :
+  Result word_pair_union_source.Work
+  := do
+  ok self.work
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]: loop body 0:
+    Source: 'src/word_pair_union.rs', lines 49:8-56:5
+    Visibility: public -/
+@[rust_loop_body]
+def word_pair_union.Report.contains_loop.body
+  (self : word_pair_union.Report) (left : store.TermId) (right : store.TermId)
+  (arena : store.Store) (index : Std.Usize) :
+  Result (ControlFlow (store.Store × Std.Usize) (Bool × store.Store))
+  := do
+  let i := alloc.vec.Vec.len self.clauses
+  if index < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        word_pair_source.Report) self.clauses index
+    let (b, arena1) ← word_pair_source.Report.contains r arena left right
+    if b
+    then ok (done (true, arena1))
+    else let index1 ← index + 1#usize
+         ok (cont (arena1, index1))
+  else ok (done (false, arena))
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]: loop 0:
+    Source: 'src/word_pair_union.rs', lines 49:8-56:5
+    Visibility: public -/
+@[rust_loop]
+def word_pair_union.Report.contains_loop
+  (self : word_pair_union.Report) (arena : store.Store) (left : store.TermId)
+  (right : store.TermId) (index : Std.Usize) :
+  Result (Bool × store.Store)
+  := do
+  loop
+    (fun (arena1, index1) => word_pair_union.Report.contains_loop.body self
+      left right arena1 index1)
+    (arena, index)
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]:
+    Source: 'src/word_pair_union.rs', lines 47:4-56:5
+    Visibility: public -/
+@[reducible]
+def word_pair_union.Report.contains
+  (self : word_pair_union.Report) (arena : store.Store) (left : store.TermId)
+  (right : store.TermId) :
+  Result (Bool × store.Store)
+  := do
+  word_pair_union.Report.contains_loop self arena left right 0#usize
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::contains_word_pair_union]:
+    Source: 'src/eval.rs', lines 412:4-419:5 -/
+def eval.Unfolding.contains_word_pair_union
+  (self : eval.Unfolding) (report : word_pair_union.Report)
+  (left : store.TermId) (right : store.TermId) :
+  Result (Bool × eval.Unfolding)
+  := do
+  let (b, s) ← word_pair_union.Report.contains report self.arena left right
+  ok (b, { self with arena := s })
+
+/-- [rwlog_core::answer::{rwlog_core::answer::WordPairUnionComplete}::contains_word_pair]:
+    Source: 'src/answer.rs', lines 486:4-489:5
+    Visibility: public -/
+def answer.WordPairUnionComplete.contains_word_pair
+  (self : answer.WordPairUnionComplete) (left : store.TermId)
+  (right : store.TermId) :
+  Result (Bool × answer.WordPairUnionComplete)
+  := do
+  let (b, u) ←
+    eval.Unfolding.contains_word_pair_union self.unfolding self.report left
+      right
+  ok (b, { self with unfolding := u })
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]: loop body 0:
+    Source: 'src/word_pair_union.rs', lines 63:8-78:5
+    Visibility: public -/
+@[rust_loop_body]
+def word_pair_union.Report.check_empty_loop.body
+  (self : word_pair_union.Report) (pair_capacity : Std.Usize)
+  (limited : Option word_automata.CapacityError) (index : Std.Usize) :
+  Result (ControlFlow ((Option word_automata.CapacityError) × Std.Usize)
+    (core.result.Result Bool word_automata.CapacityError))
+  := do
+  let i := alloc.vec.Vec.len self.clauses
+  if index < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        word_pair_source.Report) self.clauses index
+    let r1 ← word_pair_source.Report.check r pair_capacity
+    match r1 with
+    | core.result.Result.Ok check =>
+      if check.empty
+      then let index1 ← index + 1#usize
+           ok (cont (limited, index1))
+      else ok (done (core.result.Result.Ok false))
+    | core.result.Result.Err error =>
+      let index1 ← index + 1#usize
+      ok (cont (some error, index1))
+  else
+    match limited with
+    | none => ok (done (core.result.Result.Ok true))
+    | some error => ok (done (core.result.Result.Err error))
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]: loop 0:
+    Source: 'src/word_pair_union.rs', lines 63:8-78:5
+    Visibility: public -/
+@[rust_loop]
+def word_pair_union.Report.check_empty_loop
+  (self : word_pair_union.Report) (pair_capacity : Std.Usize)
+  (limited : Option word_automata.CapacityError) (index : Std.Usize) :
+  Result (core.result.Result Bool word_automata.CapacityError)
+  := do
+  loop
+    (fun (limited1, index1) => word_pair_union.Report.check_empty_loop.body
+      self pair_capacity limited1 index1)
+    (limited, index)
+
+/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]:
+    Source: 'src/word_pair_union.rs', lines 60:4-78:5
+    Visibility: public -/
+@[reducible]
+def word_pair_union.Report.check_empty
+  (self : word_pair_union.Report) (pair_capacity : Std.Usize) :
+  Result (core.result.Result Bool word_automata.CapacityError)
+  := do
+  word_pair_union.Report.check_empty_loop self pair_capacity none 0#usize
+
+/-- [rwlog_core::answer::{rwlog_core::answer::WordPairUnionComplete}::is_empty]:
+    Source: 'src/answer.rs', lines 492:4-494:5
+    Visibility: public -/
+def answer.WordPairUnionComplete.is_empty
+  (self : answer.WordPairUnionComplete) (pair_capacity : Std.Usize) :
+  Result (core.result.Result Bool word_automata.CapacityError)
+  := do
+  word_pair_union.Report.check_empty self.report pair_capacity
+
+/-- [rwlog_core::answer::{rwlog_core::answer::WordPairUnionComplete}::into_parts]:
+    Source: 'src/answer.rs', lines 497:4-499:5
+    Visibility: public -/
+def answer.WordPairUnionComplete.into_parts
+  (self : answer.WordPairUnionComplete) :
+  Result (word_pair_union.Report × eval.Unfolding ×
+    word_pair_union_source.Work)
+  := do
+  ok (self.report, self.unfolding, self.work)
+
+/-- [rwlog_core::word_pair_union_source::append_clause]:
+    Source: 'src/word_pair_union_source.rs', lines 65:0-97:1 -/
+def word_pair_union_source.append_clause
+  (arena : store.Store) (definitions : Slice eval.Expr) (leaf : eval.Expr)
+  (states : Slice Std.Usize) (symbols : word_plan.WordSymbols)
+  (limits : word_pair_union_source.Limits)
+  (clauses : alloc.vec.Vec word_pair_source.Report) (attempted : Std.Usize) :
+  Result (((alloc.vec.Vec word_pair_source.Report) × Std.Usize × (Option
+    word_pair_union_source.Refusal)) × store.Store)
+  := do
+  let i := alloc.vec.Vec.len clauses
+  if i >= limits.clauses
+  then
+    ok ((clauses, attempted, some word_pair_union_source.Refusal.ClauseLimit),
+      arena)
+  else
+    let attempted1 ← attempted + 1#usize
+    let (c, arena1) ←
+      word_pair_source.try_report arena definitions leaf states symbols
+        limits.rows limits.pairs
+    match c with
+    | word_pair_source.Compilation.Exact report =>
+      let clauses1 ← alloc.vec.Vec.push clauses report
+      ok ((clauses1, attempted1, none), arena1)
+    | word_pair_source.Compilation.Unsupported =>
+      ok ((clauses, attempted1, some
+        word_pair_union_source.Refusal.Unsupported), arena1)
+    | word_pair_source.Compilation.StateLimit =>
+      ok ((clauses, attempted1, some
+        word_pair_union_source.Refusal.StateLimit), arena1)
+    | word_pair_source.Compilation.ProductLimit =>
+      ok ((clauses, attempted1, some
+        word_pair_union_source.Refusal.ProductLimit), arena1)
+
+/-- [rwlog_core::word_pair_union_source::{rwlog_core::word_pair_union_source::Stack<'a>}::pop]:
+    Source: 'src/word_pair_union_source.rs', lines 57:4-62:5 -/
+def word_pair_union_source.Stack.pop
+  (self : word_pair_union_source.Stack) (index : Std.Usize) :
+  Result (word_pair_union_source.Stack × eval.Expr)
+  := do
+  let p ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      word_pair_union_source.Pending) self.cells index
+  ok ({ self with top := p.previous }, p.expr)
+
+/-- [rwlog_core::word_pair_union_source::{rwlog_core::word_pair_union_source::Stack<'a>}::push]:
+    Source: 'src/word_pair_union_source.rs', lines 47:4-55:5 -/
+def word_pair_union_source.Stack.push
+  (self : word_pair_union_source.Stack) (expr : eval.Expr) :
+  Result word_pair_union_source.Stack
+  := do
+  let index := alloc.vec.Vec.len self.cells
+  let v ←
+    alloc.vec.Vec.push self.cells ({ expr, previous := self.top } :
+      word_pair_union_source.Pending)
+  ok { cells := v, top := (some index) }
+
+/-- [rwlog_core::word_pair_union::from_reports]:
+    Source: 'src/word_pair_union.rs', lines 26:0-34:1
+    Visibility: public -/
+def word_pair_union.from_reports
+  (clauses : alloc.vec.Vec word_pair_source.Report)
+  (clause_capacity : Std.Usize) :
+  Result word_pair_union.Build
+  := do
+  let i := alloc.vec.Vec.len clauses
+  if i > clause_capacity
+  then ok (word_pair_union.Build.ClauseLimit clauses)
+  else ok (word_pair_union.Build.Exact { clauses, clause_capacity })
+
+/-- [rwlog_core::word_pair_union_source::try_report]: loop body 0:
+    Source: 'src/word_pair_union_source.rs', lines 124:4-156:5
+    Visibility: public -/
+@[rust_loop_body]
+def word_pair_union_source.try_report_loop.body
+  (definitions : Slice eval.Expr) (states : Slice Std.Usize)
+  (symbols : word_plan.WordSymbols) (i : Std.Usize) (i1 : Std.Usize)
+  (i2 : Std.Usize) (i3 : Std.Usize) (o : Option Std.Usize)
+  (arena : store.Store) (i4 : Std.Usize) (i5 : Std.Usize)
+  (v : alloc.vec.Vec word_pair_union_source.Pending)
+  (clauses : alloc.vec.Vec word_pair_source.Report) :
+  Result (ControlFlow ((Option Std.Usize) × store.Store × Std.Usize ×
+    Std.Usize × (alloc.vec.Vec word_pair_union_source.Pending) ×
+    (alloc.vec.Vec word_pair_source.Report)) (store.Store × Std.Usize ×
+    Std.Usize × (alloc.vec.Vec word_pair_source.Report) × (Option
+    word_pair_union_source.Refusal)))
+  := do
+  match o with
+  | none => ok (done (arena, i4, i5, clauses, none))
+  | some index =>
+    let (s, next) ←
+      word_pair_union_source.Stack.pop { cells := v, top := o } index
+    let i6 ← i4 + 1#usize
+    match next with
+    | eval.Expr.Zero => ok (cont (s.top, arena, i6, i5, s.cells, clauses))
+    | eval.Expr.Span _ =>
+      let ((next_clauses, attempted, reason), arena1) ←
+        word_pair_union_source.append_clause arena definitions next states
+          symbols { nodes := i, clauses := i1, rows := i2, pairs := i3 }
+          clauses i5
+      match reason with
+      | none => ok (cont (s.top, arena1, i6, attempted, s.cells, next_clauses))
+      | some _ => ok (done (arena1, i6, attempted, next_clauses, reason))
+    | eval.Expr.Or left right =>
+      let i7 := alloc.vec.Vec.len s.cells
+      let i8 ← i - i7
+      if i8 < 2#usize
+      then
+        ok (done (arena, i6, i5, clauses, some
+          word_pair_union_source.Refusal.TreeLimit))
+      else
+        let s1 ← word_pair_union_source.Stack.push s right
+        let s2 ← word_pair_union_source.Stack.push s1 left
+        ok (cont (s2.top, arena, i6, i5, s2.cells, clauses))
+    | eval.Expr.Seq _ _ =>
+      let ((next_clauses, attempted, reason), arena1) ←
+        word_pair_union_source.append_clause arena definitions next states
+          symbols { nodes := i, clauses := i1, rows := i2, pairs := i3 }
+          clauses i5
+      match reason with
+      | none => ok (cont (s.top, arena1, i6, attempted, s.cells, next_clauses))
+      | some _ => ok (done (arena1, i6, attempted, next_clauses, reason))
+    | eval.Expr.And _ _ =>
+      let ((next_clauses, attempted, reason), arena1) ←
+        word_pair_union_source.append_clause arena definitions next states
+          symbols { nodes := i, clauses := i1, rows := i2, pairs := i3 }
+          clauses i5
+      match reason with
+      | none => ok (cont (s.top, arena1, i6, attempted, s.cells, next_clauses))
+      | some _ => ok (done (arena1, i6, attempted, next_clauses, reason))
+    | eval.Expr.Conv _ =>
+      let ((next_clauses, attempted, reason), arena1) ←
+        word_pair_union_source.append_clause arena definitions next states
+          symbols { nodes := i, clauses := i1, rows := i2, pairs := i3 }
+          clauses i5
+      match reason with
+      | none => ok (cont (s.top, arena1, i6, attempted, s.cells, next_clauses))
+      | some _ => ok (done (arena1, i6, attempted, next_clauses, reason))
+    | eval.Expr.Call _ =>
+      let ((next_clauses, attempted, reason), arena1) ←
+        word_pair_union_source.append_clause arena definitions next states
+          symbols { nodes := i, clauses := i1, rows := i2, pairs := i3 }
+          clauses i5
+      match reason with
+      | none => ok (cont (s.top, arena1, i6, attempted, s.cells, next_clauses))
+      | some _ => ok (done (arena1, i6, attempted, next_clauses, reason))
+
+/-- [rwlog_core::word_pair_union_source::try_report]: loop 0:
+    Source: 'src/word_pair_union_source.rs', lines 124:4-156:5
+    Visibility: public -/
+@[rust_loop]
+def word_pair_union_source.try_report_loop
+  (o : Option Std.Usize) (arena : store.Store) (definitions : Slice eval.Expr)
+  (states : Slice Std.Usize) (symbols : word_plan.WordSymbols) (i : Std.Usize)
+  (i1 : Std.Usize) (i2 : Std.Usize) (i3 : Std.Usize) (i4 : Std.Usize)
+  (i5 : Std.Usize) (v : alloc.vec.Vec word_pair_union_source.Pending)
+  (clauses : alloc.vec.Vec word_pair_source.Report) :
+  Result (store.Store × Std.Usize × Std.Usize × (alloc.vec.Vec
+    word_pair_source.Report) × (Option word_pair_union_source.Refusal))
+  := do
+  loop
+    (fun (o1, arena1, i6, i7, v1, clauses1) =>
+      word_pair_union_source.try_report_loop.body definitions states symbols i
+      i1 i2 i3 o1 arena1 i6 i7 v1 clauses1)
+    (o, arena, i4, i5, v, clauses)
+
+/-- [rwlog_core::word_pair_union_source::try_report]:
+    Source: 'src/word_pair_union_source.rs', lines 102:0-165:1
+    Visibility: public -/
+def word_pair_union_source.try_report
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (states : Slice Std.Usize) (symbols : word_plan.WordSymbols)
+  (limits : word_pair_union_source.Limits) :
+  Result ((word_pair_union_source.Compilation × word_pair_union_source.Work)
+    × store.Store)
+  := do
+  if limits.nodes = 0#usize
+  then
+    ok ((word_pair_union_source.Compilation.Refused
+      word_pair_union_source.Refusal.TreeLimit,
+      { visited := 0#usize, attempted := 0#usize }), arena)
+  else
+    let stack ←
+      word_pair_union_source.Stack.push
+        {
+          cells := (alloc.vec.Vec.new word_pair_union_source.Pending),
+          top := none
+        } query
+    let (arena1, i, i1, clauses, refusal) ←
+      word_pair_union_source.try_report_loop stack.top arena definitions states
+        symbols limits.nodes limits.clauses limits.rows limits.pairs 0#usize
+        0#usize stack.cells (alloc.vec.Vec.new word_pair_source.Report)
+    match refusal with
+    | none =>
+      let b ← word_pair_union.from_reports clauses limits.clauses
+      match b with
+      | word_pair_union.Build.Exact report =>
+        ok ((word_pair_union_source.Compilation.Exact report,
+          { visited := i, attempted := i1 }), arena1)
+      | word_pair_union.Build.ClauseLimit _ =>
+        ok ((word_pair_union_source.Compilation.Refused
+          word_pair_union_source.Refusal.ClauseLimit,
+          { visited := i, attempted := i1 }), arena1)
+    | some reason =>
+      ok ((word_pair_union_source.Compilation.Refused reason,
+        { visited := i, attempted := i1 }), arena1)
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_pair_union_report]:
+    Source: 'src/eval.rs', lines 388:4-410:5 -/
+def eval.Unfolding.try_word_pair_union_report
+  (self : eval.Unfolding) (query : eval.Expr) (states : Slice Std.Usize)
+  (symbols : word_plan.WordSymbols) (limits : word_pair_union_source.Limits) :
+  Result ((word_pair_union_source.Compilation × word_pair_union_source.Work)
+    × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let (report, s1) ←
+    word_pair_union_source.try_report self.arena s query states symbols limits
+  ok (report, { self with arena := s1 })
+
+/-- [rwlog_core::answer::start_query_with_word_pair_union]:
+    Source: 'src/answer.rs', lines 511:0-544:1
+    Visibility: public -/
+def answer.start_query_with_word_pair_union
+  (unfolding : eval.Unfolding) (query : eval.Expr)
+  (ground : answer.GroundPlans) (symbolic : answer.Plans)
+  (word_pair : Option answer.WordPairConfig)
+  (union : Option answer.WordPairUnionConfig) :
+  Result answer.WordPairUnionStart
+  := do
+  let (valid, unfolding1) ← eval.Unfolding.validate_source unfolding query
+  if valid
+  then
+    match union with
+    | none =>
+      let qs ←
+        answer.start_query_checked unfolding1 query ground symbolic word_pair
+      ok (answer.WordPairUnionStart.Fallback qs none)
+    | some wpuc =>
+      let ((compiled, work), unfolding2) ←
+        eval.Unfolding.try_word_pair_union_report unfolding1 query wpuc.states
+          wpuc.symbols wpuc.limits
+      match compiled with
+      | word_pair_union_source.Compilation.Exact report =>
+        ok (answer.WordPairUnionStart.Union
+          { report, unfolding := unfolding2, work })
+      | word_pair_union_source.Compilation.Refused reason =>
+        let qs ←
+          answer.start_query_checked unfolding2 query ground symbolic word_pair
+        ok (answer.WordPairUnionStart.Fallback qs (some (reason, work)))
+  else
+    ok (answer.WordPairUnionStart.Fallback (answer.QueryStart.Invalid
+      unfolding1) none)
+
 /-- [rwlog_core::answer::start_word_pair]:
-    Source: 'src/answer.rs', lines 448:0-459:1
+    Source: 'src/answer.rs', lines 547:0-558:1
     Visibility: public -/
 def answer.start_word_pair
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -6106,7 +6529,7 @@ def answer.start_word_pair
     { product := none, recurrence := none, word := none } (some config)
 
 /-- [rwlog_core::answer::start_recurrence]:
-    Source: 'src/answer.rs', lines 484:0-504:1
+    Source: 'src/answer.rs', lines 583:0-603:1
     Visibility: public -/
 def answer.start_recurrence
   (unfolding : eval.Unfolding) (query : eval.Expr)
@@ -9460,7 +9883,7 @@ def eval.Unfolding.evaluate
   ok ((answers, closed), { self with arena, memo })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_certified]:
-    Source: 'src/eval.rs', lines 719:4-730:5
+    Source: 'src/eval.rs', lines 752:4-763:5
     Visibility: public -/
 def eval.Unfolding.evaluate_certified
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr)
@@ -9777,7 +10200,7 @@ def epoch_complete.round
   ok (p, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_epoch]:
-    Source: 'src/eval.rs', lines 707:4-711:5
+    Source: 'src/eval.rs', lines 740:4-744:5
     Visibility: public -/
 def eval.Unfolding.evaluate_epoch
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr) :
@@ -9788,7 +10211,7 @@ def eval.Unfolding.evaluate_epoch
   ok (round, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_pinned]:
-    Source: 'src/search.rs', lines 173:4-182:5
+    Source: 'src/search.rs', lines 177:4-186:5
     Visibility: public -/
 def search.Search.advance_pinned
   (self : search.Search) : Result search.SearchStep := do
@@ -10017,7 +10440,7 @@ def finite_plan.try_close
       | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_finite_plan]:
-    Source: 'src/eval.rs', lines 651:4-659:5 -/
+    Source: 'src/eval.rs', lines 684:4-692:5 -/
 def eval.Unfolding.try_finite_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -10028,7 +10451,7 @@ def eval.Unfolding.try_finite_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_planned]:
-    Source: 'src/search.rs', lines 186:4-198:5
+    Source: 'src/search.rs', lines 190:4-202:5
     Visibility: public -/
 def search.Search.advance_planned
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -10225,7 +10648,7 @@ def eval.Unfolding.try_word_plan
   ok (result, { self with arena := s1 })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_word]:
-    Source: 'src/search.rs', lines 300:4-314:5
+    Source: 'src/search.rs', lines 304:4-318:5
     Visibility: public -/
 def search.Search.advance_word
   (self : search.Search) (symbols : word_plan.WordSymbols)
@@ -10928,7 +11351,7 @@ def word_preimage_plan.try_empty
   | eval.Expr.Call _ => ok (word_preimage_plan.Decision.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_preimage_plan]:
-    Source: 'src/eval.rs', lines 610:4-629:5 -/
+    Source: 'src/eval.rs', lines 643:4-662:5 -/
 def eval.Unfolding.try_preimage_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (config : word_preimage_plan.Config) :
@@ -10940,7 +11363,7 @@ def eval.Unfolding.try_preimage_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_preimage]:
-    Source: 'src/search.rs', lines 267:4-296:5
+    Source: 'src/search.rs', lines 271:4-300:5
     Visibility: public -/
 def search.Search.advance_preimage
   (self : search.Search) (config : word_preimage_plan.Config) :
@@ -11231,7 +11654,7 @@ def finite_plan.try_triangle
   | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_triangle_plan]:
-    Source: 'src/eval.rs', lines 673:4-681:5 -/
+    Source: 'src/eval.rs', lines 706:4-714:5 -/
 def eval.Unfolding.try_triangle_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -11241,7 +11664,7 @@ def eval.Unfolding.try_triangle_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_triangle]:
-    Source: 'src/search.rs', lines 227:4-239:5
+    Source: 'src/search.rs', lines 231:4-243:5
     Visibility: public -/
 def search.Search.advance_triangle
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -11863,7 +12286,7 @@ def optimization_plan.try_empty
           config.pair_capacity
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_optimized_empty]:
-    Source: 'src/eval.rs', lines 494:4-504:5 -/
+    Source: 'src/eval.rs', lines 527:4-537:5 -/
 def eval.Unfolding.try_optimized_empty
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration) (config : optimization_plan.Config)
@@ -11876,7 +12299,7 @@ def eval.Unfolding.try_optimized_empty
   ok (empty, { self with arena := s1 })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_optimized]:
-    Source: 'src/search.rs', lines 362:4-377:5
+    Source: 'src/search.rs', lines 366:4-381:5
     Visibility: public -/
 def search.Search.advance_optimized
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -13770,7 +14193,7 @@ def demand_scc.try_close
         demand_scc.traverse definitions fuel walk
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::check_demand_scc]:
-    Source: 'src/eval.rs', lines 514:4-521:5 -/
+    Source: 'src/eval.rs', lines 547:4-554:5 -/
 def eval.Unfolding.check_demand_scc
   (self : eval.Unfolding) (query : eval.Expr) (capacity : Std.Usize)
   (fuel : Std.Usize) :
@@ -13953,7 +14376,7 @@ def demand_alias.try_close
         Std.Usize)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::check_demand_alias]:
-    Source: 'src/eval.rs', lines 507:4-511:5 -/
+    Source: 'src/eval.rs', lines 540:4-544:5 -/
 def eval.Unfolding.check_demand_alias
   (self : eval.Unfolding) (query : eval.Expr) (capacity : Std.Usize)
   (fuel : Std.Usize) :
@@ -13969,7 +14392,7 @@ def eval.Unfolding.check_demand_alias
   | demand_alias.Outcome.WorkLimit => ok false
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::attempt_initial_plan]:
-    Source: 'src/eval.rs', lines 424:4-473:5 -/
+    Source: 'src/eval.rs', lines 457:4-506:5 -/
 def eval.Unfolding.attempt_initial_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration)
@@ -14036,7 +14459,7 @@ def eval.Unfolding.attempt_initial_plan
       ok (false, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]: loop body 0:
-    Source: 'src/eval.rs', lines 482:8-491:5 -/
+    Source: 'src/eval.rs', lines 515:8-524:5 -/
 @[rust_loop_body]
 def eval.Unfolding.run_initial_plans_loop.body
   (query : eval.Expr) (sorts : Slice sort_decision.Declaration)
@@ -14058,7 +14481,7 @@ def eval.Unfolding.run_initial_plans_loop.body
   else ok (done (false, attempted, self))
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]: loop 0:
-    Source: 'src/eval.rs', lines 482:8-491:5 -/
+    Source: 'src/eval.rs', lines 515:8-524:5 -/
 @[rust_loop]
 def eval.Unfolding.run_initial_plans_loop
   (self : eval.Unfolding) (query : eval.Expr)
@@ -14072,7 +14495,7 @@ def eval.Unfolding.run_initial_plans_loop
     (self, attempted)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]:
-    Source: 'src/eval.rs', lines 475:4-491:5 -/
+    Source: 'src/eval.rs', lines 508:4-524:5 -/
 @[reducible]
 def eval.Unfolding.run_initial_plans
   (self : eval.Unfolding) (query : eval.Expr)
@@ -14083,7 +14506,7 @@ def eval.Unfolding.run_initial_plans
   eval.Unfolding.run_initial_plans_loop self query sorts plans 0#usize
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_with_plans]:
-    Source: 'src/search.rs', lines 422:4-439:5
+    Source: 'src/search.rs', lines 426:4-443:5
     Visibility: public -/
 def search.Search.advance_with_plans
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -14110,7 +14533,7 @@ def search.Search.advance_with_plans
       ok (event, attempted)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_alias]:
-    Source: 'src/search.rs', lines 382:4-396:5
+    Source: 'src/search.rs', lines 386:4-400:5
     Visibility: public -/
 def search.Search.advance_alias
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -14217,7 +14640,7 @@ def competing_search.run_lane
       ok (competing_search.Turn.DepthLimit side depth answers unfolding cs)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::new_checked]:
-    Source: 'src/search.rs', lines 151:4-158:5
+    Source: 'src/search.rs', lines 155:4-162:5
     Visibility: public -/
 def search.Search.new_checked
   (unfolding : eval.Unfolding) (query : eval.Expr) :
@@ -14417,7 +14840,7 @@ def eval.Unfolding.fork_source
   eval.Unfolding.new s1 definitions
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_source]:
-    Source: 'src/search.rs', lines 130:4-132:5 -/
+    Source: 'src/search.rs', lines 134:4-136:5 -/
 def search.Search.fork_source
   (self : search.Search) : Result search.Search := do
   let u ← eval.Unfolding.fork_source self.unfolding
@@ -14457,7 +14880,7 @@ def eval.Unfolding.fork_linearized
   ok (changed, { fork with definitions := v })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_linearized]:
-    Source: 'src/search.rs', lines 134:4-137:5 -/
+    Source: 'src/search.rs', lines 138:4-141:5 -/
 def search.Search.fork_linearized
   (self : search.Search) (index : Std.Usize) :
   Result (Bool × search.Search)
@@ -14777,7 +15200,7 @@ def eval.Unfolding.fork_factored
   ok (report, { fork with definitions := v, arena := s })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_factored]:
-    Source: 'src/search.rs', lines 139:4-147:5 -/
+    Source: 'src/search.rs', lines 143:4-151:5 -/
 def search.Search.fork_factored
   (self : search.Search) (index : Std.Usize)
   (direction : union_factor.Direction) (node_cap : Std.Usize) :
@@ -14865,6 +15288,34 @@ def competing_search.CompetingSearch.tick
       let slot ← self.slot + 1#usize
       let t ← competing_search.CompetingSearch.run_selected self side slot
       ok { selection_checks, turn := t }
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::copy_answer_arena]:
+    Source: 'src/eval.rs', lines 829:4-831:5 -/
+def eval.Unfolding.copy_answer_arena
+  (self : eval.Unfolding) : Result store.Store := do
+  store.Store.fork self.arena
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::copy_answer_arena]:
+    Source: 'src/search.rs', lines 129:4-131:5 -/
+def search.Search.copy_answer_arena
+  (self : search.Search) : Result store.Store := do
+  eval.Unfolding.copy_answer_arena self.unfolding
+
+/-- [rwlog_core::competing_search::{rwlog_core::competing_search::CompetingSearch}::copy_answer_arena]:
+    Source: 'src/competing_search.rs', lines 283:4-292:5 -/
+def competing_search.CompetingSearch.copy_answer_arena
+  (self : competing_search.CompetingSearch) (side : competing_search.Side) :
+  Result (Option store.Store)
+  := do
+  let lane ←
+    match side with
+    | competing_search.Side.Required => ok self.required
+    | competing_search.Side.Alternative => ok self.alternative
+  match lane with
+  | none => ok none
+  | some active =>
+    let s ← search.Search.copy_answer_arena active.search
+    ok (some s)
 
 /-- [rwlog_core::context_grammar::{impl core::clone::Clone for rwlog_core::context_grammar::Window}::clone]:
     Source: 'src/context_grammar.rs', lines 9:9-9:14
@@ -15363,6 +15814,344 @@ def context_grammar.conversion_charge
     else let i2 ← 2#u64 * view.path.length
          let i3 ← i2 + 1#u64
          ok (some i3)
+
+/-- [rwlog_core::context_index::{impl core::clone::Clone for rwlog_core::context_index::Segment}::clone]:
+    Source: 'src/context_index.rs', lines 17:9-17:14
+    Visibility: public -/
+def context_index.Segment.Insts.CoreCloneClone.clone
+  (self : context_index.Segment) : Result context_index.Segment := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::context_index::{impl core::clone::Clone for rwlog_core::context_index::Segment}]
+    Source: 'src/context_index.rs', lines 17:9-17:14 -/
+@[reducible]
+def context_index.Segment.Insts.CoreCloneClone : core.clone.Clone
+  context_index.Segment := {
+  clone := context_index.Segment.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::context_index::{impl core::marker::Copy for rwlog_core::context_index::Segment}]
+    Source: 'src/context_index.rs', lines 17:16-17:20 -/
+@[reducible]
+def context_index.Segment.Insts.CoreMarkerCopy : core.marker.Copy
+  context_index.Segment := {
+  cloneInst := context_index.Segment.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::context_index::{impl core::clone::Clone for rwlog_core::context_index::View}::clone]:
+    Source: 'src/context_index.rs', lines 24:9-24:14
+    Visibility: public -/
+def context_index.View.Insts.CoreCloneClone.clone
+  (self : context_index.View) : Result context_index.View := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::context_index::{impl core::clone::Clone for rwlog_core::context_index::View}]
+    Source: 'src/context_index.rs', lines 24:9-24:14 -/
+@[reducible]
+def context_index.View.Insts.CoreCloneClone : core.clone.Clone
+  context_index.View := {
+  clone := context_index.View.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::context_index::{impl core::marker::Copy for rwlog_core::context_index::View}]
+    Source: 'src/context_index.rs', lines 24:16-24:20 -/
+@[reducible]
+def context_index.View.Insts.CoreMarkerCopy : core.marker.Copy
+  context_index.View := {
+  cloneInst := context_index.View.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::context_index::MAX_RECORDS]
+    Source: 'src/context_index.rs', lines 47:0-47:53 -/
+@[global_simps, irreducible]
+def context_index.MAX_RECORDS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  i / 128#usize
+
+/-- [rwlog_core::context_index::row_length]:
+    Source: 'src/context_index.rs', lines 49:0-65:1 -/
+def context_index.row_length
+  (row : context_grammar.Rule) (prior : Slice Std.U64) :
+  Result (core.result.Result Std.U64 context_index.CompileError)
+  := do
+  match row with
+  | context_grammar.Rule.Hole => ok (core.result.Result.Ok 0#u64)
+  | context_grammar.Rule.Literal _ symbols =>
+    let i := alloc.vec.Vec.len symbols
+    let i1 ← lift (UScalar.cast .U64 i)
+    ok (core.result.Result.Ok i1)
+  | context_grammar.Rule.Join left right =>
+    let i := Slice.len prior
+    if left >= i
+    then
+      ok (core.result.Result.Err context_index.CompileError.InvalidReference)
+    else
+      let i1 := Slice.len prior
+      if right >= i1
+      then
+        ok (core.result.Result.Err context_index.CompileError.InvalidReference)
+      else
+        let left1 ← Slice.index_usize prior left
+        let right1 ← Slice.index_usize prior right
+        let i2 ← core.num.U64.MAX - right1
+        if left1 > i2
+        then
+          ok (core.result.Result.Err context_index.CompileError.LengthOverflow)
+        else let i3 ← left1 + right1
+             ok (core.result.Result.Ok i3)
+
+/-- [rwlog_core::context_index::compile]: loop body 0:
+    Source: 'src/context_index.rs', lines 75:4-83:1
+    Visibility: public -/
+@[rust_loop_body]
+def context_index.compile_loop.body
+  (rules : alloc.vec.Vec context_grammar.Rule)
+  (lengths : alloc.vec.Vec Std.U64) (row : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.Usize)
+    (core.result.Result context_index.Index context_index.CompileError))
+  := do
+  let i := alloc.vec.Vec.len rules
+  if row < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        context_grammar.Rule) rules row
+    let s := alloc.vec.Vec.deref lengths
+    let r1 ← context_index.row_length r s
+    match r1 with
+    | core.result.Result.Ok length =>
+      let lengths1 ← alloc.vec.Vec.push lengths length
+      let row1 ← row + 1#usize
+      ok (cont (lengths1, row1))
+    | core.result.Result.Err error => ok (done (core.result.Result.Err error))
+  else ok (done (core.result.Result.Ok { rules, lengths }))
+
+/-- [rwlog_core::context_index::compile]: loop 0:
+    Source: 'src/context_index.rs', lines 75:4-83:1
+    Visibility: public -/
+@[rust_loop]
+def context_index.compile_loop
+  (rules : alloc.vec.Vec context_grammar.Rule)
+  (lengths : alloc.vec.Vec Std.U64) (row : Std.Usize) :
+  Result (core.result.Result context_index.Index context_index.CompileError)
+  := do
+  loop
+    (fun (lengths1, row1) => context_index.compile_loop.body rules lengths1
+      row1)
+    (lengths, row)
+
+/-- [rwlog_core::context_index::compile]:
+    Source: 'src/context_index.rs', lines 69:0-83:1
+    Visibility: public -/
+def context_index.compile
+  (rules : alloc.vec.Vec context_grammar.Rule) (record_limit : Std.Usize) :
+  Result (core.result.Result context_index.Index context_index.CompileError)
+  := do
+  let i ← context_index.MAX_RECORDS
+  if record_limit > i
+  then ok (core.result.Result.Err context_index.CompileError.RecordLimit)
+  else
+    let i1 := alloc.vec.Vec.len rules
+    if i1 > record_limit
+    then ok (core.result.Result.Err context_index.CompileError.RecordLimit)
+    else context_index.compile_loop rules (alloc.vec.Vec.new Std.U64) 0#usize
+
+/-- [rwlog_core::context_index::span]:
+    Source: 'src/context_index.rs', lines 85:0-97:1
+    Visibility: public -/
+def context_index.span
+  (index : context_index.Index) (root : Std.Usize)
+  (leaf : context_grammar.Leaf) :
+  Result (core.result.Result context_index.View context_index.NavigationError)
+  := do
+  let i := alloc.vec.Vec.len index.lengths
+  if root >= i
+  then ok (core.result.Result.Err context_index.NavigationError.InvalidView)
+  else
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64)
+        index.lengths root
+    ok (core.result.Result.Ok
+      { path := { root, start := 0#u64, length := i1 }, leaf })
+
+/-- [rwlog_core::context_index::valid]:
+    Source: 'src/context_index.rs', lines 99:0-108:1 -/
+def context_index.valid
+  (index : context_index.Index) (path : context_index.Segment) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len index.lengths
+  if path.root >= i
+  then ok false
+  else
+    let full ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64)
+        index.lengths path.root
+    if path.start > full
+    then ok false
+    else let i1 ← full - path.start
+         ok (path.length <= i1)
+
+/-- [rwlog_core::context_index::split]:
+    Source: 'src/context_index.rs', lines 111:0-132:1
+    Visibility: public -/
+def context_index.split
+  (index : context_index.Index) (view : context_index.View) (count : Std.U64) :
+  Result (core.result.Result context_index.Split context_index.NavigationError)
+  := do
+  let b ← context_index.valid index view.path
+  if b
+  then
+    if count > view.path.length
+    then ok (core.result.Result.Err context_index.NavigationError.OutsideView)
+    else
+      let i ← view.path.start + count
+      let i1 ← view.path.length - count
+      ok (core.result.Result.Ok
+        {
+          «prefix» := { view.path with length := count },
+          suffix :=
+            { view with path := { view.path with start := i, length := i1 } }
+        })
+  else ok (core.result.Result.Err context_index.NavigationError.InvalidView)
+
+/-- [rwlog_core::context_index::locate]: loop body 0:
+    Source: 'src/context_index.rs', lines 140:4-159:1 -/
+@[rust_loop_body]
+def context_index.locate_loop.body
+  (index : context_index.Index) (row : Std.Usize) (rank : Std.U64)
+  (remaining : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.U64 × Std.Usize) ((core.result.Result
+    Std.U32 context_index.NavigationError) × Std.Usize))
+  := do
+  if remaining = 0#usize
+  then
+    ok (done (core.result.Result.Err context_index.NavigationError.VisitLimit,
+      remaining))
+  else
+    let remaining1 ← remaining - 1#usize
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        context_grammar.Rule) index.rules row
+    match r with
+    | context_grammar.Rule.Hole =>
+      ok (done (core.result.Result.Err
+        context_index.NavigationError.InvalidView, remaining1))
+    | context_grammar.Rule.Literal _ symbols =>
+      let i ← lift (UScalar.cast .Usize rank)
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          symbols i
+      ok (done (core.result.Result.Ok i1, remaining1))
+    | context_grammar.Rule.Join left right =>
+      let boundary ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64)
+          index.lengths left
+      if rank < boundary
+      then ok (cont (left, rank, remaining1))
+      else let rank1 ← rank - boundary
+           ok (cont (right, rank1, remaining1))
+
+/-- [rwlog_core::context_index::locate]: loop 0:
+    Source: 'src/context_index.rs', lines 140:4-159:1 -/
+@[rust_loop]
+def context_index.locate_loop
+  (index : context_index.Index) (row : Std.Usize) (rank : Std.U64)
+  (remaining : Std.Usize) :
+  Result ((core.result.Result Std.U32 context_index.NavigationError) ×
+    Std.Usize)
+  := do
+  loop
+    (fun (row1, rank1, remaining1) => context_index.locate_loop.body index row1
+      rank1 remaining1)
+    (row, rank, remaining)
+
+/-- [rwlog_core::context_index::locate]:
+    Source: 'src/context_index.rs', lines 134:0-159:1 -/
+@[reducible]
+def context_index.locate
+  (index : context_index.Index) (row : Std.Usize) (rank : Std.U64)
+  (remaining : Std.Usize) :
+  Result ((core.result.Result Std.U32 context_index.NavigationError) ×
+    Std.Usize)
+  := do
+  context_index.locate_loop index row rank remaining
+
+/-- [rwlog_core::context_index::at_rank]:
+    Source: 'src/context_index.rs', lines 163:0-192:1
+    Visibility: public -/
+def context_index.at_rank
+  (index : context_index.Index) (view : context_index.View) (rank : Std.U64)
+  (visit_limit : Std.Usize) :
+  Result context_index.Probe
+  := do
+  let b ← context_index.valid index view.path
+  if b
+  then
+    if rank = view.path.length
+    then
+      ok
+        {
+          head :=
+            (core.result.Result.Ok
+              (some
+              (context_grammar.Head.Leaf
+              view.leaf))),
+          visited := 0#usize
+        }
+    else
+      if rank > view.path.length
+      then ok { head := (core.result.Result.Ok none), visited := 0#usize }
+      else
+        let absolute ← view.path.start + rank
+        let (symbol, remaining) ←
+          context_index.locate index view.path.root absolute visit_limit
+        let head ←
+          match symbol with
+          | core.result.Result.Ok symbol1 =>
+            ok (core.result.Result.Ok (some (context_grammar.Head.Constructor
+              symbol1)))
+          | core.result.Result.Err error => ok (core.result.Result.Err error)
+        let i ← visit_limit - remaining
+        ok { head, visited := i }
+  else
+    ok
+      {
+        head :=
+          (core.result.Result.Err context_index.NavigationError.InvalidView),
+        visited := 0#usize
+      }
+
+/-- [rwlog_core::context_index::root]:
+    Source: 'src/context_index.rs', lines 194:0-196:1
+    Visibility: public -/
+def context_index.root
+  (index : context_index.Index) (view : context_index.View)
+  (visit_limit : Std.Usize) :
+  Result context_index.Probe
+  := do
+  context_index.at_rank index view 0#u64 visit_limit
+
+/-- [rwlog_core::context_index::child]:
+    Source: 'src/context_index.rs', lines 199:0-210:1
+    Visibility: public -/
+def context_index.child
+  (index : context_index.Index) (view : context_index.View) :
+  Result (core.result.Result (Option context_index.View)
+    context_index.NavigationError)
+  := do
+  if view.path.length = 0#u64
+  then
+    let b ← context_index.valid index view.path
+    if b
+    then ok (core.result.Result.Ok none)
+    else ok (core.result.Result.Err context_index.NavigationError.InvalidView)
+  else
+    let r ← context_index.split index view 1#u64
+    match r with
+    | core.result.Result.Ok parts =>
+      ok (core.result.Result.Ok (some parts.suffix))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [rwlog_core::context_match::shares_hole]:
     Source: 'src/context_match.rs', lines 21:0-26:1 -/
@@ -16240,7 +17029,7 @@ def eval.memoized_round
   ok ((answers, closed), arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_failure_empty]:
-    Source: 'src/eval.rs', lines 414:4-422:5 -/
+    Source: 'src/eval.rs', lines 447:4-455:5 -/
 def eval.Unfolding.try_failure_empty
   (self : eval.Unfolding) (query : eval.Expr) (fuel : Std.Usize)
   (entry_capacity : Std.Usize) :
@@ -16251,7 +17040,7 @@ def eval.Unfolding.try_failure_empty
   ok (checked, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_root_boundary]:
-    Source: 'src/eval.rs', lines 524:4-531:5 -/
+    Source: 'src/eval.rs', lines 557:4-564:5 -/
 def eval.Unfolding.try_root_boundary
   (self : eval.Unfolding) (query : eval.Expr) (fuel : Std.Usize) :
   Result (Bool × eval.Unfolding)
@@ -16260,7 +17049,7 @@ def eval.Unfolding.try_root_boundary
   ok (rejected, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_plan]:
-    Source: 'src/eval.rs', lines 534:4-551:5 -/
+    Source: 'src/eval.rs', lines 567:4-584:5 -/
 def eval.Unfolding.try_boolean_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration) (symbols : finite_source.Symbols)
@@ -16273,7 +17062,7 @@ def eval.Unfolding.try_boolean_plan
   ok (result, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_union]:
-    Source: 'src/eval.rs', lines 554:4-569:5 -/
+    Source: 'src/eval.rs', lines 587:4-602:5 -/
 def eval.Unfolding.try_boolean_union
   (self : eval.Unfolding) (query : eval.Expr) (symbols : finite_source.Symbols)
   (inputs : Std.Usize) (gate_capacity : Std.Usize) :
@@ -16312,7 +17101,7 @@ def word_pair_source.try_empty
     ok (word_pair_source.Attempt.ProductLimit, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_pair]:
-    Source: 'src/eval.rs', lines 571:4-589:5 -/
+    Source: 'src/eval.rs', lines 604:4-622:5 -/
 def eval.Unfolding.try_word_pair
   (self : eval.Unfolding) (query : eval.Expr) (states : Slice Std.Usize)
   (symbols : word_plan.WordSymbols) (row_capacity : Std.Usize)
@@ -16396,7 +17185,7 @@ def parallel_source.recognize
       | eval.Expr.Call _ => ok (none, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::recognize_parallel]:
-    Source: 'src/eval.rs', lines 631:4-638:5 -/
+    Source: 'src/eval.rs', lines 664:4-671:5 -/
 def eval.Unfolding.recognize_parallel
   (self : eval.Unfolding) (query : eval.Expr) :
   Result ((Option parallel_source.Graph) × eval.Unfolding)
@@ -16417,7 +17206,7 @@ def parallel_source.render
   ok (a, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::render_parallel]:
-    Source: 'src/eval.rs', lines 640:4-648:5 -/
+    Source: 'src/eval.rs', lines 673:4-681:5 -/
 def eval.Unfolding.render_parallel
   (self : eval.Unfolding) (facts : Slice (Std.Usize × Std.Usize))
   (vertices : Slice store.TermId) :
@@ -16427,7 +17216,7 @@ def eval.Unfolding.render_parallel
   ok (answers, { self with arena })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::inspect]:
-    Source: 'src/eval.rs', lines 714:4-716:5
+    Source: 'src/eval.rs', lines 747:4-749:5
     Visibility: public -/
 def eval.Unfolding.inspect
   (self : eval.Unfolding) (term : store.TermId) :
@@ -16592,7 +17381,7 @@ def graded.graded_answers
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_graded]:
-    Source: 'src/eval.rs', lines 733:4-752:5
+    Source: 'src/eval.rs', lines 766:4-785:5
     Visibility: public -/
 def eval.Unfolding.evaluate_graded
   (self : eval.Unfolding) (budget : Std.Usize) (query : eval.Expr) :
@@ -16845,7 +17634,7 @@ def synthesis_point.build
   else ok (core.result.Result.Err synthesis_point.Error.CapacityLimit, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::prepare_synthesis_point]:
-    Source: 'src/eval.rs', lines 755:4-773:5 -/
+    Source: 'src/eval.rs', lines 788:4-806:5 -/
 def eval.Unfolding.prepare_synthesis_point
   (self : eval.Unfolding) (request : synthesis_point.Request)
   (environment : Slice Std.U128) (symbols : synthesis_point.Symbols)
@@ -17254,7 +18043,7 @@ def synthesis_witness.read
     ok (core.result.Result.Err (synthesis_witness.Error.Read error), arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::prepare_synthesis_witness]:
-    Source: 'src/eval.rs', lines 776:4-789:5 -/
+    Source: 'src/eval.rs', lines 809:4-822:5 -/
 def eval.Unfolding.prepare_synthesis_witness
   (self : eval.Unfolding) (index : synthesis_index.Index)
   (selection : synthesis_witness.Selection)
@@ -17267,13 +18056,13 @@ def eval.Unfolding.prepare_synthesis_witness
   ok (witness, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
-    Source: 'src/eval.rs', lines 792:4-794:5
+    Source: 'src/eval.rs', lines 825:4-827:5
     Visibility: public -/
 def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
-    Source: 'src/eval.rs', lines 797:4-799:5
+    Source: 'src/eval.rs', lines 834:4-836:5
     Visibility: public -/
 def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
@@ -19710,6 +20499,151 @@ def optimization_plan.Config.Insts.CoreMarkerCopy : core.marker.Copy
   cloneInst := optimization_plan.Config.Insts.CoreCloneClone
 }
 
+/-- [rwlog_core::output_drain::MAX_BUFFERED]
+    Source: 'src/output_drain.rs', lines 9:0-9:63 -/
+@[global_simps, irreducible]
+def output_drain.MAX_BUFFERED : Result Std.Usize := producer_streams.MAX_SLOTS
+
+/-- [rwlog_core::output_drain::copy_stop]:
+    Source: 'src/output_drain.rs', lines 33:0-39:1 -/
+def output_drain.copy_stop
+  (stop : output_drain.Stop) : Result output_drain.Stop := do
+  match stop with
+  | output_drain.Stop.Complete => ok output_drain.Stop.Complete
+  | output_drain.Stop.Exhausted => ok output_drain.Stop.Exhausted
+  | output_drain.Stop.SlotLimit => ok output_drain.Stop.SlotLimit
+
+/-- [rwlog_core::output_drain::split_turn]:
+    Source: 'src/output_drain.rs', lines 69:0-143:1 -/
+def output_drain.split_turn
+  (turn : competing_search.Turn) : Result output_drain.Split := do
+  match turn with
+  | competing_search.Turn.Emitted side depth answers next =>
+    let o ← competing_search.CompetingSearch.copy_answer_arena next side
+    match o with
+    | none => ok { cursor := next, publication := none, stop := none }
+    | some arena =>
+      ok
+        {
+          cursor := next,
+          publication :=
+            (some
+              { side, depth, kind := output_drain.Kind.Emission, answers, arena
+              }),
+          stop := none
+        }
+  | competing_search.Turn.Complete side depth answers unfolding remaining =>
+    let s ← eval.Unfolding.into_arena unfolding
+    ok
+      {
+        cursor := remaining,
+        publication :=
+          (some
+            {
+              side,
+              depth,
+              kind := output_drain.Kind.Complete,
+              answers,
+              arena := s
+            }),
+        stop := (some output_drain.Stop.Complete)
+      }
+  | competing_search.Turn.DepthLimit side depth answers unfolding next =>
+    let s ← eval.Unfolding.into_arena unfolding
+    ok
+      {
+        cursor := next,
+        publication :=
+          (some
+            {
+              side,
+              depth,
+              kind := output_drain.Kind.DepthLimit,
+              answers,
+              arena := s
+            }),
+        stop := none
+      }
+  | competing_search.Turn.Idle _ next =>
+    ok { cursor := next, publication := none, stop := none }
+  | competing_search.Turn.Exhausted next =>
+    ok
+      {
+        cursor := next,
+        publication := none,
+        stop := (some output_drain.Stop.Exhausted)
+      }
+  | competing_search.Turn.SlotLimit next =>
+    ok
+      {
+        cursor := next,
+        publication := none,
+        stop := (some output_drain.Stop.SlotLimit)
+      }
+
+/-- [rwlog_core::output_drain::{rwlog_core::output_drain::Buffer}::new]:
+    Source: 'src/output_drain.rs', lines 148:4-158:5
+    Visibility: public -/
+def output_drain.Buffer.new
+  (cursor : competing_search.CompetingSearch) (capacity : Std.Usize) :
+  Result output_drain.Start
+  := do
+  if capacity = 0#usize
+  then ok (output_drain.Start.CapacityLimit cursor)
+  else
+    let i ← output_drain.MAX_BUFFERED
+    if capacity > i
+    then ok (output_drain.Start.CapacityLimit cursor)
+    else
+      ok (output_drain.Start.Ready
+        {
+          cursor,
+          pending := (alloc.vec.Vec.new output_drain.Publication),
+          capacity,
+          stop := none
+        })
+
+/-- [rwlog_core::output_drain::{rwlog_core::output_drain::Buffer}::service]:
+    Source: 'src/output_drain.rs', lines 162:4-188:5
+    Visibility: public -/
+def output_drain.Buffer.service
+  (self : output_drain.Buffer) (advice : competing_search.Side) :
+  Result (output_drain.Service × output_drain.Buffer)
+  := do
+  match self.stop with
+  | none =>
+    let i := alloc.vec.Vec.len self.pending
+    if i = self.capacity
+    then ok (output_drain.Service.Backpressure, self)
+    else
+      let t ← competing_search.CompetingSearch.tick self.cursor advice
+      let s ← output_drain.split_turn t.turn
+      let v ←
+        match s.publication with
+        | none => ok self.pending
+        | some packet => alloc.vec.Vec.push self.pending packet
+      match s.stop with
+      | none =>
+        ok (output_drain.Service.Advanced t.selection_checks,
+          { self with cursor := s.cursor, pending := v })
+      | some stop =>
+        let s1 ← output_drain.copy_stop stop
+        ok (output_drain.Service.Stopped s1 t.selection_checks,
+          { self with cursor := s.cursor, pending := v, stop := s.stop })
+  | some stop =>
+    let s ← output_drain.copy_stop stop
+    ok (output_drain.Service.Stopped s 0#usize, self)
+
+/-- [rwlog_core::output_drain::{rwlog_core::output_drain::Buffer}::drain]:
+    Source: 'src/output_drain.rs', lines 192:4-208:5
+    Visibility: public -/
+def output_drain.Buffer.drain
+  (self : output_drain.Buffer) :
+  Result ((alloc.vec.Vec output_drain.Publication) × output_drain.Buffer)
+  := do
+  ok (self.pending,
+    { self with pending := (alloc.vec.Vec.new output_drain.Publication) })
+
 /-- [rwlog_core::parallel_closure::{impl core::clone::Clone for rwlog_core::parallel_closure::Action}::clone]:
     Source: 'src/parallel_closure.rs', lines 12:9-12:14
     Visibility: public -/
@@ -21283,6 +22217,278 @@ def producer_streams.Store.read
         producer_streams.read_prefix s s1 r producer cursor budget
       let v := index_mut_back r2
       ok (r1, { self with readers := v })
+
+/-- [rwlog_core::productive_demand::valid_seeds]: loop body 0:
+    Source: 'src/productive_demand.rs', lines 34:4-42:1 -/
+@[rust_loop_body]
+def productive_demand.valid_seeds_loop.body
+  (seeds : Slice (Std.Usize × Std.Usize)) (definitions : Std.Usize)
+  (pair_count : Std.Usize) (offset : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len seeds
+  if offset < i
+  then
+    let p ← Slice.index_usize seeds offset
+    let (key, _) := p
+    let (_, pair) := p
+    if key >= definitions
+    then ok (done false)
+    else
+      if pair >= pair_count
+      then ok (done false)
+      else let offset1 ← offset + 1#usize
+           ok (cont offset1)
+  else ok (done true)
+
+/-- [rwlog_core::productive_demand::valid_seeds]: loop 0:
+    Source: 'src/productive_demand.rs', lines 34:4-42:1 -/
+@[rust_loop]
+def productive_demand.valid_seeds_loop
+  (seeds : Slice (Std.Usize × Std.Usize)) (definitions : Std.Usize)
+  (pair_count : Std.Usize) (offset : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun offset1 => productive_demand.valid_seeds_loop.body seeds definitions
+      pair_count offset1)
+    offset
+
+/-- [rwlog_core::productive_demand::valid_seeds]:
+    Source: 'src/productive_demand.rs', lines 32:0-42:1 -/
+@[reducible]
+def productive_demand.valid_seeds
+  (seeds : Slice (Std.Usize × Std.Usize)) (definitions : Std.Usize)
+  (pair_count : Std.Usize) :
+  Result Bool
+  := do
+  productive_demand.valid_seeds_loop seeds definitions pair_count 0#usize
+
+/-- [rwlog_core::productive_demand::publish]:
+    Source: 'src/productive_demand.rs', lines 44:0-50:1 -/
+def productive_demand.publish
+  (pair_count : Std.Usize) (fact : (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let (i, i1) := fact
+  let i2 ← i * pair_count
+  let slot ← i2 + i1
+  let b ← Slice.index_usize seen slot
+  if b
+  then ok (seen, queue)
+  else
+    let seen1 ← Slice.update seen slot true
+    let queue1 ← alloc.vec.Vec.push queue fact
+    ok (seen1, queue1)
+
+/-- [rwlog_core::productive_demand::initialize]: loop body 0:
+    Source: 'src/productive_demand.rs', lines 61:4-64:5 -/
+@[rust_loop_body]
+def productive_demand.initialize_loop.body
+  (pair_count : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (seen : alloc.vec.Vec Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (offset : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize)) × Std.Usize) ((alloc.vec.Vec Bool) × (alloc.vec.Vec
+    (Std.Usize × Std.Usize))))
+  := do
+  let i := Slice.len seeds
+  if offset < i
+  then
+    let p ← Slice.index_usize seeds offset
+    let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+    let (s1, queue1) ← productive_demand.publish pair_count p s queue
+    let offset1 ← offset + 1#usize
+    let seen1 := deref_mut_back s1
+    ok (cont (seen1, queue1, offset1))
+  else ok (done (seen, queue))
+
+/-- [rwlog_core::productive_demand::initialize]: loop 0:
+    Source: 'src/productive_demand.rs', lines 61:4-64:5 -/
+@[rust_loop]
+def productive_demand.initialize_loop
+  (pair_count : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (seen : alloc.vec.Vec Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (offset : Std.Usize) :
+  Result ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  loop
+    (fun (seen1, queue1, offset1) => productive_demand.initialize_loop.body
+      pair_count seeds seen1 queue1 offset1)
+    (seen, queue, offset)
+
+/-- [rwlog_core::productive_demand::initialize]:
+    Source: 'src/productive_demand.rs', lines 52:0-73:1 -/
+def productive_demand.initialize
+  (pair_count : Std.Usize) (slots : Std.Usize)
+  (consumers : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  (seeds : Slice (Std.Usize × Std.Usize)) :
+  Result productive_demand.Table
+  := do
+  let seen ← finite_closure.empty_membership slots
+  let (seen1, queue) ←
+    productive_demand.initialize_loop pair_count seeds seen (alloc.vec.Vec.new
+      (Std.Usize × Std.Usize)) 0#usize
+  ok
+    {
+      consumers,
+      pair_count,
+      seen := seen1,
+      queue,
+      fact_at := 0#usize,
+      consumer_at := 0#usize
+    }
+
+/-- [rwlog_core::productive_demand::{rwlog_core::productive_demand::Table}::start]:
+    Source: 'src/productive_demand.rs', lines 78:4-101:5
+    Visibility: public -/
+def productive_demand.Table.start
+  (definitions : Std.Usize) (pair_count : Std.Usize)
+  (edges : Slice (Std.Usize × Std.Usize))
+  (seeds : Slice (Std.Usize × Std.Usize)) (definition_cap : Std.Usize)
+  (pair_cap : Std.Usize) :
+  Result productive_demand.Start
+  := do
+  if definitions > definition_cap
+  then ok productive_demand.Start.CapacityLimit
+  else
+    if definitions != 0#usize
+    then
+      let i ← pair_cap / definitions
+      if pair_count > i
+      then ok productive_demand.Start.CapacityLimit
+      else
+        let slots ← definitions * pair_count
+        let i1 ← finite_closure.MAX_PAIR_SLOTS
+        if slots > i1
+        then ok productive_demand.Start.CapacityLimit
+        else
+          let b ← finite_closure.valid_facts edges definitions
+          if b
+          then
+            let b1 ←
+              productive_demand.valid_seeds seeds definitions pair_count
+            if b1
+            then
+              let consumers ← finite_closure.adjacency definitions edges
+              let t ←
+                productive_demand.initialize pair_count slots consumers seeds
+              ok (productive_demand.Start.Ready t)
+            else ok productive_demand.Start.InvalidKey
+          else ok productive_demand.Start.InvalidKey
+    else
+      let slots ← definitions * pair_count
+      let i ← finite_closure.MAX_PAIR_SLOTS
+      if slots > i
+      then ok productive_demand.Start.CapacityLimit
+      else
+        let b ← finite_closure.valid_facts edges definitions
+        if b
+        then
+          let b1 ← productive_demand.valid_seeds seeds definitions pair_count
+          if b1
+          then
+            let consumers ← finite_closure.adjacency definitions edges
+            let t ←
+              productive_demand.initialize pair_count slots consumers seeds
+            ok (productive_demand.Start.Ready t)
+          else ok productive_demand.Start.InvalidKey
+        else ok productive_demand.Start.InvalidKey
+
+/-- [rwlog_core::productive_demand::{rwlog_core::productive_demand::Table}::advance]: loop body 0:
+    Source: 'src/productive_demand.rs', lines 116:8-130:9
+    Visibility: public -/
+@[rust_loop_body]
+def productive_demand.Table.advance_loop.body
+  (edge_limit : Std.Usize)
+  (consumers : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  (pair_count : Std.Usize) (seen : alloc.vec.Vec Bool)
+  (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) (fact_at : Std.Usize)
+  (consumer_at : Std.Usize) (edge_visits : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize)) × Std.Usize × Std.Usize × Std.Usize) ((alloc.vec.Vec Bool)
+    × (alloc.vec.Vec (Std.Usize × Std.Usize)) × Std.Usize × Std.Usize ×
+    Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len queue
+  if fact_at < i
+  then
+    let (key, pair) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        Std.Usize)) queue fact_at
+    let row ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        Std.Usize)) consumers key
+    let i1 := alloc.vec.Vec.len row
+    if consumer_at = i1
+    then
+      let fact_at1 ← fact_at + 1#usize
+      ok (cont (seen, queue, fact_at1, 0#usize, edge_visits))
+    else
+      if edge_visits = edge_limit
+      then ok (done (seen, queue, fact_at, consumer_at, edge_visits))
+      else
+        let consumer ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+            row consumer_at
+        let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+        let (s1, queue1) ←
+          productive_demand.publish pair_count (consumer, pair) s queue
+        let consumer_at1 ← consumer_at + 1#usize
+        let edge_visits1 ← edge_visits + 1#usize
+        let seen1 := deref_mut_back s1
+        ok (cont (seen1, queue1, fact_at, consumer_at1, edge_visits1))
+  else ok (done (seen, queue, fact_at, consumer_at, edge_visits))
+
+/-- [rwlog_core::productive_demand::{rwlog_core::productive_demand::Table}::advance]: loop 0:
+    Source: 'src/productive_demand.rs', lines 116:8-130:9
+    Visibility: public -/
+@[rust_loop]
+def productive_demand.Table.advance_loop
+  (edge_limit : Std.Usize)
+  (consumers : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  (pair_count : Std.Usize) (seen : alloc.vec.Vec Bool)
+  (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) (fact_at : Std.Usize)
+  (consumer_at : Std.Usize) (edge_visits : Std.Usize) :
+  Result ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)) ×
+    Std.Usize × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (seen1, queue1, fact_at1, consumer_at1, edge_visits1) =>
+      productive_demand.Table.advance_loop.body edge_limit consumers pair_count
+      seen1 queue1 fact_at1 consumer_at1 edge_visits1)
+    (seen, queue, fact_at, consumer_at, edge_visits)
+
+/-- [rwlog_core::productive_demand::{rwlog_core::productive_demand::Table}::advance]:
+    Source: 'src/productive_demand.rs', lines 105:4-145:5
+    Visibility: public -/
+def productive_demand.Table.advance
+  (self : productive_demand.Table) (edge_limit : Std.Usize) :
+  Result productive_demand.Progress
+  := do
+  let (seen, queue, fact_at, consumer_at, edge_visits) ←
+    productive_demand.Table.advance_loop edge_limit self.consumers
+      self.pair_count self.seen self.queue self.fact_at self.consumer_at
+      0#usize
+  let i := alloc.vec.Vec.len queue
+  let i1 ← fact_at - self.fact_at
+  ok
+    {
+      table := { self with seen, queue, fact_at, consumer_at },
+      edge_visits,
+      facts_processed := i1,
+      complete := (fact_at = i)
+    }
+
+/-- [rwlog_core::productive_demand::{rwlog_core::productive_demand::Table}::published]:
+    Source: 'src/productive_demand.rs', lines 147:4-149:5
+    Visibility: public -/
+def productive_demand.Table.published
+  (self : productive_demand.Table) :
+  Result (Slice (Std.Usize × Std.Usize))
+  := do
+  ok (alloc.vec.Vec.deref self.queue)
 
 /-- [rwlog_core::recurrence_plan::{impl core::clone::Clone for rwlog_core::recurrence_plan::Symbols}::clone]:
     Source: 'src/recurrence_plan.rs', lines 10:9-10:14
@@ -23195,7 +24401,7 @@ def search.BooleanConfig.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
-    Source: 'src/search.rs', lines 161:4-170:5
+    Source: 'src/search.rs', lines 165:4-174:5
     Visibility: public -/
 def search.Search.advance
   (self : search.Search) : Result search.SearchStep := do
@@ -23205,7 +24411,7 @@ def search.Search.advance
   search.finish_round unfolding self.query self.depth self.flags answers closed
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::observe_nonlinear]:
-    Source: 'src/search.rs', lines 202:4-223:5
+    Source: 'src/search.rs', lines 206:4-227:5
     Visibility: public -/
 def search.Search.observe_nonlinear
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -23229,7 +24435,7 @@ def search.Search.observe_nonlinear
   else ok (search.NonlinearObservation.InvalidSource { self with unfolding })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_indexed_triangle]:
-    Source: 'src/search.rs', lines 243:4-263:5
+    Source: 'src/search.rs', lines 247:4-267:5
     Visibility: public -/
 def search.Search.advance_indexed_triangle
   (self : search.Search) (pair_capacity : Std.Usize)
@@ -23252,7 +24458,7 @@ def search.Search.advance_indexed_triangle
       search.Search.advance_triangle { self with unfolding } pair_capacity
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_root]:
-    Source: 'src/search.rs', lines 318:4-334:5
+    Source: 'src/search.rs', lines 322:4-338:5
     Visibility: public -/
 def search.Search.advance_root
   (self : search.Search) (fuel : Std.Usize) (symbols : word_plan.WordSymbols)
@@ -23272,7 +24478,7 @@ def search.Search.advance_root
       search.Search.advance_word { self with unfolding } symbols pair_capacity
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_boolean]:
-    Source: 'src/search.rs', lines 338:4-358:5
+    Source: 'src/search.rs', lines 342:4-362:5
     Visibility: public -/
 def search.Search.advance_boolean
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -23297,7 +24503,7 @@ def search.Search.advance_boolean
       search.Search.advance_pinned { self with unfolding }
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::observe_seedless]:
-    Source: 'src/search.rs', lines 400:4-417:5
+    Source: 'src/search.rs', lines 404:4-421:5
     Visibility: public -/
 def search.Search.observe_seedless
   (self : search.Search) (capacity : Std.Usize) (fuel : Std.Usize) :
@@ -23315,7 +24521,7 @@ def search.Search.observe_seedless
     ok (search.SeedlessObservation.CapacityLimit self, report.inspected)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_failure_replay]:
-    Source: 'src/search.rs', lines 443:4-461:5
+    Source: 'src/search.rs', lines 447:4-465:5
     Visibility: public -/
 def search.Search.advance_failure_replay
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -23343,7 +24549,7 @@ def search.Search.advance_failure_replay
       ok (event, checked.charged)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_boolean_union]:
-    Source: 'src/search.rs', lines 465:4-488:5
+    Source: 'src/search.rs', lines 469:4-492:5
     Visibility: public -/
 def search.Search.advance_boolean_union
   (self : search.Search) (config : search.BooleanConfig) :
@@ -23374,7 +24580,7 @@ def search.Search.advance_boolean_union
       ok (event, work)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_word_pair]:
-    Source: 'src/search.rs', lines 492:4-518:5
+    Source: 'src/search.rs', lines 496:4-522:5
     Visibility: public -/
 def search.Search.advance_word_pair
   (self : search.Search) (states : Slice Std.Usize)
@@ -23412,7 +24618,7 @@ def search.Search.advance_word_pair
       ok (event, attempt1)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::inspect]:
-    Source: 'src/search.rs', lines 521:4-523:5
+    Source: 'src/search.rs', lines 525:4-527:5
     Visibility: public -/
 def search.Search.inspect
   (self : search.Search) (term : store.TermId) :
@@ -23422,7 +24628,7 @@ def search.Search.inspect
   ok (o, { self with unfolding := u })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_certified]:
-    Source: 'src/search.rs', lines 527:4-536:5
+    Source: 'src/search.rs', lines 531:4-540:5
     Visibility: public -/
 def search.Search.advance_certified
   (self : search.Search) (supplied : Slice Bool) :
@@ -23434,7 +24640,7 @@ def search.Search.advance_certified
   search.finish_round unfolding self.query self.depth self.flags answers closed
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::into_unfolding]:
-    Source: 'src/search.rs', lines 539:4-541:5
+    Source: 'src/search.rs', lines 543:4-545:5
     Visibility: public -/
 def search.Search.into_unfolding
   (self : search.Search) : Result eval.Unfolding := do
@@ -23474,6 +24680,357 @@ def separator_path.Path.lookup
             alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) v1
               endpoint
           ok (separator_path.Lookup.Known b)
+
+/-- [rwlog_core::separator_source::session::build]:
+    Source: 'src/separator_source/session.rs', lines 45:0-63:1 -/
+def separator_source.session.build
+  (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
+  (parts : Slice (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  (limits : separator_source.Limits) :
+  Result separator_source.session.Start
+  := do
+  let width := alloc.vec.Vec.len vertices
+  let i ← producer_streams.MAX_SLOTS
+  if width > i
+  then ok (separator_source.session.Start.CapacityLimit arena)
+  else
+    let o ← separator_source.compile parts width limits.facts_per_factor
+    match o with
+    | none => ok (separator_source.session.Start.CapacityLimit arena)
+    | some stages =>
+      let suffix := alloc.vec.Vec.len stages
+      let v ← separator_source.all_allowed width
+      let s ← separator_path.Path.start stages v limits.cells
+      match s with
+      | separator_path.Start.Ready path =>
+        let p ← separator_source.complete path
+        ok (separator_source.session.Start.Ready
+          { arena, vertices, path := p, suffix })
+      | separator_path.Start.Invalid =>
+        ok (separator_source.session.Start.CapacityLimit arena)
+      | separator_path.Start.CapacityLimit =>
+        ok (separator_source.session.Start.CapacityLimit arena)
+
+/-- [rwlog_core::separator_source::session::positions_live]: loop body 0:
+    Source: 'src/separator_source/session.rs', lines 67:4-74:1 -/
+@[rust_loop_body]
+def separator_source.session.positions_live_loop.body
+  (positions : Slice Std.Usize) (width : Std.Usize) (cursor : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len positions
+  if cursor < i
+  then
+    let i1 ← Slice.index_usize positions cursor
+    if i1 >= width
+    then ok (done false)
+    else let cursor1 ← cursor + 1#usize
+         ok (cont cursor1)
+  else ok (done true)
+
+/-- [rwlog_core::separator_source::session::positions_live]: loop 0:
+    Source: 'src/separator_source/session.rs', lines 67:4-74:1 -/
+@[rust_loop]
+def separator_source.session.positions_live_loop
+  (positions : Slice Std.Usize) (width : Std.Usize) (cursor : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun cursor1 => separator_source.session.positions_live_loop.body positions
+      width cursor1)
+    cursor
+
+/-- [rwlog_core::separator_source::session::positions_live]:
+    Source: 'src/separator_source/session.rs', lines 65:0-74:1 -/
+@[reducible]
+def separator_source.session.positions_live
+  (positions : Slice Std.Usize) (width : Std.Usize) : Result Bool := do
+  separator_source.session.positions_live_loop positions width 0#usize
+
+/-- [rwlog_core::separator_source::session::fits_lookups]:
+    Source: 'src/separator_source/session.rs', lines 76:0-78:1 -/
+def separator_source.session.fits_lookups
+  (pins : Std.Usize) (candidates : Std.Usize) (limit : Std.Usize) :
+  Result Bool
+  := do
+  if pins = 0#usize
+  then ok true
+  else let i ← limit / pins
+       ok (candidates <= i)
+
+/-- [rwlog_core::separator_source::session::matches_pin]:
+    Source: 'src/separator_source/session.rs', lines 80:0-85:1 -/
+def separator_source.session.matches_pin
+  (path : separator_path.Path) (suffix : Std.Usize)
+  («from» : separator_source.session.From) (pin : Std.Usize)
+  (candidate : Std.Usize) :
+  Result Bool
+  := do
+  match «from» with
+  | separator_source.session.From.Left =>
+    let l ← separator_path.Path.lookup path suffix pin candidate
+    match l with
+    | separator_path.Lookup.Invalid => ok false
+    | separator_path.Lookup.Pending => ok false
+    | separator_path.Lookup.Known b => if b
+                                       then ok true
+                                       else ok false
+  | separator_source.session.From.Right =>
+    let l ← separator_path.Path.lookup path suffix candidate pin
+    match l with
+    | separator_path.Lookup.Invalid => ok false
+    | separator_path.Lookup.Pending => ok false
+    | separator_path.Lookup.Known b => if b
+                                       then ok true
+                                       else ok false
+
+/-- [rwlog_core::separator_source::session::probe]: loop body 0:
+    Source: 'src/separator_source/session.rs', lines 95:4-103:1 -/
+@[rust_loop_body]
+def separator_source.session.probe_loop.body
+  (path : separator_path.Path) (suffix : Std.Usize)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidate : Std.Usize) (examined : Std.Usize) :
+  Result (ControlFlow Std.Usize (Bool × Std.Usize))
+  := do
+  let i := Slice.len pins
+  if examined < i
+  then
+    let i1 ← Slice.index_usize pins examined
+    let yes ←
+      separator_source.session.matches_pin path suffix «from» i1 candidate
+    let examined1 ← examined + 1#usize
+    if yes
+    then ok (done (true, examined1))
+    else ok (cont examined1)
+  else ok (done (false, examined))
+
+/-- [rwlog_core::separator_source::session::probe]: loop 0:
+    Source: 'src/separator_source/session.rs', lines 95:4-103:1 -/
+@[rust_loop]
+def separator_source.session.probe_loop
+  (path : separator_path.Path) (suffix : Std.Usize)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidate : Std.Usize) (examined : Std.Usize) :
+  Result (Bool × Std.Usize)
+  := do
+  loop
+    (fun examined1 => separator_source.session.probe_loop.body path suffix
+      «from» pins candidate examined1)
+    examined
+
+/-- [rwlog_core::separator_source::session::probe]:
+    Source: 'src/separator_source/session.rs', lines 87:0-103:1 -/
+@[reducible]
+def separator_source.session.probe
+  (path : separator_path.Path) (suffix : Std.Usize)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidate : Std.Usize) :
+  Result (Bool × Std.Usize)
+  := do
+  separator_source.session.probe_loop path suffix «from» pins candidate
+    0#usize
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::open]:
+    Source: 'src/separator_source/session.rs', lines 107:4-125:5
+    Visibility: public -/
+def separator_source.session.Session.open
+  (arena : store.Store) (query : eval.Expr) (limits : separator_source.Limits)
+  :
+  Result separator_source.session.Start
+  := do
+  let b ←
+    match query with
+    | eval.Expr.Zero => ok false
+    | eval.Expr.Span _ => ok false
+    | eval.Expr.Or _ _ => ok false
+    | eval.Expr.Seq _ _ => ok true
+    | eval.Expr.And _ _ => ok false
+    | eval.Expr.Conv _ => ok false
+    | eval.Expr.Call _ => ok false
+  if b
+  then
+    let i ← producer_streams.MAX_SLOTS
+    if limits.factors > i
+    then ok (separator_source.session.Start.CapacityLimit arena)
+    else
+      if limits.facts_per_factor > i
+      then ok (separator_source.session.Start.CapacityLimit arena)
+      else
+        if limits.cells > i
+        then ok (separator_source.session.Start.CapacityLimit arena)
+        else
+          let arena1 ← store.Store.clear arena store.Tbl.A
+          let (r, arena2, vertices, parts) ←
+            separator_source.read_chain arena1 (alloc.vec.Vec.new store.TermId)
+              (alloc.vec.Vec.new (alloc.vec.Vec (Std.Usize × Std.Usize)))
+              query limits
+          match r with
+          | separator_source.Read.Ready =>
+            let s := alloc.vec.Vec.deref parts
+            separator_source.session.build arena2 vertices s limits
+          | separator_source.Read.Unsupported =>
+            ok (separator_source.session.Start.Unsupported arena2)
+          | separator_source.Read.CapacityLimit =>
+            ok (separator_source.session.Start.CapacityLimit arena2)
+  else ok (separator_source.session.Start.Unsupported arena)
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::pin]: loop body 0:
+    Source: 'src/separator_source/session.rs', lines 131:8-144:5
+    Visibility: public -/
+@[rust_loop_body]
+def separator_source.session.Session.pin_loop.body
+  (target : store.TermId) (limit : Std.Usize)
+  (self : separator_source.session.Session) (cursor : Std.Usize) :
+  Result (ControlFlow (separator_source.session.Session × Std.Usize)
+    (separator_source.session.Pin × store.Store × (alloc.vec.Vec
+    store.TermId) × separator_path.Path × Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len self.vertices
+  if cursor < i
+  then
+    if cursor = limit
+    then
+      ok (done (separator_source.session.Pin.WorkLimit cursor, self.arena,
+        self.vertices, self.path, self.suffix))
+    else
+      let ti ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          store.TermId) self.vertices cursor
+      let (b, s) ← store.Store.same self.arena ti target
+      if b
+      then
+        let i1 ← cursor + 1#usize
+        ok (done (separator_source.session.Pin.Found cursor i1, s,
+          self.vertices, self.path, self.suffix))
+      else
+        let cursor1 ← cursor + 1#usize
+        ok (cont ({ self with arena := s }, cursor1))
+  else
+    ok (done (separator_source.session.Pin.Missing cursor, self.arena,
+      self.vertices, self.path, self.suffix))
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::pin]: loop 0:
+    Source: 'src/separator_source/session.rs', lines 131:8-144:5
+    Visibility: public -/
+@[rust_loop]
+def separator_source.session.Session.pin_loop
+  (self : separator_source.session.Session) (target : store.TermId)
+  (limit : Std.Usize) (cursor : Std.Usize) :
+  Result (separator_source.session.Pin × store.Store × (alloc.vec.Vec
+    store.TermId) × separator_path.Path × Std.Usize)
+  := do
+  loop
+    (fun (self1, cursor1) => separator_source.session.Session.pin_loop.body
+      target limit self1 cursor1)
+    (self, cursor)
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::pin]:
+    Source: 'src/separator_source/session.rs', lines 129:4-144:5
+    Visibility: public -/
+def separator_source.session.Session.pin
+  (self : separator_source.session.Session) (target : store.TermId)
+  (limit : Std.Usize) :
+  Result (separator_source.session.Pin × separator_source.session.Session)
+  := do
+  let (p, s, v, p1, i) ←
+    separator_source.session.Session.pin_loop self target limit 0#usize
+  ok (p, { arena := s, vertices := v, path := p1, suffix := i })
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::project]: loop body 0:
+    Source: 'src/separator_source/session.rs', lines 169:8-177:9
+    Visibility: public -/
+@[rust_loop_body]
+def separator_source.session.Session.project_loop.body
+  (v : alloc.vec.Vec store.TermId) (p : separator_path.Path) (i : Std.Usize)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidates : Slice Std.Usize) (terms : alloc.vec.Vec store.TermId)
+  (lookups : Std.Usize) (next : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec store.TermId) × Std.Usize × Std.Usize)
+    ((alloc.vec.Vec store.TermId) × Std.Usize))
+  := do
+  let i1 := Slice.len candidates
+  if next < i1
+  then
+    let candidate ← Slice.index_usize candidates next
+    let (yes, probes) ←
+      separator_source.session.probe p i «from» pins candidate
+    let lookups1 ← lookups + probes
+    let terms1 ←
+      if yes
+      then
+        do
+        let ti ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            store.TermId) v candidate
+        alloc.vec.Vec.push terms ti
+      else ok terms
+    let next1 ← next + 1#usize
+    ok (cont (terms1, lookups1, next1))
+  else ok (done (terms, lookups))
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::project]: loop 0:
+    Source: 'src/separator_source/session.rs', lines 169:8-177:9
+    Visibility: public -/
+@[rust_loop]
+def separator_source.session.Session.project_loop
+  (v : alloc.vec.Vec store.TermId) (p : separator_path.Path) (i : Std.Usize)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidates : Slice Std.Usize) (terms : alloc.vec.Vec store.TermId)
+  (lookups : Std.Usize) (next : Std.Usize) :
+  Result ((alloc.vec.Vec store.TermId) × Std.Usize)
+  := do
+  loop
+    (fun (terms1, lookups1, next1) =>
+      separator_source.session.Session.project_loop.body v p i «from» pins
+      candidates terms1 lookups1 next1)
+    (terms, lookups, next)
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::project]:
+    Source: 'src/separator_source/session.rs', lines 149:4-179:5
+    Visibility: public -/
+def separator_source.session.Session.project
+  (self : separator_source.session.Session)
+  («from» : separator_source.session.From) (pins : Slice Std.Usize)
+  (candidates : Slice Std.Usize) (limit : Std.Usize) :
+  Result separator_source.session.Projection
+  := do
+  let i := Slice.len pins
+  let i1 ← producer_streams.MAX_SLOTS
+  if i > i1
+  then ok separator_source.session.Projection.WorkLimit
+  else
+    let i2 := Slice.len candidates
+    if i2 > i1
+    then ok separator_source.session.Projection.WorkLimit
+    else
+      let i3 := Slice.len pins
+      let i4 := Slice.len candidates
+      let b ← separator_source.session.fits_lookups i3 i4 limit
+      if b
+      then
+        let width := alloc.vec.Vec.len self.vertices
+        let b1 ← separator_source.session.positions_live pins width
+        if b1
+        then
+          let b2 ← separator_source.session.positions_live candidates width
+          if b2
+          then
+            let (terms, lookups) ←
+              separator_source.session.Session.project_loop self.vertices
+                self.path self.suffix «from» pins candidates
+                (alloc.vec.Vec.new store.TermId) 0#usize 0#usize
+            ok (separator_source.session.Projection.Complete terms lookups)
+          else ok separator_source.session.Projection.InvalidBoundary
+        else ok separator_source.session.Projection.InvalidBoundary
+      else ok separator_source.session.Projection.WorkLimit
+
+/-- [rwlog_core::separator_source::session::{rwlog_core::separator_source::session::Session}::into_arena]:
+    Source: 'src/separator_source/session.rs', lines 182:4-184:5
+    Visibility: public -/
+def separator_source.session.Session.into_arena
+  (self : separator_source.session.Session) : Result store.Store := do
+  ok self.arena
 
 /-- [rwlog_core::snapshot_join::{impl core::clone::Clone for rwlog_core::snapshot_join::Prefix}::clone]:
     Source: 'src/snapshot_join.rs', lines 5:9-5:14
@@ -26450,28 +28007,44 @@ def synthesis_batch.start
       ok (synthesis_batch.Start.Refused session plan
         (synthesis_batch.StartError.Index error))
 
+/-- [rwlog_core::synthesis_batch::start_selected]:
+    Source: 'src/synthesis_batch.rs', lines 108:0-116:1 -/
+def synthesis_batch.start_selected
+  (session : eval.Unfolding) (plan : synthesis_batch.Plan)
+  (witness : synthesis_witness.Witness) :
+  Result synthesis_batch.State
+  := do
+  ok
+    {
+      plan,
+      session,
+      ordinal := witness.ordinal,
+      «end» := witness.next,
+      phase := (synthesis_batch.Phase.Prepare witness 0#usize)
+    }
+
 /-- [rwlog_core::synthesis_batch::cursor]:
-    Source: 'src/synthesis_batch.rs', lines 107:0-109:1
+    Source: 'src/synthesis_batch.rs', lines 118:0-120:1
     Visibility: public -/
 def synthesis_batch.cursor
   (state : synthesis_batch.State) : Result Std.U128 := do
   ok state.ordinal
 
 /-- [rwlog_core::synthesis_batch::end]:
-    Source: 'src/synthesis_batch.rs', lines 111:0-113:1
+    Source: 'src/synthesis_batch.rs', lines 122:0-124:1
     Visibility: public -/
 def synthesis_batch.end (state : synthesis_batch.State) : Result Std.U128 := do
   ok state.end
 
 /-- [rwlog_core::synthesis_batch::ticks]:
-    Source: 'src/synthesis_batch.rs', lines 115:0-117:1
+    Source: 'src/synthesis_batch.rs', lines 126:0-128:1
     Visibility: public -/
 def synthesis_batch.ticks
   (state : synthesis_batch.State) : Result Std.U64 := do
   eval.Unfolding.ticks state.session
 
 /-- [rwlog_core::synthesis_batch::release]:
-    Source: 'src/synthesis_batch.rs', lines 119:0-121:1
+    Source: 'src/synthesis_batch.rs', lines 130:0-132:1
     Visibility: public -/
 def synthesis_batch.release
   (state : synthesis_batch.State) :
@@ -26562,7 +28135,7 @@ def synthesis_observation.check_point
     else ok (synthesis_observation.PointResult.Pending, next1)
 
 /-- [rwlog_core::synthesis_batch::advance]:
-    Source: 'src/synthesis_batch.rs', lines 125:0-214:1
+    Source: 'src/synthesis_batch.rs', lines 136:0-225:1
     Visibility: public -/
 def synthesis_batch.advance
   (state : synthesis_batch.State) (limits : synthesis_batch.Limits) :
@@ -27136,6 +28709,117 @@ def synthesis_buckets.restrict
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       synthesis_buckets.Restricted (core.convert.FromSame
       synthesis_buckets.Error) residual
+
+/-- [rwlog_core::synthesis_checkpoint::MAX_EVENTS]
+    Source: 'src/synthesis_checkpoint.rs', lines 35:0-35:52 -/
+@[global_simps, irreducible]
+def synthesis_checkpoint.MAX_EVENTS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  i / 128#usize
+
+/-- [rwlog_core::synthesis_checkpoint::start]:
+    Source: 'src/synthesis_checkpoint.rs', lines 38:0-51:1
+    Visibility: public -/
+def synthesis_checkpoint.start
+  (batch : synthesis_batch.State) (capacity : Std.Usize) :
+  Result (core.result.Result synthesis_checkpoint.State synthesis_batch.State)
+  := do
+  if capacity = 0#usize
+  then ok (core.result.Result.Err batch)
+  else
+    let i ← synthesis_checkpoint.MAX_EVENTS
+    if capacity > i
+    then ok (core.result.Result.Err batch)
+    else
+      let i1 ← synthesis_batch.cursor batch
+      ok (core.result.Result.Ok
+        {
+          core := batch,
+          first := i1,
+          events := (alloc.vec.Vec.new synthesis_batch.Event),
+          capacity
+        })
+
+/-- [rwlog_core::synthesis_checkpoint::interval]:
+    Source: 'src/synthesis_checkpoint.rs', lines 55:0-57:1
+    Visibility: public -/
+def synthesis_checkpoint.interval
+  (chunk : synthesis_checkpoint.Chunk) : Result (Std.U128 × Std.U128) := do
+  ok (chunk.first, chunk.next)
+
+/-- [rwlog_core::synthesis_checkpoint::events]:
+    Source: 'src/synthesis_checkpoint.rs', lines 59:0-61:1
+    Visibility: public -/
+def synthesis_checkpoint.events
+  (chunk : synthesis_checkpoint.Chunk) :
+  Result (Slice synthesis_batch.Event)
+  := do
+  ok (alloc.vec.Vec.deref chunk.events)
+
+/-- [rwlog_core::synthesis_checkpoint::ticks]:
+    Source: 'src/synthesis_checkpoint.rs', lines 63:0-65:1
+    Visibility: public -/
+def synthesis_checkpoint.ticks
+  (state : synthesis_checkpoint.State) : Result Std.U64 := do
+  synthesis_batch.ticks state.core
+
+/-- [rwlog_core::synthesis_checkpoint::advance]:
+    Source: 'src/synthesis_checkpoint.rs', lines 68:0-82:1
+    Visibility: public -/
+def synthesis_checkpoint.advance
+  (state : synthesis_checkpoint.State) (limits : synthesis_batch.Limits) :
+  Result (synthesis_checkpoint.Status × synthesis_checkpoint.State)
+  := do
+  let i := alloc.vec.Vec.len state.events
+  if i = state.capacity
+  then ok (synthesis_checkpoint.Status.DrainRequired, state)
+  else
+    let (event, core) ← synthesis_batch.advance state.core limits
+    match event with
+    | synthesis_batch.Event.Pending reason =>
+      ok (synthesis_checkpoint.Status.Pending reason, { state with core })
+    | synthesis_batch.Event.Accepted _ =>
+      let v ← alloc.vec.Vec.push state.events event
+      ok (synthesis_checkpoint.Status.Buffered,
+        { state with core, events := v })
+    | synthesis_batch.Event.Refuted _ _ =>
+      let v ← alloc.vec.Vec.push state.events event
+      ok (synthesis_checkpoint.Status.Buffered,
+        { state with core, events := v })
+    | synthesis_batch.Event.Done =>
+      ok (synthesis_checkpoint.Status.Done, { state with core })
+
+/-- [rwlog_core::synthesis_checkpoint::drain]:
+    Source: 'src/synthesis_checkpoint.rs', lines 86:0-96:1
+    Visibility: public -/
+def synthesis_checkpoint.drain
+  (state : synthesis_checkpoint.State) :
+  Result (synthesis_checkpoint.Chunk × synthesis_checkpoint.State)
+  := do
+  let next ← synthesis_batch.cursor state.core
+  ok ({ first := state.first, next, events := state.events },
+    {
+      state
+        with
+        first := next, events := (alloc.vec.Vec.new synthesis_batch.Event)
+    })
+
+/-- [rwlog_core::synthesis_checkpoint::finish]:
+    Source: 'src/synthesis_checkpoint.rs', lines 99:0-110:1
+    Visibility: public -/
+def synthesis_checkpoint.finish
+  (state : synthesis_checkpoint.State) :
+  Result (core.result.Result synthesis_checkpoint.Released
+    synthesis_checkpoint.State)
+  := do
+  let i ← synthesis_batch.cursor state.core
+  let i1 ← synthesis_batch.end state.core
+  if i != i1
+  then ok (core.result.Result.Err state)
+  else
+    let (last, state1) ← synthesis_checkpoint.drain state
+    let (session, plan) ← synthesis_batch.release state1.core
+    ok (core.result.Result.Ok { last, session, plan })
 
 /-- [rwlog_core::synthesis_extend::MAX_OBSERVATIONS]
     Source: 'src/synthesis_extend.rs', lines 33:0-33:58 -/
@@ -27885,6 +29569,193 @@ def synthesis_point.Request.Insts.CoreMarkerCopy : core.marker.Copy
   synthesis_point.Request := {
   cloneInst := synthesis_point.Request.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::synthesis_refine::MAX_EXAMPLES]
+    Source: 'src/synthesis_refine.rs', lines 52:0-52:54 -/
+@[global_simps, irreducible]
+def synthesis_refine.MAX_EXAMPLES : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  i / 128#usize
+
+/-- [rwlog_core::synthesis_refine::seal]:
+    Source: 'src/synthesis_refine.rs', lines 56:0-63:1
+    Visibility: public -/
+def synthesis_refine.seal
+  (checkpoints : synthesis_checkpoint.State) :
+  Result (core.result.Result synthesis_refine.Snapshot
+    synthesis_checkpoint.State)
+  := do
+  let r ← synthesis_checkpoint.finish checkpoints
+  match r with
+  | core.result.Result.Ok released => ok (core.result.Result.Ok { released })
+  | core.result.Result.Err state => ok (core.result.Result.Err state)
+
+/-- [rwlog_core::synthesis_refine::examples]:
+    Source: 'src/synthesis_refine.rs', lines 65:0-67:1
+    Visibility: public -/
+def synthesis_refine.examples
+  (snapshot : synthesis_refine.Snapshot) :
+  Result (Slice synthesis_batch.Example)
+  := do
+  ok (alloc.vec.Vec.deref snapshot.released.plan.examples)
+
+/-- [rwlog_core::synthesis_refine::chunk]:
+    Source: 'src/synthesis_refine.rs', lines 69:0-71:1
+    Visibility: public -/
+def synthesis_refine.chunk
+  (snapshot : synthesis_refine.Snapshot) :
+  Result synthesis_checkpoint.Chunk
+  := do
+  ok snapshot.released.last
+
+/-- [rwlog_core::synthesis_refine::release]:
+    Source: 'src/synthesis_refine.rs', lines 73:0-75:1
+    Visibility: public -/
+def synthesis_refine.release
+  (snapshot : synthesis_refine.Snapshot) :
+  Result synthesis_checkpoint.Released
+  := do
+  ok snapshot.released
+
+/-- [rwlog_core::synthesis_refine::ticks]:
+    Source: 'src/synthesis_refine.rs', lines 77:0-79:1
+    Visibility: public -/
+def synthesis_refine.ticks
+  (state : synthesis_refine.State) : Result Std.U64 := do
+  synthesis_batch.ticks state.batch
+
+/-- [rwlog_core::synthesis_refine::copy_witness]:
+    Source: 'src/synthesis_refine.rs', lines 81:0-89:1 -/
+def synthesis_refine.copy_witness
+  (witness : synthesis_witness.Witness) :
+  Result synthesis_witness.Witness
+  := do
+  ok witness
+
+/-- [rwlog_core::synthesis_refine::begin]:
+    Source: 'src/synthesis_refine.rs', lines 93:0-136:1
+    Visibility: public -/
+def synthesis_refine.begin
+  (snapshot : synthesis_refine.Snapshot) (row : Std.Usize)
+  (additional : alloc.vec.Vec synthesis_batch.Example) (capacity : Std.Usize) :
+  Result (core.result.Result synthesis_refine.State synthesis_refine.Refusal)
+  := do
+  let earlier := alloc.vec.Vec.len snapshot.released.plan.examples
+  let i ← synthesis_refine.MAX_EXAMPLES
+  if capacity > i
+  then
+    ok (core.result.Result.Err
+      { snapshot, additional, error := synthesis_refine.BeginError.Capacity })
+  else
+    if earlier > capacity
+    then
+      ok (core.result.Result.Err
+        { snapshot, additional, error := synthesis_refine.BeginError.Capacity })
+    else
+      let i1 := alloc.vec.Vec.len additional
+      let i2 ← capacity - earlier
+      if i1 > i2
+      then
+        ok (core.result.Result.Err
+          { snapshot, additional, error := synthesis_refine.BeginError.Capacity
+          })
+      else
+        let events ← synthesis_checkpoint.events snapshot.released.last
+        let i3 := Slice.len events
+        if row >= i3
+        then
+          ok (core.result.Result.Err
+            {
+              snapshot,
+              additional,
+              error := synthesis_refine.BeginError.InvalidRow
+            })
+        else
+          let e ← Slice.index_usize events row
+          match e with
+          | synthesis_batch.Event.Pending _ =>
+            ok (core.result.Result.Err
+              {
+                snapshot,
+                additional,
+                error := synthesis_refine.BeginError.NotAccepted
+              })
+          | synthesis_batch.Event.Accepted accepted =>
+            let witness ← synthesis_refine.copy_witness accepted
+            let w ← synthesis_refine.copy_witness witness
+            let batch ←
+              synthesis_batch.start_selected snapshot.released.session
+                { snapshot.released.plan with examples := additional } w
+            ok (core.result.Result.Ok
+              {
+                batch,
+                earlier := snapshot.released.plan.examples,
+                last := snapshot.released.last,
+                witness
+              })
+          | synthesis_batch.Event.Refuted _ _ =>
+            ok (core.result.Result.Err
+              {
+                snapshot,
+                additional,
+                error := synthesis_refine.BeginError.NotAccepted
+              })
+          | synthesis_batch.Event.Done =>
+            ok (core.result.Result.Err
+              {
+                snapshot,
+                additional,
+                error := synthesis_refine.BeginError.NotAccepted
+              })
+
+/-- [rwlog_core::synthesis_refine::complete]:
+    Source: 'src/synthesis_refine.rs', lines 138:0-157:1 -/
+def synthesis_refine.complete
+  (state : synthesis_refine.State) (outcome : synthesis_refine.Outcome) :
+  Result synthesis_refine.Completed
+  := do
+  let (session, suffix) ← synthesis_batch.release state.batch
+  ok
+    {
+      previous :=
+        {
+          released :=
+            {
+              last := state.last,
+              session,
+              plan := { suffix with examples := state.earlier }
+            }
+        },
+      additional := suffix.examples,
+      witness := state.witness,
+      outcome
+    }
+
+/-- [rwlog_core::synthesis_refine::advance]:
+    Source: 'src/synthesis_refine.rs', lines 161:0-173:1
+    Visibility: public -/
+def synthesis_refine.advance
+  (state : synthesis_refine.State) (limits : synthesis_batch.Limits) :
+  Result synthesis_refine.Progress
+  := do
+  let (event, batch) ← synthesis_batch.advance state.batch limits
+  match event with
+  | synthesis_batch.Event.Pending reason =>
+    ok (synthesis_refine.Progress.Pending { state with batch } reason)
+  | synthesis_batch.Event.Accepted _ =>
+    let c ←
+      synthesis_refine.complete { state with batch }
+        synthesis_refine.Outcome.Accepted
+    ok (synthesis_refine.Progress.Complete c)
+  | synthesis_batch.Event.Refuted _ position =>
+    let i := alloc.vec.Vec.len state.earlier
+    let absolute ← i + position
+    let c ←
+      synthesis_refine.complete { state with batch }
+        (synthesis_refine.Outcome.Refuted absolute)
+    ok (synthesis_refine.Progress.Complete c)
+  | synthesis_batch.Event.Done =>
+    ok (synthesis_refine.Progress.InvalidContinuation { state with batch })
 
 /-- [rwlog_core::synthesis_resume::{impl core::clone::Clone for rwlog_core::synthesis_resume::Candidate}::clone]:
     Source: 'src/synthesis_resume.rs', lines 12:9-12:14
@@ -29617,19 +31488,6 @@ def word_pair_source.Report.compose
       ok (word_pair_source.Composition.Limited self right error)
   else ok (word_pair_source.Composition.IncompatibleAlphabets self right)
 
-/-- [rwlog_core::word_pair_union::from_reports]:
-    Source: 'src/word_pair_union.rs', lines 26:0-34:1
-    Visibility: public -/
-def word_pair_union.from_reports
-  (clauses : alloc.vec.Vec word_pair_source.Report)
-  (clause_capacity : Std.Usize) :
-  Result word_pair_union.Build
-  := do
-  let i := alloc.vec.Vec.len clauses
-  if i > clause_capacity
-  then ok (word_pair_union.Build.ClauseLimit clauses)
-  else ok (word_pair_union.Build.Exact { clauses, clause_capacity })
-
 /-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::append]:
     Source: 'src/word_pair_union.rs', lines 38:4-44:5
     Visibility: public -/
@@ -29643,108 +31501,6 @@ def word_pair_union.Report.append
   else
     let v ← alloc.vec.Vec.push self.clauses clause
     ok (word_pair_union.Append.Exact { self with clauses := v })
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]: loop body 0:
-    Source: 'src/word_pair_union.rs', lines 49:8-56:5
-    Visibility: public -/
-@[rust_loop_body]
-def word_pair_union.Report.contains_loop.body
-  (self : word_pair_union.Report) (left : store.TermId) (right : store.TermId)
-  (arena : store.Store) (index : Std.Usize) :
-  Result (ControlFlow (store.Store × Std.Usize) (Bool × store.Store))
-  := do
-  let i := alloc.vec.Vec.len self.clauses
-  if index < i
-  then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        word_pair_source.Report) self.clauses index
-    let (b, arena1) ← word_pair_source.Report.contains r arena left right
-    if b
-    then ok (done (true, arena1))
-    else let index1 ← index + 1#usize
-         ok (cont (arena1, index1))
-  else ok (done (false, arena))
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]: loop 0:
-    Source: 'src/word_pair_union.rs', lines 49:8-56:5
-    Visibility: public -/
-@[rust_loop]
-def word_pair_union.Report.contains_loop
-  (self : word_pair_union.Report) (arena : store.Store) (left : store.TermId)
-  (right : store.TermId) (index : Std.Usize) :
-  Result (Bool × store.Store)
-  := do
-  loop
-    (fun (arena1, index1) => word_pair_union.Report.contains_loop.body self
-      left right arena1 index1)
-    (arena, index)
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::contains]:
-    Source: 'src/word_pair_union.rs', lines 47:4-56:5
-    Visibility: public -/
-@[reducible]
-def word_pair_union.Report.contains
-  (self : word_pair_union.Report) (arena : store.Store) (left : store.TermId)
-  (right : store.TermId) :
-  Result (Bool × store.Store)
-  := do
-  word_pair_union.Report.contains_loop self arena left right 0#usize
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]: loop body 0:
-    Source: 'src/word_pair_union.rs', lines 63:8-78:5
-    Visibility: public -/
-@[rust_loop_body]
-def word_pair_union.Report.check_empty_loop.body
-  (self : word_pair_union.Report) (pair_capacity : Std.Usize)
-  (limited : Option word_automata.CapacityError) (index : Std.Usize) :
-  Result (ControlFlow ((Option word_automata.CapacityError) × Std.Usize)
-    (core.result.Result Bool word_automata.CapacityError))
-  := do
-  let i := alloc.vec.Vec.len self.clauses
-  if index < i
-  then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        word_pair_source.Report) self.clauses index
-    let r1 ← word_pair_source.Report.check r pair_capacity
-    match r1 with
-    | core.result.Result.Ok check =>
-      if check.empty
-      then let index1 ← index + 1#usize
-           ok (cont (limited, index1))
-      else ok (done (core.result.Result.Ok false))
-    | core.result.Result.Err error =>
-      let index1 ← index + 1#usize
-      ok (cont (some error, index1))
-  else
-    match limited with
-    | none => ok (done (core.result.Result.Ok true))
-    | some error => ok (done (core.result.Result.Err error))
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]: loop 0:
-    Source: 'src/word_pair_union.rs', lines 63:8-78:5
-    Visibility: public -/
-@[rust_loop]
-def word_pair_union.Report.check_empty_loop
-  (self : word_pair_union.Report) (pair_capacity : Std.Usize)
-  (limited : Option word_automata.CapacityError) (index : Std.Usize) :
-  Result (core.result.Result Bool word_automata.CapacityError)
-  := do
-  loop
-    (fun (limited1, index1) => word_pair_union.Report.check_empty_loop.body
-      self pair_capacity limited1 index1)
-    (limited, index)
-
-/-- [rwlog_core::word_pair_union::{rwlog_core::word_pair_union::Report}::check_empty]:
-    Source: 'src/word_pair_union.rs', lines 60:4-78:5
-    Visibility: public -/
-@[reducible]
-def word_pair_union.Report.check_empty
-  (self : word_pair_union.Report) (pair_capacity : Std.Usize) :
-  Result (core.result.Result Bool word_automata.CapacityError)
-  := do
-  word_pair_union.Report.check_empty_loop self pair_capacity none 0#usize
 
 /-- [rwlog_core::word_plan::{impl core::clone::Clone for rwlog_core::word_plan::WordSymbols}::clone]:
     Source: 'src/word_plan.rs', lines 11:9-11:14

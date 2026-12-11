@@ -17,6 +17,11 @@ use crate::{
         Compilation as WordPairCompilation, IntersectionResult, IntersectionWork,
         Report as WordPairReport,
     },
+    word_pair_union::Report as WordPairUnion,
+    word_pair_union_source::{
+        Compilation as UnionCompilation, Limits as UnionLimits, Refusal as UnionRefusal,
+        Work as UnionWork,
+    },
     word_plan::WordSymbols,
 };
 
@@ -433,6 +438,16 @@ pub fn start_query(
     if !valid {
         return QueryStart::Invalid(unfolding);
     }
+    start_query_checked(unfolding, query, ground, symbolic, word_pair)
+}
+
+fn start_query_checked(
+    unfolding: Unfolding,
+    query: Expr,
+    ground: GroundPlans,
+    symbolic: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+) -> QueryStart {
     let (ground, unfolding) = try_ground(unfolding, &query, ground);
     if let Some(answers) = ground {
         return QueryStart::Ground { answers, unfolding };
@@ -441,6 +456,90 @@ pub fn start_query(
         Start::Complete(complete) => QueryStart::Symbolic(complete),
         Start::Pending(search) => QueryStart::Pending(search),
         Start::Invalid(unfolding) => QueryStart::Invalid(unfolding),
+    }
+}
+
+/// Grammar inputs and work limits for the opt-in union plan.
+pub struct WordPairUnionConfig<'a> {
+    pub states: &'a [usize],
+    pub symbols: WordSymbols,
+    pub limits: UnionLimits,
+}
+
+/// A completed source union and the arena for its original handles.
+pub struct WordPairUnionComplete {
+    report: WordPairUnion,
+    unfolding: Unfolding,
+    work: UnionWork,
+}
+
+impl WordPairUnionComplete {
+    pub fn report(&self) -> &WordPairUnion {
+        &self.report
+    }
+
+    pub fn work(&self) -> &UnionWork {
+        &self.work
+    }
+
+    /// Test original arena handles as a pair of finite binary words.
+    pub fn contains_word_pair(&mut self, left: TermId, right: TermId) -> bool {
+        self.unfolding
+            .contains_word_pair_union(&self.report, left, right)
+    }
+
+    /// A capacity refusal leaves the exact report available.
+    pub fn is_empty(&self, pair_capacity: usize) -> Result<bool, CapacityError> {
+        self.report.check_empty(pair_capacity)
+    }
+
+    /// Recover the owned report, original query arena, and measured work.
+    pub fn into_parts(self) -> (WordPairUnion, Unfolding, UnionWork) {
+        (self.report, self.unfolding, self.work)
+    }
+}
+
+/// The opt-in union completes symbolically or returns the original policy's
+/// result, together with any observed union refusal.
+pub enum WordPairUnionStart {
+    Union(WordPairUnionComplete),
+    Fallback(QueryStart, Option<(UnionRefusal, UnionWork)>),
+}
+
+/// Try the selected union plan after one source validation. A refusal
+/// passes the still-checked snapshot to the remaining configured plans.
+pub fn start_query_with_word_pair_union(
+    unfolding: Unfolding,
+    query: Expr,
+    ground: GroundPlans,
+    symbolic: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+    union: Option<WordPairUnionConfig<'_>>,
+) -> WordPairUnionStart {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return WordPairUnionStart::Fallback(QueryStart::Invalid(unfolding), None);
+    }
+    let Some(config) = union else {
+        return WordPairUnionStart::Fallback(
+            start_query_checked(unfolding, query, ground, symbolic, word_pair),
+            None,
+        );
+    };
+    let ((compiled, work), unfolding) = unfolding.try_word_pair_union_report(
+        &query,
+        config.states,
+        config.symbols,
+        config.limits,
+    );
+    match compiled {
+        UnionCompilation::Exact(report) => {
+            WordPairUnionStart::Union(WordPairUnionComplete { report, unfolding, work })
+        }
+        UnionCompilation::Refused(reason) => WordPairUnionStart::Fallback(
+            start_query_checked(unfolding, query, ground, symbolic, word_pair),
+            Some((reason, work)),
+        ),
     }
 }
 
@@ -838,6 +937,137 @@ mod tests {
             start_word_pair(unfolding, Expr::Call(7), word_pair_plan(1)),
             Start::Invalid(_)
         ));
+    }
+
+    fn no_ground_plans() -> GroundPlans {
+        GroundPlans {
+            indexed_triangle: None,
+            nonlinear_pairs: None,
+            separator_path: None,
+        }
+    }
+
+    fn word_pair_union_plan(nodes: usize) -> WordPairUnionConfig<'static> {
+        WordPairUnionConfig {
+            states: &[0],
+            symbols: SYMBOLS,
+            limits: UnionLimits {
+                nodes,
+                clauses: 1,
+                rows: 1,
+                pairs: 1,
+            },
+        }
+    }
+
+    #[test]
+    fn typed_word_pair_union_publishes_original_handle_membership() {
+        let (unfolding, linked, nil, one) = binary_pair(true);
+        let query = Expr::Or(Box::new(linked), Box::new(Expr::Zero));
+        let WordPairUnionStart::Union(mut complete) = start_query_with_word_pair_union(
+            unfolding,
+            query,
+            no_ground_plans(),
+            plans_without_symbolic(),
+            None,
+            Some(word_pair_union_plan(3)),
+        ) else {
+            panic!("the linked source union fits the limits");
+        };
+        assert_eq!(complete.work().visited, 3);
+        assert_eq!(complete.work().attempted, 1);
+        assert_eq!(complete.is_empty(0), Err(CapacityError::PairLimit));
+        assert!(complete.contains_word_pair(one, one));
+        assert!(!complete.contains_word_pair(nil, one));
+        assert_eq!(complete.is_empty(1), Ok(false));
+        let (report, mut unfolding, work) = complete.into_parts();
+        assert_eq!(work.visited, 3);
+        assert!(unfolding.contains_word_pair_union(&report, nil, nil));
+    }
+
+    #[test]
+    fn typed_word_pair_union_refusal_reuses_the_single_validation() {
+        let (unfolding, query, _, _) = binary_pair(false);
+        let QueryStart::Pending(original) = start_query(
+            unfolding,
+            query,
+            no_ground_plans(),
+            plans_without_symbolic(),
+            None,
+        ) else {
+            panic!("without plans the source produces a cursor");
+        };
+        let expected_ticks = original.into_unfolding().ticks();
+
+        let (unfolding, query, _, _) = binary_pair(false);
+        let WordPairUnionStart::Fallback(QueryStart::Pending(cursor), None) =
+            start_query_with_word_pair_union(
+                unfolding,
+                query,
+                no_ground_plans(),
+                plans_without_symbolic(),
+                None,
+                None,
+            )
+        else {
+            panic!("a disabled union plan keeps the original cursor");
+        };
+        assert_eq!(cursor.into_unfolding().ticks(), expected_ticks);
+
+        let (unfolding, query, nil, _) = binary_pair(false);
+        let WordPairUnionStart::Fallback(
+            QueryStart::Pending(mut cursor),
+            Some((UnionRefusal::TreeLimit, work)),
+        ) = start_query_with_word_pair_union(
+            unfolding,
+            query,
+            no_ground_plans(),
+            plans_without_symbolic(),
+            None,
+            Some(word_pair_union_plan(0)),
+        ) else {
+            panic!("the union refusal keeps the original cursor");
+        };
+        assert_eq!((work.visited, work.attempted), (0, 0));
+        assert!(matches!(cursor.inspect(nil), Some(Node::Sym(key)) if key == SYMBOLS.nil));
+        assert_eq!(cursor.into_unfolding().ticks(), expected_ticks + 1);
+
+        let (unfolding, _, _, _) = binary_pair(false);
+        assert!(matches!(
+            start_query_with_word_pair_union(
+                unfolding,
+                Expr::Call(7),
+                no_ground_plans(),
+                plans_without_symbolic(),
+                None,
+                Some(word_pair_union_plan(3)),
+            ),
+            WordPairUnionStart::Fallback(QueryStart::Invalid(_), None)
+        ));
+    }
+
+    #[test]
+    fn typed_word_pair_union_refusal_can_select_the_existing_word_plan() {
+        let (unfolding, query, _) = single_state();
+        let output = start_query_with_word_pair_union(
+            unfolding,
+            query,
+            no_ground_plans(),
+            Plans {
+                word: Some(word_plan(1)),
+                ..plans_without_symbolic()
+            },
+            None,
+            Some(word_pair_union_plan(1)),
+        );
+        let WordPairUnionStart::Fallback(
+            QueryStart::Symbolic(complete),
+            Some((UnionRefusal::Unsupported, work)),
+        ) = output else {
+            panic!("the word plan completes the original query on union refusal");
+        };
+        assert_eq!(work.attempted, 1);
+        assert!(complete.accepts_word(&[true; 32]).unwrap());
     }
 
     fn recurrence() -> (Unfolding, TermId) {

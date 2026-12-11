@@ -176,6 +176,13 @@ The default-aware sort certificate checks the ordered source declarations,
 and `CompetingSearch::start_factored` serves the checked factored copy
 alongside the original pinned source.
 
+`answer::start_query_with_word_pair_union` checks ordered source clauses
+and emits an owned regular report with membership and emptiness queries.
+`separator_source::session` reuses its closed cache across opposite-facing
+projections. The nonuniform `context_index` provides checked prefix splits
+and direct rank navigation. The output drain and synthesis checkpoints
+retain resumable state and preserve the delivered records and source handles.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

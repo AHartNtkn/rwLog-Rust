@@ -385,6 +385,39 @@ impl Unfolding {
         (compiled, self)
     }
 
+    pub(crate) fn try_word_pair_union_report(
+        mut self,
+        query: &Expr,
+        states: &[usize],
+        symbols: crate::word_plan::WordSymbols,
+        limits: crate::word_pair_union_source::Limits,
+    ) -> (
+        (
+            crate::word_pair_union_source::Compilation,
+            crate::word_pair_union_source::Work,
+        ),
+        Self,
+    ) {
+        let report = crate::word_pair_union_source::try_report(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            states,
+            symbols,
+            limits,
+        );
+        (report, self)
+    }
+
+    pub(crate) fn contains_word_pair_union(
+        &mut self,
+        report: &crate::word_pair_union::Report,
+        left: crate::store::TermId,
+        right: crate::store::TermId,
+    ) -> bool {
+        report.contains(&mut self.arena, left, right)
+    }
+
     pub(crate) fn contains_word_pair(
         &mut self,
         report: &crate::word_pair_source::Report,
@@ -791,6 +824,10 @@ impl Unfolding {
     /// Arena operations charged so far.
     pub fn ticks(&self) -> u64 {
         self.arena.ticks()
+    }
+
+    pub(crate) fn copy_answer_arena(&self) -> Store {
+        self.arena.fork()
     }
 
     /// Close the snapshot and recover its arena for inspection of answers.

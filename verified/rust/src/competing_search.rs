@@ -279,6 +279,17 @@ impl CompetingSearch {
             turn: self.run_selected(side, slot),
         }
     }
+
+    pub(crate) fn copy_answer_arena(&self, side: Side) -> Option<crate::store::Store> {
+        let lane = match side {
+            Side::Required => &self.required,
+            Side::Alternative => &self.alternative,
+        };
+        match lane {
+            Some(active) => Some(active.search.copy_answer_arena()),
+            None => None,
+        }
+    }
 }
 
 #[cfg(test)]

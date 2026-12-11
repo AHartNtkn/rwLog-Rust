@@ -126,6 +126,10 @@ impl Search {
         }
     }
 
+    pub(crate) fn copy_answer_arena(&self) -> crate::store::Store {
+        self.unfolding.copy_answer_arena()
+    }
+
     /// Start another policy on this source with independent working state.
     pub(crate) fn fork_source(&self) -> Self {
         Self::new(self.unfolding.fork_source(), crate::eval::copy_expr(&self.query))
