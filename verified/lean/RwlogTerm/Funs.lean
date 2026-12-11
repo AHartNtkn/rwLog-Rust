@@ -97,6 +97,54 @@ def ground.step
             then ok (ground.GroundProgress.Pending, storage1, frames1)
             else ok (ground.GroundProgress.Capacity, storage1, frames1)
 
+/-- [rwlog_term::guard_head::step]:
+    Source: 'term/src/guard_head.rs', lines 24:0-46:1
+    Visibility: public -/
+def guard_head.step
+  (nodes : Slice view.Node) (symbols : Std.Usize) (scan : guard_head.GuardScan)
+  :
+  Result guard_head.GuardShape
+  := do
+  let id ←
+    match scan with
+    | guard_head.GuardScan.Root root => ok root
+    | guard_head.GuardScan.Function root _ => ok root
+    | guard_head.GuardScan.BinaryHead root _ _ => ok root
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice view.Node)
+      nodes id
+  match o with
+  | none => ok guard_head.GuardShape.Invalid
+  | some n =>
+    match n with
+    | view.Node.Var _ => ok guard_head.GuardShape.Open
+    | view.Node.Sym symbol =>
+      if symbol < symbols
+      then
+        match scan with
+        | guard_head.GuardScan.Root _ => ok (guard_head.GuardShape.Atom symbol)
+        | guard_head.GuardScan.Function _ right =>
+          ok (guard_head.GuardShape.Unary symbol right)
+        | guard_head.GuardScan.BinaryHead _ left right =>
+          ok (guard_head.GuardShape.Binary symbol left right)
+      else ok guard_head.GuardShape.Invalid
+    | view.Node.App left right =>
+      if left < id
+      then
+        if right < id
+        then
+          match scan with
+          | guard_head.GuardScan.Root _ =>
+            ok (guard_head.GuardShape.Pending (guard_head.GuardScan.Function
+              left right))
+          | guard_head.GuardScan.Function _ last =>
+            ok (guard_head.GuardShape.Pending (guard_head.GuardScan.BinaryHead
+              left right last))
+          | guard_head.GuardScan.BinaryHead _ _ _ =>
+            ok guard_head.GuardShape.OverApplied
+        else ok guard_head.GuardShape.Invalid
+      else ok guard_head.GuardShape.Invalid
+
 /-- [rwlog_term::unify::take_last]:
     Source: 'term/src/unify.rs', lines 7:0-16:1 -/
 def unify.take_last

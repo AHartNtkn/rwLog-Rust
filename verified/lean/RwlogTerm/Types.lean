@@ -66,6 +66,28 @@ inductive view.Node where
 | Sym : Std.Usize → view.Node
 | App : Std.Usize → Std.Usize → view.Node
 
+/-- [rwlog_term::guard_head::GuardScan]
+    Source: 'term/src/guard_head.rs', lines 6:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard_head.GuardScan where
+| Root : Std.Usize → guard_head.GuardScan
+| Function : Std.Usize → Std.Usize → guard_head.GuardScan
+| BinaryHead : Std.Usize → Std.Usize → Std.Usize → guard_head.GuardScan
+
+/-- [rwlog_term::guard_head::GuardShape]
+    Source: 'term/src/guard_head.rs', lines 12:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard_head.GuardShape where
+| Pending : guard_head.GuardScan → guard_head.GuardShape
+| Open : guard_head.GuardShape
+| Atom : Std.Usize → guard_head.GuardShape
+| Unary : Std.Usize → Std.Usize → guard_head.GuardShape
+| Binary : Std.Usize → Std.Usize → Std.Usize → guard_head.GuardShape
+| OverApplied : guard_head.GuardShape
+| Invalid : guard_head.GuardShape
+
 /-- [rwlog_term::unify::Status]
     Source: 'term/src/unify.rs', lines 19:0-24:1
     Visibility: public -/

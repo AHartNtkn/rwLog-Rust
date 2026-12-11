@@ -19,7 +19,8 @@ use rwlog_sorts::{
     tree_cardinality::{self, Production},
     tree_cardinality_synth,
 };
-use rwlog_term::{ground, Node, TermId};
+use rwlog_term::guard_head::{self, GuardScan, GuardShape};
+use rwlog_term::{ground, TermId};
 
 /// Resource limits for deciding source sort admissibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,7 +357,7 @@ impl PreparedSorts {
 
     pub(crate) fn start_constraint(&self, term: TermId) -> ConstraintJob {
         ConstraintJob {
-            phase: ConstraintPhase::Read(term),
+            phase: ConstraintPhase::Head(GuardScan::Root(term)),
             frames: Vec::new(),
         }
     }
@@ -397,16 +398,7 @@ enum GroundCheck {
 
 #[derive(Clone, Copy)]
 enum ConstraintPhase {
-    Read(TermId),
-    ReadHead {
-        head: TermId,
-        argument: TermId,
-    },
-    ReadBinary {
-        head: TermId,
-        left: TermId,
-        right: TermId,
-    },
+    Head(GuardScan),
     Ground(GroundCheck),
     Ready(ConstraintStep),
 }
@@ -461,19 +453,6 @@ pub(crate) struct ConstraintJob {
     frames: Vec<ground::GroundFrame>,
 }
 
-fn checked_node(arena: &Arena, term: TermId) -> Result<Node, ConstraintError> {
-    let node = arena
-        .nodes()
-        .get(term)
-        .copied()
-        .ok_or(ConstraintError::Malformed)?;
-    match node {
-        Node::App(left, right) if left >= term || right >= term => Err(ConstraintError::Malformed),
-        Node::Sym(symbol) if !arena.contains_symbol(symbol) => Err(ConstraintError::Malformed),
-        _ => Ok(node),
-    }
-}
-
 impl ConstraintJob {
     /// Each credit advances a root inspection, a DAG frame, or the final
     /// checked observation. An unresolved variable leaves a residual constraint.
@@ -503,39 +482,27 @@ impl ConstraintJob {
         states: &mut GroundStates,
     ) -> Result<(), ConstraintError> {
         match self.phase {
-            ConstraintPhase::Read(term) => match checked_node(arena, term)? {
-                Node::Var(_) => self.follow(guard::classify(Head::Open))?,
-                Node::Sym(_) => self.follow(guard::classify(Head::Atom))?,
-                Node::App(head, argument) => {
-                    self.phase = ConstraintPhase::ReadHead { head, argument };
-                }
-            },
-            ConstraintPhase::ReadHead { head, argument } => match checked_node(arena, head)? {
-                Node::Var(_) => self.follow(guard::classify(Head::Open))?,
-                Node::App(head, left) => {
-                    self.phase = ConstraintPhase::ReadBinary {
-                        head,
-                        left,
-                        right: argument,
-                    };
-                }
-                Node::Sym(symbol) => {
-                    let column = sorts.sort_column(symbol);
-                    let head = match column {
+            ConstraintPhase::Head(scan) => {
+                let head = guard_head::step(arena.nodes(), arena.symbol_count(), scan);
+                let observed = match head {
+                    GuardShape::Pending(next) => {
+                        self.phase = ConstraintPhase::Head(next);
+                        return Ok(());
+                    }
+                    GuardShape::Open => Head::Open,
+                    GuardShape::Atom(_) => Head::Atom,
+                    GuardShape::Unary(symbol, argument) => match sorts.sort_column(symbol) {
                         Some(index) if sorts.empty[index] => Head::EmptyUnary(argument),
-                        _ => Head::Unary(column, argument),
-                    };
-                    self.follow(guard::classify(head))?;
-                }
-            },
-            ConstraintPhase::ReadBinary { head, left, right } => match checked_node(arena, head)? {
-                Node::Var(_) => self.follow(guard::classify(Head::Open))?,
-                Node::App(_, _) => self.follow(guard::classify(Head::OverApplied))?,
-                Node::Sym(symbol) => {
-                    let is_disequality = sorts.disequality == Some(symbol);
-                    self.follow(guard::classify(Head::Binary(is_disequality, left, right)))?;
-                }
-            },
+                        column => Head::Unary(column, argument),
+                    },
+                    GuardShape::Binary(symbol, left, right) => {
+                        Head::Binary(sorts.disequality == Some(symbol), left, right)
+                    }
+                    GuardShape::OverApplied => Head::OverApplied,
+                    GuardShape::Invalid => return Err(ConstraintError::Malformed),
+                };
+                self.follow(guard::classify(observed))?;
+            }
             ConstraintPhase::Ground(check) => {
                 self.ground_step(sorts, arena, states, check)?;
             }
@@ -778,6 +745,7 @@ pub(crate) fn validate_structure(
 mod tests {
     use super::*;
     use rwlog_graph::{SourceSortDef, SourceTerm, Span};
+    use rwlog_term::Node;
 
     fn sorts(rows: Vec<(String, SourceSortDef)>) -> SourceProgram {
         SourceProgram {

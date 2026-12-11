@@ -347,3 +347,6 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Guard.cached_ground_different_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.cached_ground_different_spec
+
+/-- info: 'RwLogVerified.Runtime.Term.GuardHead.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.GuardHead.step_spec

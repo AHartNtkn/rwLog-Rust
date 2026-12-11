@@ -1,6 +1,7 @@
 //! Indexed term views and finite-term unification over an immutable arena.
 
 pub mod ground;
+pub mod guard_head;
 mod unify;
 mod view;
 
