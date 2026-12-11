@@ -123,6 +123,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePublicationKey.commit_indexed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.commit_indexed_spec
 
+/-- info: 'RwLogVerified.RuntimePublication.commit_publication_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.commit_publication_step
+
+/-- info: 'RwLogVerified.RuntimePublication.commit_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.commit_covers
+
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.step_spec
 
