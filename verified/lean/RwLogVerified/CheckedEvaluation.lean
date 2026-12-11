@@ -52,6 +52,25 @@ theorem unfolding_evaluate_certified_preserves_closed (hnm : Function.Injective 
     exact hc.trans hclosed
   | true => simp [WP.spec_ok]
 
+theorem unfolding_evaluate_certified_represents_answers (hnm : Function.Injective nm)
+    (hnames : Function.Injective names) (session : eval.Unfolding)
+    (P : Program) (depth : Usize) (q : Rel) (e : eval.Expr) (flags : Slice Bool)
+    (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena e q)
+    (hroom : Room session.arena (roundBudget (nm none) P depth.val q)) :
+    eval.Unfolding.evaluate_certified session depth e flags ⦃ result next =>
+      ∃ spans, AnswersAt nm next.arena result.1 spans ⦄ := by
+  rw [eval.Unfolding.evaluate_certified]
+  step with certifies_empty_sound hnames hs.definitions hq flags as ⟨checked, _⟩
+  cases checked with
+  | false =>
+    rw [ite_eq_right (show (false : Bool) ≠ true by decide)]
+    refine WP.spec_mono (unfolding_evaluate_spec hnm session P depth q e hs hq hroom) ?_
+    rintro ⟨⟨_, _⟩, _⟩ ⟨_, _, _, ha, _, _, _⟩
+    exact ⟨_, ha⟩
+  | true =>
+    rw [ite_eq_left (show (true : Bool) = true by rfl), WP.spec_ok]
+    exact ⟨[], .nil⟩
+
 /-- The checked evaluator preserves the session invariant and the pair
 observation of the requested depth. Its completion flag is honest even
 when the checker establishes emptiness before the reference round closes. -/

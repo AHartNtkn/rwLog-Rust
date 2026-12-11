@@ -1,4 +1,4 @@
-import RwLogVerified.Search
+import RwLogVerified.SearchPolicy
 import RwLog.Optimized.EpochTrace
 
 /-!
@@ -17,150 +17,41 @@ open rwlog_core rwlog_core.search RwLog
 
 variable {nm : Option Nat → Sym} {names : Nat → Name}
 
-/-- Iterate the extracted Rust operation until the fuel or continuation is
-exhausted. An execution failure is retained by `Result`. -/
-def runSearch (state : search.Search) : Nat → Result (List search.SearchStep)
-  | 0 => ok []
-  | fuel + 1 => do
-    let event ← search.Search.advance state
-    match SearchStep.next event with
-    | none => ok [event]
-    | some next => do
-      let tail ← runSearch next fuel
-      ok (event :: tail)
+def unfoldingPolicy (nil : Sym) (P : Program) (q : Rel) : SearchPolicy P q where
+  advance := search.Search.advance
+  pairs depth := Answer.pairs P.sorts.interp (Naive.round P depth q).1
+  closes depth := (Naive.round P depth q).2 = true
+  budget depth := roundBudget nil P depth q
+  pairs_sound := Naive.round_pairs_subset P q
 
-/-- Each event keeps the arena in which its answer identifiers are read. -/
-def searchPairs (nm : Option Nat → Sym) (P : Program) (events : List search.SearchStep) : PRel :=
-  ⋃ event ∈ events, SearchStep.pairs nm P event
+/-- A finite observation of repeated Rust `advance` calls. -/
+abbrev runSearch (P : Program) (q : Rel) (nil : Sym) :=
+  runPolicy (unfoldingPolicy nil P q)
 
-def SearchCompleted (events : List search.SearchStep) : Prop :=
-  ∃ event ∈ events, SearchStep.isComplete event
+abbrev searchBudget (nil : Sym) (P : Program) (q : Rel) :=
+  (unfoldingPolicy nil P q).prefixBudget
 
-theorem searchPairs_cons (nm : Option Nat → Sym) (P : Program) (event : search.SearchStep)
-    (events : List search.SearchStep) :
-    searchPairs nm P (event :: events) = SearchStep.pairs nm P event ∪ searchPairs nm P events := by
-  ext p
-  simp only [searchPairs, Set.mem_iUnion, List.mem_cons, Set.mem_union]
-  constructor
-  · rintro ⟨other, rfl | h, hp⟩
-    · exact Or.inl hp
-    · exact Or.inr ⟨other, h, hp⟩
-  · exact fun h => h.elim (fun hp => ⟨event, Or.inl rfl, hp⟩)
-      (fun ⟨other, hm, hp⟩ => ⟨other, Or.inr hm, hp⟩)
-
-theorem event_pairs_subset {P : Program} {events : List search.SearchStep} {event : search.SearchStep}
-    (h : event ∈ events) : SearchStep.pairs nm P event ⊆ searchPairs nm P events := by
-  intro p hp
-  simp only [searchPairs, Set.mem_iUnion]
-  exact ⟨event, h, hp⟩
-
-/-- A sufficient arena tick allowance for all rounds in a finite prefix.
-This allowance is valid even when no cached result is reused. -/
-def searchBudget (nil : Sym) (P : Program) (q : Rel) (depth : Nat) : Nat → Nat
-  | 0 => 0
-  | fuel + 1 => roundBudget nil P depth q + searchBudget nil P q (depth + 1) fuel
-
-structure SearchPrefixCorrect (nm : Option Nat → Sym) (P : Program) (q : Rel)
-    (depth fuel : Nat) (events : List search.SearchStep) : Prop where
-  sound : searchPairs nm P events ⊆ P.pairs q
-  final_exact : ∀ event ∈ events, SearchStep.isComplete event → SearchStep.pairs nm P event = P.pairs q
-  covers : ∀ k < fuel, Answer.pairs P.sorts.interp (Naive.round P (depth + k) q).1 ⊆
-    searchPairs nm P events
-  completes : ∀ k < fuel, (Naive.round P (depth + k) q).2 = true → SearchCompleted events
+abbrev SearchPrefixCorrect (nm : Option Nat → Sym) (P : Program) (q : Rel) :=
+  PolicyPrefixCorrect nm (unfoldingPolicy (nm none) P q)
 
 theorem SearchPrefixCorrect.final_eq_emitted {P : Program} {q : Rel} {depth fuel : Nat}
     {events : List search.SearchStep} (h : SearchPrefixCorrect nm P q depth fuel events)
-    {event : search.SearchStep} (hm : event ∈ events) (hc : SearchStep.isComplete event) :
-    SearchStep.pairs nm P event = searchPairs nm P events := by
-  apply Set.Subset.antisymm (event_pairs_subset hm)
-  rw [h.final_exact event hm hc]
-  exact h.sound
+    {event : search.SearchStep} (hm : event ∈ events) (hc : event.isComplete) :
+    event.pairs nm P = searchPairs nm P events :=
+  PolicyPrefixCorrect.final_eq_emitted h hm hc
 
 theorem runSearch_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     {P : Program} {q : Rel} (state : search.Search) (fuel : Nat)
     (hs : SearchAt nm names P q state)
     (hdepth : state.depth.val + fuel ≤ Usize.max + 1)
     (hroom : Room state.unfolding.arena (searchBudget (nm none) P q state.depth.val fuel)) :
-    runSearch state fuel ⦃ events => SearchPrefixCorrect nm P q state.depth.val fuel events ⦄ := by
-  induction fuel generalizing state with
-  | zero =>
-    rw [runSearch, WP.spec_ok]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · simp [searchPairs]
-    · simp
-    · intro k hk
-      omega
-    · intro k hk
-      omega
-  | succ fuel ih =>
-    rw [runSearch]
-    have hallow : Room state.unfolding.arena (roundBudget (nm none) P state.depth.val q) :=
-      hroom.mono (by simp [searchBudget])
-    step with search_advance_spec hnm hnames state P q hs hallow as ⟨event, hevent⟩
-    cases hnext : SearchStep.next event with
-    | none =>
-      rw [WP.spec_ok]
-      have hsingle : searchPairs nm P [event] = SearchStep.pairs nm P event := by
-        rw [searchPairs_cons]
-        simp [searchPairs]
-      refine ⟨hsingle ▸ hevent.sound, ?_, ?_, ?_⟩
-      · intro e hm hc
-        obtain rfl := List.mem_singleton.mp hm
-        exact hevent.final_eq hc
-      · intro k hk
-        rw [hsingle]
-        by_cases hc : SearchStep.isComplete event
-        · rw [hevent.final_eq hc]
-          exact Naive.round_pairs_subset P q (state.depth.val + k)
-        · have hmax := hevent.depth_limit_of_next_none hnext hc
-          have hk0 : k = 0 := by omega
-          simp [hk0, hevent.pairs_eq]
-      · intro k hk hclosed
-        refine ⟨event, by simp, ?_⟩
-        by_contra hc
-        have hmax := hevent.depth_limit_of_next_none hnext hc
-        have hk0 : k = 0 := by omega
-        exact hc (hevent.closes (by simpa [hk0] using hclosed))
-    | some next =>
-      have hstep := hevent.next_depth hnext
-      have hticks : next.unfolding.arena.ticks.val ≤ state.unfolding.arena.ticks.val +
-          roundBudget (nm none) P state.depth.val q := by
-        cases event with
-        | Emitted d a continuation =>
-          simp only [SearchStep.next, Option.some.injEq] at hnext
-          subst next
-          exact hevent.ticks
-        | Complete d a session | DepthLimit d a session =>
-          simp [SearchStep.next] at hnext
-      have hremain : Room next.unfolding.arena (searchBudget (nm none) P q next.depth.val fuel) := by
-        rw [hstep]
-        rw [searchBudget] at hroom
-        have h := hroom.next hticks (Nat.le_add_right _ _)
-        simpa only [Nat.add_sub_cancel_left] using h
-      step with ih next (hevent.next_at hnext) (by omega) hremain as ⟨tail, htail⟩
-      refine ⟨?_, ?_, ?_, ?_⟩
-      · rw [searchPairs_cons]
-        exact Set.union_subset hevent.sound htail.sound
-      · intro e hm hc
-        rcases List.mem_cons.mp hm with rfl | hm
-        · exact hevent.final_eq hc
-        · exact htail.final_exact _ hm hc
-      · intro k hk
-        rw [searchPairs_cons]
-        cases k with
-        | zero =>
-          simp only [Nat.add_zero, ← hevent.pairs_eq]
-          exact Set.subset_union_left
-        | succ k =>
-          rw [show state.depth.val + (k + 1) = next.depth.val + k by omega]
-          exact (htail.covers k (by omega)).trans Set.subset_union_right
-      · intro k hk hclosed
-        cases k with
-        | zero => exact ⟨event, List.mem_cons_self, hevent.closes (by simpa using hclosed)⟩
-        | succ k =>
-          rw [show state.depth.val + (k + 1) = next.depth.val + k by omega] at hclosed
-          obtain ⟨e, hm, hc⟩ := htail.completes k (by omega) hclosed
-          exact ⟨e, List.mem_cons_of_mem _ hm, hc⟩
+    runSearch P q (nm none) state fuel
+      ⦃ events => SearchPrefixCorrect nm P q state.depth.val fuel events ⦄ := by
+  refine runPolicy_spec (unfoldingPolicy (nm none) P q) ?_ state fuel hs hdepth hroom
+  intro cursor hat hr
+  apply WP.spec_mono (search_advance_spec hnm hnames cursor P q hat hr)
+  intro event he
+  exact ⟨he.sound, he.pairs_eq.ge, he.final_eq, he.closes, he.ticks, he.status⟩
 
 /-- Each current source derivation has a sufficient finite prefix. Empty
 spans are covered even at prefix zero. Resource bounds are explicit in
@@ -170,7 +61,7 @@ theorem SearchPrefixCorrect.covers_derivation {P : Program} {q : Rel} {fuel : Na
     {depth : Nat} (hdepth : depth < fuel) {a : Span} (ha : DerivesN P depth q a) :
     a.denAt P.sorts.interp ⊆ searchPairs nm P events := by
   apply (show a.denAt P.sorts.interp ⊆ Answer.pairs P.sorts.interp (Naive.round P depth q).1 from ?_).trans
-    (by simpa using h.covers depth hdepth)
+    (by simpa only [Nat.zero_add, unfoldingPolicy] using h.covers depth hdepth)
   intro p hp
   simp only [Answer.pairs, Set.mem_iUnion]
   exact ⟨a, (Naive.mem_round P depth q a).2 ha, hp⟩
@@ -182,7 +73,7 @@ theorem startSearch_spec (hnm : Function.Injective nm) (hnames : Function.Inject
     (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q)
     (hdepth : fuel ≤ Usize.max + 1)
     (hroom : Room session.arena (searchBudget (nm none) P q 0 fuel)) :
-    (do let state ← search.Search.new session query; runSearch state fuel)
+    (do let state ← search.Search.new session query; runSearch P q (nm none) state fuel)
       ⦃ events => SearchPrefixCorrect nm P q 0 fuel events ⦄ := by
   step with search_new_spec hnames session P q query hs hq as ⟨state, hstate, hunfolding, _, hzero⟩
   have hr := runSearch_spec hnm hnames state fuel hstate (by simpa [hzero] using hdepth)
@@ -196,7 +87,8 @@ theorem search_preserves_naive_completion {P : Program} {q : Rel}
     (hn : Naive.runtime.Terminates P q) :
     ∃ fuel, ∀ {events}, SearchPrefixCorrect nm P q 0 fuel events → SearchCompleted events := by
   obtain ⟨depth, hclosed⟩ := Naive.terminates_iff_closedRound.mp hn
-  exact ⟨depth + 1, fun h => h.completes depth (Nat.lt_succ_self _) (by simpa using hclosed)⟩
+  exact ⟨depth + 1, fun h => h.completes depth (Nat.lt_succ_self _)
+    (by simpa only [Nat.zero_add, unfoldingPolicy] using hclosed)⟩
 
 /-- Each finite current-source derivation gives a prefix that covers its
 entire span, using no rounds for an empty span. -/
@@ -222,7 +114,7 @@ theorem startSearch_preserves_naive_completion (hnm : Function.Injective nm)
     (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q)
     (hn : Naive.runtime.Terminates P q) :
     ∃ fuel, fuel ≤ Usize.max + 1 → Room session.arena (searchBudget (nm none) P q 0 fuel) →
-      (do let state ← search.Search.new session query; runSearch state fuel) ⦃ SearchCompleted ⦄ := by
+      (do let state ← search.Search.new session query; runSearch P q (nm none) state fuel) ⦃ SearchCompleted ⦄ := by
   obtain ⟨fuel, hcomplete⟩ := search_preserves_naive_completion (nm := nm) hn
   refine ⟨fuel, fun hdepth hroom => WP.spec_mono
     (startSearch_spec hnm hnames session query fuel hs hq hdepth hroom) ?_⟩
@@ -237,7 +129,7 @@ theorem startSearch_covers_derivable (hnm : Function.Injective nm)
     (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q)
     (ha : Derives P q a) :
     ∃ fuel, fuel ≤ Usize.max + 1 → Room session.arena (searchBudget (nm none) P q 0 fuel) →
-      (do let state ← search.Search.new session query; runSearch state fuel)
+      (do let state ← search.Search.new session query; runSearch P q (nm none) state fuel)
         ⦃ events => a.denAt P.sorts.interp ⊆ searchPairs nm P events ⦄ := by
   obtain ⟨fuel, hcover⟩ := search_covers_derivable (nm := nm) ha
   refine ⟨fuel, fun hdepth hroom => WP.spec_mono

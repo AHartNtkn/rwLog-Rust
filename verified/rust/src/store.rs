@@ -126,6 +126,15 @@ impl Store {
         self.nodes[id.0]
     }
 
+    /// Read an identifier without indexing beyond this arena.
+    pub fn inspect(&mut self, id: TermId) -> Option<Node> {
+        if id.0 < self.nodes.len() {
+            Some(self.read(id))
+        } else {
+            None
+        }
+    }
+
     /// Are the two identifiers the same identifier? One tick.
     pub fn same(&mut self, a: TermId, b: TermId) -> bool {
         self.tick();

@@ -1,6 +1,6 @@
 //! A resumable driver for depth-bounded symbolic rounds.
 
-use crate::eval::{Answers, Expr, Unfolding};
+use crate::{eval::{append, Answers, Expr, Unfolding}, store::{Node, TermId}};
 
 /// One immutable query and the unfolding cache of its program snapshot.
 pub struct Search {
@@ -88,6 +88,23 @@ impl Search {
         } = self;
         let ((answers, closed), unfolding) = unfolding.evaluate_certified(depth, &query, &flags);
         finish_round(unfolding, query, depth, flags, answers, closed)
+    }
+
+    /// Also service the pinned normalization round when unfolding is open.
+    pub fn advance_pinned(self) -> SearchStep {
+        let Self { unfolding, query, depth, flags } = self;
+        let ((answers, closed), unfolding) = unfolding.evaluate_certified(depth, &query, &flags);
+        if closed {
+            return finish_round(unfolding, query, depth, flags, answers, true);
+        }
+        let ((pinned, closed), unfolding) = unfolding.evaluate_epoch(depth, &query);
+        let report = if closed { pinned } else { append(answers, pinned) };
+        finish_round(unfolding, query, depth, flags, report, closed)
+    }
+
+    /// Read a term from this continuation's arena, including emitted spans.
+    pub fn inspect(&mut self, term: TermId) -> Option<Node> {
+        self.unfolding.inspect(term)
     }
 
     /// Try caller-supplied flags for this round. The continuation keeps

@@ -21,50 +21,75 @@ set_option maxRecDepth 2048
 
 namespace rwlog_core
 
-/-- [rwlog_core::eval::append]:
-    Source: 'src/eval.rs', lines 23:0-28:1 -/
-def eval.append
-  (left : eval.Answers) (right : eval.Answers) : Result eval.Answers := do
-  match left with
-  | eval.Answers.Nil => ok right
-  | eval.Answers.Cons value rest =>
-    let a ← eval.append rest right
-    ok (eval.Answers.Cons value a)
-partial_fixpoint
-
-/-- [rwlog_core::eval::converse]:
-    Source: 'src/eval.rs', lines 30:0-42:1 -/
-def eval.converse (answers : eval.Answers) : Result eval.Answers := do
-  match answers with
-  | eval.Answers.Nil => ok eval.Answers.Nil
-  | eval.Answers.Cons value rest =>
-    let a ← eval.converse rest
-    ok (eval.Answers.Cons { value with l := value.r, r := value.l } a)
-partial_fixpoint
-
-/-- [rwlog_core::eval::{impl core::clone::Clone for rwlog_core::eval::Operation}::clone]:
-    Source: 'src/eval.rs', lines 44:9-44:14
+/-- [rwlog_core::epoch_complete::{impl core::clone::Clone for rwlog_core::epoch_complete::Operation}::clone]:
+    Source: 'src/epoch_complete.rs', lines 25:9-25:14
     Visibility: public -/
-def eval.Operation.Insts.CoreCloneClone.clone
-  (self : eval.Operation) : Result eval.Operation := do
+def epoch_complete.Operation.Insts.CoreCloneClone.clone
+  (self : epoch_complete.Operation) : Result epoch_complete.Operation := do
   ok self
 
-/-- Trait implementation: [rwlog_core::eval::{impl core::clone::Clone for rwlog_core::eval::Operation}]
-    Source: 'src/eval.rs', lines 44:9-44:14 -/
+/-- Trait implementation: [rwlog_core::epoch_complete::{impl core::clone::Clone for rwlog_core::epoch_complete::Operation}]
+    Source: 'src/epoch_complete.rs', lines 25:9-25:14 -/
 @[reducible]
-def eval.Operation.Insts.CoreCloneClone : core.clone.Clone eval.Operation := {
-  clone := eval.Operation.Insts.CoreCloneClone.clone
+def epoch_complete.Operation.Insts.CoreCloneClone : core.clone.Clone
+  epoch_complete.Operation := {
+  clone := epoch_complete.Operation.Insts.CoreCloneClone.clone
 }
 
-/-- Trait implementation: [rwlog_core::eval::{impl core::marker::Copy for rwlog_core::eval::Operation}]
-    Source: 'src/eval.rs', lines 44:16-44:20 -/
+/-- Trait implementation: [rwlog_core::epoch_complete::{impl core::marker::Copy for rwlog_core::epoch_complete::Operation}]
+    Source: 'src/epoch_complete.rs', lines 25:16-25:20 -/
 @[reducible]
-def eval.Operation.Insts.CoreMarkerCopy : core.marker.Copy eval.Operation := {
-  cloneInst := eval.Operation.Insts.CoreCloneClone
+def epoch_complete.Operation.Insts.CoreMarkerCopy : core.marker.Copy
+  epoch_complete.Operation := {
+  cloneInst := epoch_complete.Operation.Insts.CoreCloneClone
 }
+
+mutual
+
+/-- [rwlog_core::epoch_complete::copy_factor]:
+    Source: 'src/epoch_complete.rs', lines 31:0-39:1 -/
+def epoch_complete.copy_factor
+  (factor : epoch_complete.Factor) : Result epoch_complete.Factor := do
+  match factor with
+  | epoch_complete.Factor.Span _ => ok factor
+  | epoch_complete.Factor.Pending => ok epoch_complete.Factor.Pending
+  | epoch_complete.Factor.Both left right =>
+    let c ← epoch_complete.copy_chain left
+    let c1 ← epoch_complete.copy_chain right
+    ok (epoch_complete.Factor.Both c c1)
+partial_fixpoint
+
+/-- [rwlog_core::epoch_complete::copy_chain]:
+    Source: 'src/epoch_complete.rs', lines 41:0-46:1 -/
+def epoch_complete.copy_chain
+  (chain : epoch_complete.Chain) : Result epoch_complete.Chain := do
+  match chain with
+  | epoch_complete.Chain.Last factor =>
+    let f ← epoch_complete.copy_factor factor
+    ok (epoch_complete.Chain.Last f)
+  | epoch_complete.Chain.More factor rest =>
+    let f ← epoch_complete.copy_factor factor
+    let c ← epoch_complete.copy_chain rest
+    ok (epoch_complete.Chain.More f c)
+partial_fixpoint
+
+end
+
+/-- [rwlog_core::epoch_complete::append]:
+    Source: 'src/epoch_complete.rs', lines 48:0-53:1 -/
+def epoch_complete.append
+  (left : epoch_complete.Products) (right : epoch_complete.Products) :
+  Result epoch_complete.Products
+  := do
+  match left with
+  | epoch_complete.Products.Nil => ok right
+  | epoch_complete.Products.Cons chain rest =>
+    let p ← epoch_complete.append rest right
+    ok (epoch_complete.Products.Cons chain p)
+partial_fixpoint
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::is_var]:
-    Source: 'src/store.rs', lines 173:4-182:5 -/
+    Source: 'src/store.rs', lines 182:4-191:5 -/
 def store.Store.is_var
   (self : store.Store) (a : store.TermId) : Result Bool := do
   let n ←
@@ -79,7 +104,7 @@ def store.Store.is_var
   | store.Node.Nil => ok false
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::kid]:
-    Source: 'src/store.rs', lines 143:4-153:5 -/
+    Source: 'src/store.rs', lines 152:4-162:5 -/
 def store.Store.kid
   (self : store.Store) (p : Std.Usize) (d : Std.Usize) :
   Result (Std.Usize × store.Store)
@@ -103,7 +128,7 @@ def store.Store.kid
     ok (n, { self with trie := v1 })
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::digits]:
-    Source: 'src/store.rs', lines 157:4-164:5 -/
+    Source: 'src/store.rs', lines 166:4-173:5 -/
 def store.Store.digits
   (self : store.Store) (p : Std.Usize) (x : Std.Usize) :
   Result (Std.Usize × store.Store)
@@ -118,7 +143,7 @@ def store.Store.digits
 partial_fixpoint
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::word]:
-    Source: 'src/store.rs', lines 168:4-171:5 -/
+    Source: 'src/store.rs', lines 177:4-180:5 -/
 def store.Store.word
   (self : store.Store) (p : Std.Usize) (x : Std.Usize) :
   Result (Std.Usize × store.Store)
@@ -127,7 +152,7 @@ def store.Store.word
   store.Store.kid self1 q 16#usize
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::path]:
-    Source: 'src/store.rs', lines 187:4-220:5 -/
+    Source: 'src/store.rs', lines 196:4-229:5 -/
 def store.Store.path
   (self : store.Store) (n : store.Node) :
   Result ((store.Node × Std.Usize) × store.Store)
@@ -173,7 +198,7 @@ def store.Store.path
     ok ((store.Node.Nil, i), self1)
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::intern]:
-    Source: 'src/store.rs', lines 224:4-236:5 -/
+    Source: 'src/store.rs', lines 233:4-245:5 -/
 def store.Store.intern
   (self : store.Store) (n : store.Node) :
   Result (store.TermId × store.Store)
@@ -206,7 +231,7 @@ def store.Store.tick (self : store.Store) : Result store.Store := do
   ok { self with ticks := i }
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::alloc]:
-    Source: 'src/store.rs', lines 241:4-244:5
+    Source: 'src/store.rs', lines 250:4-253:5
     Visibility: public -/
 def store.Store.alloc
   (self : store.Store) (n : store.Node) :
@@ -271,7 +296,7 @@ def span.unpack
   | store.Node.Nil => fail panic
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::same]:
-    Source: 'src/store.rs', lines 130:4-133:5
+    Source: 'src/store.rs', lines 139:4-142:5
     Visibility: public -/
 def store.Store.same
   (self : store.Store) (a : store.TermId) (b : store.TermId) :
@@ -296,7 +321,7 @@ def term.leaf
     else ok (p, s1)
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::set_cell]:
-    Source: 'src/store.rs', lines 265:4-276:5 -/
+    Source: 'src/store.rs', lines 274:4-285:5 -/
 def store.Store.set_cell
   (self : store.Store) (t : store.Tbl) (k : store.TermId) (v : Std.Usize) :
   Result store.Store
@@ -324,7 +349,7 @@ def store.Store.set_cell
     ok { self with slots := v2 }
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::set]:
-    Source: 'src/store.rs', lines 290:4-293:5
+    Source: 'src/store.rs', lines 299:4-302:5
     Visibility: public -/
 def store.Store.set
   (self : store.Store) (t : store.Tbl) (k : store.TermId) (v : store.TermId) :
@@ -334,7 +359,7 @@ def store.Store.set
   store.Store.set_cell self1 t k v
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::cell]:
-    Source: 'src/store.rs', lines 257:4-263:5 -/
+    Source: 'src/store.rs', lines 266:4-272:5 -/
 def store.Store.cell
   (self : store.Store) (t : store.Tbl) (k : store.TermId) :
   Result (Bool × Std.Usize)
@@ -347,7 +372,7 @@ def store.Store.cell
   | store.Tbl.B => ok (sl.eb = self.eb, sl.vb)
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::get]:
-    Source: 'src/store.rs', lines 279:4-287:5
+    Source: 'src/store.rs', lines 288:4-296:5
     Visibility: public -/
 def store.Store.get
   (self : store.Store) (t : store.Tbl) (k : store.TermId) :
@@ -395,7 +420,7 @@ def term.rebuild
 partial_fixpoint
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::clear]:
-    Source: 'src/store.rs', lines 247:4-253:5
+    Source: 'src/store.rs', lines 256:4-262:5
     Visibility: public -/
 def store.Store.clear
   (self : store.Store) (t : store.Tbl) : Result store.Store := do
@@ -407,7 +432,7 @@ def store.Store.clear
                    ok { self1 with eb := i }
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::set_flag]:
-    Source: 'src/store.rs', lines 307:4-311:5
+    Source: 'src/store.rs', lines 316:4-320:5
     Visibility: public -/
 def store.Store.set_flag
   (self : store.Store) (t : store.Tbl) (k : store.TermId) (b : Bool) :
@@ -420,7 +445,7 @@ def store.Store.set_flag
   store.Store.set_cell self1 t k v
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::get_flag]:
-    Source: 'src/store.rs', lines 296:4-304:5
+    Source: 'src/store.rs', lines 305:4-313:5
     Visibility: public -/
 def store.Store.get_flag
   (self : store.Store) (t : store.Tbl) (k : store.TermId) :
@@ -630,6 +655,96 @@ def span.rename
   let (c, s4) ← term.rebuild s3 f x.c
   ok ({ l, r, c }, s4)
 
+/-- [rwlog_core::span::compose]:
+    Source: 'src/span.rs', lines 154:0-163:1
+    Visibility: public -/
+def span.compose
+  (s : store.Store) (x : span.Span) (y : span.Span) :
+  Result ((Option span.Span) × store.Store)
+  := do
+  let (a, s1) ← span.rename s term.Leaf.Left x
+  let (b, s2) ← span.rename s1 term.Leaf.Right y
+  let (c, s3) ← term.append s2 a.c b.c
+  let (out, s4) ← span.pack s3 a.l b.r c
+  let (nil, s5) ← store.Store.alloc s4 store.Node.Nil
+  let (e, s6) ← store.Store.alloc s5 (store.Node.App a.r b.l)
+  let (eqs, s7) ← store.Store.alloc s6 (store.Node.App e nil)
+  span.finish s7 eqs out
+
+/-- [rwlog_core::epoch_complete::join_seq]:
+    Source: 'src/epoch_complete.rs', lines 56:0-79:1 -/
+def epoch_complete.join_seq
+  (arena : store.Store) (left : epoch_complete.Chain)
+  (right : epoch_complete.Chain) :
+  Result ((Option epoch_complete.Chain) × store.Store)
+  := do
+  match left with
+  | epoch_complete.Chain.Last f =>
+    match right with
+    | epoch_complete.Chain.Last f1 =>
+      match f with
+      | epoch_complete.Factor.Span a =>
+        match f1 with
+        | epoch_complete.Factor.Span b =>
+          let (o, arena1) ← span.compose arena a b
+          match o with
+          | none => ok (none, arena1)
+          | some span =>
+            ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Span
+              span)), arena1)
+        | epoch_complete.Factor.Pending =>
+          let f2 ← epoch_complete.copy_factor f
+          let c ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.More f2 c), arena)
+        | epoch_complete.Factor.Both _ _ =>
+          let f2 ← epoch_complete.copy_factor f
+          let c ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.More f2 c), arena)
+      | epoch_complete.Factor.Pending =>
+        let f2 ← epoch_complete.copy_factor epoch_complete.Factor.Pending
+        let c ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.More f2 c), arena)
+      | epoch_complete.Factor.Both _ _ =>
+        let f2 ← epoch_complete.copy_factor f
+        let c ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.More f2 c), arena)
+    | epoch_complete.Chain.More f1 rest =>
+      match f with
+      | epoch_complete.Factor.Span a =>
+        match f1 with
+        | epoch_complete.Factor.Span b =>
+          let (o, arena1) ← span.compose arena a b
+          match o with
+          | none => ok (none, arena1)
+          | some span =>
+            let c ← epoch_complete.copy_chain rest
+            ok (some (epoch_complete.Chain.More (epoch_complete.Factor.Span
+              span) c), arena1)
+        | epoch_complete.Factor.Pending =>
+          let f2 ← epoch_complete.copy_factor f
+          let c ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.More f2 c), arena)
+        | epoch_complete.Factor.Both _ _ =>
+          let f2 ← epoch_complete.copy_factor f
+          let c ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.More f2 c), arena)
+      | epoch_complete.Factor.Pending =>
+        let f2 ← epoch_complete.copy_factor epoch_complete.Factor.Pending
+        let c ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.More f2 c), arena)
+      | epoch_complete.Factor.Both _ _ =>
+        let f2 ← epoch_complete.copy_factor f
+        let c ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.More f2 c), arena)
+  | epoch_complete.Chain.More factor rest =>
+    let (o, arena1) ← epoch_complete.join_seq arena rest right
+    match o with
+    | none => ok (none, arena1)
+    | some joined =>
+      let f ← epoch_complete.copy_factor factor
+      ok (some (epoch_complete.Chain.More f joined), arena1)
+partial_fixpoint
+
 /-- [rwlog_core::span::meet]:
     Source: 'src/span.rs', lines 166:0-177:1
     Visibility: public -/
@@ -648,21 +763,232 @@ def span.meet
   let (eqs, s9) ← store.Store.alloc s8 (store.Node.App e1 r2)
   span.finish s9 eqs out
 
-/-- [rwlog_core::span::compose]:
-    Source: 'src/span.rs', lines 154:0-163:1
-    Visibility: public -/
-def span.compose
-  (s : store.Store) (x : span.Span) (y : span.Span) :
-  Result ((Option span.Span) × store.Store)
+/-- [rwlog_core::epoch_complete::mk_and]:
+    Source: 'src/epoch_complete.rs', lines 81:0-92:1 -/
+def epoch_complete.mk_and
+  (arena : store.Store) (left : epoch_complete.Chain)
+  (right : epoch_complete.Chain) :
+  Result ((Option epoch_complete.Chain) × store.Store)
   := do
-  let (a, s1) ← span.rename s term.Leaf.Left x
-  let (b, s2) ← span.rename s1 term.Leaf.Right y
-  let (c, s3) ← term.append s2 a.c b.c
-  let (out, s4) ← span.pack s3 a.l b.r c
-  let (nil, s5) ← store.Store.alloc s4 store.Node.Nil
-  let (e, s6) ← store.Store.alloc s5 (store.Node.App a.r b.l)
-  let (eqs, s7) ← store.Store.alloc s6 (store.Node.App e nil)
-  span.finish s7 eqs out
+  match left with
+  | epoch_complete.Chain.Last f =>
+    match right with
+    | epoch_complete.Chain.Last f1 =>
+      match f with
+      | epoch_complete.Factor.Span a =>
+        match f1 with
+        | epoch_complete.Factor.Span b =>
+          let (o, arena1) ← span.meet arena a b
+          match o with
+          | none => ok (none, arena1)
+          | some span =>
+            ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Span
+              span)), arena1)
+        | epoch_complete.Factor.Pending =>
+          let c ← epoch_complete.copy_chain left
+          let c1 ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c
+            c1)), arena)
+        | epoch_complete.Factor.Both _ _ =>
+          let c ← epoch_complete.copy_chain left
+          let c1 ← epoch_complete.copy_chain right
+          ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c
+            c1)), arena)
+      | epoch_complete.Factor.Pending =>
+        let c ← epoch_complete.copy_chain left
+        let c1 ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c c1)),
+          arena)
+      | epoch_complete.Factor.Both _ _ =>
+        let c ← epoch_complete.copy_chain left
+        let c1 ← epoch_complete.copy_chain right
+        ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c c1)),
+          arena)
+    | epoch_complete.Chain.More _ _ =>
+      let c ← epoch_complete.copy_chain left
+      let c1 ← epoch_complete.copy_chain right
+      ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c c1)),
+        arena)
+  | epoch_complete.Chain.More _ _ =>
+    let c ← epoch_complete.copy_chain left
+    let c1 ← epoch_complete.copy_chain right
+    ok (some (epoch_complete.Chain.Last (epoch_complete.Factor.Both c c1)),
+      arena)
+
+/-- [rwlog_core::epoch_complete::row]:
+    Source: 'src/epoch_complete.rs', lines 94:0-109:1 -/
+def epoch_complete.row
+  (arena : store.Store) (op : epoch_complete.Operation)
+  (left : epoch_complete.Chain) (right : epoch_complete.Products) :
+  Result (epoch_complete.Products × store.Store)
+  := do
+  match right with
+  | epoch_complete.Products.Nil => ok (epoch_complete.Products.Nil, arena)
+  | epoch_complete.Products.Cons chain rest =>
+    let (arena1, joined) ←
+      match op with
+      | epoch_complete.Operation.Seq =>
+        do
+        let (joined1, arena2) ← epoch_complete.join_seq arena left chain
+        ok (arena2, joined1)
+      | epoch_complete.Operation.And =>
+        do
+        let (joined1, arena2) ← epoch_complete.mk_and arena left chain
+        ok (arena2, joined1)
+    let (tail, arena2) ← epoch_complete.row arena1 op left rest
+    match joined with
+    | none => ok (tail, arena2)
+    | some chain1 => ok (epoch_complete.Products.Cons chain1 tail, arena2)
+partial_fixpoint
+
+/-- [rwlog_core::epoch_complete::product]:
+    Source: 'src/epoch_complete.rs', lines 111:0-120:1 -/
+def epoch_complete.product
+  (arena : store.Store) (op : epoch_complete.Operation)
+  (left : epoch_complete.Products) (right : epoch_complete.Products) :
+  Result (epoch_complete.Products × store.Store)
+  := do
+  match left with
+  | epoch_complete.Products.Nil => ok (epoch_complete.Products.Nil, arena)
+  | epoch_complete.Products.Cons chain rest =>
+    let (head, arena1) ← epoch_complete.row arena op chain right
+    let (tail, arena2) ← epoch_complete.product arena1 op rest right
+    let p ← epoch_complete.append head tail
+    ok (p, arena2)
+partial_fixpoint
+
+/-- [rwlog_core::epoch_complete::normalize]:
+    Source: 'src/epoch_complete.rs', lines 122:0-175:1 -/
+def epoch_complete.normalize
+  (arena : store.Store) (definitions : Slice eval.Expr) (depth : Std.Usize)
+  (neg : Bool) (query : eval.Expr) :
+  Result (epoch_complete.Products × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok (epoch_complete.Products.Nil, arena)
+  | eval.Expr.Span span =>
+    let value ←
+      if neg
+      then ok { span with l := span.r, r := span.l }
+      else ok span
+    ok (epoch_complete.Products.Cons (epoch_complete.Chain.Last
+      (epoch_complete.Factor.Span value)) epoch_complete.Products.Nil, arena)
+  | eval.Expr.Or left right =>
+    let (a, arena1) ←
+      epoch_complete.normalize arena definitions depth neg left
+    let (b, arena2) ←
+      epoch_complete.normalize arena1 definitions depth neg right
+    let p ← epoch_complete.append a b
+    ok (p, arena2)
+  | eval.Expr.Seq left right =>
+    if neg
+    then
+      let (a, arena1) ←
+        epoch_complete.normalize arena definitions depth true right
+      let (b, arena2) ←
+        epoch_complete.normalize arena1 definitions depth true left
+      epoch_complete.product arena2 epoch_complete.Operation.Seq a b
+    else
+      let (a, arena1) ←
+        epoch_complete.normalize arena definitions depth false left
+      let (b, arena2) ←
+        epoch_complete.normalize arena1 definitions depth false right
+      epoch_complete.product arena2 epoch_complete.Operation.Seq a b
+  | eval.Expr.And left right =>
+    let (a, arena1) ←
+      epoch_complete.normalize arena definitions depth neg left
+    let (b, arena2) ←
+      epoch_complete.normalize arena1 definitions depth neg right
+    epoch_complete.product arena2 epoch_complete.Operation.And a b
+  | eval.Expr.Conv inner =>
+    epoch_complete.normalize arena definitions depth (¬ neg) inner
+  | eval.Expr.Call index =>
+    if depth = 0#usize
+    then
+      ok (epoch_complete.Products.Cons (epoch_complete.Chain.Last
+        epoch_complete.Factor.Pending) epoch_complete.Products.Nil, arena)
+    else
+      let i := Slice.len definitions
+      if index < i
+      then
+        let i1 ← depth - 1#usize
+        let e ← Slice.index_usize definitions index
+        epoch_complete.normalize arena definitions i1 neg e
+      else ok (epoch_complete.Products.Nil, arena)
+partial_fixpoint
+
+/-- [rwlog_core::epoch_complete::collect]:
+    Source: 'src/epoch_complete.rs', lines 177:0-191:1 -/
+def epoch_complete.collect
+  (products : epoch_complete.Products) : Result (eval.Answers × Bool) := do
+  match products with
+  | epoch_complete.Products.Nil => ok (eval.Answers.Nil, true)
+  | epoch_complete.Products.Cons chain rest =>
+    let (answers, closed) ← epoch_complete.collect rest
+    match chain with
+    | epoch_complete.Chain.Last f =>
+      match f with
+      | epoch_complete.Factor.Span span =>
+        ok (eval.Answers.Cons span answers, closed)
+      | epoch_complete.Factor.Pending => ok (answers, false)
+      | epoch_complete.Factor.Both _ _ => ok (answers, false)
+    | epoch_complete.Chain.More _ _ => ok (answers, false)
+partial_fixpoint
+
+/-- [rwlog_core::epoch_complete::round]:
+    Source: 'src/epoch_complete.rs', lines 196:0-204:1
+    Visibility: public -/
+def epoch_complete.round
+  (arena : store.Store) (definitions : Slice eval.Expr) (depth : Std.Usize)
+  (query : eval.Expr) :
+  Result ((eval.Answers × Bool) × store.Store)
+  := do
+  let (products, arena1) ←
+    epoch_complete.normalize arena definitions depth false query
+  let p ← epoch_complete.collect products
+  ok (p, arena1)
+
+/-- [rwlog_core::eval::append]:
+    Source: 'src/eval.rs', lines 23:0-28:1 -/
+def eval.append
+  (left : eval.Answers) (right : eval.Answers) : Result eval.Answers := do
+  match left with
+  | eval.Answers.Nil => ok right
+  | eval.Answers.Cons value rest =>
+    let a ← eval.append rest right
+    ok (eval.Answers.Cons value a)
+partial_fixpoint
+
+/-- [rwlog_core::eval::converse]:
+    Source: 'src/eval.rs', lines 30:0-42:1 -/
+def eval.converse (answers : eval.Answers) : Result eval.Answers := do
+  match answers with
+  | eval.Answers.Nil => ok eval.Answers.Nil
+  | eval.Answers.Cons value rest =>
+    let a ← eval.converse rest
+    ok (eval.Answers.Cons { value with l := value.r, r := value.l } a)
+partial_fixpoint
+
+/-- [rwlog_core::eval::{impl core::clone::Clone for rwlog_core::eval::Operation}::clone]:
+    Source: 'src/eval.rs', lines 44:9-44:14
+    Visibility: public -/
+def eval.Operation.Insts.CoreCloneClone.clone
+  (self : eval.Operation) : Result eval.Operation := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::eval::{impl core::clone::Clone for rwlog_core::eval::Operation}]
+    Source: 'src/eval.rs', lines 44:9-44:14 -/
+@[reducible]
+def eval.Operation.Insts.CoreCloneClone : core.clone.Clone eval.Operation := {
+  clone := eval.Operation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::eval::{impl core::marker::Copy for rwlog_core::eval::Operation}]
+    Source: 'src/eval.rs', lines 44:16-44:20 -/
+@[reducible]
+def eval.Operation.Insts.CoreMarkerCopy : core.marker.Copy eval.Operation := {
+  cloneInst := eval.Operation.Insts.CoreCloneClone
+}
 
 /-- [rwlog_core::eval::row]:
     Source: 'src/eval.rs', lines 50:0-65:1 -/
@@ -1051,6 +1377,40 @@ def eval.Unfolding.infer_productivity
   let s := alloc.vec.Vec.deref self.definitions
   productivity_infer.infer s
 
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_epoch]:
+    Source: 'src/eval.rs', lines 250:4-254:5
+    Visibility: public -/
+def eval.Unfolding.evaluate_epoch
+  (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr) :
+  Result ((eval.Answers × Bool) × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let (round, arena) ← epoch_complete.round self.arena s depth query
+  ok (round, { self with arena })
+
+/-- [rwlog_core::store::{rwlog_core::store::Store}::inspect]:
+    Source: 'src/store.rs', lines 130:4-136:5
+    Visibility: public -/
+def store.Store.inspect
+  (self : store.Store) (id : store.TermId) :
+  Result ((Option store.Node) × store.Store)
+  := do
+  let i := alloc.vec.Vec.len self.nodes
+  if id < i
+  then let (n, self1) ← store.Store.read self id
+       ok (some n, self1)
+  else ok (none, self)
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::inspect]:
+    Source: 'src/eval.rs', lines 257:4-259:5
+    Visibility: public -/
+def eval.Unfolding.inspect
+  (self : eval.Unfolding) (term : store.TermId) :
+  Result ((Option store.Node) × eval.Unfolding)
+  := do
+  let (o, s) ← store.Store.inspect self.arena term
+  ok (o, { self with arena := s })
+
 /-- [rwlog_core::productivity::check_suffix]:
     Source: 'src/productivity.rs', lines 18:0-26:1 -/
 def productivity.check_suffix
@@ -1098,7 +1458,7 @@ def productivity.certifies_empty
     else ok false
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_certified]:
-    Source: 'src/eval.rs', lines 250:4-261:5
+    Source: 'src/eval.rs', lines 262:4-273:5
     Visibility: public -/
 def eval.Unfolding.evaluate_certified
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr)
@@ -1267,7 +1627,7 @@ def graded.graded_answers
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_graded]:
-    Source: 'src/eval.rs', lines 264:4-283:5
+    Source: 'src/eval.rs', lines 276:4-295:5
     Visibility: public -/
 def eval.Unfolding.evaluate_graded
   (self : eval.Unfolding) (budget : Std.Usize) (query : eval.Expr) :
@@ -1284,17 +1644,381 @@ def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
   ok self.ticks
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
-    Source: 'src/eval.rs', lines 286:4-288:5
+    Source: 'src/eval.rs', lines 298:4-300:5
     Visibility: public -/
 def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
-    Source: 'src/eval.rs', lines 291:4-293:5
+    Source: 'src/eval.rs', lines 303:4-305:5
     Visibility: public -/
 def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
   ok self.arena
+
+/-- [rwlog_core::finite_closure::MAX_PAIR_SLOTS]
+    Source: 'src/finite_closure.rs', lines 14:0-14:79 -/
+@[global_simps, irreducible]
+def finite_closure.MAX_PAIR_SLOTS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  let i1 ← lift (UScalar.cast .Usize core.num.Usize.BITS)
+  let i2 ← i1 / 4#usize
+  i / i2
+
+/-- [rwlog_core::finite_closure::fits_capacity]:
+    Source: 'src/finite_closure.rs', lines 16:0-18:1 -/
+def finite_closure.fits_capacity
+  (vertices : Std.Usize) (pair_capacity : Std.Usize) : Result Bool := do
+  if vertices = 0#usize
+  then ok true
+  else let i ← pair_capacity / vertices
+       ok (vertices <= i)
+
+/-- [rwlog_core::finite_closure::valid_facts]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 22:4-30:1 -/
+@[rust_loop_body]
+def finite_closure.valid_facts_loop.body
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len facts
+  if index < i
+  then
+    let p ← Slice.index_usize facts index
+    let (source, _) := p
+    let (_, target) := p
+    if source >= vertices
+    then ok (done false)
+    else
+      if target >= vertices
+      then ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_core::finite_closure::valid_facts]: loop 0:
+    Source: 'src/finite_closure.rs', lines 22:4-30:1 -/
+@[rust_loop]
+def finite_closure.valid_facts_loop
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Std.Usize)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => finite_closure.valid_facts_loop.body facts vertices index1)
+    index
+
+/-- [rwlog_core::finite_closure::valid_facts]:
+    Source: 'src/finite_closure.rs', lines 20:0-30:1 -/
+@[reducible]
+def finite_closure.valid_facts
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Std.Usize) :
+  Result Bool
+  := do
+  finite_closure.valid_facts_loop facts vertices 0#usize
+
+/-- [rwlog_core::finite_closure::empty_rows]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 34:4-36:5 -/
+@[rust_loop_body]
+def finite_closure.empty_rows_loop.body
+  (vertices : Std.Usize) (rows : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (ControlFlow (alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (alloc.vec.Vec
+    (alloc.vec.Vec Std.Usize)))
+  := do
+  let i := alloc.vec.Vec.len rows
+  if i < vertices
+  then
+    let rows1 ← alloc.vec.Vec.push rows (alloc.vec.Vec.new Std.Usize)
+    ok (cont rows1)
+  else ok (done rows)
+
+/-- [rwlog_core::finite_closure::empty_rows]: loop 0:
+    Source: 'src/finite_closure.rs', lines 34:4-36:5 -/
+@[rust_loop]
+def finite_closure.empty_rows_loop
+  (vertices : Std.Usize) (rows : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun rows1 => finite_closure.empty_rows_loop.body vertices rows1)
+    rows
+
+/-- [rwlog_core::finite_closure::empty_rows]:
+    Source: 'src/finite_closure.rs', lines 32:0-38:1 -/
+@[reducible]
+def finite_closure.empty_rows
+  (vertices : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  finite_closure.empty_rows_loop vertices (alloc.vec.Vec.new (alloc.vec.Vec
+    Std.Usize))
+
+/-- [rwlog_core::finite_closure::adjacency]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 43:4-47:5 -/
+@[rust_loop_body]
+def finite_closure.adjacency_loop.body
+  (edges : Slice (Std.Usize × Std.Usize))
+  (rows : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.Usize)) × Std.Usize)
+    (alloc.vec.Vec (alloc.vec.Vec Std.Usize)))
+  := do
+  let i := Slice.len edges
+  if index < i
+  then
+    let p ← Slice.index_usize edges index
+    let (source, _) := p
+    let (_, target) := p
+    let (v, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Std.Usize)) rows source
+    let v1 ← alloc.vec.Vec.push v target
+    let index1 ← index + 1#usize
+    let rows1 := index_mut_back v1
+    ok (cont (rows1, index1))
+  else ok (done rows)
+
+/-- [rwlog_core::finite_closure::adjacency]: loop 0:
+    Source: 'src/finite_closure.rs', lines 43:4-47:5 -/
+@[rust_loop]
+def finite_closure.adjacency_loop
+  (edges : Slice (Std.Usize × Std.Usize))
+  (rows : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (index : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (rows1, index1) => finite_closure.adjacency_loop.body edges rows1
+      index1)
+    (rows, index)
+
+/-- [rwlog_core::finite_closure::adjacency]:
+    Source: 'src/finite_closure.rs', lines 40:0-49:1 -/
+def finite_closure.adjacency
+  (vertices : Std.Usize) (edges : Slice (Std.Usize × Std.Usize)) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  let rows ← finite_closure.empty_rows vertices
+  finite_closure.adjacency_loop edges rows 0#usize
+
+/-- [rwlog_core::finite_closure::empty_membership]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 53:4-55:5 -/
+@[rust_loop_body]
+def finite_closure.empty_membership_loop.body
+  (slots : Std.Usize) (seen : alloc.vec.Vec Bool) :
+  Result (ControlFlow (alloc.vec.Vec Bool) (alloc.vec.Vec Bool))
+  := do
+  let i := alloc.vec.Vec.len seen
+  if i < slots
+  then let seen1 ← alloc.vec.Vec.push seen false
+       ok (cont seen1)
+  else ok (done seen)
+
+/-- [rwlog_core::finite_closure::empty_membership]: loop 0:
+    Source: 'src/finite_closure.rs', lines 53:4-55:5 -/
+@[rust_loop]
+def finite_closure.empty_membership_loop
+  (slots : Std.Usize) (seen : alloc.vec.Vec Bool) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun seen1 => finite_closure.empty_membership_loop.body slots seen1)
+    seen
+
+/-- [rwlog_core::finite_closure::empty_membership]:
+    Source: 'src/finite_closure.rs', lines 51:0-57:1 -/
+@[reducible]
+def finite_closure.empty_membership
+  (slots : Std.Usize) : Result (alloc.vec.Vec Bool) := do
+  finite_closure.empty_membership_loop slots (alloc.vec.Vec.new Bool)
+
+/-- [rwlog_core::finite_closure::publish]:
+    Source: 'src/finite_closure.rs', lines 59:0-65:1 -/
+def finite_closure.publish
+  (vertices : Std.Usize) (fact : (Std.Usize × Std.Usize)) (seen : Slice Bool)
+  (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let (i, i1) := fact
+  let i2 ← i * vertices
+  let slot ← i2 + i1
+  let b ← Slice.index_usize seen slot
+  if b
+  then ok (seen, queue)
+  else
+    let seen1 ← Slice.update seen slot true
+    let queue1 ← alloc.vec.Vec.push queue fact
+    ok (seen1, queue1)
+
+/-- [rwlog_core::finite_closure::publish_seeds]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 69:4-72:5 -/
+@[rust_loop_body]
+def finite_closure.publish_seeds_loop.body
+  (vertices : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (index : Std.Usize) :
+  Result (ControlFlow ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))
+    × Std.Usize) ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))))
+  := do
+  let i := Slice.len seeds
+  if index < i
+  then
+    let p ← Slice.index_usize seeds index
+    let (seen1, queue1) ← finite_closure.publish vertices p seen queue
+    let index1 ← index + 1#usize
+    ok (cont (seen1, queue1, index1))
+  else ok (done (seen, queue))
+
+/-- [rwlog_core::finite_closure::publish_seeds]: loop 0:
+    Source: 'src/finite_closure.rs', lines 69:4-72:5 -/
+@[rust_loop]
+def finite_closure.publish_seeds_loop
+  (vertices : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (index : Std.Usize) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  loop
+    (fun (seen1, queue1, index1) => finite_closure.publish_seeds_loop.body
+      vertices seeds seen1 queue1 index1)
+    (seen, queue, index)
+
+/-- [rwlog_core::finite_closure::publish_seeds]:
+    Source: 'src/finite_closure.rs', lines 67:0-73:1 -/
+@[reducible]
+def finite_closure.publish_seeds
+  (vertices : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  finite_closure.publish_seeds_loop vertices seeds seen queue 0#usize
+
+/-- [rwlog_core::finite_closure::expand]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 83:4-86:5 -/
+@[rust_loop_body]
+def finite_closure.expand_loop.body
+  (vertices : Std.Usize) (source : Std.Usize) (successors : Slice Std.Usize)
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (index : Std.Usize) :
+  Result (ControlFlow ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))
+    × Std.Usize) ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))))
+  := do
+  let i := Slice.len successors
+  if index < i
+  then
+    let i1 ← Slice.index_usize successors index
+    let (seen1, queue1) ←
+      finite_closure.publish vertices (source, i1) seen queue
+    let index1 ← index + 1#usize
+    ok (cont (seen1, queue1, index1))
+  else ok (done (seen, queue))
+
+/-- [rwlog_core::finite_closure::expand]: loop 0:
+    Source: 'src/finite_closure.rs', lines 83:4-86:5 -/
+@[rust_loop]
+def finite_closure.expand_loop
+  (vertices : Std.Usize) (source : Std.Usize) (successors : Slice Std.Usize)
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (index : Std.Usize) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  loop
+    (fun (seen1, queue1, index1) => finite_closure.expand_loop.body vertices
+      source successors seen1 queue1 index1)
+    (seen, queue, index)
+
+/-- [rwlog_core::finite_closure::expand]:
+    Source: 'src/finite_closure.rs', lines 75:0-87:1 -/
+@[reducible]
+def finite_closure.expand
+  (vertices : Std.Usize) (source : Std.Usize) (successors : Slice Std.Usize)
+  (seen : Slice Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  finite_closure.expand_loop vertices source successors seen queue 0#usize
+
+/-- [rwlog_core::finite_closure::saturate_rows]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 94:4-98:5 -/
+@[rust_loop_body]
+def finite_closure.saturate_rows_loop.body
+  (vertices : Std.Usize) (rows : Slice (alloc.vec.Vec Std.Usize))
+  (seen : alloc.vec.Vec Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (next : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize)) × Std.Usize) (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let i := alloc.vec.Vec.len queue
+  if next < i
+  then
+    let (source, target) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        Std.Usize)) queue next
+    let v ← Slice.index_usize rows target
+    let s := alloc.vec.Vec.deref v
+    let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+    let (s2, queue1) ← finite_closure.expand vertices source s s1 queue
+    let next1 ← next + 1#usize
+    let seen1 := deref_mut_back s2
+    ok (cont (seen1, queue1, next1))
+  else ok (done queue)
+
+/-- [rwlog_core::finite_closure::saturate_rows]: loop 0:
+    Source: 'src/finite_closure.rs', lines 94:4-98:5 -/
+@[rust_loop]
+def finite_closure.saturate_rows_loop
+  (vertices : Std.Usize) (rows : Slice (alloc.vec.Vec Std.Usize))
+  (seen : alloc.vec.Vec Bool) (queue : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (next : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun (seen1, queue1, next1) => finite_closure.saturate_rows_loop.body
+      vertices rows seen1 queue1 next1)
+    (seen, queue, next)
+
+/-- [rwlog_core::finite_closure::saturate_rows]:
+    Source: 'src/finite_closure.rs', lines 89:0-100:1 -/
+def finite_closure.saturate_rows
+  (vertices : Std.Usize) (rows : Slice (alloc.vec.Vec Std.Usize))
+  (seeds : Slice (Std.Usize × Std.Usize)) (slots : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  let seen ← finite_closure.empty_membership slots
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+  let (s1, queue) ←
+    finite_closure.publish_seeds vertices seeds s (alloc.vec.Vec.new (Std.Usize
+      × Std.Usize))
+  let seen1 := deref_mut_back s1
+  finite_closure.saturate_rows_loop vertices rows seen1 queue 0#usize
+
+/-- [rwlog_core::finite_closure::saturate]:
+    Source: 'src/finite_closure.rs', lines 110:0-128:1
+    Visibility: public -/
+def finite_closure.saturate
+  (vertices : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (edges : Slice (Std.Usize × Std.Usize)) (pair_capacity : Std.Usize) :
+  Result finite_closure.Completion
+  := do
+  let b ← finite_closure.fits_capacity vertices pair_capacity
+  if b
+  then
+    let slots ← vertices * vertices
+    let i ← finite_closure.MAX_PAIR_SLOTS
+    if slots > i
+    then ok finite_closure.Completion.InsufficientCapacity
+    else
+      let b1 ← finite_closure.valid_facts seeds vertices
+      if b1
+      then
+        let b2 ← finite_closure.valid_facts edges vertices
+        if b2
+        then
+          let rows ← finite_closure.adjacency vertices edges
+          let s := alloc.vec.Vec.deref rows
+          let v ← finite_closure.saturate_rows vertices s seeds slots
+          ok (finite_closure.Completion.Complete v)
+        else ok finite_closure.Completion.InvalidVertex
+      else ok finite_closure.Completion.InvalidVertex
+  else ok finite_closure.Completion.InsufficientCapacity
 
 /-- [rwlog_core::finite_factors::{impl core::clone::Clone for rwlog_core::finite_factors::BoolDomain}::clone]:
     Source: 'src/finite_factors.rs', lines 5:9-5:14
@@ -1535,6 +2259,256 @@ def finite_factors.singleton
   := do
   finite_factors.singleton_loop factors (alloc.vec.Vec.new Bool) 0#usize
 
+/-- [rwlog_core::finite_plan::ground]:
+    Source: 'src/finite_plan.rs', lines 16:0-27:1 -/
+def finite_plan.ground
+  (arena : store.Store) (term : store.TermId) :
+  Result (Bool × store.Store)
+  := do
+  let (o, arena1) ← store.Store.get_flag arena store.Tbl.A term
+  match o with
+  | none =>
+    let (n, arena2) ← store.Store.read arena1 term
+    let (arena3, answer) ←
+      match n with
+      | store.Node.V0 => ok (arena2, false)
+      | store.Node.VL _ => ok (arena2, false)
+      | store.Node.VR _ => ok (arena2, false)
+      | store.Node.Sym _ => ok (arena2, true)
+      | store.Node.App function argument =>
+        do
+        let (b, arena4) ← finite_plan.ground arena2 function
+        if b
+        then
+          let (answer1, arena5) ← finite_plan.ground arena4 argument
+          ok (arena5, answer1)
+        else ok (arena4, false)
+      | store.Node.Nil => ok (arena2, false)
+    let arena4 ← store.Store.set_flag arena3 store.Tbl.A term answer
+    ok (answer, arena4)
+  | some known => ok (known, arena1)
+partial_fixpoint
+
+/-- [rwlog_core::finite_plan::vertex]: loop body 0:
+    Source: 'src/finite_plan.rs', lines 31:4-39:1 -/
+@[rust_loop_body]
+def finite_plan.vertex_loop.body
+  (vertices : alloc.vec.Vec store.TermId) (term : store.TermId)
+  (arena : store.Store) (index : Std.Usize) :
+  Result (ControlFlow (store.Store × Std.Usize) (Std.Usize × store.Store ×
+    (alloc.vec.Vec store.TermId)))
+  := do
+  let i := alloc.vec.Vec.len vertices
+  if index < i
+  then
+    let ti ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice store.TermId)
+        vertices index
+    let (b, arena1) ← store.Store.same arena ti term
+    if b
+    then ok (done (index, arena1, vertices))
+    else let index1 ← index + 1#usize
+         ok (cont (arena1, index1))
+  else
+    let vertices1 ← alloc.vec.Vec.push vertices term
+    ok (done (index, arena, vertices1))
+
+/-- [rwlog_core::finite_plan::vertex]: loop 0:
+    Source: 'src/finite_plan.rs', lines 31:4-39:1 -/
+@[rust_loop]
+def finite_plan.vertex_loop
+  (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
+  (term : store.TermId) (index : Std.Usize) :
+  Result (Std.Usize × store.Store × (alloc.vec.Vec store.TermId))
+  := do
+  loop
+    (fun (arena1, index1) => finite_plan.vertex_loop.body vertices term arena1
+      index1)
+    (arena, index)
+
+/-- [rwlog_core::finite_plan::vertex]:
+    Source: 'src/finite_plan.rs', lines 29:0-39:1 -/
+@[reducible]
+def finite_plan.vertex
+  (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
+  (term : store.TermId) :
+  Result (Std.Usize × store.Store × (alloc.vec.Vec store.TermId))
+  := do
+  finite_plan.vertex_loop arena vertices term 0#usize
+
+/-- [rwlog_core::finite_plan::read_facts]:
+    Source: 'src/finite_plan.rs', lines 41:0-66:1 -/
+def finite_plan.read_facts
+  (arena : store.Store) (vertices : alloc.vec.Vec store.TermId)
+  (facts : alloc.vec.Vec (Std.Usize × Std.Usize)) (expression : eval.Expr) :
+  Result (Bool × store.Store × (alloc.vec.Vec store.TermId) × (alloc.vec.Vec
+    (Std.Usize × Std.Usize)))
+  := do
+  match expression with
+  | eval.Expr.Zero => ok (true, arena, vertices, facts)
+  | eval.Expr.Span span =>
+    let (n, arena1) ← store.Store.read arena span.c
+    let b ←
+      match n with
+      | store.Node.V0 => ok false
+      | store.Node.VL _ => ok false
+      | store.Node.VR _ => ok false
+      | store.Node.Sym _ => ok false
+      | store.Node.App _ _ => ok false
+      | store.Node.Nil => ok true
+    if b
+    then
+      let (b1, arena2) ← finite_plan.ground arena1 span.l
+      if b1
+      then
+        let (b2, arena3) ← finite_plan.ground arena2 span.r
+        if b2
+        then
+          let (left, arena4, vertices1) ←
+            finite_plan.vertex arena3 vertices span.l
+          let (right, arena5, vertices2) ←
+            finite_plan.vertex arena4 vertices1 span.r
+          let facts1 ← alloc.vec.Vec.push facts (left, right)
+          ok (true, arena5, vertices2, facts1)
+        else ok (false, arena3, vertices, facts)
+      else ok (false, arena2, vertices, facts)
+    else ok (false, arena1, vertices, facts)
+  | eval.Expr.Or left right =>
+    let (b, arena1, vertices1, facts1) ←
+      finite_plan.read_facts arena vertices facts left
+    if b
+    then finite_plan.read_facts arena1 vertices1 facts1 right
+    else ok (false, arena1, vertices1, facts1)
+  | eval.Expr.Seq _ _ => ok (false, arena, vertices, facts)
+  | eval.Expr.And _ _ => ok (false, arena, vertices, facts)
+  | eval.Expr.Conv _ => ok (false, arena, vertices, facts)
+  | eval.Expr.Call _ => ok (false, arena, vertices, facts)
+partial_fixpoint
+
+/-- [rwlog_core::finite_plan::make_answers]: loop body 0:
+    Source: 'src/finite_plan.rs', lines 71:4-80:5 -/
+@[rust_loop_body]
+def finite_plan.make_answers_loop.body
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Slice store.TermId)
+  (nil : store.TermId) (index : Std.Usize) (answers : eval.Answers) :
+  Result (ControlFlow (Std.Usize × eval.Answers) eval.Answers)
+  := do
+  if index != 0#usize
+  then
+    let index1 ← index - 1#usize
+    let p ← Slice.index_usize facts index1
+    let (left, _) := p
+    let (_, right) := p
+    let ti ← Slice.index_usize vertices left
+    let ti1 ← Slice.index_usize vertices right
+    ok (cont (index1, eval.Answers.Cons { l := ti, r := ti1, c := nil }
+      answers))
+  else ok (done answers)
+
+/-- [rwlog_core::finite_plan::make_answers]: loop 0:
+    Source: 'src/finite_plan.rs', lines 71:4-80:5 -/
+@[rust_loop]
+def finite_plan.make_answers_loop
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Slice store.TermId)
+  (nil : store.TermId) (index : Std.Usize) (answers : eval.Answers) :
+  Result eval.Answers
+  := do
+  loop
+    (fun (index1, answers1) => finite_plan.make_answers_loop.body facts
+      vertices nil index1 answers1)
+    (index, answers)
+
+/-- [rwlog_core::finite_plan::make_answers]:
+    Source: 'src/finite_plan.rs', lines 68:0-82:1 -/
+def finite_plan.make_answers
+  (facts : Slice (Std.Usize × Std.Usize)) (vertices : Slice store.TermId)
+  (nil : store.TermId) :
+  Result eval.Answers
+  := do
+  let index := Slice.len facts
+  finite_plan.make_answers_loop facts vertices nil index eval.Answers.Nil
+
+/-- [rwlog_core::finite_plan::try_close]:
+    Source: 'src/finite_plan.rs', lines 86:0-128:1
+    Visibility: public -/
+def finite_plan.try_close
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (pair_capacity : Std.Usize) :
+  Result (finite_plan.PlanResult × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.Span _ => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.Or _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.Seq _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.And _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.Conv _ => ok (finite_plan.PlanResult.Unsupported, arena)
+  | eval.Expr.Call «name» =>
+    let i := Slice.len definitions
+    if «name» >= i
+    then ok (finite_plan.PlanResult.Unsupported, arena)
+    else
+      let e ← Slice.index_usize definitions «name»
+      match e with
+      | eval.Expr.Zero => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.Span _ => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.Or seed step =>
+        match step with
+        | eval.Expr.Zero => ok (finite_plan.PlanResult.Unsupported, arena)
+        | eval.Expr.Span _ => ok (finite_plan.PlanResult.Unsupported, arena)
+        | eval.Expr.Or _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+        | eval.Expr.Seq recur edge =>
+          match recur with
+          | eval.Expr.Zero => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.Span _ => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.Or _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.Seq _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.And _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.Conv _ => ok (finite_plan.PlanResult.Unsupported, arena)
+          | eval.Expr.Call recursive_name =>
+            let b ←
+              core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqUsize
+                «name» recursive_name
+            if b
+            then ok (finite_plan.PlanResult.Unsupported, arena)
+            else
+              let arena1 ← store.Store.clear arena store.Tbl.A
+              let (b1, arena2, vertices, seeds) ←
+                finite_plan.read_facts arena1 (alloc.vec.Vec.new store.TermId)
+                  (alloc.vec.Vec.new (Std.Usize × Std.Usize)) seed
+              if b1
+              then
+                let (b2, arena3, vertices1, edges) ←
+                  finite_plan.read_facts arena2 vertices (alloc.vec.Vec.new
+                    (Std.Usize × Std.Usize)) edge
+                if b2
+                then
+                  let i1 := alloc.vec.Vec.len vertices1
+                  let s := alloc.vec.Vec.deref seeds
+                  let s1 := alloc.vec.Vec.deref edges
+                  let c ← finite_closure.saturate i1 s s1 pair_capacity
+                  match c with
+                  | finite_closure.Completion.Complete facts =>
+                    let (nil, arena4) ←
+                      store.Store.alloc arena3 store.Node.Nil
+                    let s2 := alloc.vec.Vec.deref facts
+                    let s3 := alloc.vec.Vec.deref vertices1
+                    let a ← finite_plan.make_answers s2 s3 nil
+                    ok (finite_plan.PlanResult.Complete a, arena4)
+                  | finite_closure.Completion.InvalidVertex =>
+                    ok (finite_plan.PlanResult.Unsupported, arena3)
+                  | finite_closure.Completion.InsufficientCapacity =>
+                    ok (finite_plan.PlanResult.CapacityLimit, arena3)
+                else ok (finite_plan.PlanResult.Unsupported, arena3)
+              else ok (finite_plan.PlanResult.Unsupported, arena2)
+        | eval.Expr.And _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+        | eval.Expr.Conv _ => ok (finite_plan.PlanResult.Unsupported, arena)
+        | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.Seq _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.And _ _ => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.Conv _ => ok (finite_plan.PlanResult.Unsupported, arena)
+      | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
+
 /-- [rwlog_core::graded::{impl core::clone::Clone for rwlog_core::graded::Operation}::clone]:
     Source: 'src/graded.rs', lines 64:9-64:14
     Visibility: public -/
@@ -1557,6 +2531,167 @@ def graded.Operation.Insts.CoreMarkerCopy : core.marker.Copy graded.Operation
   := {
   cloneInst := graded.Operation.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::graded_memo::select_grade]:
+    Source: 'src/graded_memo.rs', lines 15:0-27:1 -/
+def graded_memo.select_grade
+  (budget : Std.Usize) (answers : graded.GradedAnswers) :
+  Result graded.GradedAnswers
+  := do
+  match answers with
+  | graded.GradedAnswers.Nil => ok graded.GradedAnswers.Nil
+  | graded.GradedAnswers.Cons grade value rest =>
+    let tail ← graded_memo.select_grade budget rest
+    if grade <= budget
+    then ok (graded.GradedAnswers.Cons grade value tail)
+    else ok tail
+partial_fixpoint
+
+/-- [rwlog_core::graded_memo::lookup_call]:
+    Source: 'src/graded_memo.rs', lines 29:0-40:1 -/
+def graded_memo.lookup_call
+  (memo : graded_memo.CallMemo) (index : Std.Usize) (budget : Std.Usize) :
+  Result (Option graded.GradedAnswers)
+  := do
+  match memo with
+  | graded_memo.CallMemo.Empty => ok none
+  | graded_memo.CallMemo.Entry cached_index cached_budget answers rest =>
+    if cached_index = index
+    then
+      if budget <= cached_budget
+      then let ga ← graded_memo.select_grade budget answers
+           ok (some ga)
+      else graded_memo.lookup_call rest index budget
+    else graded_memo.lookup_call rest index budget
+partial_fixpoint
+
+/-- [rwlog_core::graded_memo::run]:
+    Source: 'src/graded_memo.rs', lines 42:0-100:1 -/
+def graded_memo.run
+  (arena : store.Store) (definitions : Slice eval.Expr) (budget : Std.Usize)
+  (query : eval.Expr) (memo : graded_memo.CallMemo) :
+  Result ((graded.GradedAnswers × graded_memo.CallMemo) × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok ((graded.GradedAnswers.Nil, memo), arena)
+  | eval.Expr.Span value =>
+    if budget = 0#usize
+    then ok ((graded.GradedAnswers.Nil, memo), arena)
+    else
+      ok ((graded.GradedAnswers.Cons 1#usize value graded.GradedAnswers.Nil,
+        memo), arena)
+  | eval.Expr.Or left right =>
+    let ((first, memo1), arena1) ←
+      graded_memo.run arena definitions budget left memo
+    let ((second, memo2), arena2) ←
+      graded_memo.run arena1 definitions budget right memo1
+    let ga ← graded.append first second
+    ok ((ga, memo2), arena2)
+  | eval.Expr.Seq left right =>
+    let ((first, memo1), arena1) ←
+      graded_memo.run arena definitions budget left memo
+    let ((second, memo2), arena2) ←
+      graded_memo.run arena1 definitions budget right memo1
+    let (ga, arena3) ←
+      graded.product arena2 graded.Operation.Compose budget first second
+    ok ((ga, memo2), arena3)
+  | eval.Expr.And left right =>
+    let ((first, memo1), arena1) ←
+      graded_memo.run arena definitions budget left memo
+    let ((second, memo2), arena2) ←
+      graded_memo.run arena1 definitions budget right memo1
+    let (ga, arena3) ←
+      graded.product arena2 graded.Operation.Meet budget first second
+    ok ((ga, memo2), arena3)
+  | eval.Expr.Conv inner =>
+    let ((answers, memo1), arena1) ←
+      graded_memo.run arena definitions budget inner memo
+    let ga ← graded.converse answers
+    ok ((ga, memo1), arena1)
+  | eval.Expr.Call index =>
+    if budget = 0#usize
+    then ok ((graded.GradedAnswers.Nil, memo), arena)
+    else
+      let i := Slice.len definitions
+      if index >= i
+      then ok ((graded.GradedAnswers.Nil, memo), arena)
+      else
+        let o ← graded_memo.lookup_call memo index budget
+        match o with
+        | none =>
+          let i1 ← budget - 1#usize
+          let e ← Slice.index_usize definitions index
+          let ((body, memo1), arena1) ←
+            graded_memo.run arena definitions i1 e memo
+          let answers ← graded.charge_call budget body
+          let stored ← graded_memo.select_grade budget answers
+          ok ((answers, graded_memo.CallMemo.Entry index budget stored memo1),
+            arena1)
+        | some answers => ok ((answers, memo), arena)
+partial_fixpoint
+
+/-- [rwlog_core::graded_memo::lookup_root]:
+    Source: 'src/graded_memo.rs', lines 102:0-109:1 -/
+def graded_memo.lookup_root
+  (root : Option (Std.Usize × graded.GradedAnswers)) (budget : Std.Usize) :
+  Result (Option graded.GradedAnswers)
+  := do
+  match root with
+  | none => ok none
+  | some p =>
+    let (known_budget, answers) := p
+    if budget <= known_budget
+    then let ga ← graded_memo.select_grade budget answers
+         ok (some ga)
+    else ok none
+
+/-- [rwlog_core::graded_memo::{rwlog_core::graded_memo::GradedUnfolding}::new]:
+    Source: 'src/graded_memo.rs', lines 123:4-131:5
+    Visibility: public -/
+def graded_memo.GradedUnfolding.new
+  (arena : store.Store) (definitions : alloc.vec.Vec eval.Expr)
+  (query : eval.Expr) :
+  Result graded_memo.GradedUnfolding
+  := do
+  ok
+    {
+      arena,
+      definitions,
+      query,
+      root := none,
+      calls := graded_memo.CallMemo.Empty
+    }
+
+/-- [rwlog_core::graded_memo::{rwlog_core::graded_memo::GradedUnfolding}::evaluate]:
+    Source: 'src/graded_memo.rs', lines 138:4-162:5
+    Visibility: public -/
+def graded_memo.GradedUnfolding.evaluate
+  (self : graded_memo.GradedUnfolding) (budget : Std.Usize) :
+  Result (graded.GradedAnswers × graded_memo.GradedUnfolding)
+  := do
+  let o ← graded_memo.lookup_root self.root budget
+  match o with
+  | none =>
+    let s := alloc.vec.Vec.deref self.definitions
+    let ((answers, calls), arena) ←
+      graded_memo.run self.arena s budget self.query self.calls
+    let stored ← graded_memo.select_grade budget answers
+    ok (answers, { self with arena, root := (some (budget, stored)), calls })
+  | some answers => ok (answers, self)
+
+/-- [rwlog_core::graded_memo::{rwlog_core::graded_memo::GradedUnfolding}::ticks]:
+    Source: 'src/graded_memo.rs', lines 165:4-167:5
+    Visibility: public -/
+def graded_memo.GradedUnfolding.ticks
+  (self : graded_memo.GradedUnfolding) : Result Std.U64 := do
+  store.Store.impl.ticks self.arena
+
+/-- [rwlog_core::graded_memo::{rwlog_core::graded_memo::GradedUnfolding}::into_arena]:
+    Source: 'src/graded_memo.rs', lines 170:4-172:5
+    Visibility: public -/
+def graded_memo.GradedUnfolding.into_arena
+  (self : graded_memo.GradedUnfolding) : Result store.Store := do
+  ok self.arena
 
 /-- [rwlog_core::search::finish_round]:
     Source: 'src/search.rs', lines 36:0-68:1 -/
@@ -1593,8 +2728,38 @@ def search.Search.advance
     eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
   search.finish_round unfolding self.query self.depth self.flags answers closed
 
+/-- [rwlog_core::search::{rwlog_core::search::Search}::advance_pinned]:
+    Source: 'src/search.rs', lines 94:4-103:5
+    Visibility: public -/
+def search.Search.advance_pinned
+  (self : search.Search) : Result search.SearchStep := do
+  let s := alloc.vec.Vec.deref self.flags
+  let ((answers, closed), unfolding) ←
+    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
+  if closed
+  then
+    search.finish_round unfolding self.query self.depth self.flags answers true
+  else
+    let ((pinned, closed1), unfolding1) ←
+      eval.Unfolding.evaluate_epoch unfolding self.depth self.query
+    let report ← if closed1
+                   then ok pinned
+                   else eval.append answers pinned
+    search.finish_round unfolding1 self.query self.depth self.flags report
+      closed1
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::inspect]:
+    Source: 'src/search.rs', lines 106:4-108:5
+    Visibility: public -/
+def search.Search.inspect
+  (self : search.Search) (term : store.TermId) :
+  Result ((Option store.Node) × search.Search)
+  := do
+  let (o, u) ← eval.Unfolding.inspect self.unfolding term
+  ok (o, { self with unfolding := u })
+
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_certified]:
-    Source: 'src/search.rs', lines 95:4-104:5
+    Source: 'src/search.rs', lines 112:4-121:5
     Visibility: public -/
 def search.Search.advance_certified
   (self : search.Search) (supplied : Slice Bool) :
@@ -1606,7 +2771,7 @@ def search.Search.advance_certified
   search.finish_round unfolding self.query self.depth self.flags answers closed
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::into_unfolding]:
-    Source: 'src/search.rs', lines 107:4-109:5
+    Source: 'src/search.rs', lines 124:4-126:5
     Visibility: public -/
 def search.Search.into_unfolding
   (self : search.Search) : Result eval.Unfolding := do
@@ -1779,7 +2944,7 @@ def store.Store.root (self : store.Store) : Result store.TermId := do
   ok 0#usize
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::word_eq]:
-    Source: 'src/store.rs', lines 136:4-139:5
+    Source: 'src/store.rs', lines 145:4-148:5
     Visibility: public -/
 def store.Store.word_eq
   (self : store.Store) (a : Std.U32) (b : Std.U32) :

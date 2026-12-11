@@ -133,6 +133,38 @@ theorem search_new_spec (hnames : Function.Injective names) (session : eval.Unfo
     simpa only [alloc.vec.Vec.deref, Slice.from_val] using hlen
   · scalar_tac
 
+theorem finish_round_transition_spec {P : Program} {q : Rel} (state : search.Search)
+    (session : eval.Unfolding) (answers : eval.Answers) (closed : Bool)
+    (hstate : SearchAt nm names P q state)
+    (hs : UnfoldingAt nm names P session)
+    (hdefs : session.definitions = state.unfolding.definitions)
+    (he : Extends state.unfolding.arena session.arena) :
+    search.finish_round session state.query state.depth state.flags answers closed
+      ⦃ result => result.depth = state.depth ∧ result.unfolding = session ∧
+        result.answers = answers ∧ (result.isComplete ↔ closed = true) ∧
+        SearchStepStatus nm names P q state result ⦄ := by
+  rw [search.finish_round]
+  cases closed with
+  | true =>
+    simp only [ite_true, WP.spec_ok]
+    exact ⟨rfl, rfl, rfl, Iff.rfl, trivial⟩
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    split
+    · rename_i hmax
+      rw [WP.spec_ok]
+      have hdepth : state.depth.val = Usize.max := by scalar_tac
+      exact ⟨rfl, rfl, rfl, Iff.rfl, hdepth⟩
+    · have hlt : state.depth.val < Usize.max := by scalar_tac
+      step with Usize.add_spec (x := state.depth) (y := 1#usize) (by scalar_tac) as ⟨nextDepth, hd⟩
+      have nextAt : SearchAt nm names P q ⟨session, state.query, nextDepth, state.flags⟩ :=
+        ⟨hs, hstate.query.extends he, hstate.flagsUpper, by
+          show state.flags.val.length = session.definitions.val.length
+          rw [hdefs]
+          exact hstate.flagsLength⟩
+      exact ⟨rfl, rfl, rfl, Iff.rfl,
+        ⟨nextAt, rfl, rfl, by scalar_tac, hlt⟩⟩
+
 private theorem finish_round_spec {P : Program} {q : Rel} (state : search.Search)
     (session : eval.Unfolding) (answers : eval.Answers) (closed : Bool)
     (hstate : SearchAt nm names P q state)
@@ -150,30 +182,14 @@ private theorem finish_round_spec {P : Program} {q : Rel} (state : search.Search
     (hclosed : (Naive.round P state.depth.val q).2 = true → closed = true) :
     search.finish_round session state.query state.depth state.flags answers closed
       ⦃ result => SearchObservation nm names P q state result ⦄ := by
-  rw [search.finish_round]
-  cases closed with
-  | true =>
-    simp only [ite_true, WP.spec_ok]
-    exact ⟨rfl, hs, hdefs, he, hm, ht, hpairs, hsound, fun _ => hfinal rfl,
-      fun _ => trivial, trivial⟩
-  | false =>
-    simp only [Bool.false_eq_true, ite_false]
-    split
-    · rename_i hmax
-      rw [WP.spec_ok]
-      have hdepth : state.depth.val = Usize.max := by scalar_tac
-      exact ⟨rfl, hs, hdefs, he, hm, ht, hpairs, hsound, False.elim,
-        fun hc => Bool.noConfusion (hclosed hc), hdepth⟩
-    · have hlt : state.depth.val < Usize.max := by scalar_tac
-      step with Usize.add_spec (x := state.depth) (y := 1#usize) (by scalar_tac) as ⟨nextDepth, hd⟩
-      have nextAt : SearchAt nm names P q ⟨session, state.query, nextDepth, state.flags⟩ :=
-        ⟨hs, hstate.query.extends he, hstate.flagsUpper, by
-          show state.flags.val.length = session.definitions.val.length
-          rw [hdefs]
-          exact hstate.flagsLength⟩
-      exact ⟨rfl, hs, hdefs, he, hm, ht, hpairs, hsound, False.elim,
-        fun hc => Bool.noConfusion (hclosed hc),
-        ⟨nextAt, rfl, rfl, by scalar_tac, hlt⟩⟩
+  refine WP.spec_mono (finish_round_transition_spec state session answers closed hstate hs hdefs he) ?_
+  rintro result ⟨hd, hu, ha, hc, hstatus⟩
+  have hp : result.pairs nm P = rustAnswerPairs nm session.arena P.sorts.interp answers := by
+    simp only [search.SearchStep.pairs, hu, ha]
+  rw [← hu] at hs hdefs he hm ht
+  refine ⟨hd, hs, hdefs, he, hm, ht, hp.trans hpairs, hp.symm ▸ hsound, ?_, ?_, hstatus⟩
+  · exact fun hr => hp.trans (hfinal (hc.mp hr))
+  · exact fun hr => hc.mpr (hclosed hr)
 
 private theorem search_with_flags_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     (state : search.Search) (P : Program) (q : Rel) (flags : Slice Bool)

@@ -14,6 +14,10 @@ Boolean productivity assignment at construction and starts at depth zero.
 `advance` returns answers with a continuation, an exact final report, or a
 partial report at the depth limit. The final report also counts as an emission.
 The counting example drives this interface through a caller-specified depth.
+`advance_pinned` also services the pinned reference's normalization round
+when unfolding is still open. `inspect` reads emitted terms from the returned
+continuation. `graded_memo::GradedUnfolding` holds a fixed query and caches
+completed source budgets and budgeted calls.
 
 Run the recursive counting example and tests from the repository root.
 
@@ -28,10 +32,10 @@ Charon translates the same Rust library that Cargo runs. Aeneas extracts its
 Lean model into `lean/RwlogCore/`. The proofs `RwLogVerified.unfolding_evaluate_spec` and
 `RwLogVerified.unfolding_evaluate_observation` connect the extracted Rust
 evaluator to `RwLog.Naive.round` and the ground semantics. They preserve both
-the exact spans and the completion flag as the arena and memo grow. The
-`RwLogVerified.runSearch_spec` theorem checks finite prefixes of the resumable
-interface, including exact final reports and preservation of finite completion
-of the current Lean naive evaluator. The proofs assume that the inputs represent
+the exact spans and the completion flag as the arena and memo grow.
+`RwLogVerified.startPinnedSearch_spec` checks finite prefixes of the combined
+search, and `RwLogVerified.startPinnedSearch_preserves_reference_completion`
+transfers finite completion from the pinned epoch-1 evaluator. The proofs assume that the inputs represent
 a program and query and that the arena counters and indices have room for the
 requested rounds. The executable boundary uses the pinned Charon and Aeneas
 translation and the Rust compiler and runtime. Host allocation and stack

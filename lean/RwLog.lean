@@ -13,3 +13,5 @@ import RwLog.Optimized.Closure
 import RwLog.Optimized.SortDecision
 import RwLog.Optimized.Validation
 import RwLog.Optimized.EpochTrace
+import RwLog.Optimized.EpochSymbolic
+import RwLog.Optimized.WordAutomata

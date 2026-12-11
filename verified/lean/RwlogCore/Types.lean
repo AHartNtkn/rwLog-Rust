@@ -34,33 +34,47 @@ structure span.Span where
   r : store.TermId
   c : store.TermId
 
-/-- [rwlog_core::eval::Expr]
-    Source: 'src/eval.rs', lines 8:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive eval.Expr where
-| Zero : eval.Expr
-| Span : span.Span → eval.Expr
-| Or : eval.Expr → eval.Expr → eval.Expr
-| Seq : eval.Expr → eval.Expr → eval.Expr
-| And : eval.Expr → eval.Expr → eval.Expr
-| Conv : eval.Expr → eval.Expr
-| Call : Std.Usize → eval.Expr
+mutual
 
-/-- [rwlog_core::eval::Answers]
-    Source: 'src/eval.rs', lines 18:0-21:1
-    Visibility: public -/
+/-- [rwlog_core::epoch_complete::Factor]
+    Source: 'src/epoch_complete.rs', lines 9:0-13:1 -/
 @[discriminant isize]
-inductive eval.Answers where
-| Nil : eval.Answers
-| Cons : span.Span → eval.Answers → eval.Answers
+inductive epoch_complete.Factor where
+| Span : span.Span → epoch_complete.Factor
+| Pending : epoch_complete.Factor
+| Both :
+  epoch_complete.Chain →
+  epoch_complete.Chain →
+  epoch_complete.Factor
 
-/-- [rwlog_core::eval::Operation]
-    Source: 'src/eval.rs', lines 45:0-48:1 -/
+/-- [rwlog_core::epoch_complete::Chain]
+    Source: 'src/epoch_complete.rs', lines 15:0-18:1 -/
 @[discriminant isize]
-inductive eval.Operation where
-| Compose : eval.Operation
-| Meet : eval.Operation
+inductive epoch_complete.Chain where
+| Last : epoch_complete.Factor → epoch_complete.Chain
+| More :
+  epoch_complete.Factor →
+  epoch_complete.Chain →
+  epoch_complete.Chain
+
+end
+
+/-- [rwlog_core::epoch_complete::Products]
+    Source: 'src/epoch_complete.rs', lines 20:0-23:1 -/
+@[discriminant isize]
+inductive epoch_complete.Products where
+| Nil : epoch_complete.Products
+| Cons :
+  epoch_complete.Chain →
+  epoch_complete.Products →
+  epoch_complete.Products
+
+/-- [rwlog_core::epoch_complete::Operation]
+    Source: 'src/epoch_complete.rs', lines 26:0-29:1 -/
+@[discriminant isize]
+inductive epoch_complete.Operation where
+| Seq : epoch_complete.Operation
+| And : epoch_complete.Operation
 
 /-- [rwlog_core::store::Trie]
     Source: 'src/store.rs', lines 80:0-83:1 -/
@@ -139,6 +153,34 @@ inductive span.Act where
   span.Act
 | Elim : store.TermId → store.TermId → span.Act
 
+/-- [rwlog_core::eval::Expr]
+    Source: 'src/eval.rs', lines 8:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.Expr where
+| Zero : eval.Expr
+| Span : span.Span → eval.Expr
+| Or : eval.Expr → eval.Expr → eval.Expr
+| Seq : eval.Expr → eval.Expr → eval.Expr
+| And : eval.Expr → eval.Expr → eval.Expr
+| Conv : eval.Expr → eval.Expr
+| Call : Std.Usize → eval.Expr
+
+/-- [rwlog_core::eval::Answers]
+    Source: 'src/eval.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.Answers where
+| Nil : eval.Answers
+| Cons : span.Span → eval.Answers → eval.Answers
+
+/-- [rwlog_core::eval::Operation]
+    Source: 'src/eval.rs', lines 45:0-48:1 -/
+@[discriminant isize]
+inductive eval.Operation where
+| Compose : eval.Operation
+| Meet : eval.Operation
+
 /-- [rwlog_core::eval::Memo]
     Source: 'src/eval.rs', lines 120:0-123:1 -/
 @[discriminant isize]
@@ -179,6 +221,17 @@ inductive graded.GradedAnswers where
   graded.GradedAnswers →
   graded.GradedAnswers
 
+/-- [rwlog_core::finite_closure::Completion]
+    Source: 'src/finite_closure.rs', lines 6:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_closure.Completion where
+| Complete :
+  alloc.vec.Vec (Std.Usize × Std.Usize) →
+  finite_closure.Completion
+| InvalidVertex : finite_closure.Completion
+| InsufficientCapacity : finite_closure.Completion
+
 /-- [rwlog_core::finite_factors::BoolDomain]
     Source: 'src/finite_factors.rs', lines 7:0-12:1
     Visibility: public -/
@@ -188,6 +241,37 @@ inductive finite_factors.BoolDomain where
 | OnlyFalse : finite_factors.BoolDomain
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
+
+/-- [rwlog_core::finite_plan::PlanResult]
+    Source: 'src/finite_plan.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_plan.PlanResult where
+| Complete : eval.Answers → finite_plan.PlanResult
+| Unsupported : finite_plan.PlanResult
+| CapacityLimit : finite_plan.PlanResult
+
+/-- [rwlog_core::graded_memo::CallMemo]
+    Source: 'src/graded_memo.rs', lines 10:0-13:1 -/
+@[discriminant isize]
+inductive graded_memo.CallMemo where
+| Empty : graded_memo.CallMemo
+| Entry :
+  Std.Usize →
+  Std.Usize →
+  graded.GradedAnswers →
+  graded_memo.CallMemo →
+  graded_memo.CallMemo
+
+/-- [rwlog_core::graded_memo::GradedUnfolding]
+    Source: 'src/graded_memo.rs', lines 113:0-119:1
+    Visibility: public -/
+structure graded_memo.GradedUnfolding where
+  arena : store.Store
+  definitions : alloc.vec.Vec eval.Expr
+  query : eval.Expr
+  root : Option (Std.Usize × graded.GradedAnswers)
+  calls : graded_memo.CallMemo
 
 /-- [rwlog_core::search::Search]
     Source: 'src/search.rs', lines 6:0-11:1

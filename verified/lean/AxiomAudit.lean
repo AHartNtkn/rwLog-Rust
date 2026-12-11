@@ -72,3 +72,34 @@ import RwLog.Naive.Correct
 
 /-- info: 'RwLogVerified.allSearchPairs_eq_epoch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.allSearchPairs_eq_epoch
+
+/-- info: 'RwLogVerified.epoch_round_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.epoch_round_spec
+
+/-- info: 'RwLogVerified.startPinnedSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.startPinnedSearch_spec
+
+/-- info: 'RwLogVerified.pinned_covers_reference_derivation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.pinned_covers_reference_derivation
+
+/--
+info: 'RwLogVerified.startPinnedSearch_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.startPinnedSearch_preserves_reference_completion
+
+/-- info: 'RwLogVerified.allPinnedPairs_eq_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.allPinnedPairs_eq_reference
+
+/-- info: 'RwLogVerified.graded_unfolding_evaluate_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.graded_unfolding_evaluate_spec
+
+/-- info: 'RwLogVerified.FiniteClosure.saturate_call_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteClosure.saturate_call_spec
+
+/-- info: 'RwLogVerified.FinitePlan.ground_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FinitePlan.ground_spec
+
+/-- info: 'RwLogVerified.FinitePlan.make_answers_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FinitePlan.make_answers_spec

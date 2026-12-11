@@ -24,6 +24,51 @@ fn count(mut spans: Answers) -> usize {
 }
 
 #[test]
+fn pinned_policy_closes_a_failed_boundary_with_a_pending_productive_call() {
+    use rwlog_core::{eval::Unfolding, search::{Search, SearchStep}};
+
+    let mut arena = Store::new();
+    let nil = arena.alloc(Node::Nil);
+    let symbols: Vec<_> = (0..8).map(|i| arena.alloc(Node::Sym(i))).collect();
+    let ground = |left: usize, right: usize| Expr::Span(Span {
+        l: symbols[left], r: symbols[right], c: nil,
+    });
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let or = |left, right| Expr::Or(Box::new(left), Box::new(right));
+    let body = or(ground(1, 2), Expr::Call(0));
+    let pending = seq(ground(0, 1), Expr::Call(0));
+    let rejected = seq(seq(pending, ground(2, 3)), ground(4, 5));
+    let query = or(rejected, ground(6, 7));
+    let SearchStep::Complete { depth: 0, answers, mut unfolding } =
+        Search::new(Unfolding::new(arena, vec![body]), query).advance_pinned()
+    else {
+        panic!("the pinned round has eliminated the pending product");
+    };
+    let Answers::Cons(answer, tail) = answers else { panic!("the other branch remains") };
+    assert!(matches!(*tail, Answers::Nil));
+    assert!(matches!(unfolding.inspect(answer.l), Some(Node::Sym(6))));
+    assert!(matches!(unfolding.inspect(answer.r), Some(Node::Sym(7))));
+}
+
+#[test]
+fn published_terms_can_be_read_and_search_can_resume() {
+    use rwlog_core::{eval::Unfolding, search::{Search, SearchStep}};
+
+    let mut arena = Store::new();
+    let atom = arena.alloc(Node::Sym(42));
+    let nil = arena.alloc(Node::Nil);
+    let seed = Span { l: atom, r: atom, c: nil };
+    let query = Expr::Or(Box::new(Expr::Span(seed)), Box::new(Expr::Call(0)));
+    let state = Search::new(Unfolding::new(arena, vec![Expr::Span(seed)]), query);
+    let SearchStep::Emitted { depth: 0, answers, mut next } = state.advance() else {
+        panic!("the first round has a pending call");
+    };
+    let Answers::Cons(answer, _) = answers else { panic!("the seed is available") };
+    assert!(matches!(next.inspect(answer.l), Some(Node::Sym(42))));
+    assert!(matches!(next.advance(), SearchStep::Complete { depth: 1, .. }));
+}
+
+#[test]
 fn nonlinear_unfolding_reuses_identical_calls_without_changing_round_coverage() {
     let depth = 4;
     let query = Expr::Call(0);

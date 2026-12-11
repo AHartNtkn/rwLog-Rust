@@ -52,3 +52,13 @@ The build checks that the main semantic theorems use only Lean's standard axioms
 
 /-- info: 'RwLog.Optimized.EpochTrace.final_pairs_eq_emitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.EpochTrace.final_pairs_eq_emitted
+
+/-- info: 'RwLog.Epoch1.Reference.derivation_coverage_fixed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Epoch1.Reference.derivation_coverage_fixed
+
+/--
+info: 'RwLog.Optimized.WordAutomata.compileBinaryIntersectionEmpty_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.WordAutomata.compileBinaryIntersectionEmpty_spec

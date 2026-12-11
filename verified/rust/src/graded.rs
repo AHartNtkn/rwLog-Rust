@@ -12,7 +12,7 @@ pub enum GradedAnswers {
     Cons(usize, Span, Box<GradedAnswers>),
 }
 
-fn append(left: GradedAnswers, right: GradedAnswers) -> GradedAnswers {
+pub(crate) fn append(left: GradedAnswers, right: GradedAnswers) -> GradedAnswers {
     match left {
         GradedAnswers::Nil => right,
         GradedAnswers::Cons(grade, value, rest) => {
@@ -21,7 +21,7 @@ fn append(left: GradedAnswers, right: GradedAnswers) -> GradedAnswers {
     }
 }
 
-fn converse(answers: GradedAnswers) -> GradedAnswers {
+pub(crate) fn converse(answers: GradedAnswers) -> GradedAnswers {
     match answers {
         GradedAnswers::Nil => GradedAnswers::Nil,
         GradedAnswers::Cons(grade, value, rest) => GradedAnswers::Cons(
@@ -36,7 +36,7 @@ fn converse(answers: GradedAnswers) -> GradedAnswers {
     }
 }
 
-fn charge_call(budget: usize, answers: GradedAnswers) -> GradedAnswers {
+pub(crate) fn charge_call(budget: usize, answers: GradedAnswers) -> GradedAnswers {
     match answers {
         GradedAnswers::Nil => GradedAnswers::Nil,
         GradedAnswers::Cons(grade, value, rest) => {
@@ -62,7 +62,7 @@ fn joint_grade(budget: usize, left: usize, right: usize) -> Option<usize> {
 }
 
 #[derive(Clone, Copy)]
-enum Operation {
+pub(crate) enum Operation {
     Compose,
     Meet,
 }
@@ -100,7 +100,7 @@ fn row(
     }
 }
 
-fn product(
+pub(crate) fn product(
     arena: &mut Store,
     op: Operation,
     budget: usize,

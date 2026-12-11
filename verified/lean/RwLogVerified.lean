@@ -9,3 +9,8 @@ import RwLogVerified.Graded
 import RwLogVerified.FiniteFactors
 import RwLogVerified.UniformMatch
 import RwLogVerified.SearchTrace
+import RwLogVerified.SearchPinned
+import RwLogVerified.SearchInspect
+import RwLogVerified.GradedMemo
+import RwLogVerified.FiniteClosure
+import RwLogVerified.FinitePlanHelpers

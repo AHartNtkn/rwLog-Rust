@@ -20,7 +20,7 @@ pub enum Answers {
     Cons(Span, Box<Answers>),
 }
 
-fn append(left: Answers, right: Answers) -> Answers {
+pub(crate) fn append(left: Answers, right: Answers) -> Answers {
     match left {
         Answers::Nil => right,
         Answers::Cons(value, rest) => Answers::Cons(value, Box::new(append(*rest, right))),
@@ -244,6 +244,18 @@ impl Unfolding {
     /// Infer candidate productivity flags from the immutable definition table.
     pub fn infer_productivity(&self) -> Vec<bool> {
         crate::productivity_infer::infer(&self.definitions)
+    }
+
+    /// Evaluate one fused normalization round of the pinned reference.
+    pub fn evaluate_epoch(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let round = crate::epoch_complete::round(&mut arena, &definitions, depth, query);
+        (round, Self { definitions, arena, memo })
+    }
+
+    /// Inspect a reported term while retaining the snapshot and its cache.
+    pub fn inspect(&mut self, term: crate::store::TermId) -> Option<crate::store::Node> {
+        self.arena.inspect(term)
     }
 
     /// Try an emptiness certificate before unfolding the query.

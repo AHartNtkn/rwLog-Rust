@@ -33,12 +33,12 @@ theorem GradedAnswersAt.extends {s s' : store.Store} {a : graded.GradedAnswers}
   | nil => exact .nil
   | cons ha _ ih => exact .cons (ha.extends he) ih
 
-private theorem grades_fit (P : Program) (budget : Nat) (q : Rel) :
+theorem grades_fit (P : Program) (budget : Nat) (q : Rel) :
     ∀ a ∈ gradedAnswers P budget q, a.1 ≤ budget := by
   rintro ⟨w, s⟩ h
   exact ((mem_gradedAnswers P budget q w s).1 h).2
 
-private theorem graded_append_spec {s : store.Store} {a b : graded.GradedAnswers}
+theorem graded_append_spec {s : store.Store} {a b : graded.GradedAnswers}
     {xs ys : List GradedSpan} (ha : GradedAnswersAt nm s a xs)
     (hb : GradedAnswersAt nm s b ys) :
     graded.append a b ⦃ out => GradedAnswersAt nm s out (xs ++ ys) ⦄ := by
@@ -51,7 +51,7 @@ private theorem graded_append_spec {s : store.Store} {a b : graded.GradedAnswers
     step with ih as ⟨tail, ht⟩
     exact .cons hx ht
 
-private theorem graded_converse_spec {s : store.Store} {a : graded.GradedAnswers}
+theorem graded_converse_spec {s : store.Store} {a : graded.GradedAnswers}
     {xs : List GradedSpan} (ha : GradedAnswersAt nm s a xs) :
     graded.converse a ⦃ out => GradedAnswersAt nm s out (xs.map fun x => (x.1, x.2.swap)) ⦄ := by
   induction ha with
@@ -63,7 +63,7 @@ private theorem graded_converse_spec {s : store.Store} {a : graded.GradedAnswers
     step with ih as ⟨tail, ht⟩
     exact .cons ⟨hx.r, hx.l, hx.c⟩ ht
 
-private theorem charge_call_spec {s : store.Store} {a : graded.GradedAnswers}
+theorem charge_call_spec {s : store.Store} {a : graded.GradedAnswers}
     {xs : List GradedSpan} (budget : Usize) (ha : GradedAnswersAt nm s a xs)
     (hfit : ∀ x ∈ xs, x.1 < budget.val) :
     graded.charge_call budget a ⦃ out =>
@@ -105,7 +105,7 @@ private theorem joint_grade_spec (budget left right : Usize) :
       simp only [Option.map_some, Option.some.injEq]
       exact hjoint
 
-private def gradeCombine (op : graded.Operation) : Span → Span → Option Span :=
+def gradeCombine (op : graded.Operation) : Span → Span → Option Span :=
   match op with
   | .Compose => Span.compose
   | .Meet => Span.meet
@@ -121,7 +121,7 @@ private def gradeRowBudget (op : graded.Operation) (nil : Sym) (cap : Nat) (x : 
   | y :: tail => (if x.1 + y.1 ≤ cap then gradePairBudget op nil x.2 y.2 else 0) +
       gradeRowBudget op nil cap x tail
 
-private def gradeProductBudget (op : graded.Operation) (nil : Sym) (cap : Nat)
+def gradeProductBudget (op : graded.Operation) (nil : Sym) (cap : Nat)
     (ys : List GradedSpan) : List GradedSpan → Nat
   | [] => 0
   | x :: tail => gradeRowBudget op nil cap x ys + gradeProductBudget op nil cap ys tail
@@ -212,7 +212,7 @@ private theorem grade_row_spec (hnm : Function.Injective nm) (op : graded.Operat
             htime⟩
 termination_by ys.length
 
-private theorem grade_product_spec (hnm : Function.Injective nm) (op : graded.Operation)
+theorem grade_product_spec (hnm : Function.Injective nm) (op : graded.Operation)
     (s : store.Store) (budget : Usize)
     {a b : graded.GradedAnswers} {xs ys : List GradedSpan}
     (hi : Inv s) (ha : GradedAnswersAt nm s a xs) (hb : GradedAnswersAt nm s b ys)

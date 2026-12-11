@@ -1,8 +1,12 @@
 //! A runnable span evaluator translated to Lean by Charon and Aeneas.
 
 pub mod eval;
+pub mod epoch_complete;
+pub mod finite_closure;
 pub mod finite_factors;
+pub mod finite_plan;
 pub mod graded;
+pub mod graded_memo;
 pub mod productivity;
 pub mod productivity_infer;
 pub mod search;
