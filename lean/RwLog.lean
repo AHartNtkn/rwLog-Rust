@@ -68,6 +68,7 @@ import RwLog.Optimized.SingleGuard
 import RwLog.Optimized.PrefixJoin
 import RwLog.Optimized.TreeAutomata
 import RwLog.Optimized.MacroTreeEmpty
+import RwLog.Optimized.MsoTree.Checked
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.UnionFactor
 import RwLog.Optimized.EquivalencePartition

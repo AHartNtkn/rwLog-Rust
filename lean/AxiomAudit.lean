@@ -661,3 +661,27 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.UnionFactor.replace_pairs_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.UnionFactor.replace_pairs_eq
+
+/-- info: 'RwLog.Optimized.MsoTree.allSets_length' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.allSets_length
+
+/-- info: 'RwLog.Optimized.MsoTree.Formula.evaluate_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Formula.evaluate_iff
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.evaluate_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.evaluate_spec
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.check_some_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.check_some_iff
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.path_length_unique' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.path_length_unique
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.no_cycle' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.no_cycle
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.Ranked.root_unique' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.Ranked.root_unique
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.evaluateChecked_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.evaluateChecked_spec
