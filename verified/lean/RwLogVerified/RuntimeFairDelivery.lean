@@ -136,7 +136,8 @@ structure NativeReaderRun {Route Row : Type} (source : Nat) (index : Usize)
   healthy : ∀ clock, Healthy (snapshot (rows clock).val.length (readers clock).val source (pending clock))
   row_append : ∀ clock, ∃ added, (rows (clock + 1)).val = (rows clock).val ++ added
   consume : ∀ clock, offered clock = some (some (source, .consume index.val)) →
-    ∃ debt receipt, ConsumeAt (readers clock) (rows clock).len index debt (.Ok receipt, readers (clock + 1))
+    ∃ debt delivered, PayloadAt (readers clock) (rows clock).slice index debt
+      (.Ok delivered, readers (clock + 1))
   frame : ∀ clock, offered clock ≠ some (some (source, .consume index.val)) →
     ∀ old, (readers clock).val[index.val]? = some old →
       ∃ after, (readers (clock + 1)).val[index.val]? = some after ∧ after.next = old.next ∧ after.route = old.route
@@ -150,6 +151,12 @@ structure NativeReaderRun {Route Row : Type} (source : Nat) (index : Usize)
 variable {Route Row : Type} {source : Nat} {index : Usize}
 variable {readers : Nat → Vec (Reader Route)} {rows : Nat → Vec Row}
 variable {pending : Nat → List GlobalJob} {offered : Nat → Option GlobalJob}
+
+private theorem cursor_receipt (run : NativeReaderRun source index readers rows pending offered)
+    {clock : Nat} (consumes : offered clock = some (some (source, .consume index.val))) :
+    ∃ debt receipt, ConsumeAt (readers clock) (rows clock).len index debt (.Ok receipt, readers (clock + 1)) := by
+  obtain ⟨debt, delivered, actual⟩ := run.consume clock consumes
+  exact ⟨debt, delivered.consumed, actual.1⟩
 
 private theorem wake_arms {clock next limit : Nat} {receipt : delivery.Woken} {tail : List GlobalJob}
     {low high : Usize} (lo : low.val = next)
@@ -194,7 +201,7 @@ theorem NativeReaderRun.toReaderTrace
   · intro clock old stored
     obtain ⟨raw, rawAt, rfl⟩ := raw_cursor _ _ _ _ _ _ stored
     by_cases consumes : offered clock = some (some (source, .consume index.val))
-    · obtain ⟨debt, receipt, native⟩ := run.consume clock consumes
+    · obtain ⟨debt, receipt, native⟩ := cursor_receipt run consumes
       obtain ⟨_, previous, atPrevious, _, _, _, advanced, _, changed⟩ := native
       have same := Option.some.inj (atPrevious.symm.trans rawAt)
       subst previous
@@ -241,7 +248,7 @@ private theorem preserves_route (run : NativeReaderRun source index readers rows
   | succ delta ih =>
     obtain ⟨previous, before, same⟩ := ih
     by_cases consumes : offered (clock + delta) = some (some (source, .consume index.val))
-    · obtain ⟨_, receipt, native⟩ := run.consume (clock + delta) consumes
+    · obtain ⟨_, receipt, native⟩ := cursor_receipt run consumes
       obtain ⟨_, actual, old, _, _, _, _, _, changed⟩ := native
       have equal := Option.some.inj (old.symm.trans before)
       subst actual
@@ -260,36 +267,36 @@ theorem NativeReaderRun.retained_payload_is_serviced
     (registered : (readers clock).val[index.val]? = some initial)
     (visible : (rows clock).val[slot]? = some payload)
     (unread : initial.next.val ≤ slot) :
-    ∃ (event : Nat) (receipt : delivery.Consumed) (route : Route), clock ≤ event ∧
+    ∃ (event : Nat) (delivered : delivery.Delivered Route Row), clock ≤ event ∧
       offered event = some (some (source, .consume index.val)) ∧
-      receipt.position.row.val = slot ∧
-      (rows event).val[receipt.position.row.val]? = some payload ∧
-      (readers event).val[index.val]?.map delivery.Reader.route = some route ∧
-      (readers (event + 1)).val[index.val]?.map delivery.Reader.route = some route ∧ route = initial.route ∧
-      ∃ debt, ConsumeAt (readers event) (rows event).len index debt (.Ok receipt, readers (event + 1)) := by
+      delivered.consumed.position.row.val = slot ∧ delivered.row = payload ∧
+      delivered.route = initial.route ∧
+      ∃ debt, PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1)) := by
   have trace := run.toReaderTrace
   have atStart := snapshot_cursor (rows clock).val.length source (readers clock) (pending clock)
     index.val initial registered
   obtain ⟨event, prior, after, stored, exactSlot, consumes⟩ :=
     trace.retained_row_serviced atStart unread (List.getElem?_eq_some_iff.mp visible).1
-  obtain ⟨debt, receipt, native⟩ := run.consume event consumes
-  have raw := native
+  obtain ⟨debt, delivered, native⟩ := run.consume event consumes
+  have readout := native
+  obtain ⟨raw, payloadRead, routeRead, _⟩ := readout
   obtain ⟨_, old, atOld, _, _, rowEq, _, _, _⟩ := raw
   have decoded := snapshot_cursor (rows event).val.length source (readers event) (pending event)
     index.val old atOld
   have equal := Option.some.inj (decoded.symm.trans stored)
   subst prior
-  have indexEq : receipt.position.row.val = slot := (congrArg UScalar.val rowEq).trans exactSlot
+  have indexEq : delivered.consumed.position.row.val = slot := (congrArg UScalar.val rowEq).trans exactSlot
   have available := grow_row run (delta := event - clock) visible
   rw [Nat.add_sub_of_le after] at available
-  obtain ⟨nativeRow, route, _, before, afterRoute⟩ :=
-    consumed_payload (readers event) (readers (event + 1)) (rows event) index debt receipt native
+  change (rows event).val[delivered.consumed.position.row.val]? = some delivered.row at payloadRead
+  rw [indexEq] at payloadRead
+  have samePayload : delivered.row = payload := Option.some.inj (payloadRead.symm.trans available)
   obtain ⟨current, currentAt, originalRoute⟩ := preserves_route run (delta := event - clock) registered
   rw [Nat.add_sub_of_le after] at currentAt
-  rw [currentAt] at before
-  have kept : route = initial.route := (Option.some.inj before).symm.trans originalRoute
-  exact ⟨event, receipt, route, after, consumes, indexEq, indexEq.symm ▸ available,
-    by simpa [currentAt] using (congrArg some (Option.some.inj before)), afterRoute, kept, debt, native⟩
+  change (readers event).val[index.val]?.map delivery.Reader.route = some delivered.route at routeRead
+  rw [currentAt] at routeRead
+  have kept : delivered.route = initial.route := (Option.some.inj routeRead).symm.trans originalRoute
+  exact ⟨event, delivered, after, consumes, indexEq, samePayload, kept, debt, native⟩
 
 /-- A whole prefix has a common service horizon, even if the producer
 publishes more rows during that interval. -/

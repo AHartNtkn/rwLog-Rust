@@ -54,6 +54,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAgenda.classify_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAgenda.classify_spec
 
+/-- info: 'RwLogVerified.RuntimeAgenda.checked_lifecycle_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAgenda.checked_lifecycle_spec
+
 /-- info: 'RwLogVerified.RuntimeDemand.narrow_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDemand.narrow_spec
 
@@ -92,6 +95,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeDelivery.consume_reader_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.consume_reader_spec
+
+/-- info: 'RwLogVerified.RuntimeDelivery.consume_payload_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.consume_payload_spec
 
 /-- info: 'RwLogVerified.RuntimeQueue.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.dispatch_spec

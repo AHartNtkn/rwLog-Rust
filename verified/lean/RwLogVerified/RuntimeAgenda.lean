@@ -103,6 +103,24 @@ theorem classify_spec (queued : Bool) (count : Outstanding) (failed : Bool) :
   · simp [classify]
   · simp [classify]
 
+/-- The public status check also accounts for the actual FIFO ticket window. -/
+theorem checked_lifecycle_spec (queued : Bool) (count : Outstanding) (failed : Bool)
+    (first next : U64) :
+    checked_lifecycle queued count failed first next ⦃ status =>
+      (status = .Complete ↔ failed = false ∧ queued = false ∧ NoObligations count ∧ first = next) ∧
+      (status = .Pending ↔ failed = false ∧ queued = true ∧ first < next) ∧
+      (status = .Failed ↔ failed = true) ⦄ := by
+  unfold checked_lifecycle
+  step with classify_spec queued count failed as ⟨status, complete, pending, failure, quiet⟩
+  cases status with
+  | Pending =>
+    simp only
+    split <;> simp_all [WP.spec_ok]
+  | Complete =>
+    simp only
+    split <;> simp_all [WP.spec_ok]
+  | Failed => simp_all [WP.spec_ok]
+  | Unscheduled => simp_all [WP.spec_ok]
 
 open RwLog.Runtime.SchedulerInvariant
 

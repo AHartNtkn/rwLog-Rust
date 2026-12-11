@@ -14,6 +14,27 @@ pub trait WakeWork: Sized {
     fn wake(source: usize, next: usize, limit: usize) -> Self;
 }
 
+pub struct Delivered<Route, Row> {
+    pub consumed: Consumed,
+    pub route: Route,
+    pub row: Row,
+}
+
+/// Consume one row through the registered route and retain its payload.
+pub fn consume_payload<Route: Copy, Row: Clone>(
+    readers: &mut Vec<Reader<Route>>,
+    rows: &[Row],
+    reader: usize,
+    debt: usize,
+) -> Result<Delivered<Route, Row>, DeliveryError> {
+    let consumed = consume_reader(readers, rows.len(), reader, debt)?;
+    Ok(Delivered {
+        route: readers[reader].route,
+        row: rows[consumed.position.row].clone(),
+        consumed,
+    })
+}
+
 /// Apply one wake and schedule the reader and scanner successors in FIFO order.
 pub fn service_wake<Route, Work: WakeWork, Queue: Fifo<Ticketed<Work>>>(
     readers: &mut Vec<Reader<Route>>,

@@ -5,13 +5,13 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::delivery::{
-    consume_reader, register, service_wake, DeliveryError, Publication as Published, Reader,
+    consume_payload, register, service_wake, DeliveryError, Publication as Published, Reader,
     WakeWork,
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
 use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
-use rwlog_agenda::{classify, Lifecycle, Outstanding};
+use rwlog_agenda::{checked_lifecycle, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
 use rwlog_graph::{Arena, GroundKey, Plan};
@@ -387,13 +387,19 @@ impl Engine {
 
     pub fn status(&self) -> EngineStatus {
         let queued = !self.pending.is_empty();
-        match classify(queued, self.outstanding, self.failure.is_some()) {
+        match checked_lifecycle(
+            queued,
+            self.outstanding,
+            self.failure.is_some(),
+            self.first_ticket,
+            self.next_ticket,
+        ) {
             Lifecycle::Failed => {
                 EngineStatus::Failed(self.failure.unwrap_or(EngineError::InvalidTask))
             }
-            Lifecycle::Pending if self.first_ticket < self.next_ticket => EngineStatus::Pending,
-            Lifecycle::Complete if self.first_ticket == self.next_ticket => EngineStatus::Complete,
-            _ => EngineStatus::Failed(EngineError::UnscheduledWork),
+            Lifecycle::Pending => EngineStatus::Pending,
+            Lifecycle::Complete => EngineStatus::Complete,
+            Lifecycle::Unscheduled => EngineStatus::Failed(EngineError::UnscheduledWork),
         }
     }
 
@@ -888,16 +894,16 @@ impl Engine {
             .tables
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
-        let outcome = consume_reader(
+        let delivered = consume_payload(
             &mut table.readers,
-            table.rows.len(),
+            &table.rows,
             reader_id,
             self.outstanding.deliveries,
         )?;
-        let position = outcome.position;
-        let consumer = table.readers[reader_id].route;
-        let row = Arc::clone(&table.rows[position.row]);
-        self.outstanding.deliveries = outcome.debt;
+        let position = delivered.consumed.position;
+        let consumer = delivered.route;
+        let row = delivered.row;
+        self.outstanding.deliveries = delivered.consumed.debt;
         let id = RowId {
             node: source,
             index: position.row,

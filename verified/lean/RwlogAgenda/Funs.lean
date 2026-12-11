@@ -258,6 +258,85 @@ def candidates.append_index
     else let bucket1 ← alloc.vec.Vec.push bucket row
          ok (true, bucket1)
 
+/-- [rwlog_agenda::consume_cursor]:
+    Source: 'agenda/src/lib.rs', lines 18:0-28:1
+    Visibility: public -/
+def consume_cursor
+  (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
+  if next >= length
+  then ok none
+  else
+    let after ← next + 1#usize
+    ok (some { row := next, next := after, more := (after < length) })
+
+/-- [rwlog_agenda::delivery::consume_reader]:
+    Source: 'agenda/src/delivery.rs', lines 195:0-217:1
+    Visibility: public -/
+def delivery.consume_reader
+  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
+  (rows : Std.Usize) (index : Std.Usize) (debt : Std.Usize) :
+  Result ((core.result.Result delivery.Consumed delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  let i := alloc.vec.Vec.len readers
+  if index >= i
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+  else
+    let (reader, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (delivery.Reader Route)) readers index
+    if reader.queued
+    then
+      let o ← consume_cursor reader.next rows
+      match o with
+      | none =>
+        let readers1 := index_mut_back reader
+        ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+      | some position =>
+        let o1 ← lift (Usize.checked_sub debt 1#usize)
+        match o1 with
+        | none =>
+          let readers1 := index_mut_back reader
+          ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+        | some debt1 =>
+          let readers1 :=
+            index_mut_back
+              { reader with next := position.next, queued := position.more }
+          ok (core.result.Result.Ok { position, debt := debt1 }, readers1)
+    else
+      let readers1 := index_mut_back reader
+      ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+
+/-- [rwlog_agenda::delivery::consume_payload]:
+    Source: 'agenda/src/delivery.rs', lines 24:0-36:1
+    Visibility: public -/
+def delivery.consume_payload
+  {Route : Type _} {Row : Type _} (coremarkerCopyInst : core.marker.Copy Route)
+  (corecloneCloneInst : core.clone.Clone Row)
+  (readers : alloc.vec.Vec (delivery.Reader Route)) (rows : Slice Row)
+  (reader : Std.Usize) (debt : Std.Usize) :
+  Result ((core.result.Result (delivery.Delivered Route Row)
+    delivery.DeliveryError) × (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  let i := Slice.len rows
+  let (r, readers1) ← delivery.consume_reader readers i reader debt
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let r1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        (delivery.Reader Route)) readers1 reader
+    let t ← Slice.index_usize rows val.position.row
+    let t1 ← corecloneCloneInst.clone t
+    ok (core.result.Result.Ok
+      { consumed := val, route := r1.route, row := t1 }, readers1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (delivery.Delivered Route Row) (core.convert.FromSame
+        delivery.DeliveryError) residual
+    ok (r1, readers1)
+
 /-- [rwlog_agenda::queue::schedule]:
     Source: 'agenda/src/queue.rs', lines 34:0-47:1
     Visibility: public -/
@@ -289,7 +368,7 @@ def resume_prefix
     else ok none
 
 /-- [rwlog_agenda::delivery::wake_reader]:
-    Source: 'agenda/src/delivery.rs', lines 143:0-165:1
+    Source: 'agenda/src/delivery.rs', lines 164:0-186:1
     Visibility: public -/
 def delivery.wake_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -322,7 +401,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::delivery::service_wake]:
-    Source: 'agenda/src/delivery.rs', lines 18:0-37:1
+    Source: 'agenda/src/delivery.rs', lines 39:0-58:1
     Visibility: public -/
 def delivery.service_wake
   {Route : Type _} {Work : Type _} {Queue : Type _} (WakeWorkInst :
@@ -395,7 +474,7 @@ def delivery.service_wake
     ok (r1, readers1, pending, ticket)
 
 /-- [rwlog_agenda::delivery::register]:
-    Source: 'agenda/src/delivery.rs', lines 54:0-78:1
+    Source: 'agenda/src/delivery.rs', lines 75:0-99:1
     Visibility: public -/
 def delivery.register
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -420,7 +499,7 @@ def delivery.register
         { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
 
 /-- [rwlog_agenda::delivery::commit_publication]:
-    Source: 'agenda/src/delivery.rs', lines 94:0-133:1
+    Source: 'agenda/src/delivery.rs', lines 115:0-154:1
     Visibility: public -/
 def delivery.commit_publication
   {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
@@ -458,55 +537,6 @@ def delivery.commit_publication
           updated := { debt with publications },
           publication := delivery.Publication.Duplicate
         }, rows, leaf)
-
-/-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 18:0-28:1
-    Visibility: public -/
-def consume_cursor
-  (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
-  if next >= length
-  then ok none
-  else
-    let after ← next + 1#usize
-    ok (some { row := next, next := after, more := (after < length) })
-
-/-- [rwlog_agenda::delivery::consume_reader]:
-    Source: 'agenda/src/delivery.rs', lines 174:0-196:1
-    Visibility: public -/
-def delivery.consume_reader
-  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
-  (rows : Std.Usize) (index : Std.Usize) (debt : Std.Usize) :
-  Result ((core.result.Result delivery.Consumed delivery.DeliveryError) ×
-    (alloc.vec.Vec (delivery.Reader Route)))
-  := do
-  let i := alloc.vec.Vec.len readers
-  if index >= i
-  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
-  else
-    let (reader, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (delivery.Reader Route)) readers index
-    if reader.queued
-    then
-      let o ← consume_cursor reader.next rows
-      match o with
-      | none =>
-        let readers1 := index_mut_back reader
-        ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
-      | some position =>
-        let o1 ← lift (Usize.checked_sub debt 1#usize)
-        match o1 with
-        | none =>
-          let readers1 := index_mut_back reader
-          ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
-        | some debt1 =>
-          let readers1 :=
-            index_mut_back
-              { reader with next := position.next, queued := position.more }
-          ok (core.result.Result.Ok { position, debt := debt1 }, readers1)
-    else
-      let readers1 := index_mut_back reader
-      ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
     Source: 'agenda/src/lib.rs', lines 90:4-97:5
@@ -560,6 +590,27 @@ def classify
       if b
       then ok Lifecycle.Complete
       else ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::checked_lifecycle]:
+    Source: 'agenda/src/lib.rs', lines 131:0-144:1
+    Visibility: public -/
+def checked_lifecycle
+  (queued : Bool) (outstanding : Outstanding) (failed : Bool)
+  (first_ticket : Std.U64) (next_ticket : Std.U64) :
+  Result Lifecycle
+  := do
+  let l ← classify queued outstanding failed
+  match l with
+  | Lifecycle.Pending =>
+    if first_ticket < next_ticket
+    then ok Lifecycle.Pending
+    else ok Lifecycle.Unscheduled
+  | Lifecycle.Complete =>
+    if first_ticket = next_ticket
+    then ok Lifecycle.Complete
+    else ok Lifecycle.Unscheduled
+  | Lifecycle.Failed => ok Lifecycle.Failed
+  | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::publication::descend]:
     Source: 'agenda/src/publication.rs', lines 46:0-66:1

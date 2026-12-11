@@ -245,4 +245,50 @@ theorem consume_reader_spec {Route : Type} (readers : Vec (Reader Route)) (rows 
     · rw [WP.spec_ok]
       exact ⟨rfl, unchanged⟩
 
+def PayloadAt {Route Row : Type} (readers : Vec (Reader Route)) (rows : Slice Row) (index debt : Usize)
+    (out : Fallible (delivery.Delivered Route Row) delivery.DeliveryError × Vec (Reader Route)) : Prop :=
+  match out.1 with
+  | .Err error => error = .Invalid ∧ out.2.val = readers.val
+  | .Ok delivered =>
+    ConsumeAt readers (Slice.len rows) index debt (.Ok delivered.consumed, out.2) ∧
+      rows.val[delivered.consumed.position.row.val]? = some delivered.row ∧
+      readers.val[index.val]?.map delivery.Reader.route = some delivered.route ∧
+      out.2.val[index.val]?.map delivery.Reader.route = some delivered.route
+
+/-- The live engine reads the exact retained row and its installed route
+after advancing the native reader cursor. -/
+theorem consume_payload_spec {Route Row : Type} (copy : core.marker.Copy Route)
+    (clone : core.clone.Clone Row) (share : ∀ row, clone.clone row ⦃ retained => retained = row ⦄)
+    (readers : Vec (Reader Route)) (rows : Slice Row) (index debt : Usize) :
+    delivery.consume_payload copy clone readers rows index debt ⦃ out =>
+      PayloadAt readers rows index debt out ⦄ := by
+  unfold delivery.consume_payload
+  step with consume_reader_spec readers (Slice.len rows) index debt as ⟨result, updated, checked⟩
+  cases result with
+  | Err error =>
+    simpa [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, PayloadAt, ConsumeAt,
+      WP.spec_ok] using checked
+  | Ok record =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    have consumed := checked
+    obtain ⟨_, old, stored, _, unread, exactRow, _, _, changed⟩ := consumed
+    have beforeIn := (List.getElem?_eq_some_iff.mp stored).1
+    have afterIn : index.val < updated.val.length := by rwa [changed, List.length_set]
+    have atRow : record.position.row.val < rows.val.length := by
+      rw [exactRow]
+      exact unread
+    step with Vec.index_usize_spec updated index afterIn as ⟨current, loaded⟩
+    have updatedRead : updated.val[index.val]? = some current :=
+      List.getElem?_eq_some_iff.mpr ⟨afterIn, loaded.symm⟩
+    have still : current.route = old.route := by
+      rw [changed, List.getElem?_set_self beforeIn] at updatedRead
+      have equalRoutes := congrArg (fun reader : Reader Route => reader.route) (Option.some.inj updatedRead).symm
+      exact equalRoutes
+    step with Slice.index_usize_spec rows record.position.row atRow as ⟨payload, readPayload⟩
+    step with share payload as ⟨retained, same⟩
+    refine ⟨checked, List.getElem?_eq_some_iff.mpr ⟨atRow, readPayload.symm.trans same.symm⟩,
+      ?_, by simp [updatedRead]⟩
+    simp [stored, still]
+
 end RwLogVerified.RuntimeDelivery

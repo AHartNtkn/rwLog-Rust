@@ -128,6 +128,21 @@ pub fn classify(queued: bool, outstanding: Outstanding, failed: bool) -> Lifecyc
     }
 }
 
+pub fn checked_lifecycle(
+    queued: bool,
+    outstanding: Outstanding,
+    failed: bool,
+    first_ticket: u64,
+    next_ticket: u64,
+) -> Lifecycle {
+    match classify(queued, outstanding, failed) {
+        Lifecycle::Failed => Lifecycle::Failed,
+        Lifecycle::Pending if first_ticket < next_ticket => Lifecycle::Pending,
+        Lifecycle::Complete if first_ticket == next_ticket => Lifecycle::Complete,
+        _ => Lifecycle::Unscheduled,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
