@@ -291,6 +291,100 @@ private theorem terminal_at {term : Usize → Pat} {M : Interp} {nodes : List In
       | _ => simp_all [GraphLowering.decodeInstruction]
     · exact fun accepted => .domain instruction accepted
 
+private theorem appended_instruction {nodes next : List Instruction} {instruction : Instruction} {address : Usize}
+    (atEnd : address.val = nodes.length) (appended : next = nodes ++ [instruction]) :
+    nodes <+: next ∧ next[address.val]? = some instruction := by
+  rw [appended, atEnd]
+  exact ⟨⟨[instruction], rfl⟩, List.getElem?_concat_length⟩
+
+/-- Logical shape of a callee graft in the caller's scope. -/
+def callScope (left right : Nat) (body : Graph) : Graph :=
+  .hide 2 (.both (.both (.equation (.var 0) (.var (left + 2))) (.equation (.var 1) (.var (right + 2)))) body)
+
+/-- The live scope linker keeps a callee's two endpoint variables local and
+connects them to the original caller slots, including coincident endpoints. -/
+theorem link_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
+    (innerLeft outerLeft innerRight outerRight body : Usize) (left right : Nat)
+    (ports : term innerLeft = .var 0 ∧ term outerLeft = .var (left + 2) ∧
+      term innerRight = .var 1 ∧ term outerRight = .var (right + 2))
+    (room : nodes.val.length + 5 ≤ Usize.max) :
+    cut_scope.link nodes innerLeft outerLeft innerRight outerRight body ⦃ (root, linked) =>
+      nodes.val <+: linked.val ∧ ∀ plan, DecodesTape plan term linked.val → ∀ callee,
+        plan.Encoded body.val callee → plan.Encoded root.val (callScope left right callee) ⦄ := by
+  obtain ⟨il, ol, ir, or⟩ := ports
+  unfold cut_scope.link
+  step with GraphLowering.emit_spec nodes (.Equation innerLeft outerLeft) (by omega)
+    as ⟨first, one, atFirst, appendFirst⟩
+  have firstRead := appended_instruction atFirst appendFirst
+  have oneSize : one.val.length = nodes.val.length + 1 := by simp [appendFirst]
+  step with GraphLowering.emit_spec one (.Equation innerRight outerRight) (by omega)
+    as ⟨second, two, atSecond, appendSecond⟩
+  have secondRead := appended_instruction atSecond appendSecond
+  have twoSize : two.val.length = one.val.length + 1 := by simp [appendSecond]
+  step with GraphLowering.emit_spec two (.Both first second) (by omega) as ⟨pair, three, atPair, appendPair⟩
+  have pairRead := appended_instruction atPair appendPair
+  have threeSize : three.val.length = two.val.length + 1 := by simp [appendPair]
+  step with GraphLowering.emit_spec three (.Both pair body) (by omega) as ⟨inside, four, atInside, appendInside⟩
+  have insideRead := appended_instruction atInside appendInside
+  have fourSize : four.val.length = three.val.length + 1 := by simp [appendInside]
+  step with GraphLowering.emit_spec four (.Hide 2#usize inside) (by omega) as ⟨root, linked, atRoot, appendRoot⟩
+  have rootRead := appended_instruction atRoot appendRoot
+  have keepsThree := insideRead.1.trans rootRead.1
+  have keepsTwo := pairRead.1.trans keepsThree
+  have keepsOne := secondRead.1.trans keepsTwo
+  have retained {before : List Instruction} (kept : before <+: linked.val) {pc : Usize} {code : Instruction}
+      (stored : before[pc.val]? = some code) : linked.val[pc.val]? = some code := by
+    obtain ⟨tail, written⟩ := kept
+    rw [← written, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
+  refine ⟨firstRead.1.trans keepsOne, ?_⟩
+  intro plan reads callee bodyAt
+  refine .hide (reads _ _ rootRead.2) (.both (reads _ _ (retained rootRead.1 insideRead.2))
+    (.both (reads _ _ (retained keepsThree pairRead.2)) (.equation ?_) (.equation ?_)) bodyAt)
+  · simpa only [GraphLowering.decodeInstruction, il, ol] using reads _ _ (retained keepsOne firstRead.2)
+  · simpa only [GraphLowering.decodeInstruction, ir, or] using reads _ _ (retained keepsTwo secondRead.2)
+
+/-- The emitted equations transport a binary callee without restricting any other caller slot. -/
+private theorem linked_ports_exact (relation : PRel) (left right : Nat) (σ : Assignment) :
+    (∃ χ : Fin 2 → GTerm, (σ.enter χ) 0 = σ left ∧ (σ.enter χ) 1 = σ right ∧
+      ((σ.enter χ) 0, (σ.enter χ) 1) ∈ relation) ↔ (σ left, σ right) ∈ relation := by
+  constructor
+  · rintro ⟨χ, lhs, rhs, related⟩
+    simpa only [lhs, rhs] using related
+  · intro related
+    let χ : Fin 2 → GTerm := fun i => if i.val = 0 then σ left else σ right
+    exact ⟨χ, by simp [χ, Assignment.enter], by simp [χ, Assignment.enter], by simpa [χ, Assignment.enter] using related⟩
+
+/-- An expansion may leave a call opaque or share a finite graft of its resolved body. -/
+inductive Grafted (P : Program) : Graph → Graph → Prop where
+  | unchanged (g : Graph) : Grafted P g g
+  | choice {a b a' b' : Graph} : Grafted P a a' → Grafted P b b' → Grafted P (.choice a b) (.choice a' b')
+  | both {a b a' b' : Graph} : Grafted P a a' → Grafted P b b' → Grafted P (.both a b) (.both a' b')
+  | hide {n : Nat} {body next : Graph} : Grafted P body next → Grafted P (.hide n body) (.hide n next)
+  | call {decl : Name} {left right : Nat} {target : Graph} : Grafted P (compileGraph (P.body decl)) target →
+      Grafted P (.call decl left right) (callScope left right target)
+
+theorem Grafted.exact {P : Program} {original expanded : Graph} (graft : Grafted P original expanded)
+    (M : Interp) (σ : Assignment) : expanded.holds M (P.meaningAt M) σ ↔ original.holds M (P.meaningAt M) σ := by
+  induction graft generalizing σ with
+  | unchanged _ => rfl
+  | choice _ _ left right => simp only [Graph.holds, left σ, right σ]
+  | both _ _ left right => simp only [Graph.holds, left σ, right σ]
+  | hide _ body => simp only [Graph.holds, body]
+  | @call decl left right target _ body =>
+    have resolved (τ : Assignment) : target.holds M (P.meaningAt M) τ ↔ (τ 0, τ 1) ∈ P.meaningAt M decl := by
+      rw [body τ, P.meaningAt_eq M decl]
+      exact compileWith_holds M (P.meaningAt M) (P.body decl) 0 1 τ
+    change (callScope left right target).holds M (P.meaningAt M) σ ↔ (σ left, σ right) ∈ P.meaningAt M decl
+    simp only [callScope, Graph.holds, Term.bind, Assignment.enter_outer, resolved]
+    exact (exists_congr fun _ => and_assoc).trans (linked_ports_exact _ left right σ)
+
+theorem Grafted.probe_exact {P : Program} {original expanded : Graph} (graft : Grafted P original expanded)
+    (M : Interp) (key : DemandSemantics.Bindings)
+    (empty : ∀ σ, DemandSemantics.Holds key σ → ¬ OpenCalls.Possible M expanded σ)
+    (σ : Assignment) (requested : DemandSemantics.Holds key σ) :
+    expanded.holds M ⊥ σ ↔ original.holds M (P.meaningAt M) σ :=
+  (OpenCalls.exact_of_empty (P.meaningAt M) expanded key empty σ requested).symm.trans (graft.exact M σ)
+
 private theorem terminal_split {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
     {code : Instruction} {graph : Graph} (shape : Terminal term code graph)
     (stored : nodes[pc.val]? = some code) (empty : At term M nodes open_calls.EMPTY (fun _ => False)) :

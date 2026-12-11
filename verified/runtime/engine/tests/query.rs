@@ -189,6 +189,54 @@ fn a_finite_clash_in_a_composition_completes_with_an_unbounded_neighbor() {
 }
 
 #[test]
+fn completion_probes_cross_named_scopes_and_retain_a_finite_branch() {
+    let value = SourceTerm::Var(0);
+    let tagged = |tag, term| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(term));
+    let count = union(
+        pair("z", "z"),
+        seq(call("count"), span(value.clone(), app("s", value.clone()))),
+    );
+    let branches = union(
+        seq(
+            call("count"),
+            span(value.clone(), tagged("a", value.clone())),
+        ),
+        seq(
+            call("count"),
+            span(value.clone(), tagged("c", value.clone())),
+        ),
+    );
+    for (body, expected) in [
+        (branches.clone(), BTreeSet::new()),
+        (
+            union(branches, span(sym("fixed"), tagged("b", sym("kept")))),
+            BTreeSet::from([("fixed".into(), "kept".into())]),
+        ),
+    ] {
+        let program = SourceProgram {
+            defs: vec![
+                ("count".into(), count.clone()),
+                ("backwards".into(), Expr::Conv(Box::new(call("choices")))),
+                ("choices".into(), body),
+            ],
+            ..SourceProgram::default()
+        };
+        let restrict = span(tagged("b", value.clone()), value.clone());
+        for source in [call("choices"), Expr::Conv(Box::new(call("backwards")))] {
+            let mut query = start(
+                program.clone(),
+                seq(source, restrict.clone()),
+                Default::default(),
+            )
+            .unwrap();
+            let result = query.advance(8_000);
+            assert_eq!(result.status, EngineStatus::Complete);
+            assert_eq!(pairs(&query), expected);
+        }
+    }
+}
+
+#[test]
 fn completion_probes_preserve_exact_answers_on_both_outcomes() {
     let value = SourceTerm::Var(0);
     let tagged = |tag| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(value.clone()));

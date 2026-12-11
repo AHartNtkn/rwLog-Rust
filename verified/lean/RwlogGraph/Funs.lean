@@ -196,7 +196,7 @@ def demand.narrow
   | some first => demand.GroundKey.add first facts.second
 
 /-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 138:0-153:1 -/
+    Source: 'graph/src/plan.rs', lines 166:0-181:1 -/
 def plan.narrow_input
   (key : demand.GroundKey) (opposite : Option demand.GroundKey)
   (slots : Option demand.Slots) :
@@ -212,7 +212,7 @@ def plan.narrow_input
     demand.narrow key relevant
 
 /-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 155:0-168:1 -/
+    Source: 'graph/src/plan.rs', lines 183:0-196:1 -/
 def plan.narrow_pair
   (key : demand.GroundKey) (left : Option demand.GroundKey)
   (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
@@ -229,7 +229,7 @@ def plan.narrow_pair
     | some right1 => ok (some (left1, right1))
 
 /-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 275:0-277:1 -/
+    Source: 'graph/src/plan.rs', lines 303:0-305:1 -/
 def plan.read_summary
   (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -243,7 +243,7 @@ def demand.GroundKey.EMPTY : demand.GroundKey :=
   { first := none, second := none }
 
 /-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 120:0-129:1 -/
+    Source: 'graph/src/plan.rs', lines 148:0-157:1 -/
 def plan.read_mandatory
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) :
@@ -259,7 +259,7 @@ def plan.read_mandatory
     else ok none
 
 /-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 179:0-195:1 -/
+    Source: 'graph/src/plan.rs', lines 207:0-223:1 -/
 def plan.pair_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
@@ -271,7 +271,7 @@ def plan.pair_from
   plan.narrow_pair key o o1 left_slots right_slots
 
 /-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 131:0-136:1 -/
+    Source: 'graph/src/plan.rs', lines 159:0-164:1 -/
 def plan.permits_activation
   (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
   Result Bool
@@ -283,7 +283,7 @@ def plan.permits_activation
     ok (core.option.Option.is_some o)
 
 /-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 170:0-177:1 -/
+    Source: 'graph/src/plan.rs', lines 198:0-205:1 -/
 def plan.activation_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) (key : demand.GroundKey) :
@@ -1695,6 +1695,24 @@ def constructors.empty_indexed
   let v ← constructors.empty_from_heads s instructions
   ok (v, catalog1)
 
+/-- [rwlog_graph::cut_scope::link]:
+    Source: 'graph/src/cut_scope.rs', lines 75:0-94:1 -/
+def cut_scope.link
+  (nodes : alloc.vec.Vec plan.Instruction) (inner_left : Std.Usize)
+  (outer_left : Std.Usize) (inner_right : Std.Usize) (outer_right : Std.Usize)
+  (body : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  := do
+  let (left, nodes1) ←
+    lowering.emit nodes (plan.Instruction.Equation inner_left outer_left)
+  let (right, nodes2) ←
+    lowering.emit nodes1 (plan.Instruction.Equation inner_right outer_right)
+  let (ports, nodes3) ←
+    lowering.emit nodes2 (plan.Instruction.Both left right)
+  let (body1, nodes4) ←
+    lowering.emit nodes3 (plan.Instruction.Both ports body)
+  lowering.emit nodes4 (plan.Instruction.Hide 2#usize body1)
+
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
     Source: 'graph/src/demand.rs', lines 25:4-27:5
     Visibility: public -/
@@ -2229,13 +2247,13 @@ def open_calls.build
   else ok none
 
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 326:0-328:1 -/
+    Source: 'graph/src/plan.rs', lines 354:0-356:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 322:0-324:1 -/
+    Source: 'graph/src/plan.rs', lines 350:0-352:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -2243,7 +2261,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 310:4-318:5 -/
+    Source: 'graph/src/plan.rs', lines 338:4-346:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -2272,7 +2290,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 310:4-318:5 -/
+    Source: 'graph/src/plan.rs', lines 338:4-346:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -2284,7 +2302,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 307:0-320:1 -/
+    Source: 'graph/src/plan.rs', lines 335:0-348:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -2294,7 +2312,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 286:0-305:1 -/
+    Source: 'graph/src/plan.rs', lines 314:0-333:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -2359,7 +2377,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 279:0-284:1 -/
+    Source: 'graph/src/plan.rs', lines 307:0-312:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -2368,7 +2386,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 230:0-273:1 -/
+    Source: 'graph/src/plan.rs', lines 258:0-301:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -2426,7 +2444,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 222:4-226:5 -/
+    Source: 'graph/src/plan.rs', lines 250:4-254:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2449,7 +2467,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 222:4-226:5 -/
+    Source: 'graph/src/plan.rs', lines 250:4-254:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2464,7 +2482,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 214:0-228:1 -/
+    Source: 'graph/src/plan.rs', lines 242:0-256:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -2476,7 +2494,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 203:0-210:1 -/
+    Source: 'graph/src/plan.rs', lines 231:0-238:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -2487,7 +2505,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 197:0-201:1 -/
+    Source: 'graph/src/plan.rs', lines 225:0-229:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option

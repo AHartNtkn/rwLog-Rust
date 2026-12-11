@@ -88,17 +88,45 @@ impl Plan {
         let mut adapter = Adapter { store: compiler };
         let (mut nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
         let mut compiler = adapter.store;
+        let source_count = nodes.len();
+        let scoped_cut = if nodes
+            .iter()
+            .any(|node| matches!(node, Instruction::Choice { .. }))
+            && nodes
+                .iter()
+                .any(|node| matches!(node, Instruction::Call { .. }))
+        {
+            Some(crate::cut_scope::expose(&mut nodes, &mut compiler.arena))
+        } else {
+            None
+        };
         let completion_probes = match crate::open_calls::build(&nodes) {
-            Some(cut) => {
+            Some(mut cut) => {
+                if let Some(scoped_cut) = scoped_cut {
+                    for (new, original) in scoped_cut.joins {
+                        if let Some(slot) = compiler.join_slots.get(&original).copied() {
+                            compiler.join_slots.insert(new, slot);
+                        }
+                    }
+                    for (original, scoped) in scoped_cut.source.into_iter().enumerate() {
+                        if let Some(probe) = scoped.and_then(|address| cut.probes[address]) {
+                            cut.probes[original] = Some(probe);
+                        }
+                    }
+                }
                 for (new, original) in cut.join_origins {
                     if let Some(slot) = compiler.join_slots.get(&original).copied() {
                         compiler.join_slots.insert(new, slot);
                     }
                 }
                 nodes.extend(cut.instructions);
+                cut.probes.truncate(source_count);
                 cut.probes
             }
-            None => Vec::new(),
+            None => {
+                nodes.truncate(source_count);
+                Vec::new()
+            }
         };
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
         let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);

@@ -4,6 +4,7 @@ pub mod activation;
 mod adapter;
 mod arena;
 mod constructors;
+mod cut_scope;
 pub mod demand;
 mod driver;
 mod interning;
