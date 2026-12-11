@@ -217,7 +217,7 @@ theorem publish_row_operation {Route Row Work Queue : Type}
         · exact Or.inr (receipt σ ((reduced σ).mp meaning))
     · exact Or.inl prior
   · intro published returned
-    have ⟨old, next, record, read, written, committed, _, _, _⟩ := run.2 published returned
+    have ⟨old, next, record, read, written, committed, _, _, _⟩ := run.2.2 published returned
     have ⟨trie, changed⟩ := indexed_write edges keyOf leaves installed path rows finalRows readers.len
       candidate debt ordered indexed walk (.Ok record) old next read written committed
     have ⟨debtExact, readersHealthy⟩ := preserved published returned

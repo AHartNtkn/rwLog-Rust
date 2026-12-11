@@ -1144,8 +1144,31 @@ def publication.commit_leaf
     let leaves1 := index_mut_back o1
     ok (r, leaves1, rows1)
 
+/-- [rwlog_agenda::publication::blocks_publication]:
+    Source: 'agenda/src/publication.rs', lines 83:0-95:1 -/
+def publication.blocks_publication
+  (leaves : Slice (Option Std.Usize)) (path : Std.Usize) (readers : Std.Usize)
+  (publications : Std.Usize) (ticket : Std.U64) :
+  Result Bool
+  := do
+  if ticket = core.num.U64.MAX
+  then
+    if readers > 0#usize
+    then
+      if publications > 0#usize
+      then
+        let i := Slice.len leaves
+        if path < i
+        then
+          let o ← Slice.index_usize leaves path
+          ok (core.option.Option.is_none o)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
 /-- [rwlog_agenda::publication::publish_leaf]:
-    Source: 'agenda/src/publication.rs', lines 84:0-107:1
+    Source: 'agenda/src/publication.rs', lines 98:0-124:1
     Visibility: public -/
 def publication.publish_leaf
   {Row : Type _} {Work : Type _} {Queue : Type _} (deliveryDeliveryWorkInst :
@@ -1158,45 +1181,53 @@ def publication.publish_leaf
     (alloc.vec.Vec (Option Std.Usize)) × (alloc.vec.Vec Row) × Outstanding ×
     Queue × Std.U64)
   := do
-  let (r, leaves1, rows1) ←
-    publication.commit_leaf leaves path rows readers row debt
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    match val.publication with
-    | delivery.Publication.Duplicate =>
-      ok (core.result.Result.Ok delivery.Publication.Duplicate, leaves1, rows1,
-        val.updated, pending, ticket)
-    | delivery.Publication.Appended _ readers1 =>
-      if readers1 > 0#usize
-      then
-        let t ← deliveryDeliveryWorkInst.wake source 0#usize readers1
-        let (o, pending1) ←
-          queue.schedule queueFifoQueueTicketedInst pending ticket t
-        let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
-        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-        match cf1 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
+  let s := alloc.vec.Vec.deref leaves
+  let b ←
+    publication.blocks_publication s path readers debt.publications ticket
+  if b
+  then
+    ok (core.result.Result.Err delivery.DeliveryError.Capacity, leaves, rows,
+      debt, pending, ticket)
+  else
+    let (r, leaves1, rows1) ←
+      publication.commit_leaf leaves path rows readers row debt
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val.publication with
+      | delivery.Publication.Duplicate =>
+        ok (core.result.Result.Ok delivery.Publication.Duplicate, leaves1,
+          rows1, val.updated, pending, ticket)
+      | delivery.Publication.Appended _ readers1 =>
+        if readers1 > 0#usize
+        then
+          let t ← deliveryDeliveryWorkInst.wake source 0#usize readers1
+          let (o, pending1) ←
+            queue.schedule queueFifoQueueTicketedInst pending ticket t
+          let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            ok (core.result.Result.Ok val.publication, leaves1, rows1,
+              val.updated, pending1, val1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                delivery.Publication (core.convert.FromSame
+                delivery.DeliveryError) residual
+            ok (r2, leaves1, rows1, val.updated, pending1, ticket)
+        else
           ok (core.result.Result.Ok val.publication, leaves1, rows1,
-            val.updated, pending1, val1)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r2 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              delivery.Publication (core.convert.FromSame
-              delivery.DeliveryError) residual
-          ok (r2, leaves1, rows1, val.updated, pending1, ticket)
-      else
-        ok (core.result.Result.Ok val.publication, leaves1, rows1, val.updated,
-          pending, ticket)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        delivery.Publication (core.convert.FromSame delivery.DeliveryError)
-        residual
-    ok (r1, leaves1, rows1, debt, pending, ticket)
+            val.updated, pending, ticket)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          delivery.Publication (core.convert.FromSame delivery.DeliveryError)
+          residual
+      ok (r1, leaves1, rows1, debt, pending, ticket)
 
 /-- [rwlog_agenda::publication::next_cell]:
-    Source: 'agenda/src/publication.rs', lines 154:0-182:1
+    Source: 'agenda/src/publication.rs', lines 171:0-199:1
     Visibility: public -/
 def publication.next_cell
   (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))

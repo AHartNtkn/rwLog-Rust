@@ -80,6 +80,20 @@ pub fn commit_leaf<Row>(
     commit_publication(rows, &mut leaves[path], readers, row, debt)
 }
 
+fn blocks_publication(
+    leaves: &[Option<usize>],
+    path: usize,
+    readers: usize,
+    publications: usize,
+    ticket: u64,
+) -> bool {
+    ticket == u64::MAX
+        && readers > 0
+        && publications > 0
+        && path < leaves.len()
+        && leaves[path].is_none()
+}
+
 /// Commit a row and schedule the preexisting reader prefix when it grew.
 pub fn publish_leaf<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     leaves: &mut Vec<Option<usize>>,
@@ -92,6 +106,9 @@ pub fn publish_leaf<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     pending: &mut Queue,
     ticket: &mut u64,
 ) -> Result<Publication, DeliveryError> {
+    if blocks_publication(leaves, path, readers, debt.publications, *ticket) {
+        return Err(DeliveryError::Capacity);
+    }
     let committed = commit_leaf(leaves, path, rows, readers, row, *debt)?;
     *debt = committed.updated;
     match committed.publication {
