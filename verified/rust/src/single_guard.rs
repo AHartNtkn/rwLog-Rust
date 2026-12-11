@@ -203,6 +203,21 @@ mod tests {
             try_decide(&mut arena, &sorts, &rejected, NE, 0, 1),
             Decision::CapacityLimit
         );
+
+        use crate::{
+            eval::{Answers, Unfolding},
+            optimization_plan::{Config, InitialPlan},
+            search::{Search, SearchStep},
+        };
+        let plans = [
+            InitialPlan::SingleGuard { ne: NE, key_limit: 0, disequality_limit: 1 },
+            InitialPlan::SingleGuard { ne: NE, key_limit: 0, disequality_limit: 2 },
+        ];
+        let fallback = Config { root_fuel: 0, pair_capacity: 0, boolean: None, word: None };
+        let search = Search::new(Unfolding::new(arena, vec![]), rejected);
+        let (event, attempts) = search.advance_with_plans(&sorts, fallback, &plans);
+        assert!(matches!(event, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
+        assert_eq!(attempts, 2);
     }
 
     #[test]

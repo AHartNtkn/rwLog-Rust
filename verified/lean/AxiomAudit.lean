@@ -662,3 +662,69 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.SynthesisIndex.read_table_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisIndex.read_table_spec
+
+/-- info: 'RwLogVerified.RevisionSource.start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RevisionSource.start_spec
+
+/-- info: 'RwLogVerified.RevisionSource.revise_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RevisionSource.revise_spec
+
+/-- info: 'RwLogVerified.RevisionSource.resume_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RevisionSource.resume_spec
+
+/-- info: 'RwLogVerified.RevisionSource.report_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RevisionSource.report_spec
+
+/-- info: 'RwLogVerified.RevisionSource.finish_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RevisionSource.finish_spec
+
+/-- info: 'RwLogVerified.ParallelService.choose_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.choose_spec
+
+/-- info: 'RwLogVerified.ParallelService.enabled_apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.enabled_apply_spec
+
+/-- info: 'RwLogVerified.ParallelService.ServiceTrace.erases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.ServiceTrace.erases
+
+/-- info: 'RwLogVerified.ParallelService.run_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.run_spec
+
+/-- info: 'RwLogVerified.ParallelService.paused_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.paused_spec
+
+/-- info: 'RwLogVerified.ParallelService.service_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.service_finishes
+
+/-- info: 'RwLogVerified.ParallelService.service_work_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelService.service_work_bound
+
+/-- info: 'RwLogVerified.SearchRegistry.run_policy_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchRegistry.run_policy_spec
+
+/-- info: 'RwLogVerified.SearchRegistry.run_initial_plans_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchRegistry.run_initial_plans_spec
+
+/-- info: 'RwLogVerified.SearchRegistry.advance_with_plans_declined' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchRegistry.advance_with_plans_declined
+
+/-- info: 'RwLogVerified.SynthesisBuckets.same_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.same_spec
+
+/-- info: 'RwLogVerified.SynthesisBuckets.group_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.group_spec
+
+/-- info: 'RwLogVerified.SynthesisBuckets.restrict_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.restrict_spec
+
+/-- info: 'RwLogVerified.SynthesisBuckets.group_witnesses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.group_witnesses
+
+/-- info: 'RwLogVerified.SynthesisBuckets.PackedAt.provenance_at' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.PackedAt.provenance_at
+
+/-- info: 'RwLogVerified.SynthesisBuckets.group_extended' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.group_extended
+
+/-- info: 'RwLogVerified.SynthesisBuckets.group_keys_nodup' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisBuckets.group_keys_nodup

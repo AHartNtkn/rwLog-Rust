@@ -327,3 +327,6 @@ mod tests {
         ));
     }
 }
+
+#[path = "parallel_service.rs"]
+pub mod service;

@@ -642,6 +642,29 @@ mod tests {
             try_empty_multi(&mut arena, &definitions, &query, even_output),
             Decision::DecidedEmpty(true)
         );
+
+        use crate::{
+            eval::{Answers, Unfolding},
+            optimization_plan::{Config as Fallback, InitialPlan, InitialPreimage},
+            search::{Search, SearchStep},
+        };
+        let plans = [
+            InitialPlan::Alias { capacity: 4, fuel: 4 },
+            InitialPlan::Preimage(InitialPreimage {
+                transform_states: vec![3, 0],
+                symbols: SYMBOLS,
+                transducer_rows: Vec::from(rows),
+                output_states: vec![2, 1],
+                row_limit: 4,
+                pair_limit: 2,
+                emitted_limit: 7,
+            }),
+        ];
+        let fallback = Fallback { root_fuel: 0, pair_capacity: 0, boolean: None, word: None };
+        let search = Search::new(Unfolding::new(arena, Vec::from(definitions)), query);
+        let (event, attempts) = search.advance_with_plans(&[], fallback, &plans);
+        assert!(matches!(event, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
+        assert_eq!(attempts, 2);
     }
 
     #[test]

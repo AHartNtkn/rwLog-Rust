@@ -32,6 +32,35 @@ pub struct Config<'a> {
     pub word: Option<WordConfig<'a>>,
 }
 
+/// Owned hints for one checked deterministic preimage attempt.
+pub struct InitialPreimage {
+    pub transform_states: Vec<usize>,
+    pub symbols: WordSymbols,
+    pub transducer_rows: Vec<crate::word_transducer::Row>,
+    pub output_states: Vec<usize>,
+    pub row_limit: usize,
+    pub pair_limit: usize,
+    pub emitted_limit: usize,
+}
+
+/// Optional exact refutation checks, in the caller's chosen order.
+pub enum InitialPlan {
+    Alias {
+        capacity: usize,
+        fuel: usize,
+    },
+    FailureReplay {
+        fuel: usize,
+        entry_capacity: usize,
+    },
+    Preimage(InitialPreimage),
+    SingleGuard {
+        ne: u32,
+        key_limit: usize,
+        disequality_limit: usize,
+    },
+}
+
 fn word_empty(
     arena: &mut Store,
     definitions: &[Expr],

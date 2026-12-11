@@ -348,6 +348,71 @@ impl Unfolding {
         (checked, self)
     }
 
+    fn attempt_initial_plan(
+        mut self,
+        query: &Expr,
+        sorts: &[crate::sort_decision::Declaration],
+        plan: &crate::optimization_plan::InitialPlan,
+    ) -> (bool, Self) {
+        use crate::optimization_plan::InitialPlan;
+        let empty = match plan {
+            InitialPlan::Alias { capacity, fuel } => self.check_demand_alias(query, *capacity, *fuel),
+            InitialPlan::FailureReplay { fuel, entry_capacity } => {
+                crate::failure_search::try_empty(&mut self.arena, query, *fuel, *entry_capacity)
+                    .empty
+            }
+            InitialPlan::Preimage(config) => matches!(
+                crate::word_preimage_plan::try_empty_multi(
+                    &mut self.arena,
+                    &self.definitions,
+                    query,
+                    crate::word_preimage_plan::MultiConfig {
+                        transform_states: &config.transform_states,
+                        config: crate::word_preimage_plan::Config {
+                            symbols: config.symbols,
+                            transducer_rows: &config.transducer_rows,
+                            output_states: &config.output_states,
+                            row_limit: config.row_limit,
+                            pair_limit: config.pair_limit,
+                            emitted_limit: config.emitted_limit,
+                        },
+                    },
+                ),
+                crate::word_preimage_plan::Decision::DecidedEmpty(true)
+            ),
+            InitialPlan::SingleGuard { ne, key_limit, disequality_limit } => matches!(
+                crate::single_guard::try_decide(
+                    &mut self.arena,
+                    sorts,
+                    query,
+                    *ne,
+                    *key_limit,
+                    *disequality_limit,
+                ),
+                crate::single_guard::Decision::Report(crate::single_guard::Report::Empty)
+            ),
+        };
+        (empty, self)
+    }
+
+    pub(crate) fn run_initial_plans(
+        mut self,
+        query: &Expr,
+        sorts: &[crate::sort_decision::Declaration],
+        plans: &[crate::optimization_plan::InitialPlan],
+    ) -> (bool, usize, Self) {
+        let mut attempted = 0;
+        while attempted < plans.len() {
+            let (empty, next) = self.attempt_initial_plan(query, sorts, &plans[attempted]);
+            self = next;
+            attempted += 1;
+            if empty {
+                return (true, attempted, self);
+            }
+        }
+        (false, attempted, self)
+    }
+
     /// Test the enabled empty-result plans on the retained query snapshot.
     pub(crate) fn try_optimized_empty(
         mut self,

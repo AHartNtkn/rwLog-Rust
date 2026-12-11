@@ -76,3 +76,7 @@ import RwLogVerified.SearchWordPair
 import RwLogVerified.SubtermAvoidance
 import RwLogVerified.SynthesisIndex
 import RwLogVerified.WordPairRestriction
+import RwLogVerified.ParallelService
+import RwLogVerified.RevisionSource
+import RwLogVerified.SearchRegistry
+import RwLogVerified.SynthesisBuckets

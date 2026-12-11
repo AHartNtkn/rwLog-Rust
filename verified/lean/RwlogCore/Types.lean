@@ -1178,6 +1178,75 @@ structure failure_capture.CaptureReport where
   status : failure_capture.CaptureStatus
   charged : Std.Usize
 
+/-- [rwlog_core::word_preimage_plan::MultiConfig]
+    Source: 'src/word_preimage_plan.rs', lines 27:0-30:1
+    Visibility: public -/
+structure word_preimage_plan.MultiConfig where
+  transform_states : Slice Std.Usize
+  config : word_preimage_plan.Config
+
+/-- [rwlog_core::sort_shapes::Failure]
+    Source: 'src/sort_shapes.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Failure where
+| Unsupported : sort_shapes.Failure
+| CapacityLimit : sort_shapes.Failure
+
+/-- [rwlog_core::sort_shapes::Shape]
+    Source: 'src/sort_shapes.rs', lines 8:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Shape where
+| Empty : sort_shapes.Shape
+| Singleton : Std.U32 → sort_shapes.Shape
+| Outside : alloc.vec.Vec (Std.U32 × Std.Usize) → sort_shapes.Shape
+
+/-- [rwlog_core::single_guard::Report]
+    Source: 'src/single_guard.rs', lines 14:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive single_guard.Report where
+| Empty : single_guard.Report
+| Singleton : Std.U32 → single_guard.Report
+
+/-- [rwlog_core::single_guard::Decision]
+    Source: 'src/single_guard.rs', lines 20:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive single_guard.Decision where
+| Report : single_guard.Report → single_guard.Decision
+| Unsupported : single_guard.Decision
+| CapacityLimit : single_guard.Decision
+
+/-- [rwlog_core::optimization_plan::InitialPreimage]
+    Source: 'src/optimization_plan.rs', lines 36:0-44:1
+    Visibility: public -/
+structure optimization_plan.InitialPreimage where
+  transform_states : alloc.vec.Vec Std.Usize
+  symbols : word_plan.WordSymbols
+  transducer_rows : alloc.vec.Vec word_transducer.Row
+  output_states : alloc.vec.Vec Std.Usize
+  row_limit : Std.Usize
+  pair_limit : Std.Usize
+  emitted_limit : Std.Usize
+
+/-- [rwlog_core::optimization_plan::InitialPlan]
+    Source: 'src/optimization_plan.rs', lines 47:0-62:1
+    Visibility: public -/
+@[discriminant isize]
+inductive optimization_plan.InitialPlan where
+| Alias : Std.Usize → Std.Usize → optimization_plan.InitialPlan
+| FailureReplay : Std.Usize → Std.Usize → optimization_plan.InitialPlan
+| Preimage :
+  optimization_plan.InitialPreimage →
+  optimization_plan.InitialPlan
+| SingleGuard :
+  Std.U32 →
+  Std.Usize →
+  Std.Usize →
+  optimization_plan.InitialPlan
+
 /-- [rwlog_core::word_pair::Mode]
     Source: 'src/word_pair.rs', lines 12:0-15:1
     Visibility: public -/
@@ -1543,6 +1612,23 @@ inductive parallel_closure.Start where
 | InvalidSeeds : parallel_closure.Start
 | InvalidRules : parallel_closure.Start
 
+/-- [rwlog_core::parallel_closure::enabled::Selection]
+    Source: 'src/parallel_enabled.rs', lines 5:0-9:1 -/
+@[discriminant isize]
+inductive parallel_closure.enabled.Selection where
+| Idle : parallel_closure.enabled.Selection
+| Expand : Std.Usize → Std.Usize → parallel_closure.enabled.Selection
+| Deliver : Std.Usize → Std.Usize → parallel_closure.enabled.Selection
+
+/-- [rwlog_core::parallel_source::service::Work]
+    Source: 'src/parallel_service.rs', lines 10:0-15:1
+    Visibility: public -/
+structure parallel_source.service.Work where
+  actions : Std.Usize
+  worker_probes : Std.U128
+  message_probes : Std.U128
+  edge_scans : Std.U128
+
 /-- [rwlog_core::parallel_source::Fallback]
     Source: 'src/parallel_source.rs', lines 89:0-92:1
     Visibility: public -/
@@ -1559,16 +1645,6 @@ structure parallel_source.SourceClosure where
   slots : Std.Usize
   coordinator : parallel_closure.Coordinator
 
-/-- [rwlog_core::parallel_source::Start]
-    Source: 'src/parallel_source.rs', lines 81:0-86:1
-    Visibility: public -/
-@[discriminant isize]
-inductive parallel_source.Start where
-| Ready : parallel_source.SourceClosure → parallel_source.Start
-| Invalid : eval.Unfolding → parallel_source.Start
-| Unsupported : parallel_source.Fallback → parallel_source.Start
-| CapacityLimit : parallel_source.Fallback → parallel_source.Start
-
 /-- [rwlog_core::parallel_source::Finish]
     Source: 'src/parallel_source.rs', lines 107:0-110:1
     Visibility: public -/
@@ -1579,6 +1655,23 @@ inductive parallel_source.Finish where
   eval.Answers →
   parallel_source.Fallback →
   parallel_source.Finish
+
+/-- [rwlog_core::parallel_source::service::Run]
+    Source: 'src/parallel_service.rs', lines 32:0-35:1
+    Visibility: public -/
+structure parallel_source.service.Run where
+  outcome : parallel_source.Finish
+  work : parallel_source.service.Work
+
+/-- [rwlog_core::parallel_source::Start]
+    Source: 'src/parallel_source.rs', lines 81:0-86:1
+    Visibility: public -/
+@[discriminant isize]
+inductive parallel_source.Start where
+| Ready : parallel_source.SourceClosure → parallel_source.Start
+| Invalid : eval.Unfolding → parallel_source.Start
+| Unsupported : parallel_source.Fallback → parallel_source.Start
+| CapacityLimit : parallel_source.Fallback → parallel_source.Start
 
 /-- [rwlog_core::producer_streams::Entry]
     Source: 'src/producer_streams.rs', lines 9:0-12:1
@@ -1754,6 +1847,76 @@ inductive revision_reuse.Reuse where
 | ChangedDefinition : Std.Usize → revision_reuse.Reuse
 | CapacityLimit : revision_reuse.Reuse
 
+/-- [rwlog_core::revision_source::Decline]
+    Source: 'src/revision_source.rs', lines 12:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive revision_source.Decline where
+| Unsupported : revision_source.Decline
+| LayoutChanged : revision_source.Decline
+| CapacityLimit : revision_source.Decline
+
+/-- [rwlog_core::revision_source::Source]
+    Source: 'src/revision_source.rs', lines 18:0-21:1
+    Visibility: public -/
+structure revision_source.Source where
+  unfolding : eval.Unfolding
+  query : eval.Expr
+
+/-- [rwlog_core::revision_source::Input]
+    Source: 'src/revision_source.rs', lines 33:0-40:1 -/
+structure revision_source.Input where
+  source : revision_source.Source
+  vertices : alloc.vec.Vec store.TermId
+  labels : alloc.vec.Vec Std.U32
+  left : Std.Usize
+  seeds : alloc.vec.Vec Std.Usize
+  edges : alloc.vec.Vec (Std.Usize × Std.Usize)
+
+/-- [rwlog_core::revision_source::Read]
+    Source: 'src/revision_source.rs', lines 42:0-46:1 -/
+@[discriminant isize]
+inductive revision_source.Read where
+| Ready : revision_source.Input → revision_source.Read
+| Invalid : eval.Unfolding → revision_source.Read
+| Declined :
+  revision_source.Source →
+  revision_source.Decline →
+  revision_source.Read
+
+/-- [rwlog_core::revision_source::SourceRevision]
+    Source: 'src/revision_source.rs', lines 48:0-54:1
+    Visibility: public -/
+structure revision_source.SourceRevision where
+  source : revision_source.Source
+  vertices : alloc.vec.Vec store.TermId
+  labels : alloc.vec.Vec Std.U32
+  left : Std.Usize
+  state : revision_closure.Prepared
+
+/-- [rwlog_core::revision_source::Outcome]
+    Source: 'src/revision_source.rs', lines 56:0-60:1
+    Visibility: public -/
+@[discriminant isize]
+inductive revision_source.Outcome where
+| Complete :
+  revision_source.SourceRevision →
+  Option revision_closure.Report →
+  revision_source.Outcome
+| Invalid : eval.Unfolding → revision_source.Outcome
+| Declined :
+  revision_source.Source →
+  revision_source.Decline →
+  revision_source.Outcome
+
+/-- [rwlog_core::revision_source::GroundReport]
+    Source: 'src/revision_source.rs', lines 64:0-68:1
+    Visibility: public -/
+structure revision_source.GroundReport where
+  labels : Slice Std.U32
+  left : Std.Usize
+  right : Slice Std.Usize
+
 /-- [rwlog_core::snapshot_join::Active]
     Source: 'src/snapshot_join.rs', lines 35:0-39:1 -/
 structure snapshot_join.Active where
@@ -1826,40 +1989,6 @@ structure scheduled_snapshot.Observation where
   snapshot : snapshot_join.SnapshotJoin
   spare : scheduled_snapshot.SpareReports
 
-/-- [rwlog_core::single_guard::Report]
-    Source: 'src/single_guard.rs', lines 14:0-17:1
-    Visibility: public -/
-@[discriminant isize]
-inductive single_guard.Report where
-| Empty : single_guard.Report
-| Singleton : Std.U32 → single_guard.Report
-
-/-- [rwlog_core::single_guard::Decision]
-    Source: 'src/single_guard.rs', lines 20:0-24:1
-    Visibility: public -/
-@[discriminant isize]
-inductive single_guard.Decision where
-| Report : single_guard.Report → single_guard.Decision
-| Unsupported : single_guard.Decision
-| CapacityLimit : single_guard.Decision
-
-/-- [rwlog_core::sort_shapes::Failure]
-    Source: 'src/sort_shapes.rs', lines 15:0-18:1
-    Visibility: public -/
-@[discriminant isize]
-inductive sort_shapes.Failure where
-| Unsupported : sort_shapes.Failure
-| CapacityLimit : sort_shapes.Failure
-
-/-- [rwlog_core::sort_shapes::Shape]
-    Source: 'src/sort_shapes.rs', lines 8:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive sort_shapes.Shape where
-| Empty : sort_shapes.Shape
-| Singleton : Std.U32 → sort_shapes.Shape
-| Outside : alloc.vec.Vec (Std.U32 × Std.Usize) → sort_shapes.Shape
-
 /-- [rwlog_core::snapshot_join::Start]
     Source: 'src/snapshot_join.rs', lines 18:0-22:1
     Visibility: public -/
@@ -1904,6 +2033,21 @@ inductive subterm_avoidance.Failure where
 | WorkLimit : subterm_avoidance.Failure
 | DepthLimit : subterm_avoidance.Failure
 
+/-- [rwlog_core::synthesis_buckets::Bucket]
+    Source: 'src/synthesis_buckets.rs', lines 7:0-11:1
+    Visibility: public -/
+structure synthesis_buckets.Bucket where
+  start : Std.Usize
+  root : Std.Usize
+
+/-- [rwlog_core::synthesis_buckets::Limits]
+    Source: 'src/synthesis_buckets.rs', lines 14:0-18:1
+    Visibility: public -/
+structure synthesis_buckets.Limits where
+  buckets : Std.Usize
+  nodes : Std.Usize
+  work : Std.Usize
+
 /-- [rwlog_core::synthesis_index::Atom]
     Source: 'src/synthesis_index.rs', lines 5:0-9:1
     Visibility: public -/
@@ -1922,6 +2066,31 @@ inductive synthesis_index.Node where
 | Atom : synthesis_index.Atom → synthesis_index.Node
 | Sum : Std.Usize → Std.Usize → synthesis_index.Node
 | Product : Std.Usize → Std.Usize → synthesis_index.Node
+
+/-- [rwlog_core::synthesis_buckets::Grouped]
+    Source: 'src/synthesis_buckets.rs', lines 20:0-25:1
+    Visibility: public -/
+structure synthesis_buckets.Grouped where
+  buckets : alloc.vec.Vec synthesis_buckets.Bucket
+  appended : alloc.vec.Vec synthesis_index.Node
+  spent : Std.Usize
+
+/-- [rwlog_core::synthesis_buckets::Restricted]
+    Source: 'src/synthesis_buckets.rs', lines 27:0-30:1
+    Visibility: public -/
+structure synthesis_buckets.Restricted where
+  buckets : alloc.vec.Vec synthesis_buckets.Bucket
+  spent : Std.Usize
+
+/-- [rwlog_core::synthesis_buckets::Error]
+    Source: 'src/synthesis_buckets.rs', lines 33:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_buckets.Error where
+| InvalidBucket : synthesis_buckets.Error
+| BucketLimit : synthesis_buckets.Error
+| NodeLimit : synthesis_buckets.Error
+| WorkLimit : synthesis_buckets.Error
 
 /-- [rwlog_core::synthesis_index::Row]
     Source: 'src/synthesis_index.rs', lines 20:0-23:1 -/
@@ -2074,13 +2243,6 @@ inductive word_pair_source.Restriction where
   word_pair_source.Report →
   word_automata.CapacityError →
   word_pair_source.Restriction
-
-/-- [rwlog_core::word_preimage_plan::MultiConfig]
-    Source: 'src/word_preimage_plan.rs', lines 27:0-30:1
-    Visibility: public -/
-structure word_preimage_plan.MultiConfig where
-  transform_states : Slice Std.Usize
-  config : word_preimage_plan.Config
 
 /-- [rwlog_core::word_transducer::Decision]
     Source: 'src/word_transducer.rs', lines 32:0-35:1

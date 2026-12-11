@@ -300,6 +300,28 @@ impl Search {
         }
     }
 
+    /// Try the supplied refutation checks in order before optimized search.
+    /// The returned count includes the closing attempt. At later depths
+    /// the checks are skipped and the count is zero.
+    pub fn advance_with_plans(
+        self,
+        sorts: &[Declaration],
+        fallback: crate::optimization_plan::Config<'_>,
+        plans: &[crate::optimization_plan::InitialPlan],
+    ) -> (SearchStep, usize) {
+        if self.depth != 0 {
+            return (self.advance_optimized(sorts, fallback), 0);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (empty, attempted, unfolding) = unfolding.run_initial_plans(&query, sorts, plans);
+        let event = if empty {
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            Self { unfolding, query, depth, flags }.advance_optimized(sorts, fallback)
+        };
+        (event, attempted)
+    }
+
     /// Try a checked atomic-join refutation at depth zero. The returned work
     /// counts source capture and replay against one optional allowance.
     pub fn advance_failure_replay(
@@ -433,6 +455,23 @@ mod tests {
             boolean: None,
             word: None,
         };
+        use crate::optimization_plan::InitialPlan;
+        let plans = [
+            InitialPlan::Alias { capacity: 0, fuel: 0 },
+            InitialPlan::FailureReplay { fuel: 14, entry_capacity: 2 },
+            InitialPlan::SingleGuard { ne: 4, key_limit: 0, disequality_limit: 0 },
+        ];
+        let (empty, count) = state(3).advance_with_plans(&[], config, &plans);
+        assert!(matches!(empty, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
+        assert_eq!(count, 2);
+
+        let (nonempty, count) = state(1).advance_with_plans(&[], config, &plans);
+        assert!(matches!(
+            nonempty,
+            SearchStep::Complete { answers: Answers::Cons(_, _), .. } | SearchStep::Emitted { .. }
+        ));
+        assert_eq!(count, 3);
+
         let (empty, spent) = state(3).advance_failure_replay(&[], config, 14, 2);
         assert!(matches!(empty, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
         assert_eq!(spent, 14);
@@ -455,6 +494,10 @@ mod tests {
 
         let mut continued = state(1);
         continued.depth = 1;
+        let mut registry_continued = state(1);
+        registry_continued.depth = 1;
+        let (_, attempted) = registry_continued.advance_with_plans(&[], config, &plans);
+        assert_eq!(attempted, 0);
         let (_, spent) = continued.advance_failure_replay(&[], config, 14, 2);
         assert_eq!(spent, 0);
 

@@ -123,6 +123,14 @@ of ground arena terms under explicit depth and work bounds. The
 selected syntax witnesses by ordinal, preserving the source grammar
 and behavior-bucket order.
 
+`Search::advance_with_plans` tries the initial refutation plans in the
+caller's supplied order. The registry preserves optimized search when the
+plans decline. `parallel_source::service` selects and performs enabled
+cooperative worker events with separate work counts. `revision_source`
+updates checked unary source closure artifacts over a shared atomic carrier.
+`synthesis_buckets` groups and refines exact packed syntax provenance by
+observed behavior.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

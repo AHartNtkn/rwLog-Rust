@@ -359,3 +359,6 @@ mod tests {
         assert_eq!(empty.apply(Action::Deliver(0)), Event::InvalidFact);
     }
 }
+
+#[path = "parallel_enabled.rs"]
+pub(crate) mod enabled;
