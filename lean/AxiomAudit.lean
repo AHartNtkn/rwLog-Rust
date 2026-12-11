@@ -267,3 +267,57 @@ info: 'RwLog.Optimized.FiniteProductPlan.incremental_source_restrict' depends on
 
 /-- info: 'RwLog.Optimized.FiniteSource.compileTupleTests_correct' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.FiniteSource.compileTupleTests_correct
+
+/-- info: 'RwLog.Optimized.BooleanUnionPlan.compile_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionPlan.compile_correct
+
+/-- info: 'RwLog.Optimized.BooleanUnionPlan.compile_wellFormed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionPlan.compile_wellFormed
+
+/-- info: 'RwLog.Optimized.BooleanUnionPlan.compile_witness' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionPlan.compile_witness
+
+/-- info: 'RwLog.Optimized.BooleanUnionSolver.compile_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionSolver.compile_correct
+
+/-- info: 'RwLog.Optimized.BooleanUnionSolver.solve_none_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionSolver.solve_none_iff
+
+/-- info: 'RwLog.Optimized.BooleanUnionSolver.decideSource_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.BooleanUnionSolver.decideSource_spec
+
+/-- info: 'RwLog.Optimized.ParameterProjection.occurs_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ParameterProjection.occurs_iff
+
+/-- info: 'RwLog.Optimized.ParameterProjection.project_exact_at' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ParameterProjection.project_exact_at
+
+/-- info: 'RwLog.Optimized.ParameterProjection.cacheHitCertified_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ParameterProjection.cacheHitCertified_exact
+
+/-- info: 'RwLog.Optimized.SortShapeInclusion.includes_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortShapeInclusion.includes_exact
+
+/-- info: 'RwLog.Optimized.SortShapeInclusion.cardinality_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortShapeInclusion.cardinality_exact
+
+/-- info: 'RwLog.Optimized.SortShapeInclusion.tryExcept_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortShapeInclusion.tryExcept_exact
+
+/-- info: 'RwLog.Optimized.GoalClasses.merge_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GoalClasses.merge_exact
+
+/-- info: 'RwLog.Optimized.GoalClasses.MergeExact.resume_commutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GoalClasses.MergeExact.resume_commutes
+
+/-- info: 'RwLog.Optimized.GoalClasses.Producer.publication_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GoalClasses.Producer.publication_sound
+
+/-- info: 'RwLog.Optimized.RankedAnswers.prefix_order' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RankedAnswers.prefix_order
+
+/-- info: 'RwLog.Optimized.RankedAnswers.reportPrefix_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RankedAnswers.reportPrefix_denotation
+
+/-- info: 'RwLog.Optimized.RankedAnswers.word_membershipChecks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RankedAnswers.word_membershipChecks

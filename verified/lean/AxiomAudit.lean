@@ -363,3 +363,30 @@ info: 'RwLogVerified.AnswerEntry.StartAt.pending_preserves_reference_completion'
 
 /-- info: 'RwLogVerified.ContextGrammar.prefix_residual_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.ContextGrammar.prefix_residual_spec
+
+/-- info: 'RwLogVerified.RevisionClosure.prepare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RevisionClosure.prepare_spec
+
+/-- info: 'RwLogVerified.RevisionClosure.repair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RevisionClosure.repair_spec
+
+/-- info: 'RwLogVerified.RevisionClosure.repair_recomputes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RevisionClosure.repair_recomputes
+
+/-- info: 'RwLogVerified.SnapshotJoin.snapshot_entry_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.snapshot_entry_spec
+
+/-- info: 'RwLogVerified.SnapshotJoin.tick_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.tick_spec
+
+/-- info: 'RwLogVerified.SnapshotJoin.publish_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.publish_preserves
+
+/-- info: 'RwLogVerified.SnapshotJoin.reclaim_preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.reclaim_preserves
+
+/-- info: 'RwLogVerified.SnapshotJoin.observe_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.observe_complete
+
+/-- info: 'RwLogVerified.SnapshotJoin.expected_refines_snapshot' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SnapshotJoin.expected_refines_snapshot

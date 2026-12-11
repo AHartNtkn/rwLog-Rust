@@ -8361,7 +8361,7 @@ def producer_streams.WORD_BYTES : Result Std.Usize := do
   i / 8#usize
 
 /-- [rwlog_core::producer_streams::MAX_SLOTS]
-    Source: 'src/producer_streams.rs', lines 75:0-75:65 -/
+    Source: 'src/producer_streams.rs', lines 75:0-75:76 -/
 @[global_simps, irreducible]
 def producer_streams.MAX_SLOTS : Result Std.Usize := do
   let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
@@ -8564,7 +8564,7 @@ def producer_streams.Store.publish
         ok (core.result.Result.Ok (), { self with streams := v1 })
 
 /-- [rwlog_core::producer_streams::reclaim_prefix]: loop body 0:
-    Source: 'src/producer_streams.rs', lines 198:4-201:5 -/
+    Source: 'src/producer_streams.rs', lines 229:4-232:5 -/
 @[rust_loop_body]
 def producer_streams.reclaim_prefix_loop0.body
   (v : alloc.vec.Vec producer_streams.Entry) (moved : Std.Usize)
@@ -8583,7 +8583,7 @@ def producer_streams.reclaim_prefix_loop0.body
   else ok (done (v1, index))
 
 /-- [rwlog_core::producer_streams::reclaim_prefix]: loop 0:
-    Source: 'src/producer_streams.rs', lines 198:4-201:5 -/
+    Source: 'src/producer_streams.rs', lines 229:4-232:5 -/
 @[rust_loop]
 def producer_streams.reclaim_prefix_loop0
   (v : alloc.vec.Vec Std.Usize) (v1 : alloc.vec.Vec producer_streams.Entry)
@@ -8596,7 +8596,7 @@ def producer_streams.reclaim_prefix_loop0
     (v, index)
 
 /-- [rwlog_core::producer_streams::reclaim_prefix]: loop body 1:
-    Source: 'src/producer_streams.rs', lines 203:4-206:5 -/
+    Source: 'src/producer_streams.rs', lines 234:4-237:5 -/
 @[rust_loop_body]
 def producer_streams.reclaim_prefix_loop1.body
   (v : alloc.vec.Vec producer_streams.Entry) (index : Std.Usize)
@@ -8616,7 +8616,7 @@ def producer_streams.reclaim_prefix_loop1.body
   else ok (done live)
 
 /-- [rwlog_core::producer_streams::reclaim_prefix]: loop 1:
-    Source: 'src/producer_streams.rs', lines 203:4-206:5 -/
+    Source: 'src/producer_streams.rs', lines 234:4-237:5 -/
 @[rust_loop]
 def producer_streams.reclaim_prefix_loop1
   (v : alloc.vec.Vec producer_streams.Entry) (index : Std.Usize)
@@ -8629,7 +8629,7 @@ def producer_streams.reclaim_prefix_loop1
     (index, live)
 
 /-- [rwlog_core::producer_streams::reclaim_prefix]:
-    Source: 'src/producer_streams.rs', lines 188:0-208:1 -/
+    Source: 'src/producer_streams.rs', lines 219:0-239:1 -/
 def producer_streams.reclaim_prefix
   (stream : producer_streams.Stream) (count : Std.Usize) :
   Result producer_streams.Stream
@@ -8671,8 +8671,60 @@ def producer_streams.Store.reclaim
     let v := index_mut_back stream1
     ok (core.result.Result.Ok (), { self with streams := v })
 
+/-- [rwlog_core::producer_streams::{rwlog_core::producer_streams::Store}::snapshot_len]:
+    Source: 'src/producer_streams.rs', lines 163:4-169:5 -/
+def producer_streams.Store.snapshot_len
+  (self : producer_streams.Store) (producer : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := alloc.vec.Vec.len self.streams
+  if producer >= i
+  then ok none
+  else
+    let stream ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        producer_streams.Stream) self.streams producer
+    let i1 := alloc.vec.Vec.len stream.retained
+    let i2 := alloc.vec.Vec.len stream.live
+    let i3 ← i1 + i2
+    ok (some i3)
+
+/-- [rwlog_core::producer_streams::{rwlog_core::producer_streams::Store}::snapshot_entry]:
+    Source: 'src/producer_streams.rs', lines 172:4-191:5 -/
+def producer_streams.Store.snapshot_entry
+  (self : producer_streams.Store) (producer : Std.Usize) (pos : Std.Usize) :
+  Result (Option producer_streams.Entry)
+  := do
+  let i := alloc.vec.Vec.len self.streams
+  if producer >= i
+  then ok none
+  else
+    let stream ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        producer_streams.Stream) self.streams producer
+    let retained := alloc.vec.Vec.len stream.retained
+    if pos < retained
+    then
+      let id ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          stream.retained pos
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          self.catalog id
+      ok (some { id, payload := i1 })
+    else
+      let offset ← pos - retained
+      let i1 := alloc.vec.Vec.len stream.live
+      if offset < i1
+      then
+        let e ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            producer_streams.Entry) stream.live offset
+        ok (some e)
+      else ok none
+
 /-- [rwlog_core::producer_streams::accepts]:
-    Source: 'src/producer_streams.rs', lines 210:0-215:1 -/
+    Source: 'src/producer_streams.rs', lines 241:0-246:1 -/
 def producer_streams.accepts
   (restriction : producer_streams.Restriction) (payload : Std.U32) :
   Result Bool
@@ -8682,7 +8734,7 @@ def producer_streams.accepts
   | producer_streams.Restriction.Equals wanted => ok (payload = wanted)
 
 /-- [rwlog_core::producer_streams::read_prefix]: loop body 0:
-    Source: 'src/producer_streams.rs', lines 242:4-262:5 -/
+    Source: 'src/producer_streams.rs', lines 273:4-293:5 -/
 @[rust_loop_body]
 def producer_streams.read_prefix_loop.body
   (catalog : Slice Std.U32) (v : alloc.vec.Vec Std.Usize)
@@ -8745,7 +8797,7 @@ def producer_streams.read_prefix_loop.body
   else ok (done (v2, entries, retained_probes, live_probes, id_checks))
 
 /-- [rwlog_core::producer_streams::read_prefix]: loop 0:
-    Source: 'src/producer_streams.rs', lines 242:4-262:5 -/
+    Source: 'src/producer_streams.rs', lines 273:4-293:5 -/
 @[rust_loop]
 def producer_streams.read_prefix_loop
   (catalog : Slice Std.U32) (v : alloc.vec.Vec Std.Usize)
@@ -8765,7 +8817,7 @@ def producer_streams.read_prefix_loop
     (v2, next, entries, retained_probes, live_probes, id_checks)
 
 /-- [rwlog_core::producer_streams::read_prefix]:
-    Source: 'src/producer_streams.rs', lines 217:0-283:1 -/
+    Source: 'src/producer_streams.rs', lines 248:0-314:1 -/
 def producer_streams.read_prefix
   (catalog : Slice Std.U32) (stream : producer_streams.Stream)
   (reader : producer_streams.Reader) (producer : Std.Usize)
@@ -8839,7 +8891,7 @@ def producer_streams.read_prefix
           }), { reader with cursors := v1, seen := v })
 
 /-- [rwlog_core::producer_streams::{rwlog_core::producer_streams::Store}::read]:
-    Source: 'src/producer_streams.rs', lines 164:4-185:5
+    Source: 'src/producer_streams.rs', lines 195:4-216:5
     Visibility: public -/
 def producer_streams.Store.read
   (self : producer_streams.Store) (reader : Std.Usize) (producer : Std.Usize)
@@ -9330,6 +9382,810 @@ def required_schedule_trace.observe
     | required_schedule.Slot.SlotLimit state =>
       ok (required_schedule_trace.Trace.SlotLimit state)
 partial_fixpoint
+
+/-- [rwlog_core::revision_closure::{impl core::clone::Clone for rwlog_core::revision_closure::Limits}::clone]:
+    Source: 'src/revision_closure.rs', lines 5:9-5:14
+    Visibility: public -/
+def revision_closure.Limits.Insts.CoreCloneClone.clone
+  (self : revision_closure.Limits) : Result revision_closure.Limits := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::revision_closure::{impl core::clone::Clone for rwlog_core::revision_closure::Limits}]
+    Source: 'src/revision_closure.rs', lines 5:9-5:14 -/
+@[reducible]
+def revision_closure.Limits.Insts.CoreCloneClone : core.clone.Clone
+  revision_closure.Limits := {
+  clone := revision_closure.Limits.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::revision_closure::{impl core::marker::Copy for rwlog_core::revision_closure::Limits}]
+    Source: 'src/revision_closure.rs', lines 5:16-5:20 -/
+@[reducible]
+def revision_closure.Limits.Insts.CoreMarkerCopy : core.marker.Copy
+  revision_closure.Limits := {
+  cloneInst := revision_closure.Limits.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::revision_closure::{rwlog_core::revision_closure::Prepared}::known]:
+    Source: 'src/revision_closure.rs', lines 60:4-62:5
+    Visibility: public -/
+def revision_closure.Prepared.impl.known
+  (self : revision_closure.Prepared) : Result (Slice Std.Usize) := do
+  ok (alloc.vec.Vec.deref self.known.facts)
+
+/-- [rwlog_core::revision_closure::MAX_SLOTS]
+    Source: 'src/revision_closure.rs', lines 67:0-67:80 -/
+@[global_simps, irreducible]
+def revision_closure.MAX_SLOTS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  let i1 ← lift (UScalar.cast .Usize core.num.Usize.BITS)
+  let i2 ← i1 / 8#usize
+  let i3 ← 8#usize * i2
+  i / i3
+
+/-- [rwlog_core::revision_closure::valid_seeds]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 71:4-78:1 -/
+@[rust_loop_body]
+def revision_closure.valid_seeds_loop.body
+  (seeds : Slice Std.Usize) (vertices : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len seeds
+  if index < i
+  then
+    let i1 ← Slice.index_usize seeds index
+    if i1 >= vertices
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_core::revision_closure::valid_seeds]: loop 0:
+    Source: 'src/revision_closure.rs', lines 71:4-78:1 -/
+@[rust_loop]
+def revision_closure.valid_seeds_loop
+  (seeds : Slice Std.Usize) (vertices : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => revision_closure.valid_seeds_loop.body seeds vertices
+      index1)
+    index
+
+/-- [rwlog_core::revision_closure::valid_seeds]:
+    Source: 'src/revision_closure.rs', lines 69:0-78:1 -/
+@[reducible]
+def revision_closure.valid_seeds
+  (seeds : Slice Std.Usize) (vertices : Std.Usize) : Result Bool := do
+  revision_closure.valid_seeds_loop seeds vertices 0#usize
+
+/-- [rwlog_core::revision_closure::make_index]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 98:4-101:5 -/
+@[rust_loop_body]
+def revision_closure.make_index_loop0.body
+  (seeds : Slice Std.Usize) (seed_bits : alloc.vec.Vec Bool)
+  («at» : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (alloc.vec.Vec Bool))
+  := do
+  let i := Slice.len seeds
+  if «at» < i
+  then
+    let i1 ← Slice.index_usize seeds «at»
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool)
+        seed_bits i1
+    let at1 ← «at» + 1#usize
+    let seed_bits1 := index_mut_back true
+    ok (cont (seed_bits1, at1))
+  else ok (done seed_bits)
+
+/-- [rwlog_core::revision_closure::make_index]: loop 0:
+    Source: 'src/revision_closure.rs', lines 98:4-101:5 -/
+@[rust_loop]
+def revision_closure.make_index_loop0
+  (seeds : Slice Std.Usize) (seed_bits : alloc.vec.Vec Bool)
+  («at» : Std.Usize) :
+  Result (alloc.vec.Vec Bool)
+  := do
+  loop
+    (fun (seed_bits1, at1) => revision_closure.make_index_loop0.body seeds
+      seed_bits1 at1)
+    (seed_bits, «at»)
+
+/-- [rwlog_core::revision_closure::make_index]: loop body 1:
+    Source: 'src/revision_closure.rs', lines 105:4-110:5 -/
+@[rust_loop_body]
+def revision_closure.make_index_loop1.body
+  (edges : Slice (Std.Usize × Std.Usize))
+  (reversed : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (copied : alloc.vec.Vec (Std.Usize × Std.Usize)) («at» : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × Std.Usize)) ×
+    (alloc.vec.Vec (Std.Usize × Std.Usize)) × Std.Usize) ((alloc.vec.Vec
+    (Std.Usize × Std.Usize)) × (alloc.vec.Vec (Std.Usize × Std.Usize))))
+  := do
+  let i := Slice.len edges
+  if «at» < i
+  then
+    let p ← Slice.index_usize edges «at»
+    let (source, _) := p
+    let (_, target) := p
+    let reversed1 ← alloc.vec.Vec.push reversed (target, source)
+    let copied1 ← alloc.vec.Vec.push copied (source, target)
+    let at1 ← «at» + 1#usize
+    ok (cont (reversed1, copied1, at1))
+  else ok (done (reversed, copied))
+
+/-- [rwlog_core::revision_closure::make_index]: loop 1:
+    Source: 'src/revision_closure.rs', lines 105:4-110:5 -/
+@[rust_loop]
+def revision_closure.make_index_loop1
+  (edges : Slice (Std.Usize × Std.Usize))
+  (reversed : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (copied : alloc.vec.Vec (Std.Usize × Std.Usize)) («at» : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (alloc.vec.Vec (Std.Usize
+    × Std.Usize)))
+  := do
+  loop
+    (fun (reversed1, copied1, at1) => revision_closure.make_index_loop1.body
+      edges reversed1 copied1 at1)
+    (reversed, copied, «at»)
+
+/-- [rwlog_core::revision_closure::make_index]:
+    Source: 'src/revision_closure.rs', lines 80:0-117:1 -/
+def revision_closure.make_index
+  (vertices : Std.Usize) (seeds : Slice Std.Usize)
+  (edges : Slice (Std.Usize × Std.Usize)) (limits : revision_closure.Limits) :
+  Result (core.result.Result revision_closure.Index revision_closure.Error)
+  := do
+  if vertices > limits.vertices
+  then ok (core.result.Result.Err revision_closure.Error.InsufficientCapacity)
+  else
+    let i ← revision_closure.MAX_SLOTS
+    if vertices > i
+    then
+      ok (core.result.Result.Err revision_closure.Error.InsufficientCapacity)
+    else
+      let i1 := Slice.len edges
+      if i1 > limits.edges
+      then
+        ok (core.result.Result.Err revision_closure.Error.InsufficientCapacity)
+      else
+        let i2 := Slice.len edges
+        if i2 > i
+        then
+          ok (core.result.Result.Err
+            revision_closure.Error.InsufficientCapacity)
+        else
+          let b ← revision_closure.valid_seeds seeds vertices
+          if b
+          then
+            let b1 ← finite_closure.valid_facts edges vertices
+            if b1
+            then
+              let seed_bits ← finite_closure.empty_membership vertices
+              let seed_bits1 ←
+                revision_closure.make_index_loop0 seeds seed_bits 0#usize
+              let (reversed, copied) ←
+                revision_closure.make_index_loop1 edges (alloc.vec.Vec.new
+                  (Std.Usize × Std.Usize)) (alloc.vec.Vec.new (Std.Usize ×
+                  Std.Usize)) 0#usize
+              let v ← finite_closure.adjacency vertices edges
+              let s := alloc.vec.Vec.deref reversed
+              let v1 ← finite_closure.adjacency vertices s
+              ok (core.result.Result.Ok
+                {
+                  seeds := seed_bits1,
+                  edges := copied,
+                  outgoing := v,
+                  incoming := v1
+                })
+            else
+              ok (core.result.Result.Err revision_closure.Error.InvalidVertex)
+          else ok (core.result.Result.Err revision_closure.Error.InvalidVertex)
+
+/-- [rwlog_core::revision_closure::{rwlog_core::revision_closure::Queue}::new]:
+    Source: 'src/revision_closure.rs', lines 120:4-125:5 -/
+def revision_closure.Queue.new
+  (vertices : Std.Usize) : Result revision_closure.Queue := do
+  let v ← finite_closure.empty_membership vertices
+  ok { seen := v, facts := (alloc.vec.Vec.new Std.Usize) }
+
+/-- [rwlog_core::revision_closure::{rwlog_core::revision_closure::Queue}::add]:
+    Source: 'src/revision_closure.rs', lines 127:4-132:5 -/
+def revision_closure.Queue.add
+  (self : revision_closure.Queue) (fact : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+      self.seen fact
+  if b
+  then ok self
+  else
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Bool)
+        self.seen fact
+    let v ← alloc.vec.Vec.push self.facts fact
+    let v1 := index_mut_back true
+    ok { seen := v1, facts := v }
+
+/-- [rwlog_core::revision_closure::expand]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 137:4-143:5 -/
+@[rust_loop_body]
+def revision_closure.expand_loop.body
+  (row : Slice Std.Usize) (allowed : Slice Bool)
+  (queue : revision_closure.Queue) (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    revision_closure.Queue)
+  := do
+  let i := Slice.len row
+  if index < i
+  then
+    let next ← Slice.index_usize row index
+    let b ← core.slice.Slice.is_empty allowed
+    let queue1 ←
+      if b
+      then revision_closure.Queue.add queue next
+      else
+        do
+        let b1 ← Slice.index_usize allowed next
+        if b1
+        then revision_closure.Queue.add queue next
+        else ok queue
+    let index1 ← index + 1#usize
+    ok (cont (queue1, index1))
+  else ok (done queue)
+
+/-- [rwlog_core::revision_closure::expand]: loop 0:
+    Source: 'src/revision_closure.rs', lines 137:4-143:5 -/
+@[rust_loop]
+def revision_closure.expand_loop
+  (queue : revision_closure.Queue) (row : Slice Std.Usize)
+  (allowed : Slice Bool) (index : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  loop
+    (fun (queue1, index1) => revision_closure.expand_loop.body row allowed
+      queue1 index1)
+    (queue, index)
+
+/-- [rwlog_core::revision_closure::expand]:
+    Source: 'src/revision_closure.rs', lines 135:0-144:1 -/
+@[reducible]
+def revision_closure.expand
+  (queue : revision_closure.Queue) (row : Slice Std.Usize)
+  (allowed : Slice Bool) :
+  Result revision_closure.Queue
+  := do
+  revision_closure.expand_loop queue row allowed 0#usize
+
+/-- [rwlog_core::revision_closure::saturate_indexed]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 156:4-163:5 -/
+@[rust_loop_body]
+def revision_closure.saturate_indexed_loop.body
+  (primary : Slice (alloc.vec.Vec Std.Usize))
+  (secondary : Slice (alloc.vec.Vec Std.Usize)) (allowed : Slice Bool)
+  (queue : revision_closure.Queue) (next : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize) ((alloc.vec.Vec
+    Bool) × (alloc.vec.Vec Std.Usize)))
+  := do
+  let i := alloc.vec.Vec.len queue.facts
+  if next < i
+  then
+    let vertex ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        queue.facts next
+    let v ← Slice.index_usize primary vertex
+    let s := alloc.vec.Vec.deref v
+    let queue1 ← revision_closure.expand queue s allowed
+    let b ← core.slice.Slice.is_empty secondary
+    let queue2 ←
+      if b
+      then ok queue1
+      else
+        do
+        let v1 ← Slice.index_usize secondary vertex
+        let s1 := alloc.vec.Vec.deref v1
+        revision_closure.expand queue1 s1 allowed
+    let next1 ← next + 1#usize
+    ok (cont (queue2, next1))
+  else ok (done (queue.seen, queue.facts))
+
+/-- [rwlog_core::revision_closure::saturate_indexed]: loop 0:
+    Source: 'src/revision_closure.rs', lines 156:4-163:5 -/
+@[rust_loop]
+def revision_closure.saturate_indexed_loop
+  (queue : revision_closure.Queue) (primary : Slice (alloc.vec.Vec Std.Usize))
+  (secondary : Slice (alloc.vec.Vec Std.Usize)) (allowed : Slice Bool)
+  (next : Std.Usize) :
+  Result ((alloc.vec.Vec Bool) × (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (queue1, next1) => revision_closure.saturate_indexed_loop.body primary
+      secondary allowed queue1 next1)
+    (queue, next)
+
+/-- [rwlog_core::revision_closure::saturate_indexed]:
+    Source: 'src/revision_closure.rs', lines 149:0-165:1 -/
+def revision_closure.saturate_indexed
+  (queue : revision_closure.Queue) (primary : Slice (alloc.vec.Vec Std.Usize))
+  (secondary : Slice (alloc.vec.Vec Std.Usize)) (allowed : Slice Bool) :
+  Result revision_closure.Queue
+  := do
+  let (v, v1) ←
+    revision_closure.saturate_indexed_loop queue primary secondary allowed
+      0#usize
+  ok { seen := v, facts := v1 }
+
+/-- [rwlog_core::revision_closure::seed_queue]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 170:4-173:5 -/
+@[rust_loop_body]
+def revision_closure.seed_queue_loop.body
+  (seeds : Slice Std.Usize) (queue : revision_closure.Queue)
+  (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    revision_closure.Queue)
+  := do
+  let i := Slice.len seeds
+  if index < i
+  then
+    let i1 ← Slice.index_usize seeds index
+    let queue1 ← revision_closure.Queue.add queue i1
+    let index1 ← index + 1#usize
+    ok (cont (queue1, index1))
+  else ok (done queue)
+
+/-- [rwlog_core::revision_closure::seed_queue]: loop 0:
+    Source: 'src/revision_closure.rs', lines 170:4-173:5 -/
+@[rust_loop]
+def revision_closure.seed_queue_loop
+  (seeds : Slice Std.Usize) (queue : revision_closure.Queue)
+  (index : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  loop
+    (fun (queue1, index1) => revision_closure.seed_queue_loop.body seeds queue1
+      index1)
+    (queue, index)
+
+/-- [rwlog_core::revision_closure::seed_queue]:
+    Source: 'src/revision_closure.rs', lines 167:0-175:1 -/
+def revision_closure.seed_queue
+  (vertices : Std.Usize) (seeds : Slice Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  let queue ← revision_closure.Queue.new vertices
+  revision_closure.seed_queue_loop seeds queue 0#usize
+
+/-- [rwlog_core::revision_closure::prepare]:
+    Source: 'src/revision_closure.rs', lines 177:0-186:1
+    Visibility: public -/
+def revision_closure.prepare
+  (vertices : Std.Usize) (seeds : Slice Std.Usize)
+  (edges : Slice (Std.Usize × Std.Usize)) (limits : revision_closure.Limits) :
+  Result (core.result.Result revision_closure.Prepared revision_closure.Error)
+  := do
+  let r ← revision_closure.make_index vertices seeds edges limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let q ← revision_closure.seed_queue vertices seeds
+    let s := alloc.vec.Vec.deref val.outgoing
+    let s1 ←
+      lift (Array.to_slice (Std.Array.empty (alloc.vec.Vec Std.Usize)))
+    let s2 ← lift (Array.to_slice (Std.Array.empty Bool))
+    let known ← revision_closure.saturate_indexed q s s1 s2
+    ok (core.result.Result.Ok { index := val, known })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      revision_closure.Prepared (core.convert.FromSame revision_closure.Error)
+      residual
+
+/-- [rwlog_core::revision_closure::contains]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 190:4-197:1 -/
+@[rust_loop_body]
+def revision_closure.contains_loop.body
+  (row : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len row
+  if index < i
+  then
+    let i1 ← Slice.index_usize row index
+    if i1 = target
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_core::revision_closure::contains]: loop 0:
+    Source: 'src/revision_closure.rs', lines 190:4-197:1 -/
+@[rust_loop]
+def revision_closure.contains_loop
+  (row : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => revision_closure.contains_loop.body row target index1)
+    index
+
+/-- [rwlog_core::revision_closure::contains]:
+    Source: 'src/revision_closure.rs', lines 188:0-197:1 -/
+@[reducible]
+def revision_closure.contains
+  (row : Slice Std.Usize) (target : Std.Usize) : Result Bool := do
+  revision_closure.contains_loop row target 0#usize
+
+/-- [rwlog_core::revision_closure::changed_edge_targets]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 201:4-207:5 -/
+@[rust_loop_body]
+def revision_closure.changed_edge_targets_loop.body
+  (edges : Slice (Std.Usize × Std.Usize))
+  (other : Slice (alloc.vec.Vec Std.Usize)) (queue : revision_closure.Queue)
+  (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    revision_closure.Queue)
+  := do
+  let i := Slice.len edges
+  if index < i
+  then
+    let p ← Slice.index_usize edges index
+    let (source, _) := p
+    let (_, target) := p
+    let v ← Slice.index_usize other source
+    let s := alloc.vec.Vec.deref v
+    let b ← revision_closure.contains s target
+    let queue1 ←
+      if b
+      then ok queue
+      else revision_closure.Queue.add queue target
+    let index1 ← index + 1#usize
+    ok (cont (queue1, index1))
+  else ok (done queue)
+
+/-- [rwlog_core::revision_closure::changed_edge_targets]: loop 0:
+    Source: 'src/revision_closure.rs', lines 201:4-207:5 -/
+@[rust_loop]
+def revision_closure.changed_edge_targets_loop
+  (queue : revision_closure.Queue) (edges : Slice (Std.Usize × Std.Usize))
+  (other : Slice (alloc.vec.Vec Std.Usize)) (index : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  loop
+    (fun (queue1, index1) => revision_closure.changed_edge_targets_loop.body
+      edges other queue1 index1)
+    (queue, index)
+
+/-- [rwlog_core::revision_closure::changed_edge_targets]:
+    Source: 'src/revision_closure.rs', lines 199:0-208:1 -/
+@[reducible]
+def revision_closure.changed_edge_targets
+  (queue : revision_closure.Queue) (edges : Slice (Std.Usize × Std.Usize))
+  (other : Slice (alloc.vec.Vec Std.Usize)) :
+  Result revision_closure.Queue
+  := do
+  revision_closure.changed_edge_targets_loop queue edges other 0#usize
+
+/-- [rwlog_core::revision_closure::changed_roots]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 213:4-218:5 -/
+@[rust_loop_body]
+def revision_closure.changed_roots_loop.body
+  (v : alloc.vec.Vec Bool) (current : revision_closure.Index)
+  (roots : revision_closure.Queue) (vertex : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    (revision_closure.Index × revision_closure.Queue))
+  := do
+  let i := alloc.vec.Vec.len v
+  if vertex < i
+  then
+    let b ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) v vertex
+    let b1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+        current.seeds vertex
+    let roots1 ←
+      if b != b1
+      then revision_closure.Queue.add roots vertex
+      else ok roots
+    let vertex1 ← vertex + 1#usize
+    ok (cont (roots1, vertex1))
+  else ok (done (current, roots))
+
+/-- [rwlog_core::revision_closure::changed_roots]: loop 0:
+    Source: 'src/revision_closure.rs', lines 213:4-218:5 -/
+@[rust_loop]
+def revision_closure.changed_roots_loop
+  (v : alloc.vec.Vec Bool) (current : revision_closure.Index)
+  (roots : revision_closure.Queue) (vertex : Std.Usize) :
+  Result (revision_closure.Index × revision_closure.Queue)
+  := do
+  loop
+    (fun (roots1, vertex1) => revision_closure.changed_roots_loop.body v
+      current roots1 vertex1)
+    (roots, vertex)
+
+/-- [rwlog_core::revision_closure::changed_roots]:
+    Source: 'src/revision_closure.rs', lines 210:0-222:1 -/
+def revision_closure.changed_roots
+  (old : revision_closure.Index) (current : revision_closure.Index) :
+  Result revision_closure.Queue
+  := do
+  let i := alloc.vec.Vec.len old.seeds
+  let roots ← revision_closure.Queue.new i
+  let (current1, roots1) ←
+    revision_closure.changed_roots_loop old.seeds current roots 0#usize
+  let s := alloc.vec.Vec.deref old.edges
+  let s1 := alloc.vec.Vec.deref current1.outgoing
+  let roots2 ← revision_closure.changed_edge_targets roots1 s s1
+  let s2 := alloc.vec.Vec.deref current1.edges
+  let s3 := alloc.vec.Vec.deref old.outgoing
+  revision_closure.changed_edge_targets roots2 s2 s3
+
+/-- [rwlog_core::revision_closure::retained_predecessor]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 226:4-234:1 -/
+@[rust_loop_body]
+def revision_closure.retained_predecessor_loop.body
+  (row : Slice Std.Usize) (old_known : Slice Bool) (region : Slice Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len row
+  if index < i
+  then
+    let predecessor ← Slice.index_usize row index
+    let b ← Slice.index_usize old_known predecessor
+    if b
+    then
+      let b1 ← Slice.index_usize region predecessor
+      if b1
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_core::revision_closure::retained_predecessor]: loop 0:
+    Source: 'src/revision_closure.rs', lines 226:4-234:1 -/
+@[rust_loop]
+def revision_closure.retained_predecessor_loop
+  (row : Slice Std.Usize) (old_known : Slice Bool) (region : Slice Bool)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => revision_closure.retained_predecessor_loop.body row
+      old_known region index1)
+    index
+
+/-- [rwlog_core::revision_closure::retained_predecessor]:
+    Source: 'src/revision_closure.rs', lines 224:0-234:1 -/
+@[reducible]
+def revision_closure.retained_predecessor
+  (row : Slice Std.Usize) (old_known : Slice Bool) (region : Slice Bool) :
+  Result Bool
+  := do
+  revision_closure.retained_predecessor_loop row old_known region 0#usize
+
+/-- [rwlog_core::revision_closure::repair_seeds]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 239:4-246:5 -/
+@[rust_loop_body]
+def revision_closure.repair_seeds_loop.body
+  (v : alloc.vec.Vec Bool) (v1 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  (old_known : Slice Bool) (region : revision_closure.Queue)
+  (queue : revision_closure.Queue) (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    revision_closure.Queue)
+  := do
+  let i := alloc.vec.Vec.len region.facts
+  if index < i
+  then
+    let vertex ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        region.facts index
+    let v2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        Std.Usize)) v1 vertex
+    let s := alloc.vec.Vec.deref v2
+    let s1 := alloc.vec.Vec.deref region.seen
+    let boundary ← revision_closure.retained_predecessor s old_known s1
+    let queue1 ←
+      if boundary
+      then revision_closure.Queue.add queue vertex
+      else
+        do
+        let b ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) v
+            vertex
+        if b
+        then revision_closure.Queue.add queue vertex
+        else ok queue
+    let index1 ← index + 1#usize
+    ok (cont (queue1, index1))
+  else ok (done queue)
+
+/-- [rwlog_core::revision_closure::repair_seeds]: loop 0:
+    Source: 'src/revision_closure.rs', lines 239:4-246:5 -/
+@[rust_loop]
+def revision_closure.repair_seeds_loop
+  (v : alloc.vec.Vec Bool) (v1 : alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  (old_known : Slice Bool) (region : revision_closure.Queue)
+  (queue : revision_closure.Queue) (index : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  loop
+    (fun (queue1, index1) => revision_closure.repair_seeds_loop.body v v1
+      old_known region queue1 index1)
+    (queue, index)
+
+/-- [rwlog_core::revision_closure::repair_seeds]:
+    Source: 'src/revision_closure.rs', lines 236:0-248:1 -/
+def revision_closure.repair_seeds
+  (current : revision_closure.Index) (old_known : Slice Bool)
+  (region : revision_closure.Queue) :
+  Result revision_closure.Queue
+  := do
+  let i := alloc.vec.Vec.len current.seeds
+  let queue ← revision_closure.Queue.new i
+  revision_closure.repair_seeds_loop current.seeds current.incoming old_known
+    region queue 0#usize
+
+/-- [rwlog_core::revision_closure::retain]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 253:4-260:5 -/
+@[rust_loop_body]
+def revision_closure.retain_loop.body
+  (old : Slice Std.Usize) (region : Slice Bool)
+  (known : revision_closure.Queue) (retained : alloc.vec.Vec Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × (alloc.vec.Vec Std.Usize) ×
+    Std.Usize) ((alloc.vec.Vec Std.Usize) × revision_closure.Queue))
+  := do
+  let i := Slice.len old
+  if index < i
+  then
+    let vertex ← Slice.index_usize old index
+    let b ← Slice.index_usize region vertex
+    let (known1, retained1) ←
+      if b
+      then ok (known, retained)
+      else
+        do
+        let known2 ← revision_closure.Queue.add known vertex
+        let retained2 ← alloc.vec.Vec.push retained vertex
+        ok (known2, retained2)
+    let index1 ← index + 1#usize
+    ok (cont (known1, retained1, index1))
+  else ok (done (retained, known))
+
+/-- [rwlog_core::revision_closure::retain]: loop 0:
+    Source: 'src/revision_closure.rs', lines 253:4-260:5 -/
+@[rust_loop]
+def revision_closure.retain_loop
+  (old : Slice Std.Usize) (region : Slice Bool)
+  (known : revision_closure.Queue) (retained : alloc.vec.Vec Std.Usize)
+  (index : Std.Usize) :
+  Result ((alloc.vec.Vec Std.Usize) × revision_closure.Queue)
+  := do
+  loop
+    (fun (known1, retained1, index1) => revision_closure.retain_loop.body old
+      region known1 retained1 index1)
+    (known, retained, index)
+
+/-- [rwlog_core::revision_closure::retain]:
+    Source: 'src/revision_closure.rs', lines 250:0-262:1 -/
+@[reducible]
+def revision_closure.retain
+  (old : Slice Std.Usize) (region : Slice Bool)
+  (known : revision_closure.Queue) :
+  Result ((alloc.vec.Vec Std.Usize) × revision_closure.Queue)
+  := do
+  revision_closure.retain_loop old region known (alloc.vec.Vec.new Std.Usize)
+    0#usize
+
+/-- [rwlog_core::revision_closure::append_known]: loop body 0:
+    Source: 'src/revision_closure.rs', lines 266:4-269:5 -/
+@[rust_loop_body]
+def revision_closure.append_known_loop.body
+  (rebuilt : Slice Std.Usize) (known : revision_closure.Queue)
+  (index : Std.Usize) :
+  Result (ControlFlow (revision_closure.Queue × Std.Usize)
+    revision_closure.Queue)
+  := do
+  let i := Slice.len rebuilt
+  if index < i
+  then
+    let i1 ← Slice.index_usize rebuilt index
+    let known1 ← revision_closure.Queue.add known i1
+    let index1 ← index + 1#usize
+    ok (cont (known1, index1))
+  else ok (done known)
+
+/-- [rwlog_core::revision_closure::append_known]: loop 0:
+    Source: 'src/revision_closure.rs', lines 266:4-269:5 -/
+@[rust_loop]
+def revision_closure.append_known_loop
+  (known : revision_closure.Queue) (rebuilt : Slice Std.Usize)
+  (index : Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  loop
+    (fun (known1, index1) => revision_closure.append_known_loop.body rebuilt
+      known1 index1)
+    (known, index)
+
+/-- [rwlog_core::revision_closure::append_known]:
+    Source: 'src/revision_closure.rs', lines 264:0-270:1 -/
+@[reducible]
+def revision_closure.append_known
+  (known : revision_closure.Queue) (rebuilt : Slice Std.Usize) :
+  Result revision_closure.Queue
+  := do
+  revision_closure.append_known_loop known rebuilt 0#usize
+
+/-- [rwlog_core::revision_closure::repair]:
+    Source: 'src/revision_closure.rs', lines 276:0-312:1
+    Visibility: public -/
+def revision_closure.repair
+  (previous : revision_closure.Prepared) (current_seeds : Slice Std.Usize)
+  (current_edges : Slice (Std.Usize × Std.Usize))
+  (limits : revision_closure.Limits) :
+  Result (core.result.Result revision_closure.Update revision_closure.Error)
+  := do
+  let i := alloc.vec.Vec.len previous.index.seeds
+  let r ← revision_closure.make_index i current_seeds current_edges limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let roots ← revision_closure.changed_roots previous.index val
+    let s := alloc.vec.Vec.deref previous.index.outgoing
+    let s1 := alloc.vec.Vec.deref val.outgoing
+    let s2 ← lift (Array.to_slice (Std.Array.empty Bool))
+    let region ← revision_closure.saturate_indexed roots s s1 s2
+    let s3 := alloc.vec.Vec.deref previous.known.seen
+    let seeds ← revision_closure.repair_seeds val s3 region
+    let s4 := alloc.vec.Vec.deref val.outgoing
+    let s5 ←
+      lift (Array.to_slice (Std.Array.empty (alloc.vec.Vec Std.Usize)))
+    let s6 := alloc.vec.Vec.deref region.seen
+    let rebuilt ← revision_closure.saturate_indexed seeds s4 s5 s6
+    let i1 := alloc.vec.Vec.len val.seeds
+    let known ← revision_closure.Queue.new i1
+    let s7 := alloc.vec.Vec.deref previous.known.facts
+    let s8 := alloc.vec.Vec.deref region.seen
+    let (retained, known1) ← revision_closure.retain s7 s8 known
+    let s9 := alloc.vec.Vec.deref rebuilt.facts
+    let known2 ← revision_closure.append_known known1 s9
+    let i2 := alloc.vec.Vec.len val.seeds
+    let i3 := alloc.vec.Vec.len previous.index.edges
+    let i4 := alloc.vec.Vec.len val.edges
+    let i5 := alloc.vec.Vec.len region.facts
+    let i6 := alloc.vec.Vec.len region.facts
+    let i7 := alloc.vec.Vec.len region.facts
+    let i8 := alloc.vec.Vec.len rebuilt.facts
+    ok (core.result.Result.Ok
+      {
+        state := { index := val, known := known2 },
+        report :=
+          {
+            affected := region.facts,
+            retained,
+            rebuilt := rebuilt.facts,
+            work :=
+              {
+                compare_seed_slots := i2,
+                compare_old_edges := i3,
+                compare_current_edges := i4,
+                identify_old_rows := i5,
+                identify_current_rows := i6,
+                repair_incoming_rows := i7,
+                repair_outgoing_rows := i8
+              }
+          }
+      })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      revision_closure.Update (core.convert.FromSame revision_closure.Error)
+      residual
 
 /-- [rwlog_core::revision_reuse::MAX_NAMES]
     Source: 'src/revision_reuse.rs', lines 23:0-23:74 -/
@@ -9942,6 +10798,249 @@ def search.Search.advance_certified
 def search.Search.into_unfolding
   (self : search.Search) : Result eval.Unfolding := do
   ok self.unfolding
+
+/-- [rwlog_core::snapshot_join::{impl core::clone::Clone for rwlog_core::snapshot_join::Prefix}::clone]:
+    Source: 'src/snapshot_join.rs', lines 5:9-5:14
+    Visibility: public -/
+def snapshot_join.Prefix.Insts.CoreCloneClone.clone
+  (self : snapshot_join.Prefix) : Result snapshot_join.Prefix := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::snapshot_join::{impl core::clone::Clone for rwlog_core::snapshot_join::Prefix}]
+    Source: 'src/snapshot_join.rs', lines 5:9-5:14 -/
+@[reducible]
+def snapshot_join.Prefix.Insts.CoreCloneClone : core.clone.Clone
+  snapshot_join.Prefix := {
+  clone := snapshot_join.Prefix.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::snapshot_join::{impl core::marker::Copy for rwlog_core::snapshot_join::Prefix}]
+    Source: 'src/snapshot_join.rs', lines 5:16-5:20 -/
+@[reducible]
+def snapshot_join.Prefix.Insts.CoreMarkerCopy : core.marker.Copy
+  snapshot_join.Prefix := {
+  cloneInst := snapshot_join.Prefix.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::snapshot_join::{impl core::clone::Clone for rwlog_core::snapshot_join::Active}::clone]:
+    Source: 'src/snapshot_join.rs', lines 34:9-34:14
+    Visibility: public -/
+def snapshot_join.Active.Insts.CoreCloneClone.clone
+  (self : snapshot_join.Active) : Result snapshot_join.Active := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::snapshot_join::{impl core::clone::Clone for rwlog_core::snapshot_join::Active}]
+    Source: 'src/snapshot_join.rs', lines 34:9-34:14 -/
+@[reducible]
+def snapshot_join.Active.Insts.CoreCloneClone : core.clone.Clone
+  snapshot_join.Active := {
+  clone := snapshot_join.Active.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::snapshot_join::{impl core::marker::Copy for rwlog_core::snapshot_join::Active}]
+    Source: 'src/snapshot_join.rs', lines 34:16-34:20 -/
+@[reducible]
+def snapshot_join.Active.Insts.CoreMarkerCopy : core.marker.Copy
+  snapshot_join.Active := {
+  cloneInst := snapshot_join.Active.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::snapshot_join::capture]:
+    Source: 'src/snapshot_join.rs', lines 51:0-61:1 -/
+def snapshot_join.capture
+  (request : snapshot_join.Prefix) (frontier : Std.Usize) :
+  Result snapshot_join.Prefix
+  := do
+  if request.limit < frontier
+  then ok request
+  else ok { request with limit := frontier }
+
+/-- [rwlog_core::snapshot_join::empty_buckets]: loop body 0:
+    Source: 'src/snapshot_join.rs', lines 65:4-67:5 -/
+@[rust_loop_body]
+def snapshot_join.empty_buckets_loop.body
+  (key_capacity : Std.Usize)
+  (buckets : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (ControlFlow (alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (alloc.vec.Vec
+    (alloc.vec.Vec Std.Usize)))
+  := do
+  let i := alloc.vec.Vec.len buckets
+  if i < key_capacity
+  then
+    let buckets1 ← alloc.vec.Vec.push buckets (alloc.vec.Vec.new Std.Usize)
+    ok (cont buckets1)
+  else ok (done buckets)
+
+/-- [rwlog_core::snapshot_join::empty_buckets]: loop 0:
+    Source: 'src/snapshot_join.rs', lines 65:4-67:5 -/
+@[rust_loop]
+def snapshot_join.empty_buckets_loop
+  (key_capacity : Std.Usize)
+  (buckets : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun buckets1 => snapshot_join.empty_buckets_loop.body key_capacity
+      buckets1)
+    buckets
+
+/-- [rwlog_core::snapshot_join::empty_buckets]:
+    Source: 'src/snapshot_join.rs', lines 63:0-69:1 -/
+@[reducible]
+def snapshot_join.empty_buckets
+  (key_capacity : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+  := do
+  snapshot_join.empty_buckets_loop key_capacity (alloc.vec.Vec.new
+    (alloc.vec.Vec Std.Usize))
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::start]:
+    Source: 'src/snapshot_join.rs', lines 74:4-95:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.start
+  (store : producer_streams.Store) (left : snapshot_join.Prefix)
+  (right : snapshot_join.Prefix) (key_capacity : Std.Usize) :
+  Result snapshot_join.Start
+  := do
+  let i ← producer_streams.MAX_SLOTS
+  if key_capacity > i
+  then ok (snapshot_join.Start.CapacityLimit store)
+  else
+    let o ← producer_streams.Store.snapshot_len store left.producer
+    match o with
+    | none => ok (snapshot_join.Start.InvalidProducer store)
+    | some length =>
+      let o1 ← producer_streams.Store.snapshot_len store right.producer
+      match o1 with
+      | none => ok (snapshot_join.Start.InvalidProducer store)
+      | some length1 =>
+        let p ← snapshot_join.capture left length
+        let p1 ← snapshot_join.capture right length1
+        let v ← snapshot_join.empty_buckets key_capacity
+        ok (snapshot_join.Start.Ready
+          {
+            store,
+            left := p,
+            right := p1,
+            buckets := v,
+            left_pos := 0#usize,
+            right_pos := 0#usize,
+            active := none
+          })
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::prefixes]:
+    Source: 'src/snapshot_join.rs', lines 97:4-99:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.prefixes
+  (self : snapshot_join.SnapshotJoin) :
+  Result (snapshot_join.Prefix × snapshot_join.Prefix)
+  := do
+  ok (self.left, self.right)
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::tick]:
+    Source: 'src/snapshot_join.rs', lines 103:4-159:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.tick
+  (self : snapshot_join.SnapshotJoin) :
+  Result (snapshot_join.Step × snapshot_join.SnapshotJoin)
+  := do
+  if self.right_pos < self.right.limit
+  then
+    let o ←
+      producer_streams.Store.snapshot_entry self.store self.right.producer
+        self.right_pos
+    match o with
+    | none => ok (snapshot_join.Step.MissingPremise, self)
+    | some entry =>
+      let key ← lift (UScalar.cast .Usize entry.payload)
+      let i := alloc.vec.Vec.len self.buckets
+      if key >= i
+      then ok (snapshot_join.Step.KeyLimit, self)
+      else
+        let (v, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            (alloc.vec.Vec Std.Usize)) self.buckets key
+        let v1 ← alloc.vec.Vec.push v entry.id
+        let i1 ← self.right_pos + 1#usize
+        let v2 := index_mut_back v1
+        ok (snapshot_join.Step.IndexRight,
+          { self with buckets := v2, right_pos := i1 })
+  else
+    match self.active with
+    | none =>
+      if self.left_pos < self.left.limit
+      then
+        let o ←
+          producer_streams.Store.snapshot_entry self.store self.left.producer
+            self.left_pos
+        match o with
+        | none => ok (snapshot_join.Step.MissingPremise, self)
+        | some entry =>
+          let key ← lift (UScalar.cast .Usize entry.payload)
+          let i := alloc.vec.Vec.len self.buckets
+          let o1 ←
+            if key < i
+            then
+              do
+              let v ←
+                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                  (alloc.vec.Vec Std.Usize)) self.buckets key
+              let remaining := alloc.vec.Vec.len v
+              if remaining != 0#usize
+              then
+                ok (some ({ left := entry.id, key, remaining } :
+                  snapshot_join.Active))
+              else ok none
+            else ok none
+          let i1 ← self.left_pos + 1#usize
+          ok (snapshot_join.Step.ReadLeft,
+            { self with left_pos := i1, active := o1 })
+      else ok (snapshot_join.Step.CompleteSnapshot, self)
+    | some active =>
+      let remaining ← active.remaining - 1#usize
+      let v ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Std.Usize)) self.buckets active.key
+      let i ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v
+          remaining
+      if remaining = 0#usize
+      then
+        ok (snapshot_join.Step.Match { left := active.left, right := i },
+          { self with active := none })
+      else
+        ok (snapshot_join.Step.Match { left := active.left, right := i },
+          { self with active := (some { active with remaining }) })
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::publish]:
+    Source: 'src/snapshot_join.rs', lines 161:4-163:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.publish
+  (self : snapshot_join.SnapshotJoin) (producer : Std.Usize) (id : Std.Usize) :
+  Result ((core.result.Result Unit producer_streams.StreamError) ×
+    snapshot_join.SnapshotJoin)
+  := do
+  let (r, s) ← producer_streams.Store.publish self.store producer id
+  ok (r, { self with store := s })
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::reclaim]:
+    Source: 'src/snapshot_join.rs', lines 165:4-167:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.reclaim
+  (self : snapshot_join.SnapshotJoin) (producer : Std.Usize)
+  (count : Std.Usize) :
+  Result ((core.result.Result Unit producer_streams.StreamError) ×
+    snapshot_join.SnapshotJoin)
+  := do
+  let (r, s) ← producer_streams.Store.reclaim self.store producer count
+  ok (r, { self with store := s })
+
+/-- [rwlog_core::snapshot_join::{rwlog_core::snapshot_join::SnapshotJoin}::into_store]:
+    Source: 'src/snapshot_join.rs', lines 169:4-171:5
+    Visibility: public -/
+def snapshot_join.SnapshotJoin.into_store
+  (self : snapshot_join.SnapshotJoin) : Result producer_streams.Store := do
+  ok self.store
 
 /-- [rwlog_core::sort_decision::spine]: loop body 0:
     Source: 'src/sort_decision.rs', lines 33:4-42:5 -/

@@ -43,3 +43,8 @@ import RwLog.Optimized.FiniteProductPlan
 import RwLog.Optimized.CompetingSchedule
 import RwLog.Optimized.SnapshotJoin
 import RwLog.Optimized.WordTransducer
+import RwLog.Optimized.BooleanUnionSolver
+import RwLog.Optimized.ParameterProjection
+import RwLog.Optimized.SortShapeInclusion
+import RwLog.Optimized.GoalClasses
+import RwLog.Optimized.RankedAnswers

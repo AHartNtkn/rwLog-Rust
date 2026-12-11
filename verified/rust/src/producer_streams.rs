@@ -72,7 +72,7 @@ pub struct Store {
 // All stored elements use fewer than sixteen machine words. Keep every
 // vector below isize::MAX bytes even at the largest configured capacity.
 const WORD_BYTES: usize = usize::BITS as usize / 8;
-const MAX_SLOTS: usize = isize::MAX as usize / (16 * WORD_BYTES);
+pub(crate) const MAX_SLOTS: usize = isize::MAX as usize / (16 * WORD_BYTES);
 
 impl Store {
     /// Establish an immutable ID-to-payload catalog. A catalog slot is the
@@ -157,6 +157,37 @@ impl Store {
         let stream = &mut self.streams[producer];
         reclaim_prefix(stream, count);
         Ok(())
+    }
+
+    /// The absolute frontier includes retained and live positions.
+    pub(crate) fn snapshot_len(&self, producer: ProducerId) -> Option<usize> {
+        if producer >= self.streams.len() {
+            return None;
+        }
+        let stream = &self.streams[producer];
+        Some(stream.retained.len() + stream.live.len())
+    }
+
+    /// Reconstruct one exact publication without changing reader state.
+    pub(crate) fn snapshot_entry(&self, producer: ProducerId, pos: usize) -> Option<Entry> {
+        if producer >= self.streams.len() {
+            return None;
+        }
+        let stream = &self.streams[producer];
+        let retained = stream.retained.len();
+        if pos < retained {
+            let id = stream.retained[pos];
+            return Some(Entry {
+                id,
+                payload: self.catalog[id],
+            });
+        }
+        let offset = pos - retained;
+        if offset < stream.live.len() {
+            Some(stream.live[offset])
+        } else {
+            None
+        }
     }
 
     /// Probe only this producer at the subscriber's recorded cursor. A

@@ -143,7 +143,7 @@ private theorem valid_facts_loop_spec (facts : Slice Fact) (vertices index : Usi
       simpa [he] using hprocessed
   · exact ⟨hbound, hprefix⟩
 
-private theorem valid_facts_spec (facts : Slice Fact) (vertices : Usize) :
+theorem valid_facts_spec (facts : Slice Fact) (vertices : Usize) :
     finite_closure.valid_facts facts vertices ⦃ result =>
       result = true ↔ ∀ p ∈ facts.val, Within vertices.val p ⦄ := by
   unfold finite_closure.valid_facts
@@ -235,14 +235,14 @@ private theorem empty_membership_spec (slots : Usize) :
   unfold finite_closure.empty_membership
   exact empty_membership_loop_spec slots (Vec.new Bool) (by simp) (by simp)
 
-private def rowAt (rows : List (Vec Usize)) (i : Nat) : List Usize :=
+def rowAt (rows : List (Vec Usize)) (i : Nat) : List Usize :=
   (rows[i]?.map Vec.val).getD []
 
 private theorem rowAt_get {rows : List (Vec Usize)} {i : Nat} (hi : i < rows.length) :
     rowAt rows i = rows[i].val := by
   simp only [rowAt, List.getElem?_eq_getElem hi, Option.map_some, Option.getD_some]
 
-private structure RowsAt (vertices : Nat) (edges : List Fact) (rows : List (Vec Usize)) : Prop where
+structure RowsAt (vertices : Nat) (edges : List Fact) (rows : List (Vec Usize)) : Prop where
   size : rows.length = vertices
   length_le : ∀ i, (rowAt rows i).length ≤ edges.length
   lookup : ∀ x y, y ∈ rowAt rows x.val ↔ (x, y) ∈ edges
@@ -323,7 +323,7 @@ private theorem adjacency_loop_spec (vertices : Nat) (edges : Slice Fact)
       simpa only [he, List.take_length] using hrows
   · exact ⟨hbound, hrows⟩
 
-private theorem adjacency_spec (vertices : Usize) (edges : Slice Fact)
+theorem adjacency_spec (vertices : Usize) (edges : Slice Fact)
     (hvalid : ∀ p ∈ edges.val, Within vertices.val p) :
     finite_closure.adjacency vertices edges ⦃ out => RowsAt vertices.val edges.val out.val ⦄ := by
   unfold finite_closure.adjacency

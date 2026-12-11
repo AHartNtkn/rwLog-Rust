@@ -27,7 +27,7 @@ private theorem spine_root (t : GTerm) :
     obtain ⟨children, hspine, hlen⟩ := ih
     exact ⟨children ++ [arg], by simp [Term.spine, rootKey, hspine], by simp [rootKey, hlen]⟩
 
-private theorem rootKey_of_spine {term : GTerm} {f : Sym} {args : List GTerm}
+theorem rootKey_of_spine {term : GTerm} {f : Sym} {args : List GTerm}
     (h : term.spine = some (f, args)) : rootKey term = (f, args.length) := by
   obtain ⟨children, hs, hlen⟩ := spine_root term
   rw [h, Option.some.injEq, Prod.mk.injEq] at hs
@@ -341,7 +341,7 @@ theorem intersection_correct {S : Sorts} {ns : List Name} {shape : Shape}
         ext term
         simp [← classifyName_correct hhead term]
 
-private theorem intersection_exists {S : Sorts} (h : recognizes S = true) (ns : List Name) :
+theorem intersection_exists {S : Sorts} (h : recognizes S = true) (ns : List Name) :
     ∃ shape, intersection S ns = some shape := by
   induction ns with
   | nil => exact ⟨.outside [], rfl⟩

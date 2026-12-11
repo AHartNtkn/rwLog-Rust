@@ -17,7 +17,7 @@ fn fits_capacity(vertices: usize, pair_capacity: usize) -> bool {
     vertices == 0 || vertices <= pair_capacity / vertices
 }
 
-fn valid_facts(facts: &[Fact], vertices: usize) -> bool {
+pub(crate) fn valid_facts(facts: &[Fact], vertices: usize) -> bool {
     let mut index = 0;
     while index < facts.len() {
         let (source, target) = facts[index];
@@ -37,7 +37,7 @@ fn empty_rows(vertices: usize) -> Vec<Vec<usize>> {
     rows
 }
 
-fn adjacency(vertices: usize, edges: &[Fact]) -> Vec<Vec<usize>> {
+pub(crate) fn adjacency(vertices: usize, edges: &[Fact]) -> Vec<Vec<usize>> {
     let mut rows = empty_rows(vertices);
     let mut index = 0;
     while index < edges.len() {
@@ -48,7 +48,7 @@ fn adjacency(vertices: usize, edges: &[Fact]) -> Vec<Vec<usize>> {
     rows
 }
 
-fn empty_membership(slots: usize) -> Vec<bool> {
+pub(crate) fn empty_membership(slots: usize) -> Vec<bool> {
     let mut seen = Vec::new();
     while seen.len() < slots {
         seen.push(false);

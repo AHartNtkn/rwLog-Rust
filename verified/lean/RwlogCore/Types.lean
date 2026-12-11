@@ -1001,6 +1001,70 @@ inductive required_schedule_trace.Trace where
   required_schedule.ScheduledSearch →
   required_schedule_trace.Trace
 
+/-- [rwlog_core::revision_closure::Limits]
+    Source: 'src/revision_closure.rs', lines 6:0-9:1
+    Visibility: public -/
+structure revision_closure.Limits where
+  vertices : Std.Usize
+  edges : Std.Usize
+
+/-- [rwlog_core::revision_closure::Error]
+    Source: 'src/revision_closure.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive revision_closure.Error where
+| InvalidVertex : revision_closure.Error
+| InsufficientCapacity : revision_closure.Error
+
+/-- [rwlog_core::revision_closure::Work]
+    Source: 'src/revision_closure.rs', lines 18:0-26:1
+    Visibility: public -/
+structure revision_closure.Work where
+  compare_seed_slots : Std.Usize
+  compare_old_edges : Std.Usize
+  compare_current_edges : Std.Usize
+  identify_old_rows : Std.Usize
+  identify_current_rows : Std.Usize
+  repair_incoming_rows : Std.Usize
+  repair_outgoing_rows : Std.Usize
+
+/-- [rwlog_core::revision_closure::Report]
+    Source: 'src/revision_closure.rs', lines 28:0-33:1
+    Visibility: public -/
+structure revision_closure.Report where
+  affected : alloc.vec.Vec Std.Usize
+  retained : alloc.vec.Vec Std.Usize
+  rebuilt : alloc.vec.Vec Std.Usize
+  work : revision_closure.Work
+
+/-- [rwlog_core::revision_closure::Queue]
+    Source: 'src/revision_closure.rs', lines 47:0-50:1 -/
+structure revision_closure.Queue where
+  seen : alloc.vec.Vec Bool
+  facts : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_core::revision_closure::Index]
+    Source: 'src/revision_closure.rs', lines 40:0-45:1 -/
+structure revision_closure.Index where
+  seeds : alloc.vec.Vec Bool
+  edges : alloc.vec.Vec (Std.Usize × Std.Usize)
+  outgoing : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  incoming : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+
+/-- [rwlog_core::revision_closure::Prepared]
+    Source: 'src/revision_closure.rs', lines 54:0-57:1
+    Visibility: public -/
+structure revision_closure.Prepared where
+  index : revision_closure.Index
+  known : revision_closure.Queue
+
+/-- [rwlog_core::revision_closure::Update]
+    Source: 'src/revision_closure.rs', lines 35:0-38:1
+    Visibility: public -/
+structure revision_closure.Update where
+  state : revision_closure.Prepared
+  report : revision_closure.Report
+
 /-- [rwlog_core::revision_reuse::Revision]
     Source: 'src/revision_reuse.rs', lines 9:0-12:1
     Visibility: public -/
@@ -1017,6 +1081,60 @@ inductive revision_reuse.Reuse where
 | ChangedSorts : revision_reuse.Reuse
 | ChangedDefinition : Std.Usize → revision_reuse.Reuse
 | CapacityLimit : revision_reuse.Reuse
+
+/-- [rwlog_core::snapshot_join::Prefix]
+    Source: 'src/snapshot_join.rs', lines 7:0-10:1
+    Visibility: public -/
+structure snapshot_join.Prefix where
+  producer : Std.Usize
+  limit : Std.Usize
+
+/-- [rwlog_core::snapshot_join::Candidate]
+    Source: 'src/snapshot_join.rs', lines 13:0-16:1
+    Visibility: public -/
+structure snapshot_join.Candidate where
+  left : Std.Usize
+  right : Std.Usize
+
+/-- [rwlog_core::snapshot_join::Active]
+    Source: 'src/snapshot_join.rs', lines 35:0-39:1 -/
+structure snapshot_join.Active where
+  left : Std.Usize
+  key : Std.Usize
+  remaining : Std.Usize
+
+/-- [rwlog_core::snapshot_join::SnapshotJoin]
+    Source: 'src/snapshot_join.rs', lines 41:0-49:1
+    Visibility: public -/
+structure snapshot_join.SnapshotJoin where
+  store : producer_streams.Store
+  left : snapshot_join.Prefix
+  right : snapshot_join.Prefix
+  buckets : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  left_pos : Std.Usize
+  right_pos : Std.Usize
+  active : Option snapshot_join.Active
+
+/-- [rwlog_core::snapshot_join::Start]
+    Source: 'src/snapshot_join.rs', lines 18:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive snapshot_join.Start where
+| Ready : snapshot_join.SnapshotJoin → snapshot_join.Start
+| InvalidProducer : producer_streams.Store → snapshot_join.Start
+| CapacityLimit : producer_streams.Store → snapshot_join.Start
+
+/-- [rwlog_core::snapshot_join::Step]
+    Source: 'src/snapshot_join.rs', lines 25:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive snapshot_join.Step where
+| IndexRight : snapshot_join.Step
+| ReadLeft : snapshot_join.Step
+| Match : snapshot_join.Candidate → snapshot_join.Step
+| CompleteSnapshot : snapshot_join.Step
+| KeyLimit : snapshot_join.Step
+| MissingPremise : snapshot_join.Step
 
 /-- [rwlog_core::sort_decision::GroundDecision]
     Source: 'src/sort_decision.rs', lines 25:0-28:1
