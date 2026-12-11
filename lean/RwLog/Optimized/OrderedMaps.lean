@@ -455,9 +455,35 @@ def union (left right : Map Key Value) : Map Key Value :=
 theorem rows_union (left right : Map Key Value) :
     (left.union right).rows = unionRows left.rows right.rows := rfl
 
+omit [DecidableEq Key] in
+/-- Ordered intersection rows for the native merge refinement. -/
+def intersectionRows (left right : List (Entry Key Value)) : List (Entry Key Value) :=
+  mergeRows .intersection left right
+
+omit [DecidableEq Key] in
+@[simp] theorem intersectionRows_nil_left (right : List (Entry Key Value)) :
+    intersectionRows [] right = [] := by simp [intersectionRows, mergeRows]
+
+omit [DecidableEq Key] in
+@[simp] theorem intersectionRows_nil_right (left : List (Entry Key Value)) :
+    intersectionRows left [] = [] := by cases left <;> simp [intersectionRows, mergeRows]
+
+omit [DecidableEq Key] in
+theorem intersectionRows_cons (a b : Entry Key Value) (left right : List (Entry Key Value)) :
+    intersectionRows (a :: left) (b :: right) =
+      match KeyOrder.compare a.1 b.1 with
+      | .lt => intersectionRows left (b :: right)
+      | .eq => b :: intersectionRows left right
+      | .gt => intersectionRows (a :: left) right := by
+  rw [intersectionRows, mergeRows]
+  cases KeyOrder.compare a.1 b.1 <;> rfl
+
 /-- Retain the shared keys and take their values from the right map. -/
 def intersection (left right : Map Key Value) : Map Key Value :=
-  ⟨mergeRows .intersection left.rows right.rows, (merge_spec .intersection _ _ left.sorted right.sorted).sorted⟩
+  ⟨intersectionRows left.rows right.rows, (merge_spec .intersection _ _ left.sorted right.sorted).sorted⟩
+
+theorem rows_intersection (left right : Map Key Value) :
+    (left.intersection right).rows = intersectionRows left.rows right.rows := rfl
 
 theorem lookup_union (left right : Map Key Value) (key : Key) :
     (left.union right).lookup key = (right.lookup key).orElse (fun _ => left.lookup key) := by

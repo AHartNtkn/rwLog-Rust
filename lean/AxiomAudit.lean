@@ -613,3 +613,42 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.RegularSorts.tryWellFormed_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RegularSorts.tryWellFormed_accepts
+
+/-- info: 'RwLog.Optimized.DemandSccSource.closedNames_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandSccSource.closedNames_exact
+
+/-- info: 'RwLog.Optimized.DemandUnion.capture_checked' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.capture_checked
+
+/-- info: 'RwLog.Optimized.DemandUnion.GraphAt.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.GraphAt.source_exact
+
+/-- info: 'RwLog.Optimized.DemandUnion.StartedAt.work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.StartedAt.work
+
+/-- info: 'RwLog.Optimized.DemandUnion.tryRun_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.tryRun_spec
+
+/-- info: 'RwLog.Optimized.DemandUnion.StartedAt.complete_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.StartedAt.complete_report
+
+/-- info: 'RwLog.Optimized.DemandUnion.StartedAt.complete_at_capacity' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.StartedAt.complete_at_capacity
+
+/-- info: 'RwLog.Optimized.DemandUnion.StartedAt.resume' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandUnion.StartedAt.resume
+
+/-- info: 'RwLog.Optimized.MacroTree.Tree.encode_injective' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Tree.encode_injective
+
+/-- info: 'RwLog.Optimized.MacroTree.Machine.restricted_preimage_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Machine.restricted_preimage_accepts
+
+/-- info: 'RwLog.Optimized.MacroTree.BottomUp.mem_reachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.BottomUp.mem_reachable
+
+/-- info: 'RwLog.Optimized.MacroTree.Machine.tryRestrictedEmpty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Machine.tryRestrictedEmpty_spec
+
+/-- info: 'RwLog.Optimized.MacroTree.SourceAt.tryRestrictedEmpty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.SourceAt.tryRestrictedEmpty_spec

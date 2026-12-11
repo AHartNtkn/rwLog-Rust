@@ -59,6 +59,7 @@ import RwLog.Optimized.WordPair
 import RwLog.Optimized.WordRows
 import RwLog.Optimized.SortShapeOutside
 import RwLog.Optimized.DemandSccSource
+import RwLog.Optimized.DemandUnion
 import RwLog.Optimized.RecurrenceBounds
 import RwLog.Optimized.MirroredSchedule
 import RwLog.Optimized.SynthesisIndex
@@ -66,6 +67,7 @@ import RwLog.Optimized.DemandAlias
 import RwLog.Optimized.SingleGuard
 import RwLog.Optimized.PrefixJoin
 import RwLog.Optimized.TreeAutomata
+import RwLog.Optimized.MacroTreeEmpty
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.EquivalencePartition
 import RwLog.Optimized.SortAutomata

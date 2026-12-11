@@ -56,6 +56,18 @@ def seeds (P : Program) (names : List Name) : Finset (Fin names.length) :=
 def tryEmpty (P : Program) (names : List Name) (goal : Fin names.length) : Bool :=
   (DemandScc.compile (edges P names)).tryEmpty (seeds P names) ∅ goal
 
+/-- An identified group can close together when each of its bodies is empty
+under the group's false flags. The group may include separate zero exits. -/
+theorem closedNames_exact {P : Program} {flags : Name → Bool}
+    (checked : ∀ name, flags name = false → Productivity.possible flags (P.body name) = false)
+    {name : Name} (inside : flags name = false) : P.pairs (.call name) = ∅ := by
+  have upper : Productivity.Upper P flags := by
+    intro n hbody
+    cases hn : flags n with
+    | true => rfl
+    | false => exact (Bool.false_ne_true ((checked n hn).symm.trans hbody)).elim
+  exact Productivity.empty_of_upper upper inside
+
 theorem tryEmpty_component_exact {P : Program} {names : List Name} {goal : Fin names.length}
     (checked : tryEmpty P names goal = true)
     (member : Fin names.length)
@@ -68,21 +80,18 @@ theorem tryEmpty_component_exact {P : Program} {names : List Name} {goal : Fin n
     simpa [group] using h
   let emptyNames := group.image names.get
   let flags : Name → Bool := fun name => decide (name ∉ emptyNames)
-  have upper : Productivity.Upper P flags := by
-    intro name produces
-    by_cases inside : name ∈ emptyNames
-    · obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp inside
-      have localInput := inputs i hi
-      have noSeed : (rows P names i).seeded = false := by
-        simpa [seeds, Bool.not_eq_true] using localInput.1
-      have depsClosed : ∀ j ∈ edges P names i, flags (names.get j) = false := by
-        intro j hj
-        exact decide_eq_false fun absent => absent (Finset.mem_image_of_mem names.get (localInput.2 j hj))
-      have impossible := scan_false names flags (P.body (names.get i)) noSeed depsClosed
-      exact (Bool.false_ne_true (impossible.symm.trans produces)).elim
-    · simp [flags, inside]
-  apply Productivity.empty_of_upper upper
-  exact decide_eq_false fun absent => absent (Finset.mem_image_of_mem names.get inComponent)
+  apply closedNames_exact (P := P) (flags := flags)
+  · intro name hflag
+    have inside : name ∈ emptyNames := by simpa [flags] using hflag
+    obtain ⟨i, hi, rfl⟩ := Finset.mem_image.mp inside
+    have localInput := inputs i hi
+    have noSeed : (rows P names i).seeded = false := by
+      simpa [seeds, Bool.not_eq_true] using localInput.1
+    have depsClosed : ∀ j ∈ edges P names i, flags (names.get j) = false := by
+      intro j hj
+      exact decide_eq_false fun absent => absent (Finset.mem_image_of_mem names.get (localInput.2 j hj))
+    exact scan_false names flags (P.body (names.get i)) noSeed depsClosed
+  · exact decide_eq_false fun absent => absent (Finset.mem_image_of_mem names.get inComponent)
 
 def tryEmptyName (P : Program) (names : List Name) (name : Name) : Bool :=
   match names.finIdxOf? name with
