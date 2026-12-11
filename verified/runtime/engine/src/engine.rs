@@ -1864,4 +1864,15 @@ mod tests {
             EngineStatus::Failed(EngineError::UnscheduledWork)
         );
     }
+
+    #[test]
+    fn a_quiet_agenda_with_an_open_root_cannot_report_completion() {
+        let mut engine = engine(vec![Instruction::Empty], 0, Arena::new());
+        assert_eq!(engine.advance(1).status, EngineStatus::Complete);
+        engine.tables[engine.root.unwrap()].closed = false;
+        assert_eq!(
+            engine.advance(1).status,
+            EngineStatus::Failed(EngineError::UnscheduledWork)
+        );
+    }
 }

@@ -41,7 +41,8 @@ pub fn component_input_ready(closed: bool, row_work: usize, cursor: usize, rows:
     cursor == rows && (closed || row_work == 0)
 }
 
-/// Distinguish global quiescence from a root that is already exact.
+/// A complete report requires a root seal. A quiet agenda with an open
+/// root indicates an obligation without a scheduled path.
 pub fn query_lifecycle(
     queued: bool,
     outstanding: Outstanding,
@@ -52,6 +53,7 @@ pub fn query_lifecycle(
 ) -> Lifecycle {
     match checked_lifecycle(queued, outstanding, failed, first_ticket, next_ticket) {
         Lifecycle::Pending if root_closed => Lifecycle::Complete,
+        Lifecycle::Complete if !root_closed => Lifecycle::Unscheduled,
         status => status,
     }
 }

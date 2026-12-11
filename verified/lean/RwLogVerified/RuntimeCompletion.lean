@@ -105,14 +105,14 @@ theorem can_close_exact {A B C : Type} (pending : Usize) (join : Bool) (left rig
   intro _ exactSeal sealed
   exact ready_exact combine (exactSeal.mp sealed) lhs rhs ran leftZero rightZero
 
-/-- The public Rust status accepts an exact root even if unrelated work
-remains. Failure and inconsistent ticket frontiers still take precedence. -/
+/-- A complete public report requires the root seal. An exact root may
+finish while unrelated work remains. -/
 theorem query_lifecycle_spec (queued : Bool) (count : Outstanding) (failed : Bool)
     (first next : U64) (closedRoot : Bool) :
     completion.query_lifecycle queued count failed first next closedRoot ⦃ status =>
       (status = .Complete ↔
-        (failed = false ∧ queued = false ∧ RuntimeAgenda.NoObligations count ∧ first = next) ∨
-        (failed = false ∧ queued = true ∧ first < next ∧ closedRoot = true)) ∧
+        closedRoot = true ∧ ((failed = false ∧ queued = false ∧ RuntimeAgenda.NoObligations count ∧ first = next) ∨
+        (failed = false ∧ queued = true ∧ first < next))) ∧
       (status = .Pending ↔ failed = false ∧ queued = true ∧ first < next ∧ closedRoot = false) ∧
       (status = .Failed ↔ failed = true) ⦄ := by
   unfold completion.query_lifecycle

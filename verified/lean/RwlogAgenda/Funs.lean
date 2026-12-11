@@ -412,7 +412,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::query_lifecycle]:
-    Source: 'agenda/src/completion.rs', lines 45:0-57:1
+    Source: 'agenda/src/completion.rs', lines 46:0-59:1
     Visibility: public -/
 def completion.query_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -426,12 +426,15 @@ def completion.query_lifecycle
     if root_closed
     then ok Lifecycle.Complete
     else ok Lifecycle.Pending
-  | Lifecycle.Complete => ok Lifecycle.Complete
+  | Lifecycle.Complete =>
+    if root_closed
+    then ok Lifecycle.Complete
+    else ok Lifecycle.Unscheduled
   | Lifecycle.Failed => ok Lifecycle.Failed
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::begin_component]:
-    Source: 'agenda/src/completion.rs', lines 91:0-113:1
+    Source: 'agenda/src/completion.rs', lines 93:0-115:1
     Visibility: public -/
 def completion.begin_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
@@ -456,7 +459,7 @@ def completion.begin_component
   else ok (core.result.Result.Err completion.ComponentError.Capacity, graph)
 
 /-- [rwlog_agenda::completion::note_row_work]:
-    Source: 'agenda/src/completion.rs', lines 115:0-119:1
+    Source: 'agenda/src/completion.rs', lines 117:0-121:1
     Visibility: public -/
 def completion.note_row_work
   (probe : completion.ComponentProbe) (marked : Std.U64) :
@@ -467,7 +470,7 @@ def completion.note_row_work
   else ok probe
 
 /-- [rwlog_agenda::completion::discover]:
-    Source: 'agenda/src/completion.rs', lines 121:0-140:1 -/
+    Source: 'agenda/src/completion.rs', lines 123:0-142:1 -/
 def completion.discover
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
   (graph : Graph) (probe : completion.ComponentProbe)
@@ -502,7 +505,7 @@ def completion.discover
       ok (core.result.Result.Err error, graph1, probe)
 
 /-- [rwlog_agenda::completion::service_component]:
-    Source: 'agenda/src/completion.rs', lines 144:0-170:1
+    Source: 'agenda/src/completion.rs', lines 146:0-172:1
     Visibility: public -/
 def completion.service_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
