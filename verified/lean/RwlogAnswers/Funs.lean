@@ -540,4 +540,82 @@ def slots.prepare
           Bool (core.convert.FromSame AnswerError) residual
       ok (r1, slots1)
 
+/-- [rwlog_answers::solve::step]:
+    Source: 'answers/src/solve.rs', lines 34:0-62:1 -/
+def solve.step
+  {Registers : Type _} {Matching : Type _} {Read : Type _} {Row : Type _}
+  {Solver : Type _} (DraftSolverInst : solve.DraftSolver Solver Registers
+  Matching Read Row) (solver : Solver)
+  (phase : solve.SolvePhase Registers Matching Read) :
+  Result ((core.result.Result (solve.SolveStep Registers Matching Read Row)
+    AnswerError) × Solver)
+  := do
+  match phase with
+  | solve.SolvePhase.Allocate job =>
+    let (r, solver1, job1) ← DraftSolverInst.allocate solver job
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      if val
+      then
+        let (t, solver2) ← DraftSolverInst.begin_match solver1 job1
+        ok (core.result.Result.Ok (solve.SolveStep.Pending
+          (solve.SolvePhase.Match t)), solver2)
+      else
+        ok (core.result.Result.Ok (solve.SolveStep.Pending
+          (solve.SolvePhase.Allocate job1)), solver1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (solve.SolveStep Registers Matching Read Row) (core.convert.FromSame
+          AnswerError) residual
+      ok (r1, solver1)
+  | solve.SolvePhase.Match job =>
+    let (r, solver1, job1) ← DraftSolverInst.match_step solver job 1#usize
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | solve.MatchProgress.Pending =>
+        ok (core.result.Result.Ok (solve.SolveStep.Pending
+          (solve.SolvePhase.Match job1)), solver1)
+      | solve.MatchProgress.Impossible =>
+        ok (core.result.Result.Ok (solve.SolveStep.Ready none), solver1)
+      | solve.MatchProgress.Solved =>
+        let (r1, solver2) ← DraftSolverInst.begin_read solver1 job1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok (solve.SolveStep.Pending
+            (solve.SolvePhase.Read val1)), solver2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (solve.SolveStep Registers Matching Read Row)
+              (core.convert.FromSame AnswerError) residual
+          ok (r2, solver2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (solve.SolveStep Registers Matching Read Row) (core.convert.FromSame
+          AnswerError) residual
+      ok (r1, solver1)
+  | solve.SolvePhase.Read job =>
+    let (r, solver1, job1) ← DraftSolverInst.read_step solver job
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | none =>
+        ok (core.result.Result.Ok (solve.SolveStep.Pending
+          (solve.SolvePhase.Read job1)), solver1)
+      | some _ =>
+        ok (core.result.Result.Ok (solve.SolveStep.Ready val), solver1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (solve.SolveStep Registers Matching Read Row) (core.convert.FromSame
+          AnswerError) residual
+      ok (r1, solver1)
+
 end rwlog_answers

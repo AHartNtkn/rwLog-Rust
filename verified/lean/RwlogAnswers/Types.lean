@@ -49,7 +49,7 @@ inductive columns.JoinAction where
 | Done : columns.JoinAction
 
 /-- [rwlog_answers::AnswerError]
-    Source: 'answers/src/lib.rs', lines 30:0-33:1
+    Source: 'answers/src/lib.rs', lines 33:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive AnswerError where
@@ -135,5 +135,46 @@ structure readback.RowSink (Self : Type _) (K : Type _) (Row : Type _) where
 structure slots.AllocateSlot (Self : Type _) (T : Type _) where
   push_empty : alloc.vec.Vec (Option T) → Result ((core.result.Result Unit
     AnswerError) × (alloc.vec.Vec (Option T)))
+
+/-- [rwlog_answers::solve::SolvePhase]
+    Source: 'answers/src/solve.rs', lines 5:0-9:1 -/
+@[discriminant isize]
+inductive solve.SolvePhase (Registers : Type _) (Matching : Type _) (Read :
+  Type _) where
+| Allocate : Registers → solve.SolvePhase Registers Matching Read
+| Match : Matching → solve.SolvePhase Registers Matching Read
+| Read : Read → solve.SolvePhase Registers Matching Read
+
+/-- [rwlog_answers::solve::SolveStep]
+    Source: 'answers/src/solve.rs', lines 11:0-14:1 -/
+@[discriminant isize]
+inductive solve.SolveStep (Registers : Type _) (Matching : Type _) (Read :
+  Type _) (Row : Type _) where
+| Pending :
+  solve.SolvePhase Registers Matching Read →
+  solve.SolveStep Registers Matching Read Row
+| Ready : Option Row → solve.SolveStep Registers Matching Read Row
+
+/-- [rwlog_answers::solve::MatchProgress]
+    Source: 'answers/src/solve.rs', lines 16:0-20:1 -/
+@[discriminant isize]
+inductive solve.MatchProgress where
+| Pending : solve.MatchProgress
+| Impossible : solve.MatchProgress
+| Solved : solve.MatchProgress
+
+/-- Trait declaration: [rwlog_answers::solve::DraftSolver]
+    Source: 'answers/src/solve.rs', lines 22:0-32:1 -/
+structure solve.DraftSolver (Self : Type _) (Registers : Type _) (Matching :
+  Type _) (Read : Type _) (Row : Type _) where
+  allocate : Self → Registers → Result ((core.result.Result Bool
+    AnswerError) × Self × Registers)
+  begin_match : Self → Registers → Result (Matching × Self)
+  match_step : Self → Matching → Std.Usize → Result ((core.result.Result
+    solve.MatchProgress AnswerError) × Self × Matching)
+  begin_read : Self → Matching → Result ((core.result.Result Read
+    AnswerError) × Self)
+  read_step : Self → Read → Result ((core.result.Result (Option Row)
+    AnswerError) × Self × Read)
 
 end rwlog_answers

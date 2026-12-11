@@ -368,3 +368,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec
+
+/-- info: 'RwLogAnswers.SolveFlow.ready_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_exact
+
+/-- info: 'RwLogAnswers.SolveFlow.ready_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_join

@@ -3,6 +3,7 @@
 mod columns;
 mod readback;
 mod slots;
+mod solve;
 
 use rwlog_graph::Arena;
 use rwlog_term::{
@@ -12,6 +13,8 @@ use rwlog_term::{
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
+
+use solve::{DraftSolver, MatchProgress, SolvePhase, SolveStep};
 
 /// Columns are ordered by external coordinate. Local variables are dense,
 /// and one local substitution realizes all columns and residual constraints.
@@ -230,9 +233,12 @@ struct Draft {
 impl Draft {
     fn next(self) -> Phase {
         if self.equations.is_empty() {
-            Phase::Read(Readback::new(Scope::Unbound(self.width), self.terms))
+            Phase::Solve(SolvePhase::Read(Readback::new(
+                Scope::Unbound(self.width),
+                self.terms,
+            )))
         } else {
-            Phase::Slots(self, Vec::new())
+            Phase::Solve(SolvePhase::Allocate((self, Vec::new())))
         }
     }
 }
@@ -377,10 +383,10 @@ impl Template {
                     match self.primitive {
                         Primitive::Domain(term) => {
                             push(&mut self.draft.terms.constraints, at(term, 0))?;
-                            return Ok(Phase::Read(Readback::new(
+                            return Ok(Phase::Solve(SolvePhase::Read(Readback::new(
                                 Scope::Template,
                                 self.draft.terms,
-                            )));
+                            ))));
                         }
                         Primitive::Equation(left, right) => {
                             // Lowering has already assigned local slots. Match the
@@ -548,12 +554,47 @@ impl Select {
     }
 }
 
+type Registers = (Draft, Bindings);
+type Matching = (Terms, Unification);
+
+struct SolveArena<'a>(&'a mut Arena);
+
+impl DraftSolver<Registers, Matching, Readback, Answer> for SolveArena<'_> {
+    fn allocate(&mut self, (draft, bindings): &mut Registers) -> Result<bool, AnswerError> {
+        slots::prepare::<View, slots::CheckedSlots>(bindings, draft.width)
+    }
+
+    fn begin_match(&mut self, (draft, bindings): Registers) -> Matching {
+        (draft.terms, Unification::new(bindings, draft.equations))
+    }
+
+    fn match_step(
+        &mut self,
+        (_, matching): &mut Matching,
+        mut credits: usize,
+    ) -> Result<MatchProgress, AnswerError> {
+        match matching.resume(self.0.nodes(), &mut credits) {
+            Status::Solved => Ok(MatchProgress::Solved),
+            Status::NoSolution => Ok(MatchProgress::Impossible),
+            Status::Paused => Ok(MatchProgress::Pending),
+            Status::Malformed => Err(AnswerError::Malformed),
+        }
+    }
+
+    fn begin_read(&mut self, (terms, matching): Matching) -> Result<Readback, AnswerError> {
+        let solved = take_solved_bindings(matching).ok_or(AnswerError::Malformed)?;
+        Ok(Readback::new(Scope::Bound(solved), terms))
+    }
+
+    fn read_step(&mut self, job: &mut Readback) -> Result<Option<Answer>, AnswerError> {
+        job.step(self.0)
+    }
+}
+
 enum Phase {
     Template(Template),
     Select(Select),
-    Slots(Draft, Bindings),
-    Match(Terms, Unification),
-    Read(Readback),
+    Solve(SolvePhase<Registers, Matching, Readback>),
 }
 
 pub struct AnswerJob {
@@ -612,28 +653,10 @@ impl AnswerJob {
         let phase = match self.phase {
             Phase::Template(template) => template.step(arena)?,
             Phase::Select(select) => select.step()?,
-            Phase::Slots(draft, mut bindings) => {
-                if slots::prepare::<View, slots::CheckedSlots>(&mut bindings, draft.width)? {
-                    Phase::Match(draft.terms, Unification::new(bindings, draft.equations))
-                } else {
-                    Phase::Slots(draft, bindings)
-                }
-            }
-            Phase::Match(terms, mut matching) => match matching.resume(arena.nodes(), &mut 1) {
-                Status::Solved => {
-                    let solved = take_solved_bindings(matching).ok_or(AnswerError::Malformed)?;
-                    Phase::Read(Readback::new(Scope::Bound(solved), terms))
-                }
-                Status::NoSolution => return Ok(JobStep::Ready(None)),
-                Status::Paused => Phase::Match(terms, matching),
-                Status::Malformed => return Err(AnswerError::Malformed),
+            Phase::Solve(working) => match solve::step(&mut SolveArena(arena), working)? {
+                SolveStep::Pending(next) => Phase::Solve(next),
+                SolveStep::Ready(answer) => return Ok(JobStep::Ready(answer)),
             },
-            Phase::Read(mut readback) => {
-                if let Some(row) = readback.step(arena)? {
-                    return Ok(JobStep::Ready(Some(row)));
-                }
-                Phase::Read(readback)
-            }
         };
         Ok(JobStep::Pending(Self { phase }))
     }
@@ -743,7 +766,8 @@ mod tests {
         let mut matching_visits = 0;
 
         for turn in 0..1000 {
-            matching_visits += usize::from(matches!(&job.phase, Phase::Match(..)));
+            matching_visits +=
+                usize::from(matches!(&job.phase, Phase::Solve(SolvePhase::Match(_))));
             atom(&mut arena, &format!("unrelated-{turn}"));
             match job.step(&mut arena).unwrap() {
                 JobStep::Pending(next) => job = next,
@@ -841,7 +865,7 @@ mod tests {
         let mut read_visits = 0;
 
         for _ in 0..300 {
-            read_visits += usize::from(matches!(&job.phase, Phase::Read(_)));
+            read_visits += usize::from(matches!(&job.phase, Phase::Solve(SolvePhase::Read(_))));
             match job.step(&mut arena).unwrap() {
                 JobStep::Pending(next) => job = next,
                 JobStep::Ready(row) => {
