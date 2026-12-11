@@ -1,0 +1,244 @@
+import RwLogVerified.Runtime.Guard
+
+/-! The live row scan preserves the denotation of its retained prefix. It
+leaves unread handles untouched, including the handle of a paused guard job. -/
+
+open Aeneas Aeneas.Std Result RwLog rwlog_sorts
+
+namespace RwLogVerified.Runtime.Sorts.Filter
+
+open Runtime.Guard (Exact)
+
+def Holds (source : Sorts) (termAt : Usize → Pat) (subst : Nat → GTerm) (ids : List Usize) : Prop :=
+  ∀ id ∈ ids, source.Holds ((termAt id).bind subst)
+
+theorem holds_append (source : Sorts) (termAt : Usize → Pat) (subst : Nat → GTerm)
+    (left right : List Usize) :
+    Holds source termAt subst (left ++ right) ↔
+      Holds source termAt subst left ∧ Holds source termAt subst right := by
+  simp only [Holds, List.mem_append]
+  exact ⟨fun accept => ⟨fun id mem => accept id (.inl mem), fun id mem => accept id (.inr mem)⟩,
+    fun ⟨lhs, rhs⟩ id mem => mem.elim (lhs id) (rhs id)⟩
+
+structure Probe {P Error : Type} (native : filter.GuardPoll P Error) (source : Sorts)
+    (termAt : Usize → Pat) where
+  idle : P → Prop
+  reading : P → Usize → Prop
+  poll : ∀ p id, (idle p ∨ reading p id) → native.poll p id ⦃ (result, next) =>
+    match result with
+    | .Err _ => True
+    | .Ok .Pending => reading next id
+    | .Ok .Residual => idle next
+    | .Ok (.Holds truth) => idle next ∧ Exact source (termAt id) truth ⦄
+
+def ProbeAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
+    {termAt : Usize → Pat} (probe : Probe native source termAt)
+    (p : P) (cursor : filter.Cursor) (guards : List Usize) : Prop :=
+  probe.idle p ∨ ∃ id, guards[cursor.next.val]? = some id ∧ probe.reading p id
+
+structure ScanAt (source : Sorts) (termAt : Usize → Pat) (original : List Usize)
+    (cursor : filter.Cursor) (guards : List Usize) : Prop where
+  kept_le : cursor.kept.val ≤ cursor.next.val
+  read_le : cursor.next.val ≤ guards.length
+  length_eq : guards.length = original.length
+  unread : guards.drop cursor.next.val = original.drop cursor.next.val
+  prefix_exact : ∀ subst, Holds source termAt subst (guards.take cursor.kept.val) ↔
+    Holds source termAt subst (original.take cursor.next.val)
+
+theorem begin_exact (source : Sorts) (termAt : Usize → Pat) (original : List Usize) :
+    ScanAt source termAt original ⟨0#usize, 0#usize⟩ original := by
+  exact ⟨by simp, by simp, rfl, rfl, fun _ => Iff.rfl⟩
+
+private theorem original_lookup {source : Sorts} {termAt : Usize → Pat}
+    {original guards : List Usize} {cursor : filter.Cursor}
+    (scan : ScanAt source termAt original cursor guards) {id : Usize}
+    (found : guards[cursor.next.val]? = some id) : original[cursor.next.val]? = some id := by
+  have heads := congrArg List.head? scan.unread
+  rw [List.head?_drop, List.head?_drop, found] at heads
+  exact heads.symm
+
+private theorem processed_one {ids : List Usize} {read : Nat} {id : Usize}
+    (found : ids[read]? = some id) : ids.take (read + 1) = ids.take read ++ [id] := by
+  obtain ⟨inside, same⟩ := List.getElem?_eq_some_iff.mp found
+  rw [List.take_succ_eq_append_getElem inside, same]
+
+private theorem kept_one (guards : List Usize) (kept : Nat) (id : Usize)
+    (inside : kept < guards.length) :
+    (guards.set kept id).take (kept + 1) = guards.take kept ++ [id] := by
+  rw [List.take_succ_eq_append_getElem (by simpa using inside),
+    List.take_set_of_le (Nat.le_refl _), List.getElem_set_self]
+
+private theorem advanced {source : Sorts} {termAt : Usize → Pat}
+    {original guards : List Usize} {cursor : filter.Cursor}
+    (scan : ScanAt source termAt original cursor guards) {id : Usize}
+    (found : guards[cursor.next.val]? = some id) (next : Usize)
+    (incr : next.val = cursor.next.val + 1)
+    (decision : Option Usize)
+    (proved : decision = none → Exact source (termAt id) true)
+    (keptIncr : ∀ kept, decision = some kept → kept.val = cursor.kept.val + 1) :
+    ScanAt source termAt original
+      ⟨next, decision.getD cursor.kept⟩
+      (match decision with | none => guards | some _ => guards.set cursor.kept.val id) := by
+  have inside := (List.getElem?_eq_some_iff.mp found).1
+  have read := processed_one (original_lookup scan found)
+  have tail := congrArg List.tail scan.unread
+  rw [← List.drop_add_one_eq_tail_drop, ← List.drop_add_one_eq_tail_drop] at tail
+  cases decision with
+  | none =>
+    refine ⟨by simp [incr]; exact Nat.le_trans scan.kept_le (Nat.le_succ _),
+      by simpa [incr] using inside, scan.length_eq, by simpa [incr] using tail, ?_⟩
+    intro subst
+    change Holds source termAt subst (guards.take cursor.kept.val) ↔ Holds source termAt subst (original.take next.val)
+    rw [incr, read, holds_append, scan.prefix_exact]
+    have truth := (proved rfl subst).mpr rfl
+    simp [Holds, truth]
+  | some kept =>
+    have count := keptIncr kept rfl
+    have room : cursor.kept.val < guards.length := Nat.lt_of_le_of_lt scan.kept_le inside
+    refine ⟨by simp [count, incr]; exact scan.kept_le, by simpa [incr] using inside,
+      by simpa using scan.length_eq, ?_, ?_⟩
+    · rw [incr, List.drop_set_of_lt (Nat.lt_succ_of_le scan.kept_le)]
+      exact tail
+    · intro subst
+      change Holds source termAt subst ((guards.set cursor.kept.val id).take kept.val) ↔
+        Holds source termAt subst (original.take next.val)
+      rw [incr, count, read, kept_one guards cursor.kept.val id room, holds_append, holds_append, scan.prefix_exact]
+
+def ResultAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
+    {termAt : Usize → Pat} (probe : Probe native source termAt) (original : List Usize)
+    (out : core.result.Result filter.FilterStep Error × filter.Cursor × Slice Usize × P) : Prop :=
+  match out.1 with
+  | .Err _ => True
+  | .Ok .Pending =>
+    ScanAt source termAt original out.2.1 out.2.2.1.val ∧
+      ProbeAt probe out.2.2.2 out.2.1 out.2.2.1.val
+  | .Ok (.Done kept) => ∀ subst, Holds source termAt subst (out.2.2.1.val.take kept.val) ↔
+    Holds source termAt subst original
+  | .Ok .Refuted => ∀ subst, ¬ Holds source termAt subst original
+
+/-- The actual in-place scan keeps exactly the original conjunction's meaning
+when it returns a trimmed prefix, or refutes every valuation of that conjunction. -/
+theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source : Sorts)
+    (termAt : Usize → Pat) (probe : Probe native source termAt) (original : List Usize)
+    (cursor : filter.Cursor) (guards : Slice Usize) (p : P)
+    (scan : ScanAt source termAt original cursor guards.val)
+    (active : ProbeAt probe p cursor guards.val) :
+    filter.step native cursor guards p ⦃ out => ResultAt probe original out ⦄ := by
+  unfold filter.step
+  dsimp only
+  split
+  · rename_i finished
+    rw [WP.spec_ok]
+    have full : cursor.next.val = original.length := by rw [← scan.length_eq, finished]; rfl
+    intro subst
+    simpa only [full, List.take_length] using scan.prefix_exact subst
+  · rename_i more
+    have inside : cursor.next.val < guards.val.length := by
+      apply Nat.lt_of_le_of_ne scan.read_le
+      exact fun eq => more (UScalar.val_eq_imp _ _ eq)
+    have bound := guards.property
+    have write : cursor.kept.val < guards.val.length := Nat.lt_of_le_of_lt scan.kept_le inside
+    step with Slice.index_usize_spec guards cursor.next inside as ⟨id, read⟩
+    have found : guards.val[cursor.next.val]? = some id :=
+      List.getElem?_eq_some_iff.mpr ⟨inside, read.symm⟩
+    have atId : probe.idle p ∨ probe.reading p id := by
+      rcases active with idle | ⟨current, previous, job⟩
+      · exact .inl idle
+      · rw [found] at previous
+        obtain rfl := Option.some.inj previous
+        exact .inr job
+    step with probe.poll p id atId as ⟨result, nextPoll, observed⟩
+    cases result with
+    | Err =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, ResultAt]
+    | Ok observation =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      cases observation with
+      | Pending =>
+        rw [WP.spec_ok]
+        exact ⟨scan, .inr ⟨id, found, observed⟩⟩
+      | Residual =>
+        step with Slice.update_spec guards cursor.kept id write as ⟨still, changed⟩
+        step with Usize.add_spec (x := cursor.kept) (y := 1#usize) (by scalar_tac)
+          as ⟨kept, grew⟩
+        step with Usize.add_spec (x := cursor.next) (y := 1#usize) (by scalar_tac)
+          as ⟨next, moved⟩
+        refine ⟨?_, .inl observed⟩
+        rw [changed, Slice.set_val_eq]
+        exact advanced scan found next (by scalar_tac) (some kept) (by simp) (by
+          intro count same
+          rw [← Option.some.inj same]
+          exact grew)
+      | Holds truth =>
+        cases truth with
+        | false =>
+          simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+          intro subst prior
+          have refuted : Exact source (termAt id) false := observed.2
+          have inOriginal := List.mem_of_getElem? (original_lookup scan found)
+          exact Bool.noConfusion ((refuted subst).mp (prior id inOriginal))
+        | true =>
+          simp only [ite_true]
+          step with Usize.add_spec (x := cursor.next) (y := 1#usize) (by scalar_tac)
+            as ⟨next, moved⟩
+          exact ⟨advanced scan found next (by scalar_tac) none (fun _ => observed.2) (by simp), .inl observed.1⟩
+
+private theorem holds_mapped (source : Sorts) (termAt : Usize → Pat) (subst : Nat → GTerm)
+    (ids : List Usize) : Holds source termAt subst ids ↔
+    ∀ constraint ∈ ids.map termAt, source.Holds (constraint.bind subst) := by
+  constructor
+  · intro holds constraint mem
+    obtain ⟨id, present, rfl⟩ := List.mem_map.mp mem
+    exact holds id present
+  · intro holds id present
+    exact holds (termAt id) (List.mem_map.mpr ⟨id, present, rfl⟩)
+
+/-- Ground checks preserve both span endpoints and their shared substitutions.
+The trimmed constraint buffer is ready for hidden-variable projection. -/
+theorem step_span_spec {P Error : Type} (native : filter.GuardPoll P Error) (source : Sorts)
+    (termAt : Usize → Pat) (probe : Probe native source termAt) (original : List Usize)
+    (cursor : filter.Cursor) (guards : Slice Usize) (p : P)
+    (scan : ScanAt source termAt original cursor guards.val)
+    (active : ProbeAt probe p cursor guards.val)
+    (span : Span) (decoded : span.c = original.map termAt) :
+    filter.step native cursor guards p ⦃ out =>
+      match out.1 with
+      | .Ok (.Done kept) =>
+        ({ span with c := (out.2.2.1.val.take kept.val).map termAt } : Span).denAt source.interp =
+          span.denAt source.interp
+      | .Ok .Refuted => span.denAt source.interp = ∅
+      | _ => ResultAt probe original out ⦄ := by
+  refine WP.spec_mono (step_exact native source termAt probe original cursor guards p scan active) ?_
+  rintro ⟨outcome, next, remaining, state⟩ checked
+  cases outcome with
+  | Err => exact checked
+  | Ok result =>
+    cases result with
+    | Pending => exact checked
+    | Done kept =>
+      have equiv : ∀ subst, Holds source termAt subst (remaining.val.take kept.val) ↔
+        Holds source termAt subst original := checked
+      ext pair
+      constructor
+      · rintro ⟨subst, left, right, satisfies⟩
+        refine ⟨subst, left, right, ?_⟩
+        rw [decoded]
+        exact (holds_mapped source termAt subst original).mp
+          ((equiv subst).mp ((holds_mapped source termAt subst _).mpr satisfies))
+      · rintro ⟨subst, left, right, satisfies⟩
+        refine ⟨subst, left, right, (holds_mapped source termAt subst _).mp ((equiv subst).mpr ?_)⟩
+        apply (holds_mapped source termAt subst original).mpr
+        rw [← decoded]
+        exact fun constraint present => satisfies constraint present
+    | Refuted =>
+      have empty : ∀ subst, ¬ Holds source termAt subst original := checked
+      ext pair
+      constructor
+      · rintro ⟨subst, _, _, satisfies⟩
+        apply (empty subst ((holds_mapped source termAt subst original).mpr ?_)).elim
+        rw [← decoded]
+        exact fun constraint present => satisfies constraint present
+      · exact False.elim
+
+end RwLogVerified.Runtime.Sorts.Filter

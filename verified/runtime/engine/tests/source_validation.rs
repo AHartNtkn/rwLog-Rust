@@ -18,25 +18,44 @@ fn public_query_reduces_constraints_before_publication() {
         )],
     };
     let symbol = |name: &str| SourceTerm::Sym(name.into());
-    let guarded = |left, right, argument| {
+    let guarded = |left, right, arguments: Vec<_>| {
         Expr::Span(Span {
             l: left,
             r: symbol(right),
-            c: vec![SourceTerm::App(Box::new(symbol(sort)), Box::new(argument))],
+            c: arguments
+                .into_iter()
+                .map(|argument| SourceTerm::App(Box::new(symbol(sort)), Box::new(argument)))
+                .collect(),
         })
     };
     let query = Expr::Or(
         Box::new(guarded(
             symbol("a"),
             "yes",
-            SourceTerm::App(
-                Box::new(symbol("term-only 🧩")),
-                Box::new(symbol("argument")),
-            ),
+            vec![
+                SourceTerm::App(
+                    Box::new(symbol("term-only 🧩")),
+                    Box::new(symbol("argument")),
+                ),
+                symbol("accepted"),
+            ],
         )),
         Box::new(Expr::Or(
-            Box::new(guarded(symbol("a"), "no", symbol(excluded))),
-            Box::new(guarded(SourceTerm::Var(19), "open", SourceTerm::Var(19))),
+            Box::new(guarded(
+                SourceTerm::Var(19),
+                "no",
+                vec![SourceTerm::Var(19), symbol("accepted"), symbol(excluded)],
+            )),
+            Box::new(guarded(
+                SourceTerm::Var(19),
+                "open",
+                vec![
+                    symbol("accepted"),
+                    SourceTerm::Var(19),
+                    symbol("accepted"),
+                    SourceTerm::App(Box::new(symbol("box")), Box::new(SourceTerm::Var(19))),
+                ],
+            )),
         )),
     );
     let mut cursor = start(program, query, ValidationBudget::default()).unwrap();
@@ -62,7 +81,7 @@ fn public_query_reduces_constraints_before_publication() {
         })
         .collect();
     results.sort_unstable();
-    assert_eq!(results, [("open", 1), ("yes", 0)]);
+    assert_eq!(results, [("open", 2), ("yes", 0)]);
 }
 
 #[test]

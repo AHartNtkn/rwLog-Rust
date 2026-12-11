@@ -20,6 +20,38 @@ set_option maxRecDepth 2048
 
 namespace rwlog_sorts
 
+/-- [rwlog_sorts::filter::GuardStep]
+    Source: 'sorts/src/filter.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive filter.GuardStep where
+| Pending : filter.GuardStep
+| Residual : filter.GuardStep
+| Holds : Bool → filter.GuardStep
+
+/-- Trait declaration: [rwlog_sorts::filter::GuardPoll]
+    Source: 'sorts/src/filter.rs', lines 10:0-12:1
+    Visibility: public -/
+structure filter.GuardPoll (Self : Type _) (Error : Type _) where
+  poll : Self → Std.Usize → Result ((core.result.Result filter.GuardStep
+    Error) × Self)
+
+/-- [rwlog_sorts::filter::Cursor]
+    Source: 'sorts/src/filter.rs', lines 15:0-18:1
+    Visibility: public -/
+structure filter.Cursor where
+  next : Std.Usize
+  kept : Std.Usize
+
+/-- [rwlog_sorts::filter::FilterStep]
+    Source: 'sorts/src/filter.rs', lines 20:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive filter.FilterStep where
+| Pending : filter.FilterStep
+| Done : Std.Usize → filter.FilterStep
+| Refuted : filter.FilterStep
+
 /-- [rwlog_sorts::grouping::Group]
     Source: 'sorts/src/grouping.rs', lines 5:0-8:1
     Visibility: public -/

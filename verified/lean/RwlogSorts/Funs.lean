@@ -21,6 +21,51 @@ set_option maxRecDepth 2048
 
 namespace rwlog_sorts
 
+/-- [rwlog_sorts::filter::step]:
+    Source: 'sorts/src/filter.rs', lines 28:0-48:1
+    Visibility: public -/
+def filter.step
+  {Error : Type _} {Poll : Type _} (GuardPollInst : filter.GuardPoll Poll
+  Error) (cursor : filter.Cursor) (guards : Slice Std.Usize) (poll : Poll) :
+  Result ((core.result.Result filter.FilterStep Error) × filter.Cursor ×
+    (Slice Std.Usize) × Poll)
+  := do
+  let i := Slice.len guards
+  if cursor.next = i
+  then
+    ok (core.result.Result.Ok (filter.FilterStep.Done cursor.kept), cursor,
+      guards, poll)
+  else
+    let term ← Slice.index_usize guards cursor.next
+    let (r, poll1) ← GuardPollInst.poll poll term
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | filter.GuardStep.Pending =>
+        ok (core.result.Result.Ok filter.FilterStep.Pending, cursor, guards,
+          poll1)
+      | filter.GuardStep.Residual =>
+        let guards1 ← Slice.update guards cursor.kept term
+        let i1 ← cursor.kept + 1#usize
+        let i2 ← cursor.next + 1#usize
+        ok (core.result.Result.Ok filter.FilterStep.Pending,
+          { next := i2, kept := i1 }, guards1, poll1)
+      | filter.GuardStep.Holds b =>
+        if b
+        then
+          let i1 ← cursor.next + 1#usize
+          ok (core.result.Result.Ok filter.FilterStep.Pending,
+            { cursor with next := i1 }, guards, poll1)
+        else
+          ok (core.result.Result.Ok filter.FilterStep.Refuted, cursor, guards,
+            poll1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          filter.FilterStep (core.convert.FromSame Error) residual
+      ok (r1, cursor, guards, poll1)
+
 /-- [rwlog_sorts::grouping::record]:
     Source: 'sorts/src/grouping.rs', lines 47:0-80:1
     Visibility: public -/

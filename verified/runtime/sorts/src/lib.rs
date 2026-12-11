@@ -1,5 +1,6 @@
 //! Checked sort automata and cardinality certificates shared with the Rust refinements.
 
+pub mod filter;
 pub mod grouping;
 pub mod guard;
 pub mod projection;

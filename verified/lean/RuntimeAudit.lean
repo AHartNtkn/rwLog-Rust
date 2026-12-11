@@ -335,3 +335,6 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRelay.consume_relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_spec
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Filter.step_span_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.step_span_spec

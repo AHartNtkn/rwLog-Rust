@@ -6,6 +6,7 @@ use rwlog_graph::{
     source_structure::{self, DefinitionNames, StructureError},
     Arena, Expr, Plan, SourceProgram, SymbolId,
 };
+use rwlog_sorts::filter::GuardStep as ConstraintStep;
 use rwlog_sorts::{
     guard::{self, GuardHeadObservation as Head, GuardRouteDecision as Route},
     sort_automata::{CheckError, Shape},
@@ -381,13 +382,6 @@ impl PreparedSorts {
     fn apply_state(&self, left: usize, right: usize) -> usize {
         guard::ground_application(&self.applications, self.width, left, right)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ConstraintStep {
-    Pending,
-    Residual,
-    Holds(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

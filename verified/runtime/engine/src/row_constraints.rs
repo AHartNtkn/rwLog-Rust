@@ -4,11 +4,12 @@ use std::collections::HashMap;
 
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
+use rwlog_sorts::filter::{self, Cursor, FilterStep, GuardPoll, GuardStep};
 use rwlog_sorts::grouping::GroupingError;
 use rwlog_sorts::projection::{self, ProjectStep, Projection, UnaryGuard};
 use rwlog_term::{unary_local, TermId};
 
-use crate::validation::{ConstraintError, ConstraintJob, ConstraintStep, PreparedSorts};
+use crate::validation::{ConstraintError, ConstraintJob, PreparedSorts};
 
 pub(crate) struct RowReduction {
     phase: Phase,
@@ -26,8 +27,8 @@ pub(crate) enum ReductionStep {
 
 struct Check {
     row: Answer,
-    remaining: std::vec::IntoIter<TermId>,
-    current: Option<(TermId, ConstraintJob)>,
+    cursor: Cursor,
+    current: Option<ConstraintJob>,
 }
 
 struct Project {
@@ -47,21 +48,32 @@ impl UnaryGuard for GuardDecoder<'_> {
     }
 }
 
-fn push<T>(items: &mut Vec<T>, item: T) -> Result<(), ConstraintError> {
-    items
-        .try_reserve(1)
-        .map_err(|_| ConstraintError::Capacity)?;
-    items.push(item);
-    Ok(())
+struct GuardCheck<'a> {
+    sorts: &'a PreparedSorts,
+    arena: &'a Arena,
+    current: &'a mut Option<ConstraintJob>,
+}
+
+impl GuardPoll<ConstraintError> for GuardCheck<'_> {
+    fn poll(&mut self, term: TermId) -> Result<GuardStep, ConstraintError> {
+        let Some(job) = self.current else {
+            *self.current = Some(self.sorts.start_constraint(term));
+            return Ok(GuardStep::Pending);
+        };
+        let result = job.advance(self.sorts, self.arena, &mut 1)?;
+        if result != GuardStep::Pending {
+            *self.current = None;
+        }
+        Ok(result)
+    }
 }
 
 impl RowReduction {
-    pub(crate) fn new(mut row: Answer) -> Self {
-        let remaining = std::mem::take(&mut row.constraints).into_iter();
+    pub(crate) fn new(row: Answer) -> Self {
         Self {
             phase: Phase::Check(Check {
                 row,
-                remaining,
+                cursor: Cursor::default(),
                 current: None,
             }),
         }
@@ -85,27 +97,28 @@ impl Check {
         sorts: &PreparedSorts,
         arena: &Arena,
     ) -> Result<ReductionStep, ConstraintError> {
-        if let Some((term, mut job)) = self.current.take() {
-            let mut credit = 1;
-            match job.advance(sorts, arena, &mut credit)? {
-                ConstraintStep::Pending => self.current = Some((term, job)),
-                ConstraintStep::Residual => push(&mut self.row.constraints, term)?,
-                ConstraintStep::Holds(true) => {}
-                ConstraintStep::Holds(false) => return Ok(ReductionStep::Ready(None)),
+        let mut poll = GuardCheck {
+            sorts,
+            arena,
+            current: &mut self.current,
+        };
+        match filter::step(&mut self.cursor, &mut self.row.constraints, &mut poll)? {
+            FilterStep::Pending => Ok(ReductionStep::Pending(RowReduction {
+                phase: Phase::Check(self),
+            })),
+            FilterStep::Refuted => Ok(ReductionStep::Ready(None)),
+            FilterStep::Done(kept) => {
+                self.row.constraints.truncate(kept);
+                if self.row.constraints.is_empty() || self.row.width == self.row.visible_width {
+                    self.row.width = self.row.visible_width;
+                    Ok(ReductionStep::Ready(Some(self.row)))
+                } else {
+                    Ok(ReductionStep::Pending(RowReduction {
+                        phase: Phase::Project(Project::new(self.row)),
+                    }))
+                }
             }
-        } else if let Some(term) = self.remaining.next() {
-            self.current = Some((term, sorts.start_constraint(term)));
-        } else if self.row.constraints.is_empty() || self.row.width == self.row.visible_width {
-            self.row.width = self.row.visible_width;
-            return Ok(ReductionStep::Ready(Some(self.row)));
-        } else {
-            return Ok(ReductionStep::Pending(RowReduction {
-                phase: Phase::Project(Project::new(self.row)),
-            }));
         }
-        Ok(ReductionStep::Pending(RowReduction {
-            phase: Phase::Check(self),
-        }))
     }
 }
 
