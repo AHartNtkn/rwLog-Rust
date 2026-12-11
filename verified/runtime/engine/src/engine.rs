@@ -163,10 +163,7 @@ pub(crate) enum TaskTag {
         next: usize,
         limit: usize,
     },
-    StartClosure {
-        node: usize,
-    },
-    ResumeClosure,
+    Closure,
     #[cfg(test)]
     Join {
         target: usize,
@@ -381,6 +378,9 @@ pub struct Engine {
     tables: Vec<Table>,
     pending: VecDeque<Ticketed<Work>>,
     closure_probe: Option<ComponentProbe>,
+    closure_waiting: VecDeque<usize>,
+    // Held through service so a retry joins the same waiting list.
+    closure_scheduled: bool,
     first_ticket: u64,
     next_ticket: u64,
     outstanding: Outstanding,
@@ -585,6 +585,8 @@ impl Engine {
             tables: Vec::new(),
             pending: VecDeque::new(),
             closure_probe: None,
+            closure_waiting: VecDeque::new(),
+            closure_scheduled: false,
             first_ticket: 0,
             next_ticket: 0,
             outstanding: Outstanding::default(),
@@ -785,35 +787,48 @@ impl Engine {
             return self.seal_table(node);
         }
         if !table.closure_requested && self.quiet_sources(table.inputs)?.is_some() {
-            self.enqueue(TaskTag::StartClosure { node })?;
+            self.closure_waiting
+                .try_reserve(1)
+                .map_err(|_| EngineError::Capacity)?;
+            if !self.closure_scheduled {
+                self.enqueue(TaskTag::Closure)?;
+                self.closure_scheduled = true;
+            }
+            self.closure_waiting.push_back(node);
             self.tables[node].closure_requested = true;
         }
         Ok(())
     }
 
-    fn start_closure(&mut self, node: usize) -> Result<StepEffect, EngineError> {
-        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-        if table.closed || table.row_work != 0 {
-            self.tables[node].closure_requested = false;
-        } else if self.closure_probe.is_some() {
-            self.enqueue(TaskTag::StartClosure { node })?;
+    /// Waiting roots share one agenda ticket with the active walk.
+    fn finish_closure_step(&mut self) -> Result<StepEffect, EngineError> {
+        if self.closure_probe.is_some() || !self.closure_waiting.is_empty() {
+            self.enqueue(TaskTag::Closure)?;
         } else {
-            // The ticket just consumed supplies a fresh stamp for the entire walk.
-            // Tables remember their last stamp without needing a clearing pass.
-            let stamp = self.first_ticket;
-            self.closure_probe = Some(begin_component(self, node, stamp)?);
-            return self.resume_closure();
+            self.closure_scheduled = false;
         }
         Ok(StepEffect::CheckedClosure)
     }
 
-    fn resume_closure(&mut self) -> Result<StepEffect, EngineError> {
-        let mut probe = self.closure_probe.take().ok_or(EngineError::InvalidTask)?;
-        match service_component(self, &mut probe)? {
-            ProbeResult::Pending => {
-                self.enqueue(TaskTag::ResumeClosure)?;
-                self.closure_probe = Some(probe);
+    fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
+        let mut probe = match self.closure_probe.take() {
+            Some(probe) => probe,
+            None => {
+                let node = self
+                    .closure_waiting
+                    .pop_front()
+                    .ok_or(EngineError::InvalidTask)?;
+                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+                if table.closed || table.row_work != 0 {
+                    table.closure_requested = false;
+                    return self.finish_closure_step();
+                }
+                // The just-consumed ticket gives the walk a fresh stamp.
+                begin_component(self, node, self.first_ticket)?
             }
+        };
+        match service_component(self, &mut probe)? {
+            ProbeResult::Pending => self.closure_probe = Some(probe),
             ProbeResult::Retry(root) => {
                 self.tables[root].closure_requested = false;
                 self.try_close(root)?;
@@ -824,7 +839,7 @@ impl Engine {
                 self.seal_table(root)?;
             }
         }
-        Ok(StepEffect::CheckedClosure)
+        self.finish_closure_step()
     }
 
     /// Each notice rechecks one registered consumer at the closed frontier.
@@ -1324,8 +1339,7 @@ impl Engine {
                     next,
                     limit,
                 } => self.close_readers(source, next, limit),
-                TaskTag::StartClosure { node } => self.start_closure(node),
-                TaskTag::ResumeClosure => self.resume_closure(),
+                TaskTag::Closure => self.service_closure(),
                 #[cfg(test)]
                 TaskTag::Publish { .. }
                 | TaskTag::Kernel { .. }
@@ -1410,6 +1424,38 @@ mod tests {
             }
         )));
         assert_eq!(engine.answers().len(), 1);
+    }
+
+    #[test]
+    fn competing_closure_requests_share_one_agenda_ticket() {
+        let program = SourceProgram {
+            defs: vec![
+                ("left".into(), Expr::Call("left".into())),
+                ("right".into(), Expr::Call("right".into())),
+            ],
+            ..SourceProgram::default()
+        };
+        let query = Expr::Or(
+            Box::new(Expr::Call("left".into())),
+            Box::new(Expr::Call("right".into())),
+        );
+        let mut engine = compiled_engine(program, query);
+        let mut competing = false;
+        for _ in 0..200 {
+            if engine.step().is_none() {
+                break;
+            }
+            competing |= engine.closure_waiting.len() > 1;
+            let tickets = engine
+                .pending
+                .iter()
+                .filter(|entry| matches!(entry.work, Work::Agenda(TaskTag::Closure)))
+                .count();
+            assert_eq!(tickets, usize::from(engine.closure_scheduled));
+        }
+        assert!(competing, "both recursive roots should request closure");
+        assert_eq!(engine.status(), EngineStatus::Complete);
+        assert!(engine.answers().is_empty());
     }
 
     #[test]
