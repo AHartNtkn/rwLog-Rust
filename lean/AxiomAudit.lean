@@ -424,3 +424,24 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.WordPair.Report.projectRight_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordPair.Report.projectRight_exact
+
+/-- info: 'RwLog.Optimized.SortShapeOutside.includesOutside_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortShapeOutside.includesOutside_exact
+
+/-- info: 'RwLog.Optimized.SortShapeOutside.agrees_tryExcept' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortShapeOutside.agrees_tryExcept
+
+/-- info: 'RwLog.Optimized.DemandSccSource.tryEmpty_component_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandSccSource.tryEmpty_component_exact
+
+/-- info: 'RwLog.Optimized.DemandSccSource.tryEmptyName_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandSccSource.tryEmptyName_exact
+
+/-- info: 'RwLog.Optimized.RecurrenceBounds.compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RecurrenceBounds.compile_exact
+
+/-- info: 'RwLog.Optimized.RecurrenceBounds.Report.containsPair_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RecurrenceBounds.Report.containsPair_exact
+
+/-- info: 'RwLog.Optimized.RecurrenceBounds.Report.witness_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RecurrenceBounds.Report.witness_exact

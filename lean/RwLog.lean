@@ -57,3 +57,6 @@ import RwLog.Optimized.ContextMatch
 import RwLog.Optimized.DemandScc
 import RwLog.Optimized.WordPair
 import RwLog.Optimized.WordRows
+import RwLog.Optimized.SortShapeOutside
+import RwLog.Optimized.DemandSccSource
+import RwLog.Optimized.RecurrenceBounds
