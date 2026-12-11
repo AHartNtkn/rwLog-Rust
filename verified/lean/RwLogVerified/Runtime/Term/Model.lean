@@ -68,6 +68,29 @@ theorem term_unique {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {v
       obtain ⟨rfl, rfl⟩ := view.Head.App.inj (head_unique atApp other)
       exact congrArg₂ RwLog.Term.app (ihl hl) (ihr hr)
 
+/-- A recognized unary guard refers to the same symbol and local variable
+in the mathematical term decoded from the arena. -/
+theorem unary_local_term {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat}
+    {term code slot : Usize} {pattern : Pat}
+    (decoded : TermAt nodes symbol width ⟨term, 0#usize⟩ pattern)
+    (found : UnaryLocalAt nodes term code slot) (inside : slot.val < width) :
+    pattern = .app (.sym (symbol code.val)) (.var slot.val) := by
+  obtain ⟨function, argument, stored, constructor, slotRead⟩ := found
+  cases decoded with
+  | var root => simp [HeadAt, stored] at root
+  | sym root => simp [HeadAt, stored] at root
+  | app root left right =>
+    obtain ⟨observed, _, rightOffset, _, _⟩ := root
+    obtain ⟨first, second⟩ := view.Node.App.inj (Option.some.inj (observed.symm.trans stored))
+    apply congrArg₂ RwLog.Term.app
+    · apply term_unique left
+      exact .sym (by simpa [HeadAt, first] using constructor)
+    · apply term_unique right
+      refine .var (slot := slot) ⟨slot, ?_, ?_, inside⟩
+      · simpa [second] using slotRead
+      · have zero : (0#usize : Usize).val = 0 := rfl
+        simp [rightOffset, zero]
+
 abbrev Slots := List (Option View)
 
 def slot (environment : Slots) (index : Nat) : Option View := environment[index]?.getD none

@@ -597,4 +597,42 @@ def view.checks_interned
           else ok false
         else ok false
 
+/-- [rwlog_term::view::unary_local]:
+    Source: 'term/src/view.rs', lines 117:0-127:1
+    Visibility: public -/
+def view.unary_local
+  (nodes : Slice view.Node) (term : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice view.Node)
+      nodes term
+  match o with
+  | none => ok none
+  | some n =>
+    match n with
+    | view.Node.Var _ => ok none
+    | view.Node.Sym _ => ok none
+    | view.Node.App function argument =>
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice view.Node)
+          nodes function
+      let o2 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice view.Node)
+          nodes argument
+      match o1 with
+      | none => ok none
+      | some n1 =>
+        match o2 with
+        | none => ok none
+        | some n2 =>
+          match n1 with
+          | view.Node.Var _ => ok none
+          | view.Node.Sym symbol =>
+            match n2 with
+            | view.Node.Var slot => ok (some (symbol, slot))
+            | view.Node.Sym _ => ok none
+            | view.Node.App _ _ => ok none
+          | view.Node.App _ _ => ok none
+
 end rwlog_term

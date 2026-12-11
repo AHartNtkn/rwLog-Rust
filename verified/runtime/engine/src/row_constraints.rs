@@ -6,7 +6,7 @@ use rwlog_answers::Answer;
 use rwlog_graph::Arena;
 use rwlog_sorts::grouping::{record, Group, GroupingError};
 use rwlog_sorts::guard::HiddenGroupStep;
-use rwlog_term::{Node, TermId};
+use rwlog_term::{unary_local, TermId};
 
 use crate::validation::{ConstraintError, ConstraintJob, ConstraintStep, PreparedSorts};
 
@@ -118,13 +118,7 @@ impl Project {
     }
 
     fn unary_guard(sorts: &PreparedSorts, arena: &Arena, term: TermId) -> Option<(usize, usize)> {
-        let nodes = arena.nodes();
-        let &Node::App(head, argument) = nodes.get(term)? else {
-            return None;
-        };
-        let (&Node::Sym(name), &Node::Var(slot)) = (nodes.get(head)?, nodes.get(argument)?) else {
-            return None;
-        };
+        let (name, slot) = unary_local(arena.nodes(), term)?;
         Some((slot, sorts.sort_column(name)?))
     }
 

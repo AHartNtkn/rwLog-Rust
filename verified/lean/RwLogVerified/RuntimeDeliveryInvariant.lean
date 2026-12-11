@@ -245,6 +245,23 @@ theorem drained_reader {Route : Type} (source rows index : Nat)
   rw [quiet] at pending
   exact pending
 
+/-- On the native completion branch every installed reader has consumed
+its whole retained prefix and has no pending consumer flag. -/
+theorem completed_readers_spec {Route : Type} (source rows : Nat)
+    (readers : List (Reader Route)) (pending : QueueProjection) (work : Outstanding) (failed : Bool)
+    (first next : U64) (healthy : Healthy (snapshot rows readers source pending)) :
+    checked_lifecycle (!pending.isEmpty) work failed first next ⦃ status =>
+      status = .Complete → ∀ (index : Nat) (old : Reader Route), readers[index]? = some old →
+        old.next.val = rows ∧ old.queued = false ⦄ := by
+  apply WP.spec_mono (RuntimeAgenda.checked_lifecycle_spec (!pending.isEmpty) work failed first next)
+  intro status classified completed index old located
+  have emptyFlag := ((classified.1).mp completed).2.1
+  have quiet : routed source pending = ∅ := by
+    cases pending with
+    | nil => simp [routed]
+    | cons _ _ => simp at emptyFlag
+  exact drained_reader source rows index readers pending old healthy quiet located
+
 /-- The delivery component of the outstanding-work counter represents
 the sum of unread prefix lengths across all of a producer's readers. -/
 def owed {Route : Type} (rows : Nat) (readers : List (Reader Route)) : Nat :=

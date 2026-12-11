@@ -34,6 +34,29 @@ theorem slice_get_list {α : Type} (slice : Slice α) (index : Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) slice index =
       .ok slice.val[index.val]? := rfl
 
+def UnaryLocalAt (nodes : Slice Node) (term symbol slot : Usize) : Prop :=
+  ∃ function argument,
+    nodes.val[term.val]? = some (.App function argument) ∧
+    nodes.val[function.val]? = some (.Sym symbol) ∧
+    nodes.val[argument.val]? = some (.Var slot)
+
+theorem unary_local_spec (nodes : Slice Node) (term : Usize) :
+    view.unary_local nodes term ⦃ result =>
+      ∀ symbol slot, result = some (symbol, slot) ↔ UnaryLocalAt nodes term symbol slot ⦄ := by
+  rw [view.unary_local, slice_get_list, bind_ok]
+  cases stored : nodes.val[term.val]? with
+  | none => simp [WP.spec_ok, UnaryLocalAt, stored]
+  | some node =>
+    cases node with
+    | Var _ => simp [WP.spec_ok, UnaryLocalAt, stored]
+    | Sym _ => simp [WP.spec_ok, UnaryLocalAt, stored]
+    | App function argument =>
+      simp only [slice_get_list, bind_ok]
+      cases first : nodes.val[function.val]? <;> cases second : nodes.val[argument.val]? <;>
+        try solve | simp_all [WP.spec_ok, UnaryLocalAt]
+      rename_i lhs rhs
+      cases lhs <;> cases rhs <;> simp_all [WP.spec_ok, UnaryLocalAt]
+
 theorem deref_list {α : Type} (vector : alloc.vec.Vec α) :
     (alloc.vec.Vec.deref vector).val = vector.val := by
   simp only [alloc.vec.Vec.deref, Slice.from_val]

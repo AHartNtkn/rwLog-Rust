@@ -113,6 +113,19 @@ pub fn checks_interned(nodes: &[Node], id: TermId, requested: Node) -> bool {
     }
 }
 
+/// Read the symbol and local slot of a unary constraint.
+pub fn unary_local(nodes: &[Node], term: TermId) -> Option<(usize, usize)> {
+    let Some(&Node::App(function, argument)) = nodes.get(term) else {
+        return None;
+    };
+    let (Some(&Node::Sym(symbol)), Some(&Node::Var(slot))) =
+        (nodes.get(function), nodes.get(argument))
+    else {
+        return None;
+    };
+    Some((symbol, slot))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
