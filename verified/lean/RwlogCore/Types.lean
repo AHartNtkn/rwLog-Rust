@@ -20,11 +20,101 @@ set_option maxRecDepth 2048
 
 namespace rwlog_core
 
+/-- [rwlog_core::word_automata::Row]
+    Source: 'src/word_automata.rs', lines 6:0-10:1
+    Visibility: public -/
+structure word_automata.Row where
+  zero : Std.Usize
+  one : Std.Usize
+  accepting : Bool
+
+/-- [rwlog_core::word_automata::Intersection]
+    Source: 'src/word_automata.rs', lines 323:0-327:1
+    Visibility: public -/
+structure word_automata.Intersection where
+  rows : alloc.vec.Vec word_automata.Row
+  first : Std.Usize
+  second : Std.Usize
+
+/-- [rwlog_core::word_automata::Alphabet]
+    Source: 'src/word_automata.rs', lines 74:0-78:1
+    Visibility: public -/
+structure word_automata.Alphabet where
+  nil : Std.U32
+  zero : Std.U32
+  one : Std.U32
+
+/-- [rwlog_core::word_grammar::Report]
+    Source: 'src/word_grammar.rs', lines 111:0-114:1
+    Visibility: public -/
+structure word_grammar.Report where
+  language : word_automata.Intersection
+  alphabet : word_automata.Alphabet
+
+/-- [rwlog_core::recurrence_plan::Symbols]
+    Source: 'src/recurrence_plan.rs', lines 11:0-14:1
+    Visibility: public -/
+structure recurrence_plan.Symbols where
+  zero : Std.U32
+  successor : Std.U32
+
+/-- [rwlog_core::recurrence_plan::Summary]
+    Source: 'src/recurrence_plan.rs', lines 18:0-21:1
+    Visibility: public -/
+structure recurrence_plan.Summary where
+  symbols : recurrence_plan.Symbols
+  stride : Std.Usize
+
+/-- [rwlog_core::answer::Family]
+    Source: 'src/answer.rs', lines 16:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive answer.Family where
+| Words : word_grammar.Report → answer.Family
+| Recurrence : recurrence_plan.Summary → answer.Family
+
+/-- [rwlog_core::store::Trie]
+    Source: 'src/store.rs', lines 80:0-83:1 -/
+structure store.Trie where
+  kids : Array Std.Usize 17#usize
+  val : Std.Usize
+
+/-- [rwlog_core::store::Slot]
+    Source: 'src/store.rs', lines 68:0-73:1 -/
+structure store.Slot where
+  ea : Std.U64
+  va : Std.Usize
+  eb : Std.U64
+  vb : Std.Usize
+
 /-- [rwlog_core::store::TermId]
     Source: 'src/store.rs', lines 41:0-41:25
     Visibility: public -/
 @[reducible]
 def store.TermId := Std.Usize
+
+/-- [rwlog_core::store::Node]
+    Source: 'src/store.rs', lines 44:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive store.Node where
+| V0 : store.Node
+| VL : store.TermId → store.Node
+| VR : store.TermId → store.Node
+| Sym : Std.U32 → store.Node
+| App : store.TermId → store.TermId → store.Node
+| Nil : store.Node
+
+/-- [rwlog_core::store::Store]
+    Source: 'src/store.rs', lines 85:0-92:1
+    Visibility: public -/
+structure store.Store where
+  nodes : alloc.vec.Vec store.Node
+  slots : alloc.vec.Vec store.Slot
+  trie : alloc.vec.Vec store.Trie
+  ea : Std.U64
+  eb : Std.U64
+  ticks : Std.U64
 
 /-- [rwlog_core::span::Span]
     Source: 'src/span.rs', lines 8:0-12:1
@@ -33,6 +123,280 @@ structure span.Span where
   l : store.TermId
   r : store.TermId
   c : store.TermId
+
+/-- [rwlog_core::eval::Answers]
+    Source: 'src/eval.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.Answers where
+| Nil : eval.Answers
+| Cons : span.Span → eval.Answers → eval.Answers
+
+/-- [rwlog_core::eval::Memo]
+    Source: 'src/eval.rs', lines 120:0-123:1 -/
+@[discriminant isize]
+inductive eval.Memo where
+| Empty : eval.Memo
+| Entry :
+  Std.Usize →
+  Std.Usize →
+  eval.Answers →
+  Bool →
+  eval.Memo →
+  eval.Memo
+
+/-- [rwlog_core::eval::Expr]
+    Source: 'src/eval.rs', lines 8:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.Expr where
+| Zero : eval.Expr
+| Span : span.Span → eval.Expr
+| Or : eval.Expr → eval.Expr → eval.Expr
+| Seq : eval.Expr → eval.Expr → eval.Expr
+| And : eval.Expr → eval.Expr → eval.Expr
+| Conv : eval.Expr → eval.Expr
+| Call : Std.Usize → eval.Expr
+
+/-- [rwlog_core::eval::Unfolding]
+    Source: 'src/eval.rs', lines 210:0-214:1
+    Visibility: public -/
+structure eval.Unfolding where
+  definitions : alloc.vec.Vec eval.Expr
+  arena : store.Store
+  memo : eval.Memo
+
+/-- [rwlog_core::answer::Complete]
+    Source: 'src/answer.rs', lines 22:0-25:1
+    Visibility: public -/
+structure answer.Complete where
+  family : answer.Family
+  unfolding : eval.Unfolding
+
+/-- [rwlog_core::word_automata::Dfa]
+    Source: 'src/word_automata.rs', lines 27:0-30:1
+    Visibility: public -/
+structure word_automata.Dfa where
+  rows : Slice word_automata.Row
+  start : Std.Usize
+
+/-- [rwlog_core::word_automata::SourceObservation]
+    Source: 'src/word_automata.rs', lines 89:0-93:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_automata.SourceObservation where
+| Classified : Bool → word_automata.SourceObservation
+| OutsideAlphabet : word_automata.SourceObservation
+| InvalidTerm : word_automata.SourceObservation
+
+/-- [rwlog_core::recurrence_plan::Membership]
+    Source: 'src/recurrence_plan.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence_plan.Membership where
+| Decided : Bool → recurrence_plan.Membership
+| CapacityLimit : recurrence_plan.Membership
+
+/-- [rwlog_core::recurrence_plan::Tower]
+    Source: 'src/recurrence_plan.rs', lines 41:0-45:1 -/
+@[discriminant isize]
+inductive recurrence_plan.Tower where
+| End : Std.Usize → store.TermId → recurrence_plan.Tower
+| Unsupported : recurrence_plan.Tower
+| CapacityLimit : recurrence_plan.Tower
+
+/-- [rwlog_core::recurrence_plan::Materialization]
+    Source: 'src/recurrence_plan.rs', lines 35:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence_plan.Materialization where
+| Pair : store.TermId → store.TermId → recurrence_plan.Materialization
+| Outside : recurrence_plan.Materialization
+| CapacityLimit : recurrence_plan.Materialization
+
+/-- [rwlog_core::word_automata::VisitNode]
+    Source: 'src/word_automata.rs', lines 143:0-146:1 -/
+structure word_automata.VisitNode where
+  children : Array Std.Usize 2#usize
+  reached : Bool
+
+/-- [rwlog_core::word_automata::VisitIndex]
+    Source: 'src/word_automata.rs', lines 155:0-159:1 -/
+structure word_automata.VisitIndex where
+  nodes : alloc.vec.Vec word_automata.VisitNode
+  left_width : Std.Usize
+  right_width : Std.Usize
+
+/-- [rwlog_core::word_automata::CapacityError]
+    Source: 'src/word_automata.rs', lines 19:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_automata.CapacityError where
+| PairLimit : word_automata.CapacityError
+| IndexLimit : word_automata.CapacityError
+
+/-- [rwlog_core::search::Search]
+    Source: 'src/search.rs', lines 13:0-18:1
+    Visibility: public -/
+structure search.Search where
+  unfolding : eval.Unfolding
+  query : eval.Expr
+  depth : Std.Usize
+  flags : alloc.vec.Vec Bool
+
+/-- [rwlog_core::answer::Start]
+    Source: 'src/answer.rs', lines 107:0-111:1
+    Visibility: public -/
+@[discriminant isize]
+inductive answer.Start where
+| Complete : answer.Complete → answer.Start
+| Pending : search.Search → answer.Start
+| Invalid : eval.Unfolding → answer.Start
+
+/-- [rwlog_core::word_plan::WordSymbols]
+    Source: 'src/word_plan.rs', lines 12:0-16:1
+    Visibility: public -/
+structure word_plan.WordSymbols where
+  nil : Std.U32
+  zero : Std.U32
+  one : Std.U32
+
+/-- [rwlog_core::word_grammar::Compilation]
+    Source: 'src/word_grammar.rs', lines 130:0-134:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_grammar.Compilation where
+| Exact : word_grammar.Report → word_grammar.Compilation
+| Unsupported : word_grammar.Compilation
+| StateLimit : word_grammar.Compilation
+
+/-- [rwlog_core::optimization_plan::WordConfig]
+    Source: 'src/optimization_plan.rs', lines 16:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive optimization_plan.WordConfig where
+| TwoState : word_plan.WordSymbols → optimization_plan.WordConfig
+| Grammar :
+  word_plan.WordSymbols →
+  Slice Std.Usize →
+  Std.Usize →
+  optimization_plan.WordConfig
+
+/-- [rwlog_core::word_automata::StateError]
+    Source: 'src/word_automata.rs', lines 13:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_automata.StateError where
+| InvalidStart : word_automata.StateError
+| InvalidTransition : Std.Usize → Bool → word_automata.StateError
+
+/-- [rwlog_core::store::Tbl]
+    Source: 'src/store.rs', lines 59:0-62:1
+    Visibility: public -/
+@[discriminant isize]
+inductive store.Tbl where
+| A : store.Tbl
+| B : store.Tbl
+
+/-- [rwlog_core::answer::RecurrenceConfig]
+    Source: 'src/answer.rs', lines 146:0-149:1
+    Visibility: public -/
+structure answer.RecurrenceConfig where
+  symbols : recurrence_plan.Symbols
+  stride_limit : Std.Usize
+
+/-- [rwlog_core::recurrence_plan::Compilation]
+    Source: 'src/recurrence_plan.rs', lines 23:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence_plan.Compilation where
+| Complete : recurrence_plan.Summary → recurrence_plan.Compilation
+| Unsupported : recurrence_plan.Compilation
+| CapacityLimit : recurrence_plan.Compilation
+
+/-- [rwlog_core::context_grammar::Window]
+    Source: 'src/context_grammar.rs', lines 10:0-13:1
+    Visibility: public -/
+structure context_grammar.Window where
+  phase : Std.U64
+  length : Std.U64
+
+/-- [rwlog_core::context_grammar::Rule]
+    Source: 'src/context_grammar.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Rule where
+| Hole : context_grammar.Rule
+| Literal : Std.U64 → alloc.vec.Vec Std.U32 → context_grammar.Rule
+| Join : Std.Usize → Std.Usize → context_grammar.Rule
+
+/-- [rwlog_core::context_grammar::LowerError]
+    Source: 'src/context_grammar.rs', lines 21:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.LowerError where
+| EmptyPeriod : context_grammar.LowerError
+| RecordLimit : context_grammar.LowerError
+| InvalidReference : context_grammar.LowerError
+| NonPeriodic : context_grammar.LowerError
+| LengthOverflow : context_grammar.LowerError
+
+/-- [rwlog_core::term_view::ScopedVar]
+    Source: 'src/term_view.rs', lines 17:0-20:1
+    Visibility: public -/
+structure term_view.ScopedVar where
+  scope : Std.Usize
+  slot : Std.U32
+
+/-- [rwlog_core::context_grammar::Leaf]
+    Source: 'src/context_grammar.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Leaf where
+| Atom : Std.U32 → context_grammar.Leaf
+| Variable : term_view.ScopedVar → context_grammar.Leaf
+
+/-- [rwlog_core::context_grammar::View]
+    Source: 'src/context_grammar.rs', lines 36:0-39:1
+    Visibility: public -/
+structure context_grammar.View where
+  path : context_grammar.Window
+  leaf : context_grammar.Leaf
+
+/-- [rwlog_core::context_grammar::Head]
+    Source: 'src/context_grammar.rs', lines 41:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Head where
+| Constructor : Std.U32 → context_grammar.Head
+| Leaf : context_grammar.Leaf → context_grammar.Head
+
+/-- [rwlog_core::context_grammar::PeriodError]
+    Source: 'src/context_grammar.rs', lines 46:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.PeriodError where
+| EmptyPeriod : context_grammar.PeriodError
+
+/-- [rwlog_core::context_grammar::Comparison]
+    Source: 'src/context_grammar.rs', lines 50:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Comparison where
+| Equal : context_grammar.Comparison
+| Different : context_grammar.Comparison
+| ComparisonLimit : context_grammar.Comparison
+| EmptyPeriod : context_grammar.Comparison
+
+/-- [rwlog_core::context_grammar::Residual]
+    Source: 'src/context_grammar.rs', lines 57:0-62:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Residual where
+| Match : context_grammar.View → context_grammar.Residual
+| NoMatch : context_grammar.Residual
+| ComparisonLimit : context_grammar.Residual
+| EmptyPeriod : context_grammar.Residual
 
 mutual
 
@@ -76,43 +440,6 @@ inductive epoch_complete.Operation where
 | Seq : epoch_complete.Operation
 | And : epoch_complete.Operation
 
-/-- [rwlog_core::store::Trie]
-    Source: 'src/store.rs', lines 80:0-83:1 -/
-structure store.Trie where
-  kids : Array Std.Usize 17#usize
-  val : Std.Usize
-
-/-- [rwlog_core::store::Slot]
-    Source: 'src/store.rs', lines 68:0-73:1 -/
-structure store.Slot where
-  ea : Std.U64
-  va : Std.Usize
-  eb : Std.U64
-  vb : Std.Usize
-
-/-- [rwlog_core::store::Node]
-    Source: 'src/store.rs', lines 44:0-55:1
-    Visibility: public -/
-@[discriminant isize]
-inductive store.Node where
-| V0 : store.Node
-| VL : store.TermId → store.Node
-| VR : store.TermId → store.Node
-| Sym : Std.U32 → store.Node
-| App : store.TermId → store.TermId → store.Node
-| Nil : store.Node
-
-/-- [rwlog_core::store::Store]
-    Source: 'src/store.rs', lines 85:0-92:1
-    Visibility: public -/
-structure store.Store where
-  nodes : alloc.vec.Vec store.Node
-  slots : alloc.vec.Vec store.Slot
-  trie : alloc.vec.Vec store.Trie
-  ea : Std.U64
-  eb : Std.U64
-  ticks : Std.U64
-
 /-- [rwlog_core::term::Leaf]
     Source: 'src/term.rs', lines 7:0-14:1
     Visibility: public -/
@@ -121,14 +448,6 @@ inductive term.Leaf where
 | Left : term.Leaf
 | Right : term.Leaf
 | Sub : store.TermId → store.TermId → term.Leaf
-
-/-- [rwlog_core::store::Tbl]
-    Source: 'src/store.rs', lines 59:0-62:1
-    Visibility: public -/
-@[discriminant isize]
-inductive store.Tbl where
-| A : store.Tbl
-| B : store.Tbl
 
 /-- [rwlog_core::span::Kind]
     Source: 'src/span.rs', lines 27:0-31:1 -/
@@ -153,70 +472,12 @@ inductive span.Act where
   span.Act
 | Elim : store.TermId → store.TermId → span.Act
 
-/-- [rwlog_core::eval::Expr]
-    Source: 'src/eval.rs', lines 8:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive eval.Expr where
-| Zero : eval.Expr
-| Span : span.Span → eval.Expr
-| Or : eval.Expr → eval.Expr → eval.Expr
-| Seq : eval.Expr → eval.Expr → eval.Expr
-| And : eval.Expr → eval.Expr → eval.Expr
-| Conv : eval.Expr → eval.Expr
-| Call : Std.Usize → eval.Expr
-
-/-- [rwlog_core::eval::Answers]
-    Source: 'src/eval.rs', lines 18:0-21:1
-    Visibility: public -/
-@[discriminant isize]
-inductive eval.Answers where
-| Nil : eval.Answers
-| Cons : span.Span → eval.Answers → eval.Answers
-
 /-- [rwlog_core::eval::Operation]
     Source: 'src/eval.rs', lines 45:0-48:1 -/
 @[discriminant isize]
 inductive eval.Operation where
 | Compose : eval.Operation
 | Meet : eval.Operation
-
-/-- [rwlog_core::eval::Memo]
-    Source: 'src/eval.rs', lines 120:0-123:1 -/
-@[discriminant isize]
-inductive eval.Memo where
-| Empty : eval.Memo
-| Entry :
-  Std.Usize →
-  Std.Usize →
-  eval.Answers →
-  Bool →
-  eval.Memo →
-  eval.Memo
-
-/-- [rwlog_core::eval::Unfolding]
-    Source: 'src/eval.rs', lines 210:0-214:1
-    Visibility: public -/
-structure eval.Unfolding where
-  definitions : alloc.vec.Vec eval.Expr
-  arena : store.Store
-  memo : eval.Memo
-
-/-- [rwlog_core::word_plan::WordSymbols]
-    Source: 'src/word_plan.rs', lines 12:0-16:1
-    Visibility: public -/
-structure word_plan.WordSymbols where
-  nil : Std.U32
-  zero : Std.U32
-  one : Std.U32
-
-/-- [rwlog_core::word_automata::Row]
-    Source: 'src/word_automata.rs', lines 6:0-10:1
-    Visibility: public -/
-structure word_automata.Row where
-  zero : Std.Usize
-  one : Std.Usize
-  accepting : Bool
 
 /-- [rwlog_core::word_plan::Decision]
     Source: 'src/word_plan.rs', lines 19:0-23:1
@@ -226,50 +487,6 @@ inductive word_plan.Decision where
 | DecidedEmpty : Bool → word_plan.Decision
 | Unsupported : word_plan.Decision
 | CapacityLimit : word_plan.Decision
-
-/-- [rwlog_core::word_automata::VisitNode]
-    Source: 'src/word_automata.rs', lines 143:0-146:1 -/
-structure word_automata.VisitNode where
-  children : Array Std.Usize 2#usize
-  reached : Bool
-
-/-- [rwlog_core::word_automata::VisitIndex]
-    Source: 'src/word_automata.rs', lines 155:0-159:1 -/
-structure word_automata.VisitIndex where
-  nodes : alloc.vec.Vec word_automata.VisitNode
-  left_width : Std.Usize
-  right_width : Std.Usize
-
-/-- [rwlog_core::word_automata::CapacityError]
-    Source: 'src/word_automata.rs', lines 19:0-22:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_automata.CapacityError where
-| PairLimit : word_automata.CapacityError
-| IndexLimit : word_automata.CapacityError
-
-/-- [rwlog_core::word_automata::Dfa]
-    Source: 'src/word_automata.rs', lines 27:0-30:1
-    Visibility: public -/
-structure word_automata.Dfa where
-  rows : Slice word_automata.Row
-  start : Std.Usize
-
-/-- [rwlog_core::word_automata::Alphabet]
-    Source: 'src/word_automata.rs', lines 74:0-78:1
-    Visibility: public -/
-structure word_automata.Alphabet where
-  nil : Std.U32
-  zero : Std.U32
-  one : Std.U32
-
-/-- [rwlog_core::word_automata::StateError]
-    Source: 'src/word_automata.rs', lines 13:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_automata.StateError where
-| InvalidStart : word_automata.StateError
-| InvalidTransition : Std.Usize → Bool → word_automata.StateError
 
 /-- [rwlog_core::sort_decision::DefaultCase]
     Source: 'src/sort_decision.rs', lines 13:0-16:1
@@ -319,7 +536,7 @@ structure root_boundary.Key where
   arity : Std.Usize
 
 /-- [rwlog_core::word_grammar::Decision]
-    Source: 'src/word_grammar.rs', lines 11:0-16:1
+    Source: 'src/word_grammar.rs', lines 14:0-19:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_grammar.Decision where
@@ -327,18 +544,6 @@ inductive word_grammar.Decision where
 | Unsupported : word_grammar.Decision
 | StateLimit : word_grammar.Decision
 | ProductLimit : word_grammar.Decision
-
-/-- [rwlog_core::optimization_plan::WordConfig]
-    Source: 'src/optimization_plan.rs', lines 16:0-23:1
-    Visibility: public -/
-@[discriminant isize]
-inductive optimization_plan.WordConfig where
-| TwoState : word_plan.WordSymbols → optimization_plan.WordConfig
-| Grammar :
-  word_plan.WordSymbols →
-  Slice Std.Usize →
-  Std.Usize →
-  optimization_plan.WordConfig
 
 /-- [rwlog_core::optimization_plan::Config]
     Source: 'src/optimization_plan.rs', lines 27:0-32:1
@@ -443,6 +648,21 @@ inductive finite_factors.BoolDomain where
 | OnlyFalse : finite_factors.BoolDomain
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
+
+/-- [rwlog_core::finite_product_plan::Product]
+    Source: 'src/finite_product_plan.rs', lines 15:0-17:1
+    Visibility: public -/
+structure finite_product_plan.Product where
+  factors : alloc.vec.Vec finite_factors.BoolDomain
+
+/-- [rwlog_core::finite_product_plan::Report]
+    Source: 'src/finite_product_plan.rs', lines 37:0-41:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_product_plan.Report where
+| Complete : finite_product_plan.Product → finite_product_plan.Report
+| Unsupported : finite_product_plan.Report
+| CapacityLimit : finite_product_plan.Report
 
 /-- [rwlog_core::grade_buckets::Expression]
     Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
@@ -620,16 +840,56 @@ structure producer_streams.Store where
   stream_capacity : Std.Usize
   reader_capacity : Std.Usize
 
+/-- [rwlog_core::required_schedule::ScheduledWord]
+    Source: 'src/required_schedule.rs', lines 13:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.ScheduledWord where
+| TwoState : word_plan.WordSymbols → required_schedule.ScheduledWord
+| Grammar :
+  word_plan.WordSymbols →
+  alloc.vec.Vec Std.Usize →
+  Std.Usize →
+  required_schedule.ScheduledWord
+
+/-- [rwlog_core::required_schedule::ScheduledConfig]
+    Source: 'src/required_schedule.rs', lines 23:0-29:1
+    Visibility: public -/
+structure required_schedule.ScheduledConfig where
+  sorts : alloc.vec.Vec sort_decision.Declaration
+  root_fuel : Std.Usize
+  pair_capacity : Std.Usize
+  boolean : Option search.BooleanConfig
+  word : Option required_schedule.ScheduledWord
+
+/-- [rwlog_core::search::SearchStep]
+    Source: 'src/search.rs', lines 37:0-56:1
+    Visibility: public -/
+@[discriminant isize]
+inductive search.SearchStep where
+| Emitted : Std.Usize → eval.Answers → search.Search → search.SearchStep
+| Complete :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  search.SearchStep
+| DepthLimit :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  search.SearchStep
+
 /-- [rwlog_core::required_schedule::Policy]
-    Source: 'src/required_schedule.rs', lines 12:0-15:1
+    Source: 'src/required_schedule.rs', lines 55:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Policy where
 | Planned : Std.Usize → required_schedule.Policy
 | Word : word_plan.WordSymbols → Std.Usize → required_schedule.Policy
+| Optimized : required_schedule.ScheduledConfig → required_schedule.Policy
 
 /-- [rwlog_core::required_schedule::PreviewMode]
-    Source: 'src/required_schedule.rs', lines 18:0-21:1
+    Source: 'src/required_schedule.rs', lines 62:0-65:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.PreviewMode where
@@ -637,7 +897,7 @@ inductive required_schedule.PreviewMode where
 | Paused : required_schedule.PreviewMode
 
 /-- [rwlog_core::required_schedule::Calls]
-    Source: 'src/required_schedule.rs', lines 24:0-27:1
+    Source: 'src/required_schedule.rs', lines 68:0-71:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Calls where
@@ -645,7 +905,7 @@ inductive required_schedule.Calls where
 | Entry : Std.Usize → required_schedule.Calls → required_schedule.Calls
 
 /-- [rwlog_core::required_schedule::Inventory]
-    Source: 'src/required_schedule.rs', lines 30:0-34:1
+    Source: 'src/required_schedule.rs', lines 74:0-78:1
     Visibility: public -/
 structure required_schedule.Inventory where
   calls : required_schedule.Calls
@@ -653,30 +913,21 @@ structure required_schedule.Inventory where
   contains_conjunction : Bool
 
 /-- [rwlog_core::required_schedule::Agenda]
-    Source: 'src/required_schedule.rs', lines 36:0-39:1 -/
+    Source: 'src/required_schedule.rs', lines 80:0-83:1 -/
 @[discriminant isize]
 inductive required_schedule.Agenda where
 | Empty : required_schedule.Agenda
 | Entry : eval.Expr → required_schedule.Agenda → required_schedule.Agenda
 
 /-- [rwlog_core::required_schedule::Preview]
-    Source: 'src/required_schedule.rs', lines 41:0-45:1 -/
+    Source: 'src/required_schedule.rs', lines 85:0-89:1 -/
 structure required_schedule.Preview where
   pending : required_schedule.Agenda
   inventory : required_schedule.Inventory
   mode : required_schedule.PreviewMode
 
-/-- [rwlog_core::search::Search]
-    Source: 'src/search.rs', lines 13:0-18:1
-    Visibility: public -/
-structure search.Search where
-  unfolding : eval.Unfolding
-  query : eval.Expr
-  depth : Std.Usize
-  flags : alloc.vec.Vec Bool
-
 /-- [rwlog_core::required_schedule::ScheduledSearch]
-    Source: 'src/required_schedule.rs', lines 98:0-103:1
+    Source: 'src/required_schedule.rs', lines 142:0-147:1
     Visibility: public -/
 structure required_schedule.ScheduledSearch where
   required : search.Search
@@ -685,7 +936,7 @@ structure required_schedule.ScheduledSearch where
   slot : Std.Usize
 
 /-- [rwlog_core::required_schedule::Init]
-    Source: 'src/required_schedule.rs', lines 105:0-108:1
+    Source: 'src/required_schedule.rs', lines 149:0-152:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Init where
@@ -693,7 +944,7 @@ inductive required_schedule.Init where
 | Invalid : eval.Unfolding → required_schedule.Init
 
 /-- [rwlog_core::required_schedule::Slot]
-    Source: 'src/required_schedule.rs', lines 110:0-129:1
+    Source: 'src/required_schedule.rs', lines 154:0-173:1
     Visibility: public -/
 @[discriminant isize]
 inductive required_schedule.Slot where
@@ -722,23 +973,6 @@ inductive required_schedule.Slot where
 inductive search.SearchInit where
 | Ready : search.Search → search.SearchInit
 | Invalid : eval.Unfolding → search.SearchInit
-
-/-- [rwlog_core::search::SearchStep]
-    Source: 'src/search.rs', lines 37:0-56:1
-    Visibility: public -/
-@[discriminant isize]
-inductive search.SearchStep where
-| Emitted : Std.Usize → eval.Answers → search.Search → search.SearchStep
-| Complete :
-  Std.Usize →
-  eval.Answers →
-  eval.Unfolding →
-  search.SearchStep
-| DepthLimit :
-  Std.Usize →
-  eval.Answers →
-  eval.Unfolding →
-  search.SearchStep
 
 /-- [rwlog_core::required_schedule_trace::Trace]
     Source: 'src/required_schedule_trace.rs', lines 9:0-27:1
@@ -809,13 +1043,6 @@ inductive term_view.Template where
 | App : Std.Usize → Std.Usize → term_view.Template
 | Uniform : unary_context.Context → Std.Usize → term_view.Template
 
-/-- [rwlog_core::term_view::ScopedVar]
-    Source: 'src/term_view.rs', lines 17:0-20:1
-    Visibility: public -/
-structure term_view.ScopedVar where
-  scope : Std.Usize
-  slot : Std.U32
-
 /-- [rwlog_core::term_view::Location]
     Source: 'src/term_view.rs', lines 23:0-27:1
     Visibility: public -/
@@ -862,14 +1089,5 @@ inductive uniform_match.Outcome where
 structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
-
-/-- [rwlog_core::word_automata::SourceObservation]
-    Source: 'src/word_automata.rs', lines 89:0-93:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_automata.SourceObservation where
-| Classified : Bool → word_automata.SourceObservation
-| OutsideAlphabet : word_automata.SourceObservation
-| InvalidTerm : word_automata.SourceObservation
 
 end rwlog_core

@@ -21,8 +21,8 @@ pub enum CapacityError {
     IndexLimit,
 }
 
-/// Immutable automaton over all finite binary words. Only `validate` can
-/// construct one, so a start or transition always names an existing row.
+/// Immutable view of a validated automaton over all finite binary words.
+/// A start or transition always names an existing row.
 #[derive(Clone, Copy)]
 pub struct Dfa<'a> {
     rows: &'a [Row],
@@ -316,6 +316,60 @@ pub fn intersection_is_empty(
         index += 1;
     }
     Ok(true)
+}
+
+/// Two starts in one validated row table. Membership follows both runs
+/// without materializing a state product or enumerating words.
+pub struct Intersection {
+    rows: Vec<Row>,
+    first: usize,
+    second: usize,
+}
+
+pub fn validate_intersection(rows: Vec<Row>, first: usize, second: usize) -> Option<Intersection> {
+    if first >= rows.len() {
+        return None;
+    }
+    match validate(second, &rows) {
+        Err(_) => None,
+        Ok(_) => Some(Intersection {
+            rows,
+            first,
+            second,
+        }),
+    }
+}
+
+impl Intersection {
+    fn view(&self, start: usize) -> Dfa<'_> {
+        Dfa {
+            rows: &self.rows,
+            start,
+        }
+    }
+
+    pub fn accepts(&self, word: &[bool]) -> bool {
+        accepts_word(self.view(self.first), word) && accepts_word(self.view(self.second), word)
+    }
+
+    pub fn classify(
+        &self,
+        alphabet: Alphabet,
+        arena: &mut Store,
+        term: TermId,
+    ) -> SourceObservation {
+        let first = classify_source(self.view(self.first), alphabet, arena, term);
+        match first {
+            SourceObservation::Classified(true) => {
+                classify_source(self.view(self.second), alphabet, arena, term)
+            }
+            other => other,
+        }
+    }
+
+    pub fn is_empty(&self, pair_capacity: usize) -> Result<bool, CapacityError> {
+        intersection_is_empty(self.view(self.first), self.view(self.second), pair_capacity)
+    }
 }
 
 #[cfg(test)]

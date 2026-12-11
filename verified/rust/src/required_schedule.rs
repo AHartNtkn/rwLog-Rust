@@ -2,16 +2,60 @@
 
 use crate::{
     eval::{Answers, Expr, Unfolding},
+    optimization_plan::{Config, WordConfig},
     portfolio,
-    search::{Search, SearchInit, SearchStep},
+    search::{BooleanConfig, Search, SearchInit, SearchStep},
+    sort_decision::Declaration,
     word_plan::WordSymbols,
 };
 
+/// Owned grammar hints for protected execution of the optimized policy.
+pub enum ScheduledWord {
+    TwoState(WordSymbols),
+    Grammar {
+        symbols: WordSymbols,
+        states: Vec<usize>,
+        state_capacity: usize,
+    },
+}
+
+/// Source settings retained unchanged while the cursor is suspended.
+pub struct ScheduledConfig {
+    pub sorts: Vec<Declaration>,
+    pub root_fuel: usize,
+    pub pair_capacity: usize,
+    pub boolean: Option<BooleanConfig>,
+    pub word: Option<ScheduledWord>,
+}
+
+impl ScheduledConfig {
+    fn advance(&self, state: Search) -> SearchStep {
+        let word = match &self.word {
+            None => None,
+            Some(ScheduledWord::TwoState(symbols)) => Some(WordConfig::TwoState(*symbols)),
+            Some(ScheduledWord::Grammar { symbols, states, state_capacity }) => {
+                Some(WordConfig::Grammar {
+                    symbols: *symbols,
+                    states,
+                    state_capacity: *state_capacity,
+                })
+            }
+        };
+        let config = Config {
+            root_fuel: self.root_fuel,
+            pair_capacity: self.pair_capacity,
+            boolean: self.boolean,
+            word,
+        };
+        state.advance_optimized(&self.sorts, config)
+    }
+}
+
 /// The same verified policy is used for every required round.
-#[derive(Clone, Copy)]
 pub enum Policy {
     Planned(usize),
     Word(WordSymbols, usize),
+    Optimized(ScheduledConfig),
 }
 
 #[derive(Clone, Copy)]
@@ -172,9 +216,10 @@ impl ScheduledSearch {
         let (owner, _) = portfolio::select(slot);
         let next_slot = slot + 1;
         if owner == 0 {
-            let event = match policy {
-                Policy::Planned(capacity) => required.advance_planned(capacity),
-                Policy::Word(symbols, capacity) => required.advance_word(symbols, capacity),
+            let event = match &policy {
+                Policy::Planned(capacity) => required.advance_planned(*capacity),
+                Policy::Word(symbols, capacity) => required.advance_word(*symbols, *capacity),
+                Policy::Optimized(config) => config.advance(required),
             };
             match event {
                 SearchStep::Emitted {

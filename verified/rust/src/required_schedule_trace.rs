@@ -69,12 +69,12 @@ mod tests {
     use super::*;
     use crate::{
         eval::Expr,
-        required_schedule::{Init, Policy, PreviewMode},
+        required_schedule::{Init, Policy, PreviewMode, ScheduledConfig},
         span::Span,
         store::{Node, Store},
     };
 
-    fn nested() -> ScheduledSearch {
+    fn nested(policy: Policy) -> ScheduledSearch {
         let mut arena = Store::new();
         let point = arena.alloc(Node::Sym(3));
         let empty = arena.alloc(Node::Nil);
@@ -87,7 +87,7 @@ mod tests {
         let Init::Ready(state) = ScheduledSearch::start(
             session,
             Expr::Call(0),
-            Policy::Planned(0),
+            policy,
             PreviewMode::Paused,
         ) else {
             panic!("valid nested query");
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn fuel_limit_retains_search_at_the_same_observation_position() {
-        let Trace::Emission { depth, tail, .. } = observe(nested(), 2) else {
+        let Trace::Emission { depth, tail, .. } = observe(nested(Policy::Planned(0)), 2) else {
             panic!("two slots give one required report");
         };
         assert_eq!(depth, 0);
@@ -112,7 +112,15 @@ mod tests {
 
     #[test]
     fn observe_delivers_nested_completion_with_paused_preview() {
-        let mut trace = observe(nested(), 8);
+        let config = ScheduledConfig {
+            sorts: Vec::new(),
+            root_fuel: 8,
+            pair_capacity: 0,
+            boolean: None,
+            word: None,
+        };
+        let policy = Policy::Optimized(config);
+        let mut trace = observe(nested(policy), 8);
         let mut next_depth = 0;
         loop {
             match trace {

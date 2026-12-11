@@ -31,7 +31,7 @@ pub enum Decision {
     Witness(Vec<bool>),
 }
 
-fn binary_sort(sorts: &[Declaration], symbols: Symbols) -> bool {
+pub(crate) fn binary_sort(sorts: &[Declaration], symbols: Symbols) -> bool {
     let Some(decl) = declaration(sorts, symbols.bit) else {
         return false;
     };
@@ -46,16 +46,16 @@ fn binary_sort(sorts: &[Declaration], symbols: Symbols) -> bool {
         && one.children.len() == 0
 }
 
-fn symbol(arena: &mut Store, term: TermId, expected: u32) -> bool {
+pub(crate) fn symbol(arena: &mut Store, term: TermId, expected: u32) -> bool {
     match arena.inspect(term) {
         Some(Node::Sym(found)) => found == expected,
         _ => false,
     }
 }
 
-// All accepted coordinate indices are below 64. A canonical variable for
-// any such index descends through at most six binary digits to V0.
-fn variable(arena: &mut Store, term: TermId, remaining: usize) -> Option<usize> {
+// Each recursive call consumes one binary digit. Reject numbers beyond the
+// machine word before doubling the recursive result.
+pub(crate) fn variable(arena: &mut Store, term: TermId, remaining: usize) -> Option<usize> {
     if remaining == 0 {
         return None;
     }
@@ -65,7 +65,7 @@ fn variable(arena: &mut Store, term: TermId, remaining: usize) -> Option<usize> 
             let Some(value) = variable(arena, parent, remaining - 1) else {
                 return None;
             };
-            if value < 32 {
+            if value <= usize::MAX / 2 {
                 Some(2 * value)
             } else {
                 None
@@ -75,7 +75,7 @@ fn variable(arena: &mut Store, term: TermId, remaining: usize) -> Option<usize> 
             let Some(value) = variable(arena, parent, remaining - 1) else {
                 return None;
             };
-            if value < 32 {
+            if value <= usize::MAX / 2 {
                 Some(2 * value + 1)
             } else {
                 None
@@ -85,43 +85,69 @@ fn variable(arena: &mut Store, term: TermId, remaining: usize) -> Option<usize> 
     }
 }
 
-fn tuple(arena: &mut Store, term: TermId, root: u32, inputs: usize) -> bool {
-    if inputs == 0 {
-        return symbol(arena, term, root);
+pub(crate) fn tuple(
+    arena: &mut Store,
+    mut term: TermId,
+    root: u32,
+    mut inputs: usize,
+    fuel: usize,
+) -> bool {
+    while inputs != 0 {
+        let Some(Node::App(prefix, last)) = arena.inspect(term) else {
+            return false;
+        };
+        let last_index = inputs - 1;
+        match variable(arena, last, fuel) {
+            Some(index) if index == last_index => {
+                term = prefix;
+                inputs = last_index;
+            }
+            _ => return false,
+        }
     }
-    let Some(Node::App(prefix, last)) = arena.inspect(term) else {
-        return false;
-    };
-    let last_index = inputs - 1;
-    match variable(arena, last, 7) {
-        Some(index) if index == last_index => tuple(arena, prefix, root, last_index),
-        _ => false,
-    }
+    symbol(arena, term, root)
 }
 
-fn guards(
+pub(crate) fn guards(
     arena: &mut Store,
-    list: TermId,
+    mut list: TermId,
     sort: u32,
-    next: usize,
+    mut next: usize,
     inputs: usize,
+    fuel: usize,
 ) -> Option<TermId> {
-    if next >= inputs {
-        return Some(list);
+    while next < inputs {
+        let Some(Node::App(guard, rest)) = arena.inspect(list) else {
+            return None;
+        };
+        let Some(Node::App(head, term)) = arena.inspect(guard) else {
+            return None;
+        };
+        if !symbol(arena, head, sort) {
+            return None;
+        }
+        match variable(arena, term, fuel) {
+            Some(index) if index == next => {
+                list = rest;
+                next += 1;
+            }
+            _ => return None,
+        }
     }
-    let Some(Node::App(guard, rest)) = arena.inspect(list) else {
-        return None;
-    };
-    let Some(Node::App(head, term)) = arena.inspect(guard) else {
-        return None;
-    };
-    if !symbol(arena, head, sort) {
+    Some(list)
+}
+
+pub(crate) fn span_tests(
+    arena: &mut Store,
+    span: Span,
+    symbols: Symbols,
+    inputs: usize,
+    fuel: usize,
+) -> Option<TermId> {
+    if !tuple(arena, span.l, symbols.tuple, inputs, fuel) || !symbol(arena, span.r, symbols.unit) {
         return None;
     }
-    match variable(arena, term, 7) {
-        Some(index) if index == next => guards(arena, rest, sort, next + 1, inputs),
-        _ => None,
-    }
+    guards(arena, span.c, symbols.bit, 0, inputs, fuel)
 }
 
 fn operand(arena: &mut Store, term: TermId, symbols: Symbols, inputs: usize) -> Option<Gate> {
@@ -206,10 +232,7 @@ fn compile_span(
     gates: &mut Vec<Gate>,
     capacity: usize,
 ) -> Result<usize, Declined> {
-    if !tuple(arena, span.l, symbols.tuple, inputs) || !symbol(arena, span.r, symbols.unit) {
-        return Err(Declined::Unsupported);
-    }
-    let Some(tests_list) = guards(arena, span.c, symbols.bit, 0, inputs) else {
+    let Some(tests_list) = span_tests(arena, span, symbols, inputs, 7) else {
         return Err(Declined::Unsupported);
     };
     tests(arena, tests_list, symbols, inputs, gates, capacity)

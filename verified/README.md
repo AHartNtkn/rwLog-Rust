@@ -37,6 +37,7 @@ ascending grade order without reevaluating any weight.
 Between rounds it can visit one node of a private syntax preview. Its events
 distinguish preview work, emitted answers, completion, and the depth and slot
 limits. `into_search` recovers the required continuation from a slot limit.
+`Policy::Optimized` runs the same combined optimizer in the required slots.
 `required_schedule_trace::observe` runs a bounded sequence of slots and
 returns the ordered search reports and stop reason.
 
@@ -44,6 +45,20 @@ returns the ordered search reports and stop reason.
 contradiction before trying word and finite-closure plans.
 `Search::advance_triangle` uses an indexed finite join for a recognized
 ground query and otherwise continues with planned search.
+
+`word_grammar::try_report` can represent an entire binary word intersection
+with one row table and two start states. Membership and emptiness operate on
+that representation. `recurrence_plan::try_summary` recognizes a canonical
+unary recurrence, supporting arithmetic membership and separately capped
+materialization of a chosen member.
+
+`answer::start_plans` validates the source and tries the enabled symbolic
+report plans. A completed report represents the entire source relation.
+An unsupported query retains its cursor for `advance_optimized`. The Lean
+proof `RwLogVerified.AnswerEntry.start_plans_spec` covers all startup outcomes.
+`finite_product_plan::try_product` verifies compact Boolean products and
+indexed restrictions for the two-element named-sort encoding. The
+well-formed source interface uses relation unions for finite choices.
 
 Run the recursive counting example and tests from the repository root.
 

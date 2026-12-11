@@ -1,5 +1,5 @@
 import RwLog.Optimized.WordGrammar
-import RwLogVerified.WordAutomataProduct
+import RwLogVerified.WordAutomataIntersection
 import RwLogVerified.WordPlan
 
 /-!
@@ -10,15 +10,19 @@ Resource errors remain separate from decisions about the source language.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
-open rwlog_core alloc.vec RwLog
+open rwlog_core alloc.vec RwLog RwLog.Optimized
 
 namespace RwLogVerified.WordGrammarNative
 
 open RwLog.Optimized.WordAutomata (DFA bitSymbol seedClause prefixClause stateBody language)
 open RwLogVerified.WordAutomata (RustDfa Valid States model rowAt)
 open RwLogVerified.WordPlan (Reads SymbolsAt OnSuccess)
+open RwLogVerified.WordAutomataIntersection (Checked)
+open RwLogVerified.WordAutomataSource (AlphabetAt GroundAt spineReads Classification observed)
+open RwLog.Optimized.WordAnswer (Family)
 
-variable {names : Nat → Name} {nm : Option Nat → Sym}
+
+variable {names : Nat → Name} {nm : Option Nat → Sym} {P : Program} {query : Rel}
 
 abbrev Row := word_automata.Row
 
@@ -348,48 +352,43 @@ private theorem model_start_label {states : List Usize} {dfa : RustDfa} {hv : Va
     rw [← List.getElem?_eq_getElem hb, ← List.getElem?_eq_getElem hb', hval]
   rw [he, hpos.found hb']
 
-private theorem native_source_empty (P : Program) (states : List Usize) (left right : RustDfa)
-    (hl : Valid left) (hr : Valid right) (hleft : RowsAt names P states left.rows.val)
-    (hright : RowsAt names P states right.rows.val)
-    (hlenL : left.rows.val.length = states.length) (hlenR : right.rows.val.length = states.length)
-    (hnames : Function.Injective names) (hunique : states.Nodup)
-    (first second startL startR : Usize) (hstartL : left.start = startL) (hstartR : right.start = startR)
-    (hposL : PositionAt states first startL) (hposR : PositionAt states second startR) (budget : Usize) :
-    word_automata.intersection_is_empty left right budget ⦃ res =>
-      match res with
-      | .Ok empty => empty = true ↔ P.pairs (.and (.call (names first.val)) (.call (names second.val))) = ∅
-      | .Err _ => True ⦄ := by
-  have hsourceL := model_source_call P states left hl hleft hlenL hnames hunique
-  have hsourceR := model_source_call P states right hr hright hlenR hnames hunique
-  rw [model_start_label (names := names) (hv := hl) (hlen := hlenL) hstartL hposL] at hsourceL
-  rw [model_start_label (names := names) (hv := hr) (hlen := hlenR) hstartR hposR] at hsourceR
-  refine WP.spec_mono (WordAutomataProduct.intersection_is_empty_language_spec left right hl hr budget) ?_
-  intro result hresult
-  cases result with
-  | Err _ => trivial
-  | Ok empty =>
-    change (empty = true ↔ ∀ word, ((model left hl).accepts word && (model right hr).accepts word) = false) at hresult
-    change empty = true ↔ P.pairs (.and (.call (names first.val)) (.call (names second.val))) = ∅
-    rw [hresult]
-    change _ ↔ P.pairs (.call (names first.val)) ∩ P.pairs (.call (names second.val)) = ∅
-    rw [hsourceL, hsourceR]
-    constructor
-    · intro hreject
-      apply Set.eq_empty_iff_forall_notMem.mpr
-      rintro pair ⟨⟨a, _, ha, hl⟩, ⟨b, _, hb, hr⟩⟩
-      have he := RwLog.Optimized.WordAutomata.encode_injective (ha.symm.trans hb)
-      subst b
-      specialize hreject a
-      simp [DFA.accepts, hl, hr] at hreject
-    · intro hrel word
-      cases hL : (model left hl).accepts word
-      · rfl
-      · cases hR : (model right hr).accepts word
-        · rfl
-        · have hp : (Term.sym "nil", RwLog.Optimized.WordAutomata.encode word) ∈
-              language (model left hl) (model left hl).start ∩ language (model right hr) (model right hr).start :=
-            ⟨⟨word, rfl, rfl, hL⟩, ⟨word, rfl, rfl, hR⟩⟩
-          exact (Set.eq_empty_iff_forall_notMem.mp hrel _ hp).elim
+/-- A report reuses its two starts and the same checked row vector. -/
+def reportModel (report : word_grammar.Report) (h : Checked report.language) :
+    WordAnswer.Report (WordAutomataIntersection.left report.language).rows.val.length :=
+  .fromNil (WordAutomataIntersection.family report.language h)
+
+structure ExactAt (nm : Option Nat → Sym) (P : Program) (query : Rel) (report : word_grammar.Report) : Prop where
+  checked : Checked report.language
+  alphabet : AlphabetAt nm report.alphabet
+  exact : P.pairs query = (reportModel report checked).den
+
+private theorem report_source (P : Program) (states : List Usize) (report : word_grammar.Report)
+    (hc : Checked report.language) (hrows : RowsAt names P states report.language.rows.val)
+    (hlen : report.language.rows.val.length = states.length) (hnames : Function.Injective names)
+    (hunique : states.Nodup) (first second : Usize)
+    (hposL : PositionAt states first report.language.first)
+    (hposR : PositionAt states second report.language.second) :
+    P.pairs (WordAnswer.generatorQuery (names first.val) (names second.val)) = (reportModel report hc).den := by
+  let left := WordAutomataIntersection.left report.language
+  let right := WordAutomataIntersection.right report.language
+  have ht : left.rows.val = report.language.rows.val := by simp [left, Vec.deref]
+  have hrows' : RowsAt names P states left.rows.val := ht ▸ hrows
+  have hlen' : left.rows.val.length = states.length := (congrArg List.length ht).trans hlen
+  have sourceL := model_source_call P states left hc.left_valid hrows' hlen' hnames hunique
+  have sourceR := model_source_call P states right hc.right_valid hrows' hlen' hnames hunique
+  rw [model_start_label (names := names) (hv := hc.left_valid) (hlen := hlen') rfl hposL] at sourceL
+  rw [model_start_label (names := names) (hv := hc.right_valid) (hlen := hlen') rfl hposR] at sourceR
+  change P.pairs (.call (names first.val)) ∩ P.pairs (.call (names second.val)) = _
+  rw [sourceL, sourceR]
+  ext pair
+  rw [reportModel, WordAnswer.Report.mem_fromNil]
+  constructor
+  · rintro ⟨⟨a, hn, ha, hl⟩, ⟨b, _, hb, hr⟩⟩
+    have he := RwLog.Optimized.WordAutomata.encode_injective (ha.symm.trans hb)
+    subst b
+    exact ⟨hn, a, ha.symm, hl, hr⟩
+  · rintro ⟨hn, word, he, hl, hr⟩
+    exact ⟨⟨word, hn, he.symm, hl⟩, ⟨word, hn, he.symm, hr⟩⟩
 
 /-- Conservative native row bound, allowing room for geometric growth. -/
 def maxRows : Nat := core.num.Isize.MAX.val.toNat / System.Platform.numBits
@@ -414,19 +413,23 @@ private theorem max_rows_spec : word_grammar.MAX_ROWS ⦃ limit => limit.val = m
     simpa [core.num.Isize.MAX] using congrArg Int.toNat hmax
   rw [hlimit, hm, hv, maxRows]
 
+def Compiles (nm : Option Nat → Sym) (P : Program) (query : Rel) : word_grammar.Compilation → Prop
+  | .Exact report => ExactAt nm P query report
+  | .Unsupported | .StateLimit => True
+
 def Decides (P : Program) (query : Rel) : word_grammar.Decision → Prop
   | .DecidedEmpty empty => empty = true ↔ P.pairs query = ∅
   | .Unsupported | .StateLimit | .ProductLimit => True
 
-private theorem try_calls_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+private theorem try_report_calls_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
     (first second : Usize) (states : Slice Usize) (symbols : word_plan.WordSymbols)
-    (rowLimit pairLimit : Usize) (hnames : Function.Injective names) (hI : Inv arena)
+    (rowLimit : Usize) (hnames : Function.Injective names) (hI : Inv arena)
     (hP : ProgramAt nm names arena definitions P) (hs : SymbolsAt nm symbols)
     (hr : Room arena (13 * states.val.length)) :
-    word_grammar.try_empty arena definitions (.And (.Call first) (.Call second)) states symbols rowLimit pairLimit
+    word_grammar.try_report arena definitions (.And (.Call first) (.Call second)) states symbols rowLimit
       ⦃ result next => Reads arena next (13 * states.val.length) ∧
-        Decides P (.and (.call (names first.val)) (.call (names second.val))) result ⦄ := by
-  unfold word_grammar.try_empty
+        Compiles nm P (.and (.call (names first.val)) (.call (names second.val))) result ⦄ := by
+  unfold word_grammar.try_report
   dsimp only
   split
   · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hI _, trivial⟩
@@ -438,7 +441,7 @@ private theorem try_calls_spec (arena : store.Store) (definitions : Slice eval.E
       subst alphabet
       change (Std.bind (word_grammar.valid_states states definitions.len) _) ⦃ result next =>
         Reads arena next (13 * states.val.length) ∧
-          Decides P (.and (.call (names first.val)) (.call (names second.val))) result ⦄
+          Compiles nm P (.and (.call (names first.val)) (.call (names second.val))) result ⦄
       step with valid_states_spec states definitions.len as ⟨good, hgood⟩
       split
       · rename_i hchecked
@@ -454,51 +457,36 @@ private theorem try_calls_spec (arena : store.Store) (definitions : Slice eval.E
             split
             · exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
             · rename_i hfull
-              let table := rows.deref
-              have htable : table.val = rows.val := by simp [table, Vec.deref]
               have hlen : rows.val.length = states.val.length := by scalar_tac
-              step with WordAutomata.validate_spec startL table as ⟨resultL, hvalL⟩
-              cases resultL with
-              | Err _ => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-              | Ok left =>
-                obtain ⟨hleft, hvalidL⟩ := hvalL
-                step with WordAutomata.validate_spec startR table as ⟨resultR, hvalR⟩
-                cases resultR with
-                | Err _ => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-                | Ok right =>
-                  obtain ⟨hright, hvalidR⟩ := hvalR
-                  have hrowsL : left.rows.val = rows.val := (congrArg (fun d : RustDfa => d.rows.val) hleft).trans htable
-                  have hrowsR : right.rows.val = rows.val := (congrArg (fun d : RustDfa => d.rows.val) hright).trans htable
-                  step with native_source_empty P states.val left right hvalidL hvalidR
-                    (by rw [hrowsL]; exact hrows) (by rw [hrowsR]; exact hrows)
-                    ((congrArg List.length hrowsL).trans hlen) ((congrArg List.length hrowsR).trans hlen) hnames hc.unique first second startL startR
-                    (congrArg word_automata.Dfa.start hleft) (congrArg word_automata.Dfa.start hright)
-                    hposL hposR pairLimit as ⟨result, hexact⟩
-                  cases result with
-                  | Err _ => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-                  | Ok empty => exact (WP.spec_ok _).mpr ⟨hread, hexact⟩
+              step with WordAutomataIntersection.validate_spec rows startL startR as ⟨checked, hchecked⟩
+              cases checked with
+              | none => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+              | some language =>
+                obtain ⟨rfl, hv⟩ := hchecked language rfl
+                rw [WP.spec_ok]
+                refine ⟨hread, hv, ⟨hs.nil, hs.zero, hs.one⟩, ?_⟩
+                exact report_source P states.val _ hv hrows hlen hnames hc.unique first second hposL hposR
       · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hI _, trivial⟩
 
-
-/-- A Boolean native decision is exact at the trusted source relation.
-Other outcomes preserve the arena for the ordinary evaluation path. -/
-theorem try_empty_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+/-- The compiled report denotes the whole source relation, including
+when the recognized intersection has infinitely many words. -/
+theorem try_report_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
     (expr : eval.Expr) (query : Rel) (states : Slice Usize) (symbols : word_plan.WordSymbols)
-    (rowLimit pairLimit : Usize) (hnames : Function.Injective names) (hI : Inv arena)
+    (rowLimit : Usize) (hnames : Function.Injective names) (hI : Inv arena)
     (hP : ProgramAt nm names arena definitions P) (he : ExprAt nm names arena expr query)
     (hs : SymbolsAt nm symbols) (hr : Room arena (13 * states.val.length)) :
-    word_grammar.try_empty arena definitions expr states symbols rowLimit pairLimit ⦃ result next =>
-      Reads arena next (13 * states.val.length) ∧ Decides P query result ⦄ := by
+    word_grammar.try_report arena definitions expr states symbols rowLimit ⦃ result next =>
+      Reads arena next (13 * states.val.length) ∧ Compiles nm P query result ⦄ := by
   cases he
   case' and hleft hright =>
     cases hleft
     case' call first =>
       cases hright
       case call second =>
-        exact try_calls_spec arena definitions P first second states symbols rowLimit pairLimit
+        exact try_report_calls_spec arena definitions P first second states symbols rowLimit
           hnames hI hP hs hr
   all_goals
-    unfold word_grammar.try_empty
+    unfold word_grammar.try_report
     dsimp only
     split
     · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hI _, trivial⟩
@@ -508,6 +496,76 @@ theorem try_empty_spec (arena : store.Store) (definitions : Slice eval.Expr) (P 
       · step with WordPlan.alphabet_spec symbols hs as ⟨alphabet, halphabet⟩
         subst alphabet
         exact (WP.spec_ok _).mpr ⟨Reads.refl arena hI _, trivial⟩
+
+/-- Ground membership in a compiled report tests an output at the nil
+endpoint. A rejected word and a term outside the alphabet both lie outside
+the source report, and the classifier distinguishes their status. -/
+theorem classify_output_spec (report : word_grammar.Report) (hrp : ExactAt nm P query report)
+    (arena : store.Store) (handle : store.TermId) (term : GTerm) (hinj : Function.Injective nm)
+    (hi : Inv arena) (ht : GroundAt nm arena handle term) (hr : Room arena (2 * spineReads term)) :
+    word_grammar.Report.classify_output report arena handle ⦃ result next =>
+      (result = .Classified true ↔ (Term.sym "nil", term) ∈ P.pairs query) ∧
+      ∃ cost ≤ 2 * spineReads term, Classification arena next cost
+        (WordAutomata.classify
+          ((WordAutomataIntersection.family report.language hrp.checked).left.intersection
+            (WordAutomataIntersection.family report.language hrp.checked).right) term) result ⦄ := by
+  unfold word_grammar.Report.classify_output
+  refine WP.spec_mono (WordAutomataIntersection.classify_spec report.language hrp.checked report.alphabet
+    arena handle term hinj hrp.alphabet hi ht hr) ?_
+  rintro ⟨result, next⟩ ⟨cost, hcost, h⟩
+  refine ⟨?_, cost, hcost, h⟩
+  rw [hrp.exact, reportModel, WordAnswer.Report.mem_fromNil]
+  simp only [true_and, ← Family.contains_exact, Family.contains, h.accepted]
+  generalize WordAutomata.classify _ term = expected
+  cases expected <;> simp [observed]
+
+/-- A raw binary word obeys the same whole source report. -/
+theorem accepts_word_spec (report : word_grammar.Report) (hrp : ExactAt nm P query report) (word : Slice Bool) :
+    word_grammar.Report.accepts_word report word ⦃ accepted =>
+      accepted = true ↔ (Term.sym "nil", RwLog.Optimized.WordAutomata.encode word.val) ∈ P.pairs query ⦄ := by
+  unfold word_grammar.Report.accepts_word
+  refine WP.spec_mono (WordAutomataIntersection.accepts_spec report.language hrp.checked word) ?_
+  intro accepted he
+  rw [hrp.exact, reportModel, WordAnswer.Report.mem_fromNil]
+  simp [← Family.contains_exact, he]
+
+/-- A Boolean emptiness observation is exact; insufficient space leaves the
+same report available for other operations. -/
+theorem report_is_empty_spec (report : word_grammar.Report) (hrp : ExactAt nm P query report) (capacity : Usize) :
+    word_grammar.Report.is_empty report capacity ⦃ result =>
+      match result with
+      | .Ok empty => empty = true ↔ P.pairs query = ∅
+      | .Err _ => True ⦄ := by
+  unfold word_grammar.Report.is_empty
+  refine WP.spec_mono (WordAutomataIntersection.is_empty_spec report.language hrp.checked capacity) ?_
+  intro result he
+  cases result with
+  | Err _ => trivial
+  | Ok empty =>
+    change empty = (WordAutomataIntersection.family report.language hrp.checked).isEmpty at he
+    change empty = true ↔ P.pairs query = ∅
+    rw [he, hrp.exact, reportModel, WordAnswer.Report.den, Set.image_eq_empty]
+    exact Family.isEmpty_exact _
+
+/-- The original emptiness entry point is an observation of the same compiled report. -/
+theorem try_empty_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+    (expr : eval.Expr) (query : Rel) (states : Slice Usize) (symbols : word_plan.WordSymbols)
+    (rowLimit pairLimit : Usize) (hnames : Function.Injective names) (hI : Inv arena)
+    (hP : ProgramAt nm names arena definitions P) (he : ExprAt nm names arena expr query)
+    (hs : SymbolsAt nm symbols) (hr : Room arena (13 * states.val.length)) :
+    word_grammar.try_empty arena definitions expr states symbols rowLimit pairLimit ⦃ result next =>
+      Reads arena next (13 * states.val.length) ∧ Decides P query result ⦄ := by
+  unfold word_grammar.try_empty
+  step with try_report_spec arena definitions P expr query states symbols rowLimit hnames hI hP he hs hr
+    as ⟨result, next, hread, hresult⟩
+  cases result with
+  | StateLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+  | Unsupported => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+  | Exact report =>
+    step with report_is_empty_spec report hresult pairLimit as ⟨decision, hdecision⟩
+    cases decision with
+    | Err _ => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+    | Ok _ => exact (WP.spec_ok _).mpr ⟨hread, hdecision⟩
 
 /-- A complete native scan gives exactly the accepting bits and transition
 indices of the ordered Lean grammar compiled from the same source rows. -/
@@ -554,12 +612,12 @@ theorem compile_refines_lean_rows {P : Program} {states : List Usize} {rows : Li
     exact ⟨rfl, rfl, rfl⟩
 
 /-- An oversized selection reports a row limit before reading a term. -/
-theorem try_empty_state_limit_spec (arena : store.Store) (definitions : Slice eval.Expr)
-    (expr : eval.Expr) (states : Slice Usize) (symbols : word_plan.WordSymbols) (rowLimit pairLimit : Usize)
+theorem try_report_state_limit_spec (arena : store.Store) (definitions : Slice eval.Expr)
+    (expr : eval.Expr) (states : Slice Usize) (symbols : word_plan.WordSymbols) (rowLimit : Usize)
     (h : rowLimit.val < states.val.length ∨ maxRows < states.val.length) :
-    word_grammar.try_empty arena definitions expr states symbols rowLimit pairLimit ⦃ result next =>
+    word_grammar.try_report arena definitions expr states symbols rowLimit ⦃ result next =>
       result = .StateLimit ∧ next = arena ⦄ := by
-  unfold word_grammar.try_empty
+  unfold word_grammar.try_report
   dsimp only
   split
   · exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
@@ -569,5 +627,16 @@ theorem try_empty_state_limit_spec (arena : store.Store) (definitions : Slice ev
       rcases h with h | h <;> scalar_tac
     rw [ite_eq_left hbad, WP.spec_ok]
     exact ⟨rfl, rfl⟩
+
+theorem try_empty_state_limit_spec (arena : store.Store) (definitions : Slice eval.Expr)
+    (expr : eval.Expr) (states : Slice Usize) (symbols : word_plan.WordSymbols) (rowLimit pairLimit : Usize)
+    (h : rowLimit.val < states.val.length ∨ maxRows < states.val.length) :
+    word_grammar.try_empty arena definitions expr states symbols rowLimit pairLimit ⦃ result next =>
+      result = .StateLimit ∧ next = arena ⦄ := by
+  unfold word_grammar.try_empty
+  step with try_report_state_limit_spec arena definitions expr states symbols rowLimit h
+    as ⟨result, next, hresult, hnext⟩
+  subst result next
+  exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
 
 end RwLogVerified.WordGrammarNative

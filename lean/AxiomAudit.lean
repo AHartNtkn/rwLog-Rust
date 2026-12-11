@@ -246,3 +246,24 @@ info: 'RwLog.Optimized.FiniteProductPlan.incremental_source_restrict' depends on
 
 /-- info: 'RwLog.Optimized.CompetingSchedule.guided_work_bound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.CompetingSchedule.guided_work_bound
+
+/-- info: 'RwLog.Optimized.SnapshotJoin.service_completes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SnapshotJoin.service_completes
+
+/-- info: 'RwLog.Optimized.SnapshotJoin.composition_answers_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SnapshotJoin.composition_answers_exact
+
+/-- info: 'RwLog.Optimized.SnapshotJoin.Retains.run_eq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SnapshotJoin.Retains.run_eq
+
+/-- info: 'RwLog.Optimized.WordTransducer.Machine.empty_preimage_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordTransducer.Machine.empty_preimage_iff
+
+/-- info: 'RwLog.Optimized.WordTransducer.compilePreimage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordTransducer.compilePreimage_exact
+
+/-- info: 'RwLog.Optimized.FiniteSource.bitDeclaration_not_wellFormed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSource.bitDeclaration_not_wellFormed
+
+/-- info: 'RwLog.Optimized.FiniteSource.compileTupleTests_correct' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSource.compileTupleTests_correct

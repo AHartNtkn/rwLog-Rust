@@ -30,7 +30,7 @@ pub fn unrestricted(count: usize) -> Vec<BoolDomain> {
     factors
 }
 
-fn restrict_factor(domain: BoolDomain, filter: Option<bool>) -> BoolDomain {
+pub(crate) fn restrict_factor(domain: BoolDomain, filter: Option<bool>) -> BoolDomain {
     match filter {
         None => domain,
         Some(value) => {

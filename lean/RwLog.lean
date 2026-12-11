@@ -41,3 +41,5 @@ import RwLog.Optimized.RevisionClosure
 import RwLog.Optimized.ContextGrammar
 import RwLog.Optimized.FiniteProductPlan
 import RwLog.Optimized.CompetingSchedule
+import RwLog.Optimized.SnapshotJoin
+import RwLog.Optimized.WordTransducer

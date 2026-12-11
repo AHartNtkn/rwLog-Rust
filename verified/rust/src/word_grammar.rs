@@ -2,8 +2,11 @@
 
 use crate::{
     eval::Expr,
-    store::Store,
-    word_automata::{alphabet, intersection_is_empty, validate, Row},
+    store::{Store, TermId},
+    word_automata::{
+        alphabet, validate_intersection, Alphabet, CapacityError, Intersection, Row,
+        SourceObservation,
+    },
     word_plan::{read_seed, reads_prefix_span, WordSymbols},
 };
 
@@ -103,10 +106,76 @@ fn read_rows(
     rows
 }
 
-/// Decide the intersection of two source calls whose start states are
-/// entries in `states`. Every listed definition must have the checked bit
-/// grammar shape and stay in the list. Other outcomes leave the query to
-/// the general evaluator. Product capacity counts distinct reached pairs.
+/// A complete symbolic answer for the intersection of checked source
+/// calls. The input is fixed to nil, and the output is a common word.
+pub struct Report {
+    language: Intersection,
+    alphabet: Alphabet,
+}
+
+impl Report {
+    pub fn accepts_word(&self, word: &[bool]) -> bool {
+        self.language.accepts(word)
+    }
+
+    pub fn classify_output(&self, arena: &mut Store, output: TermId) -> SourceObservation {
+        self.language.classify(self.alphabet, arena, output)
+    }
+
+    pub fn is_empty(&self, pair_limit: usize) -> Result<bool, CapacityError> {
+        self.language.is_empty(pair_limit)
+    }
+}
+
+pub enum Compilation {
+    Exact(Report),
+    Unsupported,
+    StateLimit,
+}
+
+/// Compile a shared table for two source starts after checking every
+/// candidate definition. Construction uses the row limit alone; the
+/// independent product limit applies only to an emptiness observation.
+pub fn try_report(
+    arena: &mut Store,
+    definitions: &[Expr],
+    query: &Expr,
+    states: &[usize],
+    symbols: WordSymbols,
+    row_limit: usize,
+) -> Compilation {
+    if states.len() > row_limit || states.len() > MAX_ROWS {
+        return Compilation::StateLimit;
+    }
+    let Some(alphabet) = alphabet(symbols.nil, symbols.zero, symbols.one) else {
+        return Compilation::Unsupported;
+    };
+    let Expr::And(left, right) = query else {
+        return Compilation::Unsupported;
+    };
+    let (Expr::Call(first), Expr::Call(second)) = (&**left, &**right) else {
+        return Compilation::Unsupported;
+    };
+    if !valid_states(states, definitions.len()) {
+        return Compilation::Unsupported;
+    }
+    let first_position = position(states, *first);
+    let second_position = position(states, *second);
+    if first_position >= states.len() || second_position >= states.len() {
+        return Compilation::Unsupported;
+    }
+    let rows = read_rows(arena, definitions, states, symbols);
+    if rows.len() != states.len() {
+        return Compilation::Unsupported;
+    }
+    match validate_intersection(rows, first_position, second_position) {
+        Some(language) => Compilation::Exact(Report { language, alphabet }),
+        None => Compilation::Unsupported,
+    }
+}
+
+/// Decide the intersection using the compiled report. Product capacity
+/// counts distinct reached pairs, and a resource result is undecided.
 pub fn try_empty(
     arena: &mut Store,
     definitions: &[Expr],
@@ -116,39 +185,13 @@ pub fn try_empty(
     row_limit: usize,
     pair_limit: usize,
 ) -> Decision {
-    if states.len() > row_limit || states.len() > MAX_ROWS {
-        return Decision::StateLimit;
-    }
-    if alphabet(symbols.nil, symbols.zero, symbols.one).is_none() {
-        return Decision::Unsupported;
-    }
-    let Expr::And(left, right) = query else {
-        return Decision::Unsupported;
-    };
-    let (Expr::Call(first), Expr::Call(second)) = (&**left, &**right) else {
-        return Decision::Unsupported;
-    };
-    if !valid_states(states, definitions.len()) {
-        return Decision::Unsupported;
-    }
-    let first_position = position(states, *first);
-    let second_position = position(states, *second);
-    if first_position >= states.len() || second_position >= states.len() {
-        return Decision::Unsupported;
-    }
-    let rows = read_rows(arena, definitions, states, symbols);
-    if rows.len() != states.len() {
-        return Decision::Unsupported;
-    }
-    let Ok(left) = validate(first_position, &rows) else {
-        return Decision::Unsupported;
-    };
-    let Ok(right) = validate(second_position, &rows) else {
-        return Decision::Unsupported;
-    };
-    match intersection_is_empty(left, right, pair_limit) {
-        Ok(empty) => Decision::DecidedEmpty(empty),
-        Err(_) => Decision::ProductLimit,
+    match try_report(arena, definitions, query, states, symbols, row_limit) {
+        Compilation::Exact(report) => match report.is_empty(pair_limit) {
+            Ok(empty) => Decision::DecidedEmpty(empty),
+            Err(_) => Decision::ProductLimit,
+        },
+        Compilation::Unsupported => Decision::Unsupported,
+        Compilation::StateLimit => Decision::StateLimit,
     }
 }
 
@@ -184,22 +227,23 @@ mod tests {
         })
     }
 
+    fn source(arena: &mut Store, seed: Expr, zero: usize, one: usize) -> Expr {
+        let left = prefix(arena, 11, zero);
+        let right = prefix(arena, 12, one);
+        Expr::Or(
+            Box::new(seed),
+            Box::new(Expr::Or(Box::new(left), Box::new(right))),
+        )
+    }
+
     fn cycle() -> (Store, [Expr; 3]) {
         let mut arena = Store::new();
         let literal_nil = arena.alloc(Node::Sym(10));
         let seed = literal_seed(&mut arena, literal_nil);
-        let mut source = |seed, zero, one| {
-            let left = prefix(&mut arena, 11, zero);
-            let right = prefix(&mut arena, 12, one);
-            Expr::Or(
-                Box::new(seed),
-                Box::new(Expr::Or(Box::new(left), Box::new(right))),
-            )
-        };
         let defs = [
-            source(seed, 0, 1),
-            source(Expr::Zero, 1, 2),
-            source(Expr::Zero, 2, 0),
+            source(&mut arena, seed, 0, 1),
+            source(&mut arena, Expr::Zero, 1, 2),
+            source(&mut arena, Expr::Zero, 2, 0),
         ];
         (arena, defs)
     }
@@ -284,6 +328,50 @@ mod tests {
         assert_eq!(
             try_empty(&mut arena, &defs, &query(0, 3), &[0, 1, 2], SYMBOLS, 3, 0),
             Decision::Unsupported
+        );
+    }
+
+    #[test]
+    fn symbolic_report_keeps_infinite_answers_when_emptiness_hits_its_cap() {
+        let mut arena = Store::new();
+        let literal_nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let any_seed = literal_seed(&mut arena, literal_nil);
+        let even_seed = literal_seed(&mut arena, literal_nil);
+        let defs = [
+            source(&mut arena, any_seed, 0, 0),
+            source(&mut arena, even_seed, 1, 2),
+            source(&mut arena, Expr::Zero, 2, 1),
+        ];
+        let q = query(0, 1);
+        let Compilation::Exact(report) = try_report(&mut arena, &defs, &q, &[2, 0, 1], SYMBOLS, 3)
+        else {
+            panic!("checked parity intersection did not compile");
+        };
+        assert_eq!(report.is_empty(1), Err(CapacityError::PairLimit));
+        assert_eq!(report.is_empty(2), Ok(false));
+        assert!(report.accepts_word(&[false; 257]));
+        assert!(!report.accepts_word(&[true]));
+        assert!(report.accepts_word(&[true, true]));
+        let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let zero = arena.alloc(Node::Sym(SYMBOLS.zero));
+        let one = arena.alloc(Node::Sym(SYMBOLS.one));
+        let accepted = arena.alloc(Node::App(zero, nil));
+        let rejected = arena.alloc(Node::App(one, nil));
+        assert_eq!(
+            report.classify_output(&mut arena, accepted),
+            SourceObservation::Classified(true)
+        );
+        assert_eq!(
+            report.classify_output(&mut arena, rejected),
+            SourceObservation::Classified(false)
+        );
+        assert_eq!(
+            report.classify_output(&mut arena, zero),
+            SourceObservation::OutsideAlphabet
+        );
+        assert_eq!(
+            report.classify_output(&mut Store::new(), accepted),
+            SourceObservation::InvalidTerm
         );
     }
 }

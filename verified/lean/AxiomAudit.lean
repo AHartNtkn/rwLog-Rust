@@ -320,3 +320,46 @@ info: 'RwLogVerified.checkedOptimizedSearch_preserves_reference_completion' depe
  Quot.sound]
 -/
 #guard_msgs in #print axioms RwLogVerified.checkedOptimizedSearch_preserves_reference_completion
+
+/-- info: 'RwLogVerified.RequiredSchedule.scheduledConfig_advance_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredSchedule.scheduledConfig_advance_eq
+
+/-- info: 'RwLogVerified.WordGrammarNative.try_report_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordGrammarNative.try_report_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.start_plans_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.start_plans_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.StartAt.complete_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.StartAt.complete_exact
+
+/--
+info: 'RwLogVerified.AnswerEntry.StartAt.pending_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.StartAt.pending_preserves_reference_completion
+
+/-- info: 'RwLogVerified.AnswerEntry.accepts_word_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.AnswerEntry.accepts_word_spec
+
+/-- info: 'RwLogVerified.RecurrencePlan.try_summary_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RecurrencePlan.try_summary_spec
+
+/-- info: 'RwLogVerified.RecurrencePlan.materialize_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RecurrencePlan.materialize_spec
+
+/-- info: 'RwLogVerified.FiniteProductPlan.try_product_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteProductPlan.try_product_spec
+
+/-- info: 'RwLogVerified.FiniteProductPlan.restrict_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteProductPlan.restrict_at_spec
+
+/-- info: 'RwLogVerified.ContextGrammar.lower_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ContextGrammar.lower_spec
+
+/-- info: 'RwLogVerified.ContextGrammar.same_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ContextGrammar.same_spec
+
+/-- info: 'RwLogVerified.ContextGrammar.prefix_residual_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ContextGrammar.prefix_residual_spec

@@ -267,7 +267,7 @@ private theorem Rule.lower_spec (p : Period) (row : Rule) (earlier : Array Windo
         simp [hl, hr] at h
         simp [Rule.expand, Array.getElem?_map, hl, hr, Window.join_spec _ _ _ _ h]
 
-private def runRows (step : Rule → Array α → Option α) :
+def runRows (step : Rule → Array α → Option α) :
     List Rule → Array α → Option (Array α)
   | [], earlier => some earlier
   | row :: rows, earlier => do

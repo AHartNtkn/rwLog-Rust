@@ -263,6 +263,64 @@ impl Unfolding {
         (result, self)
     }
 
+    /// Compile an exact, compact unary recurrence report.
+    pub(crate) fn try_recurrence_report(
+        self,
+        query: &Expr,
+        symbols: crate::recurrence_plan::Symbols,
+        stride_limit: usize,
+    ) -> (crate::recurrence_plan::Compilation, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::recurrence_plan::try_summary(&mut arena, &definitions, query, symbols, stride_limit);
+        (result, Self { definitions, arena, memo })
+    }
+
+    pub(crate) fn classify_recurrence_pair(
+        &mut self,
+        summary: &crate::recurrence_plan::Summary,
+        left: crate::store::TermId,
+        right: crate::store::TermId,
+        conversion_limit: usize,
+    ) -> crate::recurrence_plan::Membership {
+        summary.contains_ground(&mut self.arena, left, right, conversion_limit)
+    }
+
+    pub(crate) fn materialize_recurrence_pair(
+        &mut self,
+        summary: &crate::recurrence_plan::Summary,
+        right: usize,
+        conversion_limit: usize,
+    ) -> crate::recurrence_plan::Materialization {
+        summary.materialize(&mut self.arena, right, conversion_limit)
+    }
+
+    /// Compile an exact word report while keeping the definition table and memo.
+    pub(crate) fn try_word_report(
+        mut self,
+        query: &Expr,
+        symbols: crate::word_plan::WordSymbols,
+        states: &[usize],
+        state_capacity: usize,
+    ) -> (crate::word_grammar::Compilation, Self) {
+        let compiled = crate::word_grammar::try_report(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            states,
+            symbols,
+            state_capacity,
+        );
+        (compiled, self)
+    }
+
+    pub(crate) fn classify_word_output(
+        &mut self,
+        report: &crate::word_grammar::Report,
+        output: crate::store::TermId,
+    ) -> crate::word_automata::SourceObservation {
+        report.classify_output(&mut self.arena, output)
+    }
+
     /// Test the enabled empty-result plans on the retained query snapshot.
     pub(crate) fn try_optimized_empty(
         mut self,

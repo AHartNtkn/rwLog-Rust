@@ -31,11 +31,11 @@ theorem contains_spec (domain : Domain) (value : Bool) :
     finite_factors.contains domain value ⦃ out => out = true ↔ value ∈ decode domain ⦄ := by
   cases domain <;> cases value <;> simp [finite_factors.contains, decode]
 
-private def narrow (values : List Bool) : Option Bool → List Bool
+def narrow (values : List Bool) : Option Bool → List Bool
   | none => values
   | some value => values.filter fun candidate => candidate = value
 
-private theorem restrict_factor_spec (domain : Domain) (filter : Option Bool) :
+theorem restrict_factor_spec (domain : Domain) (filter : Option Bool) :
     finite_factors.restrict_factor domain filter ⦃ out =>
       decode out = narrow (decode domain) filter ⦄ := by
   cases domain <;> cases filter with

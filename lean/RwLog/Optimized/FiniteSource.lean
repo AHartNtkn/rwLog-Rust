@@ -78,6 +78,32 @@ theorem mem_bit_iff {S : Sorts} {t : GTerm}
     · refine .case (d := bitDeclaration) (f := "bit1") (ts := []) («as» := []) hd rfl rfl ?_
       simp
 
+/-- The two-element sort used by this isolated recognizer violates the
+source sort-intersection condition. Legal source encodings must express
+this finite choice through relation operations. -/
+theorem bitDeclaration_not_wellFormed {S : Sorts}
+    (hd : S.lookup "bit" = some bitDeclaration) : ¬ S.WellFormed := by
+  intro h
+  have hcase := h ["bit"]
+  have hm : {t : GTerm | ∀ n ∈ (["bit"] : List Name), S.Mem n t} = Set.range bitTerm := by
+    ext t
+    simp [mem_bit_iff hd]
+  rw [hm] at hcase
+  have hzero : bitTerm false ∈ Set.range bitTerm := ⟨false, rfl⟩
+  have hone : bitTerm true ∈ Set.range bitTerm := ⟨true, rfl⟩
+  rcases hcase with e | ⟨t, hs⟩ | hi
+  · rw [e] at hzero
+    exact hzero
+  · rw [hs] at hzero hone
+    have hz : bitTerm false = t := hzero
+    have ho : bitTerm true = t := hone
+    exact (show bitTerm false ≠ bitTerm true by decide) (hz.trans ho.symm)
+  · have hf : (Set.range bitTerm).Finite := by
+      apply ((Set.finite_singleton (bitTerm true)).insert (bitTerm false)).subset
+      rintro _ ⟨b, rfl⟩
+      cases b <;> simp
+    exact hf.not_infinite hi
+
 /-- The input pattern uses each coordinate once, in index order. -/
 def tuplePattern (n : Nat) : Pat := Term.mk "bool_tuple" ((List.range n).map Term.var)
 
@@ -262,6 +288,35 @@ private theorem compileTests_correct {n : Nat} {S : Sorts} {tests : List Pat} {c
         subst c
         rw [Circuit.eval, Bool.and_eq_true, compileTest_correct (S := S) hp hv, ih hs]
         simp [List.mem_cons, or_imp, forall_and]
+
+/-- Compile constraints on a tuple whose Boolean domain is certified by
+the surrounding relation. The span itself can admit other ground inputs. -/
+def compileTupleTests (n : Nat) (s : Span) : Option (Circuit n) :=
+  if s.l = tuplePattern n ∧ s.r = resultPattern then compileTests n s.c else none
+
+theorem compileTupleTests_correct {n : Nat} {S : Sorts} {s : Span} {c : Circuit n}
+    (h : compileTupleTests n s = some c) (values : Fin n → Bool) :
+    c.eval values = true ↔ pairOf values ∈ s.denAt S.interp := by
+  unfold compileTupleTests at h
+  split at h
+  · rename_i hshape
+    obtain ⟨hl, hr⟩ := hshape
+    constructor
+    · intro hc
+      let σ (i : Nat) : GTerm := if hi : i < n then bitTerm (values ⟨i, hi⟩) else bitTerm false
+      have hσ : Realizes values σ := by
+        intro i
+        simp [σ, i.isLt]
+      refine ⟨σ, ?_, by rw [hr]; rfl, (compileTests_correct h hσ).mp hc⟩
+      rw [hl]
+      exact ((tuple_iff values σ).mpr hσ).symm
+    · rintro ⟨σ, hpL, _, hs⟩
+      have hσ : Realizes values σ := by
+        apply (tuple_iff values σ).mp
+        rw [← hl]
+        exact hpL.symm
+      exact (compileTests_correct h hσ).mpr hs
+  · contradiction
 
 def compileSpan (n : Nat) (s : Span) : Option (Circuit n) :=
   if s.l = tuplePattern n ∧ s.r = resultPattern ∧ s.c.take n = guards n

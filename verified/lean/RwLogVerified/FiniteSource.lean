@@ -32,36 +32,36 @@ structure SymbolsAt (nm : Option Nat → Sym) (s : finite_source.Symbols) : Prop
   bit1 : nm (some s.bit1.val) = "bit1"
   ne : nm (some s.ne.val) = neSym
 
-private structure ReadPost (before after : store.Store) (budget : Nat) : Prop where
+structure ReadPost (before after : store.Store) (budget : Nat) : Prop where
   inv : Inv after
   nodes : after.nodes.val = before.nodes.val
   cost : after.ticks.val ≤ before.ticks.val + budget
 
-private theorem ReadPost.refl (s : store.Store) (h : Inv s) (budget : Nat) : ReadPost s s budget :=
+theorem ReadPost.refl (s : store.Store) (h : Inv s) (budget : Nat) : ReadPost s s budget :=
   ⟨h, rfl, Nat.le_add_right _ _⟩
 
-private theorem ReadPost.weaken {s t : store.Store} {k m : Nat} (h : ReadPost s t k) (hm : k ≤ m) :
+theorem ReadPost.weaken {s t : store.Store} {k m : Nat} (h : ReadPost s t k) (hm : k ≤ m) :
     ReadPost s t m := ⟨h.inv, h.nodes, by have := h.cost; omega⟩
 
-private theorem ReadPost.trans {s t u : store.Store} {k m : Nat} (h : ReadPost s t k)
+theorem ReadPost.trans {s t u : store.Store} {k m : Nat} (h : ReadPost s t k)
     (h' : ReadPost t u m) : ReadPost s u (k + m) :=
   ⟨h'.inv, h'.nodes.trans h.nodes, by have := h.cost; have := h'.cost; omega⟩
 
-private theorem ReadPost.room {s t : store.Store} {k m : Nat} (h : ReadPost s t k)
+theorem ReadPost.room {s t : store.Store} {k m : Nat} (h : ReadPost s t k)
     (hr : Room s (k + m)) : Room t m := by
   simpa using hr.next h.cost (Nat.le_add_right k m)
 
-private theorem ReadPost.repr {s t : store.Store} {k : Nat} {id : Nat} {p : Pat}
+theorem ReadPost.repr {s t : store.Store} {k : Nat} {id : Nat} {p : Pat}
     (h : ReadPost s t k) (hp : Repr nm s.nodes.val id p) : Repr nm t.nodes.val id p :=
   h.nodes ▸ hp
 
-private theorem inspect_spec (s : store.Store) (term : store.TermId) (hi : Inv s) (hr : Room s 1) :
+theorem inspect_spec (s : store.Store) (term : store.TermId) (hi : Inv s) (hr : Room s 1) :
     store.Store.inspect s term ⦃ node t => node = s.nodes.val[term.val]? ∧ ReadPost s t 1 ⦄ := by
   refine WP.spec_mono (inspect_store_spec s term hi hr) ?_
   rintro ⟨node, t⟩ ⟨hn, hnodes, hinv, hc⟩
   exact ⟨hn, hinv, hnodes, hc⟩
 
-private theorem symbol_spec (s : store.Store) (term : store.TermId) (expected : U32)
+theorem symbol_spec (s : store.Store) (term : store.TermId) (expected : U32)
     (hi : Inv s) (hr : Room s 1) :
     finite_source.symbol s term expected ⦃ b t =>
       ReadPost s t 1 ∧ (b = true → Repr nm s.nodes.val term.val (.sym (nm (some expected.val)))) ⦄ := by
@@ -76,7 +76,14 @@ private theorem symbol_spec (s : store.Store) (term : store.TermId) (expected : 
     subst found
     exact .sym hn.symm
 
-private theorem variable_spec (s : store.Store) (term : store.TermId) (fuel : Usize)
+private theorem double_add_fits (v : Nat) (hv : v ≤ Usize.max / 2) : 2 * v + 1 ≤ Usize.max := by
+  rcases Usize.bounds_eq with h | h
+  · rw [h.trans U32.max_eq] at hv ⊢
+    omega
+  · rw [h.trans U64.max_eq] at hv ⊢
+    omega
+
+theorem variable_spec (s : store.Store) (term : store.TermId) (fuel : Usize)
     (hi : Inv s) (hr : Room s fuel.val) : finite_source.variable s term fuel ⦃ out t =>
       ReadPost s t fuel.val ∧ (∀ i, out = some i → VarAt s.nodes.val term.val i.val) ⦄ := by
   rw [finite_source.variable.eq_def]
@@ -104,10 +111,12 @@ private theorem variable_spec (s : store.Store) (term : store.TermId) (fuel : Us
         cases prev with
         | none => simp [WP.spec_ok, hsu]
         | some v =>
-          dsimp only
+          step with Usize.div_spec core.num.Usize.MAX (y := 2#usize) (by decide) as ⟨half, hhalf⟩
+          have hhalf' : half.val = Usize.max / 2 := by scalar_tac
           split
-          · have hsmall : v.val < 32 := by scalar_tac
-            step with Usize.mul_spec (x := 2#usize) (y := v) (by have := usize_max_ge; scalar_tac)
+          · have hsmall : v.val ≤ Usize.max / 2 := by scalar_tac
+            have hfit := double_add_fits v.val hsmall
+            step with Usize.mul_spec (x := 2#usize) (y := v) (by scalar_tac)
               as ⟨i, hei⟩
             refine ⟨hsu, fun index he => ?_⟩
             cases he
@@ -123,12 +132,14 @@ private theorem variable_spec (s : store.Store) (term : store.TermId) (fuel : Us
         cases prev with
         | none => simp [WP.spec_ok, hsu]
         | some v =>
-          dsimp only
+          step with Usize.div_spec core.num.Usize.MAX (y := 2#usize) (by decide) as ⟨half, hhalf⟩
+          have hhalf' : half.val = Usize.max / 2 := by scalar_tac
           split
-          · have hsmall : v.val < 32 := by scalar_tac
-            step with Usize.mul_spec (x := 2#usize) (y := v) (by have := usize_max_ge; scalar_tac)
+          · have hsmall : v.val ≤ Usize.max / 2 := by scalar_tac
+            have hfit := double_add_fits v.val hsmall
+            step with Usize.mul_spec (x := 2#usize) (y := v) (by scalar_tac)
               as ⟨doubled, hd⟩
-            step with Usize.add_spec (x := doubled) (y := 1#usize) (by have := usize_max_ge; scalar_tac)
+            step with Usize.add_spec (x := doubled) (y := 1#usize) (by scalar_tac)
               as ⟨i, hei⟩
             refine ⟨hsu, fun index he => ?_⟩
             cases he
@@ -142,49 +153,77 @@ private theorem tuplePattern_succ (n : Nat) :
     tuplePattern (n + 1) = .app (tuplePattern n) (.var n) := by
   simp [tuplePattern, Term.mk, List.range_succ, List.foldl_append]
 
-private theorem tuple_spec (s : store.Store) (term : store.TermId) (root : U32) (inputs : Usize)
-    (hroot : nm (some root.val) = "bool_tuple") (hi : Inv s) (hr : Room s (8 * inputs.val + 1)) :
-    finite_source.tuple s term root inputs ⦃ b t => ReadPost s t (8 * inputs.val + 1) ∧
+private theorem scan_room (stride total remaining : Nat) (hr : 0 < remaining) (hb : remaining ≤ total) :
+    stride * (total - remaining) + stride ≤ stride * total := by
+  rw [← Nat.mul_succ]
+  exact Nat.mul_le_mul_left stride (by omega)
+
+private theorem tuple_spec (s : store.Store) (term : store.TermId) (root : U32) (inputs fuel : Usize)
+    (hroot : nm (some root.val) = "bool_tuple") (hi : Inv s)
+    (hr : Room s ((1 + fuel.val) * inputs.val + 1)) :
+    finite_source.tuple s term root inputs fuel ⦃ b t => ReadPost s t ((1 + fuel.val) * inputs.val + 1) ∧
       (b = true → Repr nm s.nodes.val term.val (tuplePattern inputs.val)) ⦄ := by
-  rw [finite_source.tuple.eq_def]
-  split
-  · rename_i he
-    subst inputs
-    simpa [tuplePattern, Term.mk, hroot] using (symbol_spec (nm := nm) s term root hi (hr.mono (by omega)))
-  · have hn : 0 < inputs.val := by scalar_tac
-    step with inspect_spec s term hi (hr.mono (by omega)) as ⟨node, t, hnode, hp⟩
-    have hread := hp.weaken (by omega : 1 ≤ 8 * inputs.val + 1)
-    cases node with
-    | none => simp [WP.spec_ok, hread]
-    | some node =>
+  let stride := 1 + fuel.val
+  change Room s (stride * inputs.val + 1) at hr
+  change finite_source.tuple s term root inputs fuel ⦃ b t => ReadPost s t (stride * inputs.val + 1) ∧
+    (b = true → Repr nm s.nodes.val term.val (tuplePattern inputs.val)) ⦄
+  unfold finite_source.tuple finite_source.tuple_loop
+  apply loop.spec_decr_nat (fun st : store.Store × store.TermId × Usize => st.2.2.val)
+    (fun st => st.2.2.val ≤ inputs.val ∧ ReadPost s st.1 (stride * (inputs.val - st.2.2.val)) ∧
+      (Repr nm s.nodes.val st.2.1.val (tuplePattern st.2.2.val) →
+        Repr nm s.nodes.val term.val (tuplePattern inputs.val)))
+  · rintro ⟨current, cursor, remaining⟩ ⟨hb, hbefore, hprefix⟩
+    unfold finite_source.tuple_loop.body
+    dsimp only at hb hbefore hprefix ⊢
+    split
+    · have hn : 0 < remaining.val := by scalar_tac
+      have hlimit := scan_room stride inputs.val remaining.val hn hb
+      have hlocal : Room current stride := hbefore.room (hr.mono (hlimit.trans (by omega)))
+      have hbound : stride * (inputs.val - remaining.val) + stride ≤ stride * inputs.val + 1 := by omega
+      step with inspect_spec current cursor hbefore.inv (hlocal.mono (by unfold stride; omega))
+        as ⟨node, t, hn, hp⟩
+      have hfail := (hbefore.trans (hp.weaken (by unfold stride; omega : 1 ≤ stride))).weaken hbound
       cases node with
-      | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hread]
-      | App pre last =>
-        step with Usize.sub_spec (x := inputs) (y := 1#usize) (by scalar_tac) as ⟨n, hval⟩
-        have hnval : n.val + 1 = inputs.val := by scalar_tac
-        step with variable_spec t last 7#usize hp.inv
-          ((hr.next hp.cost (by omega : 1 ≤ 8 * inputs.val + 1)).mono (by scalar_tac)) as ⟨out, u, hu, hv⟩
-        have hread := (hp.trans hu).weaken (by scalar_tac : 1 + (7#usize).val ≤ 8 * inputs.val + 1)
-        cases out with
-        | none => simp [WP.spec_ok, hread]
-        | some index =>
-          dsimp only
-          split
-          · rename_i he
-            subst index
-            have hsu := hp.trans hu
-            have hroom : Room u (8 * n.val + 1) := by
-              apply hsu.room
-              apply hr.mono
-              scalar_tac
-            step with tuple_spec u pre root n hroot hu.inv hroom as ⟨b, v, hpost, hpre⟩
-            refine ⟨(hsu.trans hpost).weaken (by scalar_tac), fun hb => ?_⟩
-            have hl : Repr nm s.nodes.val last.val (.var n.val) := .var (hp.nodes ▸ hv n rfl)
-            have hprefix := hsu.nodes ▸ hpre hb
-            rw [← hnval, tuplePattern_succ]
-            exact .app hnode.symm hprefix hl
-          · simp [WP.spec_ok, hread]
-termination_by inputs.val
+      | none => simp [WP.spec_ok, hfail]
+      | some node =>
+        cases node with
+        | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hfail]
+        | App before last =>
+          step with Usize.sub_spec (x := remaining) (y := 1#usize) (by scalar_tac) as ⟨n, hval⟩
+          have hnval : n.val + 1 = remaining.val := by scalar_tac
+          step with variable_spec t last fuel hp.inv (hp.room hlocal) as ⟨out, u, hu, hv⟩
+          have hstep : ReadPost current u stride := hp.trans hu
+          have hfail := (hbefore.trans hstep).weaken hbound
+          cases out with
+          | none => simp [WP.spec_ok, hfail]
+          | some index =>
+            dsimp only
+            split
+            · rename_i he
+              subst index
+              have hcost : stride * (inputs.val - n.val) =
+                  stride * (inputs.val - remaining.val) + stride := by
+                rw [show inputs.val - n.val = inputs.val - remaining.val + 1 by omega, Nat.mul_succ]
+              rw [WP.spec_ok]
+              dsimp only
+              refine ⟨by omega, ?_, ?_, by omega⟩
+              · rw [hcost]
+                exact hbefore.trans hstep
+              · intro hleft
+                apply hprefix
+                rw [← hnval, tuplePattern_succ]
+                exact .app (hbefore.nodes ▸ hn.symm) hleft (.var ((hbefore.nodes ▸ hp.nodes) ▸ hv n rfl))
+            · simp [WP.spec_ok, hfail]
+    · have he : remaining.val = 0 := by scalar_tac
+      have hbudget : stride * (inputs.val - remaining.val) + 1 = stride * inputs.val + 1 := by simp [he]
+      step with symbol_spec (nm := nm) current cursor root hbefore.inv (hbefore.room (hr.mono hbudget.le))
+        as ⟨b, t, hp, hsymbol⟩
+      refine ⟨(hbefore.trans hp).weaken hbudget.le, fun ht => hprefix ?_⟩
+      rw [he]
+      have hrepr := hsymbol ht
+      rw [hroot] at hrepr
+      simpa [tuplePattern, Term.mk] using (hbefore.nodes ▸ hrepr)
+  · exact ⟨Nat.le_refl _, ReadPost.refl s hi _, id⟩
 
 private def guardPrefix (start count : Nat) : List Pat :=
   (List.range' start count).map fun i => .app (.sym "bit") (.var i)
@@ -196,82 +235,149 @@ private theorem guardPrefix_succ (start count : Nat) :
 private theorem guardPrefix_zero (n : Nat) : guardPrefix 0 n = guards n := by
   simp [guardPrefix, guards, List.range_eq_range']
 
-private theorem guards_spec (s : store.Store) (list : store.TermId) (sort : U32) (start inputs : Usize)
+private theorem guards_spec (s : store.Store) (list : store.TermId) (sort : U32) (start inputs fuel : Usize)
     {source : List Pat} (hlist : Repr nm s.nodes.val list.val (encList (nm none) source))
-    (hbit : nm (some sort.val) = "bit") (hi : Inv s) (hr : Room s (10 * (inputs.val - start.val))) :
-    finite_source.guards s list sort start inputs ⦃ out t =>
-      ReadPost s t (10 * (inputs.val - start.val)) ∧ ∀ tail, out = some tail → ∃ rest,
+    (hbit : nm (some sort.val) = "bit") (hi : Inv s) (hstart : start.val ≤ inputs.val)
+    (hr : Room s ((3 + fuel.val) * (inputs.val - start.val))) :
+    finite_source.guards s list sort start inputs fuel ⦃ out t =>
+      ReadPost s t ((3 + fuel.val) * (inputs.val - start.val)) ∧ ∀ tail, out = some tail → ∃ rest,
         source = guardPrefix start.val (inputs.val - start.val) ++ rest ∧
           Repr nm s.nodes.val tail.val (encList (nm none) rest) ⦄ := by
-  rw [finite_source.guards.eq_def]
-  split
-  · rename_i hdone
-    rw [WP.spec_ok]
-    refine ⟨ReadPost.refl s hi _, fun tail he => ?_⟩
-    cases he
-    have he' : inputs.val - start.val = 0 := by scalar_tac
-    exact ⟨source, by simp [guardPrefix, he'], hlist⟩
-  · have hm : start.val < inputs.val := by scalar_tac
-    have hb : 10 ≤ 10 * (inputs.val - start.val) := by omega
-    step with inspect_spec s list hi (hr.mono (by omega)) as ⟨node, s1, hnode, h1⟩
-    have hfail := h1.weaken (by omega : 1 ≤ 10 * (inputs.val - start.val))
-    cases node with
-    | none => simp [WP.spec_ok, hfail]
-    | some node =>
+  let stride := 3 + fuel.val
+  let total := inputs.val - start.val
+  change Room s (stride * total) at hr
+  change finite_source.guards s list sort start inputs fuel ⦃ out t =>
+    ReadPost s t (stride * total) ∧ ∀ tail, out = some tail → ∃ rest,
+      source = guardPrefix start.val total ++ rest ∧
+        Repr nm s.nodes.val tail.val (encList (nm none) rest) ⦄
+  unfold finite_source.guards finite_source.guards_loop
+  apply loop.spec_decr_nat (fun st : store.Store × store.TermId × Usize => inputs.val - st.2.2.val)
+    (fun st => start.val ≤ st.2.2.val ∧ st.2.2.val ≤ inputs.val ∧
+      ReadPost s st.1 (stride * (st.2.2.val - start.val)) ∧ ∃ residual,
+      Repr nm s.nodes.val st.2.1.val (encList (nm none) residual) ∧
+      ∀ tail, residual = guardPrefix st.2.2.val (inputs.val - st.2.2.val) ++ tail →
+        source = guardPrefix start.val total ++ tail)
+  · rintro ⟨current, cursor, next⟩ ⟨hlo, hhi, hp, residual, hre, hpre⟩
+    unfold finite_source.guards_loop.body
+    dsimp only at hlo hhi hp hre hpre ⊢
+    split
+    · have hlt : next.val < inputs.val := by scalar_tac
+      have hlimit : stride * (next.val - start.val) + stride ≤ stride * total := by
+        have he : total - (inputs.val - next.val) = next.val - start.val := by unfold total; omega
+        rw [← he]
+        exact scan_room _ _ _ (by omega) (by unfold total; omega)
+      have hlocal : Room current stride := hp.room (hr.mono hlimit)
+      have done {out : store.Store} {cost : Nat} (h : ReadPost current out cost) (hb : cost ≤ stride) :
+          ReadPost s out (stride * total) := (hp.trans (h.weaken hb)).weaken hlimit
+      step with inspect_spec current cursor hp.inv (hlocal.mono (by unfold stride; omega))
+        as ⟨node, s1, hnode, h1⟩
+      have hfail := done h1 (by unfold stride; omega)
       cases node with
-      | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hfail]
-      | App atom rest =>
-        obtain ⟨guard, residual, hshape, hguard, hrest⟩ := encList_of_app hlist hnode.symm
-        step with inspect_spec s1 atom h1.inv ((hr.next h1.cost (by omega : 1 ≤ _)).mono (by omega))
-          as ⟨node, s2, hnode2, h2⟩
-        have h12 := h1.trans h2
-        have hfail := h12.weaken (by omega : 1 + 1 ≤ 10 * (inputs.val - start.val))
+      | none => simp [WP.spec_ok, hfail]
+      | some node =>
         cases node with
-        | none => simp [WP.spec_ok, hfail]
-        | some node =>
+        | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hfail]
+        | App atom rest =>
+          obtain ⟨guard, suffix, hshape, hguard, hrest⟩ := encList_of_app hre (hp.nodes ▸ hnode.symm)
+          step with inspect_spec s1 atom h1.inv
+            ((hlocal.next h1.cost (by unfold stride; omega : 1 ≤ stride)).mono (by unfold stride; omega))
+            as ⟨node, s2, hnode2, h2⟩
+          have h12 := h1.trans h2
+          have hfail := done h12 (by unfold stride; omega)
           cases node with
-          | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hfail]
-          | App head term =>
-            step with symbol_spec (nm := nm) s2 head sort h2.inv
-              ((hr.next h12.cost (by omega : 1 + 1 ≤ _)).mono (by omega)) as ⟨b, s3, h3, hhead⟩
-            have h13 := h12.trans h3
-            have hfail := h13.weaken (by omega : 1 + 1 + 1 ≤ 10 * (inputs.val - start.val))
-            split
-            · rename_i htrue
-              have hroom : Room s3 (7#usize).val := by
-                apply h13.room
-                exact hr.mono (by scalar_tac)
-              step with variable_spec s3 term 7#usize h3.inv hroom as ⟨v, s4, h4, hterm⟩
-              have h14 := h13.trans h4
-              have hfail := h14.weaken (by scalar_tac : 1 + 1 + 1 + (7#usize).val ≤ 10 * (inputs.val - start.val))
-              cases v with
-              | none => simp [WP.spec_ok, hfail]
-              | some index =>
-                dsimp only
-                split
-                · rename_i he
-                  subst index
-                  step with Usize.add_spec (x := start) (y := 1#usize)
-                    (by scalar_tac) as ⟨next, hn⟩
-                  have hn' : next.val = start.val + 1 := by scalar_tac
-                  have hbudget : 1 + 1 + 1 + (7#usize).val + 10 * (inputs.val - next.val) ≤
-                      10 * (inputs.val - start.val) := by scalar_tac
-                  step with guards_spec s4 rest sort next inputs (h14.repr hrest) hbit h4.inv
-                    (h14.room (hr.mono hbudget)) as ⟨out, final, hp, hh⟩
-                  refine ⟨(h14.trans hp).weaken hbudget, fun tail hout => ?_⟩
-                  obtain ⟨after, ha, hat⟩ := hh tail hout
-                  have hsymbol := h12.nodes ▸ hhead htrue
-                  rw [hbit] at hsymbol
-                  have hvar : Repr nm s.nodes.val term.val (.var start.val) := .var (h13.nodes ▸ hterm _ rfl)
-                  have hpat : guard = .app (.sym "bit") (.var start.val) :=
-                    hguard.unique (.app (h1.nodes ▸ hnode2.symm) hsymbol hvar)
-                  refine ⟨after, ?_, h14.nodes ▸ hat⟩
-                  have hv : inputs.val - start.val = inputs.val - next.val + 1 := by omega
-                  rw [hshape, hpat, ha, hv, guardPrefix_succ, hn']
-                  rfl
-                · simp [WP.spec_ok, hfail]
-            · simp [WP.spec_ok, hfail]
-termination_by inputs.val - start.val
+          | none => simp [WP.spec_ok, hfail]
+          | some node =>
+            cases node with
+            | V0 | VL _ | VR _ | Sym _ | Nil => simp [WP.spec_ok, hfail]
+            | App head term =>
+              step with symbol_spec (nm := nm) s2 head sort h2.inv
+                ((hlocal.next h12.cost (by unfold stride; omega : 1 + 1 ≤ stride)).mono (by unfold stride; omega))
+                as ⟨b, s3, h3, hhead⟩
+              have h13 := h12.trans h3
+              have hfail := done h13 (by unfold stride; omega)
+              split
+              · rename_i htrue
+                step with variable_spec s3 term fuel h3.inv (h13.room hlocal) as ⟨v, s4, h4, hterm⟩
+                have h14 : ReadPost current s4 stride := h13.trans h4
+                have hfail := done h14 (Nat.le_refl _)
+                cases v with
+                | none => simp [WP.spec_ok, hfail]
+                | some index =>
+                  dsimp only
+                  split
+                  · rename_i he
+                    subst index
+                    step with Usize.add_spec (x := next) (y := 1#usize) (by scalar_tac) as ⟨after, ha⟩
+                    have ha' : after.val = next.val + 1 := by scalar_tac
+                    have hcost : stride * (after.val - start.val) =
+                        stride * (next.val - start.val) + stride := by
+                      rw [show after.val - start.val = next.val - start.val + 1 by omega, Nat.mul_succ]
+                    have hsymbol := hp.nodes ▸ h12.nodes ▸ hhead htrue
+                    rw [hbit] at hsymbol
+                    have hvar : Repr nm s.nodes.val term.val (.var next.val) :=
+                      .var (hp.nodes ▸ h13.nodes ▸ hterm _ rfl)
+                    have hpat : guard = .app (.sym "bit") (.var next.val) :=
+                      hguard.unique (.app (hp.nodes ▸ h1.nodes ▸ hnode2.symm) hsymbol hvar)
+                    refine ⟨by omega, by omega, ?_, ⟨suffix, hrest, fun tail ht => ?_⟩, by omega⟩
+                    · rw [hcost]
+                      exact hp.trans h14
+                    · apply hpre
+                      rw [hshape, hpat, ht,
+                        show inputs.val - next.val = inputs.val - after.val + 1 by omega,
+                        guardPrefix_succ, ha']
+                      rfl
+                  · simp [WP.spec_ok, hfail]
+              · simp [WP.spec_ok, hfail]
+    · have he : next.val = inputs.val := by scalar_tac
+      rw [WP.spec_ok]
+      refine ⟨hp.weaken (by rw [he]), fun tail he' => ?_⟩
+      cases he'
+      exact ⟨residual, hpre _ (by simp [he, guardPrefix]), hre⟩
+  · exact ⟨Nat.le_refl _, hstart, ReadPost.refl s hi _, source, hlist, fun _ h => h⟩
+
+/-- The checked common tuple reader's arena allowance. -/
+def spanReadBudget (inputs fuel : Nat) : Nat :=
+  (1 + fuel) * inputs + 1 + 1 + (3 + fuel) * inputs
+
+/-- The shared encoded reader checks both endpoints and removes the exact
+prefix of coordinate guards. -/
+theorem span_tests_spec (s : store.Store) (span : span.Span) (symbols : finite_source.Symbols)
+    (inputs fuel : Usize) {source : Span} (hsy : SymbolsAt nm symbols)
+    (hspan : SpanAt nm s.nodes.val span source) (hi : Inv s) (hr : Room s (spanReadBudget inputs.val fuel.val)) :
+    finite_source.span_tests s span symbols inputs fuel ⦃ out t =>
+      ReadPost s t (spanReadBudget inputs.val fuel.val) ∧ ∀ tail, out = some tail → ∃ rest,
+        source.l = tuplePattern inputs.val ∧ source.r = resultPattern ∧
+        source.c = guards inputs.val ++ rest ∧ Repr nm t.nodes.val tail.val (encList (nm none) rest) ⦄ := by
+  unfold finite_source.span_tests
+  have hb : (1 + fuel.val) * inputs.val + 1 ≤ spanReadBudget inputs.val fuel.val := by
+    unfold spanReadBudget; omega
+  step with tuple_spec s span.l symbols.tuple inputs fuel hsy.tuple hi (hr.mono hb)
+    as ⟨b, s1, h1, hleft⟩
+  have hp := h1.weaken hb
+  split
+  · rename_i htrue
+    have hb : (1 + fuel.val) * inputs.val + 1 + 1 ≤ spanReadBudget inputs.val fuel.val := by
+      unfold spanReadBudget; omega
+    step with symbol_spec (nm := nm) s1 span.r symbols.unit h1.inv (h1.room (hr.mono hb))
+      as ⟨b, s2, h2, hright⟩
+    have h12 := h1.trans h2
+    have hp := h12.weaken hb
+    split
+    · rename_i hunit
+      have hguard : Room s2 ((3 + fuel.val) * (inputs.val - (0#usize).val)) := by
+        apply h12.room
+        exact hr.mono (by simp [spanReadBudget])
+      refine WP.spec_mono (guards_spec s2 span.c symbols.bit 0#usize inputs fuel (h12.repr hspan.c)
+        hsy.bit h2.inv (by scalar_tac) hguard) ?_
+      rintro ⟨out, t⟩ ⟨h3, hsuffix⟩
+      refine ⟨(h12.trans h3).weaken (by simp [spanReadBudget]), fun tail he => ?_⟩
+      obtain ⟨rest, hc, ht⟩ := hsuffix tail he
+      have hunitAt : Repr nm s1.nodes.val span.r.val resultPattern := by
+        simpa [resultPattern, hsy.unit] using hright hunit
+      exact ⟨rest, hspan.l.unique (hleft htrue), hspan.r.unique (h1.nodes ▸ hunitAt),
+        by simpa [guardPrefix_zero] using hc, h3.repr ht⟩
+    · simp [WP.spec_ok, hp]
+  · simp [WP.spec_ok, hp]
 
 private theorem operand_spec (s : store.Store) (term : store.TermId) (symbols : finite_source.Symbols)
     (inputs : Usize) (hsy : SymbolsAt nm symbols) (hi : Inv s) (hr : Room s 8) :
@@ -330,7 +436,7 @@ private theorem operand_spec (s : store.Store) (term : store.TermId) (symbols : 
           exact .sym hn.symm
         · simp [WP.spec_ok, hs]
 
-private theorem binary_sort_spec (hnm : Function.Injective nm) (sorts : Slice sort_decision.Declaration)
+theorem binary_sort_spec (hnm : Function.Injective nm) (sorts : Slice sort_decision.Declaration)
     (S : Sorts) (hS : RwLogVerified.SortDecision.SortsAt nm sorts S) (symbols : finite_source.Symbols)
     (hsy : SymbolsAt nm symbols) : finite_source.binary_sort sorts symbols ⦃ b =>
       b = true → S.lookup "bit" = some bitDeclaration ⦄ := by
@@ -563,50 +669,29 @@ private theorem compile_span_spec (s : store.Store) (span : span.Span) (symbols 
       ReadPost s t (spanBudget inputs.val source) ∧ ∀ index, result = .Ok index → ∃ meaning,
         compileSpan inputs.val source = some meaning ∧ Nonempty (Emitted before out index meaning) ⦄ := by
   unfold finite_source.compile_span
-  have hbase : 8 * inputs.val + 1 ≤ spanBudget inputs.val source := by unfold spanBudget; omega
-  step with tuple_spec s span.l symbols.tuple inputs hsy.tuple hi (hr.mono hbase)
-    as ⟨b, s1, h1, hleft⟩
-  have hp := h1.weaken hbase
-  split
-  · rename_i htrue
-    have hstep : 8 * inputs.val + 1 + 1 ≤ spanBudget inputs.val source := by unfold spanBudget; omega
-    step with symbol_spec (nm := nm) s1 span.r symbols.unit h1.inv (h1.room (hr.mono hstep))
-      as ⟨b, s2, h2, hright⟩
-    have h12 := h1.trans h2
-    have hp := h12.weaken hstep
-    split
-    · rename_i hunit
-      have hguardBudget : 8 * inputs.val + 1 + 1 + 10 * (inputs.val - (0#usize).val) ≤
-          spanBudget inputs.val source := by unfold spanBudget; scalar_tac
-      step with guards_spec s2 span.c symbols.bit 0#usize inputs (h12.repr hspan.c) hsy.bit h2.inv
-        (h12.room (hr.mono hguardBudget)) as ⟨tail, s3, h3, htail⟩
-      have h13 := h12.trans h3
-      have hp := h13.weaken hguardBudget
-      cases tail with
-      | none => simp [WP.spec_ok, hp]
-      | some tail =>
-        dsimp only
-        obtain ⟨rest, hrest, hat⟩ := htail tail rfl
-        have hc : source.c = guards inputs.val ++ rest := by simpa [guardPrefix_zero] using hrest
-        have htest : 8 * inputs.val + 1 + 1 + 10 * (inputs.val - (0#usize).val) + testsBudget rest ≤
-            spanBudget inputs.val source := by
-          rw [spanBudget, testsBudget, testsBudget, hc, List.length_append]
-          scalar_tac
-        refine WP.spec_mono (tests_spec s3 tail symbols inputs gates capacity hsy (h3.repr hat)
-          hrows h3.inv (h13.room (hr.mono htest))) ?_
-        rintro ⟨r, out, rows⟩ ⟨h4, ht⟩
-        refine ⟨(h13.trans h4).weaken htest, fun index he => ?_⟩
-        obtain ⟨meaning, hm, hrows'⟩ := ht index he
-        have hl := hspan.l.unique (hleft htrue)
-        have hunitAt : Repr nm s1.nodes.val span.r.val resultPattern := by
-          simpa [resultPattern, hsy.unit] using hright hunit
-        have hr' := hspan.r.unique (h1.nodes ▸ hunitAt)
-        have hlen : (guards inputs.val).length = inputs.val := by simp [guards]
-        have hpre : source.c.take inputs.val = guards inputs.val := hc ▸ List.take_left' hlen
-        have hsuf : source.c.drop inputs.val = rest := hc ▸ List.drop_left' hlen
-        exact ⟨meaning, by simp [compileSpan, hl, hr', hpre, hsuf, hm], hrows'⟩
-    · simp [WP.spec_ok, hp]
-  · simp [WP.spec_ok, hp]
+  have hguard : spanReadBudget inputs.val (7#usize).val ≤ spanBudget inputs.val source := by
+    unfold spanReadBudget spanBudget
+    scalar_tac
+  step with span_tests_spec s span symbols inputs 7#usize hsy hspan hi (hr.mono hguard)
+    as ⟨tail, s1, h1, htail⟩
+  have hp := h1.weaken hguard
+  cases tail with
+  | none => simp [WP.spec_ok, hp]
+  | some tail =>
+    dsimp only
+    obtain ⟨rest, hl, hr', hc, hat⟩ := htail tail rfl
+    have htest : spanReadBudget inputs.val (7#usize).val + testsBudget rest ≤ spanBudget inputs.val source := by
+      rw [spanReadBudget, spanBudget, testsBudget, testsBudget, hc, List.length_append]
+      scalar_tac
+    refine WP.spec_mono (tests_spec s1 tail symbols inputs gates capacity hsy hat
+      hrows h1.inv (h1.room (hr.mono htest))) ?_
+    rintro ⟨r, out, rows⟩ ⟨h2, ht⟩
+    refine ⟨(h1.trans h2).weaken htest, fun index he => ?_⟩
+    obtain ⟨meaning, hm, hrows'⟩ := ht index he
+    have hlen : (guards inputs.val).length = inputs.val := by simp [guards]
+    have hpre : source.c.take inputs.val = guards inputs.val := hc ▸ List.take_left' hlen
+    have hsuf : source.c.drop inputs.val = rest := hc ▸ List.drop_left' hlen
+    exact ⟨meaning, by simp [compileSpan, hl, hr', hpre, hsuf, hm], hrows'⟩
 
 /-- Bound on arena reads: tuple and guard coordinates, plus the source
 constraint lengths of the compiled spans. -/

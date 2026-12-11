@@ -1,0 +1,410 @@
+//! Typed observations from a validated query snapshot.
+
+use crate::{
+    eval::{Expr, Unfolding},
+    optimization_plan::WordConfig,
+    recurrence_plan::{
+        Compilation as RecurrenceCompilation, Materialization, Membership, Summary, Symbols,
+    },
+    search::Search,
+    store::TermId,
+    word_automata::{CapacityError, SourceObservation},
+    word_grammar::{Compilation, Report},
+};
+
+/// A finite representation of an exact relation from a checked source plan.
+pub enum Family {
+    Words(Report),
+    Recurrence(Summary),
+}
+
+/// An exact final emission and the arena for its original source handles.
+pub struct Complete {
+    family: Family,
+    unfolding: Unfolding,
+}
+
+impl Complete {
+    pub fn family(&self) -> &Family {
+        &self.family
+    }
+
+    /// Test a binary word at the nil input.
+    pub fn accepts_word(&self, word: &[bool]) -> Option<bool> {
+        match &self.family {
+            Family::Words(report) => Some(report.accepts_word(word)),
+            Family::Recurrence(_) => None,
+        }
+    }
+
+    /// Test an original arena term at the nil input. An invalid handle
+    /// remains distinct from a rejected word or a term outside the alphabet.
+    pub fn classify_output(&mut self, output: TermId) -> Option<SourceObservation> {
+        match &self.family {
+            Family::Words(report) => Some(self.unfolding.classify_word_output(report, output)),
+            Family::Recurrence(_) => None,
+        }
+    }
+
+    /// Check numeric endpoints for a recurrence report.
+    pub fn accepts_numeric(&self, left: usize, right: usize) -> Option<bool> {
+        match &self.family {
+            Family::Recurrence(summary) => Some(summary.contains(left, right)),
+            Family::Words(_) => None,
+        }
+    }
+
+    /// Classify original arena terms using a capped numeral conversion.
+    pub fn classify_recurrence(
+        &mut self,
+        left: TermId,
+        right: TermId,
+        conversion_limit: usize,
+    ) -> Option<Membership> {
+        match &self.family {
+            Family::Recurrence(summary) => Some(self.unfolding.classify_recurrence_pair(
+                summary,
+                left,
+                right,
+                conversion_limit,
+            )),
+            Family::Words(_) => None,
+        }
+    }
+
+    /// Render one chosen recurrence member within the conversion limit.
+    pub fn materialize_recurrence(
+        &mut self,
+        right: usize,
+        conversion_limit: usize,
+    ) -> Option<Materialization> {
+        match &self.family {
+            Family::Recurrence(summary) => Some(self.unfolding.materialize_recurrence_pair(
+                summary,
+                right,
+                conversion_limit,
+            )),
+            Family::Words(_) => None,
+        }
+    }
+
+    /// An observation limit leaves the exact report available for membership.
+    pub fn is_empty(&self, pair_capacity: usize) -> Result<bool, CapacityError> {
+        match &self.family {
+            Family::Words(report) => report.is_empty(pair_capacity),
+            Family::Recurrence(_) => Ok(false),
+        }
+    }
+
+    /// Recover the arena and cached definitions for another query.
+    pub fn into_unfolding(self) -> Unfolding {
+        self.unfolding
+    }
+}
+
+/// Starting a valid query emits a complete family or returns a cursor to
+/// resume with `Search::advance_optimized` and the chosen plan settings.
+pub enum Start {
+    Complete(Complete),
+    Pending(Search),
+    Invalid(Unfolding),
+}
+
+fn start_word_checked(unfolding: Unfolding, query: Expr, word: Option<WordConfig<'_>>) -> Start {
+    match word {
+        Some(WordConfig::Grammar {
+            symbols,
+            states,
+            state_capacity,
+        }) => {
+            let (compiled, unfolding) =
+                unfolding.try_word_report(&query, symbols, states, state_capacity);
+            match compiled {
+                Compilation::Exact(report) => Start::Complete(Complete {
+                    family: Family::Words(report),
+                    unfolding,
+                }),
+                Compilation::Unsupported | Compilation::StateLimit => {
+                    Start::Pending(Search::new(unfolding, query))
+                }
+            }
+        }
+        _ => Start::Pending(Search::new(unfolding, query)),
+    }
+}
+
+pub fn start(unfolding: Unfolding, query: Expr, word: Option<WordConfig<'_>>) -> Start {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return Start::Invalid(unfolding);
+    }
+    start_word_checked(unfolding, query, word)
+}
+
+/// Source symbols and the maximum number of unary constructors in a stride.
+#[derive(Clone, Copy)]
+pub struct RecurrenceConfig {
+    pub symbols: Symbols,
+    pub stride_limit: usize,
+}
+
+/// Validate one snapshot, then try the enabled exact plans in order.
+pub fn start_plans(
+    unfolding: Unfolding,
+    query: Expr,
+    recurrence: Option<RecurrenceConfig>,
+    word: Option<WordConfig<'_>>,
+) -> Start {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return Start::Invalid(unfolding);
+    }
+    let Some(recurrence) = recurrence else {
+        return start_word_checked(unfolding, query, word);
+    };
+    let (compiled, unfolding) =
+        unfolding.try_recurrence_report(&query, recurrence.symbols, recurrence.stride_limit);
+    match compiled {
+        RecurrenceCompilation::Complete(summary) => Start::Complete(Complete {
+            family: Family::Recurrence(summary),
+            unfolding,
+        }),
+        RecurrenceCompilation::Unsupported | RecurrenceCompilation::CapacityLimit => {
+            start_word_checked(unfolding, query, word)
+        }
+    }
+}
+
+/// Start with the checked unary recurrence plan and retain the normal
+/// optimized cursor if the plan declines.
+pub fn start_recurrence(
+    unfolding: Unfolding,
+    query: Expr,
+    symbols: Symbols,
+    stride_limit: usize,
+) -> Start {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return Start::Invalid(unfolding);
+    }
+    let (compiled, unfolding) = unfolding.try_recurrence_report(&query, symbols, stride_limit);
+    match compiled {
+        RecurrenceCompilation::Complete(summary) => Start::Complete(Complete {
+            family: Family::Recurrence(summary),
+            unfolding,
+        }),
+        RecurrenceCompilation::Unsupported | RecurrenceCompilation::CapacityLimit => {
+            Start::Pending(Search::new(unfolding, query))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        eval::Answers,
+        optimization_plan::Config,
+        search::SearchStep,
+        span::Span,
+        store::{Node, Store},
+        word_plan::WordSymbols,
+    };
+
+    const SYMBOLS: WordSymbols = WordSymbols {
+        nil: 10,
+        zero: 11,
+        one: 12,
+    };
+
+    fn prefix(arena: &mut Store, symbol: u32, successor: usize) -> Expr {
+        let symbol = arena.alloc(Node::Sym(symbol));
+        let variable = arena.root();
+        let out = arena.alloc(Node::App(symbol, variable));
+        let constraints = arena.alloc(Node::Nil);
+        Expr::Seq(
+            Box::new(Expr::Call(successor)),
+            Box::new(Expr::Span(Span {
+                l: variable,
+                r: out,
+                c: constraints,
+            })),
+        )
+    }
+
+    fn single_state() -> (Unfolding, Expr, TermId) {
+        let mut arena = Store::new();
+        let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let constraints = arena.alloc(Node::Nil);
+        let seed = Expr::Span(Span {
+            l: nil,
+            r: nil,
+            c: constraints,
+        });
+        let zero = prefix(&mut arena, SYMBOLS.zero, 0);
+        let one = prefix(&mut arena, SYMBOLS.one, 0);
+        let body = Expr::Or(
+            Box::new(seed),
+            Box::new(Expr::Or(Box::new(zero), Box::new(one))),
+        );
+        let query = Expr::And(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
+        (Unfolding::new(arena, vec![body]), query, nil)
+    }
+
+    fn word_plan(state_capacity: usize) -> WordConfig<'static> {
+        WordConfig::Grammar {
+            symbols: SYMBOLS,
+            states: &[0],
+            state_capacity,
+        }
+    }
+
+    #[test]
+    fn emits_an_infinite_family_and_consumes_it_directly() {
+        let (unfolding, q, nil) = single_state();
+        let Start::Complete(mut report) = start(unfolding, q, Some(word_plan(1))) else {
+            panic!("checked one-state grammar should emit a complete report");
+        };
+        assert!(matches!(report.family(), Family::Words(_)));
+        assert_eq!(report.is_empty(0), Err(CapacityError::PairLimit));
+        assert_eq!(report.accepts_word(&[true; 240]), Some(true));
+        assert_eq!(
+            report.classify_output(nil),
+            Some(SourceObservation::Classified(true))
+        );
+        assert_eq!(report.is_empty(1), Ok(false));
+        assert!(matches!(
+            start(report.into_unfolding(), Expr::Zero, None),
+            Start::Pending(_)
+        ));
+    }
+
+    fn recurrence() -> (Unfolding, TermId) {
+        let mut arena = Store::new();
+        let zero = arena.alloc(Node::Sym(10));
+        let successor = arena.alloc(Node::Sym(11));
+        let constraints = arena.alloc(Node::Nil);
+        let variable = arena.root();
+        let once = arena.alloc(Node::App(successor, variable));
+        let twice = arena.alloc(Node::App(successor, once));
+        let seed = Expr::Span(Span {
+            l: zero,
+            r: zero,
+            c: constraints,
+        });
+        let edge = Expr::Span(Span {
+            l: variable,
+            r: twice,
+            c: constraints,
+        });
+        let body = Expr::Or(
+            Box::new(seed),
+            Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(edge))),
+        );
+        (Unfolding::new(arena, vec![body]), zero)
+    }
+
+    #[test]
+    fn emits_and_consumes_an_exact_recurrence_family() {
+        let symbols = Symbols {
+            zero: 10,
+            successor: 11,
+        };
+        let (unfolding, _) = recurrence();
+        assert!(matches!(
+            start_recurrence(unfolding, Expr::Call(0), symbols, 1),
+            Start::Pending(_)
+        ));
+        let (unfolding, zero) = recurrence();
+        let Start::Complete(mut report) = start_recurrence(unfolding, Expr::Call(0), symbols, 2)
+        else {
+            panic!("two unary constructors fit the stride budget");
+        };
+        assert!(matches!(report.family(), Family::Recurrence(_)));
+        assert_eq!(report.accepts_numeric(0, 800_000), Some(true));
+        assert_eq!(report.accepts_numeric(0, 799_999), Some(false));
+        assert_eq!(report.accepts_word(&[]), None);
+        assert_eq!(report.is_empty(0), Ok(false));
+        assert!(matches!(
+            report.materialize_recurrence(4, 3),
+            Some(Materialization::CapacityLimit)
+        ));
+        let Some(Materialization::Pair(_, end)) = report.materialize_recurrence(4, 4) else {
+            panic!("four constructors fit the materialization budget");
+        };
+        assert_eq!(
+            report.classify_recurrence(zero, end, 3),
+            Some(Membership::CapacityLimit)
+        );
+        assert_eq!(
+            report.classify_recurrence(zero, end, 4),
+            Some(Membership::Decided(true))
+        );
+    }
+
+    #[test]
+    fn tries_independent_plans_after_one_source_check() {
+        let options = Some(RecurrenceConfig {
+            symbols: Symbols {
+                zero: 10,
+                successor: 11,
+            },
+            stride_limit: 2,
+        });
+        let (unfolding, _) = recurrence();
+        let Start::Complete(summary) =
+            start_plans(unfolding, Expr::Call(0), options, Some(word_plan(1)))
+        else {
+            panic!("the explicit recurrence plan should succeed");
+        };
+        assert_eq!(summary.accepts_numeric(0, 200), Some(true));
+
+        let (unfolding, query, _) = single_state();
+        let Start::Complete(summary) = start_plans(unfolding, query, options, Some(word_plan(1)))
+        else {
+            panic!("the word plan should succeed after the recurrence declines");
+        };
+        assert_eq!(summary.accepts_word(&[true; 8]), Some(true));
+
+        let (unfolding, query, _) = single_state();
+        assert!(matches!(
+            start_plans(unfolding, query, options, Some(word_plan(0))),
+            Start::Pending(_)
+        ));
+        let unfolding = Unfolding::new(Store::new(), Vec::new());
+        assert!(matches!(
+            start_plans(unfolding, Expr::Call(1), options, Some(word_plan(1))),
+            Start::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn keeps_a_cursor_on_decline_and_reports_invalid_source_separately() {
+        let (unfolding, q, _) = single_state();
+        assert!(matches!(
+            start(unfolding, q, Some(word_plan(0))),
+            Start::Pending(_)
+        ));
+        let unfolding = Unfolding::new(Store::new(), Vec::new());
+        let Start::Invalid(unfolding) = start(unfolding, Expr::Call(1), Some(word_plan(1))) else {
+            panic!("an undefined call must fail validation");
+        };
+        let Start::Pending(search) = start(unfolding, Expr::Zero, Some(word_plan(1))) else {
+            panic!("the unsupported query should retain a resumable cursor");
+        };
+        let config = Config {
+            root_fuel: 0,
+            pair_capacity: 0,
+            boolean: None,
+            word: Some(word_plan(1)),
+        };
+        assert!(matches!(
+            search.advance_optimized(&[], config),
+            SearchStep::Complete {
+                depth: 0,
+                answers: Answers::Nil,
+                ..
+            }
+        ));
+    }
+}

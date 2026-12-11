@@ -26,7 +26,7 @@ def Slot.factor : Slot → List Bool
   | .fixed bit => [bit]
   | .conflict => []
 
-private def Slot.pin (slot : Slot) (required : Bool) : Slot :=
+def Slot.pin (slot : Slot) (required : Bool) : Slot :=
   match slot with
   | .free => .fixed required
   | .fixed previous => if previous = required then slot else .conflict
@@ -196,7 +196,7 @@ private theorem readPin_sound {n : Nat} {p : Pat} {pin : Pin n} (h : readPin n p
   obtain ⟨index, value⟩ := pin
   cases value <;> simp [Pin.source, FiniteSource.pin, readPin, index.isLt]
 
-private def readPins (n : Nat) : List Pat → Option (List (Pin n))
+def readPins (n : Nat) : List Pat → Option (List (Pin n))
   | [] => some []
   | p :: ps => do
     let pin ← readPin n p
@@ -218,7 +218,7 @@ private theorem readPins_sound {n : Nat} {cs : List Pat} {pins : List (Pin n)}
         subst pins
         exact congrArg₂ List.cons (readPin_sound hc) (ih hrs)
 
-@[simp] private theorem readPins_sources {n : Nat} (pins : List (Pin n)) :
+@[simp] theorem readPins_sources {n : Nat} (pins : List (Pin n)) :
     readPins n (pins.map Pin.source) = some pins := by
   induction pins with
   | nil => rfl

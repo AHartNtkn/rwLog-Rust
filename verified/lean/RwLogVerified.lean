@@ -44,3 +44,7 @@ import RwLogVerified.RevisionReuse
 import RwLogVerified.SearchRoot
 import RwLogVerified.SearchBoolean
 import RwLogVerified.SearchOptimized
+import RwLogVerified.RecurrencePlan
+import RwLogVerified.AnswerEntry
+import RwLogVerified.ContextGrammar
+import RwLogVerified.FiniteProductPlan

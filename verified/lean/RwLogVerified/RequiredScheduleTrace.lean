@@ -132,7 +132,7 @@ private theorem policy_budget_positive (nil : Sym) (P : Program) (q : Rel)
   | succ fuel ih =>
     have hz : depth ≠ 0 := Nat.ne_of_gt hdepth
     rw [SearchPolicy.prefixBudget, SearchPolicy.prefixBudget, ih (depth + 1) (by omega)]
-    cases implementation <;> simp [policy, wordPolicy, plannedPolicy, hz]
+    cases implementation <;> simp [policy, OptimizationPlan.policy, trianglePolicy, wordPolicy, plannedPolicy, hz]
 
 private theorem protected_extend {P : Program} {q : Rel} (base : SearchPolicy P q)
     (stepPolicy : SearchPolicy P q) (first : search.Search) (event : search.SearchStep)
@@ -232,7 +232,7 @@ Only protected native events appear in the projection. Machine limits are
 kept separate from completion and preserve their resumable cursor. -/
 theorem observe_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     {P : Program} {q : Rel} (state : Scheduled) (slots : Usize)
-    (hs : ScheduledAt nm names P q state) (hsyms : PolicySymbolsAt nm state.policy)
+    (hs : ScheduledAt nm names P q state) (hsyms : PolicySymbolsAt nm P state.policy)
     (hdepth : state.required.depth.val + availableVisits state.slot.val slots.val ≤ Usize.max + 1)
     (hroom : Room state.required.unfolding.arena (arenaBudget (nm none) P q state slots.val)) :
     required_schedule_trace.observe state slots ⦃ trace =>
@@ -399,7 +399,7 @@ theorem PrefixCorrect.exact_completion {P : Program} {q : Rel} {state : Schedule
 native scheduler. Machine slot representability and arena room are explicit. -/
 theorem observe_preserves_pinned_completion (hnm : Function.Injective nm)
     (hnames : Function.Injective names) {P : Program} {q : Rel} (state : Scheduled)
-    (hs : ScheduledAt nm names P q state) (hsyms : PolicySymbolsAt nm state.policy)
+    (hs : ScheduledAt nm names P q state) (hsyms : PolicySymbolsAt nm P state.policy)
     (hslot : state.slot.val = 0) (hdepth : state.required.depth.val = 0)
     (hreference : Epoch1.Reference.Terminates (Epoch1.ofProgram P) (Epoch1.ofRel q)) :
     ∃ requiredSteps : Nat, ∀ slots : Usize, slots.val = 2 * requiredSteps →

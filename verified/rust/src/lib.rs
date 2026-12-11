@@ -1,10 +1,13 @@
 //! A runnable span evaluator translated to Lean by Charon and Aeneas.
 
+pub mod answer;
+pub mod context_grammar;
 pub mod eval;
 pub mod epoch_complete;
 pub mod finite_closure;
 pub mod finite_factors;
 pub mod finite_plan;
+pub mod finite_product_plan;
 pub mod finite_solver;
 pub mod finite_source;
 pub mod grade_buckets;
@@ -16,6 +19,7 @@ pub mod portfolio;
 pub mod producer_streams;
 pub mod productivity;
 pub mod productivity_infer;
+pub mod recurrence_plan;
 pub mod required_schedule;
 pub mod required_schedule_trace;
 pub mod revision_reuse;
