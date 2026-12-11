@@ -51,3 +51,5 @@ import RwLog.Optimized.RankedAnswers
 import RwLog.Optimized.CanonicalMaps
 import RwLog.Optimized.IndependentClosure
 import RwLog.Optimized.SubtermAvoidance
+import RwLog.Optimized.GroundCanonicalMaps
+import RwLog.Optimized.DeltaJoin

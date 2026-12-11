@@ -351,3 +351,37 @@ info: 'RwLog.Optimized.FiniteProductPlan.incremental_source_restrict' depends on
 
 /-- info: 'RwLog.Optimized.SubtermAvoidance.Machine.states_card' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.SubtermAvoidance.Machine.states_card
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.compareGround_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GroundCanonicalMaps.compareGround_eq
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.compareGround_lt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GroundCanonicalMaps.compareGround_lt
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.structuralLT_trans' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GroundCanonicalMaps.structuralLT_trans
+
+/-- info: 'RwLog.Optimized.GroundCanonicalMaps.SourceMap.union_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.GroundCanonicalMaps.SourceMap.union_exact
+
+/--
+info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact
+
+/-- info: 'RwLog.Optimized.DeltaJoin.owners_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.owners_exact
+
+/-- info: 'RwLog.Optimized.DeltaJoin.owners_disjoint_history' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.owners_disjoint_history
+
+/-- info: 'RwLog.Optimized.DeltaJoin.evaluate_attempts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.evaluate_attempts
+
+/-- info: 'RwLog.Optimized.DeltaJoin.attempts_le_uniform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.attempts_le_uniform
+
+/-- info: 'RwLog.Optimized.DeltaJoin.prefixProbes_le_uniform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.prefixProbes_le_uniform
