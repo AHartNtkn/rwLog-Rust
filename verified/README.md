@@ -5,6 +5,9 @@ constraints. `eval::Unfolding` owns a program snapshot and arena. Each call to
 `evaluate` takes a query and a depth and returns exact spans, a completion flag,
 and the updated snapshot. Later calls reuse previously evaluated definitions at
 the same depth, including subproblems shared by different depth requests.
+`evaluate_graded` returns spans with their source proof weights at the requested
+budget. `evaluate_certified` can finish an empty query early when the supplied
+Boolean flags pass the productivity check.
 
 Run the recursive counting example and tests from the repository root.
 

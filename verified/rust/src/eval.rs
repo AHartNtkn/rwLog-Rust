@@ -241,6 +241,42 @@ impl Unfolding {
         )
     }
 
+    /// Try an emptiness certificate before unfolding the query.
+    pub fn evaluate_certified(
+        self,
+        depth: usize,
+        query: &Expr,
+        flags: &[bool],
+    ) -> ((Answers, bool), Self) {
+        if crate::productivity::certifies_empty(&self.definitions, flags, query) {
+            ((Answers::Nil, true), self)
+        } else {
+            self.evaluate(depth, query)
+        }
+    }
+
+    /// Evaluate a source proof budget in the same arena and program snapshot.
+    pub fn evaluate_graded(
+        self,
+        budget: usize,
+        query: &Expr,
+    ) -> (crate::graded::GradedAnswers, Self) {
+        let Self {
+            definitions,
+            mut arena,
+            memo,
+        } = self;
+        let answers = crate::graded::graded_answers(&mut arena, &definitions, budget, query);
+        (
+            answers,
+            Self {
+                definitions,
+                arena,
+                memo,
+            },
+        )
+    }
+
     /// Arena operations charged so far.
     pub fn ticks(&self) -> u64 {
         self.arena.ticks()

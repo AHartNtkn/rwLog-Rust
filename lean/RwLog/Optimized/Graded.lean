@@ -185,6 +185,93 @@ theorem mem_gradedAnswers_weaken {P : Program} {lo hi : Nat} {q : Rel} {x : Grad
   simp only [mem_gradedAnswers]
   exact ⟨fun ⟨h, hw⟩ => ⟨⟨h, hw.trans hbound⟩, hw⟩, fun ⟨⟨h, _⟩, hw⟩ => ⟨h, hw⟩⟩
 
+/-- Reuse a completed higher budget by selecting its proven grades in order. -/
+def selectGrade (budget : Nat) (spans : List GradedSpan) : List GradedSpan :=
+  spans.filter fun entry => decide (entry.1 ≤ budget)
+
+private def combineRow (budget : Nat) (op : Span → Span → Option Span)
+    (a : GradedSpan) (right : List GradedSpan) : List GradedSpan :=
+  combineGraded budget op [a] right
+
+private theorem selectGrade_row {lo hi : Nat} (hbound : lo ≤ hi)
+    (op : Span → Span → Option Span) (a : GradedSpan) (bs : List GradedSpan) :
+    selectGrade lo (combineRow hi op a bs) =
+      if a.1 ≤ lo then combineRow lo op a (selectGrade lo bs) else [] := by
+  induction bs with
+  | nil => simp [selectGrade, combineRow, combineGraded]
+  | cons b bs ih =>
+    unfold combineRow combineGraded at ih ⊢
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at ih ⊢
+    by_cases ha : a.1 ≤ lo
+    · rw [ite_eq_left ha] at ih ⊢
+      unfold selectGrade at ih ⊢
+      by_cases hb : b.1 ≤ lo <;>
+        by_cases hw : a.1 + b.1 ≤ lo <;> by_cases hv : a.1 + b.1 ≤ hi <;>
+        try omega
+      all_goals
+        cases hOp : op a.2 b.2 <;> simp [hb, hw, hv, hOp, ih]
+    · rw [ite_eq_right ha] at ih ⊢
+      unfold selectGrade at ih ⊢
+      have hn : ¬ a.1 + b.1 ≤ lo := by omega
+      by_cases hv : a.1 + b.1 ≤ hi <;>
+        cases hOp : op a.2 b.2 <;> simp [hv, hn, hOp, ih]
+
+private theorem selectGrade_combine {lo hi : Nat} (hbound : lo ≤ hi)
+    (op : Span → Span → Option Span) (as₁ as₂ : List GradedSpan) :
+    selectGrade lo (combineGraded hi op as₁ as₂) =
+      combineGraded lo op (selectGrade lo as₁) (selectGrade lo as₂) := by
+  induction as₁ with
+  | nil => rfl
+  | cons a rest ih =>
+    have h := selectGrade_row hbound op a as₂
+    unfold combineRow combineGraded at h
+    simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at h
+    unfold combineGraded at ih ⊢
+    simp only [List.flatMap_cons]
+    dsimp [selectGrade] at h ih ⊢
+    rw [List.filter_append, h, ih]
+    by_cases ha : a.1 ≤ lo <;> simp [ha]
+
+theorem selectGrade_gradedAnswers (P : Program) (lo hi : Nat) (q : Rel) (hbound : lo ≤ hi) :
+    selectGrade lo (gradedAnswers P hi q) = gradedAnswers P lo q := by
+  cases q with
+  | zero => simp [gradedAnswers, selectGrade]
+  | span s =>
+    simp only [gradedAnswers]
+    by_cases hl : 1 ≤ lo
+    · have hh := hl.trans hbound
+      simp [hl, hh, selectGrade]
+    · by_cases hh : 1 ≤ hi <;> simp [hl, hh, selectGrade]
+  | or a b =>
+    simp only [gradedAnswers, selectGrade, List.filter_append]
+    congr 1
+    · exact selectGrade_gradedAnswers P lo hi a hbound
+    · exact selectGrade_gradedAnswers P lo hi b hbound
+  | seq a b =>
+    rw [gradedAnswers, gradedAnswers, selectGrade_combine hbound,
+      selectGrade_gradedAnswers P lo hi a hbound, selectGrade_gradedAnswers P lo hi b hbound]
+  | and a b =>
+    rw [gradedAnswers, gradedAnswers, selectGrade_combine hbound,
+      selectGrade_gradedAnswers P lo hi a hbound, selectGrade_gradedAnswers P lo hi b hbound]
+  | conv a =>
+    simp only [gradedAnswers, selectGrade, List.filter_map, Function.comp_def]
+    exact congrArg (List.map fun (x : GradedSpan) => (x.1, x.2.swap))
+      (selectGrade_gradedAnswers P lo hi a hbound)
+  | call n =>
+    cases hi with
+    | zero =>
+      have : lo = 0 := by omega
+      simp [this, gradedAnswers, selectGrade]
+    | succ hi =>
+      cases lo with
+      | zero =>
+        simp [gradedAnswers, selectGrade, List.filter_map, Function.comp_def]
+      | succ lo =>
+        simp only [gradedAnswers, selectGrade, List.filter_map, Function.comp_def, Nat.succ_le_succ_iff]
+        exact congrArg (List.map fun (x : GradedSpan) => (x.1 + 1, x.2))
+          (selectGrade_gradedAnswers P lo hi (P.body n) (by omega))
+termination_by (hi, sizeOf q)
+
 def levelPairs (P : Program) (budget : Nat) (q : Rel) : PRel :=
   Answer.pairs P.sorts.interp ((gradedAnswers P budget q).map Prod.snd)
 

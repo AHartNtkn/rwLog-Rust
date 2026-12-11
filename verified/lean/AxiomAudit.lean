@@ -33,3 +33,18 @@ import RwLog.Naive.Correct
 
 /-- info: 'RwLogVerified.memoized_round_covers_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.memoized_round_covers_reference
+
+/-- info: 'RwLogVerified.certifies_empty_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.certifies_empty_sound
+
+/-- info: 'RwLogVerified.unfolding_evaluate_certified_observation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.unfolding_evaluate_certified_observation
+
+/-- info: 'RwLogVerified.unfolding_evaluate_graded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.unfolding_evaluate_graded_spec
+
+/-- info: 'RwLogVerified.TermView.read_force_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.TermView.read_force_spec
+
+/-- info: 'RwLogVerified.FiniteFactors.singleton_of_fixed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteFactors.singleton_of_fixed_spec

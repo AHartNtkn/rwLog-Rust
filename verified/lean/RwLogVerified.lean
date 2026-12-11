@@ -2,3 +2,8 @@ import RwLogVerified.Eval
 import RwLogVerified.Memo
 import RwLogVerified.UnaryContext
 import RwLogVerified.MemoObservation
+import RwLogVerified.Productivity
+import RwLogVerified.CheckedEvaluation
+import RwLogVerified.TermView
+import RwLogVerified.Graded
+import RwLogVerified.FiniteFactors

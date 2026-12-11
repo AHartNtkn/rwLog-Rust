@@ -160,11 +160,82 @@ structure eval.Unfolding where
   arena : store.Store
   memo : eval.Memo
 
+/-- [rwlog_core::graded::Operation]
+    Source: 'src/graded.rs', lines 65:0-68:1 -/
+@[discriminant isize]
+inductive graded.Operation where
+| Compose : graded.Operation
+| Meet : graded.Operation
+
+/-- [rwlog_core::graded::GradedAnswers]
+    Source: 'src/graded.rs', lines 10:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive graded.GradedAnswers where
+| Nil : graded.GradedAnswers
+| Cons :
+  Std.Usize →
+  span.Span →
+  graded.GradedAnswers →
+  graded.GradedAnswers
+
+/-- [rwlog_core::finite_factors::BoolDomain]
+    Source: 'src/finite_factors.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant u8]
+inductive finite_factors.BoolDomain where
+| Empty : finite_factors.BoolDomain
+| OnlyFalse : finite_factors.BoolDomain
+| OnlyTrue : finite_factors.BoolDomain
+| Both : finite_factors.BoolDomain
+
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1
     Visibility: public -/
 structure unary_context.Context where
   constructor : Std.U32
   depth : Std.U64
+
+/-- [rwlog_core::term_view::Template]
+    Source: 'src/term_view.rs', lines 9:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive term_view.Template where
+| Slot : Std.U32 → term_view.Template
+| Symbol : Std.U32 → term_view.Template
+| App : Std.Usize → Std.Usize → term_view.Template
+| Uniform : unary_context.Context → Std.Usize → term_view.Template
+
+/-- [rwlog_core::term_view::ScopedVar]
+    Source: 'src/term_view.rs', lines 17:0-20:1
+    Visibility: public -/
+structure term_view.ScopedVar where
+  scope : Std.Usize
+  slot : Std.U32
+
+/-- [rwlog_core::term_view::Location]
+    Source: 'src/term_view.rs', lines 23:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive term_view.Location where
+| Template : Std.Usize → term_view.Location
+| Symbol : Std.U32 → term_view.Location
+| Uniform : unary_context.Context → Std.Usize → term_view.Location
+
+/-- [rwlog_core::term_view::View]
+    Source: 'src/term_view.rs', lines 30:0-33:1
+    Visibility: public -/
+structure term_view.View where
+  location : term_view.Location
+  scope : Std.Usize
+
+/-- [rwlog_core::term_view::Head]
+    Source: 'src/term_view.rs', lines 35:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive term_view.Head where
+| Var : term_view.ScopedVar → term_view.Head
+| Symbol : Std.U32 → term_view.Head
+| App : term_view.View → term_view.View → term_view.Head
 
 end rwlog_core

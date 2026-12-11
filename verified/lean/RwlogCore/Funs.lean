@@ -884,6 +884,262 @@ def eval.Unfolding.evaluate
     eval.run_memoized self.arena s depth query self.memo
   ok ((answers, closed), { self with arena, memo })
 
+/-- [rwlog_core::productivity::possible]:
+    Source: 'src/productivity.rs', lines 5:0-16:1 -/
+def productivity.possible
+  (flags : Slice Bool) (query : eval.Expr) : Result Bool := do
+  match query with
+  | eval.Expr.Zero => ok false
+  | eval.Expr.Span _ => ok true
+  | eval.Expr.Or left right =>
+    let b ← productivity.possible flags left
+    if b
+    then ok true
+    else productivity.possible flags right
+  | eval.Expr.Seq left right =>
+    let b ← productivity.possible flags left
+    if b
+    then productivity.possible flags right
+    else ok false
+  | eval.Expr.And left right =>
+    let b ← productivity.possible flags left
+    if b
+    then productivity.possible flags right
+    else ok false
+  | eval.Expr.Conv inner => productivity.possible flags inner
+  | eval.Expr.Call index =>
+    let i := Slice.len flags
+    if index < i
+    then Slice.index_usize flags index
+    else ok false
+partial_fixpoint
+
+/-- [rwlog_core::productivity::check_suffix]:
+    Source: 'src/productivity.rs', lines 18:0-26:1 -/
+def productivity.check_suffix
+  (definitions : Slice eval.Expr) (flags : Slice Bool) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len definitions
+  if index >= i
+  then ok true
+  else
+    let i1 := Slice.len flags
+    if index >= i1
+    then ok false
+    else
+      let b ← Slice.index_usize flags index
+      if b
+      then
+        let i2 ← index + 1#usize
+        productivity.check_suffix definitions flags i2
+      else
+        let e ← Slice.index_usize definitions index
+        let b1 ← productivity.possible flags e
+        if b1
+        then ok false
+        else
+          let i2 ← index + 1#usize
+          productivity.check_suffix definitions flags i2
+partial_fixpoint
+
+/-- [rwlog_core::productivity::certifies_empty]:
+    Source: 'src/productivity.rs', lines 30:0-34:1
+    Visibility: public -/
+def productivity.certifies_empty
+  (definitions : Slice eval.Expr) (flags : Slice Bool) (query : eval.Expr) :
+  Result Bool
+  := do
+  let b ← productivity.possible flags query
+  if b
+  then ok false
+  else
+    let i := Slice.len flags
+    let i1 := Slice.len definitions
+    if i = i1
+    then productivity.check_suffix definitions flags 0#usize
+    else ok false
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_certified]:
+    Source: 'src/eval.rs', lines 245:4-256:5
+    Visibility: public -/
+def eval.Unfolding.evaluate_certified
+  (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr)
+  (flags : Slice Bool) :
+  Result ((eval.Answers × Bool) × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let b ← productivity.certifies_empty s flags query
+  if b
+  then ok ((eval.Answers.Nil, true), self)
+  else eval.Unfolding.evaluate self depth query
+
+/-- [rwlog_core::graded::apply_operation]:
+    Source: 'src/graded.rs', lines 70:0-75:1 -/
+def graded.apply_operation
+  (arena : store.Store) (op : graded.Operation) (first : span.Span)
+  (second : span.Span) :
+  Result ((Option span.Span) × store.Store)
+  := do
+  match op with
+  | graded.Operation.Compose => span.compose arena first second
+  | graded.Operation.Meet => span.meet arena first second
+
+/-- [rwlog_core::graded::joint_grade]:
+    Source: 'src/graded.rs', lines 53:0-62:1 -/
+def graded.joint_grade
+  (budget : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if left > budget
+  then ok none
+  else
+    let i ← budget - left
+    if right > i
+    then ok none
+    else let i1 ← left + right
+         ok (some i1)
+
+/-- [rwlog_core::graded::row]:
+    Source: 'src/graded.rs', lines 77:0-101:1 -/
+def graded.row
+  (arena : store.Store) (op : graded.Operation) (budget : Std.Usize)
+  (left_grade : Std.Usize) (left : span.Span) (right : graded.GradedAnswers) :
+  Result (graded.GradedAnswers × store.Store)
+  := do
+  match right with
+  | graded.GradedAnswers.Nil => ok (graded.GradedAnswers.Nil, arena)
+  | graded.GradedAnswers.Cons right_grade value rest =>
+    let o ← graded.joint_grade budget left_grade right_grade
+    match o with
+    | none => graded.row arena op budget left_grade left rest
+    | some grade =>
+      let (candidate, arena1) ← graded.apply_operation arena op left value
+      let (tail, arena2) ← graded.row arena1 op budget left_grade left rest
+      match candidate with
+      | none => ok (tail, arena2)
+      | some value1 => ok (graded.GradedAnswers.Cons grade value1 tail, arena2)
+partial_fixpoint
+
+/-- [rwlog_core::graded::append]:
+    Source: 'src/graded.rs', lines 15:0-22:1 -/
+def graded.append
+  (left : graded.GradedAnswers) (right : graded.GradedAnswers) :
+  Result graded.GradedAnswers
+  := do
+  match left with
+  | graded.GradedAnswers.Nil => ok right
+  | graded.GradedAnswers.Cons grade value rest =>
+    let ga ← graded.append rest right
+    ok (graded.GradedAnswers.Cons grade value ga)
+partial_fixpoint
+
+/-- [rwlog_core::graded::product]:
+    Source: 'src/graded.rs', lines 103:0-118:1 -/
+def graded.product
+  (arena : store.Store) (op : graded.Operation) (budget : Std.Usize)
+  (left : graded.GradedAnswers) (right : graded.GradedAnswers) :
+  Result (graded.GradedAnswers × store.Store)
+  := do
+  match left with
+  | graded.GradedAnswers.Nil => ok (graded.GradedAnswers.Nil, arena)
+  | graded.GradedAnswers.Cons grade value rest =>
+    let (head, arena1) ← graded.row arena op budget grade value right
+    let (tail, arena2) ← graded.product arena1 op budget rest right
+    let ga ← graded.append head tail
+    ok (ga, arena2)
+partial_fixpoint
+
+/-- [rwlog_core::graded::charge_call]:
+    Source: 'src/graded.rs', lines 39:0-51:1 -/
+def graded.charge_call
+  (budget : Std.Usize) (answers : graded.GradedAnswers) :
+  Result graded.GradedAnswers
+  := do
+  match answers with
+  | graded.GradedAnswers.Nil => ok graded.GradedAnswers.Nil
+  | graded.GradedAnswers.Cons grade value rest =>
+    let tail ← graded.charge_call budget rest
+    if grade < budget
+    then let i ← grade + 1#usize
+         ok (graded.GradedAnswers.Cons i value tail)
+    else ok tail
+partial_fixpoint
+
+/-- [rwlog_core::graded::converse]:
+    Source: 'src/graded.rs', lines 24:0-37:1 -/
+def graded.converse
+  (answers : graded.GradedAnswers) : Result graded.GradedAnswers := do
+  match answers with
+  | graded.GradedAnswers.Nil => ok graded.GradedAnswers.Nil
+  | graded.GradedAnswers.Cons grade value rest =>
+    let ga ← graded.converse rest
+    ok (graded.GradedAnswers.Cons grade
+      { value with l := value.r, r := value.l } ga)
+partial_fixpoint
+
+/-- [rwlog_core::graded::graded_answers]:
+    Source: 'src/graded.rs', lines 122:0-164:1
+    Visibility: public -/
+def graded.graded_answers
+  (arena : store.Store) (definitions : Slice eval.Expr) (budget : Std.Usize)
+  (query : eval.Expr) :
+  Result (graded.GradedAnswers × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok (graded.GradedAnswers.Nil, arena)
+  | eval.Expr.Span value =>
+    if budget = 0#usize
+    then ok (graded.GradedAnswers.Nil, arena)
+    else
+      ok (graded.GradedAnswers.Cons 1#usize value graded.GradedAnswers.Nil,
+        arena)
+  | eval.Expr.Or left right =>
+    let (first, arena1) ← graded.graded_answers arena definitions budget left
+    let (second, arena2) ←
+      graded.graded_answers arena1 definitions budget right
+    let ga ← graded.append first second
+    ok (ga, arena2)
+  | eval.Expr.Seq left right =>
+    let (first, arena1) ← graded.graded_answers arena definitions budget left
+    let (second, arena2) ←
+      graded.graded_answers arena1 definitions budget right
+    graded.product arena2 graded.Operation.Compose budget first second
+  | eval.Expr.And left right =>
+    let (first, arena1) ← graded.graded_answers arena definitions budget left
+    let (second, arena2) ←
+      graded.graded_answers arena1 definitions budget right
+    graded.product arena2 graded.Operation.Meet budget first second
+  | eval.Expr.Conv inner =>
+    let (ga, arena1) ← graded.graded_answers arena definitions budget inner
+    let ga1 ← graded.converse ga
+    ok (ga1, arena1)
+  | eval.Expr.Call index =>
+    if budget = 0#usize
+    then ok (graded.GradedAnswers.Nil, arena)
+    else
+      let i := Slice.len definitions
+      if index < i
+      then
+        let i1 ← budget - 1#usize
+        let e ← Slice.index_usize definitions index
+        let (answers, arena1) ← graded.graded_answers arena definitions i1 e
+        let ga ← graded.charge_call budget answers
+        ok (ga, arena1)
+      else ok (graded.GradedAnswers.Nil, arena)
+partial_fixpoint
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_graded]:
+    Source: 'src/eval.rs', lines 259:4-278:5
+    Visibility: public -/
+def eval.Unfolding.evaluate_graded
+  (self : eval.Unfolding) (budget : Std.Usize) (query : eval.Expr) :
+  Result (graded.GradedAnswers × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let (answers, arena) ← graded.graded_answers self.arena s budget query
+  ok (answers, { self with arena })
+
 /-- [rwlog_core::store::{rwlog_core::store::Store}::ticks]:
     Source: 'src/store.rs', lines 110:4-112:5
     Visibility: public -/
@@ -891,17 +1147,279 @@ def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
   ok self.ticks
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
-    Source: 'src/eval.rs', lines 245:4-247:5
+    Source: 'src/eval.rs', lines 281:4-283:5
     Visibility: public -/
 def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
-    Source: 'src/eval.rs', lines 250:4-252:5
+    Source: 'src/eval.rs', lines 286:4-288:5
     Visibility: public -/
 def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
   ok self.arena
+
+/-- [rwlog_core::finite_factors::{impl core::clone::Clone for rwlog_core::finite_factors::BoolDomain}::clone]:
+    Source: 'src/finite_factors.rs', lines 5:9-5:14
+    Visibility: public -/
+def finite_factors.BoolDomain.Insts.CoreCloneClone.clone
+  (self : finite_factors.BoolDomain) : Result finite_factors.BoolDomain := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::finite_factors::{impl core::clone::Clone for rwlog_core::finite_factors::BoolDomain}]
+    Source: 'src/finite_factors.rs', lines 5:9-5:14 -/
+@[reducible]
+def finite_factors.BoolDomain.Insts.CoreCloneClone : core.clone.Clone
+  finite_factors.BoolDomain := {
+  clone := finite_factors.BoolDomain.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::finite_factors::{impl core::marker::Copy for rwlog_core::finite_factors::BoolDomain}]
+    Source: 'src/finite_factors.rs', lines 5:16-5:20 -/
+@[reducible]
+def finite_factors.BoolDomain.Insts.CoreMarkerCopy : core.marker.Copy
+  finite_factors.BoolDomain := {
+  cloneInst := finite_factors.BoolDomain.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::finite_factors::contains]:
+    Source: 'src/finite_factors.rs', lines 14:0-21:1
+    Visibility: public -/
+def finite_factors.contains
+  (domain : finite_factors.BoolDomain) (value : Bool) : Result Bool := do
+  match domain with
+  | finite_factors.BoolDomain.Empty => ok false
+  | finite_factors.BoolDomain.OnlyFalse => ok (¬ value)
+  | finite_factors.BoolDomain.OnlyTrue => ok value
+  | finite_factors.BoolDomain.Both => ok true
+
+/-- [rwlog_core::finite_factors::unrestricted]: loop body 0:
+    Source: 'src/finite_factors.rs', lines 26:4-29:5
+    Visibility: public -/
+@[rust_loop_body]
+def finite_factors.unrestricted_loop.body
+  (count : Std.Usize) (factors : alloc.vec.Vec finite_factors.BoolDomain)
+  (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec finite_factors.BoolDomain) × Std.Usize)
+    (alloc.vec.Vec finite_factors.BoolDomain))
+  := do
+  if index < count
+  then
+    let factors1 ← alloc.vec.Vec.push factors finite_factors.BoolDomain.Both
+    let index1 ← index + 1#usize
+    ok (cont (factors1, index1))
+  else ok (done factors)
+
+/-- [rwlog_core::finite_factors::unrestricted]: loop 0:
+    Source: 'src/finite_factors.rs', lines 26:4-29:5
+    Visibility: public -/
+@[rust_loop]
+def finite_factors.unrestricted_loop
+  (count : Std.Usize) (factors : alloc.vec.Vec finite_factors.BoolDomain)
+  (index : Std.Usize) :
+  Result (alloc.vec.Vec finite_factors.BoolDomain)
+  := do
+  loop
+    (fun (factors1, index1) => finite_factors.unrestricted_loop.body count
+      factors1 index1)
+    (factors, index)
+
+/-- [rwlog_core::finite_factors::unrestricted]:
+    Source: 'src/finite_factors.rs', lines 23:0-31:1
+    Visibility: public -/
+@[reducible]
+def finite_factors.unrestricted
+  (count : Std.Usize) : Result (alloc.vec.Vec finite_factors.BoolDomain) := do
+  finite_factors.unrestricted_loop count (alloc.vec.Vec.new
+    finite_factors.BoolDomain) 0#usize
+
+/-- [rwlog_core::finite_factors::restrict_factor]:
+    Source: 'src/finite_factors.rs', lines 33:0-46:1 -/
+def finite_factors.restrict_factor
+  (domain : finite_factors.BoolDomain) (filter : Option Bool) :
+  Result finite_factors.BoolDomain
+  := do
+  match filter with
+  | none => ok domain
+  | some value =>
+    let b ← finite_factors.contains domain value
+    if b
+    then
+      if value
+      then ok finite_factors.BoolDomain.OnlyTrue
+      else ok finite_factors.BoolDomain.OnlyFalse
+    else ok finite_factors.BoolDomain.Empty
+
+/-- [rwlog_core::finite_factors::restrict]: loop body 0:
+    Source: 'src/finite_factors.rs', lines 56:4-59:5
+    Visibility: public -/
+@[rust_loop_body]
+def finite_factors.restrict_loop.body
+  (factors : Slice finite_factors.BoolDomain) (filters : Slice (Option Bool))
+  (narrowed : alloc.vec.Vec finite_factors.BoolDomain) (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec finite_factors.BoolDomain) × Std.Usize)
+    (alloc.vec.Vec finite_factors.BoolDomain))
+  := do
+  let i := Slice.len factors
+  if index < i
+  then
+    let bd ← Slice.index_usize factors index
+    let o ← Slice.index_usize filters index
+    let bd1 ← finite_factors.restrict_factor bd o
+    let narrowed1 ← alloc.vec.Vec.push narrowed bd1
+    let index1 ← index + 1#usize
+    ok (cont (narrowed1, index1))
+  else ok (done narrowed)
+
+/-- [rwlog_core::finite_factors::restrict]: loop 0:
+    Source: 'src/finite_factors.rs', lines 56:4-59:5
+    Visibility: public -/
+@[rust_loop]
+def finite_factors.restrict_loop
+  (factors : Slice finite_factors.BoolDomain) (filters : Slice (Option Bool))
+  (narrowed : alloc.vec.Vec finite_factors.BoolDomain) (index : Std.Usize) :
+  Result (alloc.vec.Vec finite_factors.BoolDomain)
+  := do
+  loop
+    (fun (narrowed1, index1) => finite_factors.restrict_loop.body factors
+      filters narrowed1 index1)
+    (narrowed, index)
+
+/-- [rwlog_core::finite_factors::restrict]:
+    Source: 'src/finite_factors.rs', lines 50:0-61:1
+    Visibility: public -/
+def finite_factors.restrict
+  (factors : Slice finite_factors.BoolDomain) (filters : Slice (Option Bool)) :
+  Result (Option (alloc.vec.Vec finite_factors.BoolDomain))
+  := do
+  let i := Slice.len factors
+  let i1 := Slice.len filters
+  if i != i1
+  then ok none
+  else
+    let narrowed ←
+      finite_factors.restrict_loop factors filters (alloc.vec.Vec.new
+        finite_factors.BoolDomain) 0#usize
+    ok (some narrowed)
+
+/-- [rwlog_core::finite_factors::is_empty]: loop body 0:
+    Source: 'src/finite_factors.rs', lines 67:4-74:1
+    Visibility: public -/
+@[rust_loop_body]
+def finite_factors.is_empty_loop.body
+  (factors : Slice finite_factors.BoolDomain) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len factors
+  if index < i
+  then
+    let bd ← Slice.index_usize factors index
+    match bd with
+    | finite_factors.BoolDomain.Empty => ok (done true)
+    | finite_factors.BoolDomain.OnlyFalse =>
+      let index1 ← index + 1#usize
+      ok (cont index1)
+    | finite_factors.BoolDomain.OnlyTrue =>
+      let index1 ← index + 1#usize
+      ok (cont index1)
+    | finite_factors.BoolDomain.Both =>
+      let index1 ← index + 1#usize
+      ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_core::finite_factors::is_empty]: loop 0:
+    Source: 'src/finite_factors.rs', lines 67:4-74:1
+    Visibility: public -/
+@[rust_loop]
+def finite_factors.is_empty_loop
+  (factors : Slice finite_factors.BoolDomain) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => finite_factors.is_empty_loop.body factors index1)
+    index
+
+/-- [rwlog_core::finite_factors::is_empty]:
+    Source: 'src/finite_factors.rs', lines 65:0-74:1
+    Visibility: public -/
+@[reducible]
+def finite_factors.is_empty
+  (factors : Slice finite_factors.BoolDomain) : Result Bool := do
+  finite_factors.is_empty_loop factors 0#usize
+
+/-- [rwlog_core::finite_factors::singleton]: loop body 0:
+    Source: 'src/finite_factors.rs', lines 81:4-90:1
+    Visibility: public -/
+@[rust_loop_body]
+def finite_factors.singleton_loop.body
+  (factors : Slice finite_factors.BoolDomain) (values : alloc.vec.Vec Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × Std.Usize) (Option
+    (alloc.vec.Vec Bool)))
+  := do
+  let i := Slice.len factors
+  if index < i
+  then
+    let bd ← Slice.index_usize factors index
+    match bd with
+    | finite_factors.BoolDomain.Empty => ok (done none)
+    | finite_factors.BoolDomain.OnlyFalse =>
+      let values1 ← alloc.vec.Vec.push values false
+      let index1 ← index + 1#usize
+      ok (cont (values1, index1))
+    | finite_factors.BoolDomain.OnlyTrue =>
+      let values1 ← alloc.vec.Vec.push values true
+      let index1 ← index + 1#usize
+      ok (cont (values1, index1))
+    | finite_factors.BoolDomain.Both => ok (done none)
+  else ok (done (some values))
+
+/-- [rwlog_core::finite_factors::singleton]: loop 0:
+    Source: 'src/finite_factors.rs', lines 81:4-90:1
+    Visibility: public -/
+@[rust_loop]
+def finite_factors.singleton_loop
+  (factors : Slice finite_factors.BoolDomain) (values : alloc.vec.Vec Bool)
+  (index : Std.Usize) :
+  Result (Option (alloc.vec.Vec Bool))
+  := do
+  loop
+    (fun (values1, index1) => finite_factors.singleton_loop.body factors
+      values1 index1)
+    (values, index)
+
+/-- [rwlog_core::finite_factors::singleton]:
+    Source: 'src/finite_factors.rs', lines 78:0-90:1
+    Visibility: public -/
+@[reducible]
+def finite_factors.singleton
+  (factors : Slice finite_factors.BoolDomain) :
+  Result (Option (alloc.vec.Vec Bool))
+  := do
+  finite_factors.singleton_loop factors (alloc.vec.Vec.new Bool) 0#usize
+
+/-- [rwlog_core::graded::{impl core::clone::Clone for rwlog_core::graded::Operation}::clone]:
+    Source: 'src/graded.rs', lines 64:9-64:14
+    Visibility: public -/
+def graded.Operation.Insts.CoreCloneClone.clone
+  (self : graded.Operation) : Result graded.Operation := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::graded::{impl core::clone::Clone for rwlog_core::graded::Operation}]
+    Source: 'src/graded.rs', lines 64:9-64:14 -/
+@[reducible]
+def graded.Operation.Insts.CoreCloneClone : core.clone.Clone graded.Operation
+  := {
+  clone := graded.Operation.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::graded::{impl core::marker::Copy for rwlog_core::graded::Operation}]
+    Source: 'src/graded.rs', lines 64:16-64:20 -/
+@[reducible]
+def graded.Operation.Insts.CoreMarkerCopy : core.marker.Copy graded.Operation
+  := {
+  cloneInst := graded.Operation.Insts.CoreCloneClone
+}
 
 /-- [rwlog_core::span::{impl core::clone::Clone for rwlog_core::span::Span}::clone]:
     Source: 'src/span.rs', lines 7:9-7:14
@@ -1100,6 +1618,203 @@ def term.Leaf.Insts.CoreMarkerCopy : core.marker.Copy term.Leaf := {
   cloneInst := term.Leaf.Insts.CoreCloneClone
 }
 
+/-- [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::Template}::clone]:
+    Source: 'src/term_view.rs', lines 8:9-8:14
+    Visibility: public -/
+def term_view.Template.Insts.CoreCloneClone.clone
+  (self : term_view.Template) : Result term_view.Template := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::Template}]
+    Source: 'src/term_view.rs', lines 8:9-8:14 -/
+@[reducible]
+def term_view.Template.Insts.CoreCloneClone : core.clone.Clone
+  term_view.Template := {
+  clone := term_view.Template.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::marker::Copy for rwlog_core::term_view::Template}]
+    Source: 'src/term_view.rs', lines 8:16-8:20 -/
+@[reducible]
+def term_view.Template.Insts.CoreMarkerCopy : core.marker.Copy
+  term_view.Template := {
+  cloneInst := term_view.Template.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::ScopedVar}::clone]:
+    Source: 'src/term_view.rs', lines 16:9-16:14
+    Visibility: public -/
+def term_view.ScopedVar.Insts.CoreCloneClone.clone
+  (self : term_view.ScopedVar) : Result term_view.ScopedVar := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::ScopedVar}]
+    Source: 'src/term_view.rs', lines 16:9-16:14 -/
+@[reducible]
+def term_view.ScopedVar.Insts.CoreCloneClone : core.clone.Clone
+  term_view.ScopedVar := {
+  clone := term_view.ScopedVar.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::marker::Copy for rwlog_core::term_view::ScopedVar}]
+    Source: 'src/term_view.rs', lines 16:16-16:20 -/
+@[reducible]
+def term_view.ScopedVar.Insts.CoreMarkerCopy : core.marker.Copy
+  term_view.ScopedVar := {
+  cloneInst := term_view.ScopedVar.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::Location}::clone]:
+    Source: 'src/term_view.rs', lines 22:9-22:14
+    Visibility: public -/
+def term_view.Location.Insts.CoreCloneClone.clone
+  (self : term_view.Location) : Result term_view.Location := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::Location}]
+    Source: 'src/term_view.rs', lines 22:9-22:14 -/
+@[reducible]
+def term_view.Location.Insts.CoreCloneClone : core.clone.Clone
+  term_view.Location := {
+  clone := term_view.Location.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::marker::Copy for rwlog_core::term_view::Location}]
+    Source: 'src/term_view.rs', lines 22:16-22:20 -/
+@[reducible]
+def term_view.Location.Insts.CoreMarkerCopy : core.marker.Copy
+  term_view.Location := {
+  cloneInst := term_view.Location.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::View}::clone]:
+    Source: 'src/term_view.rs', lines 29:9-29:14
+    Visibility: public -/
+def term_view.View.Insts.CoreCloneClone.clone
+  (self : term_view.View) : Result term_view.View := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::clone::Clone for rwlog_core::term_view::View}]
+    Source: 'src/term_view.rs', lines 29:9-29:14 -/
+@[reducible]
+def term_view.View.Insts.CoreCloneClone : core.clone.Clone term_view.View := {
+  clone := term_view.View.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::term_view::{impl core::marker::Copy for rwlog_core::term_view::View}]
+    Source: 'src/term_view.rs', lines 29:16-29:20 -/
+@[reducible]
+def term_view.View.Insts.CoreMarkerCopy : core.marker.Copy term_view.View := {
+  cloneInst := term_view.View.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::term_view::uniform_head]:
+    Source: 'src/term_view.rs', lines 41:0-52:1 -/
+def term_view.uniform_head
+  (residual : unary_context.Context) (tail : Std.Usize) (scope : Std.Usize) :
+  Result term_view.Head
+  := do
+  ok (term_view.Head.App
+    { location := (term_view.Location.Symbol residual.constructor), scope }
+    { location := (term_view.Location.Uniform residual tail), scope })
+
+/-- [rwlog_core::unary_context::child]:
+    Source: 'src/unary_context.rs', lines 26:0-35:1
+    Visibility: public -/
+def unary_context.child
+  (context : unary_context.Context) :
+  Result (Option unary_context.Context)
+  := do
+  if context.depth = 0#u64
+  then ok none
+  else let i ← context.depth - 1#u64
+       ok (some { context with depth := i })
+
+/-- [rwlog_core::term_view::read_template]: loop body 0:
+    Source: 'src/term_view.rs', lines 56:4-92:1 -/
+@[rust_loop_body]
+def term_view.read_template_loop.body
+  (templates : Slice term_view.Template) (scope : Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option term_view.Head))
+  := do
+  let i := Slice.len templates
+  if index >= i
+  then ok (done none)
+  else
+    let t ← Slice.index_usize templates index
+    match t with
+    | term_view.Template.Slot slot =>
+      ok (done (some (term_view.Head.Var { scope, slot })))
+    | term_view.Template.Symbol symbol =>
+      ok (done (some (term_view.Head.Symbol symbol)))
+    | term_view.Template.App left right =>
+      if left >= index
+      then ok (done none)
+      else
+        if right >= index
+        then ok (done none)
+        else
+          ok (done (some (term_view.Head.App
+            { location := (term_view.Location.Template left), scope }
+            { location := (term_view.Location.Template right), scope })))
+    | term_view.Template.Uniform context tail =>
+      if tail >= index
+      then ok (done none)
+      else
+        let o ← unary_context.child context
+        match o with
+        | none => ok (cont tail)
+        | some residual =>
+          let h ← term_view.uniform_head residual tail scope
+          ok (done (some h))
+
+/-- [rwlog_core::term_view::read_template]: loop 0:
+    Source: 'src/term_view.rs', lines 56:4-92:1 -/
+@[rust_loop]
+def term_view.read_template_loop
+  (templates : Slice term_view.Template) (index : Std.Usize)
+  (scope : Std.Usize) :
+  Result (Option term_view.Head)
+  := do
+  loop
+    (fun index1 => term_view.read_template_loop.body templates scope index1)
+    index
+
+/-- [rwlog_core::term_view::read_template]:
+    Source: 'src/term_view.rs', lines 54:0-92:1 -/
+@[reducible]
+def term_view.read_template
+  (templates : Slice term_view.Template) (index : Std.Usize)
+  (scope : Std.Usize) :
+  Result (Option term_view.Head)
+  := do
+  term_view.read_template_loop templates index scope
+
+/-- [rwlog_core::term_view::read]:
+    Source: 'src/term_view.rs', lines 96:0-111:1
+    Visibility: public -/
+def term_view.read
+  (templates : Slice term_view.Template) (view : term_view.View) :
+  Result (Option term_view.Head)
+  := do
+  match view.location with
+  | term_view.Location.Template index =>
+    term_view.read_template templates index view.scope
+  | term_view.Location.Symbol symbol =>
+    ok (some (term_view.Head.Symbol symbol))
+  | term_view.Location.Uniform context tail =>
+    let i := Slice.len templates
+    if tail >= i
+    then ok none
+    else
+      let o ← unary_context.child context
+      match o with
+      | none => term_view.read_template templates tail view.scope
+      | some residual =>
+        let h ← term_view.uniform_head residual tail view.scope
+        ok (some h)
+
 /-- [rwlog_core::unary_context::{impl core::clone::Clone for rwlog_core::unary_context::Context}::clone]:
     Source: 'src/unary_context.rs', lines 6:9-6:14
     Visibility: public -/
@@ -1145,18 +1860,6 @@ def unary_context.root
   if context.depth = 0#u64
   then ok none
   else ok (some context.constructor)
-
-/-- [rwlog_core::unary_context::child]:
-    Source: 'src/unary_context.rs', lines 26:0-35:1
-    Visibility: public -/
-def unary_context.child
-  (context : unary_context.Context) :
-  Result (Option unary_context.Context)
-  := do
-  if context.depth = 0#u64
-  then ok none
-  else let i ← context.depth - 1#u64
-       ok (some { context with depth := i })
 
 /-- [rwlog_core::unary_context::compose]:
     Source: 'src/unary_context.rs', lines 38:0-51:1

@@ -13,6 +13,8 @@ private def counting : Program :=
 #guard (gradedAnswers counting 2 (.call "count")).map Prod.fst == [2]
 #guard (gradedAnswers counting 3 (.call "count")).map Prod.fst == [2]
 #guard (gradedAnswers counting 4 (.call "count")).map Prod.fst == [2, 4]
+#guard selectGrade 2 (gradedAnswers counting 4 (.call "count")) =
+  gradedAnswers counting 2 (.call "count")
 
 private def chain : Rel := .seq (.call "a") (.call "b")
 

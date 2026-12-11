@@ -148,3 +148,53 @@ fn repeated_variable_matching_rejects_a_finite_term_cycle() {
     assert!(closed);
     assert!(matches!(answers, Answers::Nil));
 }
+
+#[test]
+fn checked_empty_cycle_completes_without_unfolding_and_rejects_a_bad_certificate() {
+    use rwlog_core::eval::Unfolding;
+
+    let mut arena = Store::new();
+    let z = arena.alloc(Node::Sym(1));
+    let nil = arena.alloc(Node::Nil);
+    let seed = Expr::Span(Span { l: z, r: z, c: nil });
+    let defs = vec![Expr::Call(1), Expr::Call(0), seed];
+    let engine = Unfolding::new(arena, defs);
+    let query = Expr::Call(0);
+    let initial_ticks = engine.ticks();
+
+    let ((open, closed), engine) = engine.evaluate_certified(3, &query, &[false, false, false]);
+    assert!(matches!(open, Answers::Nil));
+    assert!(!closed);
+
+    let ((empty, closed), engine) = engine.evaluate_certified(3, &query, &[false, false, true]);
+    assert!(matches!(empty, Answers::Nil));
+    assert!(closed);
+    assert_eq!(engine.ticks(), initial_ticks);
+}
+
+#[test]
+fn source_budget_requests_preserve_the_unfolding_snapshot() {
+    use rwlog_core::{eval::Unfolding, graded::GradedAnswers};
+
+    let mut arena = Store::new();
+    let z = arena.alloc(Node::Sym(1));
+    let nil = arena.alloc(Node::Nil);
+    let session = Unfolding::new(arena, vec![Expr::Span(Span { l: z, r: z, c: nil })]);
+    let query = Expr::Call(0);
+
+    let ((_, complete), session) = session.evaluate(1, &query);
+    assert!(complete);
+    let (shallow, session) = session.evaluate_graded(1, &query);
+    assert!(matches!(shallow, GradedAnswers::Nil));
+    let (deep, session) = session.evaluate_graded(2, &query);
+    let GradedAnswers::Cons(weight, _, rest) = deep else {
+        panic!("the call should have one answer at budget two");
+    };
+    assert_eq!(weight, 2);
+    assert!(matches!(*rest, GradedAnswers::Nil));
+
+    let ticks = session.ticks();
+    let ((_, complete), session) = session.evaluate(1, &query);
+    assert!(complete);
+    assert_eq!(session.ticks(), ticks);
+}
