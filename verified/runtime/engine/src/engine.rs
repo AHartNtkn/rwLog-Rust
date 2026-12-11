@@ -761,7 +761,6 @@ impl Engine {
             return Ok(());
         }
         let limit = table.readers.len();
-        table.closed = true;
         if limit != 0 {
             self.enqueue(TaskTag::CloseReaders {
                 source: node,
@@ -769,6 +768,7 @@ impl Engine {
                 limit,
             })?;
         }
+        self.tables[node].closed = true;
         Ok(())
     }
 
@@ -923,7 +923,7 @@ impl Engine {
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<(), EngineError> {
-        self.outstanding.kernels = self
+        let outstanding = self
             .outstanding
             .kernels
             .checked_add(1)
@@ -933,11 +933,13 @@ impl Engine {
             id: self.next_ticket,
             state,
             enforce_key,
-        })
+        })?;
+        self.outstanding.kernels = outstanding;
+        Ok(())
     }
 
     fn start_publication(&mut self, node: usize, row: Arc<Answer>) -> Result<(), EngineError> {
-        self.outstanding.publications = self
+        let outstanding = self
             .outstanding
             .publications
             .checked_add(1)
@@ -949,14 +951,16 @@ impl Engine {
             row,
             path: 0,
             phase: PublishPhase::Width,
-        }))
+        }))?;
+        self.outstanding.publications = outstanding;
+        Ok(())
     }
 
     fn start_reduction(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
         if row.constraints.is_empty() {
             return self.start_publication(node, Arc::new(row));
         }
-        self.outstanding.reductions = self
+        let outstanding = self
             .outstanding
             .reductions
             .checked_add(1)
@@ -966,7 +970,9 @@ impl Engine {
             #[cfg(test)]
             id: self.next_ticket,
             state: RowReduction::new(row),
-        }))
+        }))?;
+        self.outstanding.reductions = outstanding;
+        Ok(())
     }
 
     fn kernel(
@@ -1754,6 +1760,52 @@ mod tests {
         );
         assert_eq!(advance.spent, 1);
         assert!(engine.answers().is_empty());
+    }
+
+    #[test]
+    fn failed_row_work_admission_keeps_all_counters() {
+        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let root = engine.root.unwrap();
+        let outstanding = engine.outstanding;
+        let row_work = engine.tables[root].row_work;
+        let pending = engine.pending.len();
+        engine.next_ticket = u64::MAX;
+
+        assert_eq!(
+            engine.start_kernel(root, AnswerJob::start_equation(0, 0)),
+            Err(EngineError::Capacity)
+        );
+        let mut row = Answer::ground_restriction(GroundKey::default()).unwrap();
+        assert_eq!(
+            engine.start_publication(root, Arc::new(row.clone())),
+            Err(EngineError::Capacity)
+        );
+        row.constraints.push(0);
+        assert_eq!(
+            engine.start_reduction(root, row),
+            Err(EngineError::Capacity)
+        );
+
+        assert_eq!(engine.outstanding, outstanding);
+        assert_eq!(engine.tables[root].row_work, row_work);
+        assert_eq!(engine.pending.len(), pending);
+        assert_eq!(engine.next_ticket, u64::MAX);
+    }
+
+    #[test]
+    fn sealing_requires_a_ticket_for_the_reader_notice() {
+        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let root = engine.root.unwrap();
+        engine
+            .subscribe(0, GroundKey::default(), Consumer::Forward { target: root })
+            .unwrap();
+        let pending = engine.pending.len();
+        engine.next_ticket = u64::MAX;
+
+        assert_eq!(engine.seal_table(root), Err(EngineError::Capacity));
+        assert!(!engine.tables[root].closed);
+        assert_eq!(engine.pending.len(), pending);
+        assert_eq!(engine.next_ticket, u64::MAX);
     }
 
     #[test]
