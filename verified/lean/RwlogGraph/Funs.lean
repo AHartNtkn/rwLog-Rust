@@ -196,7 +196,7 @@ def demand.narrow
   | some first => demand.GroundKey.add first facts.second
 
 /-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 116:0-131:1 -/
+    Source: 'graph/src/plan.rs', lines 120:0-135:1 -/
 def plan.narrow_input
   (key : demand.GroundKey) (opposite : Option demand.GroundKey)
   (slots : Option demand.Slots) :
@@ -212,7 +212,7 @@ def plan.narrow_input
     demand.narrow key relevant
 
 /-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 133:0-146:1 -/
+    Source: 'graph/src/plan.rs', lines 137:0-150:1 -/
 def plan.narrow_pair
   (key : demand.GroundKey) (left : Option demand.GroundKey)
   (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
@@ -229,7 +229,7 @@ def plan.narrow_pair
     | some right1 => ok (some (left1, right1))
 
 /-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 253:0-255:1 -/
+    Source: 'graph/src/plan.rs', lines 257:0-259:1 -/
 def plan.read_summary
   (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -243,7 +243,7 @@ def demand.GroundKey.EMPTY : demand.GroundKey :=
   { first := none, second := none }
 
 /-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 98:0-107:1 -/
+    Source: 'graph/src/plan.rs', lines 102:0-111:1 -/
 def plan.read_mandatory
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) :
@@ -259,7 +259,7 @@ def plan.read_mandatory
     else ok none
 
 /-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 157:0-173:1 -/
+    Source: 'graph/src/plan.rs', lines 161:0-177:1 -/
 def plan.pair_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
@@ -271,7 +271,7 @@ def plan.pair_from
   plan.narrow_pair key o o1 left_slots right_slots
 
 /-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 109:0-114:1 -/
+    Source: 'graph/src/plan.rs', lines 113:0-118:1 -/
 def plan.permits_activation
   (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
   Result Bool
@@ -283,7 +283,7 @@ def plan.permits_activation
     ok (core.option.Option.is_some o)
 
 /-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 148:0-155:1 -/
+    Source: 'graph/src/plan.rs', lines 152:0-159:1 -/
 def plan.activation_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) (key : demand.GroundKey) :
@@ -1876,13 +1876,13 @@ def interning.intern_name
   | some existing => ok (existing, names, index)
 
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 304:0-306:1 -/
+    Source: 'graph/src/plan.rs', lines 308:0-310:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 300:0-302:1 -/
+    Source: 'graph/src/plan.rs', lines 304:0-306:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -1890,7 +1890,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 288:4-296:5 -/
+    Source: 'graph/src/plan.rs', lines 292:4-300:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1919,7 +1919,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 288:4-296:5 -/
+    Source: 'graph/src/plan.rs', lines 292:4-300:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1931,7 +1931,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 285:0-298:1 -/
+    Source: 'graph/src/plan.rs', lines 289:0-302:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -1941,7 +1941,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 264:0-283:1 -/
+    Source: 'graph/src/plan.rs', lines 268:0-287:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -2006,7 +2006,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 257:0-262:1 -/
+    Source: 'graph/src/plan.rs', lines 261:0-266:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -2015,7 +2015,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 208:0-251:1 -/
+    Source: 'graph/src/plan.rs', lines 212:0-255:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -2073,7 +2073,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 200:4-204:5 -/
+    Source: 'graph/src/plan.rs', lines 204:4-208:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2096,7 +2096,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 200:4-204:5 -/
+    Source: 'graph/src/plan.rs', lines 204:4-208:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2111,7 +2111,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 192:0-206:1 -/
+    Source: 'graph/src/plan.rs', lines 196:0-210:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -2123,7 +2123,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 181:0-188:1 -/
+    Source: 'graph/src/plan.rs', lines 185:0-192:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -2134,7 +2134,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 175:0-179:1 -/
+    Source: 'graph/src/plan.rs', lines 179:0-183:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option
@@ -2144,6 +2144,283 @@ def plan.source_metadata
   let s := alloc.vec.Vec.deref slots
   let mandatory ← plan.mandatory_metadata terms nodes s
   ok (slots, mandatory)
+
+/-- [rwlog_graph::sequence::schedule_sequence]: loop body 0:
+    Source: 'graph/src/sequence.rs', lines 36:4-44:5 -/
+@[rust_loop_body]
+def sequence.schedule_sequence_loop0.body
+  (pending : lowering.Stack source.Expr) (factors : lowering.Stack source.Expr)
+  :
+  Result (ControlFlow ((lowering.Stack source.Expr) × (lowering.Stack
+    source.Expr)) (lowering.Stack source.Expr))
+  := do
+  let (o, pending1) ← lowering.stack_pop pending
+  match o with
+  | none => ok (done factors)
+  | some expr =>
+    match expr with
+    | source.Expr.Zero =>
+      let factors1 ← lowering.stack_push factors source.Expr.Zero
+      ok (cont (pending1, factors1))
+    | source.Expr.Span _ =>
+      let factors1 ← lowering.stack_push factors expr
+      ok (cont (pending1, factors1))
+    | source.Expr.Or _ _ =>
+      let factors1 ← lowering.stack_push factors expr
+      ok (cont (pending1, factors1))
+    | source.Expr.And _ _ =>
+      let factors1 ← lowering.stack_push factors expr
+      ok (cont (pending1, factors1))
+    | source.Expr.Seq left right =>
+      let pending2 ← lowering.stack_push pending1 right
+      let pending3 ← lowering.stack_push pending2 left
+      ok (cont (pending3, factors))
+    | source.Expr.Conv _ =>
+      let factors1 ← lowering.stack_push factors expr
+      ok (cont (pending1, factors1))
+    | source.Expr.Call _ =>
+      let factors1 ← lowering.stack_push factors expr
+      ok (cont (pending1, factors1))
+
+/-- [rwlog_graph::sequence::schedule_sequence]: loop 0:
+    Source: 'graph/src/sequence.rs', lines 36:4-44:5 -/
+@[rust_loop]
+def sequence.schedule_sequence_loop0
+  (pending : lowering.Stack source.Expr) (factors : lowering.Stack source.Expr)
+  :
+  Result (lowering.Stack source.Expr)
+  := do
+  loop
+    (fun (pending1, factors1) => sequence.schedule_sequence_loop0.body pending1
+      factors1)
+    (pending, factors)
+
+/-- [rwlog_graph::sequence::schedule_sequence]: loop body 1:
+    Source: 'graph/src/sequence.rs', lines 46:4-48:5 -/
+@[rust_loop_body]
+def sequence.schedule_sequence_loop1.body
+  (factors : lowering.Stack source.Expr) (jobs : lowering.Stack sequence.Job) :
+  Result (ControlFlow ((lowering.Stack source.Expr) × (lowering.Stack
+    sequence.Job)) (lowering.Stack sequence.Job))
+  := do
+  let (o, factors1) ← lowering.stack_pop factors
+  match o with
+  | none => ok (done jobs)
+  | some expr =>
+    let jobs1 ← lowering.stack_push jobs (sequence.Job.Visit expr)
+    ok (cont (factors1, jobs1))
+
+/-- [rwlog_graph::sequence::schedule_sequence]: loop 1:
+    Source: 'graph/src/sequence.rs', lines 46:4-48:5 -/
+@[rust_loop]
+def sequence.schedule_sequence_loop1
+  (factors : lowering.Stack source.Expr) (jobs : lowering.Stack sequence.Job) :
+  Result (lowering.Stack sequence.Job)
+  := do
+  loop
+    (fun (factors1, jobs1) => sequence.schedule_sequence_loop1.body factors1
+      jobs1)
+    (factors, jobs)
+
+/-- [rwlog_graph::sequence::schedule_sequence]:
+    Source: 'graph/src/sequence.rs', lines 25:0-49:1 -/
+def sequence.schedule_sequence
+  (jobs : lowering.Stack sequence.Job) (left : source.Expr)
+  (right : source.Expr) :
+  Result (lowering.Stack sequence.Job)
+  := do
+  let pending ←
+    lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option source.Expr)), used := 0#usize }
+      right
+  let pending1 ← lowering.stack_push pending left
+  let factors ←
+    sequence.schedule_sequence_loop0 pending1
+      { slots := (alloc.vec.Vec.new (Option source.Expr)), used := 0#usize }
+  let jobs1 ← lowering.stack_push jobs (sequence.Job.Sequence factors.used)
+  sequence.schedule_sequence_loop1 factors jobs1
+
+/-- [rwlog_graph::sequence::append]:
+    Source: 'graph/src/sequence.rs', lines 51:0-57:1 -/
+def sequence.append
+  (first : Option source.Expr) (second : Option source.Expr) :
+  Result (Option source.Expr)
+  := do
+  match first with
+  | none => ok second
+  | some a =>
+    match second with
+    | none => ok first
+    | some b => ok (some (source.Expr.Seq a b))
+
+/-- [rwlog_graph::sequence::group_sequence]: loop body 0:
+    Source: 'graph/src/sequence.rs', lines 64:4-74:5 -/
+@[rust_loop_body]
+def sequence.group_sequence_loop.body
+  (results : lowering.Stack sequence.Factor) (run : Option source.Expr)
+  (suffix : Option source.Expr) (call_free : Bool) (remaining : Std.Usize) :
+  Result (ControlFlow ((lowering.Stack sequence.Factor) × (Option source.Expr)
+    × (Option source.Expr) × Bool × Std.Usize) ((lowering.Stack
+    sequence.Factor) × (Option source.Expr) × (Option source.Expr) × Bool))
+  := do
+  if remaining != 0#usize
+  then
+    let (o, results1) ← lowering.stack_pop results
+    let factor ←
+      core.option.Option.expect o (toStr "compiled sequence factor")
+    let (run1, suffix1, call_free1) ←
+      if factor.call_free
+      then
+        do
+        let run2 ← sequence.append (some factor.expr) run
+        ok (run2, suffix, call_free)
+      else
+        do
+        let o1 ← sequence.append run suffix
+        let suffix2 ← sequence.append (some factor.expr) o1
+        ok (none, suffix2, false)
+    let remaining1 ← remaining - 1#usize
+    ok (cont (results1, run1, suffix1, call_free1, remaining1))
+  else ok (done (results, run, suffix, call_free))
+
+/-- [rwlog_graph::sequence::group_sequence]: loop 0:
+    Source: 'graph/src/sequence.rs', lines 64:4-74:5 -/
+@[rust_loop]
+def sequence.group_sequence_loop
+  (results : lowering.Stack sequence.Factor) (run : Option source.Expr)
+  (suffix : Option source.Expr) (call_free : Bool) (remaining : Std.Usize) :
+  Result ((lowering.Stack sequence.Factor) × (Option source.Expr) × (Option
+    source.Expr) × Bool)
+  := do
+  loop
+    (fun (results1, run1, suffix1, call_free1, remaining1) =>
+      sequence.group_sequence_loop.body results1 run1 suffix1 call_free1
+      remaining1)
+    (results, run, suffix, call_free, remaining)
+
+/-- [rwlog_graph::sequence::group_sequence]:
+    Source: 'graph/src/sequence.rs', lines 59:0-79:1 -/
+def sequence.group_sequence
+  (results : lowering.Stack sequence.Factor) (count : Std.Usize) :
+  Result (sequence.Factor × (lowering.Stack sequence.Factor))
+  := do
+  let (results1, run, suffix, call_free) ←
+    sequence.group_sequence_loop results none none true count
+  let o ← sequence.append run suffix
+  let e ← core.option.Option.expect o (toStr "nonempty source composition")
+  ok ({ expr := e, call_free }, results1)
+
+/-- [rwlog_graph::sequence::group_finite_sequences]: loop body 0:
+    Source: 'graph/src/sequence.rs', lines 94:4-151:5 -/
+@[rust_loop_body]
+def sequence.group_finite_sequences_loop.body
+  (jobs : lowering.Stack sequence.Job)
+  (results : lowering.Stack sequence.Factor) :
+  Result (ControlFlow ((lowering.Stack sequence.Job) × (lowering.Stack
+    sequence.Factor)) (lowering.Stack sequence.Factor))
+  := do
+  let (o, jobs1) ← lowering.stack_pop jobs
+  match o with
+  | none => ok (done results)
+  | some job =>
+    match job with
+    | sequence.Job.Visit expr =>
+      match expr with
+      | source.Expr.Zero =>
+        let results1 ←
+          lowering.stack_push results
+            ({ expr := source.Expr.Zero, call_free := true } : sequence.Factor)
+        ok (cont (jobs1, results1))
+      | source.Expr.Span _ =>
+        let results1 ←
+          lowering.stack_push results ({ expr, call_free := true } :
+            sequence.Factor)
+        ok (cont (jobs1, results1))
+      | source.Expr.Or left right =>
+        let jobs2 ←
+          lowering.stack_push jobs1 (sequence.Job.Binary
+            sequence.Connective.Union)
+        let jobs3 ← lowering.stack_push jobs2 (sequence.Job.Visit right)
+        let jobs4 ← lowering.stack_push jobs3 (sequence.Job.Visit left)
+        ok (cont (jobs4, results))
+      | source.Expr.And left right =>
+        let jobs2 ←
+          lowering.stack_push jobs1 (sequence.Job.Binary
+            sequence.Connective.Intersection)
+        let jobs3 ← lowering.stack_push jobs2 (sequence.Job.Visit right)
+        let jobs4 ← lowering.stack_push jobs3 (sequence.Job.Visit left)
+        ok (cont (jobs4, results))
+      | source.Expr.Seq left right =>
+        let jobs2 ← sequence.schedule_sequence jobs1 left right
+        ok (cont (jobs2, results))
+      | source.Expr.Conv body =>
+        let jobs2 ← lowering.stack_push jobs1 sequence.Job.Converse
+        let jobs3 ← lowering.stack_push jobs2 (sequence.Job.Visit body)
+        ok (cont (jobs3, results))
+      | source.Expr.Call _ =>
+        let results1 ←
+          lowering.stack_push results ({ expr, call_free := false } :
+            sequence.Factor)
+        ok (cont (jobs1, results1))
+    | sequence.Job.Binary connective =>
+      let (o1, results1) ← lowering.stack_pop results
+      let right ←
+        core.option.Option.expect o1 (toStr "compiled right factor")
+      let (o2, results2) ← lowering.stack_pop results1
+      let left ← core.option.Option.expect o2 (toStr "compiled left factor")
+      let expr ←
+        match connective with
+        | sequence.Connective.Union => ok (source.Expr.Or left.expr right.expr)
+        | sequence.Connective.Intersection =>
+          ok (source.Expr.And left.expr right.expr)
+      let b ← if left.call_free
+                then ok right.call_free
+                else ok false
+      let results3 ←
+        lowering.stack_push results2 ({ expr, call_free := b } :
+          sequence.Factor)
+      ok (cont (jobs1, results3))
+    | sequence.Job.Converse =>
+      let (o1, results1) ← lowering.stack_pop results
+      let factor ←
+        core.option.Option.expect o1 (toStr "compiled converse factor")
+      let results2 ←
+        lowering.stack_push results1
+          { factor with expr := (source.Expr.Conv factor.expr) }
+      ok (cont (jobs1, results2))
+    | sequence.Job.Sequence count =>
+      let (factor, results1) ← sequence.group_sequence results count
+      let results2 ← lowering.stack_push results1 factor
+      ok (cont (jobs1, results2))
+
+/-- [rwlog_graph::sequence::group_finite_sequences]: loop 0:
+    Source: 'graph/src/sequence.rs', lines 94:4-151:5 -/
+@[rust_loop]
+def sequence.group_finite_sequences_loop
+  (jobs : lowering.Stack sequence.Job)
+  (results : lowering.Stack sequence.Factor) :
+  Result (lowering.Stack sequence.Factor)
+  := do
+  loop
+    (fun (jobs1, results1) => sequence.group_finite_sequences_loop.body jobs1
+      results1)
+    (jobs, results)
+
+/-- [rwlog_graph::sequence::group_finite_sequences]:
+    Source: 'graph/src/sequence.rs', lines 84:0-155:1 -/
+def sequence.group_finite_sequences
+  (query : source.Expr) : Result source.Expr := do
+  let jobs ←
+    lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option sequence.Job)), used := 0#usize }
+      (sequence.Job.Visit query)
+  let results ←
+    sequence.group_finite_sequences_loop jobs
+      { slots := (alloc.vec.Vec.new (Option sequence.Factor)), used := 0#usize
+      }
+  let (o, _) ← lowering.stack_pop results
+  let f ← core.option.Option.expect o (toStr "compiled source expression")
+  ok f.expr
 
 /-- [rwlog_graph::sort_lowering::optional]:
     Source: 'graph/src/sort_lowering.rs', lines 9:0-14:1 -/

@@ -159,6 +159,31 @@ fn closes_unseeded_cycles_and_refutes_cyclic_bindings() {
 }
 
 #[test]
+fn a_finite_clash_in_a_composition_completes_with_an_unbounded_neighbor() {
+    let value = SourceTerm::Var(0);
+    let loop_body = union(
+        pair("z", "z"),
+        seq(call("count"), span(value.clone(), app("s", value.clone()))),
+    );
+    let program = SourceProgram {
+        defs: vec![("count".into(), loop_body)],
+        ..SourceProgram::default()
+    };
+    let record = |tag| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(value.clone()));
+    let first = span(value.clone(), record("a"));
+    let second = span(record("b"), value.clone());
+    let surrounded = Expr::Conv(Box::new(Expr::Conv(Box::new(first.clone()))));
+    for goal in [
+        seq(seq(call("count"), surrounded), second.clone()),
+        seq(first, seq(second, call("count"))),
+    ] {
+        let mut query = start(program.clone(), goal, Default::default()).unwrap();
+        finish(&mut query, 4);
+        assert!(query.answers().is_empty());
+    }
+}
+
+#[test]
 fn nonlinear_recursion_closes_under_connectivity() {
     let reach = call("path");
     let body = union(

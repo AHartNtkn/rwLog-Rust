@@ -75,7 +75,11 @@ impl Plan {
         };
         let interned_sorts = lower_sorts(&mut compiler.arena, &sorts);
         drop(sorts);
-        let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
+        let mut definitions: Vec<_> = defs
+            .into_iter()
+            .map(|(name, body)| Some((name, crate::sequence::group_finite_sequences(body))))
+            .collect();
+        let query = crate::sequence::group_finite_sequences(query);
         let mut adapter = Adapter { store: compiler };
         let (nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
         let compiler = adapter.store;

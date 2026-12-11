@@ -9,6 +9,7 @@ mod driver;
 mod interning;
 mod lowering;
 mod plan;
+mod sequence;
 mod sort_lowering;
 mod source;
 pub mod source_structure;

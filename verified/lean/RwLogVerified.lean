@@ -3,6 +3,7 @@ import RwLogVerified.ArenaCanonical
 import RwLogVerified.ArenaSortInput
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.GraphNativeAdapter
+import RwLogVerified.GraphSequence
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeAdvance

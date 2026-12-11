@@ -293,6 +293,28 @@ structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   share_symbol : K → Result K
   record_symbol : Self → K → Std.Usize → Result Self
 
+/-- [rwlog_graph::sequence::Connective]
+    Source: 'graph/src/sequence.rs', lines 6:0-9:1 -/
+@[discriminant isize]
+inductive sequence.Connective where
+| Union : sequence.Connective
+| Intersection : sequence.Connective
+
+/-- [rwlog_graph::sequence::Job]
+    Source: 'graph/src/sequence.rs', lines 11:0-16:1 -/
+@[discriminant isize]
+inductive sequence.Job where
+| Visit : source.Expr → sequence.Job
+| Binary : sequence.Connective → sequence.Job
+| Converse : sequence.Job
+| Sequence : Std.Usize → sequence.Job
+
+/-- [rwlog_graph::sequence::Factor]
+    Source: 'graph/src/sequence.rs', lines 18:0-21:1 -/
+structure sequence.Factor where
+  expr : source.Expr
+  call_free : Bool
+
 /-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
     Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/
 structure sort_lowering.SymbolSink (Self : Type _) where

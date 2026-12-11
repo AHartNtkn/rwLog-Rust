@@ -252,6 +252,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec
 
+/-- info: 'RwLogVerified.GraphSequence.group_finite_sequences_uniform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.group_finite_sequences_uniform
+
+/-- info: 'RwLogVerified.GraphSequence.grouped_program_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.grouped_program_pairs
+
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
 
