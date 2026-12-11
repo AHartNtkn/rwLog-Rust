@@ -38,7 +38,7 @@ private theorem append_at {Key : Type} {demands : List Key} {key prior : Key} {i
       have other : index ≠ demands.length := by omega
       simp [other]
 
-private theorem append_directory {Key : Type} {before after : Key → Option Usize} {demands : List Key}
+theorem append_directory {Key : Type} {before after : Key → Option Usize} {demands : List Key}
     {key : Key} {table : Usize} (known : At before demands) (missing : before key = none)
     (assigned : after key = some table) (atEnd : table.val = demands.length)
     (retains : ∀ prior, prior ≠ key → after prior = before prior) :

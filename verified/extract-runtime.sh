@@ -112,7 +112,7 @@ for kernel in "${kernels[@]}"; do
       registry::demand \
       candidates::admit candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
-    sorts) extract sorts RwlogSorts sort_input::encode guard::classify guard::column_empty guard::ground_sort \
+    sorts) extract sorts RwlogSorts sort_input::encode grouping::record guard::classify guard::column_empty guard::ground_sort \
       guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check \
       tree_cardinality_synth::synthesize ;;
     *) echo "unknown runtime kernel: $kernel" >&2; exit 2 ;;

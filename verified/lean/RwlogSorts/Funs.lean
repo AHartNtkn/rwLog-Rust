@@ -21,6 +21,84 @@ set_option maxRecDepth 2048
 
 namespace rwlog_sorts
 
+/-- [rwlog_sorts::grouping::record]:
+    Source: 'sorts/src/grouping.rs', lines 47:0-80:1
+    Visibility: public -/
+def grouping.record
+  {I : Type _} (GroupIndexInst : grouping.GroupIndex I)
+  (groups : alloc.vec.Vec grouping.Group) (by_slot : I) (slot : Std.Usize)
+  (column : Std.Usize) :
+  Result ((core.result.Result Unit grouping.GroupingError) × (alloc.vec.Vec
+    grouping.Group) × I)
+  := do
+  let o ← GroupIndexInst.find by_slot slot
+  match o with
+  | none =>
+    let group := alloc.vec.Vec.len groups
+    if group = core.num.Usize.MAX
+    then
+      ok (core.result.Result.Err grouping.GroupingError.Capacity, groups,
+        by_slot)
+    else
+      let (b, groups1) ← GroupIndexInst.reserve_group groups
+      if b
+      then
+        let (b1, by_slot1) ← GroupIndexInst.reserve_index by_slot
+        if b1
+        then
+          let (b2, columns) ←
+            GroupIndexInst.reserve_column (alloc.vec.Vec.new Std.Usize)
+          if b2
+          then
+            let columns1 ← alloc.vec.Vec.push columns column
+            let groups2 ←
+              alloc.vec.Vec.push groups1 ({ slot, columns := columns1 } :
+                grouping.Group)
+            let by_slot2 ← GroupIndexInst.insert by_slot1 slot group
+            ok (core.result.Result.Ok (), groups2, by_slot2)
+          else
+            ok (core.result.Result.Err grouping.GroupingError.Capacity,
+              groups1, by_slot1)
+        else
+          ok (core.result.Result.Err grouping.GroupingError.Capacity, groups1,
+            by_slot1)
+      else
+        ok (core.result.Result.Err grouping.GroupingError.Capacity, groups1,
+          by_slot)
+  | some group =>
+    let i := alloc.vec.Vec.len groups
+    if group >= i
+    then
+      ok (core.result.Result.Err grouping.GroupingError.Invalid, groups,
+        by_slot)
+    else
+      let (stored, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          grouping.Group) groups group
+      if stored.slot != slot
+      then
+        let groups1 := index_mut_back stored
+        ok (core.result.Result.Err grouping.GroupingError.Invalid, groups1,
+          by_slot)
+      else
+        let i1 := alloc.vec.Vec.len stored.columns
+        if i1 = core.num.Usize.MAX
+        then
+          let groups1 := index_mut_back stored
+          ok (core.result.Result.Err grouping.GroupingError.Capacity, groups1,
+            by_slot)
+        else
+          let (b, v) ← GroupIndexInst.reserve_column stored.columns
+          if b
+          then
+            let v1 ← alloc.vec.Vec.push v column
+            let groups1 := index_mut_back { stored with columns := v1 }
+            ok (core.result.Result.Ok (), groups1, by_slot)
+          else
+            let groups1 := index_mut_back { stored with columns := v }
+            ok (core.result.Result.Err grouping.GroupingError.Capacity,
+              groups1, by_slot)
+
 /-- [rwlog_sorts::guard::classify]:
     Source: 'sorts/src/guard.rs', lines 21:0-39:1
     Visibility: public -/

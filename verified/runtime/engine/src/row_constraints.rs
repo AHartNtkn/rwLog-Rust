@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
+use rwlog_sorts::grouping::{record, Group, GroupingError};
 use rwlog_sorts::guard::HiddenGroupStep;
 use rwlog_term::{Node, TermId};
 
@@ -32,7 +33,7 @@ struct Check {
 struct Project {
     row: Answer,
     next: usize,
-    groups: Vec<Vec<usize>>,
+    groups: Vec<Group>,
     by_slot: HashMap<usize, usize>,
     kept: Vec<TermId>,
     group: usize,
@@ -127,21 +128,6 @@ impl Project {
         Some((slot, sorts.sort_column(name)?))
     }
 
-    fn hidden_guard(&mut self, slot: usize, column: usize) -> Result<(), ConstraintError> {
-        let group = if let Some(&group) = self.by_slot.get(&slot) {
-            group
-        } else {
-            let group = self.groups.len();
-            self.by_slot
-                .try_reserve(1)
-                .map_err(|_| ConstraintError::Capacity)?;
-            push(&mut self.groups, Vec::new())?;
-            self.by_slot.insert(slot, group);
-            group
-        };
-        push(&mut self.groups[group], column)
-    }
-
     fn step(
         mut self,
         sorts: &PreparedSorts,
@@ -157,11 +143,16 @@ impl Project {
             if slot < self.row.visible_width {
                 push(&mut self.kept, term)?;
             } else {
-                self.hidden_guard(slot, column)?;
+                record(&mut self.groups, &mut self.by_slot, slot, column).map_err(|error| {
+                    match error {
+                        GroupingError::Invalid => ConstraintError::Malformed,
+                        GroupingError::Capacity => ConstraintError::Capacity,
+                    }
+                })?;
             }
             self.next += 1;
-        } else if let Some(columns) = self.groups.get(self.group) {
-            match sorts.hidden_group_step(columns, self.state, self.guard) {
+        } else if let Some(group) = self.groups.get(self.group) {
+            match sorts.hidden_group_step(&group.columns, self.state, self.guard) {
                 HiddenGroupStep::Continue { state, guard } => {
                     self.state = state;
                     self.guard = guard;

@@ -20,6 +20,33 @@ set_option maxRecDepth 2048
 
 namespace rwlog_sorts
 
+/-- [rwlog_sorts::grouping::Group]
+    Source: 'sorts/src/grouping.rs', lines 5:0-8:1
+    Visibility: public -/
+structure grouping.Group where
+  slot : Std.Usize
+  columns : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_sorts::grouping::GroupingError]
+    Source: 'sorts/src/grouping.rs', lines 10:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive grouping.GroupingError where
+| Invalid : grouping.GroupingError
+| Capacity : grouping.GroupingError
+
+/-- Trait declaration: [rwlog_sorts::grouping::GroupIndex]
+    Source: 'sorts/src/grouping.rs', lines 15:0-21:1
+    Visibility: public -/
+structure grouping.GroupIndex (Self : Type _) where
+  find : Self → Std.Usize → Result (Option Std.Usize)
+  reserve_index : Self → Result (Bool × Self)
+  reserve_group : alloc.vec.Vec grouping.Group → Result (Bool ×
+    (alloc.vec.Vec grouping.Group))
+  reserve_column : alloc.vec.Vec Std.Usize → Result (Bool × (alloc.vec.Vec
+    Std.Usize))
+  insert : Self → Std.Usize → Std.Usize → Result Self
+
 /-- [rwlog_sorts::guard::GuardHeadObservation]
     Source: 'sorts/src/guard.rs', lines 5:0-12:1
     Visibility: public -/

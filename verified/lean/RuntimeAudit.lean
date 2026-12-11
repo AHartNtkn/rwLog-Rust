@@ -141,6 +141,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.finished_exact' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.finished_exact
 
+/-- info: 'RwLogVerified.Runtime.Sorts.Grouping.record_indexed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Grouping.record_indexed_spec
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Grouping.record_columns_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Grouping.record_columns_spec
+
 /-- info: 'RwLogAnswers.SortProjection.project_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SortProjection.project_exact
 

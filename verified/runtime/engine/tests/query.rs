@@ -295,17 +295,39 @@ fn projection_checks_hidden_intersections_and_keeps_visible_guards() {
         r: sym("rejected"),
         c: vec![app("A", hidden.clone()), app("B", hidden)],
     });
+    let first_hidden = SourceTerm::Var(3);
+    let second_hidden = SourceTerm::Var(9);
+    let independent = Expr::Span(Span {
+        l: sym("a"),
+        r: sym("independent"),
+        c: vec![
+            app("A", first_hidden.clone()),
+            app("B", second_hidden),
+            app("A", first_hidden),
+        ],
+    });
 
-    let mut query = start(program, union(valid, invalid), Default::default()).unwrap();
+    let mut query = start(
+        program,
+        union(union(valid, invalid), independent),
+        Default::default(),
+    )
+    .unwrap();
     finish(&mut query, 1);
     assert_eq!(
         pairs(&query),
-        BTreeSet::from([("$0".into(), "kept".into())])
+        BTreeSet::from([
+            ("$0".into(), "kept".into()),
+            ("a".into(), "independent".into()),
+        ])
     );
-    let row = &query.answers()[0];
-    assert_eq!(row.width, 1);
+    let row = query.answers().iter().find(|row| row.width == 1).unwrap();
     assert_eq!(row.constraints.len(), 1);
     assert_eq!(view(&query, row.constraints[0]), "A($0)");
+    assert!(query
+        .answers()
+        .iter()
+        .any(|row| row.width == 0 && row.constraints.is_empty()));
 }
 
 #[test]
