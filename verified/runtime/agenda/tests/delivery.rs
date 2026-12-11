@@ -1,11 +1,23 @@
 use rwlog_agenda::delivery::{
-    commit_publication, consume_reader, register, wake_reader, DeliveryError, DeliveryWork,
-    Publication, Reader,
+    commit_publication, consume_reader, register, register_active, service_wake, wake_reader,
+    DeliveryError, DeliveryWork, Publication, Reader,
 };
 use rwlog_agenda::publication::publish_leaf;
 use rwlog_agenda::queue::{offer, schedule, Offer};
 use rwlog_agenda::Outstanding;
 use std::collections::VecDeque;
+
+struct Work;
+
+impl DeliveryWork for Work {
+    fn consume(_: usize, _: usize) -> Self {
+        Work
+    }
+
+    fn wake(_: usize, _: usize, _: usize) -> Self {
+        Work
+    }
+}
 
 #[test]
 fn refused_changes_keep_committed_rows_and_routes() {
@@ -67,18 +79,6 @@ fn issued_tickets_and_payloads_stay_in_fifo_order() {
 
 #[test]
 fn refusing_a_wake_ticket_leaves_the_candidate_unpublished() {
-    struct Work;
-
-    impl DeliveryWork for Work {
-        fn consume(_: usize, _: usize) -> Self {
-            Work
-        }
-
-        fn wake(_: usize, _: usize, _: usize) -> Self {
-            Work
-        }
-    }
-
     let mut leaves = vec![Some(0), None];
     let mut rows = vec!["retained"];
     let mut pending = VecDeque::new();
@@ -125,5 +125,45 @@ fn refusing_a_wake_ticket_leaves_the_candidate_unpublished() {
     assert_eq!(rows, ["retained"]);
     assert_eq!(debt.publications, 0);
     assert!(pending.is_empty());
+    assert_eq!(ticket, u64::MAX);
+}
+
+#[test]
+fn refusing_catch_up_preserves_the_reader_prefix_and_ticket() {
+    let mut readers = vec![
+        Reader {
+            route: 9,
+            next: 0,
+            queued: false
+        };
+        2
+    ];
+    let before = readers.clone();
+    let mut pending = VecDeque::new();
+    let mut debt = 2;
+    let mut ticket = u64::MAX;
+    assert_eq!(
+        register_active::<_, Work, _>(&mut readers, 1, 0, 3, &mut debt, &mut pending, &mut ticket),
+        Err(DeliveryError::Capacity)
+    );
+    assert_eq!(readers, before);
+    assert_eq!(debt, 2);
+    assert_eq!(ticket, u64::MAX);
+    assert!(pending.is_empty());
+
+    ticket -= 1;
+    assert_eq!(
+        service_wake(&mut readers, 1, 0, 0, 2, &mut pending, &mut ticket),
+        Err(DeliveryError::Capacity)
+    );
+    assert_eq!(readers, before);
+    assert_eq!(ticket, u64::MAX - 1);
+    assert!(pending.is_empty());
+
+    let issued = service_wake(&mut readers, 1, 0, 1, 2, &mut pending, &mut ticket).unwrap();
+    assert!(issued.armed);
+    assert_eq!(issued.successor, None);
+    assert!(readers[1].queued);
+    assert_eq!(pending.len(), 1);
     assert_eq!(ticket, u64::MAX);
 }

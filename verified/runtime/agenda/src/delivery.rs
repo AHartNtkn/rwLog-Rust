@@ -162,7 +162,7 @@ pub fn service_wake<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     pending: &mut Queue,
     ticket: &mut u64,
 ) -> Result<Woken, DeliveryError> {
-    let outcome = wake_reader(readers, rows, next, limit)?;
+    let outcome = wake_reader_checked(readers, rows, next, limit, *ticket)?;
     if outcome.armed {
         *ticket = schedule(pending, *ticket, Work::consume(source, next))
             .ok_or(DeliveryError::Capacity)?;
@@ -188,6 +188,10 @@ pub struct Registered {
     pub debt: usize,
 }
 
+fn blocks_registration(retained: usize, ticket: u64) -> bool {
+    ticket == u64::MAX && retained > 0
+}
+
 /// Register a route and immediately schedule its retained prefix when present.
 pub fn register_active<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     readers: &mut Vec<Reader<Route>>,
@@ -198,6 +202,9 @@ pub fn register_active<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     pending: &mut Queue,
     ticket: &mut u64,
 ) -> Result<Registered, DeliveryError> {
+    if blocks_registration(retained, *ticket) {
+        return Err(DeliveryError::Capacity);
+    }
     let registered = register(readers, retained, route, *debt)?;
     *debt = registered.debt;
     if registered.queued {
@@ -295,6 +302,40 @@ pub struct Woken {
     pub successor: Option<usize>,
 }
 
+fn wake_ticket_count(armed: bool, successor: Option<usize>) -> u64 {
+    let consume = if armed { 1 } else { 0 };
+    let continue_scan = if successor.is_some() { 1 } else { 0 };
+    consume + continue_scan
+}
+
+/// A wake commits its flag only when every required successor fits.
+fn wake_reader_checked<Route>(
+    readers: &mut Vec<Reader<Route>>,
+    rows: usize,
+    next: usize,
+    limit: usize,
+    ticket: u64,
+) -> Result<Woken, DeliveryError> {
+    if next >= limit || limit > readers.len() {
+        return Err(DeliveryError::Invalid);
+    }
+    let successor = resume_prefix(next, limit);
+    let reader = &mut readers[next];
+    let armed = if reader.next < rows {
+        !reader.queued
+    } else {
+        false
+    };
+    if ticket
+        .checked_add(wake_ticket_count(armed, successor))
+        .is_none()
+    {
+        return Err(DeliveryError::Capacity);
+    }
+    reader.queued |= armed;
+    Ok(Woken { armed, successor })
+}
+
 /// Arm the selected reader if it is dormant with unread rows.
 /// Preserve the exact remaining part of the publication's reader prefix.
 pub fn wake_reader<Route>(
@@ -303,22 +344,7 @@ pub fn wake_reader<Route>(
     next: usize,
     limit: usize,
 ) -> Result<Woken, DeliveryError> {
-    if next >= limit || limit > readers.len() {
-        return Err(DeliveryError::Invalid);
-    }
-    let successor = resume_prefix(next, limit);
-    let reader = &mut readers[next];
-    if reader.queued || reader.next >= rows {
-        return Ok(Woken {
-            armed: false,
-            successor,
-        });
-    }
-    reader.queued = true;
-    Ok(Woken {
-        armed: true,
-        successor,
-    })
+    wake_reader_checked(readers, rows, next, limit, 0)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

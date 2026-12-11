@@ -142,18 +142,36 @@ def WakeAt {Route : Type} (before : Vec (Reader Route)) (rows next limit : Usize
     | none => limit.val ≤ next.val + 1
     | some after => after.val = next.val + 1 ∧ after.val < limit.val
 
-/-- One scanner index is checked and serviced. Its returned successor is
-exactly the unscanned suffix, and the route stays unchanged. -/
-theorem wake_reader_spec {Route : Type} (readers : Vec (Reader Route)) (rows next limit : Usize) :
-    delivery.wake_reader readers rows next limit ⦃ out =>
-      WakeAt readers rows next limit out ⦄ := by
-  unfold delivery.wake_reader
+def wakeCount (armed : Bool) (successor : Option Usize) : Nat :=
+  (if armed then 1 else 0) + (if successor.isSome then 1 else 0)
+
+theorem wake_ticket_count_spec (armed : Bool) (successor : Option Usize) :
+    delivery.wake_ticket_count armed successor ⦃ needed => needed.val = wakeCount armed successor ⦄ := by
+  cases armed <;> cases successor <;>
+    simp only [delivery.wake_ticket_count, core.option.Option.is_some, Bool.false_eq_true, ite_false,
+      ite_true, Std.bind_ok, wakeCount, Option.isSome_some, Option.isSome_none] <;>
+    step <;> scalar_tac
+
+def CheckedWakeAt {Route : Type} (before : Vec (Reader Route)) (rows next limit : Usize) (ticket : U64)
+    (out : Fallible delivery.Woken delivery.DeliveryError × Vec (Reader Route)) : Prop :=
+  match out.1 with
+  | .Err .Capacity => out.2.val = before.val ∧ U64.max < ticket.val + 2
+  | .Err .Invalid => WakeAt before rows next limit out
+  | .Ok record => WakeAt before rows next limit out ∧ ticket.val + wakeCount record.armed record.successor ≤ U64.max
+
+/-- All tickets required by one wake are accounted for before its
+reader flag is written. A refused wake preserves the original cursor. -/
+theorem wake_reader_checked_spec {Route : Type} (readers : Vec (Reader Route))
+    (rows next limit : Usize) (ticket : U64) :
+    delivery.wake_reader_checked readers rows next limit ticket ⦃ out =>
+      CheckedWakeAt readers rows next limit ticket out ⦄ := by
+  unfold delivery.wake_reader_checked
   split
   · rw [WP.spec_ok]
     exact ⟨rfl, rfl, Or.inl (by scalar_tac)⟩
   · rename_i beforeLimit
     change (if limit > Vec.len readers then _ else _) ⦃
-      out => WakeAt readers rows next limit out ⦄
+      out => CheckedWakeAt readers rows next limit ticket out ⦄
     split
     · rw [WP.spec_ok]
       exact ⟨rfl, rfl, Or.inr (by scalar_tac)⟩
@@ -162,32 +180,55 @@ theorem wake_reader_spec {Route : Type} (readers : Vec (Reader Route)) (rows nex
       step with RwLogVerified.RuntimeAgenda.resume_prefix_spec next limit as ⟨successor, remains⟩
       step with Vec.index_mut_usize_spec readers next inBounds as ⟨old, write, atOld, writeEq⟩
       have read : readers.val[next.val]? = some old := List.getElem?_eq_some_iff.mpr ⟨inBounds, atOld.symm⟩
-      have frame (flag : Bool) (same : flag = old.queued) : { old with queued := flag } = old := by
-        subst flag
-        cases old
-        rfl
-      rw [writeEq]
-      split
-      · rename_i queued
-        rw [WP.spec_ok]
-        refine ⟨by scalar_tac, by scalar_tac, ⟨old, read, by simp [queued], ?_⟩, remains⟩
-        rw [frame _ (by simp [queued])]
-        exact Vec.set_val_eq _ _ _
-      · rename_i dormant
-        have queued : old.queued = false := by cases was : old.queued <;> simp_all
-        split
-        · rename_i full
-          rw [WP.spec_ok]
-          have noUnread : ¬old.next.val < rows.val := by scalar_tac
-          refine ⟨by scalar_tac, by scalar_tac, ⟨old, read, by simp [queued, noUnread], ?_⟩, remains⟩
-          rw [frame _ (by simp [queued, noUnread])]
-          exact Vec.set_val_eq _ _ _
-        · rename_i unread
-          rw [WP.spec_ok]
-          have available : old.next.val < rows.val := by scalar_tac
-          refine ⟨by scalar_tac, by scalar_tac, ⟨old, read, by simp [queued, available], ?_⟩, remains⟩
-          simpa only [queued, available, decide_true, Bool.false_or] using
-            (Vec.set_val_eq readers next { old with queued := true })
+      have calculate :
+          (if old.next < rows then ok (decide (¬ old.queued = true)) else ok false) ⦃ result =>
+            result = (!old.queued && decide (old.next.val < rows.val)) ⦄ := by
+        by_cases unread : old.next < rows
+        · have inside : old.next.val < rows.val := by scalar_tac
+          cases old.queued <;> simp [unread, inside, WP.spec_ok]
+        · have after : ¬ old.next.val < rows.val := by scalar_tac
+          simp [unread, after, WP.spec_ok]
+      step with calculate as ⟨armed, agrees⟩
+      step with wake_ticket_count_spec armed successor as ⟨needed, counted⟩
+      have addition := U64.checked_add_bv_spec ticket needed
+      simp only [lift, Std.bind_ok]
+      cases available : ticket.checked_add needed with
+      | none =>
+        rw [available] at addition
+        change (if (none : Option U64).isNone then _ else _) ⦃ out =>
+          CheckedWakeAt readers rows next limit ticket out ⦄
+        simp only [Option.isNone_none, ite_true, WP.spec_ok]
+        have maximum : wakeCount armed successor ≤ 2 := by
+          cases armed <;> cases successor <;> simp [wakeCount]
+        refine ⟨?_, by omega⟩
+        rw [writeEq, Vec.set_val_eq, atOld, List.set_getElem_self inBounds]
+      | some after =>
+        rw [available] at addition
+        change (if (some after).isNone then _ else _) ⦃ out =>
+          CheckedWakeAt readers rows next limit ticket out ⦄
+        simp only [Option.isNone_some, Bool.false_eq_true, ite_false, WP.spec_ok]
+        refine ⟨⟨by scalar_tac, by scalar_tac, ⟨old, read, agrees, ?_⟩, remains⟩, ?_⟩
+        · have flags : (old.queued || armed) = (old.queued || decide (old.next.val < rows.val)) := by
+            rw [agrees]
+            cases old.queued <;> rfl
+          rw [writeEq, Vec.set_val_eq, flags]
+        · exact counted ▸ addition.1
+
+theorem wake_reader_spec {Route : Type} (readers : Vec (Reader Route)) (rows next limit : Usize) :
+    delivery.wake_reader readers rows next limit ⦃ out =>
+      WakeAt readers rows next limit out ⦄ := by
+  unfold delivery.wake_reader
+  refine WP.spec_mono (wake_reader_checked_spec readers rows next limit 0#u64) ?_
+  rintro ⟨result, installed⟩ checked
+  cases result with
+  | Err error =>
+    cases error with
+    | Invalid => exact checked
+    | Capacity =>
+      have impossible : U64.max < 2 := checked.2
+      have bound : 2 ≤ U64.max := by rw [U64.max_eq]; decide
+      omega
+  | Ok record => exact checked.1
 
 def ConsumeAt {Route : Type} (before : Vec (Reader Route)) (rows index debt : Usize)
     (out : Fallible delivery.Consumed delivery.DeliveryError × Vec (Reader Route)) : Prop :=

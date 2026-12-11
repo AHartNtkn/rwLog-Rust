@@ -187,7 +187,7 @@ structure CursorStep where
   more : Bool
 
 /-- [rwlog_agenda::delivery::Consumed]
-    Source: 'agenda/src/delivery.rs', lines 325:0-328:1
+    Source: 'agenda/src/delivery.rs', lines 351:0-354:1
     Visibility: public -/
 structure delivery.Consumed where
   position : CursorStep
@@ -261,7 +261,7 @@ structure queue.Fifo (Self : Type _) (T : Type _) where
   take_front : Self → Result ((Option T) × Self)
 
 /-- [rwlog_agenda::delivery::Woken]
-    Source: 'agenda/src/delivery.rs', lines 293:0-296:1
+    Source: 'agenda/src/delivery.rs', lines 300:0-303:1
     Visibility: public -/
 structure delivery.Woken where
   armed : Bool
@@ -276,7 +276,7 @@ structure delivery.Registered where
   debt : Std.Usize
 
 /-- [rwlog_agenda::delivery::Publication]
-    Source: 'agenda/src/delivery.rs', lines 238:0-241:1
+    Source: 'agenda/src/delivery.rs', lines 245:0-248:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery.Publication where
@@ -284,7 +284,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::delivery::Committed]
-    Source: 'agenda/src/delivery.rs', lines 244:0-247:1
+    Source: 'agenda/src/delivery.rs', lines 251:0-254:1
     Visibility: public -/
 structure delivery.Committed where
   updated : Outstanding

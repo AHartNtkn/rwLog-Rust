@@ -41,10 +41,10 @@ structure WakeWorkAt {Work : Type} (construct : delivery.DeliveryWork Work)
     project work = some (source.val, .wake next.val limit.val) ⦄
 
 def WakeServiceAt {Route Work Queue : Type} (readers : Vec (Reader Route)) (rows source next limit : Usize)
-    (view : Queue → List (queue.Ticketed Work)) (project : Work → GlobalJob) (pending : Queue)
+    (view : Queue → List (queue.Ticketed Work)) (project : Work → GlobalJob) (pending : Queue) (ticket : U64)
     (out : Fallible delivery.Woken delivery.DeliveryError × Vec (Reader Route) × Queue × U64) : Prop :=
   match out.1 with
-  | .Err _ => True
+  | .Err _ => out.2.1.val = readers.val ∧ view out.2.2.1 = view pending ∧ out.2.2.2 = ticket
   | .Ok record => WakeAt readers rows next limit (.Ok record, out.2.1) ∧
       (view out.2.2.1).map (fun entry => project entry.work) =
       (view pending).map (fun entry => project entry.work) ++ wakes source.val next.val limit.val record
@@ -57,53 +57,66 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
     (law : RuntimeQueue.FifoAt queueLaw view)
     (readers : Vec (Reader Route)) (rows source next limit : Usize) (pending : Queue) (ticket : U64) :
     delivery.service_wake construct queueLaw readers rows source next limit pending ticket ⦃ out =>
-      WakeServiceAt readers rows source next limit view project pending out ⦄ := by
+      WakeServiceAt readers rows source next limit view project pending ticket out ⦄ := by
   unfold delivery.service_wake
-  step with wake_reader_spec readers rows next limit as ⟨outcome, installed, receipt⟩
+  step with wake_reader_checked_spec readers rows next limit ticket as ⟨outcome, installed, checked⟩
   cases outcome with
-  | Err _ =>
+  | Err error =>
+    have same : installed.val = readers.val := by
+      cases error with
+      | Invalid => exact checked.2.1
+      | Capacity => exact checked.1
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, same, WP.spec_ok]
   | Ok record =>
+    obtain ⟨receipt, budget⟩ := checked
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
     · rename_i armed
+      have positive : 1 ≤ wakeCount record.armed record.successor := by simp [wakeCount, armed]
       step with constructs.consume source next as ⟨consume, consumeTag⟩
-      step with schedule_projection_spec queueLaw view law project pending ticket consume as ⟨t1, q1, scheduled⟩
+      step with RuntimeQueue.schedule_spec queueLaw view law pending ticket consume as ⟨t1, q1, scheduled⟩
       cases t1 with
       | none =>
-        simp [core.option.Option.ok_or,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+        have exhausted : U64.max < ticket.val + 1 := scheduled.1
+        exact False.elim (by omega)
       | some issued =>
+        have consumeQueue : view q1 = view pending ++ [⟨ticket, consume⟩] := scheduled.2
+        have nextTicket : issued.val = ticket.val + 1 := scheduled.1
         simp only [core.option.Option.ok_or, Std.bind_ok]
         split
         · rename_i done
           rw [WP.spec_ok]
-          exact ⟨receipt, by simpa [wakes, armed, done, consumeTag] using scheduled⟩
+          exact ⟨receipt, by simp [consumeQueue, wakes, armed, done, consumeTag]⟩
         · rename_i after more
           step with constructs.wake source after limit as ⟨wake, wakeTag⟩
-          step with schedule_projection_spec queueLaw view law project q1 issued wake as ⟨t2, q2, scanner⟩
+          step with RuntimeQueue.schedule_spec queueLaw view law q1 issued wake as ⟨t2, q2, scanner⟩
           cases t2 with
           | none =>
-            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+            have exhausted : U64.max < issued.val + 1 := scanner.1
+            have two : wakeCount record.armed record.successor = 2 := by simp [wakeCount, armed, more]
+            exact False.elim (by omega)
           | some resumed =>
+            have wakeQueue : view q2 = view q1 ++ [⟨issued, wake⟩] := scanner.2
             simp only [Std.bind_ok, WP.spec_ok]
-            refine ⟨receipt, ?_⟩
-            simpa [scheduled, wakes, armed, more, consumeTag, wakeTag, List.append_assoc] using scanner
+            exact ⟨receipt, by simp [wakeQueue, consumeQueue, wakes, armed, more, consumeTag, wakeTag,
+              List.append_assoc]⟩
     · rename_i idle
       split
       · rename_i done
         simp [WakeServiceAt, WP.spec_ok, wakes, idle, done, receipt]
       · rename_i after more
         step with constructs.wake source after limit as ⟨wake, wakeTag⟩
-        step with schedule_projection_spec queueLaw view law project pending ticket wake as ⟨t1, q1, scanner⟩
+        step with RuntimeQueue.schedule_spec queueLaw view law pending ticket wake as ⟨t1, q1, scanner⟩
         cases t1 with
         | none =>
-          simp [core.option.Option.ok_or,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+          have exhausted : U64.max < ticket.val + 1 := scanner.1
+          have one : wakeCount record.armed record.successor = 1 := by simp [wakeCount, idle, more]
+          exact False.elim (by omega)
         | some resumed =>
+          have wakeQueue : view q1 = view pending ++ [⟨ticket, wake⟩] := scanner.2
           simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-          exact ⟨receipt, by simpa [wakes, idle, more, wakeTag] using scanner⟩
+          exact ⟨receipt, by simp [wakeQueue, wakes, idle, more, wakeTag]⟩
 
 theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
@@ -129,10 +142,11 @@ theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.Del
 
 def RegistrationServiceAt {Route Work Queue : Type} (before : Vec (Reader Route)) (retained source : Usize)
     (route : Route) (debt : Usize) (view : Queue → List (queue.Ticketed Work))
-    (project : Work → GlobalJob) (pending : Queue)
+    (project : Work → GlobalJob) (pending : Queue) (ticket : U64)
     (out : Fallible delivery.Registered delivery.DeliveryError × Vec (Reader Route) × Usize × Queue × U64) : Prop :=
   match out.1 with
-  | .Err _ => True
+  | .Err _ => out.2.1.val = before.val ∧ out.2.2.1 = debt ∧
+      view out.2.2.2.1 = view pending ∧ out.2.2.2.2 = ticket
   | .Ok record =>
     RegisterAt before retained route debt (.Ok record, out.2.1) ∧ out.2.2.1 = record.debt ∧
     (view out.2.2.2.1).map (fun entry => project entry.work) =
@@ -148,26 +162,50 @@ theorem register_active_spec {Route Work Queue : Type} (construct : delivery.Del
     (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
     (pending : Queue) (ticket : U64) :
     delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
-      RegistrationServiceAt readers retained source route debt view project pending out ⦄ := by
+      RegistrationServiceAt readers retained source route debt view project pending ticket out ⦄ := by
+  have test : delivery.blocks_registration retained ticket ⦃ blocked =>
+      blocked = true ↔ ticket = core.num.U64.MAX ∧ 0 < retained.val ⦄ := by
+    unfold delivery.blocks_registration
+    split
+    · rename_i exhausted
+      by_cases hasRows : 0#usize < retained
+      · have positive : 0 < retained.val := by scalar_tac
+        simp [WP.spec_ok, exhausted, hasRows, positive]
+      · have empty : retained.val = 0 := by scalar_tac
+        simp [WP.spec_ok, exhausted, hasRows, empty]
+    · rename_i room
+      simp [WP.spec_ok, room]
   unfold delivery.register_active
+  step with test as ⟨blocked, decision⟩
+  cases blocked
+  case true => simp [RegistrationServiceAt, WP.spec_ok]
+  simp only [Bool.false_eq_true, ite_false]
   step with register_spec readers retained route debt as ⟨outcome, installed, native⟩
   cases outcome with
   | Err _ =>
-    simp [core.result.Result.Insts.CoreOpsTry.branch,
+    have same : installed.val = readers.val := native.2.1
+    simp [core.result.Result.Insts.CoreOpsTry.branch, same,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, RegistrationServiceAt, WP.spec_ok]
   | Ok record =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
     · rename_i armed
       step with constructs.consume source record.reader as ⟨consume, tag⟩
-      step with schedule_projection_spec queueLaw view law project pending ticket consume as ⟨issued, queued, scheduled⟩
+      step with RuntimeQueue.schedule_spec queueLaw view law pending ticket consume as ⟨issued, queued, scheduled⟩
       cases issued with
       | none =>
-        simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          RegistrationServiceAt, WP.spec_ok]
+        have exhausted : U64.max < ticket.val + 1 := scheduled.1
+        have maxValue : core.num.U64.MAX.val = U64.max := by rw [U64.max_eq]; decide
+        have atMax : ticket.val = U64.max := by
+          have bound := U64.max_eq ▸ U64.le_max ticket
+          omega
+        have exactTicket := UScalar.val_eq_imp _ _ (atMax.trans maxValue.symm)
+        have hasRows : 0 < retained.val := by simpa [native.2.2.1] using armed
+        exact False.elim (Bool.noConfusion (decision.mpr ⟨exactTicket, hasRows⟩))
       | some after =>
+        have appended : view queued = view pending ++ [⟨ticket, consume⟩] := scheduled.2
         simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-        exact ⟨native, rfl, by simpa [armed, tag] using scheduled⟩
+        exact ⟨native, rfl, by simp [armed, tag, appended]⟩
     · rename_i idle
       simp [RegistrationServiceAt, WP.spec_ok, idle, native]
 
