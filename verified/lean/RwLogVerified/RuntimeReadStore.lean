@@ -62,6 +62,32 @@ theorem inspect_bound (nodes : Slice Node) (bindings : Slice (Option View)) (key
     step with root_from_hop_spec nodes bindings key hop read as ⟨root, observed⟩
     exact observed
 
+theorem inspect_unbound (nodes : Slice Node) (bindings : Slice (Option View)) (key : View)
+    (empty : ∀ slot < bindings.val.length, bindings.val[slot]? = some none) :
+    (do
+      let parsed ← rwlog_term.view.read nodes key bindings.len
+      match parsed with
+      | .Err _ => ok (.Err AnswerError.Malformed : core.result.Result (readback.Root NativeView) AnswerError)
+      | .Ok head =>
+        let root ← readback.root_from_hop (answerHop (.Ready head))
+        ok (.Ok root : core.result.Result (readback.Root NativeView) AnswerError)) ⦃ result =>
+      IfOk result fun root => RootAt nodes bindings key (termRoot root) ⦄ := by
+  step with Runtime.Term.read_spec nodes key bindings.len as ⟨result, read⟩
+  cases result with
+  | Err => exact (WP.spec_ok _).mpr trivial
+  | Ok head =>
+    have valid : Runtime.Term.HeadAt nodes bindings.val.length key head := by
+      simpa [Runtime.Term.ReadAt] using read
+    have free : Runtime.Term.FreeHead bindings head := by
+      cases head with
+      | Var slot =>
+        obtain ⟨_, _, _, bound⟩ := valid
+        exact empty slot.val bound
+      | Sym => trivial
+      | App => trivial
+    step with root_from_hop_spec nodes bindings key (.Ready head) ⟨valid, free⟩ as ⟨root, observed⟩
+    exact observed
+
 private theorem view_eq {a b : NativeView} (term : a.term = b.term) (offset : a.offset = b.offset) :
     a = b := by cases a; cases b; cases term; cases offset; rfl
 

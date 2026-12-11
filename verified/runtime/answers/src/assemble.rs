@@ -98,7 +98,9 @@ pub(crate) fn equation<Space: Reserve>(
 pub(crate) fn domain<Space: Reserve>(
     draft: &mut Draft,
     condition: usize,
+    width: Option<usize>,
 ) -> Result<(), AnswerError> {
+    draft.width = width.ok_or(AnswerError::Malformed)?;
     push::<_, Space>(&mut draft.terms.constraints, at(condition, 0))
 }
 

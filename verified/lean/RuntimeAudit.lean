@@ -446,3 +446,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeReadStore.save_preserves_memo' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.save_preserves_memo
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.domain_scope_adequate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.domain_scope_adequate
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.ready_domain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.ready_domain
+
+/-- info: 'RwLogVerified.RuntimeReadStore.inspect_unbound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.inspect_unbound

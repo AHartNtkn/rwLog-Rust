@@ -8,8 +8,8 @@ mod solve;
 
 use rwlog_graph::{Arena, GroundKey};
 use rwlog_term::{
-    checks_interned, hop as term_hop, locals, read, take_solved_bindings, Bindings, Equation, Head,
-    Hop, Node, Status, TermId, Unification, View,
+    checks_interned, hop as term_hop, locals, read, take_solved_bindings, Bindings, Equation, Hop,
+    Node, Status, TermId, Unification, View,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -73,18 +73,7 @@ fn at(term: TermId, offset: usize) -> View {
     View { term, offset }
 }
 
-fn arena_node(arena: &Arena, term: TermId) -> Result<Node, AnswerError> {
-    match arena.nodes().get(term).copied() {
-        Some(Node::App(left, right)) if left >= term || right >= term => {
-            Err(AnswerError::Malformed)
-        }
-        Some(node) => Ok(node),
-        None => Err(AnswerError::Malformed),
-    }
-}
-
 enum Scope {
-    Template,
     Unbound(usize),
     Bound(Bindings),
 }
@@ -98,16 +87,6 @@ impl Scope {
             Self::Unbound(width) => read(arena.nodes(), view, *width)
                 .map(Hop::Ready)
                 .map_err(|_| AnswerError::Malformed),
-            Self::Template => {
-                if view.offset != 0 {
-                    return Err(AnswerError::Malformed);
-                }
-                Ok(Hop::Ready(match arena_node(arena, view.term)? {
-                    Node::Var(slot) => Head::Var(slot),
-                    Node::Sym(symbol) => Head::Sym(symbol),
-                    Node::App(left, right) => Head::App(at(left, 0), at(right, 0)),
-                }))
-            }
         }
     }
 }
@@ -385,11 +364,12 @@ impl Template {
                 if assemble::emit_local::<CheckedReserve, _>(&mut self.draft, &mut self.slots)? {
                     match self.primitive {
                         Primitive::Domain(term) => {
-                            assemble::domain::<CheckedReserve>(&mut self.draft, term)?;
-                            return Ok(Phase::Solve(SolvePhase::Read(Readback::new(
-                                Scope::Template,
-                                self.draft.terms,
-                            ))));
+                            assemble::domain::<CheckedReserve>(
+                                &mut self.draft,
+                                term,
+                                arena.scope_width(term),
+                            )?;
+                            return Ok(self.draft.next());
                         }
                         Primitive::Equation(left, right) => {
                             // Lowering has already assigned local slots. Match the

@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 632:4-639:5 -/
+    Source: 'answers/src/lib.rs', lines 612:4-619:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -218,15 +218,29 @@ def assemble.equation
     ok (r1, draft)
 
 /-- [rwlog_answers::assemble::domain]:
-    Source: 'answers/src/assemble.rs', lines 98:0-103:1 -/
+    Source: 'answers/src/assemble.rs', lines 98:0-105:1 -/
 def assemble.domain
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
-  (condition : Std.Usize) :
+  (condition : Std.Usize) (width : Option Std.Usize) :
   Result ((core.result.Result Unit AnswerError) × Draft)
   := do
-  let v ← «at» condition 0#usize
-  let (r, v1) ← assemble.push ReserveInst draft.terms.constraints v
-  ok (r, { draft with terms := { draft.terms with constraints := v1 } })
+  let r ← core.option.Option.ok_or width AnswerError.Malformed
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let v ← «at» condition 0#usize
+    let (r1, v1) ← assemble.push ReserveInst draft.terms.constraints v
+    ok (r1,
+      {
+        draft
+          with
+          width := val, terms := { draft.terms with constraints := v1 }
+      })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame AnswerError) residual
+    ok (r1, draft)
 
 /-- [rwlog_answers::columns::read_at]:
     Source: 'answers/src/columns.rs', lines 57:0-63:1 -/
@@ -314,7 +328,7 @@ def columns.select_join
         { position with left_constraint := i })
 
 /-- [rwlog_answers::assemble::join]:
-    Source: 'answers/src/assemble.rs', lines 107:0-143:1 -/
+    Source: 'answers/src/assemble.rs', lines 109:0-145:1 -/
 def assemble.join
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (left : Answer)
   (right : Answer) (position : columns.JoinPosition) (draft : Draft) :
@@ -469,7 +483,7 @@ def assemble.join
     ok (r1, position, draft)
 
 /-- [rwlog_answers::assemble::transport_column]:
-    Source: 'answers/src/assemble.rs', lines 156:0-177:1 -/
+    Source: 'answers/src/assemble.rs', lines 158:0-179:1 -/
 def assemble.transport_column
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (destination : Std.Usize) (term : Std.Usize) :
@@ -536,7 +550,7 @@ def columns.hide
   ok (Usize.checked_sub slot count)
 
 /-- [rwlog_answers::assemble::map]:
-    Source: 'answers/src/assemble.rs', lines 181:0-209:1 -/
+    Source: 'answers/src/assemble.rs', lines 183:0-211:1 -/
 def assemble.map
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (row : Answer)
   (route : assemble.PortMap) (position : assemble.MapPosition) (draft : Draft)

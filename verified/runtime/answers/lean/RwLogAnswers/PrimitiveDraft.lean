@@ -2,7 +2,6 @@ import RwLogAnswers.JoinAssembly
 import RwLogVerified.ArenaCanonical
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.Runtime.Term.Locals
-import RwLogVerified.Runtime.Term.Locals
 
 /-! Primitive equations and domain guards enter the same answer controller
 with their original scoped term handles. -/
@@ -54,18 +53,24 @@ theorem equation_spec {Space : Type} (native : assemble.Reserve Space) (law : Re
       | Ok _ => exact ⟨rfl, written, l, r, rfl, rfl, widthAt⟩
 
 theorem domain_spec {Space : Type} (native : assemble.Reserve Space) (law : Reserves native)
-    (draft : NativeDraft) (condition : Usize) :
-    assemble.domain native draft condition ⦃ (result, after) =>
+    (draft : NativeDraft) (condition : Usize) (width : Option Usize) :
+    assemble.domain native draft condition width ⦃ (result, after) =>
       match result with
       | .Err _ => True
-      | .Ok _ => after.width = draft.width ∧ after.equations = draft.equations ∧
+      | .Ok _ => width = some after.width ∧ after.equations = draft.equations ∧
         after.terms.columns = draft.terms.columns ∧
         after.terms.constraints.val = draft.terms.constraints.val ++ [⟨condition, 0#usize⟩] ⦄ := by
-  simp only [assemble.domain, rwlog_answers.«at», Std.bind_ok]
-  step with push_spec native law draft.terms.constraints ⟨condition, 0#usize⟩ as ⟨result, stored, written⟩
-  cases result with
-  | Err _ => trivial
-  | Ok _ => exact written
+  unfold assemble.domain
+  cases width with
+  | none =>
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+  | some width =>
+    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, rwlog_answers.«at», Std.bind_ok]
+    step with push_spec native law draft.terms.constraints ⟨condition, 0#usize⟩ as ⟨result, stored, written⟩
+    cases result with
+    | Err _ => trivial
+    | Ok _ => exact written
 
 def Covers (columns : List Column) (indices : List Nat) : Prop :=
   (∀ col ∈ columns, col.1 ∈ indices ∧ col.2 = .var col.1) ∧
@@ -123,14 +128,14 @@ theorem equation_draft_exact {Space : Type} (native : assemble.Reserve Space) (l
     · simp [ConstraintsAt, noGuards]
 
 theorem domain_draft_exact {Space : Type} (native : assemble.Reserve Space) (law : Reserves native)
-    (draft : NativeDraft) (guard : Usize) (term : NativeView → Pat) (condition : Pat)
+    (draft : NativeDraft) (guard : Usize) (width : Option Usize) (term : NativeView → Pat) (condition : Pat)
     (guardAt : term ⟨guard, 0#usize⟩ = condition)
     (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (covered : Covers (decodedDraft term draft).columns condition.vars) (sorts : Sorts) :
-    assemble.domain native draft guard ⦃ (result, after) =>
+    assemble.domain native draft guard width ⦃ (result, after) =>
       result = .Ok () → ∀ external,
         (decodedDraft term after).Valid sorts external ↔ sorts.Holds (condition.bind external) ⦄ := by
-  refine WP.spec_mono (domain_spec native law draft guard) ?_
+  refine WP.spec_mono (domain_spec native law draft guard width) ?_
   rintro ⟨result, after⟩ certified finished external
   change result = .Ok () at finished
   subst result
@@ -202,6 +207,48 @@ theorem ready_equation {Space S Reg M R Native : Type}
   apply SolveFlow.ready_observes native model sorts _ law began run
   have meaning := equation_draft_exact storage reserves draft left right leftWidth rightWidth term lhs rhs
     leftAt rightAt empty covered sorts
+  rw [made, WP.spec_ok] at meaning
+  exact meaning rfl
+
+theorem domain_scope_adequate {Space : Type} (native : assemble.Reserve Space) (law : Reserves native)
+    {nodes : RwLogVerified.GraphAdapterState.Nodes} {names : List Sym}
+    (widths : List (Option Usize)) (index : RwLogVerified.ArenaInterning.WidthIndex nodes widths)
+    (draft : NativeDraft) (guard : Usize) (condition : Pat)
+    (decoded : RwLogVerified.GraphAdapterState.PatternAt nodes names guard condition)
+    (fits : ∀ slot ∈ condition.vars, slot < Usize.max) :
+    assemble.domain native draft guard widths[guard.val]?.join ⦃ (outcome, after) =>
+      outcome = .Ok () → ∀ slot ∈ condition.vars, slot < after.width.val ⦄ := by
+  obtain ⟨width, stored, covers⟩ := RwLogVerified.GraphArenaStorage.width_covers_pattern decoded index fits
+  refine WP.spec_mono (domain_spec native law draft guard _) ?_
+  rintro ⟨outcome, after⟩ checked completed
+  change outcome = .Ok () at completed
+  subst outcome
+  have read : widths[guard.val]?.join = some after.width := checked.1
+  rw [stored] at read
+  have exactWidth := Option.some.inj read
+  rw [← exactWidth]
+  exact (covers width.val).mp (Nat.le_refl _)
+
+/-- A primitive domain uses the same scoped readback and answer
+observation as other matching drafts. -/
+theorem ready_domain {Space S Reg M R Native : Type}
+    {storage : assemble.Reserve Space} (reserves : Reserves storage)
+    (draft assembled : NativeDraft) (guard : Usize) (width : Option Usize)
+    (made : assemble.domain storage draft guard width = .ok (.Ok (), assembled))
+    (term : NativeView → Pat) (condition : Pat)
+    (guardAt : term ⟨guard, 0#usize⟩ = condition)
+    (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
+    (covered : Covers (decodedDraft term draft).columns condition.vars)
+    (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
+    (sorts : Sorts) (law : SolveFlow.SolverAt native model sorts)
+    {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
+    (began : SolveFlow.PhaseAt model (decodedDraft term assembled) initial first)
+    (run : SolveFlow.Pauses native initial first steps current pending) :
+    solve.step native current pending ⦃ (result, after) =>
+      ∀ value, result = .Ok (.Ready value) → ∀ external,
+        SolveFlow.Observes model sorts after value external ↔ sorts.Holds (condition.bind external) ⦄ := by
+  apply SolveFlow.ready_observes native model sorts _ law began run
+  have meaning := domain_draft_exact storage reserves draft guard width term condition guardAt empty covered sorts
   rw [made, WP.spec_ok] at meaning
   exact meaning rfl
 
