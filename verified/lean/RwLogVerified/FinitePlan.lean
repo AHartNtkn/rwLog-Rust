@@ -281,4 +281,162 @@ theorem try_close_spec (hnm : Function.Injective nm) (arena : store.Store)
             exact run_plan_spec hnm arena P (names index.val) _ _ _ _ pairCapacity
               hi hbody hseed hedge hr
 
+
+/-- Arena ticks for one attempted triangle recognition, including the
+ground memo reset and answer renderer's empty store. -/
+def triangleBudget (arena : store.Store) : Rel → Nat
+  | .and (.seq a b) c =>
+    1 + readFactsBudget arena.nodes.val.length a + readFactsBudget arena.nodes.val.length b +
+      readFactsBudget arena.nodes.val.length c + 1
+  | _ => 0
+
+private def TrianglePost (nm : Option Nat → Sym) (P : Program) (q : Rel)
+    (arena : store.Store) (result : finite_plan.PlanResult) (out : store.Store) : Prop :=
+  Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + triangleBudget arena q ∧
+    match result with
+    | .Complete answers => rustAnswerPairs nm out P.sorts.interp answers = P.pairs q
+    | .Unsupported | .CapacityLimit => out.nodes.val = arena.nodes.val
+
+private theorem read_triangle_side (s : store.Store) (vertices : Vec store.TermId)
+    (expr : eval.Expr) {r : Rel} {terms : List GTerm}
+    (hnm : Function.Injective nm) (hi : Inv s) (he : ExprAt nm names s expr r) (hm : GroundMemo nm s)
+    (hv : VerticesAt nm s.nodes.val vertices.val terms) (hr : Room s (readFactsBudget s.nodes.val.length r)) :
+    finite_plan.read_facts s vertices (Vec.new Fact) expr ⦃ b out vs fs =>
+      ∃ next pairs, ReadFactsPost nm s out vertices.val vs.val [] fs.val terms next [] pairs r b ⦄ := by
+  have hslots : (Vec.new Fact).val.length + readFactsSlots r ≤ Usize.max := by
+    have hle := readFactsSlots_le_budget s.nodes.val.length r
+    simp only [Vec.from_val, List.length_nil, Nat.zero_add]
+    unfold Room at hr
+    omega
+  exact read_facts_spec s vertices (Vec.new Fact) expr hnm hi he hm hv FactsAt.nil hr hslots
+
+private theorem run_triangle_spec (hnm : Function.Injective nm) (arena : store.Store) (P : Program)
+    (left middle right : Rel) (leftExpr middleExpr rightExpr : eval.Expr) (pairCapacity : Usize)
+    (hi : Inv arena) (ha : ExprAt nm names arena leftExpr left)
+    (hb : ExprAt nm names arena middleExpr middle) (hc : ExprAt nm names arena rightExpr right)
+    (hr : Room arena (triangleBudget arena (.and (.seq left middle) right))) :
+    finite_plan.run_triangle arena leftExpr middleExpr rightExpr pairCapacity ⦃ result out =>
+      TrianglePost nm P (.and (.seq left middle) right) arena result out ⦄ := by
+  unfold finite_plan.run_triangle
+  simp only [triangleBudget] at hr
+  simp only [TrianglePost, triangleBudget]
+  step with clear_spec arena .A hi (hr.mono (Nat.le_add_left 1 _)) as ⟨a1, hn1, ht1, hi1, hclear, _⟩
+  have hroomA : Room a1 (readFactsBudget a1.nodes.val.length left) := by
+    rw [hn1]
+    unfold Room at hr ⊢
+    omega
+  step with read_triangle_side a1 (Vec.new store.TermId) leftExpr hnm hi1
+    (ha.extends (Extends.of_eq hn1)) (groundMemo_empty hclear) VerticesAt.empty hroomA
+    as ⟨okA, a2, vA, ab, termsA, pairsA, hA⟩
+  have hn2 := hA.nodes.trans hn1
+  have ht2 := hA.cost
+  rw [hn1] at ht2
+  cases okA with
+  | false =>
+    rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+    exact ⟨hA.inv, Extends.of_eq hn2, by omega, hn2⟩
+  | true =>
+    rw [ite_eq_left (rfl : (true : Bool) = true)]
+    have hroomB : Room a2 (readFactsBudget a2.nodes.val.length middle) := by
+      rw [hn2]
+      unfold Room at hr ⊢
+      omega
+    step with read_triangle_side a2 vA middleExpr hnm hA.inv (hb.extends (Extends.of_eq hn2))
+      hA.memo hA.vertices hroomB as ⟨okB, a3, vB, bc, termsB, pairsB, hB⟩
+    have hn3 := hB.nodes.trans hn2
+    have ht3 := hB.cost
+    rw [hn2] at ht3
+    cases okB with
+    | false =>
+      rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+      exact ⟨hB.inv, Extends.of_eq hn3, by omega, hn3⟩
+    | true =>
+      rw [ite_eq_left (rfl : (true : Bool) = true)]
+      have hroomC : Room a3 (readFactsBudget a3.nodes.val.length right) := by
+        rw [hn3]
+        unfold Room at hr ⊢
+        omega
+      step with read_triangle_side a3 vB rightExpr hnm hB.inv (hc.extends (Extends.of_eq hn3))
+        hB.memo hB.vertices hroomC as ⟨okC, a4, vertices, ac, terms, pairsC, hC⟩
+      have hn4 := hC.nodes.trans hn3
+      have ht4 := hC.cost
+      rw [hn3] at ht4
+      cases okC with
+      | false =>
+        rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+        exact ⟨hC.inv, Extends.of_eq hn4, by omega, hn4⟩
+      | true =>
+        rw [ite_eq_left (rfl : (true : Bool) = true)]
+        obtain ⟨_, hdenA⟩ := hA.supported rfl
+        obtain ⟨_, hdenB⟩ := hB.supported rfl
+        obtain ⟨_, hdenC⟩ := hC.supported rfl
+        obtain ⟨suffixB, hgrowB⟩ := hB.vertex_ext
+        obtain ⟨suffixC, hgrowC⟩ := hC.vertex_ext
+        have hfactsA : FactsAt terms ab.deref.val pairsA := by
+          rw [hgrowC, hgrowB]
+          have h := (hA.factsAt.grow suffixB).grow suffixC
+          simpa [Vec.deref] using h
+        have hfactsB : FactsAt terms bc.deref.val pairsB := by
+          rw [hgrowC]
+          simpa [Vec.deref] using hB.factsAt.grow suffixC
+        have hfactsC : FactsAt terms ac.deref.val pairsC := by
+          simpa [Vec.deref] using hC.factsAt
+        have hinj (x y : Usize) (hx : x.val < vertices.len.val) (hy : y.val < vertices.len.val)
+            (hxy : decode terms x = decode terms y) : x = y :=
+          decode_injective hC.vertices x y (by scalar_tac) (by scalar_tac) hxy
+        have hleft : P.pairs left = {p | p ∈ ab.deref.val.map (decodeFact (decode terms))} := by
+          rw [facts_decode hfactsA, hdenA P]
+        have hmid : P.pairs middle = {p | p ∈ bc.deref.val.map (decodeFact (decode terms))} := by
+          rw [facts_decode hfactsB, hdenB P]
+        have hright : P.pairs right = {p | p ∈ ac.deref.val.map (decodeFact (decode terms))} := by
+          rw [facts_decode hfactsC, hdenC P]
+        step with WP.spec_and
+          (FiniteClosure.triangle_outcome_spec vertices.len ab.deref bc.deref ac.deref pairCapacity)
+          (FiniteClosure.triangle_source_spec vertices.len ab.deref bc.deref ac.deref pairCapacity
+            (decode terms) hinj hleft hmid hright) as ⟨result, hout, hsource⟩
+        cases result with
+        | InvalidVertex =>
+          rw [WP.spec_ok]
+          exact ⟨hC.inv, Extends.of_eq hn4, by omega, hn4⟩
+        | InsufficientCapacity =>
+          rw [WP.spec_ok]
+          exact ⟨hC.inv, Extends.of_eq hn4, by omega, hn4⟩
+        | Complete facts =>
+          obtain ⟨_, ⟨_, _, hvalidAC⟩, _, hresult⟩ := hout
+          have hroomNil : Room a4 1 := by unfold Room at hr ⊢; omega
+          step with alloc_spec a4 .Nil hC.inv trivial hroomNil
+            as ⟨nil, out, hi', ht', _, more, hn, hnil⟩
+          have hvertices : VerticesAt nm out.nodes.val vertices.deref.val terms := by
+            rw [hn]
+            simpa [Vec.deref] using hC.vertices.append_nodes more
+          have hw (p : Fact) (hp : p ∈ facts.deref.val) : Within vertices.deref.val.length p := by
+            have h := FiniteClosure.triangle_within hvalidAC ((hresult p).mp (by
+              simpa [Vec.deref] using hp))
+            simpa [Vec.deref] using h
+          step with make_answers_pairs out vertices.deref facts.deref nil terms P.sorts.interp
+            hvertices hnil hw as ⟨answers, hanswers⟩
+          exact ⟨hi', (Extends.of_eq hn4).trans ⟨more, hn⟩, by omega,
+            hanswers.trans (by simpa [Vec.deref] using hsource.symm)⟩
+
+/-- Only a recognized closed ground triangle can finish. A declined attempt
+keeps all earlier term handles and the same arena node list. -/
+theorem try_triangle_spec (hnm : Function.Injective nm) (arena : store.Store) (P : Program)
+    (q : Rel) (expr : eval.Expr) (pairCapacity : Usize) (hi : Inv arena)
+    (hq : ExprAt nm names arena expr q) (hr : Room arena (triangleBudget arena q)) :
+    finite_plan.try_triangle arena expr pairCapacity ⦃ result out =>
+      Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + triangleBudget arena q ∧
+      match result with
+      | .Complete answers => rustAnswerPairs nm out P.sorts.interp answers = P.pairs q
+      | .Unsupported | .CapacityLimit => out.nodes.val = arena.nodes.val ⦄ := by
+  change finite_plan.try_triangle arena expr pairCapacity ⦃ result out =>
+    TrianglePost nm P q arena result out ⦄
+  have unsupported (r : Rel) : TrianglePost nm P r arena .Unsupported arena :=
+    ⟨hi, Extends.refl arena, Nat.le_add_right _ _, rfl⟩
+  unfold finite_plan.try_triangle
+  cases hq <;> try exact (WP.spec_ok _).mpr (unsupported _)
+  case and hsequence hright =>
+    cases hsequence <;> try exact (WP.spec_ok _).mpr (unsupported _)
+    case seq hleft hmiddle =>
+      exact run_triangle_spec hnm arena P _ _ _ _ _ _ pairCapacity hi hleft hmiddle hright hr
+
 end RwLogVerified.FinitePlan

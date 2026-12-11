@@ -35,3 +35,10 @@ import RwLogVerified.ProducerStreamsInit
 import RwLogVerified.SearchEntry
 import RwLogVerified.SearchEntryObservation
 import RwLogVerified.RequiredSchedule
+import RwLogVerified.RequiredScheduleTrace
+import RwLogVerified.RequiredScheduleTraceExact
+import RwLogVerified.SearchTriangle
+import RwLogVerified.WordGrammarNative
+import RwLogVerified.FiniteSource
+import RwLogVerified.RevisionReuse
+import RwLogVerified.SearchRoot

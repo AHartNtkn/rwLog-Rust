@@ -271,6 +271,12 @@ inductive word_automata.StateError where
 | InvalidStart : word_automata.StateError
 | InvalidTransition : Std.Usize → Bool → word_automata.StateError
 
+/-- [rwlog_core::root_boundary::Key]
+    Source: 'src/root_boundary.rs', lines 8:0-11:1 -/
+structure root_boundary.Key where
+  symbol : Option Std.U32
+  arity : Std.Usize
+
 /-- [rwlog_core::finite_plan::PlanResult]
     Source: 'src/finite_plan.rs', lines 10:0-14:1
     Visibility: public -/
@@ -347,6 +353,57 @@ structure finite_solver.Circuit where
   inputs : Std.Usize
   gates : Slice finite_solver.Gate
   output : Std.Usize
+
+/-- [rwlog_core::finite_source::Symbols]
+    Source: 'src/finite_source.rs', lines 12:0-19:1
+    Visibility: public -/
+structure finite_source.Symbols where
+  tuple : Std.U32
+  unit : Std.U32
+  bit : Std.U32
+  bit0 : Std.U32
+  bit1 : Std.U32
+  ne : Std.U32
+
+/-- [rwlog_core::finite_source::Declined]
+    Source: 'src/finite_source.rs', lines 22:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Declined where
+| Unsupported : finite_source.Declined
+| CapacityLimit : finite_source.Declined
+
+/-- [rwlog_core::finite_source::Decision]
+    Source: 'src/finite_source.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Decision where
+| Unsupported : finite_source.Decision
+| CapacityLimit : finite_source.Decision
+| Refuted : finite_source.Decision
+| Witness : alloc.vec.Vec Bool → finite_source.Decision
+
+/-- [rwlog_core::sort_decision::DefaultCase]
+    Source: 'src/sort_decision.rs', lines 13:0-16:1
+    Visibility: public -/
+structure sort_decision.DefaultCase where
+  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
+  child_sort : Option Std.U32
+
+/-- [rwlog_core::sort_decision::Case]
+    Source: 'src/sort_decision.rs', lines 8:0-11:1
+    Visibility: public -/
+structure sort_decision.Case where
+  constructor : Std.U32
+  children : alloc.vec.Vec (Option Std.U32)
+
+/-- [rwlog_core::sort_decision::Declaration]
+    Source: 'src/sort_decision.rs', lines 18:0-22:1
+    Visibility: public -/
+structure sort_decision.Declaration where
+  «name» : Std.U32
+  cases : alloc.vec.Vec sort_decision.Case
+  default : Option sort_decision.DefaultCase
 
 /-- [rwlog_core::grade_buckets::Expression]
     Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
@@ -644,27 +701,49 @@ inductive search.SearchStep where
   eval.Unfolding →
   search.SearchStep
 
-/-- [rwlog_core::sort_decision::Case]
-    Source: 'src/sort_decision.rs', lines 8:0-11:1
+/-- [rwlog_core::required_schedule_trace::Trace]
+    Source: 'src/required_schedule_trace.rs', lines 9:0-27:1
     Visibility: public -/
-structure sort_decision.Case where
-  constructor : Std.U32
-  children : alloc.vec.Vec (Option Std.U32)
+@[discriminant isize]
+inductive required_schedule_trace.Trace where
+| Emission :
+  Std.Usize →
+  eval.Answers →
+  required_schedule_trace.Trace →
+  required_schedule_trace.Trace
+| Complete :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  required_schedule_trace.Trace
+| DepthLimit :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  required_schedule_trace.Trace
+| SlotLimit :
+  required_schedule.ScheduledSearch →
+  required_schedule_trace.Trace
+| FuelLimit :
+  required_schedule.ScheduledSearch →
+  required_schedule_trace.Trace
 
-/-- [rwlog_core::sort_decision::DefaultCase]
-    Source: 'src/sort_decision.rs', lines 13:0-16:1
+/-- [rwlog_core::revision_reuse::Revision]
+    Source: 'src/revision_reuse.rs', lines 9:0-12:1
     Visibility: public -/
-structure sort_decision.DefaultCase where
-  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
-  child_sort : Option Std.U32
+structure revision_reuse.Revision where
+  definitions : Slice eval.Expr
+  sorts : Slice sort_decision.Declaration
 
-/-- [rwlog_core::sort_decision::Declaration]
-    Source: 'src/sort_decision.rs', lines 18:0-22:1
+/-- [rwlog_core::revision_reuse::Reuse]
+    Source: 'src/revision_reuse.rs', lines 15:0-21:1
     Visibility: public -/
-structure sort_decision.Declaration where
-  «name» : Std.U32
-  cases : alloc.vec.Vec sort_decision.Case
-  default : Option sort_decision.DefaultCase
+@[discriminant isize]
+inductive revision_reuse.Reuse where
+| Reusable : alloc.vec.Vec Std.Usize → revision_reuse.Reuse
+| ChangedSorts : revision_reuse.Reuse
+| ChangedDefinition : Std.Usize → revision_reuse.Reuse
+| CapacityLimit : revision_reuse.Reuse
 
 /-- [rwlog_core::sort_decision::GroundDecision]
     Source: 'src/sort_decision.rs', lines 25:0-28:1
@@ -753,5 +832,15 @@ inductive word_automata.SourceObservation where
 | Classified : Bool → word_automata.SourceObservation
 | OutsideAlphabet : word_automata.SourceObservation
 | InvalidTerm : word_automata.SourceObservation
+
+/-- [rwlog_core::word_grammar::Decision]
+    Source: 'src/word_grammar.rs', lines 11:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_grammar.Decision where
+| DecidedEmpty : Bool → word_grammar.Decision
+| Unsupported : word_grammar.Decision
+| StateLimit : word_grammar.Decision
+| ProductLimit : word_grammar.Decision
 
 end rwlog_core

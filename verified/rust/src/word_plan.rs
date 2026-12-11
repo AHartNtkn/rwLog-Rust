@@ -26,7 +26,7 @@ fn reads_symbol(arena: &mut Store, term: TermId, code: u32) -> bool {
     matches!(arena.inspect(term), Some(Node::Sym(symbol)) if symbol == code)
 }
 
-fn read_seed(arena: &mut Store, nil: u32, query: &Expr) -> Option<bool> {
+pub(crate) fn read_seed(arena: &mut Store, nil: u32, query: &Expr) -> Option<bool> {
     match query {
         Expr::Zero => Some(false),
         Expr::Span(Span { l, r, c }) => {
@@ -51,7 +51,7 @@ fn empty_constraints(arena: &mut Store, term: TermId) -> bool {
     matches!(arena.inspect(term), Some(Node::Nil))
 }
 
-fn reads_prefix_span(arena: &mut Store, value: Span, symbol: u32) -> bool {
+pub(crate) fn reads_prefix_span(arena: &mut Store, value: Span, symbol: u32) -> bool {
     if !var_zero(arena, value.l) || !empty_constraints(arena, value.c) {
         return false;
     }

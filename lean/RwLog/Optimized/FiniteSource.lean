@@ -163,15 +163,15 @@ def pin (i : Nat) (value : Bool) : Pat :=
 /-- A parity test on two Boolean coordinates. -/
 def opposite (left right : Nat) : Pat := .app (.app (.sym neSym) (.var left)) (.var right)
 
-private inductive Operand (n : Nat) where
+inductive Operand (n : Nat) where
   | input (index : Fin n)
   | constant (value : Bool)
 
-private def Operand.circuit {n : Nat} : Operand n → Circuit n
+def Operand.circuit {n : Nat} : Operand n → Circuit n
   | .input i => .input i
   | .constant b => .const b
 
-private def readOperand (n : Nat) : Pat → Option (Operand n)
+def readOperand (n : Nat) : Pat → Option (Operand n)
   | .var i => if h : i < n then some (.input ⟨i, h⟩) else none
   | .sym f => if f = "bit0" then some (.constant false)
               else if f = "bit1" then some (.constant true) else none
@@ -200,7 +200,7 @@ private theorem readOperand_correct {n : Nat} {p : Pat} {o : Operand n}
         rfl
       · simp [readOperand, hf, hg] at h
 
-private def compileTest (n : Nat) : Pat → Option (Circuit n)
+def compileTest (n : Nat) : Pat → Option (Circuit n)
   | .app (.app (.sym op) left) right =>
     if op = neSym then do
       let l ← readOperand n left
@@ -237,7 +237,7 @@ private theorem compileTest_correct {n : Nat} {S : Sorts} {p : Pat} {c : Circuit
               simp
         · simp [compileTest, hop] at h
 
-private def compileTests (n : Nat) : List Pat → Option (Circuit n)
+def compileTests (n : Nat) : List Pat → Option (Circuit n)
   | [] => some (.const true)
   | p :: rest => do
     let head ← compileTest n p
@@ -263,7 +263,7 @@ private theorem compileTests_correct {n : Nat} {S : Sorts} {tests : List Pat} {c
         rw [Circuit.eval, Bool.and_eq_true, compileTest_correct (S := S) hp hv, ih hs]
         simp [List.mem_cons, or_imp, forall_and]
 
-private def compileSpan (n : Nat) (s : Span) : Option (Circuit n) :=
+def compileSpan (n : Nat) (s : Span) : Option (Circuit n) :=
   if s.l = tuplePattern n ∧ s.r = resultPattern ∧ s.c.take n = guards n
   then compileTests n (s.c.drop n)
   else none
@@ -316,14 +316,14 @@ private theorem compileSpan_correct {n : Nat} {S : Sorts} {s : Span} {c : Circui
         exact hs p (hstore ▸ List.mem_append_right _ hp)
   · contradiction
 
-private def disjoin {n : Nat} (a b : Circuit n) : Circuit n :=
+def disjoin {n : Nat} (a b : Circuit n) : Circuit n :=
   .neg (.conj (.neg a) (.neg b))
 
 private theorem disjoin_eval {n : Nat} (a b : Circuit n) (values : Fin n → Bool) :
     (disjoin a b).eval values = (a.eval values || b.eval values) := by
   simp [disjoin, Circuit.eval, Bool.not_and]
 
-private def compileRel (n : Nat) : Rel → Option (Circuit n)
+def compileRel (n : Nat) : Rel → Option (Circuit n)
   | .zero => some (.const false)
   | .span s => compileSpan n s
   | .and a b => do

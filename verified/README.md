@@ -33,6 +33,13 @@ ascending grade order without reevaluating any weight.
 Between rounds it can visit one node of a private syntax preview. Its events
 distinguish preview work, emitted answers, completion, and the depth and slot
 limits. `into_search` recovers the required continuation from a slot limit.
+`required_schedule_trace::observe` runs a bounded sequence of slots and
+returns the ordered search reports and stop reason.
+
+`Search::advance_root` can finish at a checked constructor or arity
+contradiction before trying word and finite-closure plans.
+`Search::advance_triangle` uses an indexed finite join for a recognized
+ground query and otherwise continues with planned search.
 
 Run the recursive counting example and tests from the repository root.
 

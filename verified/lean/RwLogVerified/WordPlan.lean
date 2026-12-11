@@ -100,11 +100,11 @@ private theorem reads_symbol_spec (arena : store.Store) (term : store.TermId) (c
     all_goals try exact (WP.spec_ok _).mpr ⟨hread, by simp⟩
     case Sym symbol => by_cases he : symbol = code <;> simp [he, hread]
 
-private def OnSuccess {α : Type} (contract : α → Prop) : Option α → Prop
+def OnSuccess {α : Type} (contract : α → Prop) : Option α → Prop
   | none => True
   | some result => contract result
 
-private theorem read_seed_spec (arena : store.Store) (nil : U32) (expr : eval.Expr) (source : Rel)
+theorem read_seed_spec (arena : store.Store) (nil : U32) (expr : eval.Expr) (source : Rel)
     (hi : Inv arena) (he : ExprAt nm names arena expr source) (hnil : nm (some nil.val) = "nil")
     (hr : Room arena 3) : word_plan.read_seed arena nil expr ⦃ result next =>
       Reads arena next 3 ∧ OnSuccess (fun accepted => source = seedClause accepted) result ⦄ := by
@@ -143,7 +143,7 @@ private theorem read_seed_spec (arena : store.Store) (nil : U32) (expr : eval.Ex
       · exact (WP.spec_ok _).mpr ⟨hLR.mono (by decide), trivial⟩
     · exact (WP.spec_ok _).mpr ⟨hL.mono (by decide), trivial⟩
 
-private theorem reads_prefix_span_spec (arena : store.Store) (value : span.Span) (source : Span)
+theorem reads_prefix_span_spec (arena : store.Store) (value : span.Span) (source : Span)
     (symbol : U32) (hi : Inv arena) (hs : SpanAt nm arena.nodes.val value source) (hr : Room arena 5) :
     word_plan.reads_prefix_span arena value symbol ⦃ result next => Reads arena next 5 ∧
       (result = true → source = ⟨.var 0, .app (.sym (nm (some symbol.val))) (.var 0), []⟩) ⦄ := by
@@ -277,7 +277,7 @@ private theorem read_row_spec (arena : store.Store) (first second : Usize) (symb
             rw [hS, hez, heo]
             rfl
 
-private theorem alphabet_spec (symbols : word_plan.WordSymbols) (hs : SymbolsAt nm symbols) :
+theorem alphabet_spec (symbols : word_plan.WordSymbols) (hs : SymbolsAt nm symbols) :
     word_automata.alphabet symbols.nil symbols.zero symbols.one ⦃ result =>
       result = some ⟨symbols.nil, symbols.zero, symbols.one⟩ ⦄ := by
   have hnz : symbols.nil ≠ symbols.zero := by

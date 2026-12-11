@@ -20,7 +20,7 @@ open RwLogVerified.FinitePlan (GroundAt ground_spec groundMemo_empty groundPendi
 
 variable {nm : Option Nat → Sym}
 
-private def symbol (nm : Option Nat → Sym) (word : U32) : Sym :=
+def symbol (nm : Option Nat → Sym) (word : U32) : Sym :=
   nm (some word.val)
 
 private theorem symbol_inj (hnm : Function.Injective nm) :
@@ -29,7 +29,7 @@ private theorem symbol_inj (hnm : Function.Injective nm) :
   have he := Option.some.inj (hnm h)
   scalar_tac
 
-private def decodeCase (nm : Option Nat → Sym) (c : sort_decision.Case) :
+def decodeCase (nm : Option Nat → Sym) (c : sort_decision.Case) :
     Sym × List (Option Name) :=
   (symbol nm c.constructor, c.children.val.map (Option.map (symbol nm)))
 
@@ -40,7 +40,7 @@ private def decodeDefault (nm : Option Nat → Sym) (d : sort_decision.DefaultCa
     List (Sym × Nat) × Option Name :=
   (d.excluded.val.map (decodeExcluded nm), d.child_sort.map (symbol nm))
 
-private def decodeDeclaration (nm : Option Nat → Sym) (decl : sort_decision.Declaration) :
+def decodeDeclaration (nm : Option Nat → Sym) (decl : sort_decision.Declaration) :
     Name × SortDef :=
   (symbol nm decl.name, ⟨decl.cases.val.map (decodeCase nm), decl.default.map (decodeDefault nm)⟩)
 
@@ -130,7 +130,7 @@ private theorem declaration_loop_spec (hnm : Function.Injective nm)
       simpa [wanted, hend, List.lookup] using hlook
   · exact ⟨hc, rfl⟩
 
-private theorem declaration_spec (hnm : Function.Injective nm)
+theorem declaration_spec (hnm : Function.Injective nm)
     (sorts : Slice sort_decision.Declaration) (S : Sorts) (hS : SortsAt nm sorts S) (key : U32) :
     sort_decision.declaration sorts key ⦃ out =>
       out.map (fun d => (decodeDeclaration nm d).2) = S.lookup (symbol nm key) ⦄ := by

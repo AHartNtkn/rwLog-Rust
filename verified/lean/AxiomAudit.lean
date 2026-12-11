@@ -253,3 +253,40 @@ info: 'RwLogVerified.WordAutomataSource.classify_invalid_handle_spec' depends on
 
 /-- info: 'RwLogVerified.FiniteClosure.triangle_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.FiniteClosure.triangle_source_spec
+
+/-- info: 'RwLogVerified.WordGrammarNative.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordGrammarNative.try_empty_spec
+
+/-- info: 'RwLogVerified.WordGrammarNative.compile_refines_lean_rows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordGrammarNative.compile_refines_lean_rows
+
+/-- info: 'RwLogVerified.FiniteSource.try_decide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteSource.try_decide_spec
+
+/-- info: 'RwLogVerified.FinitePlan.try_triangle_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FinitePlan.try_triangle_spec
+
+/-- info: 'RwLogVerified.search_advance_triangle_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.search_advance_triangle_spec
+
+/-- info: 'RwLogVerified.RootBoundary.refutes_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RootBoundary.refutes_spec
+
+/-- info: 'RwLogVerified.search_advance_root_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.search_advance_root_spec
+
+/-- info: 'RwLogVerified.RevisionReuse.check_reuse_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RevisionReuse.check_reuse_source_spec
+
+/-- info: 'RwLogVerified.RequiredScheduleTrace.observe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredScheduleTrace.observe_spec
+
+/--
+info: 'RwLogVerified.RequiredScheduleTrace.observe_preserves_pinned_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.RequiredScheduleTrace.observe_preserves_pinned_completion
+
+/-- info: 'RwLogVerified.RequiredScheduleTrace.observe_reports_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredScheduleTrace.observe_reports_eq

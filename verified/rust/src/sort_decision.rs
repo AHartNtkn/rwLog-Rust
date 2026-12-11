@@ -42,7 +42,7 @@ fn spine(arena: &mut Store, mut term: TermId) -> Option<(u32, Vec<TermId>)> {
     }
 }
 
-fn declaration(sorts: &[Declaration], name: u32) -> Option<&Declaration> {
+pub(crate) fn declaration(sorts: &[Declaration], name: u32) -> Option<&Declaration> {
     let mut index = 0;
     while index < sorts.len() {
         if sorts[index].name == name {

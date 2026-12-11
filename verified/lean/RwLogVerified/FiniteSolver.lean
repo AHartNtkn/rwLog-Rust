@@ -109,7 +109,7 @@ theorem validate_spec (inputs : Usize) (gates : Slice finite_solver.Gate) (outpu
       · rw [WP.spec_ok]
         exact ⟨rfl, hout, hp, by scalar_tac⟩
 
-private inductive GateAt {n : Nat} (previous : List (Circuit n)) : finite_solver.Gate → Circuit n → Prop
+inductive GateAt {n : Nat} (previous : List (Circuit n)) : finite_solver.Gate → Circuit n → Prop
   | const (bit : Bool) : GateAt previous (.Const bit) (.const bit)
   | input (i : Usize) (hi : i.val < n) : GateAt previous (.Input i) (.input ⟨i.val, hi⟩)
   | neg {i : Usize} {a : Circuit n} : previous[i.val]? = some a → GateAt previous (.Neg i) (.neg a)
@@ -127,12 +127,12 @@ private theorem GateAt.of_valid {n : Nat} {previous : List (Circuit n)} {gate : 
   | Conj _ _ => exact ⟨_, .conj (List.getElem?_eq_getElem h.1) (List.getElem?_eq_getElem h.2)⟩
   | Xor _ _ => exact ⟨_, .xor (List.getElem?_eq_getElem h.1) (List.getElem?_eq_getElem h.2)⟩
 
-private inductive RowsAt (n : Nat) : List finite_solver.Gate → List (Circuit n) → Prop
+inductive RowsAt (n : Nat) : List finite_solver.Gate → List (Circuit n) → Prop
   | nil : RowsAt n [] []
   | snoc {gates : List finite_solver.Gate} {meanings : List (Circuit n)} {gate : finite_solver.Gate} {c : Circuit n} :
       RowsAt n gates meanings → GateAt meanings gate c → RowsAt n (gates ++ [gate]) (meanings ++ [c])
 
-private theorem RowsAt.length_eq {n : Nat} {gates : List finite_solver.Gate} {meanings : List (Circuit n)}
+theorem RowsAt.length_eq {n : Nat} {gates : List finite_solver.Gate} {meanings : List (Circuit n)}
     (h : RowsAt n gates meanings) : meanings.length = gates.length := by
   induction h with
   | nil => rfl

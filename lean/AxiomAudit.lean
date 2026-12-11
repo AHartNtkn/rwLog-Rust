@@ -188,3 +188,27 @@ info: 'RwLog.Optimized.WordGrammar.compileIntersectionEmpty_productLimit_iff' de
 
 /-- info: 'RwLog.Optimized.FiniteJoinPlan.recognize_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.FiniteJoinPlan.recognize_sound
+
+/-- info: 'RwLog.Optimized.WordAnswer.compile_generator_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordAnswer.compile_generator_exact
+
+/-- info: 'RwLog.Optimized.WordAnswer.compile_diagonal_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordAnswer.compile_diagonal_exact
+
+/-- info: 'RwLog.Optimized.WordAnswer.Report.project_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordAnswer.Report.project_exact
+
+/-- info: 'RwLog.Optimized.SortEvidence.wellFormed_of_recognizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortEvidence.wellFormed_of_recognizes
+
+/-- info: 'RwLog.Optimized.SortEvidence.validate_valid_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SortEvidence.validate_valid_iff
+
+/-- info: 'RwLog.Optimized.Recurrence.recognize_semAt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Recurrence.recognize_semAt
+
+/-- info: 'RwLog.Optimized.Recurrence.tryMembership_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Recurrence.tryMembership_exact
+
+/-- info: 'RwLog.Optimized.Recurrence.Summary.meet_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Recurrence.Summary.meet_pairs

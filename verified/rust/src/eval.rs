@@ -263,6 +263,16 @@ impl Unfolding {
         (result, self)
     }
 
+    /// Check a join boundary before allocating any matching intermediates.
+    pub(crate) fn try_root_boundary(
+        mut self,
+        query: &Expr,
+        fuel: usize,
+    ) -> (bool, Self) {
+        let rejected = crate::root_boundary::refutes(&mut self.arena, query, fuel);
+        (rejected, self)
+    }
+
     /// Validate source structure and retain the definition table and memo.
     pub fn validate_source(self, query: &Expr) -> (bool, Self) {
         let Self {
@@ -289,6 +299,17 @@ impl Unfolding {
     ) -> (crate::finite_plan::PlanResult, Self) {
         let Self { definitions, mut arena, memo } = self;
         let result = crate::finite_plan::try_close(&mut arena, &definitions, query, pair_capacity);
+        (result, Self { definitions, arena, memo })
+    }
+
+    /// Recognize a finite ground triangle while retaining the session.
+    pub(crate) fn try_triangle_plan(
+        self,
+        query: &Expr,
+        pair_capacity: usize,
+    ) -> (crate::finite_plan::PlanResult, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::finite_plan::try_triangle(&mut arena, query, pair_capacity);
         (result, Self { definitions, arena, memo })
     }
 

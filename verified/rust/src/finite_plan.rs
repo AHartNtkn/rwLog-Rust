@@ -1,8 +1,8 @@
-//! Recognize and evaluate finite right-linear recursion over ground spans.
+//! Recognize and evaluate finite plans over ground spans.
 
 use crate::{
     eval::{Answers, Expr},
-    finite_closure::{saturate, Completion, Fact},
+    finite_closure::{saturate, triangle, Completion, Fact},
     span::Span,
     store::{Node, Store, Tbl, TermId},
 };
@@ -127,6 +127,45 @@ pub fn try_close(
     }
 }
 
+fn run_triangle(
+    arena: &mut Store,
+    left: &Expr,
+    middle: &Expr,
+    right: &Expr,
+    pair_capacity: usize,
+) -> PlanResult {
+    arena.clear(Tbl::A);
+    let mut vertices = Vec::new();
+    let mut ab = Vec::new();
+    let mut bc = Vec::new();
+    let mut ac = Vec::new();
+    if !read_facts(arena, &mut vertices, &mut ab, left)
+        || !read_facts(arena, &mut vertices, &mut bc, middle)
+        || !read_facts(arena, &mut vertices, &mut ac, right)
+    {
+        return PlanResult::Unsupported;
+    }
+    match triangle(vertices.len(), &ab, &bc, &ac, pair_capacity) {
+        Completion::Complete(facts) => {
+            let nil = arena.alloc(Node::Nil);
+            PlanResult::Complete(make_answers(&facts, &vertices, nil))
+        }
+        Completion::InvalidVertex => PlanResult::Unsupported,
+        Completion::InsufficientCapacity => PlanResult::CapacityLimit,
+    }
+}
+
+/// Recognize `(AB ; BC) ∩ AC` over explicit finite ground relations.
+pub fn try_triangle(arena: &mut Store, query: &Expr, pair_capacity: usize) -> PlanResult {
+    let Expr::And(sequence, right) = query else {
+        return PlanResult::Unsupported;
+    };
+    let Expr::Seq(left, middle) = &**sequence else {
+        return PlanResult::Unsupported;
+    };
+    run_triangle(arena, left, middle, right, pair_capacity)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +179,37 @@ mod tests {
             Box::new(seed),
             Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(edge))),
         )]
+    }
+
+    #[test]
+    fn renders_a_closed_triangle_and_keeps_capacity_distinct() {
+        let mut arena = Store::new();
+        let x = arena.alloc(Node::Sym(0));
+        let y = arena.alloc(Node::Sym(1));
+        let z = arena.alloc(Node::Sym(2));
+        let nil = arena.alloc(Node::Nil);
+        let triangle_query = Expr::And(
+            Box::new(Expr::Seq(
+                Box::new(span(x, y, nil)),
+                Box::new(span(y, z, nil)),
+            )),
+            Box::new(span(x, z, nil)),
+        );
+        assert!(matches!(
+            try_triangle(&mut arena, &triangle_query, 8),
+            PlanResult::CapacityLimit
+        ));
+        let PlanResult::Complete(Answers::Cons(answer, tail)) =
+            try_triangle(&mut arena, &triangle_query, 9)
+        else {
+            panic!("the three ground facts have one projected pair");
+        };
+        assert!(arena.same(x, answer.l) && arena.same(z, answer.r));
+        assert!(matches!(*tail, Answers::Nil));
+        assert!(matches!(
+            try_triangle(&mut arena, &Expr::Call(0), 9),
+            PlanResult::Unsupported
+        ));
     }
 
     #[test]

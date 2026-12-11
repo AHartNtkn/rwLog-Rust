@@ -33,3 +33,7 @@ import RwLog.Optimized.FiniteJoinPlan
 import RwLog.Optimized.RequiredSchedule
 import RwLog.Optimized.WordGrammar
 import RwLog.Optimized.FiniteSource
+import RwLog.Optimized.RootBoundary
+import RwLog.Optimized.SortEvidence
+import RwLog.Optimized.WordAnswer
+import RwLog.Optimized.Recurrence

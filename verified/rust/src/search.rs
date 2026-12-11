@@ -141,6 +141,22 @@ impl Search {
         }
     }
 
+    /// Try a finite triangle at depth zero using the requested pair slot bound.
+    /// A declined triangle follows the finite-closure and pinned search policy.
+    pub fn advance_triangle(self, pair_capacity: usize) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_planned(pair_capacity);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (result, unfolding) = unfolding.try_triangle_plan(&query, pair_capacity);
+        match result {
+            PlanResult::Complete(answers) => finish_round(unfolding, query, depth, flags, answers, true),
+            PlanResult::Unsupported | PlanResult::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_planned(pair_capacity)
+            }
+        }
+    }
+
     /// Try the checked binary-word plan at depth zero. An empty product
     /// completes the query while all other results use the planned step.
     pub fn advance_word(self, symbols: WordSymbols, pair_capacity: usize) -> SearchStep {
@@ -156,6 +172,26 @@ impl Search {
             Decision::DecidedEmpty(false) | Decision::Unsupported | Decision::CapacityLimit => {
                 Self { unfolding, query, depth, flags }.advance_planned(pair_capacity)
             }
+        }
+    }
+
+    /// Refute an incompatible constructor/arity boundary at depth zero.
+    /// An inconclusive check continues with word-planned search.
+    pub fn advance_root(
+        self,
+        fuel: usize,
+        symbols: WordSymbols,
+        pair_capacity: usize,
+    ) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_word(symbols, pair_capacity);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (rejected, unfolding) = unfolding.try_root_boundary(&query, fuel);
+        if rejected {
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            Self { unfolding, query, depth, flags }.advance_word(symbols, pair_capacity)
         }
     }
 
@@ -279,6 +315,21 @@ mod tests {
             next.advance_planned(4),
             SearchStep::Emitted { depth: 1, answers: Answers::Cons(..), .. }
         ));
+    }
+
+    #[test]
+    fn a_declined_triangle_keeps_the_planned_search_step() {
+        let (planned, _, _) = ground_cycle();
+        assert!(matches!(
+            planned.advance_triangle(4),
+            SearchStep::Complete { depth: 0, answers: Answers::Cons(..), .. }
+        ));
+
+        let (planned, _, _) = ground_cycle();
+        let SearchStep::Emitted { depth: 0, next, .. } = planned.advance_triangle(3) else {
+            panic!("both plans decline within three pair slots");
+        };
+        assert!(matches!(next.advance_triangle(4), SearchStep::Emitted { depth: 1, .. }));
     }
 
     #[test]
