@@ -1400,3 +1400,39 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.ContextPrefix.suffix_fresh' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ContextPrefix.suffix_fresh
+
+/-- info: 'RwLogVerified.MacroTree.check_program_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.check_program_spec
+
+/-- info: 'RwLogVerified.MacroTree.compute_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.compute_spec
+
+/-- info: 'RwLogVerified.MacroTree.decide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.decide_spec
+
+/-- info: 'RwLogVerified.MacroTree.expression_value' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.expression_value
+
+/-- info: 'RwLogVerified.MacroTree.rule_expression_value' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.rule_expression_value
+
+/-- info: 'RwLogVerified.MacroTree.computed_value' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.computed_value
+
+/-- info: 'RwLogVerified.MacroTree.decision_output' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.decision_output
+
+/-- info: 'RwLogVerified.MacroTree.decide_preimage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.decide_preimage_spec
+
+/-- info: 'RwLogVerified.MacroTree.decide_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.MacroTree.decide_source_spec
+
+/-- info: 'RwLogVerified.TreeAutomataNative.reachable_states_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeAutomataNative.reachable_states_spec
+
+/-- info: 'RwLogVerified.SortReachable.discover_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortReachable.discover_spec
+
+/-- info: 'RwLogVerified.SortReachable.conjunction_nonempty_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortReachable.conjunction_nonempty_iff

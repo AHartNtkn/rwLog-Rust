@@ -557,4 +557,96 @@ theorem is_empty_spec (hnm : Function.Injective nm) (machine : Machine)
     exact is_empty_loop_spec hnm machine hv pairLimit states 0#usize pairLimit
       (by simp) hk hs (by simp [ClosedOn]) (by simp)
 
+structure ReachableContents (nm : Option Nat → Sym) (machine : Machine) (hv : Valid machine)
+    (states : List Usize) : Prop where
+  known : Known (nm := nm) machine hv states
+  seeds : SeedsIn machine states
+  closed : ClosedOn machine states states
+  exact : ∀ state : State machine, (∃ code ∈ states, code.val = state.val) ↔
+    state ∈ (model nm machine hv).reachable
+  count : states.length = (model nm machine hv).reachable.card
+
+private theorem exact_contents (hnm : Function.Injective nm) (machine : Machine) (hv : Valid machine)
+    (states : List Usize) (hk : Known (nm := nm) machine hv states)
+    (hs : SeedsIn machine states) (hc : ClosedOn machine states states) :
+    ReachableContents nm machine hv states := by
+  refine ⟨hk, hs, hc, ?_, exact_count hnm machine hv states hk hs hc⟩
+  intro state
+  rw [Automaton.mem_reachable]
+  constructor
+  · rintro ⟨code, hmem, he⟩
+    obtain ⟨term, ht⟩ := hk.2 code hmem
+    exact ⟨term, Fin.ext (ht.symm.trans he)⟩
+  · rintro ⟨term, rfl⟩
+    exact every_run_known hnm machine hv states hk hs hc term
+
+/-- A completed traversal retains the finite set of productive states and
+reports every attempted ordered application on that set. -/
+def ReachabilityAt (nm : Option Nat → Sym) (machine : Machine) (hv : Valid machine)
+    (seedLimit pairLimit : Nat) : tree_automata.Reachability → Prop
+  | .Exact states pairs => ReachableContents nm machine hv states.val ∧
+      machine.symbols.val.length < seedLimit ∧ pairs.val = states.val.length ^ 2 ∧ pairs.val ≤ pairLimit
+  | .SeedLimit => seedLimit ≤ machine.symbols.val.length
+  | .PairLimit => machine.symbols.val.length < seedLimit
+
+private theorem reachable_states_loop_spec (hnm : Function.Injective nm) (machine : Machine)
+    (hv : Valid machine) (seedLimit pairLimit : Usize) (states : Vec Usize) (cursor work : Usize)
+    (hseed : machine.symbols.val.length < seedLimit.val)
+    (hcursor : cursor.val ≤ states.val.length) (hk : Known (nm := nm) machine hv states.val)
+    (hs : SeedsIn machine states.val) (hc : ClosedOn machine (states.val.take cursor.val) states.val)
+    (hwork : work.val + cursor.val ^ 2 = pairLimit.val) :
+    tree_automata.reachable_states_loop machine.application pairLimit states
+      machine.accepting.len cursor work ⦃ result => ReachabilityAt nm machine hv seedLimit.val pairLimit.val result ⦄ := by
+  unfold tree_automata.reachable_states_loop
+  apply loop.spec_decr_nat
+    (fun config : Vec Usize × Usize × Usize => machine.accepting.val.length - config.2.1.val)
+    (fun config => config.2.1.val ≤ config.1.val.length ∧
+      Known (nm := nm) machine hv config.1.val ∧ SeedsIn machine config.1.val ∧
+      ClosedOn machine (config.1.val.take config.2.1.val) config.1.val ∧
+        config.2.2.val + config.2.1.val ^ 2 = pairLimit.val)
+  · rintro ⟨states, cursor, work⟩ ⟨hcursor, hk, hs, hc, hwork⟩
+    unfold tree_automata.reachable_states_loop.body
+    dsimp only at hcursor hk hs hc hwork ⊢
+    split
+    · have hi : cursor.val < states.val.length := by scalar_tac
+      step with expand_spec machine hv states cursor work hi hk
+        as ⟨advanced, remaining, out, he⟩
+      split
+      · rename_i hadvanced
+        obtain ⟨hprefix, hknown, hrem, hnew⟩ := he hadvanced
+        step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨next, hn⟩
+        have hval : next.val = cursor.val + 1 := by scalar_tac
+        have hlength := hprefix.length_le
+        have hbound := hk.length_le
+        refine ⟨by omega, hknown, hs.mono hprefix.subset, ?_, ?_, by omega⟩
+        · rw [hval]
+          exact next_closed hi hprefix hc (hnew hi)
+        · rw [hval]
+          have hsquare : (cursor.val + 1) ^ 2 = cursor.val ^ 2 + 2 * cursor.val + 1 := by ring
+          rw [hsquare]
+          omega
+      · exact (WP.spec_ok _).mpr (by simp [ReachabilityAt, hseed])
+    · have he : cursor.val = states.val.length := by scalar_tac
+      rw [he, List.take_length] at hc
+      have hle : work.val ≤ pairLimit.val := by omega
+      step with Usize.sub_spec (x := pairLimit) (y := work) hle as ⟨pairs, hpairs⟩
+      refine ⟨exact_contents hnm machine hv _ hk hs hc, hseed, ?_, by omega⟩
+      rw [he] at hwork
+      omega
+  · exact ⟨hcursor, hk, hs, hc, hwork⟩
+
+theorem reachable_states_spec (hnm : Function.Injective nm) (machine : Machine)
+    (hv : Valid machine) (seedLimit pairLimit : Usize) :
+    tree_automata.reachable_states machine seedLimit pairLimit ⦃ result =>
+      ReachabilityAt nm machine hv seedLimit.val pairLimit.val result ⦄ := by
+  unfold tree_automata.reachable_states
+  dsimp only
+  split
+  · have hseed : seedLimit.val ≤ machine.symbols.val.length := by scalar_tac
+    exact (WP.spec_ok _).mpr hseed
+  · have hseed : machine.symbols.val.length < seedLimit.val := by scalar_tac
+    step with seeds_spec hnm machine hv as ⟨states, hk, hs⟩
+    exact reachable_states_loop_spec hnm machine hv seedLimit pairLimit states 0#usize pairLimit
+      hseed (by simp) hk hs (by simp [ClosedOn]) (by simp)
+
 end RwLogVerified.TreeAutomataNative

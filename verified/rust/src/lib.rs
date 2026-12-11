@@ -33,6 +33,7 @@ pub mod grade_buckets;
 pub mod grade_frontier;
 pub mod graded;
 pub mod graded_memo;
+pub mod macro_tree;
 pub mod nonlinear_closure;
 pub mod optimization_plan;
 pub mod output_drain;

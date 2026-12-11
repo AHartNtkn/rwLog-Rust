@@ -21005,6 +21005,965 @@ def graded_memo.GradedUnfolding.into_arena
   (self : graded_memo.GradedUnfolding) : Result store.Store := do
   ok self.arena
 
+/-- [rwlog_core::macro_tree::MAX_CELLS]
+    Source: 'src/macro_tree.rs', lines 5:0-5:81 -/
+@[global_simps, irreducible]
+def macro_tree.MAX_CELLS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  let i1 ← lift (UScalar.cast .Usize core.num.Usize.BITS)
+  let i2 ← i1 / 8#usize
+  let i3 ← 16#usize * i2
+  i / i3
+
+/-- [rwlog_core::macro_tree::{rwlog_core::macro_tree::Failure}::outcome]:
+    Source: 'src/macro_tree.rs', lines 76:4-82:5 -/
+def macro_tree.Failure.outcome
+  (self : macro_tree.Failure) : Result macro_tree.Outcome := do
+  match self with
+  | macro_tree.Failure.InvalidInput => ok macro_tree.Outcome.InvalidInput
+  | macro_tree.Failure.InvalidRules => ok macro_tree.Outcome.InvalidRules
+  | macro_tree.Failure.CapacityLimit => ok macro_tree.Outcome.CapacityLimit
+
+/-- [rwlog_core::macro_tree::spend]:
+    Source: 'src/macro_tree.rs', lines 85:0-92:1 -/
+def macro_tree.spend
+  (fuel : Std.Usize) (cost : Std.Usize) : Result (Bool × Std.Usize) := do
+  if fuel < cost
+  then ok (false, fuel)
+  else let fuel1 ← fuel - cost
+       ok (true, fuel1)
+
+/-- [rwlog_core::macro_tree::layout]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 106:4-112:5 -/
+@[rust_loop_body]
+def macro_tree.layout_loop.body
+  (parameters : Std.Usize) (width : Std.Usize) (cap : Std.Usize)
+  (fuel : Std.Usize) (powers : alloc.vec.Vec Std.Usize)
+  (valuations : Std.Usize) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec Std.Usize) × Std.Usize)
+    (Std.Usize × (alloc.vec.Vec Std.Usize) × Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len powers
+  if i < parameters
+  then
+    let i1 ← cap / width
+    if valuations > i1
+    then ok (done (fuel, powers, valuations))
+    else
+      let (b, fuel1) ← macro_tree.spend fuel 1#usize
+      if b
+      then
+        let powers1 ← alloc.vec.Vec.push powers valuations
+        let valuations1 ← valuations * width
+        ok (cont (fuel1, powers1, valuations1))
+      else ok (done (fuel1, powers, valuations))
+  else ok (done (fuel, powers, valuations))
+
+/-- [rwlog_core::macro_tree::layout]: loop 0:
+    Source: 'src/macro_tree.rs', lines 106:4-112:5 -/
+@[rust_loop]
+def macro_tree.layout_loop
+  (parameters : Std.Usize) (width : Std.Usize) (cap : Std.Usize)
+  (fuel : Std.Usize) (powers : alloc.vec.Vec Std.Usize)
+  (valuations : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec Std.Usize) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, powers1, valuations1) => macro_tree.layout_loop.body
+      parameters width cap fuel1 powers1 valuations1)
+    (fuel, powers, valuations)
+
+/-- [rwlog_core::macro_tree::layout]:
+    Source: 'src/macro_tree.rs', lines 94:0-122:1 -/
+def macro_tree.layout
+  (parameters : Std.Usize) (states : Std.Usize) (width : Std.Usize)
+  (cap : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option macro_tree.Layout) × Std.Usize)
+  := do
+  if parameters > cap
+  then ok (none, fuel)
+  else
+    if states = 0#usize
+    then ok (none, fuel)
+    else
+      if states > cap
+      then ok (none, fuel)
+      else
+        if width = 0#usize
+        then ok (none, fuel)
+        else
+          let (fuel1, powers, valuations) ←
+            macro_tree.layout_loop parameters width cap fuel (alloc.vec.Vec.new
+              Std.Usize) 1#usize
+          let i := alloc.vec.Vec.len powers
+          if i != parameters
+          then ok (none, fuel1)
+          else
+            let i1 ← cap / states
+            if valuations > i1
+            then ok (none, fuel1)
+            else
+              let i2 ← states * valuations
+              ok (some { powers, width, valuations, summary := i2 }, fuel1)
+
+/-- [rwlog_core::macro_tree::parameter_arguments]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 126:4-132:5 -/
+@[rust_loop_body]
+def macro_tree.parameter_arguments_loop.body
+  (arguments : Slice Std.Usize) (parameters_only : Slice Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len arguments
+  if index < i
+  then
+    let value ← Slice.index_usize arguments index
+    let i1 := Slice.len parameters_only
+    if value >= i1
+    then ok (done index)
+    else
+      let b ← Slice.index_usize parameters_only value
+      if b
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done index)
+  else ok (done index)
+
+/-- [rwlog_core::macro_tree::parameter_arguments]: loop 0:
+    Source: 'src/macro_tree.rs', lines 126:4-132:5 -/
+@[rust_loop]
+def macro_tree.parameter_arguments_loop
+  (arguments : Slice Std.Usize) (parameters_only : Slice Bool)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => macro_tree.parameter_arguments_loop.body arguments
+      parameters_only index1)
+    index
+
+/-- [rwlog_core::macro_tree::parameter_arguments]:
+    Source: 'src/macro_tree.rs', lines 124:0-134:1 -/
+def macro_tree.parameter_arguments
+  (arguments : Slice Std.Usize) (parameters_only : Slice Bool) :
+  Result Bool
+  := do
+  let index ←
+    macro_tree.parameter_arguments_loop arguments parameters_only 0#usize
+  let i := Slice.len arguments
+  ok (index = i)
+
+/-- [rwlog_core::macro_tree::check_instruction]:
+    Source: 'src/macro_tree.rs', lines 136:0-178:1 -/
+def macro_tree.check_instruction
+  (instruction : macro_tree.Instruction) (states : Std.Usize)
+  (parameters : Std.Usize) (arity : Std.Usize) (parameters_only : Slice Bool)
+  (fuel : Std.Usize) :
+  Result ((core.result.Result Bool macro_tree.Failure) × Std.Usize)
+  := do
+  let (b, fuel1) ← macro_tree.spend fuel 1#usize
+  if b
+  then
+    match instruction with
+    | macro_tree.Instruction.Symbol _ => ok (core.result.Result.Ok true, fuel1)
+    | macro_tree.Instruction.Application left right =>
+      let i := Slice.len parameters_only
+      if left >= i
+      then ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+      else
+        let i1 := Slice.len parameters_only
+        if right >= i1
+        then ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+        else
+          let b1 ← Slice.index_usize parameters_only left
+          if b1
+          then
+            let b2 ← Slice.index_usize parameters_only right
+            ok (core.result.Result.Ok b2, fuel1)
+          else ok (core.result.Result.Ok false, fuel1)
+    | macro_tree.Instruction.Parameter parameter =>
+      if parameter >= parameters
+      then ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+      else ok (core.result.Result.Ok true, fuel1)
+    | macro_tree.Instruction.Child state position arguments =>
+      if state >= states
+      then ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+      else
+        if position >= arity
+        then ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+        else
+          let i := alloc.vec.Vec.len arguments
+          if i != parameters
+          then
+            ok (core.result.Result.Err macro_tree.Failure.InvalidRules, fuel1)
+          else
+            let i1 := alloc.vec.Vec.len arguments
+            let (b1, fuel2) ← macro_tree.spend fuel1 i1
+            if b1
+            then
+              let s := alloc.vec.Vec.deref arguments
+              let b2 ← macro_tree.parameter_arguments s parameters_only
+              if b2
+              then ok (core.result.Result.Ok false, fuel2)
+              else
+                ok (core.result.Result.Err macro_tree.Failure.InvalidRules,
+                  fuel2)
+            else
+              ok (core.result.Result.Err macro_tree.Failure.CapacityLimit,
+                fuel2)
+  else ok (core.result.Result.Err macro_tree.Failure.CapacityLimit, fuel1)
+
+/-- [rwlog_core::macro_tree::check_rule]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 196:4-212:5 -/
+@[rust_loop_body]
+def macro_tree.check_rule_loop.body
+  (v : alloc.vec.Vec macro_tree.Instruction) (states : Std.Usize)
+  (parameters : Std.Usize) (arity : Std.Usize) (fuel : Std.Usize)
+  (parameters_only : alloc.vec.Vec Bool) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec Bool)) ((Option
+    macro_tree.Failure) × Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len parameters_only
+  let i1 := alloc.vec.Vec.len v
+  if i < i1
+  then
+    let i2 := alloc.vec.Vec.len parameters_only
+    let instruction ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        macro_tree.Instruction) v i2
+    let s := alloc.vec.Vec.deref parameters_only
+    let (r, fuel1) ←
+      macro_tree.check_instruction instruction states parameters arity s fuel
+    match r with
+    | core.result.Result.Ok restricted =>
+      let parameters_only1 ← alloc.vec.Vec.push parameters_only restricted
+      ok (cont (fuel1, parameters_only1))
+    | core.result.Result.Err reason => ok (done (some reason, fuel1))
+  else ok (done (none, fuel))
+
+/-- [rwlog_core::macro_tree::check_rule]: loop 0:
+    Source: 'src/macro_tree.rs', lines 196:4-212:5 -/
+@[rust_loop]
+def macro_tree.check_rule_loop
+  (v : alloc.vec.Vec macro_tree.Instruction) (states : Std.Usize)
+  (parameters : Std.Usize) (arity : Std.Usize) (fuel : Std.Usize)
+  (parameters_only : alloc.vec.Vec Bool) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, parameters_only1) => macro_tree.check_rule_loop.body v states
+      parameters arity fuel1 parameters_only1)
+    (fuel, parameters_only)
+
+/-- [rwlog_core::macro_tree::check_rule]:
+    Source: 'src/macro_tree.rs', lines 180:0-214:1 -/
+def macro_tree.check_rule
+  (rule : macro_tree.Rule) (states : Std.Usize) (parameters : Std.Usize)
+  (arity : Std.Usize) (cap : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  let i := alloc.vec.Vec.len rule.code
+  if i > cap
+  then ok (some macro_tree.Failure.CapacityLimit, fuel)
+  else
+    let b ← alloc.vec.Vec.is_empty rule.code
+    if b
+    then ok (some macro_tree.Failure.InvalidRules, fuel)
+    else
+      macro_tree.check_rule_loop rule.code states parameters arity fuel
+        (alloc.vec.Vec.new Bool)
+
+/-- [rwlog_core::macro_tree::check_constructor]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 231:4-237:5 -/
+@[rust_loop_body]
+def macro_tree.check_constructor_loop.body
+  (i : Std.Usize) (v : alloc.vec.Vec macro_tree.Rule) (states : Std.Usize)
+  (parameters : Std.Usize) (cap : Std.Usize) (fuel : Std.Usize)
+  (state : Std.Usize) (failure : Option macro_tree.Failure) :
+  Result (ControlFlow (Std.Usize × Std.Usize × (Option macro_tree.Failure))
+    ((Option macro_tree.Failure) × Std.Usize))
+  := do
+  let i1 := alloc.vec.Vec.len v
+  if state < i1
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        macro_tree.Rule) v state
+    let (failure1, fuel1) ←
+      macro_tree.check_rule r states parameters i cap fuel
+    let b := core.option.Option.is_some failure1
+    if b
+    then ok (done (failure1, fuel1))
+    else let state1 ← state + 1#usize
+         ok (cont (fuel1, state1, failure1))
+  else ok (done (failure, fuel))
+
+/-- [rwlog_core::macro_tree::check_constructor]: loop 0:
+    Source: 'src/macro_tree.rs', lines 231:4-237:5 -/
+@[rust_loop]
+def macro_tree.check_constructor_loop
+  (i : Std.Usize) (v : alloc.vec.Vec macro_tree.Rule) (states : Std.Usize)
+  (parameters : Std.Usize) (cap : Std.Usize) (fuel : Std.Usize)
+  (state : Std.Usize) (failure : Option macro_tree.Failure) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, state1, failure1) => macro_tree.check_constructor_loop.body i
+      v states parameters cap fuel1 state1 failure1)
+    (fuel, state, failure)
+
+/-- [rwlog_core::macro_tree::check_constructor]:
+    Source: 'src/macro_tree.rs', lines 216:0-239:1 -/
+def macro_tree.check_constructor
+  (row : macro_tree.Constructor) (states : Std.Usize) (parameters : Std.Usize)
+  (cap : Std.Usize) (fuel : Std.Usize) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  let (b, fuel1) ← macro_tree.spend fuel 1#usize
+  if b
+  then
+    if row.arity > cap
+    then ok (some macro_tree.Failure.CapacityLimit, fuel1)
+    else
+      let i := alloc.vec.Vec.len row.rules
+      if i != states
+      then ok (some macro_tree.Failure.InvalidRules, fuel1)
+      else
+        macro_tree.check_constructor_loop row.arity row.rules states parameters
+          cap fuel1 0#usize none
+  else ok (some macro_tree.Failure.CapacityLimit, fuel1)
+
+/-- [rwlog_core::macro_tree::check_program]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 257:4-263:5 -/
+@[rust_loop_body]
+def macro_tree.check_program_loop.body
+  (constructors : Slice macro_tree.Constructor) (states : Std.Usize)
+  (parameters : Std.Usize) (cap : Std.Usize) (fuel : Std.Usize)
+  (constructor : Std.Usize) (failure : Option macro_tree.Failure) :
+  Result (ControlFlow (Std.Usize × Std.Usize × (Option macro_tree.Failure))
+    ((Option macro_tree.Failure) × Std.Usize))
+  := do
+  let i := Slice.len constructors
+  if constructor < i
+  then
+    let c ← Slice.index_usize constructors constructor
+    let (failure1, fuel1) ←
+      macro_tree.check_constructor c states parameters cap fuel
+    let b := core.option.Option.is_some failure1
+    if b
+    then ok (done (failure1, fuel1))
+    else
+      let constructor1 ← constructor + 1#usize
+      ok (cont (fuel1, constructor1, failure1))
+  else ok (done (failure, fuel))
+
+/-- [rwlog_core::macro_tree::check_program]: loop 0:
+    Source: 'src/macro_tree.rs', lines 257:4-263:5 -/
+@[rust_loop]
+def macro_tree.check_program_loop
+  (constructors : Slice macro_tree.Constructor) (states : Std.Usize)
+  (parameters : Std.Usize) (cap : Std.Usize) (fuel : Std.Usize)
+  (constructor : Std.Usize) (failure : Option macro_tree.Failure) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  loop
+    (fun (fuel1, constructor1, failure1) => macro_tree.check_program_loop.body
+      constructors states parameters cap fuel1 constructor1 failure1)
+    (fuel, constructor, failure)
+
+/-- [rwlog_core::macro_tree::check_program]:
+    Source: 'src/macro_tree.rs', lines 241:0-265:1 -/
+def macro_tree.check_program
+  (constructors : Slice macro_tree.Constructor) (states : Std.Usize)
+  (parameters : Std.Usize) (start : Std.Usize) (cap : Std.Usize)
+  (fuel : Std.Usize) :
+  Result ((Option macro_tree.Failure) × Std.Usize)
+  := do
+  let i := Slice.len constructors
+  if i > cap
+  then ok (some macro_tree.Failure.CapacityLimit, fuel)
+  else
+    if start >= states
+    then ok (some macro_tree.Failure.InvalidRules, fuel)
+    else
+      macro_tree.check_program_loop constructors states parameters cap fuel
+        0#usize none
+
+/-- [rwlog_core::macro_tree::arguments_rank]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 270:4-273:5 -/
+@[rust_loop_body]
+def macro_tree.arguments_rank_loop.body
+  (arguments : Slice Std.Usize) (values : Slice Std.Usize)
+  (layout : macro_tree.Layout) (rank : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i := Slice.len arguments
+  if index < i
+  then
+    let i1 ← Slice.index_usize arguments index
+    let i2 ← Slice.index_usize values i1
+    let i3 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        layout.powers index
+    let i4 ← i2 * i3
+    let rank1 ← rank + i4
+    let index1 ← index + 1#usize
+    ok (cont (rank1, index1))
+  else ok (done rank)
+
+/-- [rwlog_core::macro_tree::arguments_rank]: loop 0:
+    Source: 'src/macro_tree.rs', lines 270:4-273:5 -/
+@[rust_loop]
+def macro_tree.arguments_rank_loop
+  (arguments : Slice Std.Usize) (values : Slice Std.Usize)
+  (layout : macro_tree.Layout) (rank : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (rank1, index1) => macro_tree.arguments_rank_loop.body arguments
+      values layout rank1 index1)
+    (rank, index)
+
+/-- [rwlog_core::macro_tree::arguments_rank]:
+    Source: 'src/macro_tree.rs', lines 267:0-275:1 -/
+@[reducible]
+def macro_tree.arguments_rank
+  (arguments : Slice Std.Usize) (values : Slice Std.Usize)
+  (layout : macro_tree.Layout) :
+  Result Std.Usize
+  := do
+  macro_tree.arguments_rank_loop arguments values layout 0#usize 0#usize
+
+/-- [rwlog_core::tree_automata::application_state]:
+    Source: 'src/tree_automata.rs', lines 109:0-111:1 -/
+def tree_automata.application_state
+  (rows : Slice Std.Usize) (states : Std.Usize) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i ← left * states
+  let i1 ← i + right
+  Slice.index_usize rows i1
+
+/-- [rwlog_core::tree_automata::{rwlog_core::tree_automata::Machine<'_0>}::transition_application]:
+    Source: 'src/tree_automata.rs', lines 118:4-120:5 -/
+def tree_automata.Machine.transition_application
+  (self : tree_automata.Machine) (left : Std.Usize) (right : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len self.accepting
+  tree_automata.application_state self.application i left right
+
+/-- [rwlog_core::tree_automata::symbol_state]: loop body 0:
+    Source: 'src/tree_automata.rs', lines 99:4-107:1 -/
+@[rust_loop_body]
+def tree_automata.symbol_state_loop.body
+  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (symbol : Std.U32) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len rows
+  if index < i
+  then
+    let row ← Slice.index_usize rows index
+    if row.symbol = symbol
+    then ok (done row.destination)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done default)
+
+/-- [rwlog_core::tree_automata::symbol_state]: loop 0:
+    Source: 'src/tree_automata.rs', lines 99:4-107:1 -/
+@[rust_loop]
+def tree_automata.symbol_state_loop
+  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (symbol : Std.U32) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => tree_automata.symbol_state_loop.body rows default symbol
+      index1)
+    index
+
+/-- [rwlog_core::tree_automata::symbol_state]:
+    Source: 'src/tree_automata.rs', lines 97:0-107:1 -/
+@[reducible]
+def tree_automata.symbol_state
+  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (symbol : Std.U32) :
+  Result Std.Usize
+  := do
+  tree_automata.symbol_state_loop rows default symbol 0#usize
+
+/-- [rwlog_core::tree_automata::{rwlog_core::tree_automata::Machine<'_0>}::transition_symbol]:
+    Source: 'src/tree_automata.rs', lines 114:4-116:5 -/
+def tree_automata.Machine.transition_symbol
+  (self : tree_automata.Machine) (symbol : Std.U32) : Result Std.Usize := do
+  tree_automata.symbol_state self.symbols self.default symbol
+
+/-- [rwlog_core::macro_tree::evaluate_instruction]:
+    Source: 'src/macro_tree.rs', lines 277:0-313:1 -/
+def macro_tree.evaluate_instruction
+  (layout : macro_tree.Layout) (machine : tree_automata.Machine)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (instruction : macro_tree.Instruction) (valuation : Std.Usize)
+  (values : Slice Std.Usize) (fuel : Std.Usize) :
+  Result ((Option Std.Usize) × Std.Usize)
+  := do
+  let (b, fuel1) ← macro_tree.spend fuel 1#usize
+  if b
+  then
+    match instruction with
+    | macro_tree.Instruction.Symbol symbol =>
+      let i := Slice.len machine.symbols
+      let (b1, fuel2) ← macro_tree.spend fuel1 i
+      if b1
+      then
+        let i1 ← tree_automata.Machine.transition_symbol machine symbol
+        ok (some i1, fuel2)
+      else ok (none, fuel2)
+    | macro_tree.Instruction.Application left right =>
+      let i ← Slice.index_usize values left
+      let i1 ← Slice.index_usize values right
+      let i2 ← tree_automata.Machine.transition_application machine i i1
+      ok (some i2, fuel1)
+    | macro_tree.Instruction.Parameter index =>
+      let i ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          layout.powers index
+      let i1 ← valuation / i
+      let i2 ← i1 % layout.width
+      ok (some i2, fuel1)
+    | macro_tree.Instruction.Child state position arguments =>
+      let i := alloc.vec.Vec.len arguments
+      let (b1, fuel2) ← macro_tree.spend fuel1 i
+      if b1
+      then
+        let s := alloc.vec.Vec.deref arguments
+        let rank ← macro_tree.arguments_rank s values layout
+        let i1 ← Slice.index_usize children position
+        let v ← Slice.index_usize earlier i1
+        let i2 ← state * layout.valuations
+        let i3 ← i2 + rank
+        let i4 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+            v i3
+        ok (some i4, fuel2)
+      else ok (none, fuel2)
+  else ok (none, fuel1)
+
+/-- [rwlog_core::macro_tree::evaluate_rule]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 325:4-340:5 -/
+@[rust_loop_body]
+def macro_tree.evaluate_rule_loop.body
+  (layout : macro_tree.Layout) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (code : Slice macro_tree.Instruction) (valuation : Std.Usize)
+  (fuel : Std.Usize) (values : alloc.vec.Vec Std.Usize) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec Std.Usize)) (Std.Usize ×
+    (alloc.vec.Vec Std.Usize)))
+  := do
+  let i1 := alloc.vec.Vec.len values
+  let i2 := Slice.len code
+  if i1 < i2
+  then
+    let i3 := alloc.vec.Vec.len values
+    let instruction ← Slice.index_usize code i3
+    let s3 := alloc.vec.Vec.deref values
+    let (o, fuel1) ←
+      macro_tree.evaluate_instruction layout
+        { symbols := s, default := i, application := s1, accepting := s2 }
+        earlier children instruction valuation s3 fuel
+    match o with
+    | none => ok (done (fuel1, values))
+    | some value =>
+      let values1 ← alloc.vec.Vec.push values value
+      ok (cont (fuel1, values1))
+  else ok (done (fuel, values))
+
+/-- [rwlog_core::macro_tree::evaluate_rule]: loop 0:
+    Source: 'src/macro_tree.rs', lines 325:4-340:5 -/
+@[rust_loop]
+def macro_tree.evaluate_rule_loop
+  (layout : macro_tree.Layout) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (code : Slice macro_tree.Instruction) (valuation : Std.Usize)
+  (fuel : Std.Usize) (values : alloc.vec.Vec Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (fuel1, values1) => macro_tree.evaluate_rule_loop.body layout s i s1
+      s2 earlier children code valuation fuel1 values1)
+    (fuel, values)
+
+/-- [rwlog_core::macro_tree::evaluate_rule]:
+    Source: 'src/macro_tree.rs', lines 315:0-346:1 -/
+def macro_tree.evaluate_rule
+  (layout : macro_tree.Layout) (machine : tree_automata.Machine)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (code : Slice macro_tree.Instruction) (valuation : Std.Usize)
+  (fuel : Std.Usize) :
+  Result ((Option Std.Usize) × Std.Usize)
+  := do
+  let (fuel1, values) ←
+    macro_tree.evaluate_rule_loop layout machine.symbols machine.default
+      machine.application machine.accepting earlier children code valuation
+      fuel (alloc.vec.Vec.new Std.Usize)
+  let i := alloc.vec.Vec.len values
+  let i1 := Slice.len code
+  if i != i1
+  then ok (none, fuel1)
+  else
+    let b ← alloc.vec.Vec.is_empty values
+    if b
+    then ok (none, fuel1)
+    else
+      let i2 := alloc.vec.Vec.len values
+      let i3 ← i2 - 1#usize
+      let i4 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          values i3
+      ok (some i4, fuel1)
+
+/-- [rwlog_core::macro_tree::summarize_row]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 357:4-375:5 -/
+@[rust_loop_body]
+def macro_tree.summarize_row_loop.body
+  (layout : macro_tree.Layout) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (rules : Slice macro_tree.Rule) (fuel : Std.Usize)
+  (summary : alloc.vec.Vec Std.Usize) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec Std.Usize)) (Std.Usize ×
+    Std.Usize × (alloc.vec.Vec Std.Usize)))
+  := do
+  let i1 := alloc.vec.Vec.len summary
+  if i1 < layout.summary
+  then
+    let (b, fuel1) ← macro_tree.spend fuel 1#usize
+    if b
+    then
+      let i2 := alloc.vec.Vec.len summary
+      let state ← i2 / layout.valuations
+      let i3 := alloc.vec.Vec.len summary
+      let valuation ← i3 % layout.valuations
+      let r ← Slice.index_usize rules state
+      let s3 := alloc.vec.Vec.deref r.code
+      let (o, fuel2) ←
+        macro_tree.evaluate_rule layout
+          { symbols := s, default := i, application := s1, accepting := s2 }
+          earlier children s3 valuation fuel1
+      match o with
+      | none => ok (done (layout.summary, fuel2, summary))
+      | some value =>
+        let summary1 ← alloc.vec.Vec.push summary value
+        ok (cont (fuel2, summary1))
+    else ok (done (layout.summary, fuel1, summary))
+  else ok (done (layout.summary, fuel, summary))
+
+/-- [rwlog_core::macro_tree::summarize_row]: loop 0:
+    Source: 'src/macro_tree.rs', lines 357:4-375:5 -/
+@[rust_loop]
+def macro_tree.summarize_row_loop
+  (layout : macro_tree.Layout) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (rules : Slice macro_tree.Rule) (fuel : Std.Usize)
+  (summary : alloc.vec.Vec Std.Usize) :
+  Result (Std.Usize × Std.Usize × (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (fuel1, summary1) => macro_tree.summarize_row_loop.body layout s i s1
+      s2 earlier children rules fuel1 summary1)
+    (fuel, summary)
+
+/-- [rwlog_core::macro_tree::summarize_row]:
+    Source: 'src/macro_tree.rs', lines 348:0-381:1 -/
+def macro_tree.summarize_row
+  (layout : macro_tree.Layout) (machine : tree_automata.Machine)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (children : Slice Std.Usize)
+  (rules : Slice macro_tree.Rule) (fuel : Std.Usize) :
+  Result ((Option (alloc.vec.Vec Std.Usize)) × Std.Usize)
+  := do
+  let (i, fuel1, summary) ←
+    macro_tree.summarize_row_loop layout machine.symbols machine.default
+      machine.application machine.accepting earlier children rules fuel
+      (alloc.vec.Vec.new Std.Usize)
+  let i1 := alloc.vec.Vec.len summary
+  if i1 = i
+  then ok (some summary, fuel1)
+  else ok (none, fuel1)
+
+/-- [rwlog_core::macro_tree::initial_rank]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 392:4-398:5 -/
+@[rust_loop_body]
+def macro_tree.initial_rank_loop.body
+  (v : alloc.vec.Vec Std.Usize) (i : Std.Usize) (initial : Slice Std.Usize)
+  (rank : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  let i1 := Slice.len initial
+  if index < i1
+  then
+    let i2 ← Slice.index_usize initial index
+    if i2 >= i
+    then ok (done (rank, index))
+    else
+      let i3 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) v
+          index
+      let i4 ← i2 * i3
+      let rank1 ← rank + i4
+      let index1 ← index + 1#usize
+      ok (cont (rank1, index1))
+  else ok (done (rank, index))
+
+/-- [rwlog_core::macro_tree::initial_rank]: loop 0:
+    Source: 'src/macro_tree.rs', lines 392:4-398:5 -/
+@[rust_loop]
+def macro_tree.initial_rank_loop
+  (v : alloc.vec.Vec Std.Usize) (i : Std.Usize) (initial : Slice Std.Usize)
+  (rank : Std.Usize) (index : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (rank1, index1) => macro_tree.initial_rank_loop.body v i initial rank1
+      index1)
+    (rank, index)
+
+/-- [rwlog_core::macro_tree::initial_rank]:
+    Source: 'src/macro_tree.rs', lines 383:0-404:1 -/
+def macro_tree.initial_rank
+  (layout : macro_tree.Layout) (initial : Slice Std.Usize) (fuel : Std.Usize) :
+  Result ((core.result.Result Std.Usize macro_tree.Failure) × Std.Usize)
+  := do
+  let i := Slice.len initial
+  let i1 := alloc.vec.Vec.len layout.powers
+  if i != i1
+  then ok (core.result.Result.Err macro_tree.Failure.InvalidInput, fuel)
+  else
+    let i2 := Slice.len initial
+    let (b, fuel1) ← macro_tree.spend fuel i2
+    if b
+    then
+      let (rank, index) ←
+        macro_tree.initial_rank_loop layout.powers layout.width initial 0#usize
+          0#usize
+      let i3 := Slice.len initial
+      if index = i3
+      then ok (core.result.Result.Ok rank, fuel1)
+      else ok (core.result.Result.Err macro_tree.Failure.InvalidInput, fuel1)
+    else ok (core.result.Result.Err macro_tree.Failure.CapacityLimit, fuel1)
+
+/-- [rwlog_core::macro_tree::proper_children]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 408:4-413:5 -/
+@[rust_loop_body]
+def macro_tree.proper_children_loop.body
+  (children : Slice Std.Usize) (earlier : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len children
+  if index < i
+  then
+    let i1 ← Slice.index_usize children index
+    if i1 >= earlier
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_core::macro_tree::proper_children]: loop 0:
+    Source: 'src/macro_tree.rs', lines 408:4-413:5 -/
+@[rust_loop]
+def macro_tree.proper_children_loop
+  (children : Slice Std.Usize) (earlier : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => macro_tree.proper_children_loop.body children earlier
+      index1)
+    index
+
+/-- [rwlog_core::macro_tree::proper_children]:
+    Source: 'src/macro_tree.rs', lines 406:0-415:1 -/
+def macro_tree.proper_children
+  (children : Slice Std.Usize) (earlier : Std.Usize) : Result Bool := do
+  let index ← macro_tree.proper_children_loop children earlier 0#usize
+  let i := Slice.len children
+  ok (index = i)
+
+/-- [rwlog_core::macro_tree::compute_row]:
+    Source: 'src/macro_tree.rs', lines 417:0-452:1 -/
+def macro_tree.compute_row
+  (layout : macro_tree.Layout) (machine : tree_automata.Machine)
+  (earlier : Slice (alloc.vec.Vec Std.Usize)) (row : macro_tree.Input)
+  (constructors : Slice macro_tree.Constructor) (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec Std.Usize) macro_tree.Failure) ×
+    Std.Usize)
+  := do
+  let (b, fuel1) ← macro_tree.spend fuel 1#usize
+  if b
+  then
+    let i := Slice.len constructors
+    if row.constructor >= i
+    then ok (core.result.Result.Err macro_tree.Failure.InvalidInput, fuel1)
+    else
+      let constructor ← Slice.index_usize constructors row.constructor
+      let i1 := alloc.vec.Vec.len row.children
+      if i1 != constructor.arity
+      then ok (core.result.Result.Err macro_tree.Failure.InvalidInput, fuel1)
+      else
+        let i2 := alloc.vec.Vec.len row.children
+        let (b1, fuel2) ← macro_tree.spend fuel1 i2
+        if b1
+        then
+          let s := alloc.vec.Vec.deref row.children
+          let i3 := Slice.len earlier
+          let b2 ← macro_tree.proper_children s i3
+          if b2
+          then
+            let s1 := alloc.vec.Vec.deref row.children
+            let s2 := alloc.vec.Vec.deref constructor.rules
+            let (o, fuel3) ←
+              macro_tree.summarize_row layout machine earlier s1 s2 fuel2
+            match o with
+            | none =>
+              ok (core.result.Result.Err macro_tree.Failure.CapacityLimit,
+                fuel3)
+            | some summary => ok (core.result.Result.Ok summary, fuel3)
+          else
+            ok (core.result.Result.Err macro_tree.Failure.InvalidInput, fuel2)
+        else
+          ok (core.result.Result.Err macro_tree.Failure.CapacityLimit, fuel2)
+  else ok (core.result.Result.Err macro_tree.Failure.CapacityLimit, fuel1)
+
+/-- [rwlog_core::macro_tree::compute]: loop body 0:
+    Source: 'src/macro_tree.rs', lines 463:4-472:5 -/
+@[rust_loop_body]
+def macro_tree.compute_loop.body
+  (layout : macro_tree.Layout) (constructors : Slice macro_tree.Constructor)
+  (input : Slice macro_tree.Input) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool) (fuel : Std.Usize)
+  (previous : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec (alloc.vec.Vec Std.Usize)))
+    (Std.Usize × (alloc.vec.Vec (alloc.vec.Vec Std.Usize)) × (Option
+    macro_tree.Failure)))
+  := do
+  let i1 := alloc.vec.Vec.len previous
+  let i2 := Slice.len input
+  if i1 < i2
+  then
+    let i3 := alloc.vec.Vec.len previous
+    let row ← Slice.index_usize input i3
+    let s3 := alloc.vec.Vec.deref previous
+    let (r, fuel1) ←
+      macro_tree.compute_row layout
+        { symbols := s, default := i, application := s1, accepting := s2 } s3
+        row constructors fuel
+    match r with
+    | core.result.Result.Ok summary =>
+      let previous1 ← alloc.vec.Vec.push previous summary
+      ok (cont (fuel1, previous1))
+    | core.result.Result.Err reason => ok (done (fuel1, previous, some reason))
+  else ok (done (fuel, previous, none))
+
+/-- [rwlog_core::macro_tree::compute]: loop 0:
+    Source: 'src/macro_tree.rs', lines 463:4-472:5 -/
+@[rust_loop]
+def macro_tree.compute_loop
+  (layout : macro_tree.Layout) (constructors : Slice macro_tree.Constructor)
+  (input : Slice macro_tree.Input) (s : Slice tree_automata.SymbolRow)
+  (i : Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Bool) (fuel : Std.Usize)
+  (previous : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) :
+  Result (Std.Usize × (alloc.vec.Vec (alloc.vec.Vec Std.Usize)) × (Option
+    macro_tree.Failure))
+  := do
+  loop
+    (fun (fuel1, previous1) => macro_tree.compute_loop.body layout constructors
+      input s i s1 s2 fuel1 previous1)
+    (fuel, previous)
+
+/-- [rwlog_core::macro_tree::compute]:
+    Source: 'src/macro_tree.rs', lines 454:0-477:1 -/
+def macro_tree.compute
+  (layout : macro_tree.Layout) (constructors : Slice macro_tree.Constructor)
+  (input : Slice macro_tree.Input) (machine : tree_automata.Machine)
+  (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec (alloc.vec.Vec Std.Usize))
+    macro_tree.Failure) × Std.Usize)
+  := do
+  let (fuel1, previous, failure) ←
+    macro_tree.compute_loop layout constructors input machine.symbols
+      machine.default machine.application machine.accepting fuel
+      (alloc.vec.Vec.new (alloc.vec.Vec Std.Usize))
+  match failure with
+  | none => ok (core.result.Result.Ok previous, fuel1)
+  | some reason => ok (core.result.Result.Err reason, fuel1)
+
+/-- [rwlog_core::macro_tree::decide]:
+    Source: 'src/macro_tree.rs', lines 482:0-533:1
+    Visibility: public -/
+def macro_tree.decide
+  (program : macro_tree.Program) (input : Slice macro_tree.Input)
+  (machine : tree_automata.Machine) (initial : Slice Std.Usize)
+  (limits : macro_tree.Limits) :
+  Result macro_tree.Outcome
+  := do
+  let b ← core.slice.Slice.is_empty input
+  if b
+  then ok macro_tree.Outcome.InvalidInput
+  else
+    let i ← macro_tree.MAX_CELLS
+    if limits.cells > i
+    then ok macro_tree.Outcome.CapacityLimit
+    else
+      let i1 := Slice.len machine.accepting
+      let (o, fuel) ←
+        macro_tree.layout program.parameters program.states i1 limits.cells
+          limits.fuel
+      match o with
+      | none => ok macro_tree.Outcome.CapacityLimit
+      | some layout =>
+        let i2 := Slice.len input
+        let i3 ← limits.cells / layout.summary
+        if i2 > i3
+        then ok macro_tree.Outcome.CapacityLimit
+        else
+          let (o1, fuel1) ←
+            macro_tree.check_program program.constructors program.states
+              program.parameters program.start limits.cells fuel
+          match o1 with
+          | none =>
+            let (r, fuel2) ← macro_tree.initial_rank layout initial fuel1
+            match r with
+            | core.result.Result.Ok rank =>
+              let (r1, fuel3) ←
+                macro_tree.compute layout program.constructors input machine
+                  fuel2
+              match r1 with
+              | core.result.Result.Ok previous =>
+                let i4 := alloc.vec.Vec.len previous
+                let i5 ← i4 - 1#usize
+                let v ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    (alloc.vec.Vec Std.Usize)) previous i5
+                let i6 ← program.start * layout.valuations
+                let i7 ← i6 + rank
+                let output_state ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    Std.Usize) v i7
+                let b1 ← Slice.index_usize machine.accepting output_state
+                let i8 ← limits.fuel - fuel3
+                ok (macro_tree.Outcome.Complete
+                  { output_state, accepted := b1, work := i8 })
+              | core.result.Result.Err failure =>
+                macro_tree.Failure.outcome failure
+            | core.result.Result.Err failure =>
+              macro_tree.Failure.outcome failure
+          | some failure => macro_tree.Failure.outcome failure
+
 /-- [rwlog_core::optimization_plan::{impl core::clone::Clone for rwlog_core::optimization_plan::WordConfig<'a>}::clone]:
     Source: 'src/optimization_plan.rs', lines 16:9-16:14
     Visibility: public -/
@@ -28692,6 +29651,236 @@ def sort_regular_automata.check
                   ok (core.result.Result.Err
                     sort_automata.CheckError.InvalidTable)
 
+/-- [rwlog_core::tree_automata::contains_state]: loop body 0:
+    Source: 'src/tree_automata.rs', lines 191:4-198:1 -/
+@[rust_loop_body]
+def tree_automata.contains_state_loop.body
+  (states : Slice Std.Usize) (state : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len states
+  if index < i
+  then
+    let i1 ← Slice.index_usize states index
+    if i1 = state
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_core::tree_automata::contains_state]: loop 0:
+    Source: 'src/tree_automata.rs', lines 191:4-198:1 -/
+@[rust_loop]
+def tree_automata.contains_state_loop
+  (states : Slice Std.Usize) (state : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => tree_automata.contains_state_loop.body states state index1)
+    index
+
+/-- [rwlog_core::tree_automata::contains_state]:
+    Source: 'src/tree_automata.rs', lines 189:0-198:1 -/
+@[reducible]
+def tree_automata.contains_state
+  (states : Slice Std.Usize) (state : Std.Usize) : Result Bool := do
+  tree_automata.contains_state_loop states state 0#usize
+
+/-- [rwlog_core::tree_automata::record]:
+    Source: 'src/tree_automata.rs', lines 200:0-204:1 -/
+def tree_automata.record
+  (states : alloc.vec.Vec Std.Usize) (state : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref states
+  let b ← tree_automata.contains_state s state
+  if b
+  then ok states
+  else alloc.vec.Vec.push states state
+
+/-- [rwlog_core::tree_automata::expand]: loop body 0:
+    Source: 'src/tree_automata.rs', lines 226:4-247:1 -/
+@[rust_loop_body]
+def tree_automata.expand_loop.body
+  (application : Slice Std.Usize) (count : Std.Usize) (cursor : Std.Usize)
+  (state : Std.Usize) (states : alloc.vec.Vec Std.Usize) (work : Std.Usize)
+  (earlier : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize × Std.Usize)
+    (Bool × Std.Usize × (alloc.vec.Vec Std.Usize)))
+  := do
+  if earlier < cursor
+  then
+    if work < 2#usize
+    then ok (done (false, work, states))
+    else
+      let partner ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          states earlier
+      let i ← tree_automata.application_state application count state partner
+      let states1 ← tree_automata.record states i
+      let i1 ←
+        tree_automata.application_state application count partner state
+      let states2 ← tree_automata.record states1 i1
+      let work1 ← work - 2#usize
+      let earlier1 ← earlier + 1#usize
+      ok (cont (states2, work1, earlier1))
+  else
+    if work = 0#usize
+    then ok (done (false, work, states))
+    else
+      let i ← tree_automata.application_state application count state state
+      let states1 ← tree_automata.record states i
+      let i1 ← work - 1#usize
+      ok (done (true, i1, states1))
+
+/-- [rwlog_core::tree_automata::expand]: loop 0:
+    Source: 'src/tree_automata.rs', lines 226:4-247:1 -/
+@[rust_loop]
+def tree_automata.expand_loop
+  (application : Slice Std.Usize) (count : Std.Usize)
+  (states : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) (work : Std.Usize)
+  (state : Std.Usize) (earlier : Std.Usize) :
+  Result (Bool × Std.Usize × (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (states1, work1, earlier1) => tree_automata.expand_loop.body
+      application count cursor state states1 work1 earlier1)
+    (states, work, earlier)
+
+/-- [rwlog_core::tree_automata::expand]:
+    Source: 'src/tree_automata.rs', lines 217:0-247:1 -/
+def tree_automata.expand
+  (application : Slice Std.Usize) (count : Std.Usize)
+  (states : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) (work : Std.Usize) :
+  Result ((Bool × Std.Usize) × (alloc.vec.Vec Std.Usize))
+  := do
+  let state ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      states cursor
+  let (b, i, states1) ←
+    tree_automata.expand_loop application count states cursor work state
+      0#usize
+  ok ((b, i), states1)
+
+/-- [rwlog_core::tree_automata::seeds]: loop body 0:
+    Source: 'src/tree_automata.rs', lines 210:4-213:5 -/
+@[rust_loop_body]
+def tree_automata.seeds_loop.body
+  (rows : Slice tree_automata.SymbolRow) (states : alloc.vec.Vec Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i := Slice.len rows
+  if index < i
+  then
+    let sr ← Slice.index_usize rows index
+    let states1 ← tree_automata.record states sr.destination
+    let index1 ← index + 1#usize
+    ok (cont (states1, index1))
+  else ok (done states)
+
+/-- [rwlog_core::tree_automata::seeds]: loop 0:
+    Source: 'src/tree_automata.rs', lines 210:4-213:5 -/
+@[rust_loop]
+def tree_automata.seeds_loop
+  (rows : Slice tree_automata.SymbolRow) (states : alloc.vec.Vec Std.Usize)
+  (index : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (states1, index1) => tree_automata.seeds_loop.body rows states1
+      index1)
+    (states, index)
+
+/-- [rwlog_core::tree_automata::seeds]:
+    Source: 'src/tree_automata.rs', lines 206:0-215:1 -/
+def tree_automata.seeds
+  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  let states ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) default
+  tree_automata.seeds_loop rows states 0#usize
+
+/-- [rwlog_core::tree_automata::reachable_states]: loop body 0:
+    Source: 'src/tree_automata.rs', lines 322:4-334:1
+    Visibility: public -/
+@[rust_loop_body]
+def tree_automata.reachable_states_loop.body
+  (application : Slice Std.Usize) (pair_limit : Std.Usize) (count : Std.Usize)
+  (states : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) (work : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize × Std.Usize)
+    tree_automata.Reachability)
+  := do
+  let i := alloc.vec.Vec.len states
+  if cursor < i
+  then
+    let ((advanced, remaining), states1) ←
+      tree_automata.expand application count states cursor work
+    if advanced
+    then
+      let cursor1 ← cursor + 1#usize
+      ok (cont (states1, cursor1, remaining))
+    else ok (done tree_automata.Reachability.PairLimit)
+  else
+    let i1 ← pair_limit - work
+    ok (done (tree_automata.Reachability.Exact states i1))
+
+/-- [rwlog_core::tree_automata::reachable_states]: loop 0:
+    Source: 'src/tree_automata.rs', lines 322:4-334:1
+    Visibility: public -/
+@[rust_loop]
+def tree_automata.reachable_states_loop
+  (application : Slice Std.Usize) (pair_limit : Std.Usize)
+  (states : alloc.vec.Vec Std.Usize) (count : Std.Usize) (cursor : Std.Usize)
+  (work : Std.Usize) :
+  Result tree_automata.Reachability
+  := do
+  loop
+    (fun (states1, cursor1, work1) => tree_automata.reachable_states_loop.body
+      application pair_limit count states1 cursor1 work1)
+    (states, cursor, work)
+
+/-- [rwlog_core::tree_automata::reachable_states]:
+    Source: 'src/tree_automata.rs', lines 309:0-334:1
+    Visibility: public -/
+def tree_automata.reachable_states
+  (machine : tree_automata.Machine) (seed_limit : Std.Usize)
+  (pair_limit : Std.Usize) :
+  Result tree_automata.Reachability
+  := do
+  let i := Slice.len machine.symbols
+  if i >= seed_limit
+  then ok tree_automata.Reachability.SeedLimit
+  else
+    let states ← tree_automata.seeds machine.symbols machine.default
+    let count := Slice.len machine.accepting
+    tree_automata.reachable_states_loop machine.application pair_limit states
+      count 0#usize pair_limit
+
+/-- [rwlog_core::sort_regular_automata::discover]:
+    Source: 'src/sort_regular_automata.rs', lines 349:0-361:1
+    Visibility: public -/
+def sort_regular_automata.discover
+  (sorts : Slice sort_decision.Declaration) (query : Std.U32)
+  (candidate : sort_mutual_automata.Candidate)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (limits : sort_regular_automata.Limits) (seed_limit : Std.Usize)
+  (pair_limit : Std.Usize) :
+  Result (core.result.Result (tree_automata.Machine ×
+    tree_automata.Reachability) sort_automata.CheckError)
+  := do
+  let r ← sort_regular_automata.check sorts query candidate common limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue m =>
+    let frontier ← tree_automata.reachable_states m seed_limit pair_limit
+    ok (core.result.Result.Ok (m, frontier))
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (tree_automata.Machine × tree_automata.Reachability)
+      (core.convert.FromSame sort_automata.CheckError) residual
+
 /-- [rwlog_core::sort_shapes::inclusion]:
     Source: 'src/sort_shapes.rs', lines 193:0-202:1
     Visibility: public -/
@@ -32333,60 +33522,8 @@ def tree_automata.Machine.Insts.CoreMarkerCopy : core.marker.Copy
   cloneInst := tree_automata.Machine.Insts.CoreCloneClone
 }
 
-/-- [rwlog_core::tree_automata::symbol_state]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 99:4-107:1 -/
-@[rust_loop_body]
-def tree_automata.symbol_state_loop.body
-  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
-  (symbol : Std.U32) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i := Slice.len rows
-  if index < i
-  then
-    let row ← Slice.index_usize rows index
-    if row.symbol = symbol
-    then ok (done row.destination)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else ok (done default)
-
-/-- [rwlog_core::tree_automata::symbol_state]: loop 0:
-    Source: 'src/tree_automata.rs', lines 99:4-107:1 -/
-@[rust_loop]
-def tree_automata.symbol_state_loop
-  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
-  (symbol : Std.U32) (index : Std.Usize) :
-  Result Std.Usize
-  := do
-  loop
-    (fun index1 => tree_automata.symbol_state_loop.body rows default symbol
-      index1)
-    index
-
-/-- [rwlog_core::tree_automata::symbol_state]:
-    Source: 'src/tree_automata.rs', lines 97:0-107:1 -/
-@[reducible]
-def tree_automata.symbol_state
-  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize)
-  (symbol : Std.U32) :
-  Result Std.Usize
-  := do
-  tree_automata.symbol_state_loop rows default symbol 0#usize
-
-/-- [rwlog_core::tree_automata::application_state]:
-    Source: 'src/tree_automata.rs', lines 109:0-111:1 -/
-def tree_automata.application_state
-  (rows : Slice Std.Usize) (states : Std.Usize) (left : Std.Usize)
-  (right : Std.Usize) :
-  Result Std.Usize
-  := do
-  let i ← left * states
-  let i1 ← i + right
-  Slice.index_usize rows i1
-
 /-- [rwlog_core::tree_automata::run]:
-    Source: 'src/tree_automata.rs', lines 120:0-162:1 -/
+    Source: 'src/tree_automata.rs', lines 130:0-172:1 -/
 def tree_automata.run
   (machine : tree_automata.Machine) (arena : store.Store) (term : store.TermId)
   (depth : Std.Usize) (visits : Std.Usize) :
@@ -32447,7 +33584,7 @@ def tree_automata.run
 partial_fixpoint
 
 /-- [rwlog_core::tree_automata::accepts]:
-    Source: 'src/tree_automata.rs', lines 166:0-177:1
+    Source: 'src/tree_automata.rs', lines 176:0-187:1
     Visibility: public -/
 def tree_automata.accepts
   (machine : tree_automata.Machine) (arena : store.Store) (term : store.TermId)
@@ -32464,159 +33601,8 @@ def tree_automata.accepts
   | core.result.Result.Err error =>
     ok ((core.result.Result.Err error, remaining), arena1)
 
-/-- [rwlog_core::tree_automata::contains_state]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 181:4-188:1 -/
-@[rust_loop_body]
-def tree_automata.contains_state_loop.body
-  (states : Slice Std.Usize) (state : Std.Usize) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i := Slice.len states
-  if index < i
-  then
-    let i1 ← Slice.index_usize states index
-    if i1 = state
-    then ok (done true)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else ok (done false)
-
-/-- [rwlog_core::tree_automata::contains_state]: loop 0:
-    Source: 'src/tree_automata.rs', lines 181:4-188:1 -/
-@[rust_loop]
-def tree_automata.contains_state_loop
-  (states : Slice Std.Usize) (state : Std.Usize) (index : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun index1 => tree_automata.contains_state_loop.body states state index1)
-    index
-
-/-- [rwlog_core::tree_automata::contains_state]:
-    Source: 'src/tree_automata.rs', lines 179:0-188:1 -/
-@[reducible]
-def tree_automata.contains_state
-  (states : Slice Std.Usize) (state : Std.Usize) : Result Bool := do
-  tree_automata.contains_state_loop states state 0#usize
-
-/-- [rwlog_core::tree_automata::record]:
-    Source: 'src/tree_automata.rs', lines 190:0-194:1 -/
-def tree_automata.record
-  (states : alloc.vec.Vec Std.Usize) (state : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref states
-  let b ← tree_automata.contains_state s state
-  if b
-  then ok states
-  else alloc.vec.Vec.push states state
-
-/-- [rwlog_core::tree_automata::seeds]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 200:4-203:5 -/
-@[rust_loop_body]
-def tree_automata.seeds_loop.body
-  (rows : Slice tree_automata.SymbolRow) (states : alloc.vec.Vec Std.Usize)
-  (index : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
-  := do
-  let i := Slice.len rows
-  if index < i
-  then
-    let sr ← Slice.index_usize rows index
-    let states1 ← tree_automata.record states sr.destination
-    let index1 ← index + 1#usize
-    ok (cont (states1, index1))
-  else ok (done states)
-
-/-- [rwlog_core::tree_automata::seeds]: loop 0:
-    Source: 'src/tree_automata.rs', lines 200:4-203:5 -/
-@[rust_loop]
-def tree_automata.seeds_loop
-  (rows : Slice tree_automata.SymbolRow) (states : alloc.vec.Vec Std.Usize)
-  (index : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  loop
-    (fun (states1, index1) => tree_automata.seeds_loop.body rows states1
-      index1)
-    (states, index)
-
-/-- [rwlog_core::tree_automata::seeds]:
-    Source: 'src/tree_automata.rs', lines 196:0-205:1 -/
-def tree_automata.seeds
-  (rows : Slice tree_automata.SymbolRow) (default : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  let states ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.Usize) default
-  tree_automata.seeds_loop rows states 0#usize
-
-/-- [rwlog_core::tree_automata::expand]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 216:4-237:1 -/
-@[rust_loop_body]
-def tree_automata.expand_loop.body
-  (application : Slice Std.Usize) (count : Std.Usize) (cursor : Std.Usize)
-  (state : Std.Usize) (states : alloc.vec.Vec Std.Usize) (work : Std.Usize)
-  (earlier : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize × Std.Usize)
-    (Bool × Std.Usize × (alloc.vec.Vec Std.Usize)))
-  := do
-  if earlier < cursor
-  then
-    if work < 2#usize
-    then ok (done (false, work, states))
-    else
-      let partner ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          states earlier
-      let i ← tree_automata.application_state application count state partner
-      let states1 ← tree_automata.record states i
-      let i1 ←
-        tree_automata.application_state application count partner state
-      let states2 ← tree_automata.record states1 i1
-      let work1 ← work - 2#usize
-      let earlier1 ← earlier + 1#usize
-      ok (cont (states2, work1, earlier1))
-  else
-    if work = 0#usize
-    then ok (done (false, work, states))
-    else
-      let i ← tree_automata.application_state application count state state
-      let states1 ← tree_automata.record states i
-      let i1 ← work - 1#usize
-      ok (done (true, i1, states1))
-
-/-- [rwlog_core::tree_automata::expand]: loop 0:
-    Source: 'src/tree_automata.rs', lines 216:4-237:1 -/
-@[rust_loop]
-def tree_automata.expand_loop
-  (application : Slice Std.Usize) (count : Std.Usize)
-  (states : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) (work : Std.Usize)
-  (state : Std.Usize) (earlier : Std.Usize) :
-  Result (Bool × Std.Usize × (alloc.vec.Vec Std.Usize))
-  := do
-  loop
-    (fun (states1, work1, earlier1) => tree_automata.expand_loop.body
-      application count cursor state states1 work1 earlier1)
-    (states, work, earlier)
-
-/-- [rwlog_core::tree_automata::expand]:
-    Source: 'src/tree_automata.rs', lines 207:0-237:1 -/
-def tree_automata.expand
-  (application : Slice Std.Usize) (count : Std.Usize)
-  (states : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) (work : Std.Usize) :
-  Result ((Bool × Std.Usize) × (alloc.vec.Vec Std.Usize))
-  := do
-  let state ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-      states cursor
-  let (b, i, states1) ←
-    tree_automata.expand_loop application count states cursor work state
-      0#usize
-  ok ((b, i), states1)
-
 /-- [rwlog_core::tree_automata::rejecting]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 241:4-248:1 -/
+    Source: 'src/tree_automata.rs', lines 251:4-258:1 -/
 @[rust_loop_body]
 def tree_automata.rejecting_loop.body
   (accepting : Slice Bool) (states : Slice Std.Usize) (index : Std.Usize) :
@@ -32634,7 +33620,7 @@ def tree_automata.rejecting_loop.body
   else ok (done true)
 
 /-- [rwlog_core::tree_automata::rejecting]: loop 0:
-    Source: 'src/tree_automata.rs', lines 241:4-248:1 -/
+    Source: 'src/tree_automata.rs', lines 251:4-258:1 -/
 @[rust_loop]
 def tree_automata.rejecting_loop
   (accepting : Slice Bool) (states : Slice Std.Usize) (index : Std.Usize) :
@@ -32645,14 +33631,14 @@ def tree_automata.rejecting_loop
     index
 
 /-- [rwlog_core::tree_automata::rejecting]:
-    Source: 'src/tree_automata.rs', lines 239:0-248:1 -/
+    Source: 'src/tree_automata.rs', lines 249:0-258:1 -/
 @[reducible]
 def tree_automata.rejecting
   (accepting : Slice Bool) (states : Slice Std.Usize) : Result Bool := do
   tree_automata.rejecting_loop accepting states 0#usize
 
 /-- [rwlog_core::tree_automata::is_empty]: loop body 0:
-    Source: 'src/tree_automata.rs', lines 274:4-287:1
+    Source: 'src/tree_automata.rs', lines 284:4-297:1
     Visibility: public -/
 @[rust_loop_body]
 def tree_automata.is_empty_loop.body
@@ -32680,7 +33666,7 @@ def tree_automata.is_empty_loop.body
     ok (done (tree_automata.Emptiness.Exact b i1 i2))
 
 /-- [rwlog_core::tree_automata::is_empty]: loop 0:
-    Source: 'src/tree_automata.rs', lines 274:4-287:1
+    Source: 'src/tree_automata.rs', lines 284:4-297:1
     Visibility: public -/
 @[rust_loop]
 def tree_automata.is_empty_loop
@@ -32695,7 +33681,7 @@ def tree_automata.is_empty_loop
     (states, cursor, work)
 
 /-- [rwlog_core::tree_automata::is_empty]:
-    Source: 'src/tree_automata.rs', lines 264:0-287:1
+    Source: 'src/tree_automata.rs', lines 274:0-297:1
     Visibility: public -/
 def tree_automata.is_empty
   (machine : tree_automata.Machine) (seed_limit : Std.Usize)

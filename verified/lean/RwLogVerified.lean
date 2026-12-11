@@ -135,3 +135,7 @@ import RwLogVerified.SeparatorSourceDemand
 import RwLogVerified.ContextPrefix
 import RwLogVerified.ProductiveSourceGraph
 import RwLogVerified.CanonicalSet.Edit
+
+import RwLogVerified.MacroTree.NativeRefinement
+
+import RwLogVerified.SortReachable

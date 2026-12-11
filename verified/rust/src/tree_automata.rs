@@ -12,10 +12,10 @@ pub struct SymbolRow {
 
 #[derive(Clone, Copy)]
 pub struct Machine<'a> {
-    symbols: &'a [SymbolRow],
+    pub(crate) symbols: &'a [SymbolRow],
     default: usize,
     application: &'a [usize],
-    accepting: &'a [bool],
+    pub(crate) accepting: &'a [bool],
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -108,6 +108,16 @@ fn symbol_state(rows: &[SymbolRow], default: usize, symbol: u32) -> usize {
 
 fn application_state(rows: &[usize], states: usize, left: usize, right: usize) -> usize {
     rows[left * states + right]
+}
+
+impl Machine<'_> {
+    pub(crate) fn transition_symbol(self, symbol: u32) -> usize {
+        symbol_state(self.symbols, self.default, symbol)
+    }
+
+    pub(crate) fn transition_application(self, left: usize, right: usize) -> usize {
+        application_state(self.application, self.accepting.len(), left, right)
+    }
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -286,11 +296,69 @@ pub fn is_empty(machine: Machine<'_>, seed_limit: usize, pair_limit: usize) -> E
     }
 }
 
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub enum Reachability {
+    Exact { states: Vec<usize>, pairs: usize },
+    SeedLimit,
+    PairLimit,
+}
+
+/// Compute the finite productive-state frontier of an already checked
+/// automaton. A state is recorded once, and every ordered application of
+/// recorded states is charged at the later discovery index.
+pub fn reachable_states(
+    machine: Machine<'_>,
+    seed_limit: usize,
+    pair_limit: usize,
+) -> Reachability {
+    if machine.symbols.len() >= seed_limit {
+        return Reachability::SeedLimit;
+    }
+    let mut states = seeds(machine.symbols, machine.default);
+    let application = machine.application;
+    let count = machine.accepting.len();
+    let mut cursor = 0;
+    let mut work = pair_limit;
+    while cursor < states.len() {
+        let (advanced, remaining) = expand(application, count, &mut states, cursor, work);
+        if !advanced {
+            return Reachability::PairLimit;
+        }
+        work = remaining;
+        cursor += 1;
+    }
+    Reachability::Exact {
+        states,
+        pairs: pair_limit - work,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const XOR: [usize; 4] = [0, 1, 1, 0];
+
+    #[test]
+    fn reachable_states_retains_the_exact_frontier_and_pair_budget() {
+        let tracked = [SymbolRow {
+            symbol: 42,
+            destination: 1,
+        }];
+        let mut applications = [0; 16];
+        applications[4] = 2;
+        applications[10] = 1;
+        let table = validate(&tracked, 0, &applications, &[false; 4], 1, 4).unwrap();
+        assert_eq!(reachable_states(table, 1, 9), Reachability::SeedLimit);
+        assert_eq!(reachable_states(table, 2, 8), Reachability::PairLimit);
+        assert_eq!(
+            reachable_states(table, 2, 9),
+            Reachability::Exact {
+                states: vec![0, 1, 2],
+                pairs: 9,
+            }
+        );
+    }
 
     #[test]
     fn validates_checked_tables_and_reads_open_signature_terms() {

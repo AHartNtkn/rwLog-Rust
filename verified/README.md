@@ -190,6 +190,13 @@ call-and-union graphs. `canonical_set::edit` checks insertion and deletion
 of canonical source set keys. `failure_store` retains bounded reusable
 exclusions over one immutable capture.
 
+`macro_tree::decide` evaluates a checked ranked input DAG against a regular
+output restriction. Each row stores a finite summary for all machine states
+and parameter valuations. `MacroTree.decide_preimage_spec` verifies the result
+under faithful encodings, and `MacroTree.decide_source_spec` relates it to an
+explicitly certified source graph. `sort_regular_automata::discover` computes
+the exact reachable states of a checked ordered sort table.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

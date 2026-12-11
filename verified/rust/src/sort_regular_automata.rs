@@ -344,6 +344,22 @@ pub fn check<'a>(
     Ok(machine)
 }
 
+/// Validate the ordered source declarations before discovering their shared
+/// productive-state frontier. The checked transition table is also retained.
+pub fn discover<'a>(
+    sorts: &[Declaration],
+    query: u32,
+    candidate: Candidate<'a>,
+    common: &[DefaultColumn],
+    limits: Limits,
+    seed_limit: usize,
+    pair_limit: usize,
+) -> Result<(Machine<'a>, tree_automata::Reachability), CheckError> {
+    let machine = check(sorts, query, candidate, common, limits)?;
+    let frontier = tree_automata::reachable_states(machine, seed_limit, pair_limit);
+    Ok((machine, frontier))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,7 +524,38 @@ mod tests {
             check(&source, a, candidate(&a_members), &common, limits(1)),
             Err(CheckError::Capacity)
         ));
-        let a_machine = check(&source, a, candidate(&a_members), &common, limits(2)).unwrap();
+        assert!(matches!(
+            discover(
+                &source,
+                a,
+                candidate(&a_members),
+                &common,
+                limits(1),
+                4,
+                applications.len()
+            ),
+            Err(CheckError::Capacity)
+        ));
+        let (a_machine, frontier) = discover(
+            &source,
+            a,
+            candidate(&a_members),
+            &common,
+            limits(2),
+            4,
+            applications.len(),
+        )
+        .unwrap();
+        match frontier {
+            tree_automata::Reachability::Exact {
+                states: reached,
+                pairs,
+            } => {
+                assert_eq!(reached.len(), states.len());
+                assert_eq!(pairs, applications.len());
+            }
+            _ => panic!("the reachable regular-sort table fits its exact cap"),
+        }
         let b_machine = check(&source, b, candidate(&b_members), &common, limits(2)).unwrap();
         let mut arena = Store::new();
         let open = arena.alloc(Node::Sym(777));

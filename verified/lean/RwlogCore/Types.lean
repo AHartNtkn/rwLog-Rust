@@ -2550,6 +2550,106 @@ structure graded_memo.GradedUnfolding where
   root : Option (Std.Usize × graded.GradedAnswers)
   calls : graded_memo.CallMemo
 
+/-- [rwlog_core::macro_tree::Instruction]
+    Source: 'src/macro_tree.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive macro_tree.Instruction where
+| Symbol : Std.U32 → macro_tree.Instruction
+| Application : Std.Usize → Std.Usize → macro_tree.Instruction
+| Parameter : Std.Usize → macro_tree.Instruction
+| Child :
+  Std.Usize →
+  Std.Usize →
+  alloc.vec.Vec Std.Usize →
+  macro_tree.Instruction
+
+/-- [rwlog_core::macro_tree::Rule]
+    Source: 'src/macro_tree.rs', lines 19:0-21:1
+    Visibility: public -/
+structure macro_tree.Rule where
+  code : alloc.vec.Vec macro_tree.Instruction
+
+/-- [rwlog_core::macro_tree::Constructor]
+    Source: 'src/macro_tree.rs', lines 24:0-27:1
+    Visibility: public -/
+structure macro_tree.Constructor where
+  arity : Std.Usize
+  rules : alloc.vec.Vec macro_tree.Rule
+
+/-- [rwlog_core::macro_tree::Input]
+    Source: 'src/macro_tree.rs', lines 30:0-33:1
+    Visibility: public -/
+structure macro_tree.Input where
+  constructor : Std.Usize
+  children : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_core::macro_tree::Program]
+    Source: 'src/macro_tree.rs', lines 35:0-40:1
+    Visibility: public -/
+structure macro_tree.Program where
+  constructors : Slice macro_tree.Constructor
+  states : Std.Usize
+  parameters : Std.Usize
+  start : Std.Usize
+
+/-- [rwlog_core::macro_tree::Limits]
+    Source: 'src/macro_tree.rs', lines 42:0-47:1
+    Visibility: public -/
+structure macro_tree.Limits where
+  cells : Std.Usize
+  fuel : Std.Usize
+
+/-- [rwlog_core::macro_tree::Decision]
+    Source: 'src/macro_tree.rs', lines 49:0-53:1
+    Visibility: public -/
+structure macro_tree.Decision where
+  output_state : Std.Usize
+  accepted : Bool
+  work : Std.Usize
+
+/-- [rwlog_core::macro_tree::Outcome]
+    Source: 'src/macro_tree.rs', lines 55:0-60:1
+    Visibility: public -/
+@[discriminant isize]
+inductive macro_tree.Outcome where
+| Complete : macro_tree.Decision → macro_tree.Outcome
+| InvalidRules : macro_tree.Outcome
+| InvalidInput : macro_tree.Outcome
+| CapacityLimit : macro_tree.Outcome
+
+/-- [rwlog_core::macro_tree::Layout]
+    Source: 'src/macro_tree.rs', lines 62:0-67:1 -/
+structure macro_tree.Layout where
+  powers : alloc.vec.Vec Std.Usize
+  width : Std.Usize
+  valuations : Std.Usize
+  summary : Std.Usize
+
+/-- [rwlog_core::macro_tree::Failure]
+    Source: 'src/macro_tree.rs', lines 69:0-73:1 -/
+@[discriminant isize]
+inductive macro_tree.Failure where
+| InvalidInput : macro_tree.Failure
+| InvalidRules : macro_tree.Failure
+| CapacityLimit : macro_tree.Failure
+
+/-- [rwlog_core::tree_automata::SymbolRow]
+    Source: 'src/tree_automata.rs', lines 8:0-11:1
+    Visibility: public -/
+structure tree_automata.SymbolRow where
+  symbol : Std.U32
+  destination : Std.Usize
+
+/-- [rwlog_core::tree_automata::Machine]
+    Source: 'src/tree_automata.rs', lines 14:0-19:1
+    Visibility: public -/
+structure tree_automata.Machine where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  application : Slice Std.Usize
+  accepting : Slice Bool
+
 /-- [rwlog_core::output_drain::Kind]
     Source: 'src/output_drain.rs', lines 11:0-15:1
     Visibility: public -/
@@ -3246,13 +3346,6 @@ structure sort_automata.Shape where
   root : Std.Usize
   arity : Std.Usize
 
-/-- [rwlog_core::tree_automata::SymbolRow]
-    Source: 'src/tree_automata.rs', lines 8:0-11:1
-    Visibility: public -/
-structure tree_automata.SymbolRow where
-  symbol : Std.U32
-  destination : Std.Usize
-
 /-- [rwlog_core::sort_automata::Candidate]
     Source: 'src/sort_automata.rs', lines 15:0-23:1
     Visibility: public -/
@@ -3289,15 +3382,6 @@ inductive sort_automata.CheckError where
 inductive tree_automata.TableError where
 | Capacity : tree_automata.TableError
 | Invalid : tree_automata.TableError
-
-/-- [rwlog_core::tree_automata::Machine]
-    Source: 'src/tree_automata.rs', lines 14:0-19:1
-    Visibility: public -/
-structure tree_automata.Machine where
-  symbols : Slice tree_automata.SymbolRow
-  default : Std.Usize
-  application : Slice Std.Usize
-  accepting : Slice Bool
 
 /-- [rwlog_core::sort_decision::GroundDecision]
     Source: 'src/sort_decision.rs', lines 25:0-28:1
@@ -3362,6 +3446,15 @@ structure sort_regular_automata.Limits where
   exclusions : Std.Usize
   pairs : Std.Usize
   arity : Std.Usize
+
+/-- [rwlog_core::tree_automata::Reachability]
+    Source: 'src/tree_automata.rs', lines 300:0-304:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.Reachability where
+| Exact : alloc.vec.Vec Std.Usize → Std.Usize → tree_automata.Reachability
+| SeedLimit : tree_automata.Reachability
+| PairLimit : tree_automata.Reachability
 
 /-- [rwlog_core::sort_shapes::Cardinality]
     Source: 'src/sort_shapes.rs', lines 21:0-25:1
@@ -3936,7 +4029,7 @@ inductive term_view.Head where
 | App : term_view.View → term_view.View → term_view.Head
 
 /-- [rwlog_core::tree_automata::TermError]
-    Source: 'src/tree_automata.rs', lines 114:0-118:1
+    Source: 'src/tree_automata.rs', lines 124:0-128:1
     Visibility: public -/
 @[discriminant isize]
 inductive tree_automata.TermError where
@@ -3945,7 +4038,7 @@ inductive tree_automata.TermError where
 | DepthLimit : tree_automata.TermError
 
 /-- [rwlog_core::tree_automata::Emptiness]
-    Source: 'src/tree_automata.rs', lines 251:0-259:1
+    Source: 'src/tree_automata.rs', lines 261:0-269:1
     Visibility: public -/
 @[discriminant isize]
 inductive tree_automata.Emptiness where
