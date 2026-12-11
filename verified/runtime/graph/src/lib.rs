@@ -4,6 +4,7 @@ mod arena;
 mod constructors;
 pub mod demand;
 mod driver;
+mod interning;
 mod lowering;
 mod plan;
 mod sort_lowering;

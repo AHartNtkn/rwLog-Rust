@@ -54,32 +54,61 @@ fn rigid_constructor(term: Node, function: Option<Constructor>) -> Option<Constr
     }
 }
 
-fn pattern_heads(terms: &[Node]) -> Vec<PatternHead> {
-    let mut by_constructor = HashMap::new();
-    let mut constructors: Vec<Constructor> = Vec::new();
+trait ConstructorIndex {
+    fn get(&self, id: usize) -> Constructor;
+    fn intern(&mut self, constructor: Constructor) -> usize;
+}
+
+#[derive(Default)]
+struct ConstructorMap {
+    by_constructor: HashMap<Constructor, usize>,
+    constructors: Vec<Constructor>,
+}
+
+impl ConstructorIndex for ConstructorMap {
+    fn get(&self, id: usize) -> Constructor {
+        self.constructors[id]
+    }
+
+    fn intern(&mut self, constructor: Constructor) -> usize {
+        *self.by_constructor.entry(constructor).or_insert_with(|| {
+            let id = self.constructors.len();
+            self.constructors.push(constructor);
+            id
+        })
+    }
+}
+
+fn read_term(terms: &[Node], id: usize) -> Node {
+    terms[id]
+}
+
+fn classify<I: ConstructorIndex>(
+    term: Node,
+    heads: &[PatternHead],
+    catalog: &mut I,
+) -> PatternHead {
+    let function = match term {
+        Node::Var(slot) => return PatternHead::Variable(slot),
+        Node::Sym(_) => None,
+        Node::App(left, _) => match read_head(heads, left) {
+            PatternHead::Rigid(id) => Some(catalog.get(id)),
+            PatternHead::Variable(_) | PatternHead::Unknown => None,
+        },
+    };
+    match rigid_constructor(term, function) {
+        Some(constructor) => PatternHead::Rigid(catalog.intern(constructor)),
+        None => PatternHead::Unknown,
+    }
+}
+
+fn pattern_heads<I: ConstructorIndex>(terms: &[Node], index: &mut I) -> Vec<PatternHead> {
     let mut heads = Vec::with_capacity(terms.len());
-    for &term in terms {
-        let function = match term {
-            Node::Var(slot) => {
-                heads.push(PatternHead::Variable(slot));
-                continue;
-            }
-            Node::Sym(_) => None,
-            Node::App(left, _) => match heads[left] {
-                PatternHead::Rigid(key) => Some(constructors[key]),
-                PatternHead::Variable(_) | PatternHead::Unknown => None,
-            },
-        };
-        let Some(constructor) = rigid_constructor(term, function) else {
-            heads.push(PatternHead::Unknown);
-            continue;
-        };
-        let key = *by_constructor.entry(constructor).or_insert_with(|| {
-            let key = constructors.len();
-            constructors.push(constructor);
-            key
-        });
-        heads.push(PatternHead::Rigid(key));
+    let mut pc = 0;
+    while pc < terms.len() {
+        let head = classify(read_term(terms, pc), &heads, index);
+        heads.push(head);
+        pc += 1;
     }
     heads
 }
@@ -167,8 +196,17 @@ fn empty_from_heads(terms: &[PatternHead], instructions: &[Instruction]) -> Vec<
     empty
 }
 
+fn empty_indexed<I: ConstructorIndex>(
+    terms: &[Node],
+    instructions: &[Instruction],
+    catalog: &mut I,
+) -> Vec<bool> {
+    let heads = pattern_heads(terms, catalog);
+    empty_from_heads(&heads, instructions)
+}
+
 pub(crate) fn empty_nodes(terms: &[Node], instructions: &[Instruction]) -> Vec<bool> {
-    empty_from_heads(&pattern_heads(terms), instructions)
+    empty_indexed(terms, instructions, &mut ConstructorMap::default())
 }
 
 pub(crate) fn refutes(empty: &[bool], instructions: usize, node: usize) -> bool {

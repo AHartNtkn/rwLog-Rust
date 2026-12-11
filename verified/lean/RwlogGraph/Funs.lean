@@ -81,8 +81,106 @@ def constructors.rigid_constructor
       let i ← head.arity + 1#usize
       ok (some { head with arity := i })
 
+/-- [rwlog_graph::constructors::read_term]:
+    Source: 'graph/src/constructors.rs', lines 82:0-84:1 -/
+def constructors.read_term
+  (terms : Slice rwlog_term.view.Node) (id : Std.Usize) :
+  Result rwlog_term.view.Node
+  := do
+  Slice.index_usize terms id
+
+/-- [rwlog_graph::constructors::read_head]:
+    Source: 'graph/src/constructors.rs', lines 124:0-126:1 -/
+def constructors.read_head
+  (terms : Slice constructors.PatternHead) (index : Std.Usize) :
+  Result constructors.PatternHead
+  := do
+  Slice.index_usize terms index
+
+/-- [rwlog_graph::constructors::classify]:
+    Source: 'graph/src/constructors.rs', lines 86:0-103:1 -/
+def constructors.classify
+  {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
+  (term : rwlog_term.view.Node) (heads : Slice constructors.PatternHead)
+  (catalog : I) :
+  Result (constructors.PatternHead × I)
+  := do
+  match term with
+  | rwlog_term.view.Node.Var slot =>
+    ok (constructors.PatternHead.Variable slot, catalog)
+  | rwlog_term.view.Node.Sym _ =>
+    let o ← constructors.rigid_constructor term none
+    match o with
+    | none => ok (constructors.PatternHead.Unknown, catalog)
+    | some constructor =>
+      let (i, catalog1) ← ConstructorIndexInst.intern catalog constructor
+      ok (constructors.PatternHead.Rigid i, catalog1)
+  | rwlog_term.view.Node.App left _ =>
+    let ph ← constructors.read_head heads left
+    let function ←
+      match ph with
+      | constructors.PatternHead.Variable _ => ok none
+      | constructors.PatternHead.Rigid id =>
+        do
+        let c ← ConstructorIndexInst.get catalog id
+        ok (some c)
+      | constructors.PatternHead.Unknown => ok none
+    let o ← constructors.rigid_constructor term function
+    match o with
+    | none => ok (constructors.PatternHead.Unknown, catalog)
+    | some constructor =>
+      let (i, catalog1) ← ConstructorIndexInst.intern catalog constructor
+      ok (constructors.PatternHead.Rigid i, catalog1)
+
+/-- [rwlog_graph::constructors::pattern_heads]: loop body 0:
+    Source: 'graph/src/constructors.rs', lines 108:4-112:5 -/
+@[rust_loop_body]
+def constructors.pattern_heads_loop.body
+  {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
+  (terms : Slice rwlog_term.view.Node) (index : I)
+  (heads : alloc.vec.Vec constructors.PatternHead) (pc : Std.Usize) :
+  Result (ControlFlow (I × (alloc.vec.Vec constructors.PatternHead) ×
+    Std.Usize) ((alloc.vec.Vec constructors.PatternHead) × I))
+  := do
+  let i := Slice.len terms
+  if pc < i
+  then
+    let n ← constructors.read_term terms pc
+    let s := alloc.vec.Vec.deref heads
+    let (head, index1) ← constructors.classify ConstructorIndexInst n s index
+    let heads1 ← alloc.vec.Vec.push heads head
+    let pc1 ← pc + 1#usize
+    ok (cont (index1, heads1, pc1))
+  else ok (done (heads, index))
+
+/-- [rwlog_graph::constructors::pattern_heads]: loop 0:
+    Source: 'graph/src/constructors.rs', lines 108:4-112:5 -/
+@[rust_loop]
+def constructors.pattern_heads_loop
+  {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
+  (terms : Slice rwlog_term.view.Node) (index : I)
+  (heads : alloc.vec.Vec constructors.PatternHead) (pc : Std.Usize) :
+  Result ((alloc.vec.Vec constructors.PatternHead) × I)
+  := do
+  loop
+    (fun (index1, heads1, pc1) => constructors.pattern_heads_loop.body
+      ConstructorIndexInst terms index1 heads1 pc1)
+    (index, heads, pc)
+
+/-- [rwlog_graph::constructors::pattern_heads]:
+    Source: 'graph/src/constructors.rs', lines 105:0-114:1 -/
+def constructors.pattern_heads
+  {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
+  (terms : Slice rwlog_term.view.Node) (index : I) :
+  Result ((alloc.vec.Vec constructors.PatternHead) × I)
+  := do
+  let i := Slice.len terms
+  let heads := alloc.vec.Vec.with_capacity constructors.PatternHead i
+  constructors.pattern_heads_loop ConstructorIndexInst terms index heads
+    0#usize
+
 /-- [rwlog_graph::constructors::read_bounds]:
-    Source: 'graph/src/constructors.rs', lines 87:0-89:1 -/
+    Source: 'graph/src/constructors.rs', lines 116:0-118:1 -/
 def constructors.read_bounds
   (bounds : Slice (Option constructors.Bounds)) (index : Std.Usize) :
   Result (Option constructors.Bounds)
@@ -90,20 +188,12 @@ def constructors.read_bounds
   Slice.index_usize bounds index
 
 /-- [rwlog_graph::constructors::read_instruction]:
-    Source: 'graph/src/constructors.rs', lines 91:0-93:1 -/
+    Source: 'graph/src/constructors.rs', lines 120:0-122:1 -/
 def constructors.read_instruction
   (instructions : Slice plan.Instruction) (index : Std.Usize) :
   Result plan.Instruction
   := do
   Slice.index_usize instructions index
-
-/-- [rwlog_graph::constructors::read_head]:
-    Source: 'graph/src/constructors.rs', lines 95:0-97:1 -/
-def constructors.read_head
-  (terms : Slice constructors.PatternHead) (index : Std.Usize) :
-  Result constructors.PatternHead
-  := do
-  Slice.index_usize terms index
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
     Source: 'graph/src/demand.rs', lines 29:4-41:5 -/
@@ -256,7 +346,7 @@ def demand.narrow
   | some first => demand.GroundKey.add first facts.second
 
 /-- [rwlog_graph::constructors::pass]: loop body 0:
-    Source: 'graph/src/constructors.rs', lines 106:4-150:5 -/
+    Source: 'graph/src/constructors.rs', lines 135:4-179:5 -/
 @[rust_loop_body]
 def constructors.pass_loop.body
   (instructions : Slice plan.Instruction)
@@ -356,7 +446,7 @@ def constructors.pass_loop.body
   else ok (done bounds)
 
 /-- [rwlog_graph::constructors::pass]: loop 0:
-    Source: 'graph/src/constructors.rs', lines 106:4-150:5 -/
+    Source: 'graph/src/constructors.rs', lines 135:4-179:5 -/
 @[rust_loop]
 def constructors.pass_loop
   (instructions : Slice plan.Instruction)
@@ -371,7 +461,7 @@ def constructors.pass_loop
     (previous, bounds, index)
 
 /-- [rwlog_graph::constructors::pass]:
-    Source: 'graph/src/constructors.rs', lines 99:0-152:1 -/
+    Source: 'graph/src/constructors.rs', lines 128:0-181:1 -/
 def constructors.pass
   (instructions : Slice plan.Instruction)
   (terms : Slice constructors.PatternHead)
@@ -383,7 +473,7 @@ def constructors.pass
   constructors.pass_loop instructions terms previous bounds 0#usize
 
 /-- [rwlog_graph::constructors::empty_from_heads]: loop body 0:
-    Source: 'graph/src/constructors.rs', lines 159:4-166:5 -/
+    Source: 'graph/src/constructors.rs', lines 188:4-195:5 -/
 @[rust_loop_body]
 def constructors.empty_from_heads_loop.body
   (with_calls : alloc.vec.Vec (Option constructors.Bounds))
@@ -404,7 +494,7 @@ def constructors.empty_from_heads_loop.body
   else ok (done empty)
 
 /-- [rwlog_graph::constructors::empty_from_heads]: loop 0:
-    Source: 'graph/src/constructors.rs', lines 159:4-166:5 -/
+    Source: 'graph/src/constructors.rs', lines 188:4-195:5 -/
 @[rust_loop]
 def constructors.empty_from_heads_loop
   (with_calls : alloc.vec.Vec (Option constructors.Bounds))
@@ -417,7 +507,7 @@ def constructors.empty_from_heads_loop
     (empty, index)
 
 /-- [rwlog_graph::constructors::empty_from_heads]:
-    Source: 'graph/src/constructors.rs', lines 154:0-168:1 -/
+    Source: 'graph/src/constructors.rs', lines 183:0-197:1 -/
 def constructors.empty_from_heads
   (terms : Slice constructors.PatternHead)
   (instructions : Slice plan.Instruction) :
@@ -430,8 +520,22 @@ def constructors.empty_from_heads
   let empty := alloc.vec.Vec.with_capacity Bool i
   constructors.empty_from_heads_loop with_calls empty 0#usize
 
+/-- [rwlog_graph::constructors::empty_indexed]:
+    Source: 'graph/src/constructors.rs', lines 199:0-206:1 -/
+def constructors.empty_indexed
+  {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
+  (terms : Slice rwlog_term.view.Node) (instructions : Slice plan.Instruction)
+  (catalog : I) :
+  Result ((alloc.vec.Vec Bool) × I)
+  := do
+  let (heads, catalog1) ←
+    constructors.pattern_heads ConstructorIndexInst terms catalog
+  let s := alloc.vec.Vec.deref heads
+  let v ← constructors.empty_from_heads s instructions
+  ok (v, catalog1)
+
 /-- [rwlog_graph::constructors::refutes]:
-    Source: 'graph/src/constructors.rs', lines 174:0-182:1 -/
+    Source: 'graph/src/constructors.rs', lines 212:0-220:1 -/
 def constructors.refutes
   (empty : Slice Bool) (instructions : Std.Usize) (node : Std.Usize) :
   Result Bool
@@ -1204,6 +1308,50 @@ def driver.compile_program
       tape1.nodes s adapter2
   massert b
   ok ((v1, root), adapter2, definitions1)
+
+/-- [rwlog_graph::interning::intern_node]:
+    Source: 'graph/src/interning.rs', lines 10:0-27:1 -/
+def interning.intern_node
+  {I : Type _} (NodeIndexInst : interning.NodeIndex I)
+  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
+  (node : rwlog_term.view.Node) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I)
+  := do
+  let o ← NodeIndexInst.find_node index node
+  match o with
+  | none =>
+    let node1 ←
+      match node with
+      | rwlog_term.view.Node.Var _ => ok node
+      | rwlog_term.view.Node.Sym _ => ok node
+      | rwlog_term.view.Node.App function argument =>
+        do
+        let i := alloc.vec.Vec.len nodes
+        massert (function < i)
+        let i1 := alloc.vec.Vec.len nodes
+        massert (argument < i1)
+        ok node
+    let (handle, nodes1) ← lowering.emit nodes node1
+    let index1 ← NodeIndexInst.record_node index node1 handle
+    ok (handle, nodes1, index1)
+  | some existing => ok (existing, nodes, index)
+
+/-- [rwlog_graph::interning::intern_name]:
+    Source: 'graph/src/interning.rs', lines 36:0-48:1 -/
+def interning.intern_name
+  {K : Type _} {I : Type _} (SymbolIndexInst : interning.SymbolIndex I K)
+  (names : alloc.vec.Vec K) (index : I) (spelling : Str) :
+  Result (Std.Usize × (alloc.vec.Vec K) × I)
+  := do
+  let o ← SymbolIndexInst.find_symbol index spelling
+  match o with
+  | none =>
+    let «name» ← SymbolIndexInst.allocate_symbol spelling
+    let t ← SymbolIndexInst.share_symbol «name»
+    let (handle, names1) ← lowering.emit names t
+    let index1 ← SymbolIndexInst.record_symbol index «name» handle
+    ok (handle, names1, index1)
+  | some existing => ok (existing, names, index)
 
 /-- [rwlog_graph::plan::read_summary]:
     Source: 'graph/src/plan.rs', lines 270:0-272:1 -/

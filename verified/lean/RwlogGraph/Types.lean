@@ -66,6 +66,12 @@ structure demand.GroundKey where
 @[reducible]
 def constructors.Bounds := demand.GroundKey
 
+/-- Trait declaration: [rwlog_graph::constructors::ConstructorIndex]
+    Source: 'graph/src/constructors.rs', lines 57:0-60:1 -/
+structure constructors.ConstructorIndex (Self : Type _) where
+  get : Self → Std.Usize → Result constructors.Constructor
+  intern : Self → constructors.Constructor → Result (Std.Usize × Self)
+
 /-- [rwlog_graph::plan::Instruction]
     Source: 'graph/src/plan.rs', lines 12:0-34:1
     Visibility: public -/
@@ -183,6 +189,20 @@ inductive lowering.ExprJob where
 | Choice : lowering.ExprJob
 | Both : Std.Usize → lowering.ExprJob
 | Hide : lowering.ExprJob
+
+/-- Trait declaration: [rwlog_graph::interning::NodeIndex]
+    Source: 'graph/src/interning.rs', lines 5:0-8:1 -/
+structure interning.NodeIndex (Self : Type _) where
+  find_node : Self → rwlog_term.view.Node → Result (Option Std.Usize)
+  record_node : Self → rwlog_term.view.Node → Std.Usize → Result Self
+
+/-- Trait declaration: [rwlog_graph::interning::SymbolIndex]
+    Source: 'graph/src/interning.rs', lines 29:0-34:1 -/
+structure interning.SymbolIndex (Self : Type _) (K : Type _) where
+  find_symbol : Self → Str → Result (Option Std.Usize)
+  allocate_symbol : Str → Result K
+  share_symbol : K → Result K
+  record_symbol : Self → K → Std.Usize → Result Self
 
 /-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
     Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/

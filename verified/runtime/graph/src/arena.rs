@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rwlog_term::{Node, TermId};
 
-use crate::lowering::emit;
+use crate::interning::{intern_name, intern_node, NodeIndex, SymbolIndex};
 use crate::sort_lowering::SymbolSink;
 
 pub type SymbolId = usize;
@@ -18,6 +18,34 @@ pub struct Arena {
     symbol_ids: HashMap<Arc<str>, SymbolId>,
 }
 
+impl NodeIndex for HashMap<Node, TermId> {
+    fn find_node(&self, node: Node) -> Option<usize> {
+        self.get(&node).copied()
+    }
+
+    fn record_node(&mut self, node: Node, index: usize) {
+        self.insert(node, index);
+    }
+}
+
+impl SymbolIndex<Arc<str>> for HashMap<Arc<str>, SymbolId> {
+    fn find_symbol(&self, name: &str) -> Option<usize> {
+        self.get(name).copied()
+    }
+
+    fn allocate_symbol(name: &str) -> Arc<str> {
+        name.into()
+    }
+
+    fn share_symbol(key: &Arc<str>) -> Arc<str> {
+        Arc::clone(key)
+    }
+
+    fn record_symbol(&mut self, key: Arc<str>, handle: usize) {
+        self.insert(key, handle);
+    }
+}
+
 impl Arena {
     pub fn new() -> Self {
         Self::default()
@@ -29,28 +57,11 @@ impl Arena {
 
     /// Intern a syntactic term. An application uses already allocated child handles.
     pub fn intern(&mut self, node: Node) -> TermId {
-        if let Some(&id) = self.ids.get(&node) {
-            return id;
-        }
-        if let Node::App(function, argument) = node {
-            assert!(
-                function < self.nodes.len() && argument < self.nodes.len(),
-                "application children must already belong to this arena"
-            );
-        }
-        let id = emit(&mut self.nodes, node);
-        self.ids.insert(node, id);
-        id
+        intern_node(&mut self.nodes, &mut self.ids, node)
     }
 
     pub fn intern_symbol(&mut self, name: &str) -> SymbolId {
-        if let Some(id) = self.symbol_id(name) {
-            return id;
-        }
-        let name: Arc<str> = name.into();
-        let id = emit(&mut self.symbols, Arc::clone(&name));
-        self.symbol_ids.insert(name, id);
-        id
+        intern_name(&mut self.symbols, &mut self.symbol_ids, name)
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {

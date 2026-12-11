@@ -42,6 +42,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Term.CanonicalArena.same_term_id' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.CanonicalArena.same_term_id
 
+/-- info: 'RwLogVerified.ArenaInterning.intern_node_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ArenaInterning.intern_node_spec
+
+/-- info: 'RwLogVerified.ArenaInterning.intern_name_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ArenaInterning.intern_name_spec
+
 /-- info: 'RwLogVerified.RuntimeAgenda.dispatch_ticket_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAgenda.dispatch_ticket_spec
 
@@ -77,6 +83,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeConstructors.refutes_empty_demand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConstructors.refutes_empty_demand
+
+/-- info: 'RwLogVerified.RuntimeConstructorIndex.actual_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConstructorIndex.actual_refutes
 
 /-- info: 'RwLogVerified.RuntimeDelivery.commit_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.commit_publication_spec
@@ -122,6 +131,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec
+
+/-- info: 'RwLogVerified.ArenaSortInput.sink_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ArenaSortInput.sink_spec
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.drained_reader' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.drained_reader

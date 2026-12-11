@@ -101,7 +101,7 @@ for kernel in "${kernels[@]}"; do
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
-      constructors::rigid_constructor constructors::empty_from_heads constructors::refutes ;;
+      constructors::empty_indexed constructors::refutes interning::intern_node interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \
