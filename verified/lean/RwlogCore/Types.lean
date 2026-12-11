@@ -349,7 +349,7 @@ structure finite_solver.Circuit where
   output : Std.Usize
 
 /-- [rwlog_core::grade_buckets::Expression]
-    Source: 'src/grade_buckets.rs', lines 9:0-17:1 -/
+    Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
 @[discriminant isize]
 inductive grade_buckets.Expression where
 | Zero : grade_buckets.Expression
@@ -361,14 +361,14 @@ inductive grade_buckets.Expression where
 | Call : Std.Usize → grade_buckets.Expression
 
 /-- [rwlog_core::grade_buckets::Graph]
-    Source: 'src/grade_buckets.rs', lines 19:0-23:1 -/
+    Source: 'src/grade_buckets.rs', lines 20:0-24:1 -/
 structure grade_buckets.Graph where
   nodes : alloc.vec.Vec grade_buckets.Expression
   definitions : alloc.vec.Vec Std.Usize
   query : Std.Usize
 
 /-- [rwlog_core::grade_buckets::GradedBuckets]
-    Source: 'src/grade_buckets.rs', lines 123:0-128:1
+    Source: 'src/grade_buckets.rs', lines 134:0-139:1
     Visibility: public -/
 structure grade_buckets.GradedBuckets where
   arena : store.Store

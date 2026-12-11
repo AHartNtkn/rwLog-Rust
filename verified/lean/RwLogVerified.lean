@@ -19,6 +19,7 @@ import RwLogVerified.Portfolio
 import RwLogVerified.WordAutomata
 import RwLogVerified.WordAutomataProduct
 import RwLogVerified.WordAutomataRows
+import RwLogVerified.WordAutomataSource
 import RwLogVerified.SortDecision
 import RwLogVerified.GradeFrontier
 import RwLogVerified.WordPlan
@@ -27,4 +28,8 @@ import RwLogVerified.SourceValidation
 import RwLogVerified.GradeFrontierAdvance
 import RwLogVerified.GradeBuckets
 import RwLogVerified.GradeBucketJoin
+import RwLogVerified.GradeBucketCompute
+import RwLogVerified.GradeBucketHistory
+import RwLogVerified.ProducerStreams
+import RwLogVerified.ProducerStreamsInit
 import RwLogVerified.SearchEntry

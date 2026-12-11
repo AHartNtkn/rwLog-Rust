@@ -3857,7 +3857,7 @@ def finite_solver.solve
   finite_solver.search circuit (alloc.vec.Vec.new Bool)
 
 /-- [rwlog_core::grade_buckets::lower]:
-    Source: 'src/grade_buckets.rs', lines 25:0-38:1 -/
+    Source: 'src/grade_buckets.rs', lines 26:0-39:1 -/
 def grade_buckets.lower
   (nodes : alloc.vec.Vec grade_buckets.Expression) (expr : eval.Expr) :
   Result (Std.Usize × (alloc.vec.Vec grade_buckets.Expression))
@@ -3892,7 +3892,7 @@ def grade_buckets.lower
 partial_fixpoint
 
 /-- [rwlog_core::grade_buckets::lower_graph]: loop body 0:
-    Source: 'src/grade_buckets.rs', lines 44:4-47:5 -/
+    Source: 'src/grade_buckets.rs', lines 45:4-48:5 -/
 @[rust_loop_body]
 def grade_buckets.lower_graph_loop.body
   (definitions : Slice eval.Expr)
@@ -3913,7 +3913,7 @@ def grade_buckets.lower_graph_loop.body
   else ok (done (nodes, roots))
 
 /-- [rwlog_core::grade_buckets::lower_graph]: loop 0:
-    Source: 'src/grade_buckets.rs', lines 44:4-47:5 -/
+    Source: 'src/grade_buckets.rs', lines 45:4-48:5 -/
 @[rust_loop]
 def grade_buckets.lower_graph_loop
   (definitions : Slice eval.Expr)
@@ -3928,7 +3928,7 @@ def grade_buckets.lower_graph_loop
     (nodes, roots, index)
 
 /-- [rwlog_core::grade_buckets::lower_graph]:
-    Source: 'src/grade_buckets.rs', lines 40:0-54:1 -/
+    Source: 'src/grade_buckets.rs', lines 41:0-55:1 -/
 def grade_buckets.lower_graph
   (definitions : Slice eval.Expr) (query : eval.Expr) :
   Result grade_buckets.Graph
@@ -3940,7 +3940,7 @@ def grade_buckets.lower_graph
   ok { nodes := nodes1, definitions := roots, query := query_root }
 
 /-- [rwlog_core::grade_buckets::join]: loop body 0:
-    Source: 'src/grade_buckets.rs', lines 66:4-75:5 -/
+    Source: 'src/grade_buckets.rs', lines 67:4-76:5 -/
 @[rust_loop_body]
 def grade_buckets.join_loop.body
   (history : Slice (alloc.vec.Vec eval.Answers)) (weight : Std.Usize)
@@ -3967,7 +3967,7 @@ def grade_buckets.join_loop.body
   else ok (done (out, arena))
 
 /-- [rwlog_core::grade_buckets::join]: loop 0:
-    Source: 'src/grade_buckets.rs', lines 66:4-75:5 -/
+    Source: 'src/grade_buckets.rs', lines 67:4-76:5 -/
 @[rust_loop]
 def grade_buckets.join_loop
   (arena : store.Store) (history : Slice (alloc.vec.Vec eval.Answers))
@@ -3981,7 +3981,7 @@ def grade_buckets.join_loop
     (arena, split, out)
 
 /-- [rwlog_core::grade_buckets::join]:
-    Source: 'src/grade_buckets.rs', lines 56:0-77:1 -/
+    Source: 'src/grade_buckets.rs', lines 57:0-78:1 -/
 @[reducible]
 def grade_buckets.join
   (arena : store.Store) (history : Slice (alloc.vec.Vec eval.Answers))
@@ -3993,7 +3993,7 @@ def grade_buckets.join
     eval.Answers.Nil
 
 /-- [rwlog_core::grade_buckets::span_at]:
-    Source: 'src/grade_buckets.rs', lines 79:0-85:1 -/
+    Source: 'src/grade_buckets.rs', lines 80:0-86:1 -/
 def grade_buckets.span_at
   (span : span.Span) (weight : Std.Usize) : Result eval.Answers := do
   if weight = 1#usize
@@ -4001,7 +4001,7 @@ def grade_buckets.span_at
   else ok eval.Answers.Nil
 
 /-- [rwlog_core::grade_buckets::call_at]:
-    Source: 'src/grade_buckets.rs', lines 87:0-94:1 -/
+    Source: 'src/grade_buckets.rs', lines 88:0-95:1 -/
 def grade_buckets.call_at
   (graph : grade_buckets.Graph) (history : Slice (alloc.vec.Vec eval.Answers))
   (weight : Std.Usize) («name» : Std.Usize) :
@@ -4025,7 +4025,7 @@ def grade_buckets.call_at
       eval.copy_answers a
 
 /-- [rwlog_core::grade_buckets::calculate_bucket]: loop body 0:
-    Source: 'src/grade_buckets.rs', lines 100:4-119:5 -/
+    Source: 'src/grade_buckets.rs', lines 101:4-120:5 -/
 @[rust_loop_body]
 def grade_buckets.calculate_bucket_loop.body
   (graph : grade_buckets.Graph) (history : Slice (alloc.vec.Vec eval.Answers))
@@ -4089,7 +4089,7 @@ def grade_buckets.calculate_bucket_loop.body
   else ok (done (current, arena))
 
 /-- [rwlog_core::grade_buckets::calculate_bucket]: loop 0:
-    Source: 'src/grade_buckets.rs', lines 100:4-119:5 -/
+    Source: 'src/grade_buckets.rs', lines 101:4-120:5 -/
 @[rust_loop]
 def grade_buckets.calculate_bucket_loop
   (arena : store.Store) (graph : grade_buckets.Graph)
@@ -4103,7 +4103,7 @@ def grade_buckets.calculate_bucket_loop
     (arena, current, node)
 
 /-- [rwlog_core::grade_buckets::calculate_bucket]:
-    Source: 'src/grade_buckets.rs', lines 96:0-121:1 -/
+    Source: 'src/grade_buckets.rs', lines 97:0-122:1 -/
 def grade_buckets.calculate_bucket
   (arena : store.Store) (graph : grade_buckets.Graph)
   (history : Slice (alloc.vec.Vec eval.Answers)) :
@@ -4113,8 +4113,21 @@ def grade_buckets.calculate_bucket
   grade_buckets.calculate_bucket_loop arena graph history weight
     (alloc.vec.Vec.new eval.Answers) 0#usize
 
+/-- [rwlog_core::grade_buckets::prepend_weight]:
+    Source: 'src/grade_buckets.rs', lines 124:0-132:1 -/
+def grade_buckets.prepend_weight
+  (weight : Std.Usize) (values : eval.Answers) (rest : graded.GradedAnswers) :
+  Result graded.GradedAnswers
+  := do
+  match values with
+  | eval.Answers.Nil => ok rest
+  | eval.Answers.Cons span tail =>
+    let tail1 ← grade_buckets.prepend_weight weight tail rest
+    ok (graded.GradedAnswers.Cons weight span tail1)
+partial_fixpoint
+
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::new]:
-    Source: 'src/grade_buckets.rs', lines 131:4-138:5
+    Source: 'src/grade_buckets.rs', lines 142:4-149:5
     Visibility: public -/
 def grade_buckets.GradedBuckets.new
   (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
@@ -4130,8 +4143,35 @@ def grade_buckets.GradedBuckets.new
       max_budget
     }
 
+/-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::next_weight]:
+    Source: 'src/grade_buckets.rs', lines 152:4-154:5
+    Visibility: public -/
+def grade_buckets.GradedBuckets.next_weight
+  (self : grade_buckets.GradedBuckets) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.history)
+
+/-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::advance]:
+    Source: 'src/grade_buckets.rs', lines 158:4-166:5
+    Visibility: public -/
+def grade_buckets.GradedBuckets.advance
+  (self : grade_buckets.GradedBuckets) :
+  Result ((Option Std.Usize) × grade_buckets.GradedBuckets)
+  := do
+  let weight ← grade_buckets.GradedBuckets.next_weight self
+  if weight > self.max_budget
+  then ok (none, self)
+  else
+    if weight = core.num.Usize.MAX
+    then ok (none, self)
+    else
+      let s := alloc.vec.Vec.deref self.history
+      let (bucket, s1) ←
+        grade_buckets.calculate_bucket self.arena self.graph s
+      let v ← alloc.vec.Vec.push self.history bucket
+      ok (some weight, { self with arena := s1, history := v })
+
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::extend_to]: loop body 0:
-    Source: 'src/grade_buckets.rs', lines 146:8-149:9
+    Source: 'src/grade_buckets.rs', lines 174:8-177:9
     Visibility: public -/
 @[rust_loop_body]
 def grade_buckets.GradedBuckets.extend_to_loop.body
@@ -4151,7 +4191,7 @@ def grade_buckets.GradedBuckets.extend_to_loop.body
   else ok (done (s, v))
 
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::extend_to]: loop 0:
-    Source: 'src/grade_buckets.rs', lines 146:8-149:9
+    Source: 'src/grade_buckets.rs', lines 174:8-177:9
     Visibility: public -/
 @[rust_loop]
 def grade_buckets.GradedBuckets.extend_to_loop
@@ -4165,7 +4205,7 @@ def grade_buckets.GradedBuckets.extend_to_loop
     (s, v)
 
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::extend_to]:
-    Source: 'src/grade_buckets.rs', lines 142:4-151:5
+    Source: 'src/grade_buckets.rs', lines 170:4-179:5
     Visibility: public -/
 def grade_buckets.GradedBuckets.extend_to
   (self : grade_buckets.GradedBuckets) (budget : Std.Usize) :
@@ -4183,7 +4223,7 @@ def grade_buckets.GradedBuckets.extend_to
       ok (true, { self with arena := s, history := v })
 
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::at_weight]:
-    Source: 'src/grade_buckets.rs', lines 155:4-161:5
+    Source: 'src/grade_buckets.rs', lines 183:4-189:5
     Visibility: public -/
 def grade_buckets.GradedBuckets.at_weight
   (self : grade_buckets.GradedBuckets) (weight : Std.Usize) :
@@ -4201,15 +4241,68 @@ def grade_buckets.GradedBuckets.at_weight
     ok (some a)
   else ok none
 
+/-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::read_through]: loop body 0:
+    Source: 'src/grade_buckets.rs', lines 199:8-203:9
+    Visibility: public -/
+@[rust_loop_body]
+def grade_buckets.GradedBuckets.read_through_loop.body
+  (g : grade_buckets.Graph) (v : alloc.vec.Vec (alloc.vec.Vec eval.Answers))
+  (cursor : Std.Usize) (results : graded.GradedAnswers) :
+  Result (ControlFlow (Std.Usize × graded.GradedAnswers) graded.GradedAnswers)
+  := do
+  if cursor > 0#usize
+  then
+    let cursor1 ← cursor - 1#usize
+    let v1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        eval.Answers)) v cursor1
+    let values ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.Answers)
+        v1 g.query
+    let results1 ← grade_buckets.prepend_weight cursor1 values results
+    ok (cont (cursor1, results1))
+  else ok (done results)
+
+/-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::read_through]: loop 0:
+    Source: 'src/grade_buckets.rs', lines 199:8-203:9
+    Visibility: public -/
+@[rust_loop]
+def grade_buckets.GradedBuckets.read_through_loop
+  (g : grade_buckets.Graph) (v : alloc.vec.Vec (alloc.vec.Vec eval.Answers))
+  (cursor : Std.Usize) (results : graded.GradedAnswers) :
+  Result graded.GradedAnswers
+  := do
+  loop
+    (fun (cursor1, results1) =>
+      grade_buckets.GradedBuckets.read_through_loop.body g v cursor1 results1)
+    (cursor, results)
+
+/-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::read_through]:
+    Source: 'src/grade_buckets.rs', lines 193:4-205:5
+    Visibility: public -/
+def grade_buckets.GradedBuckets.read_through
+  (self : grade_buckets.GradedBuckets) (budget : Std.Usize) :
+  Result (Option graded.GradedAnswers)
+  := do
+  let i := alloc.vec.Vec.len self.history
+  if budget >= i
+  then ok none
+  else
+    let cursor ← budget + 1#usize
+    let results ←
+      grade_buckets.GradedBuckets.read_through_loop self.graph self.history
+        cursor graded.GradedAnswers.Nil
+    ok (some results)
+
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::ticks]:
-    Source: 'src/grade_buckets.rs', lines 163:4-165:5
+    Source: 'src/grade_buckets.rs', lines 207:4-209:5
     Visibility: public -/
 def grade_buckets.GradedBuckets.ticks
   (self : grade_buckets.GradedBuckets) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
 /-- [rwlog_core::grade_buckets::{rwlog_core::grade_buckets::GradedBuckets}::into_arena]:
-    Source: 'src/grade_buckets.rs', lines 167:4-169:5
+    Source: 'src/grade_buckets.rs', lines 211:4-213:5
     Visibility: public -/
 def grade_buckets.GradedBuckets.into_arena
   (self : grade_buckets.GradedBuckets) : Result store.Store := do

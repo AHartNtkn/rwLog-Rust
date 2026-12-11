@@ -2,6 +2,7 @@
 
 use crate::{
     eval::{append, converse, copy_answers, product, Answers, Expr, Operation},
+    graded::GradedAnswers,
     span::Span,
     store::Store,
 };
@@ -120,6 +121,16 @@ fn calculate_bucket(arena: &mut Store, graph: &Graph, history: &[Vec<Answers>]) 
     current
 }
 
+fn prepend_weight(weight: usize, values: &Answers, rest: GradedAnswers) -> GradedAnswers {
+    match values {
+        Answers::Nil => rest,
+        Answers::Cons(span, tail) => {
+            let tail = prepend_weight(weight, tail, rest);
+            GradedAnswers::Cons(weight, *span, Box::new(tail))
+        }
+    }
+}
+
 pub struct GradedBuckets {
     arena: Store,
     graph: Graph,
@@ -135,6 +146,23 @@ impl GradedBuckets {
             history: Vec::new(),
             max_budget,
         }
+    }
+
+    /// The first weight without a completed bucket.
+    pub fn next_weight(&self) -> usize {
+        self.history.len()
+    }
+
+    /// Complete just the next weight and return its index. At capacity the
+    /// session is unchanged and the request returns `None`.
+    pub fn advance(&mut self) -> Option<usize> {
+        let weight = self.next_weight();
+        if weight > self.max_budget || weight == usize::MAX {
+            return None;
+        }
+        let bucket = calculate_bucket(&mut self.arena, &self.graph, &self.history);
+        self.history.push(bucket);
+        Some(weight)
     }
 
     /// Extend the table through `budget`. A rejected request leaves the
@@ -160,6 +188,22 @@ impl GradedBuckets {
         }
     }
 
+    /// Copy the completed query spans through `budget`, retaining their exact
+    /// weights and grouping the returned spans by increasing weight.
+    pub fn read_through(&self, budget: usize) -> Option<GradedAnswers> {
+        if budget >= self.history.len() {
+            return None;
+        }
+        let mut cursor = budget + 1;
+        let mut results = GradedAnswers::Nil;
+        while cursor > 0 {
+            cursor -= 1;
+            let values = &self.history[cursor][self.graph.query];
+            results = prepend_weight(cursor, values, results);
+        }
+        Some(results)
+    }
+
     pub fn ticks(&self) -> u64 {
         self.arena.ticks()
     }
@@ -174,8 +218,7 @@ mod tests {
     use super::*;
     use crate::store::Node;
 
-    #[test]
-    fn recursive_query_extends_without_recomputing_smaller_weights() {
+    fn recursive_buckets(max_budget: usize) -> GradedBuckets {
         let mut arena = Store::new();
         let z = arena.alloc(Node::Sym(0));
         let s = arena.alloc(Node::Sym(1));
@@ -192,7 +235,12 @@ mod tests {
             Box::new(seed),
             Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(step))),
         );
-        let mut buckets = GradedBuckets::new(arena, &[body], &Expr::Call(0), 8);
+        GradedBuckets::new(arena, &[body], &Expr::Call(0), max_budget)
+    }
+
+    #[test]
+    fn recursive_query_extends_without_recomputing_smaller_weights() {
+        let mut buckets = recursive_buckets(8);
         assert!(buckets.at_weight(0).is_none());
         assert!(buckets.extend_to(2));
         assert!(matches!(buckets.at_weight(1), Some(Answers::Nil)));
@@ -207,5 +255,34 @@ mod tests {
         assert_eq!(buckets.ticks(), ticks);
         assert!(!buckets.extend_to(9));
         assert_eq!(buckets.ticks(), ticks);
+    }
+
+    fn grades(mut answers: GradedAnswers) -> Vec<usize> {
+        let mut values = Vec::new();
+        while let GradedAnswers::Cons(weight, _, tail) = answers {
+            values.push(weight);
+            answers = *tail;
+        }
+        values
+    }
+
+    #[test]
+    fn advance_and_read_exact_weight_prefixes() {
+        let mut buckets = recursive_buckets(6);
+        assert_eq!(buckets.next_weight(), 0);
+        assert!(buckets.read_through(0).is_none());
+        for weight in 0..=6 {
+            assert_eq!(buckets.next_weight(), weight);
+            assert_eq!(buckets.advance(), Some(weight));
+        }
+        assert_eq!(buckets.next_weight(), 7);
+        let before = buckets.ticks();
+        assert!(buckets.advance().is_none());
+        assert_eq!(buckets.next_weight(), 7);
+        assert_eq!(grades(buckets.read_through(6).unwrap()), [2, 4, 6]);
+        assert_eq!(grades(buckets.read_through(3).unwrap()), [2]);
+        assert!(grades(buckets.read_through(0).unwrap()).is_empty());
+        assert!(buckets.read_through(7).is_none());
+        assert_eq!(buckets.ticks(), before);
     }
 }

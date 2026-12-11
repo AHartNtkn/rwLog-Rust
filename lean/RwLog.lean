@@ -27,3 +27,9 @@ import RwLog.Optimized.GradeBuckets
 import RwLog.Optimized.ProducerStreams
 import RwLog.Optimized.CanonicalDemand
 import RwLog.Optimized.Synthesis
+import RwLog.Optimized.RootShape
+import RwLog.Optimized.IndexedJoins
+import RwLog.Optimized.FiniteJoinPlan
+import RwLog.Optimized.RequiredSchedule
+import RwLog.Optimized.WordGrammar
+import RwLog.Optimized.FiniteSource

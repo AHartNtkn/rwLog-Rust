@@ -127,3 +127,64 @@ info: 'RwLog.Optimized.ProducerStreams.resumed_after_reclaim_coverage' depends o
 
 /-- info: 'RwLog.Optimized.CanonicalDemand.compileFacing_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.CanonicalDemand.compileFacing_exact
+
+/-- info: 'RwLog.Optimized.RootShape.rejectQuery_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RootShape.rejectQuery_sound
+
+/-- info: 'RwLog.Optimized.RootShape.final_eq_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RootShape.final_eq_pairs
+
+/-- info: 'RwLog.Optimized.RootShape.preserves_reference_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RootShape.preserves_reference_completion
+
+/-- info: 'RwLog.Optimized.RootShape.allEmittedPairs_eq_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RootShape.allEmittedPairs_eq_reference
+
+/-- info: 'RwLog.Optimized.IndexedJoins.compileGround_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndexedJoins.compileGround_source
+
+/-- info: 'RwLog.Optimized.IndexedJoins.triangle_sparse_closing' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndexedJoins.triangle_sparse_closing
+
+/-- info: 'RwLog.Optimized.IndexedJoins.projectSplit_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndexedJoins.projectSplit_source
+
+/-- info: 'RwLog.Optimized.IndexedJoins.runFrom_reuses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndexedJoins.runFrom_reuses
+
+/-- info: 'RwLog.Optimized.RequiredSchedule.run_eq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RequiredSchedule.run_eq
+
+/-- info: 'RwLog.Optimized.RequiredSchedule.pinned_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RequiredSchedule.pinned_completion
+
+/-- info: 'RwLog.Optimized.RequiredSchedule.pinned_final_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RequiredSchedule.pinned_final_report
+
+/-- info: 'RwLog.Optimized.RequiredSchedule.work_bound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RequiredSchedule.work_bound
+
+/-- info: 'RwLog.Optimized.WordGrammar.compileIntersectionEmpty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.WordGrammar.compileIntersectionEmpty_spec
+
+/--
+info: 'RwLog.Optimized.WordGrammar.compileIntersectionEmpty_productLimit_iff' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.WordGrammar.compileIntersectionEmpty_productLimit_iff
+
+/-- info: 'RwLog.Optimized.FiniteSource.compile_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSource.compile_correct
+
+/-- info: 'RwLog.Optimized.FiniteSource.encoding' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSource.encoding
+
+/-- info: 'RwLog.Optimized.FiniteSource.decideSource_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSource.decideSource_spec
+
+/-- info: 'RwLog.Optimized.FiniteJoinPlan.tryJoin_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteJoinPlan.tryJoin_report
+
+/-- info: 'RwLog.Optimized.FiniteJoinPlan.recognize_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteJoinPlan.recognize_sound

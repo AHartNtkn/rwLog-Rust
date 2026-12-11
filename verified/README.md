@@ -25,6 +25,9 @@ given pair capacity, then uses `advance_pinned` for the general search.
 unfolding is still open. `inspect` reads emitted terms from the returned
 continuation. `graded_memo::GradedUnfolding` holds a fixed query and caches
 completed source budgets and budgeted calls.
+For incremental exact weights, `grade_buckets::GradedBuckets::advance`
+adds one next bucket at a time. `read_through` returns completed answers in
+ascending grade order without reevaluating any weight.
 
 Run the recursive counting example and tests from the repository root.
 
@@ -50,6 +53,8 @@ the requested rounds. The structural validator combines with independent sort
 evidence to establish source well-formedness. The executable boundary uses the
 pinned Charon and Aeneas translation and the Rust compiler and runtime. Arena
 ticks count modeled operations separately from host allocation and stack use.
+`RwLogVerified.GradeBuckets.advance_spec` and `read_through_spec` connect the
+exact-weight interface to source derivations.
 
 With Elan installed, run the Lean build and axiom audit.
 

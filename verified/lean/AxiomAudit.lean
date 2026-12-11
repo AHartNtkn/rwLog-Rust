@@ -186,3 +186,46 @@ info: 'RwLogVerified.checkedWordSearch_preserves_reference_completion' depends o
 
 /-- info: 'RwLogVerified.GradeBuckets.join_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.GradeBuckets.join_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.calculate_bucket_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.calculate_bucket_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.extend_to_one_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.extend_to_one_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.extend_to_existing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.extend_to_existing
+
+/-- info: 'RwLogVerified.ProducerStreams.store_read_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.store_read_spec
+
+/-- info: 'RwLogVerified.ProducerStreams.reclaim_history' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.reclaim_history
+
+/-- info: 'RwLogVerified.ProducerStreams.BatchAt.reference_history' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.BatchAt.reference_history
+
+/-- info: 'RwLogVerified.WordAutomataSource.classify_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordAutomataSource.classify_source_spec
+
+/--
+info: 'RwLogVerified.WordAutomataSource.classify_invalid_handle_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.WordAutomataSource.classify_invalid_handle_spec
+
+/-- info: 'RwLogVerified.ProducerStreams.store_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.store_new_spec
+
+/-- info: 'RwLogVerified.ProducerStreams.store_subscribe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.store_subscribe_spec
+
+/-- info: 'RwLogVerified.ProducerStreams.store_publish_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.ProducerStreams.store_publish_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.advance_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.read_through_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.read_through_spec
