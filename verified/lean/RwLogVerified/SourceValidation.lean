@@ -24,7 +24,7 @@ theorem check_with_sorts_spec {I : Type} {ops : source_structure.DefinitionNames
       match structural.1 with
       | .Err _ => ok (none : Option SortVerdict)
       | .Ok _ =>
-        let checked ← sort_wellformed.check rawSorts certificate limits
+        let checked ← sort_wellformed.check_prepared rawSorts certificate limits
         ok (some checked)) ⦃ outcome =>
       match outcome with
       | none => ¬ (decodeProgram defs.val sorts).WellFormed (decodeExpr query)

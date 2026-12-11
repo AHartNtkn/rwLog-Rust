@@ -2843,6 +2843,72 @@ def sort_wellformed.check
           ok (core.result.Result.Err (sort_wellformed.Failure.SortCertificate
             reason))
 
+/-- [rwlog_sorts::sort_wellformed::all_inhabited]: loop body 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 147:4-154:1 -/
+@[rust_loop_body]
+def sort_wellformed.all_inhabited_loop.body
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len rows
+  if state < i
+  then
+    let sw ← Slice.index_usize rows state
+    let b ← tree_cardinality.productive sw.grade
+    if b
+    then let state1 ← state + 1#usize
+         ok (cont state1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_wellformed::all_inhabited]: loop 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 147:4-154:1 -/
+@[rust_loop]
+def sort_wellformed.all_inhabited_loop
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun state1 => sort_wellformed.all_inhabited_loop.body rows state1)
+    state
+
+/-- [rwlog_sorts::sort_wellformed::all_inhabited]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 145:0-154:1 -/
+@[reducible]
+def sort_wellformed.all_inhabited
+  (rows : Slice tree_cardinality.StateWitness) : Result Bool := do
+  sort_wellformed.all_inhabited_loop rows 0#usize
+
+/-- [rwlog_sorts::sort_wellformed::check_prepared]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 158:0-169:1
+    Visibility: public -/
+def sort_wellformed.check_prepared
+  (sorts : Slice sort_decision.Declaration)
+  (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
+  :
+  Result (core.result.Result Bool sort_wellformed.Failure)
+  := do
+  let r ← sort_wellformed.check sorts certificate limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val
+    then
+      let b ← core.slice.Slice.is_empty sorts
+      if b
+      then ok (core.result.Result.Ok val)
+      else
+        let b1 ← sort_wellformed.all_inhabited certificate.cardinalities
+        if b1
+        then ok (core.result.Result.Ok val)
+        else
+          ok (core.result.Result.Err (sort_wellformed.Failure.Cardinality
+            tree_cardinality.Failure.Invalid))
+    else ok (core.result.Result.Ok val)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Bool (core.convert.FromSame sort_wellformed.Failure) residual
+
 /-- [rwlog_sorts::tree_cardinality_synth::position]: loop body 0:
     Source: 'sorts/src/tree_cardinality_synth.rs', lines 30:4-37:1 -/
 @[rust_loop_body]

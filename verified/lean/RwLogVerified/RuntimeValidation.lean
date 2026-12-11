@@ -27,17 +27,17 @@ theorem check_wellFormed_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
     (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
     (program : Program) (query : Rel) (source : SortDecision.SortsAt nm sorts program.sorts)
     (structural : Optimized.Validation.structural program query = true) :
-    sort_wellformed.check sorts certificate limits ⦃ result =>
+    sort_wellformed.check_prepared sorts certificate limits ⦃ result =>
       match result with
       | .Ok accepted => accepted = true ↔ program.WellFormed query
       | .Err _ => True ⦄ := by
   refine WP.spec_mono
-    (SortWellFormedNative.check_spec hnm sorts certificate limits program.sorts source) ?_
+    (SortWellFormedNative.check_prepared_spec hnm sorts certificate limits program.sorts source) ?_
   intro result correct
   cases result with
   | Err _ => trivial
   | Ok accepted =>
-    exact correct.trans ((Optimized.Validation.wellFormed_iff program query).trans
+    exact correct.1.trans ((Optimized.Validation.wellFormed_iff program query).trans
       ⟨And.right, fun wellFormed => ⟨structural, wellFormed⟩⟩).symm
 
 /-- One successful table check certifies every named column against the

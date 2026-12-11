@@ -96,7 +96,7 @@ theorem check_prepared_wellFormed_spec {O : Type} {observer : rwlog_sorts.sort_i
       match out.1 with
       | .Err _ => ok none
       | .Ok input =>
-        let checked ← rwlog_sorts.sort_wellformed.check input.declarations.deref (certificate input) limits
+        let checked ← rwlog_sorts.sort_wellformed.check_prepared input.declarations.deref (certificate input) limits
         ok (some checked)) ⦃ result =>
       match result with
       | some (.Ok accepted) => accepted = true ↔ P.WellFormed q

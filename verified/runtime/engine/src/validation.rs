@@ -623,6 +623,7 @@ pub(crate) fn prepare_sorts(
     work.product(&[sweeps, width, pairs])?;
     work.product(&[sweeps, width, source.roots.len()])?;
     work.product(&[triples, sort_count, sort_count])?;
+    work.spend(width)?;
 
     let symbols: Vec<_> = source
         .roots
@@ -713,7 +714,7 @@ pub(crate) fn prepare_sorts(
         tree_cardinality_synth::Failure::Capacity => ValidationError::SortBudgetExceeded,
         _ => ValidationError::SortCertificateRejected,
     })?;
-    match sort_wellformed::check(
+    match sort_wellformed::check_prepared(
         &source.declarations,
         sort_wellformed::Certificate {
             states: candidate,

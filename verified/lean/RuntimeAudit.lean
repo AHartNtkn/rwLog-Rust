@@ -75,6 +75,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_spec
 
+/-- info: 'RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec
+
+/-- info: 'RwLogVerified.Runtime.Sorts.PreparedProjection.check_membership_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.PreparedProjection.check_membership_spec
+
 /-- info: 'RwLogVerified.Runtime.Sorts.CardinalityGenerate.synthesize_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.CardinalityGenerate.synthesize_spec
 

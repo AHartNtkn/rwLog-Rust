@@ -415,14 +415,21 @@ theorem pairs_wellformed (hnm : Function.Injective nm) (sorts : Slice Decl) (can
   · intro hs
     exact ⟨row.name, rfl, hmem.mpr hs⟩
 
+def CertificateAt (nm : Option Nat → Sym) (sorts : Slice Decl)
+    (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits) : Prop :=
+  ∃ largest : Nat, ∃ checked : SortRegularAutomata.TableChecks sorts.val certificate.states
+      certificate.defaults.val certificate.anchor limits.sorts.arity.val largest,
+    GradesAt nm (SortMutualAutomata.TableOf certificate.states) checked.valid certificate.cardinalities.val
+
 /-- Every successful check decides the complete source sort condition. An
 invalid or oversized certificate may decline independently of that condition. -/
-theorem check_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
+theorem check_certificate_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
     (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
     (S : Sorts) (hS : SortDecision.SortsAt nm sorts S) :
     sort_wellformed.check sorts certificate limits ⦃ result =>
       match result with
-      | .Ok out => out = true ↔ S.WellFormed
+      | .Ok out => (out = true ↔ S.WellFormed) ∧
+          (sorts.val ≠ [] → CertificateAt nm sorts certificate limits)
       | .Err _ => True ⦄ := by
   unfold sort_wellformed.check
   step with core.slice.Slice.is_empty_spec sorts as ⟨empty, hempty⟩
@@ -432,7 +439,8 @@ theorem check_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
     have hnil : S = [] := by
       unfold SortDecision.SortsAt at hS
       simpa [hz] using hS.symm
-    exact (WP.spec_ok _).mpr ⟨fun _ => hnil.symm ▸ Sorts.wellFormed_nil, fun _ => rfl⟩
+    exact (WP.spec_ok _).mpr ⟨⟨fun _ => hnil.symm ▸ Sorts.wellFormed_nil, fun _ => rfl⟩,
+      fun nonempty => (nonempty hz).elim⟩
   · simp only [lift, bind_ok]
     split
     · exact (WP.spec_ok _).mpr trivial
@@ -463,6 +471,91 @@ theorem check_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
               checked.rows hgrades
             change decoded nm sorts.val = S at hS
             rw [hS] at hcorrect
-            exact hout.trans hcorrect
+            exact ⟨hout.trans hcorrect, fun _ => ⟨largest, source, hrows ▸ hgrades⟩⟩
+
+theorem check_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
+    (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
+    (S : Sorts) (hS : SortDecision.SortsAt nm sorts S) :
+    sort_wellformed.check sorts certificate limits ⦃ result =>
+      match result with
+      | .Ok out => out = true ↔ S.WellFormed
+      | .Err _ => True ⦄ := by
+  apply WP.spec_mono (check_certificate_spec hnm sorts certificate limits S hS)
+  intro result checked
+  cases result with
+  | Err => trivial
+  | Ok => exact checked.1
+
+def InhabitedRows (rows : List Witness) : Prop :=
+  ∀ row ∈ rows, row.grade ≠ .Empty
+
+theorem all_inhabited_spec (rows : Slice Witness) :
+    sort_wellformed.all_inhabited rows ⦃ accepted => accepted = true ↔ InhabitedRows rows.val ⦄ := by
+  unfold sort_wellformed.all_inhabited sort_wellformed.all_inhabited_loop
+  apply loop.spec_decr_nat (fun state : Usize => rows.val.length - state.val)
+    (fun state : Usize => state.val ≤ rows.val.length ∧ InhabitedRows (rows.val.take state.val))
+  · intro state ⟨bound, checked⟩
+    unfold sort_wellformed.all_inhabited_loop.body
+    dsimp only
+    split
+    · have inside : state.val < rows.val.length := by scalar_tac
+      step with Slice.index_usize_spec rows state inside as ⟨row, read⟩
+      step with TreeCardinalityNative.productive_spec row.grade as ⟨live, inhabited⟩
+      split
+      · rename_i yes
+        step with Usize.add_spec (x := state) (y := 1#usize) (by scalar_tac) as ⟨next, advanced⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [advanced, List.take_succ_eq_append_getElem inside, ← read]
+        intro other present
+        rcases List.mem_append.mp present with earlier | current
+        · exact checked other earlier
+        · rw [List.mem_singleton.mp current]
+          exact inhabited.mp yes
+      · rename_i no
+        apply (WP.spec_ok _).mpr
+        constructor
+        · simp
+        · intro all
+          have present : row ∈ rows.val := by rw [read]; exact List.getElem_mem inside
+          exact (no (inhabited.mpr (all row present))).elim
+    · rename_i endOfRows
+      have endAt : state.val = rows.val.length := by scalar_tac
+      exact (WP.spec_ok _).mpr (by simpa [endAt] using checked)
+  · exact ⟨by simp, by simp [InhabitedRows]⟩
+
+/-- The production check retains the exact automaton and the certificate
+that every available state can witness a ground term. -/
+theorem check_prepared_spec (hnm : Function.Injective nm) (sorts : Slice Decl)
+    (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
+    (S : Sorts) (hS : SortDecision.SortsAt nm sorts S) :
+    sort_wellformed.check_prepared sorts certificate limits ⦃ result =>
+      match result with
+      | .Ok accepted => (accepted = true ↔ S.WellFormed) ∧
+          (accepted = true → sorts.val ≠ [] →
+            CertificateAt nm sorts certificate limits ∧ InhabitedRows certificate.cardinalities.val)
+      | .Err _ => True ⦄ := by
+  unfold sort_wellformed.check_prepared
+  step with check_certificate_spec hnm sorts certificate limits S hS as ⟨outcome, checked⟩
+  cases outcome with
+  | Err _ => simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+  | Ok accepted =>
+    obtain ⟨wellFormed, retained⟩ := checked
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    cases accepted with
+    | false => exact (WP.spec_ok _).mpr ⟨wellFormed, by simp⟩
+    | true =>
+      simp only [ite_true]
+      step with core.slice.Slice.is_empty_spec sorts as ⟨empty, measured⟩
+      cases empty with
+      | true =>
+        have noSorts : sorts.val = [] := List.length_eq_zero_iff.mp (by simpa [Slice.length] using measured)
+        exact (WP.spec_ok _).mpr ⟨wellFormed, fun _ nonempty => (nonempty noSorts).elim⟩
+      | false =>
+        simp only [Bool.false_eq_true, ite_false]
+        step with all_inhabited_spec certificate.cardinalities as ⟨tested, reflects⟩
+        cases tested with
+        | false => exact (WP.spec_ok _).mpr trivial
+        | true => exact (WP.spec_ok _).mpr ⟨wellFormed, fun _ nonempty => ⟨retained nonempty, reflects.mp rfl⟩⟩
 
 end RwLogVerified.Runtime.Sorts.SortWellFormedNative

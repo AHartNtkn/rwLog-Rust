@@ -142,6 +142,32 @@ pub fn check(
     ))
 }
 
+fn all_inhabited(rows: &[StateWitness]) -> bool {
+    let mut state = 0;
+    while state < rows.len() {
+        if !tree_cardinality::productive(rows[state].grade) {
+            return false;
+        }
+        state += 1;
+    }
+    true
+}
+
+/// Check the certificate for a prepared table whose states can be used as
+/// witnesses by hidden-sort projection.
+pub fn check_prepared(
+    sorts: &[Declaration],
+    certificate: Certificate<'_>,
+    limits: Limits,
+) -> Result<bool, Failure> {
+    let cardinalities = certificate.cardinalities;
+    let accepted = check(sorts, certificate, limits)?;
+    if accepted && !sorts.is_empty() && !all_inhabited(cardinalities) {
+        return Err(Failure::Cardinality(tree_cardinality::Failure::Invalid));
+    }
+    Ok(accepted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
