@@ -41,19 +41,29 @@ pub fn component_input_ready(closed: bool, row_work: usize, cursor: usize, rows:
     cursor == rows && (closed || row_work == 0)
 }
 
-/// An empty closed probe authorizes the call-free backing instruction.
+pub enum ProbeAction {
+    Wait,
+    Continue,
+    Activate(usize),
+}
+
+/// A sealed refutation selects the finite producer. An inconclusive probe
+/// can only select the original instruction or continue to another candidate.
 pub fn resolve_probe(
     closed: bool,
     empty: bool,
     original: usize,
     without_calls: usize,
-) -> Option<usize> {
+    more: bool,
+) -> ProbeAction {
     if !closed {
-        None
+        ProbeAction::Wait
     } else if empty {
-        Some(without_calls)
+        ProbeAction::Activate(without_calls)
+    } else if more {
+        ProbeAction::Continue
     } else {
-        Some(original)
+        ProbeAction::Activate(original)
     }
 }
 

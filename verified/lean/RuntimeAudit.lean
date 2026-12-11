@@ -279,6 +279,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
 
+/-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec
+
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
 

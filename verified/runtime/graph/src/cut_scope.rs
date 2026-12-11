@@ -99,7 +99,8 @@ pub(crate) struct ScopedCut {
 }
 
 /// Schedule structural operands before their parents. When only cycles remain,
-/// leave a call target opaque and continue. Only changed instructions are appended.
+/// leave an unresolved edge at a call and continue. A later caller may share
+/// the resulting acyclic graft, including its unresolved edge.
 pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedCut {
     let count = nodes.len();
     let mut order = Order::new(nodes);
@@ -107,7 +108,6 @@ pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedC
         source: vec![None; count],
         joins: Vec::new(),
     };
-    let mut opaque = vec![false; count];
     let mut calls = 0;
     loop {
         let node = match order.ready.pop() {
@@ -118,12 +118,9 @@ pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedC
                 }
                 let next = calls;
                 calls += 1;
-                if order.pending[next] != 0 {
-                    if let Instruction::Call { target, .. } = nodes[next] {
-                        opaque[target] = true;
-                        order.pending[next] = 0;
-                        break next;
-                    }
+                if order.pending[next] != 0 && matches!(nodes[next], Instruction::Call { .. }) {
+                    order.pending[next] = 0;
+                    break next;
                 }
             },
         };
@@ -133,7 +130,7 @@ pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedC
                 left,
                 right,
             } => {
-                if let Some(body) = cut.source[target].filter(|_| !opaque[target]) {
+                if let Some(body) = cut.source[target] {
                     cut.source[node] = enter_call(nodes, arena, left, right, body).or(Some(node));
                 } else {
                     cut.source[node] = Some(node);

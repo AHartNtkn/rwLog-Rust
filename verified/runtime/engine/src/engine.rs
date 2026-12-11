@@ -7,7 +7,7 @@ use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
     begin_component, can_close, component_input_ready, input_progress, query_lifecycle,
     resolve_probe, service_component, ComponentError, ComponentGraph, ComponentProbe,
-    InputProgress, ProbeResult,
+    InputProgress, ProbeAction, ProbeResult,
 };
 use rwlog_agenda::delivery::{
     consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
@@ -22,7 +22,7 @@ use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
     install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
 };
-use rwlog_graph::{Arena, GroundKey, Plan};
+use rwlog_graph::{Arena, CompletionProbe, GroundKey, Plan};
 use rwlog_term::TermId;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -105,7 +105,11 @@ impl From<Registration> for Input {
 #[derive(Clone, Copy)]
 enum Inputs {
     Independent,
-    Probe { input: Input, without_calls: usize },
+    Probe {
+        input: Input,
+        position: usize,
+        without_calls: usize,
+    },
     Forward([Option<Input>; 2]),
     Join([Input; 2]),
 }
@@ -789,21 +793,36 @@ impl Engine {
         }
         if let Inputs::Probe {
             input,
+            position,
             without_calls,
         } = table.inputs
         {
+            let Demand { instruction, key } = table.demand;
             let source = self
                 .tables
                 .get(input.source)
                 .ok_or(EngineError::InvalidTask)?;
-            if let Some(instruction) = resolve_probe(
+            let next = self.plan.completion_probe(instruction, position + 1);
+            match resolve_probe(
                 source.closed,
                 source.rows.is_empty(),
-                table.demand.instruction,
+                instruction,
                 without_calls,
+                next.is_some(),
             ) {
-                self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
-                self.tables[node].inputs = Inputs::Independent;
+                ProbeAction::Wait => {}
+                ProbeAction::Continue => {
+                    self.register_probe(
+                        node,
+                        key,
+                        position + 1,
+                        next.ok_or(EngineError::InvalidPlan)?,
+                    )?;
+                }
+                ProbeAction::Activate(instruction) => {
+                    self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
+                    self.tables[node].inputs = Inputs::Independent;
+                }
             }
             return Ok(());
         }
@@ -1098,6 +1117,23 @@ impl Engine {
         }
     }
 
+    fn register_probe(
+        &mut self,
+        node: usize,
+        key: GroundKey,
+        position: usize,
+        probe: CompletionProbe,
+    ) -> Result<Registration, EngineError> {
+        let registration =
+            self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
+        self.tables[node].inputs = Inputs::Probe {
+            input: registration.into(),
+            position,
+            without_calls: probe.without_calls,
+        };
+        Ok(registration)
+    }
+
     fn activate(
         &mut self,
         node: usize,
@@ -1116,13 +1152,8 @@ impl Engine {
                 ActivationError::Capacity => EngineError::Capacity,
             })?;
         if resolved.is_none() && matches!(activation, Activation::Join { .. }) {
-            if let Some(probe) = self.plan.completion_probe(instruction) {
-                let registration =
-                    self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
-                self.tables[node].inputs = Inputs::Probe {
-                    input: registration.into(),
-                    without_calls: probe.without_calls,
-                };
+            if let Some(probe) = self.plan.completion_probe(instruction, 0) {
+                let registration = self.register_probe(node, key, 0, probe)?;
                 return Ok(StepEffect::Activated {
                     node,
                     registrations: [Some(registration), None],

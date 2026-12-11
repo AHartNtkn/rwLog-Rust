@@ -353,18 +353,22 @@ def completion.component_input_ready
   else ok false
 
 /-- [rwlog_agenda::completion::resolve_probe]:
-    Source: 'agenda/src/completion.rs', lines 45:0-58:1
+    Source: 'agenda/src/completion.rs', lines 52:0-68:1
     Visibility: public -/
 def completion.resolve_probe
   (closed : Bool) (empty : Bool) (original : Std.Usize)
-  (without_calls : Std.Usize) :
-  Result (Option Std.Usize)
+  (without_calls : Std.Usize) (more : Bool) :
+  Result completion.ProbeAction
   := do
   if closed
-  then if empty
-       then ok (some without_calls)
-       else ok (some original)
-  else ok none
+  then
+    if empty
+    then ok (completion.ProbeAction.Activate without_calls)
+    else
+      if more
+      then ok completion.ProbeAction.Continue
+      else ok (completion.ProbeAction.Activate original)
+  else ok completion.ProbeAction.Wait
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
     Source: 'agenda/src/lib.rs', lines 92:4-99:5
@@ -426,7 +430,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::query_lifecycle]:
-    Source: 'agenda/src/completion.rs', lines 62:0-75:1
+    Source: 'agenda/src/completion.rs', lines 72:0-85:1
     Visibility: public -/
 def completion.query_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -448,7 +452,7 @@ def completion.query_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::begin_component]:
-    Source: 'agenda/src/completion.rs', lines 109:0-131:1
+    Source: 'agenda/src/completion.rs', lines 119:0-141:1
     Visibility: public -/
 def completion.begin_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
@@ -473,7 +477,7 @@ def completion.begin_component
   else ok (core.result.Result.Err completion.ComponentError.Capacity, graph)
 
 /-- [rwlog_agenda::completion::note_row_work]:
-    Source: 'agenda/src/completion.rs', lines 133:0-137:1
+    Source: 'agenda/src/completion.rs', lines 143:0-147:1
     Visibility: public -/
 def completion.note_row_work
   (probe : completion.ComponentProbe) (marked : Std.U64) :
@@ -484,7 +488,7 @@ def completion.note_row_work
   else ok probe
 
 /-- [rwlog_agenda::completion::discover]:
-    Source: 'agenda/src/completion.rs', lines 139:0-158:1 -/
+    Source: 'agenda/src/completion.rs', lines 149:0-168:1 -/
 def completion.discover
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
   (graph : Graph) (probe : completion.ComponentProbe)
@@ -519,7 +523,7 @@ def completion.discover
       ok (core.result.Result.Err error, graph1, probe)
 
 /-- [rwlog_agenda::completion::service_component]:
-    Source: 'agenda/src/completion.rs', lines 162:0-188:1
+    Source: 'agenda/src/completion.rs', lines 172:0-198:1
     Visibility: public -/
 def completion.service_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)

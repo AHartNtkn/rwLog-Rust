@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use rwlog_term::{Node, TermId};
 
@@ -43,7 +44,8 @@ pub struct Plan {
     mandatory: Vec<Option<GroundKey>>,
     constructor_empty: Vec<bool>,
     slots: Vec<Slots>,
-    completion_probes: Vec<Option<CompletionProbe>>,
+    probe_ranges: Vec<Range<usize>>,
+    completion_probes: Vec<CompletionProbe>,
 }
 
 impl Plan {
@@ -63,8 +65,9 @@ impl Plan {
         )
     }
 
-    pub fn completion_probe(&self, node: usize) -> Option<CompletionProbe> {
-        self.completion_probes.get(node).copied().flatten()
+    pub fn completion_probe(&self, node: usize, position: usize) -> Option<CompletionProbe> {
+        let range = self.probe_ranges.get(node)?.clone();
+        self.completion_probes[range].get(position).copied()
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -100,19 +103,30 @@ impl Plan {
         } else {
             None
         };
-        let completion_probes = match crate::open_calls::build(&nodes) {
-            Some(mut cut) => {
-                if let Some(scoped_cut) = scoped_cut {
-                    for (new, original) in scoped_cut.joins {
+        let mut completion_probes = Vec::new();
+        let mut probe_ranges = Vec::new();
+        match crate::open_calls::build(&nodes) {
+            Some(cut) => {
+                if let Some(scoped_cut) = &scoped_cut {
+                    for &(new, original) in &scoped_cut.joins {
                         if let Some(slot) = compiler.join_slots.get(&original).copied() {
                             compiler.join_slots.insert(new, slot);
                         }
                     }
-                    for (original, scoped) in scoped_cut.source.into_iter().enumerate() {
-                        if let Some(probe) = scoped.and_then(|address| cut.probes[address]) {
-                            cut.probes[original] = Some(probe);
+                }
+                for (original, &direct) in cut.probes[..source_count].iter().enumerate() {
+                    let start = completion_probes.len();
+                    completion_probes.extend(direct);
+                    let scoped = scoped_cut
+                        .as_ref()
+                        .and_then(|cut| cut.source[original])
+                        .and_then(|address| cut.probes[address]);
+                    if let Some(scoped) = scoped {
+                        if direct.is_none_or(|direct| direct.with_call != scoped.with_call) {
+                            completion_probes.push(scoped);
                         }
                     }
+                    probe_ranges.push(start..completion_probes.len());
                 }
                 for (new, original) in cut.join_origins {
                     if let Some(slot) = compiler.join_slots.get(&original).copied() {
@@ -120,14 +134,9 @@ impl Plan {
                     }
                 }
                 nodes.extend(cut.instructions);
-                cut.probes.truncate(source_count);
-                cut.probes
             }
-            None => {
-                nodes.truncate(source_count);
-                Vec::new()
-            }
-        };
+            None => nodes.truncate(source_count),
+        }
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
         let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);
         let slots = node_slots(&nodes, &term_slots, &compiler.span_ports);
@@ -140,6 +149,7 @@ impl Plan {
             mandatory,
             constructor_empty,
             slots,
+            probe_ranges,
             completion_probes,
         }
     }

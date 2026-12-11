@@ -101,6 +101,15 @@ inductive completion.InputProgress where
 | Drained : completion.InputProgress
 | Empty : completion.InputProgress
 
+/-- [rwlog_agenda::completion::ProbeAction]
+    Source: 'agenda/src/completion.rs', lines 44:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive completion.ProbeAction where
+| Wait : completion.ProbeAction
+| Continue : completion.ProbeAction
+| Activate : Std.Usize → completion.ProbeAction
+
 /-- [rwlog_agenda::Lifecycle]
     Source: 'agenda/src/lib.rs', lines 113:0-118:1
     Visibility: public -/
@@ -123,7 +132,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
-    Source: 'agenda/src/completion.rs', lines 77:0-80:1
+    Source: 'agenda/src/completion.rs', lines 87:0-90:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ComponentError where
@@ -131,7 +140,7 @@ inductive completion.ComponentError where
 | Capacity : completion.ComponentError
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
-    Source: 'agenda/src/completion.rs', lines 84:0-92:1
+    Source: 'agenda/src/completion.rs', lines 94:0-102:1
     Visibility: public -/
 structure completion.ComponentGraph (Self : Type _) where
   quiet_dependencies : Self → Std.Usize → Result (core.result.Result
@@ -145,7 +154,7 @@ structure completion.ComponentGraph (Self : Type _) where
     (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_agenda::completion::ComponentProbe]
-    Source: 'agenda/src/completion.rs', lines 94:0-99:1
+    Source: 'agenda/src/completion.rs', lines 104:0-109:1
     Visibility: public -/
 structure completion.ComponentProbe where
   root : Std.Usize
@@ -154,7 +163,7 @@ structure completion.ComponentProbe where
   dirty : Bool
 
 /-- [rwlog_agenda::completion::ProbeResult]
-    Source: 'agenda/src/completion.rs', lines 101:0-106:1
+    Source: 'agenda/src/completion.rs', lines 111:0-116:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ProbeResult where

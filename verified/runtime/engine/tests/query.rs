@@ -237,6 +237,32 @@ fn completion_probes_cross_named_scopes_and_retain_a_finite_branch() {
 }
 
 #[test]
+fn completion_probes_continue_after_an_inconclusive_cut() {
+    let value = SourceTerm::Var(0);
+    let tagged = |tag, term| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(term));
+    let seed = span(sym("z"), tagged("a", sym("z")));
+    let edge = span(
+        tagged("a", value.clone()),
+        tagged("a", app("s", value.clone())),
+    );
+    let program = SourceProgram {
+        defs: vec![("count".into(), union(seed, seq(call("count"), edge)))],
+        ..SourceProgram::default()
+    };
+    let restrict = span(tagged("b", value.clone()), value);
+    for source in [call("count"), union(call("count"), call("count"))] {
+        let mut query = start(
+            program.clone(),
+            seq(source, restrict.clone()),
+            Default::default(),
+        )
+        .unwrap();
+        assert_eq!(query.advance(8_000).status, EngineStatus::Complete);
+        assert!(query.answers().is_empty());
+    }
+}
+
+#[test]
 fn completion_probes_preserve_exact_answers_on_both_outcomes() {
     let value = SourceTerm::Var(0);
     let tagged = |tag| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(value.clone()));
