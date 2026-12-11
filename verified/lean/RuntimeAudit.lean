@@ -438,6 +438,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.observe_arena_stable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_arena_stable
 
+/-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
+
 /-- info: 'RwLogVerified.RuntimeRowArena.join_inputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.join_inputs
 

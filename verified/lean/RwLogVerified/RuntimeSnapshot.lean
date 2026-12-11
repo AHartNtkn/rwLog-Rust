@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimePublication
+import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeRowArena
 
@@ -111,6 +112,17 @@ theorem observe_published {sorts : Sorts} {names : Nat → Sym} {identify : Usiz
         exact distinct same.symm
       exact ⟨place, retained, (List.getElem?_set_ne (Ne.symm elsewhere)).trans read, same, found⟩
 
+theorem meaning_stable {sorts : Sorts} {names : Nat → Sym}
+    {prior later : Slice Node} (extension : RwLogAnswers.PrefixAt prior later)
+    {row : NativeAnswer} (captured : Captured prior names row) (σ : Assignment) :
+    meaning sorts prior names row σ ↔ meaning sorts later names row σ := by
+  have capacity : row.width.val ≤ 2^UScalarTy.Usize.numBits :=
+    Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
+  have same := captured.decode_stable extension row.width.val row.width.val
+    (Nat.le_refl _) (Nat.le_refl _) capacity capacity
+  unfold meaning
+  rw [same]
+
 /-- Growth of an unrelated term DAG preserves the meaning of every
 captured row. The table buffers need no copy or revalidation. -/
 theorem observe_arena_stable {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
@@ -120,19 +132,68 @@ theorem observe_arena_stable {sorts : Sorts} {names : Nat → Sym} {identify : U
       tables[id]? = some table → ∀ row ∈ table.rows, Captured prior names row)
     (target : Demand) (σ : Assignment) :
     Observes sorts names identify prior tables target σ ↔ Observes sorts names identify later tables target σ := by
-  have rowStable (id : Nat) (table : TableRead) (stored : tables[id]? = some table)
-      (row : NativeAnswer) (member : row ∈ table.rows) :
-      meaning sorts prior names row σ ↔ meaning sorts later names row σ := by
-    have capacity : row.width.val ≤ 2^UScalarTy.Usize.numBits := by
-      exact Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
-    have same := (captured id table stored row member).decode_stable extension row.width.val row.width.val
-      (Nat.le_refl _) (Nat.le_refl _) capacity capacity
-    unfold meaning
-    rw [same]
   constructor
   · rintro ⟨id, table, read, same, row, member, valid⟩
-    exact ⟨id, table, read, same, row, member, (rowStable id table read row member).mp valid⟩
+    exact ⟨id, table, read, same, row, member, (meaning_stable extension (captured id table read row member) σ).mp valid⟩
   · rintro ⟨id, table, read, same, row, member, valid⟩
-    exact ⟨id, table, read, same, row, member, (rowStable id table read row member).mpr valid⟩
+    exact ⟨id, table, read, same, row, member, (meaning_stable extension (captured id table read row member) σ).mpr valid⟩
+
+def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer) : RwLog.PRel :=
+  {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts nodes names) rows σ}
+
+/-- The public emission range consists of the new root rows. Earlier
+emissions retain their meaning as the native arena grows. -/
+theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advance.Service State Status}
+    {valid : State → Prop} {offered : State → State → Prop} {idle : State → Prop}
+    {rows : State → List NativeAnswer} {status : State → Status}
+    (runtime : RuntimeAdvance.ServiceAt service valid offered idle rows status)
+    {P : Program} {query : Rel} {plan : DecodedPlan} (compiled : plan.SourceAt P query)
+    (arena : State → Slice Node) (tables : State → List TableRead)
+    (names : Nat → Sym) (identify : Usize → GTerm)
+    (grows : ∀ before after, offered before after → RwLogAnswers.PrefixAt (arena before) (arena after))
+    (captured : ∀ state, valid state → ∀ row ∈ rows state, Captured (arena state) names row)
+    (readRoot : ∀ state, valid state → ∀ σ,
+      ObservesRows (meaning plan.sorts (arena state) names) (rows state) σ ↔
+        Observes plan.sorts names identify (arena state) (tables state) ⟨plan.root, []⟩ σ)
+    (supported : ∀ state, valid state → SnapshotSupported (plan := plan) (M := plan.sorts.interp)
+      (Observes plan.sorts names identify (arena state) (tables state)))
+    (state : State) (work : Usize) (initial : valid state) :
+    rwlog_agenda.advance.advance service state work ⦃ (report, final) =>
+      let emitted := ((rows final).take report.end.val).drop report.first.val
+      rows final = rows state ++ emitted ∧
+      rootPairs plan.sorts (arena final) names (rows final) =
+        rootPairs plan.sorts (arena state) names (rows state) ∪ rootPairs plan.sorts (arena final) names emitted ∧
+      rootPairs plan.sorts (arena final) names (rows final) ⊆ P.pairs query ⦄ := by
+  refine WP.spec_mono (RuntimeAdvance.advance_spec runtime state work initial) ?_
+  rintro ⟨report, final⟩ ⟨healthy, _, run, _, _, start, finish, added, append, _⟩
+  have arena_prefix {n : Nat} {before after : State} (path : RuntimeAdvance.Runs offered n before after) :
+      RwLogAnswers.PrefixAt (arena before) (arena after) := by
+    induction path with
+    | zero => exact RwLogAnswers.PrefixAt.refl _
+    | snoc _ pulse previous => exact previous.trans (grows _ _ pulse)
+  have extension := arena_prefix run
+  have emitted : ((rows final).take report.end.val).drop report.first.val = added := by
+    rw [finish, List.take_of_length_le (Nat.le_refl _), start, append, List.drop_append_length]
+  change rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
+  rw [emitted]
+  refine ⟨append, ?_, ?_⟩
+  · apply Set.ext
+    intro pair
+    rw [append]
+    constructor
+    · rintro ⟨σ, left, right, row, member, validRow⟩
+      rcases List.mem_append.mp member with prior | fresh
+      · exact Or.inl ⟨σ, left, right, row, prior,
+          (meaning_stable extension (captured state initial row prior) σ).mpr validRow⟩
+      · exact Or.inr ⟨σ, left, right, row, fresh, validRow⟩
+    · rintro (⟨σ, left, right, row, prior, validRow⟩ | ⟨σ, left, right, row, fresh, validRow⟩)
+      · exact ⟨σ, left, right, row, List.mem_append.mpr (.inl prior),
+          (meaning_stable extension (captured state initial row prior) σ).mp validRow⟩
+      · exact ⟨σ, left, right, row, List.mem_append.mpr (.inr fresh), validRow⟩
+  · rintro pair ⟨σ, left, right, observed⟩
+    have sound : Supported plan plan.sorts.interp
+        (fun _ => Observes plan.sorts names identify (arena final) (tables final)) :=
+      fun _ => supported final healthy
+    exact root_report_sound compiled sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
 
 end RwLogVerified.RuntimeSnapshot
