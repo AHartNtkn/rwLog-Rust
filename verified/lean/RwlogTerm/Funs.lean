@@ -55,6 +55,25 @@ def unify.Unification.new
       phase := unify.Phase.Pending
     }
 
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::into_bindings]:
+    Source: 'term/src/unify.rs', lines 59:4-64:5
+    Visibility: public -/
+def unify.Unification.into_bindings
+  (self : unify.Unification) :
+  Result (Option (alloc.vec.Vec (Option view.View)))
+  := do
+  match self.phase with
+  | unify.Phase.Pending => ok none
+  | unify.Phase.Left _ _ => ok none
+  | unify.Phase.Right _ _ _ => ok none
+  | unify.Phase.Occurs _ _ => ok none
+  | unify.Phase.Done s =>
+    match s with
+    | unify.Status.Solved => ok (some self.bindings)
+    | unify.Status.NoSolution => ok none
+    | unify.Status.Paused => ok none
+    | unify.Status.Malformed => ok none
+
 /-- [rwlog_term::unify::{rwlog_term::unify::Unification}::compare]:
     Source: 'term/src/unify.rs', lines 66:4-88:5 -/
 def unify.Unification.compare
@@ -417,8 +436,17 @@ def unify.Unification.resume
     ok (status, { bindings := v, pending := v1, occurs := v2, phase := p },
       work1)
 
+/-- [rwlog_term::unify::take_solved_bindings]:
+    Source: 'term/src/unify.rs', lines 155:0-157:1
+    Visibility: public -/
+def unify.take_solved_bindings
+  (state : unify.Unification) :
+  Result (Option (alloc.vec.Vec (Option view.View)))
+  := do
+  unify.Unification.into_bindings state
+
 /-- [rwlog_term::unify::unify]:
-    Source: 'term/src/unify.rs', lines 154:0-163:1
+    Source: 'term/src/unify.rs', lines 159:0-168:1
     Visibility: public -/
 def unify.unify
   (nodes : Slice view.Node) (bindings : alloc.vec.Vec (Option view.View))

@@ -1,4 +1,5 @@
-import RwLogVerified.SortWellFormedNative
+import RwLog.Optimized.Validation
+import RwLogVerified.Runtime.Sorts.SortWellFormedNative
 
 /-!
 # Source and constraint boundaries for the Rust runtime
@@ -10,7 +11,7 @@ refutation decisions after symbolic normalization.
 -/
 
 open Aeneas Aeneas.Std Result
-open rwlog_core RwLog
+open rwlog_sorts RwLog RwLogVerified.Runtime.Sorts
 
 namespace RwLogVerified.RuntimeValidation
 

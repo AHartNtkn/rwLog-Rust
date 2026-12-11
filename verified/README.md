@@ -32,20 +32,15 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 
 ## Verification
 
-Lean defines the source semantics and the reference evaluator. The modular
-Rust runtime uses scoped numeric terms, a compiled graph, and shared symbolic
-answers. The term kernel is extracted independently by Charon and Aeneas.
-The checked sort algorithms share source with the existing verified sort
-kernels. The scheduler, compiler, and row operations have separate proof
-boundaries. See the [implementation manifest](../optimization_implementation.md)
-for the status of their refinement and the end-to-end theorems.
-
-The earlier implementation and its verification are in `rust/` and
-`lean/RwlogCore`. Its depth-round entry points belong to that implementation.
+Lean defines the source semantics and the pinned reference evaluator.
+Charon and Aeneas extract the runtime's term, graph, answer, agenda, and sort
+kernels independently. Lean checks their contracts in one audit. See the
+[implementation manifest](../optimization_implementation.md) for the status
+of refinement and the end-to-end theorems.
 
 ```sh
 cd verified/lean
-lake build --wfail RuntimeAudit RuntimeSortAudit
+lake build --wfail
 ```
 
 With Nix flakes available, run the extraction checks from the repository root.
@@ -54,5 +49,6 @@ With Nix flakes available, run the extraction checks from the repository root.
 source verified/versions.env
 flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
 nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
-nix shell "$flake#aeneas" "$flake#charon" -c verified/extract.sh --check
 ```
+
+Pass a kernel name such as `graph` after `--check` to check only that extraction.

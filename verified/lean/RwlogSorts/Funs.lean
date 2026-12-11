@@ -21,17 +21,6 @@ set_option maxRecDepth 2048
 
 namespace rwlog_sorts
 
-/-- [rwlog_sorts::tree_automata::application_state]:
-    Source: 'sorts/src/../../../rust/src/tree_automata.rs', lines 160:0-162:1 -/
-def tree_automata.application_state
-  (rows : Slice Std.Usize) (states : Std.Usize) (left : Std.Usize)
-  (right : Std.Usize) :
-  Result Std.Usize
-  := do
-  let i ← left * states
-  let i1 ← i + right
-  Slice.index_usize rows i1
-
 /-- [rwlog_sorts::guard::classify]:
     Source: 'sorts/src/guard.rs', lines 21:0-39:1
     Visibility: public -/
@@ -62,6 +51,17 @@ def guard.classify
 def guard.ground_sort
   (column : Slice Bool) (state : Std.Usize) : Result Bool := do
   Slice.index_usize column state
+
+/-- [rwlog_sorts::tree_automata::application_state]:
+    Source: 'sorts/src/tree_automata.rs', lines 99:0-101:1 -/
+def tree_automata.application_state
+  (rows : Slice Std.Usize) (states : Std.Usize) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i ← left * states
+  let i1 ← i + right
+  Slice.index_usize rows i1
 
 /-- [rwlog_sorts::guard::ground_application]:
     Source: 'sorts/src/guard.rs', lines 47:0-49:1
@@ -114,5 +114,2721 @@ def guard.column_empty (column : Slice Bool) : Result Bool := do
 def guard.ground_different
   (left : Std.Usize) (right : Std.Usize) : Result Bool := do
   ok (left != right)
+
+/-- [rwlog_sorts::sort_automata::symbol_position]: loop body 0:
+    Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/
+@[rust_loop_body]
+def sort_automata.symbol_position_loop.body
+  (symbols : Slice tree_automata.SymbolRow) (code : Std.U32)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len symbols
+  if index < i
+  then
+    let sr ← Slice.index_usize symbols index
+    if sr.symbol = code
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_sorts::sort_automata::symbol_position]: loop 0:
+    Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/
+@[rust_loop]
+def sort_automata.symbol_position_loop
+  (symbols : Slice tree_automata.SymbolRow) (code : Std.U32)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => sort_automata.symbol_position_loop.body symbols code index1)
+    index
+
+/-- [rwlog_sorts::sort_automata::symbol_position]:
+    Source: 'sorts/src/sort_automata.rs', lines 39:0-48:1 -/
+@[reducible]
+def sort_automata.symbol_position
+  (symbols : Slice tree_automata.SymbolRow) (code : Std.U32) :
+  Result Std.Usize
+  := do
+  sort_automata.symbol_position_loop symbols code 0#usize
+
+/-- [rwlog_sorts::sort_automata::case_matches]:
+    Source: 'sorts/src/sort_automata.rs', lines 50:0-52:1 -/
+def sort_automata.case_matches
+  (case : sort_decision.Case) (code : Std.U32) (arity : Std.Usize) :
+  Result Bool
+  := do
+  if case.constructor = code
+  then let i := alloc.vec.Vec.len case.children
+       ok (i = arity)
+  else ok false
+
+/-- [rwlog_sorts::sort_automata::case_position]: loop body 0:
+    Source: 'sorts/src/sort_automata.rs', lines 56:4-61:5 -/
+@[rust_loop_body]
+def sort_automata.case_position_loop.body
+  (cases : Slice sort_decision.Case) (code : Std.U32) (arity : Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len cases
+  if index < i
+  then
+    let c ← Slice.index_usize cases index
+    let b ← sort_automata.case_matches c code arity
+    if b
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_sorts::sort_automata::case_position]: loop 0:
+    Source: 'sorts/src/sort_automata.rs', lines 56:4-61:5 -/
+@[rust_loop]
+def sort_automata.case_position_loop
+  (cases : Slice sort_decision.Case) (code : Std.U32) (arity : Std.Usize)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => sort_automata.case_position_loop.body cases code arity
+      index1)
+    index
+
+/-- [rwlog_sorts::sort_automata::case_position]:
+    Source: 'sorts/src/sort_automata.rs', lines 54:0-63:1 -/
+@[reducible]
+def sort_automata.case_position
+  (cases : Slice sort_decision.Case) (code : Std.U32) (arity : Std.Usize) :
+  Result Std.Usize
+  := do
+  sort_automata.case_position_loop cases code arity 0#usize
+
+/-- [rwlog_sorts::sort_automata::max_arity]:
+    Source: 'sorts/src/sort_automata.rs', lines 65:0-71:1 -/
+def sort_automata.max_arity
+  (left : Std.Usize) (right : Std.Usize) : Result Std.Usize := do
+  if left < right
+  then ok right
+  else ok left
+
+/-- [rwlog_sorts::sort_automata::arity_bound]: loop body 0:
+    Source: 'sorts/src/sort_automata.rs', lines 76:4-86:1 -/
+@[rust_loop_body]
+def sort_automata.arity_bound_loop.body
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (limit : Std.Usize) (largest : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Option Std.Usize))
+  := do
+  let i := Slice.len cases
+  if index < i
+  then
+    let c ← Slice.index_usize cases index
+    let arity := alloc.vec.Vec.len c.children
+    if arity >= limit
+    then ok (done none)
+    else
+      let i1 ← sort_automata.symbol_position symbols c.constructor
+      let i2 := Slice.len symbols
+      if i1 = i2
+      then ok (done none)
+      else
+        let largest1 ← sort_automata.max_arity largest arity
+        let index1 ← index + 1#usize
+        ok (cont (largest1, index1))
+  else ok (done (some largest))
+
+/-- [rwlog_sorts::sort_automata::arity_bound]: loop 0:
+    Source: 'sorts/src/sort_automata.rs', lines 76:4-86:1 -/
+@[rust_loop]
+def sort_automata.arity_bound_loop
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (limit : Std.Usize) (largest : Std.Usize) (index : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun (largest1, index1) => sort_automata.arity_bound_loop.body cases
+      symbols limit largest1 index1)
+    (largest, index)
+
+/-- [rwlog_sorts::sort_automata::arity_bound]:
+    Source: 'sorts/src/sort_automata.rs', lines 73:0-86:1 -/
+@[reducible]
+def sort_automata.arity_bound
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (limit : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  sort_automata.arity_bound_loop cases symbols limit 0#usize 0#usize
+
+/-- [rwlog_sorts::sort_automata::bit]:
+    Source: 'sorts/src/sort_automata.rs', lines 88:0-90:1 -/
+def sort_automata.bit
+  (passed : Slice Bool) (width : Std.Usize) (state : Std.Usize)
+  (case : Std.Usize) :
+  Result Bool
+  := do
+  let i ← state * width
+  let i1 ← i + case
+  Slice.index_usize passed i1
+
+/-- [rwlog_sorts::sort_automata::root_code]:
+    Source: 'sorts/src/sort_automata.rs', lines 92:0-98:1 -/
+def sort_automata.root_code
+  (symbols : Slice tree_automata.SymbolRow) (root : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  let i := Slice.len symbols
+  if root < i
+  then let sr ← Slice.index_usize symbols root
+       ok (some sr.symbol)
+  else ok none
+
+/-- [rwlog_sorts::sort_automata::check_atom]: loop body 0:
+    Source: 'sorts/src/sort_automata.rs', lines 120:4-127:1 -/
+@[rust_loop_body]
+def sort_automata.check_atom_loop.body
+  (passed : Slice Bool) (width : Std.Usize) (state : Std.Usize)
+  (case : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if case < width
+  then
+    let b ← sort_automata.bit passed width state case
+    if b
+    then let case1 ← case + 1#usize
+         ok (cont case1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_automata::check_atom]: loop 0:
+    Source: 'sorts/src/sort_automata.rs', lines 120:4-127:1 -/
+@[rust_loop]
+def sort_automata.check_atom_loop
+  (passed : Slice Bool) (width : Std.Usize) (state : Std.Usize)
+  (case : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun case1 => sort_automata.check_atom_loop.body passed width state case1)
+    case
+
+/-- [rwlog_sorts::sort_automata::check_atom]:
+    Source: 'sorts/src/sort_automata.rs', lines 115:0-127:1 -/
+def sort_automata.check_atom
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (width : Std.Usize) (state : Std.Usize) (root : Std.Usize) :
+  Result Bool
+  := do
+  let s ← Slice.index_usize shapes state
+  if s.root != root
+  then ok false
+  else
+    if s.arity != 0#usize
+    then ok false
+    else sort_automata.check_atom_loop passed width state 0#usize
+
+/-- [rwlog_sorts::sort_automata::check_atoms]: loop body 0:
+    Source: 'sorts/src/sort_automata.rs', lines 140:4-148:1 -/
+@[rust_loop_body]
+def sort_automata.check_atoms_loop.body
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len symbols
+  if index < i
+  then
+    let row ← Slice.index_usize symbols index
+    let i1 := Slice.len cases
+    let b ← sort_automata.check_atom shapes passed i1 row.destination index
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_automata::check_atoms]: loop 0:
+    Source: 'sorts/src/sort_automata.rs', lines 140:4-148:1 -/
+@[rust_loop]
+def sort_automata.check_atoms_loop
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_automata.check_atoms_loop.body cases symbols shapes
+      passed index1)
+    index
+
+/-- [rwlog_sorts::sort_automata::check_atoms]:
+    Source: 'sorts/src/sort_automata.rs', lines 129:0-148:1 -/
+def sort_automata.check_atoms
+  (cases : Slice sort_decision.Case) (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (default : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len cases
+  let i1 := Slice.len symbols
+  let b ← sort_automata.check_atom shapes passed i default i1
+  if b
+  then sort_automata.check_atoms_loop cases symbols shapes passed 0#usize
+  else ok false
+
+/-- [rwlog_sorts::sort_mutual_automata::name_position]: loop body 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 39:4-44:5 -/
+@[rust_loop_body]
+def sort_mutual_automata.name_position_loop.body
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len sorts
+  if index < i
+  then
+    let d ← Slice.index_usize sorts index
+    if d.name = «name»
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_sorts::sort_mutual_automata::name_position]: loop 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 39:4-44:5 -/
+@[rust_loop]
+def sort_mutual_automata.name_position_loop
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => sort_mutual_automata.name_position_loop.body sorts «name»
+      index1)
+    index
+
+/-- [rwlog_sorts::sort_mutual_automata::name_position]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 37:0-46:1 -/
+@[reducible]
+def sort_mutual_automata.name_position
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32) :
+  Result Std.Usize
+  := do
+  sort_mutual_automata.name_position_loop sorts «name» 0#usize
+
+/-- [rwlog_sorts::sort_mutual_automata::member_column]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 48:0-59:1 -/
+def sort_mutual_automata.member_column
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) («name» : Std.U32)
+  :
+  Result (Option (Slice Bool))
+  := do
+  let position ← sort_mutual_automata.name_position sorts «name»
+  let i := Slice.len sorts
+  if position = i
+  then ok none
+  else
+    let dc ← Slice.index_usize columns position
+    let s := alloc.vec.Vec.deref dc.member
+    ok (some s)
+
+/-- [rwlog_sorts::sort_mutual_automata::requires]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 111:0-128:1 -/
+def sort_mutual_automata.requires
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (case : sort_decision.Case) (argument : Std.Usize) (state : Std.Usize) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len case.children
+  if argument >= i
+  then ok true
+  else
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.U32)) case.children argument
+    match o with
+    | none => ok true
+    | some «name» =>
+      let o1 ← sort_mutual_automata.member_column sorts columns «name»
+      match o1 with
+      | none => ok false
+      | some member => Slice.index_usize member state
+
+/-- [rwlog_sorts::sort_mutual_automata::check_bits]: loop body 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 143:4-152:1 -/
+@[rust_loop_body]
+def sort_mutual_automata.check_bits_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (cases : Slice sort_decision.Case) (passed : Slice Bool)
+  (argument : Std.Usize) (right : Std.Usize) (old : Std.Usize)
+  (new : Std.Usize) (case : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len cases
+  if case < i
+  then
+    let i1 ← old + case
+    let b ← Slice.index_usize passed i1
+    let expected ←
+      if b
+      then
+        do
+        let c ← Slice.index_usize cases case
+        sort_mutual_automata.requires sorts columns c argument right
+      else ok false
+    let i2 ← new + case
+    let b1 ← Slice.index_usize passed i2
+    if b1 != expected
+    then ok (done false)
+    else let case1 ← case + 1#usize
+         ok (cont case1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_mutual_automata::check_bits]: loop 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 143:4-152:1 -/
+@[rust_loop]
+def sort_mutual_automata.check_bits_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (cases : Slice sort_decision.Case) (passed : Slice Bool)
+  (argument : Std.Usize) (right : Std.Usize) (old : Std.Usize)
+  (new : Std.Usize) (case : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun case1 => sort_mutual_automata.check_bits_loop.body sorts columns cases
+      passed argument right old new case1)
+    case
+
+/-- [rwlog_sorts::sort_mutual_automata::check_bits]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 130:0-152:1 -/
+def sort_mutual_automata.check_bits
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (cases : Slice sort_decision.Case) (passed : Slice Bool)
+  (argument : Std.Usize) (left : Std.Usize) (right : Std.Usize)
+  (result : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len cases
+  let old ← left * i
+  let i1 := Slice.len cases
+  let new ← result * i1
+  sort_mutual_automata.check_bits_loop sorts columns cases passed argument
+    right old new 0#usize
+
+/-- [rwlog_sorts::sort_mutual_automata::check_transition]: loop body 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 177:4-188:1 -/
+@[rust_loop_body]
+def sort_mutual_automata.check_transition_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) (left : Std.Usize)
+  (right : Std.Usize) (result : Std.Usize) (i : Std.Usize) (index : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len sorts
+  if index < i1
+  then
+    let d ← Slice.index_usize sorts index
+    let cases := alloc.vec.Vec.deref d.cases
+    let dc ← Slice.index_usize columns index
+    let passed := alloc.vec.Vec.deref dc.passed
+    let b ←
+      sort_mutual_automata.check_bits sorts columns cases passed i left right
+        result
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_mutual_automata::check_transition]: loop 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 177:4-188:1 -/
+@[rust_loop]
+def sort_mutual_automata.check_transition_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) (left : Std.Usize)
+  (right : Std.Usize) (result : Std.Usize) (i : Std.Usize) (index : Std.Usize)
+  :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_mutual_automata.check_transition_loop.body sorts
+      columns left right result i index1)
+    index
+
+/-- [rwlog_sorts::sort_mutual_automata::check_transition]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 154:0-188:1 -/
+def sort_mutual_automata.check_transition
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (shapes : Slice sort_automata.Shape) (overflow : Std.Usize)
+  (left : Std.Usize) (right : Std.Usize) (result : Std.Usize) :
+  Result Bool
+  := do
+  let old ← Slice.index_usize shapes left
+  let new ← Slice.index_usize shapes result
+  if new.root != old.root
+  then ok false
+  else
+    let arity ←
+      if old.arity < overflow
+      then old.arity + 1#usize
+      else ok overflow
+    if new.arity != arity
+    then ok false
+    else
+      sort_mutual_automata.check_transition_loop sorts columns left right
+        result old.arity 0#usize
+
+/-- [rwlog_sorts::sort_mutual_automata::check_pairs]: loop body 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 199:4-214:1 -/
+@[rust_loop_body]
+def sort_mutual_automata.check_pairs_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (shapes : Slice sort_automata.Shape) (applications : Slice Std.Usize)
+  (overflow : Std.Usize) (states : Std.Usize) (pair : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len applications
+  if pair < i
+  then
+    let i1 ← pair / states
+    let i2 ← pair % states
+    let i3 ← Slice.index_usize applications pair
+    let b ←
+      sort_mutual_automata.check_transition sorts columns shapes overflow i1 i2
+        i3
+    if b
+    then let pair1 ← pair + 1#usize
+         ok (cont pair1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_mutual_automata::check_pairs]: loop 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 199:4-214:1 -/
+@[rust_loop]
+def sort_mutual_automata.check_pairs_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (shapes : Slice sort_automata.Shape) (applications : Slice Std.Usize)
+  (overflow : Std.Usize) (states : Std.Usize) (pair : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun pair1 => sort_mutual_automata.check_pairs_loop.body sorts columns
+      shapes applications overflow states pair1)
+    pair
+
+/-- [rwlog_sorts::sort_mutual_automata::check_pairs]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 190:0-214:1 -/
+def sort_mutual_automata.check_pairs
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (shapes : Slice sort_automata.Shape) (applications : Slice Std.Usize)
+  (overflow : Std.Usize) :
+  Result Bool
+  := do
+  let states := Slice.len shapes
+  sort_mutual_automata.check_pairs_loop sorts columns shapes applications
+    overflow states 0#usize
+
+/-- [rwlog_sorts::sort_mutual_automata::check_query]: loop body 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 218:4-229:1 -/
+@[rust_loop_body]
+def sort_mutual_automata.check_query_loop.body
+  (accepting : Slice Bool) (selected : Option (Slice Bool)) (state : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len accepting
+  if state < i
+  then
+    let expected ←
+      match selected with
+      | none => ok false
+      | some member => Slice.index_usize member state
+    let b ← Slice.index_usize accepting state
+    if b != expected
+    then ok (done false)
+    else let state1 ← state + 1#usize
+         ok (cont state1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_mutual_automata::check_query]: loop 0:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 218:4-229:1 -/
+@[rust_loop]
+def sort_mutual_automata.check_query_loop
+  (accepting : Slice Bool) (selected : Option (Slice Bool)) (state : Std.Usize)
+  :
+  Result Bool
+  := do
+  loop
+    (fun state1 => sort_mutual_automata.check_query_loop.body accepting
+      selected state1)
+    state
+
+/-- [rwlog_sorts::sort_mutual_automata::check_query]:
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 216:0-229:1 -/
+@[reducible]
+def sort_mutual_automata.check_query
+  (accepting : Slice Bool) (selected : Option (Slice Bool)) : Result Bool := do
+  sort_mutual_automata.check_query_loop accepting selected 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::exclusion_bound]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 29:4-38:1 -/
+@[rust_loop_body]
+def sort_regular_automata.exclusion_bound_loop.body
+  (keys : Slice (Std.U32 × Std.Usize))
+  (symbols : Slice tree_automata.SymbolRow) (limit : Std.Usize)
+  (largest : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Option Std.Usize))
+  := do
+  let i := Slice.len keys
+  if index < i
+  then
+    let p ← Slice.index_usize keys index
+    let (code, _) := p
+    let (_, arity) := p
+    if arity >= limit
+    then ok (done none)
+    else
+      let i1 ← sort_automata.symbol_position symbols code
+      let i2 := Slice.len symbols
+      if i1 = i2
+      then ok (done none)
+      else
+        let largest1 ← sort_automata.max_arity largest arity
+        let index1 ← index + 1#usize
+        ok (cont (largest1, index1))
+  else ok (done (some largest))
+
+/-- [rwlog_sorts::sort_regular_automata::exclusion_bound]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 29:4-38:1 -/
+@[rust_loop]
+def sort_regular_automata.exclusion_bound_loop
+  (keys : Slice (Std.U32 × Std.Usize))
+  (symbols : Slice tree_automata.SymbolRow) (limit : Std.Usize)
+  (largest : Std.Usize) (index : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun (largest1, index1) => sort_regular_automata.exclusion_bound_loop.body
+      keys symbols limit largest1 index1)
+    (largest, index)
+
+/-- [rwlog_sorts::sort_regular_automata::exclusion_bound]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 26:0-38:1 -/
+@[reducible]
+def sort_regular_automata.exclusion_bound
+  (keys : Slice (Std.U32 × Std.Usize))
+  (symbols : Slice tree_automata.SymbolRow) (limit : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  sort_regular_automata.exclusion_bound_loop keys symbols limit 0#usize 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::allowed]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 45:4-53:1 -/
+@[rust_loop_body]
+def sort_regular_automata.allowed_loop.body
+  (keys : Slice (Std.U32 × Std.Usize)) (arity : Std.Usize) (code : Std.U32)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len keys
+  if index < i
+  then
+    let p ← Slice.index_usize keys index
+    let (key, _) := p
+    let (_, key_arity) := p
+    if key = code
+    then
+      if key_arity = arity
+      then ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_regular_automata::allowed]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 45:4-53:1 -/
+@[rust_loop]
+def sort_regular_automata.allowed_loop
+  (keys : Slice (Std.U32 × Std.Usize)) (arity : Std.Usize) (code : Std.U32)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_regular_automata.allowed_loop.body keys arity code
+      index1)
+    index
+
+/-- [rwlog_sorts::sort_regular_automata::allowed]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 40:0-53:1 -/
+def sort_regular_automata.allowed
+  (keys : Slice (Std.U32 × Std.Usize)) (root : Option Std.U32)
+  (arity : Std.Usize) :
+  Result Bool
+  := do
+  match root with
+  | none => ok true
+  | some code => sort_regular_automata.allowed_loop keys arity code 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::case_bit]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 55:0-72:1 -/
+def sort_regular_automata.case_bit
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow) (passed : Slice Bool)
+  (shape : sort_automata.Shape) (state : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let o ← sort_automata.root_code symbols shape.root
+  match o with
+  | none => ok none
+  | some code =>
+    let cases := alloc.vec.Vec.deref declaration.cases
+    let selected ← sort_automata.case_position cases code shape.arity
+    let i := Slice.len cases
+    if selected < i
+    then
+      let i1 := Slice.len cases
+      let b ← sort_automata.bit passed i1 state selected
+      ok (some b)
+    else ok none
+
+/-- [rwlog_sorts::sort_regular_automata::allowed_default]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 74:0-82:1 -/
+def sort_regular_automata.allowed_default
+  (default : sort_decision.DefaultCase)
+  (symbols : Slice tree_automata.SymbolRow) (shape : sort_automata.Shape)
+  (uniform : Bool) :
+  Result Bool
+  := do
+  let root ← sort_automata.root_code symbols shape.root
+  let s := alloc.vec.Vec.deref default.excluded
+  let b ← sort_regular_automata.allowed s root shape.arity
+  if b
+  then
+    let b1 := core.option.Option.is_none default.child_sort
+    if b1
+    then ok true
+    else ok uniform
+  else ok false
+
+/-- [rwlog_sorts::sort_regular_automata::read_member]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 84:0-99:1 -/
+def sort_regular_automata.read_member
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow) (passed : Slice Bool)
+  (uniform : Slice Bool) (shape : sort_automata.Shape) (state : Std.Usize) :
+  Result Bool
+  := do
+  let o ←
+    sort_regular_automata.case_bit declaration symbols passed shape state
+  match o with
+  | none =>
+    match declaration.default with
+    | none => ok false
+    | some default =>
+      let b ← Slice.index_usize uniform state
+      sort_regular_automata.allowed_default default symbols shape b
+  | some value => ok value
+
+/-- [rwlog_sorts::sort_regular_automata::check_members]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 110:4-119:1 -/
+@[rust_loop_body]
+def sort_regular_automata.check_members_loop.body
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (uniform : Slice Bool) (member : Slice Bool) (state : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len shapes
+  if state < i
+  then
+    let shape ← Slice.index_usize shapes state
+    let expected ←
+      sort_regular_automata.read_member declaration symbols passed uniform
+        shape state
+    let b ← Slice.index_usize member state
+    if b != expected
+    then ok (done false)
+    else let state1 ← state + 1#usize
+         ok (cont state1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_regular_automata::check_members]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 110:4-119:1 -/
+@[rust_loop]
+def sort_regular_automata.check_members_loop
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (uniform : Slice Bool) (member : Slice Bool) (state : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun state1 => sort_regular_automata.check_members_loop.body declaration
+      symbols shapes passed uniform member state1)
+    state
+
+/-- [rwlog_sorts::sort_regular_automata::check_members]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 101:0-119:1 -/
+@[reducible]
+def sort_regular_automata.check_members
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (passed : Slice Bool)
+  (uniform : Slice Bool) (member : Slice Bool) :
+  Result Bool
+  := do
+  sort_regular_automata.check_members_loop declaration symbols shapes passed
+    uniform member 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_atoms]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 126:4-133:1 -/
+@[rust_loop_body]
+def sort_regular_automata.check_uniform_atoms_loop.body
+  (symbols : Slice tree_automata.SymbolRow) (uniform : Slice Bool)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len symbols
+  if index < i
+  then
+    let sr ← Slice.index_usize symbols index
+    let b ← Slice.index_usize uniform sr.destination
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_atoms]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 126:4-133:1 -/
+@[rust_loop]
+def sort_regular_automata.check_uniform_atoms_loop
+  (symbols : Slice tree_automata.SymbolRow) (uniform : Slice Bool)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_regular_automata.check_uniform_atoms_loop.body symbols
+      uniform index1)
+    index
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_atoms]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 121:0-133:1 -/
+def sort_regular_automata.check_uniform_atoms
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (uniform : Slice Bool) :
+  Result Bool
+  := do
+  let b ← Slice.index_usize uniform default
+  if b
+  then sort_regular_automata.check_uniform_atoms_loop symbols uniform 0#usize
+  else ok false
+
+/-- [rwlog_sorts::sort_regular_automata::check_exclusions]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 135:0-152:1 -/
+def sort_regular_automata.check_exclusions
+  (declaration : sort_decision.Declaration)
+  (symbols : Slice tree_automata.SymbolRow) (key_work : Std.Usize)
+  (arity_limit : Std.Usize) :
+  Result (core.result.Result (Std.Usize × Std.Usize) sort_automata.CheckError)
+  := do
+  match declaration.default with
+  | none => ok (core.result.Result.Ok (key_work, 0#usize))
+  | some default_case =>
+    let keys := alloc.vec.Vec.deref default_case.excluded
+    let i := Slice.len keys
+    if i > key_work
+    then ok (core.result.Result.Err sort_automata.CheckError.Capacity)
+    else
+      let o ← sort_regular_automata.exclusion_bound keys symbols arity_limit
+      match o with
+      | none =>
+        ok (core.result.Result.Err sort_automata.CheckError.UnsupportedSource)
+      | some largest =>
+        let i1 := Slice.len keys
+        let i2 ← key_work - i1
+        ok (core.result.Result.Ok (i2, largest))
+
+/-- [rwlog_sorts::sort_regular_automata::check_columns]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 167:4-212:1 -/
+@[rust_loop_body]
+def sort_regular_automata.check_columns_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (default : Std.Usize)
+  (arity_limit : Std.Usize) (case_work : Std.Usize) (key_work : Std.Usize)
+  (max_arity : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize × Std.Usize)
+    (core.result.Result Std.Usize sort_automata.CheckError))
+  := do
+  let i := Slice.len sorts
+  if index < i
+  then
+    let declaration ← Slice.index_usize sorts index
+    let cases := alloc.vec.Vec.deref declaration.cases
+    let i1 := Slice.len cases
+    if i1 > case_work
+    then ok (done (core.result.Result.Err sort_automata.CheckError.Capacity))
+    else
+      let i2 := Slice.len cases
+      let case_work1 ← case_work - i2
+      let o ← sort_automata.arity_bound cases symbols arity_limit
+      match o with
+      | none =>
+        ok (done (core.result.Result.Err
+          sort_automata.CheckError.UnsupportedSource))
+      | some largest =>
+        let max_arity1 ← sort_automata.max_arity max_arity largest
+        let r ←
+          sort_regular_automata.check_exclusions declaration symbols key_work
+            arity_limit
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let (remaining_keys, largest_key) := val
+          let max_arity2 ← sort_automata.max_arity max_arity1 largest_key
+          let column ← Slice.index_usize columns index
+          let dc ← Slice.index_usize common index
+          let uniform := alloc.vec.Vec.deref dc.uniform
+          let i3 := Slice.len shapes
+          let i4 := Slice.len cases
+          let o1 ← lift (Usize.checked_mul i3 i4)
+          match o1 with
+          | none =>
+            ok (done (core.result.Result.Err
+              sort_automata.CheckError.Capacity))
+          | some width =>
+            let i5 := alloc.vec.Vec.len column.passed
+            if i5 != width
+            then
+              ok (done (core.result.Result.Err
+                sort_automata.CheckError.InvalidTable))
+            else
+              let i6 := alloc.vec.Vec.len column.member
+              let i7 := Slice.len shapes
+              if i6 != i7
+              then
+                ok (done (core.result.Result.Err
+                  sort_automata.CheckError.InvalidTable))
+              else
+                let i8 := Slice.len uniform
+                let i9 := Slice.len shapes
+                if i8 != i9
+                then
+                  ok (done (core.result.Result.Err
+                    sort_automata.CheckError.InvalidTable))
+                else
+                  let s := alloc.vec.Vec.deref column.passed
+                  let b ←
+                    sort_automata.check_atoms cases symbols shapes s default
+                  if b
+                  then
+                    let b1 ←
+                      sort_regular_automata.check_uniform_atoms symbols default
+                        uniform
+                    if b1
+                    then
+                      let s1 := alloc.vec.Vec.deref column.passed
+                      let s2 := alloc.vec.Vec.deref column.member
+                      let b2 ←
+                        sort_regular_automata.check_members declaration symbols
+                          shapes s1 uniform s2
+                      if b2
+                      then
+                        let index1 ← index + 1#usize
+                        ok (cont (case_work1, remaining_keys, max_arity2,
+                          index1))
+                      else
+                        ok (done (core.result.Result.Err
+                          sort_automata.CheckError.InvalidTable))
+                    else
+                      ok (done (core.result.Result.Err
+                        sort_automata.CheckError.InvalidTable))
+                  else
+                    ok (done (core.result.Result.Err
+                      sort_automata.CheckError.InvalidTable))
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Std.Usize (core.convert.FromSame sort_automata.CheckError)
+              residual
+          ok (done r1)
+  else ok (done (core.result.Result.Ok max_arity))
+
+/-- [rwlog_sorts::sort_regular_automata::check_columns]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 167:4-212:1 -/
+@[rust_loop]
+def sort_regular_automata.check_columns_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (default : Std.Usize)
+  (case_work : Std.Usize) (key_work : Std.Usize) (arity_limit : Std.Usize)
+  (max_arity : Std.Usize) (index : Std.Usize) :
+  Result (core.result.Result Std.Usize sort_automata.CheckError)
+  := do
+  loop
+    (fun (case_work1, key_work1, max_arity1, index1) =>
+      sort_regular_automata.check_columns_loop.body sorts columns common
+      symbols shapes default arity_limit case_work1 key_work1 max_arity1
+      index1)
+    (case_work, key_work, max_arity, index)
+
+/-- [rwlog_sorts::sort_regular_automata::check_columns]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 154:0-212:1 -/
+@[reducible]
+def sort_regular_automata.check_columns
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (symbols : Slice tree_automata.SymbolRow)
+  (shapes : Slice sort_automata.Shape) (default : Std.Usize)
+  (case_work : Std.Usize) (key_work : Std.Usize) (arity_limit : Std.Usize) :
+  Result (core.result.Result Std.Usize sort_automata.CheckError)
+  := do
+  sort_regular_automata.check_columns_loop sorts columns common symbols shapes
+    default case_work key_work arity_limit 0#usize 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::default_requirement]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 214:0-219:1 -/
+def sort_regular_automata.default_requirement
+  (declaration : sort_decision.Declaration) : Result (Option Std.U32) := do
+  match declaration.default with
+  | none => ok none
+  | some default_case => ok default_case.child_sort
+
+/-- [rwlog_sorts::sort_regular_automata::satisfies]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 221:0-234:1 -/
+def sort_regular_automata.satisfies
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (demand : Option Std.U32) (state : Std.Usize) :
+  Result Bool
+  := do
+  match demand with
+  | none => ok true
+  | some child =>
+    let o ← sort_mutual_automata.member_column sorts columns child
+    match o with
+    | none => ok false
+    | some member => Slice.index_usize member state
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_columns]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 245:4-255:1 -/
+@[rust_loop_body]
+def sort_regular_automata.check_uniform_columns_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn) (left : Std.Usize)
+  (right : Std.Usize) (result : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len sorts
+  if index < i
+  then
+    let dc ← Slice.index_usize common index
+    let uniform := alloc.vec.Vec.deref dc.uniform
+    let d ← Slice.index_usize sorts index
+    let demand ← sort_regular_automata.default_requirement d
+    let b ← Slice.index_usize uniform left
+    let expected ←
+      if b
+      then sort_regular_automata.satisfies sorts columns demand right
+      else ok false
+    let b1 ← Slice.index_usize uniform result
+    if b1 != expected
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_columns]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 245:4-255:1 -/
+@[rust_loop]
+def sort_regular_automata.check_uniform_columns_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn) (left : Std.Usize)
+  (right : Std.Usize) (result : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_regular_automata.check_uniform_columns_loop.body sorts
+      columns common left right result index1)
+    index
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_columns]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 236:0-255:1 -/
+@[reducible]
+def sort_regular_automata.check_uniform_columns
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn) (left : Std.Usize)
+  (right : Std.Usize) (result : Std.Usize) :
+  Result Bool
+  := do
+  sort_regular_automata.check_uniform_columns_loop sorts columns common left
+    right result 0#usize
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_pairs]: loop body 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 265:4-279:1 -/
+@[rust_loop_body]
+def sort_regular_automata.check_uniform_pairs_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (applications : Slice Std.Usize) (states : Std.Usize) (pair : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len applications
+  if pair < i
+  then
+    let i1 ← pair / states
+    let i2 ← pair % states
+    let i3 ← Slice.index_usize applications pair
+    let b ←
+      sort_regular_automata.check_uniform_columns sorts columns common i1 i2 i3
+    if b
+    then let pair1 ← pair + 1#usize
+         ok (cont pair1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_pairs]: loop 0:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 265:4-279:1 -/
+@[rust_loop]
+def sort_regular_automata.check_uniform_pairs_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (applications : Slice Std.Usize) (states : Std.Usize) (pair : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun pair1 => sort_regular_automata.check_uniform_pairs_loop.body sorts
+      columns common applications states pair1)
+    pair
+
+/-- [rwlog_sorts::sort_regular_automata::check_uniform_pairs]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 257:0-279:1 -/
+@[reducible]
+def sort_regular_automata.check_uniform_pairs
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (applications : Slice Std.Usize) (states : Std.Usize) :
+  Result Bool
+  := do
+  sort_regular_automata.check_uniform_pairs_loop sorts columns common
+    applications states 0#usize
+
+/-- [rwlog_sorts::tree_automata::valid_application]: loop body 0:
+    Source: 'sorts/src/tree_automata.rs', lines 50:4-57:1 -/
+@[rust_loop_body]
+def tree_automata.valid_application_loop.body
+  (rows : Slice Std.Usize) (states : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len rows
+  if index < i
+  then
+    let i1 ← Slice.index_usize rows index
+    if i1 >= states
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_sorts::tree_automata::valid_application]: loop 0:
+    Source: 'sorts/src/tree_automata.rs', lines 50:4-57:1 -/
+@[rust_loop]
+def tree_automata.valid_application_loop
+  (rows : Slice Std.Usize) (states : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => tree_automata.valid_application_loop.body rows states
+      index1)
+    index
+
+/-- [rwlog_sorts::tree_automata::valid_application]:
+    Source: 'sorts/src/tree_automata.rs', lines 48:0-57:1 -/
+@[reducible]
+def tree_automata.valid_application
+  (rows : Slice Std.Usize) (states : Std.Usize) : Result Bool := do
+  tree_automata.valid_application_loop rows states 0#usize
+
+/-- [rwlog_sorts::tree_automata::valid_symbol]:
+    Source: 'sorts/src/tree_automata.rs', lines 24:0-32:1 -/
+def tree_automata.valid_symbol
+  (row : tree_automata.SymbolRow) (previous : Option Std.U32)
+  (states : Std.Usize) :
+  Result Bool
+  := do
+  if row.destination >= states
+  then ok false
+  else
+    match previous with
+    | none => ok true
+    | some key => ok (key < row.symbol)
+
+/-- [rwlog_sorts::tree_automata::valid_symbols]: loop body 0:
+    Source: 'sorts/src/tree_automata.rs', lines 37:4-46:1 -/
+@[rust_loop_body]
+def tree_automata.valid_symbols_loop.body
+  (rows : Slice tree_automata.SymbolRow) (states : Std.Usize)
+  (index : Std.Usize) (previous : Option Std.U32) :
+  Result (ControlFlow (Std.Usize × (Option Std.U32)) Bool)
+  := do
+  let i := Slice.len rows
+  if index < i
+  then
+    let row ← Slice.index_usize rows index
+    let b ← tree_automata.valid_symbol row previous states
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont (index1, some row.symbol))
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::tree_automata::valid_symbols]: loop 0:
+    Source: 'sorts/src/tree_automata.rs', lines 37:4-46:1 -/
+@[rust_loop]
+def tree_automata.valid_symbols_loop
+  (rows : Slice tree_automata.SymbolRow) (states : Std.Usize)
+  (index : Std.Usize) (previous : Option Std.U32) :
+  Result Bool
+  := do
+  loop
+    (fun (index1, previous1) => tree_automata.valid_symbols_loop.body rows
+      states index1 previous1)
+    (index, previous)
+
+/-- [rwlog_sorts::tree_automata::valid_symbols]:
+    Source: 'sorts/src/tree_automata.rs', lines 34:0-46:1 -/
+@[reducible]
+def tree_automata.valid_symbols
+  (rows : Slice tree_automata.SymbolRow) (states : Std.Usize) :
+  Result Bool
+  := do
+  tree_automata.valid_symbols_loop rows states 0#usize none
+
+/-- [rwlog_sorts::tree_automata::MAX_STATES]
+    Source: 'sorts/src/tree_automata.rs', lines 3:0-3:69 -/
+@[global_simps, irreducible]
+def tree_automata.MAX_STATES : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  let i1 ← lift (UScalar.cast .Usize core.num.Usize.BITS)
+  i / i1
+
+/-- [rwlog_sorts::tree_automata::validate]:
+    Source: 'sorts/src/tree_automata.rs', lines 61:0-88:1
+    Visibility: public -/
+def tree_automata.validate
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (application : Slice Std.Usize) (accepting : Slice Bool)
+  (symbol_limit : Std.Usize) (state_limit : Std.Usize) :
+  Result (core.result.Result tree_automata.Machine tree_automata.TableError)
+  := do
+  let states := Slice.len accepting
+  let i := Slice.len symbols
+  if i > symbol_limit
+  then ok (core.result.Result.Err tree_automata.TableError.Capacity)
+  else
+    if states > state_limit
+    then ok (core.result.Result.Err tree_automata.TableError.Capacity)
+    else
+      let i1 ← tree_automata.MAX_STATES
+      if states > i1
+      then ok (core.result.Result.Err tree_automata.TableError.Capacity)
+      else
+        let o ← lift (Usize.checked_mul states states)
+        match o with
+        | none => ok (core.result.Result.Err tree_automata.TableError.Capacity)
+        | some cells =>
+          if default >= states
+          then ok (core.result.Result.Err tree_automata.TableError.Invalid)
+          else
+            let i2 := Slice.len application
+            if i2 != cells
+            then ok (core.result.Result.Err tree_automata.TableError.Invalid)
+            else
+              let b ← tree_automata.valid_symbols symbols states
+              if b
+              then
+                let b1 ← tree_automata.valid_application application states
+                if b1
+                then
+                  ok (core.result.Result.Ok
+                    { symbols, default, application, accepting })
+                else
+                  ok (core.result.Result.Err tree_automata.TableError.Invalid)
+              else ok (core.result.Result.Err tree_automata.TableError.Invalid)
+
+/-- [rwlog_sorts::sort_regular_automata::check]:
+    Source: 'sorts/src/sort_regular_automata.rs', lines 283:0-345:1
+    Visibility: public -/
+def sort_regular_automata.check
+  (sorts : Slice sort_decision.Declaration) (query : Std.U32)
+  (candidate : sort_mutual_automata.Candidate)
+  (common : Slice sort_regular_automata.DefaultColumn)
+  (limits : sort_regular_automata.Limits) :
+  Result (core.result.Result tree_automata.Machine sort_automata.CheckError)
+  := do
+  let b ← core.slice.Slice.is_empty sorts
+  if b
+  then ok (core.result.Result.Err sort_automata.CheckError.UnsupportedSource)
+  else
+    let i := Slice.len sorts
+    if i > limits.declarations
+    then ok (core.result.Result.Err sort_automata.CheckError.Capacity)
+    else
+      let i1 := Slice.len candidate.applications
+      if i1 > limits.pairs
+      then ok (core.result.Result.Err sort_automata.CheckError.Capacity)
+      else
+        let i2 := Slice.len candidate.columns
+        let i3 := Slice.len sorts
+        if i2 != i3
+        then ok (core.result.Result.Err sort_automata.CheckError.InvalidTable)
+        else
+          let i4 := Slice.len common
+          let i5 := Slice.len sorts
+          if i4 != i5
+          then
+            ok (core.result.Result.Err sort_automata.CheckError.InvalidTable)
+          else
+            let i6 := Slice.len candidate.shapes
+            let i7 := Slice.len candidate.accepting
+            if i6 != i7
+            then
+              ok (core.result.Result.Err sort_automata.CheckError.InvalidTable)
+            else
+              let r ←
+                tree_automata.validate candidate.symbols candidate.default
+                  candidate.applications candidate.accepting limits.symbols
+                  limits.states
+              match r with
+              | core.result.Result.Ok m =>
+                let r1 ←
+                  sort_regular_automata.check_columns sorts candidate.columns
+                    common candidate.symbols candidate.shapes candidate.default
+                    limits.cases limits.exclusions limits.arity
+                let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+                match cf with
+                | core.ops.control_flow.ControlFlow.Continue val =>
+                  let selected ←
+                    sort_mutual_automata.member_column sorts candidate.columns
+                      query
+                  let b1 ←
+                    sort_mutual_automata.check_query candidate.accepting
+                      selected
+                  if b1
+                  then
+                    let i8 ← val + 1#usize
+                    let b2 ←
+                      sort_mutual_automata.check_pairs sorts candidate.columns
+                        candidate.shapes candidate.applications i8
+                    if b2
+                    then
+                      let i9 := Slice.len candidate.shapes
+                      let b3 ←
+                        sort_regular_automata.check_uniform_pairs sorts
+                          candidate.columns common candidate.applications i9
+                      if b3
+                      then ok (core.result.Result.Ok m)
+                      else
+                        ok (core.result.Result.Err
+                          sort_automata.CheckError.InvalidTable)
+                    else
+                      ok (core.result.Result.Err
+                        sort_automata.CheckError.InvalidTable)
+                  else
+                    ok (core.result.Result.Err
+                      sort_automata.CheckError.InvalidTable)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    tree_automata.Machine (core.convert.FromSame
+                    sort_automata.CheckError) residual
+              | core.result.Result.Err te =>
+                match te with
+                | tree_automata.TableError.Capacity =>
+                  ok (core.result.Result.Err sort_automata.CheckError.Capacity)
+                | tree_automata.TableError.Invalid =>
+                  ok (core.result.Result.Err
+                    sort_automata.CheckError.InvalidTable)
+
+/-- [rwlog_sorts::sort_wellformed::covers]: loop body 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 40:4-51:1 -/
+@[rust_loop_body]
+def sort_wellformed.covers_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) (left : Std.Usize)
+  (right : Std.Usize) (cover : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len sorts
+  if index < i
+  then
+    let d ← Slice.index_usize sorts index
+    let b ← sort_regular_automata.satisfies sorts columns (some d.name) left
+    if b
+    then
+      let b1 ←
+        sort_regular_automata.satisfies sorts columns (some d.name) right
+      if b1
+      then
+        let b2 ←
+          sort_regular_automata.satisfies sorts columns (some d.name) cover
+        if b2
+        then let index1 ← index + 1#usize
+             ok (cont index1)
+        else ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_wellformed::covers]: loop 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 40:4-51:1 -/
+@[rust_loop]
+def sort_wellformed.covers_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) (left : Std.Usize)
+  (right : Std.Usize) (cover : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_wellformed.covers_loop.body sorts columns left right
+      cover index1)
+    index
+
+/-- [rwlog_sorts::sort_wellformed::covers]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 32:0-51:1 -/
+@[reducible]
+def sort_wellformed.covers
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn) (left : Std.Usize)
+  (right : Std.Usize) (cover : Std.Usize) :
+  Result Bool
+  := do
+  sort_wellformed.covers_loop sorts columns left right cover 0#usize
+
+/-- [rwlog_sorts::tree_cardinality::infinite]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 76:0-81:1 -/
+def tree_cardinality.infinite
+  (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok false
+  | tree_cardinality.Grade.FiniteMany => ok false
+  | tree_cardinality.Grade.Infinite => ok true
+
+/-- [rwlog_sorts::sort_wellformed::find_cover]: loop body 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 61:4-70:1 -/
+@[rust_loop_body]
+def sort_wellformed.find_cover_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (left : Std.Usize)
+  (right : Std.Usize) (state : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len rows
+  if state < i
+  then
+    let sw ← Slice.index_usize rows state
+    let b ← tree_cardinality.infinite sw.grade
+    if b
+    then
+      let b1 ← sort_wellformed.covers sorts columns left right state
+      if b1
+      then ok (done true)
+      else let state1 ← state + 1#usize
+           ok (cont state1)
+    else let state1 ← state + 1#usize
+         ok (cont state1)
+  else ok (done false)
+
+/-- [rwlog_sorts::sort_wellformed::find_cover]: loop 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 61:4-70:1 -/
+@[rust_loop]
+def sort_wellformed.find_cover_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (left : Std.Usize)
+  (right : Std.Usize) (state : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun state1 => sort_wellformed.find_cover_loop.body sorts columns rows left
+      right state1)
+    state
+
+/-- [rwlog_sorts::sort_wellformed::find_cover]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 53:0-70:1 -/
+@[reducible]
+def sort_wellformed.find_cover
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result Bool
+  := do
+  sort_wellformed.find_cover_loop sorts columns rows left right 0#usize
+
+/-- [rwlog_sorts::tree_cardinality::one]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 62:0-67:1 -/
+def tree_cardinality.one (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok true
+  | tree_cardinality.Grade.FiniteMany => ok false
+  | tree_cardinality.Grade.Infinite => ok false
+
+/-- [rwlog_sorts::tree_cardinality::productive]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 55:0-60:1 -/
+def tree_cardinality.productive
+  (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok true
+  | tree_cardinality.Grade.FiniteMany => ok true
+  | tree_cardinality.Grade.Infinite => ok true
+
+/-- [rwlog_sorts::sort_wellformed::needs_cover]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 72:0-78:1 -/
+def sort_wellformed.needs_cover
+  (rows : Slice tree_cardinality.StateWitness) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result Bool
+  := do
+  let sw ← Slice.index_usize rows left
+  let sw1 ← Slice.index_usize rows right
+  let b ← tree_cardinality.productive sw.grade
+  if b
+  then
+    let b1 ← tree_cardinality.productive sw1.grade
+    if b1
+    then
+      if left != right
+      then ok true
+      else let b2 ← tree_cardinality.one sw.grade
+           ok (¬ b2)
+    else ok false
+  else ok false
+
+/-- [rwlog_sorts::sort_wellformed::check_pairs]: loop body 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 88:4-97:1 -/
+@[rust_loop_body]
+def sort_wellformed.check_pairs_loop.body
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (pairs : Std.Usize)
+  (states : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if index < pairs
+  then
+    let left ← index / states
+    let right ← index % states
+    let b ← sort_wellformed.needs_cover rows left right
+    if b
+    then
+      let b1 ← sort_wellformed.find_cover sorts columns rows left right
+      if b1
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_sorts::sort_wellformed::check_pairs]: loop 0:
+    Source: 'sorts/src/sort_wellformed.rs', lines 88:4-97:1 -/
+@[rust_loop]
+def sort_wellformed.check_pairs_loop
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (pairs : Std.Usize)
+  (states : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_wellformed.check_pairs_loop.body sorts columns rows
+      pairs states index1)
+    index
+
+/-- [rwlog_sorts::sort_wellformed::check_pairs]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 80:0-97:1 -/
+def sort_wellformed.check_pairs
+  (sorts : Slice sort_decision.Declaration)
+  (columns : Slice sort_mutual_automata.DeclarationColumn)
+  (rows : Slice tree_cardinality.StateWitness) (pairs : Std.Usize) :
+  Result Bool
+  := do
+  let states := Slice.len rows
+  sort_wellformed.check_pairs_loop sorts columns rows pairs states 0#usize
+
+/-- [rwlog_sorts::tree_cardinality::same]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 83:0-90:1 -/
+def tree_cardinality.same
+  (left : tree_cardinality.Production) (right : tree_cardinality.Production) :
+  Result Bool
+  := do
+  match left with
+  | tree_cardinality.Production.Tracked a =>
+    match right with
+    | tree_cardinality.Production.Tracked b => ok (a = b)
+    | tree_cardinality.Production.Other => ok false
+    | tree_cardinality.Production.Application _ _ => ok false
+  | tree_cardinality.Production.Other =>
+    match right with
+    | tree_cardinality.Production.Tracked _ => ok false
+    | tree_cardinality.Production.Other => ok true
+    | tree_cardinality.Production.Application _ _ => ok false
+  | tree_cardinality.Production.Application a b =>
+    match right with
+    | tree_cardinality.Production.Tracked _ => ok false
+    | tree_cardinality.Production.Other => ok false
+    | tree_cardinality.Production.Application c d =>
+      if a = c
+      then ok (b = d)
+      else ok false
+
+/-- [rwlog_sorts::tree_cardinality::check_pair]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 237:0-253:1 -/
+def tree_cardinality.check_pair
+  (rows : Slice tree_cardinality.StateWitness) (left : Std.Usize)
+  (right : Std.Usize) (target : Std.Usize) :
+  Result Bool
+  := do
+  let l ← Slice.index_usize rows left
+  let r ← Slice.index_usize rows right
+  let b ← tree_cardinality.productive l.grade
+  if b
+  then
+    let b1 ← tree_cardinality.productive r.grade
+    if b1
+    then
+      let row ← Slice.index_usize rows target
+      let b2 ← tree_cardinality.infinite row.grade
+      if b2
+      then ok true
+      else
+        let b3 ← tree_cardinality.productive row.grade
+        if b3
+        then
+          let b4 ← tree_cardinality.infinite l.grade
+          if b4
+          then ok false
+          else
+            let b5 ← tree_cardinality.infinite r.grade
+            if b5
+            then ok false
+            else
+              if l.finite_rank < row.finite_rank
+              then
+                if r.finite_rank < row.finite_rank
+                then
+                  let b6 ← tree_cardinality.one row.grade
+                  if b6
+                  then
+                    tree_cardinality.same row.origin
+                      (tree_cardinality.Production.Application left right)
+                  else ok true
+                else ok false
+              else ok false
+        else ok false
+    else ok true
+  else ok true
+
+/-- [rwlog_sorts::tree_cardinality::check_pairs]: loop body 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 258:4-265:1 -/
+@[rust_loop_body]
+def tree_cardinality.check_pairs_loop.body
+  (rows : Slice tree_cardinality.StateWitness) (applications : Slice Std.Usize)
+  (states : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len applications
+  if index < i
+  then
+    let i1 ← index / states
+    let i2 ← index % states
+    let i3 ← Slice.index_usize applications index
+    let b ← tree_cardinality.check_pair rows i1 i2 i3
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::tree_cardinality::check_pairs]: loop 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 258:4-265:1 -/
+@[rust_loop]
+def tree_cardinality.check_pairs_loop
+  (rows : Slice tree_cardinality.StateWitness) (applications : Slice Std.Usize)
+  (states : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => tree_cardinality.check_pairs_loop.body rows applications
+      states index1)
+    index
+
+/-- [rwlog_sorts::tree_cardinality::check_pairs]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 255:0-265:1 -/
+def tree_cardinality.check_pairs
+  (rows : Slice tree_cardinality.StateWitness) (applications : Slice Std.Usize)
+  :
+  Result Bool
+  := do
+  let states := Slice.len rows
+  tree_cardinality.check_pairs_loop rows applications states 0#usize
+
+/-- [rwlog_sorts::tree_cardinality::check_symbols]: loop body 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 225:4-235:1 -/
+@[rust_loop_body]
+def tree_cardinality.check_symbols_loop.body
+  (symbols : Slice tree_automata.SymbolRow)
+  (rows : Slice tree_cardinality.StateWitness) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len symbols
+  if index < i
+  then
+    let sr ← Slice.index_usize symbols index
+    let row ← Slice.index_usize rows sr.destination
+    let b ← tree_cardinality.productive row.grade
+    if b
+    then
+      let b1 ← tree_cardinality.one row.grade
+      if b1
+      then
+        let b2 ←
+          tree_cardinality.same row.origin (tree_cardinality.Production.Tracked
+            index)
+        if b2
+        then let index1 ← index + 1#usize
+             ok (cont index1)
+        else ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::tree_cardinality::check_symbols]: loop 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 225:4-235:1 -/
+@[rust_loop]
+def tree_cardinality.check_symbols_loop
+  (symbols : Slice tree_automata.SymbolRow)
+  (rows : Slice tree_cardinality.StateWitness) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => tree_cardinality.check_symbols_loop.body symbols rows
+      index1)
+    index
+
+/-- [rwlog_sorts::tree_cardinality::check_symbols]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 220:0-235:1 -/
+def tree_cardinality.check_symbols
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (rows : Slice tree_cardinality.StateWitness) :
+  Result Bool
+  := do
+  let sw ← Slice.index_usize rows default
+  let b ← tree_cardinality.infinite sw.grade
+  if b
+  then tree_cardinality.check_symbols_loop symbols rows 0#usize
+  else ok false
+
+/-- [rwlog_sorts::tree_cardinality::many]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 69:0-74:1 -/
+def tree_cardinality.many (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok false
+  | tree_cardinality.Grade.FiniteMany => ok true
+  | tree_cardinality.Grade.Infinite => ok false
+
+/-- [rwlog_sorts::tree_cardinality::branch_child]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 141:0-147:1 -/
+def tree_cardinality.branch_child
+  (grade : tree_cardinality.Grade) (need_infinite : Bool) : Result Bool := do
+  if need_infinite
+  then tree_cardinality.infinite grade
+  else tree_cardinality.many grade
+
+/-- [rwlog_sorts::tree_cardinality::app_produces]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 92:0-106:1 -/
+def tree_cardinality.app_produces
+  (rows : Slice tree_cardinality.StateWitness) (applications : Slice Std.Usize)
+  (target : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result Bool
+  := do
+  let states := Slice.len rows
+  if left >= states
+  then ok false
+  else
+    if right >= states
+    then ok false
+    else
+      let sw ← Slice.index_usize rows left
+      let b ← tree_cardinality.productive sw.grade
+      if b
+      then
+        let sw1 ← Slice.index_usize rows right
+        let b1 ← tree_cardinality.productive sw1.grade
+        if b1
+        then
+          let i ← left * states
+          let i1 ← i + right
+          let i2 ← Slice.index_usize applications i1
+          ok (i2 = target)
+        else ok false
+      else ok false
+
+/-- [rwlog_sorts::tree_cardinality::branch]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 149:0-160:1 -/
+def tree_cardinality.branch
+  (rows : Slice tree_cardinality.StateWitness) (applications : Slice Std.Usize)
+  (state : Std.Usize) (left : Std.Usize) (right : Std.Usize)
+  (need_infinite : Bool) :
+  Result Bool
+  := do
+  let b ← tree_cardinality.app_produces rows applications state left right
+  if b
+  then
+    let sw ← Slice.index_usize rows left
+    let b1 ← tree_cardinality.branch_child sw.grade need_infinite
+    if b1
+    then ok true
+    else
+      let sw1 ← Slice.index_usize rows right
+      tree_cardinality.branch_child sw1.grade need_infinite
+  else ok false
+
+/-- [rwlog_sorts::tree_cardinality::singleton_children]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 134:0-139:1 -/
+def tree_cardinality.singleton_children
+  (rows : Slice tree_cardinality.StateWitness)
+  (origin : tree_cardinality.Production) :
+  Result Bool
+  := do
+  match origin with
+  | tree_cardinality.Production.Tracked _ => ok true
+  | tree_cardinality.Production.Other => ok true
+  | tree_cardinality.Production.Application left right =>
+    let sw ← Slice.index_usize rows left
+    let b ← tree_cardinality.one sw.grade
+    if b
+    then
+      let sw1 ← Slice.index_usize rows right
+      tree_cardinality.one sw1.grade
+    else ok false
+
+/-- [rwlog_sorts::tree_cardinality::ranks_descend]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 125:0-132:1 -/
+def tree_cardinality.ranks_descend
+  (rows : Slice tree_cardinality.StateWitness)
+  (origin : tree_cardinality.Production) (rank : Std.Usize) :
+  Result Bool
+  := do
+  match origin with
+  | tree_cardinality.Production.Tracked _ => ok true
+  | tree_cardinality.Production.Other => ok true
+  | tree_cardinality.Production.Application left right =>
+    let sw ← Slice.index_usize rows left
+    if sw.reach_rank < rank
+    then let sw1 ← Slice.index_usize rows right
+         ok (sw1.reach_rank < rank)
+    else ok false
+
+/-- [rwlog_sorts::tree_cardinality::produces]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 108:0-123:1 -/
+def tree_cardinality.produces
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (target : Std.Usize) (production : tree_cardinality.Production) :
+  Result Bool
+  := do
+  match production with
+  | tree_cardinality.Production.Tracked index =>
+    let i := Slice.len symbols
+    if index < i
+    then
+      let sr ← Slice.index_usize symbols index
+      ok (sr.destination = target)
+    else ok false
+  | tree_cardinality.Production.Other => ok (target = default)
+  | tree_cardinality.Production.Application left right =>
+    tree_cardinality.app_produces rows applications target left right
+
+/-- [rwlog_sorts::tree_cardinality::check_state]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 162:0-202:1 -/
+def tree_cardinality.check_state
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result Bool
+  := do
+  let witness ← Slice.index_usize rows state
+  let b ← tree_cardinality.productive witness.grade
+  if b
+  then
+    let b1 ←
+      tree_cardinality.produces symbols default applications rows state
+        witness.origin
+    if b1
+    then
+      let b2 ←
+        tree_cardinality.ranks_descend rows witness.origin witness.reach_rank
+      if b2
+      then
+        match witness.grade with
+        | tree_cardinality.Grade.Empty => ok false
+        | tree_cardinality.Grade.One =>
+          tree_cardinality.singleton_children rows witness.origin
+        | tree_cardinality.Grade.FiniteMany =>
+          match witness.evidence with
+          | tree_cardinality.Evidence.None => ok false
+          | tree_cardinality.Evidence.Distinct second =>
+            let b3 ← tree_cardinality.same witness.origin second
+            if b3
+            then ok false
+            else
+              tree_cardinality.produces symbols default applications rows state
+                second
+          | tree_cardinality.Evidence.Branch left right =>
+            tree_cardinality.branch rows applications state left right false
+        | tree_cardinality.Grade.Infinite =>
+          if state = default
+          then ok true
+          else
+            match witness.evidence with
+            | tree_cardinality.Evidence.None => ok false
+            | tree_cardinality.Evidence.Distinct _ => ok false
+            | tree_cardinality.Evidence.Branch left right =>
+              tree_cardinality.branch rows applications state left right true
+      else ok false
+    else ok false
+  else ok true
+
+/-- [rwlog_sorts::tree_cardinality::check_states]: loop body 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 211:4-218:1 -/
+@[rust_loop_body]
+def tree_cardinality.check_states_loop.body
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len rows
+  if state < i
+  then
+    let b ←
+      tree_cardinality.check_state symbols default applications rows state
+    if b
+    then let state1 ← state + 1#usize
+         ok (cont state1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_sorts::tree_cardinality::check_states]: loop 0:
+    Source: 'sorts/src/tree_cardinality.rs', lines 211:4-218:1 -/
+@[rust_loop]
+def tree_cardinality.check_states_loop
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun state1 => tree_cardinality.check_states_loop.body symbols default
+      applications rows state1)
+    state
+
+/-- [rwlog_sorts::tree_cardinality::check_states]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 204:0-218:1 -/
+@[reducible]
+def tree_cardinality.check_states
+  (symbols : Slice tree_automata.SymbolRow) (default : Std.Usize)
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  :
+  Result Bool
+  := do
+  tree_cardinality.check_states_loop symbols default applications rows 0#usize
+
+/-- [rwlog_sorts::tree_automata::parts]:
+    Source: 'sorts/src/tree_automata.rs', lines 90:0-97:1 -/
+def tree_automata.parts
+  (machine : tree_automata.Machine) :
+  Result ((Slice tree_automata.SymbolRow) × Std.Usize × (Slice Std.Usize) ×
+    (Slice Bool))
+  := do
+  ok (machine.symbols, machine.default, machine.application, machine.accepting)
+
+/-- [rwlog_sorts::tree_cardinality::check]:
+    Source: 'sorts/src/tree_cardinality.rs', lines 269:0-291:1
+    Visibility: public -/
+def tree_cardinality.check
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness)
+  (limits : tree_cardinality.Limits) :
+  Result (core.result.Result tree_cardinality.Checked tree_cardinality.Failure)
+  := do
+  let (symbols, default, applications, accepting) ←
+    tree_automata.parts machine
+  let i := Slice.len accepting
+  if i > limits.states
+  then ok (core.result.Result.Err tree_cardinality.Failure.Capacity)
+  else
+    let i1 := Slice.len symbols
+    if i1 > limits.symbols
+    then ok (core.result.Result.Err tree_cardinality.Failure.Capacity)
+    else
+      let i2 := Slice.len applications
+      if i2 > limits.pairs
+      then ok (core.result.Result.Err tree_cardinality.Failure.Capacity)
+      else
+        let i3 := Slice.len rows
+        let i4 := Slice.len accepting
+        if i3 != i4
+        then ok (core.result.Result.Err tree_cardinality.Failure.Invalid)
+        else
+          let b ← tree_cardinality.check_symbols symbols default rows
+          if b
+          then
+            let b1 ← tree_cardinality.check_pairs rows applications
+            if b1
+            then
+              let b2 ←
+                tree_cardinality.check_states symbols default applications rows
+              if b2
+              then ok (core.result.Result.Ok { rows })
+              else ok (core.result.Result.Err tree_cardinality.Failure.Invalid)
+            else ok (core.result.Result.Err tree_cardinality.Failure.Invalid)
+          else ok (core.result.Result.Err tree_cardinality.Failure.Invalid)
+
+/-- [rwlog_sorts::sort_wellformed::check]:
+    Source: 'sorts/src/sort_wellformed.rs', lines 101:0-143:1
+    Visibility: public -/
+def sort_wellformed.check
+  (sorts : Slice sort_decision.Declaration)
+  (certificate : sort_wellformed.Certificate) (limits : sort_wellformed.Limits)
+  :
+  Result (core.result.Result Bool sort_wellformed.Failure)
+  := do
+  let b ← core.slice.Slice.is_empty sorts
+  if b
+  then ok (core.result.Result.Ok true)
+  else
+    let states := Slice.len certificate.states.shapes
+    let pairs := Slice.len certificate.states.applications
+    let o ← lift (Usize.checked_mul pairs states)
+    match o with
+    | none => ok (core.result.Result.Err sort_wellformed.Failure.Capacity)
+    | some triples =>
+      if triples > limits.triples
+      then ok (core.result.Result.Err sort_wellformed.Failure.Capacity)
+      else
+        let r ←
+          sort_regular_automata.check sorts certificate.anchor
+            certificate.states certificate.defaults limits.sorts
+        match r with
+        | core.result.Result.Ok m =>
+          let r1 ←
+            tree_cardinality.check m certificate.cardinalities
+              {
+                states := limits.sorts.states,
+                symbols := limits.sorts.symbols,
+                pairs := limits.sorts.pairs
+              }
+          match r1 with
+          | core.result.Result.Ok c =>
+            let b1 ←
+              sort_wellformed.check_pairs sorts certificate.states.columns
+                c.rows pairs
+            ok (core.result.Result.Ok b1)
+          | core.result.Result.Err reason =>
+            ok (core.result.Result.Err (sort_wellformed.Failure.Cardinality
+              reason))
+        | core.result.Result.Err reason =>
+          ok (core.result.Result.Err (sort_wellformed.Failure.SortCertificate
+            reason))
+
+/-- [rwlog_sorts::tree_cardinality_synth::position]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 30:4-37:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.position_loop.body
+  (states : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len states
+  if index < i
+  then
+    let i1 ← Slice.index_usize states index
+    if i1 = target
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_sorts::tree_cardinality_synth::position]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 30:4-37:1 -/
+@[rust_loop]
+def tree_cardinality_synth.position_loop
+  (states : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => tree_cardinality_synth.position_loop.body states target
+      index1)
+    index
+
+/-- [rwlog_sorts::tree_cardinality_synth::position]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 28:0-37:1 -/
+@[reducible]
+def tree_cardinality_synth.position
+  (states : Slice Std.Usize) (target : Std.Usize) : Result Std.Usize := do
+  tree_cardinality_synth.position_loop states target 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::empty]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 39:0-47:1 -/
+def tree_cardinality_synth.empty : Result tree_cardinality.StateWitness := do
+  ok
+    {
+      grade := tree_cardinality.Grade.Empty,
+      origin := tree_cardinality.Production.Other,
+      reach_rank := 0#usize,
+      finite_rank := 0#usize,
+      evidence := tree_cardinality.Evidence.None
+    }
+
+/-- [rwlog_sorts::tree_cardinality_synth::copy_row]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 49:0-57:1 -/
+def tree_cardinality_synth.copy_row
+  (row : tree_cardinality.StateWitness) :
+  Result tree_cardinality.StateWitness
+  := do
+  ok row
+
+/-- [rwlog_sorts::tree_cardinality_synth::initial]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 62:4-77:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.initial_loop.body
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) (rows : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (alloc.vec.Vec tree_cardinality.StateWitness))
+  := do
+  if state < width
+  then
+    let rank ← tree_cardinality_synth.position states state
+    let i := Slice.len origins
+    let row ←
+      if rank < i
+      then
+        do
+        let p ← Slice.index_usize origins rank
+        ok
+          ({
+             grade := tree_cardinality.Grade.Infinite,
+             origin := p,
+             reach_rank := rank,
+             finite_rank := 0#usize,
+             evidence := tree_cardinality.Evidence.None
+           } : tree_cardinality.StateWitness)
+      else tree_cardinality_synth.empty
+    let rows1 ← alloc.vec.Vec.push rows row
+    let state1 ← state + 1#usize
+    ok (cont (rows1, state1))
+  else ok (done rows)
+
+/-- [rwlog_sorts::tree_cardinality_synth::initial]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 62:4-77:5 -/
+@[rust_loop]
+def tree_cardinality_synth.initial_loop
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) (rows : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (alloc.vec.Vec tree_cardinality.StateWitness)
+  := do
+  loop
+    (fun (rows1, state1) => tree_cardinality_synth.initial_loop.body states
+      origins width rows1 state1)
+    (rows, state)
+
+/-- [rwlog_sorts::tree_cardinality_synth::initial]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 59:0-79:1 -/
+@[reducible]
+def tree_cardinality_synth.initial
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) :
+  Result (alloc.vec.Vec tree_cardinality.StateWitness)
+  := do
+  tree_cardinality_synth.initial_loop states origins width (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::another_symbol]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 83:4-91:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.another_symbol_loop.body
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize tree_cardinality.Evidence)
+  := do
+  let i1 := Slice.len symbols
+  if i < i1
+  then
+    let sr ← Slice.index_usize symbols i
+    if sr.destination = state
+    then
+      let b ←
+        tree_cardinality.same origin (tree_cardinality.Production.Tracked i)
+      if b
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else
+        ok (done (tree_cardinality.Evidence.Distinct
+          (tree_cardinality.Production.Tracked i)))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done tree_cardinality.Evidence.None)
+
+/-- [rwlog_sorts::tree_cardinality_synth::another_symbol]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 83:4-91:1 -/
+@[rust_loop]
+def tree_cardinality_synth.another_symbol_loop
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) (i : Std.Usize) :
+  Result tree_cardinality.Evidence
+  := do
+  loop
+    (fun i1 => tree_cardinality_synth.another_symbol_loop.body symbols state
+      origin i1)
+    i
+
+/-- [rwlog_sorts::tree_cardinality_synth::another_symbol]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 81:0-91:1 -/
+@[reducible]
+def tree_cardinality_synth.another_symbol
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) :
+  Result tree_cardinality.Evidence
+  := do
+  tree_cardinality_synth.another_symbol_loop symbols state origin 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::evidence_grade]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 93:0-98:1 -/
+def tree_cardinality_synth.evidence_grade
+  (evidence : tree_cardinality.Evidence) : Result tree_cardinality.Grade := do
+  match evidence with
+  | tree_cardinality.Evidence.None => ok tree_cardinality.Grade.One
+  | tree_cardinality.Evidence.Distinct _ =>
+    ok tree_cardinality.Grade.FiniteMany
+  | tree_cardinality.Evidence.Branch _ _ =>
+    ok tree_cardinality.Grade.FiniteMany
+
+/-- [rwlog_sorts::tree_cardinality_synth::many]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 100:0-105:1 -/
+def tree_cardinality_synth.many
+  (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok false
+  | tree_cardinality.Grade.FiniteMany => ok true
+  | tree_cardinality.Grade.Infinite => ok false
+
+/-- [rwlog_sorts::tree_cardinality_synth::max_rank]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 107:0-113:1 -/
+def tree_cardinality_synth.max_rank
+  (left : Std.Usize) (right : Std.Usize) : Result Std.Usize := do
+  if left > right
+  then ok left
+  else ok right
+
+/-- [rwlog_sorts::tree_cardinality_synth::promote]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 126:4-158:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.promote_loop.body
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (origin : tree_cardinality.Production)
+  (width : Std.Usize) (evidence : tree_cardinality.Evidence) (rank : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (tree_cardinality.Evidence × Std.Usize × Std.Usize)
+    (Option tree_cardinality_synth.Finite))
+  := do
+  let i1 := Slice.len applications
+  if i < i1
+  then
+    let i2 ← Slice.index_usize applications i
+    if i2 = state
+    then
+      let left ← i / width
+      let right ← i % width
+      let a ← Slice.index_usize rows left
+      let b ← Slice.index_usize rows right
+      let b1 ← tree_cardinality.productive a.grade
+      if b1
+      then
+        let b2 ← tree_cardinality.productive b.grade
+        if b2
+        then
+          let b3 ← tree_cardinality.infinite a.grade
+          if b3
+          then ok (done none)
+          else
+            let b4 ← tree_cardinality.infinite b.grade
+            if b4
+            then ok (done none)
+            else
+              let largest ←
+                tree_cardinality_synth.max_rank a.finite_rank b.finite_rank
+              let next_rank ←
+                if largest = core.num.Usize.MAX
+                then ok largest
+                else largest + 1#usize
+              let rank1 ← tree_cardinality_synth.max_rank rank next_rank
+              let b5 ←
+                tree_cardinality.same origin
+                  (tree_cardinality.Production.Application left right)
+              let evidence1 ←
+                if b5
+                then
+                  do
+                  let b6 ←
+                    match evidence with
+                    | tree_cardinality.Evidence.None => ok true
+                    | tree_cardinality.Evidence.Distinct _ => ok false
+                    | tree_cardinality.Evidence.Branch _ _ => ok false
+                  if b6
+                  then
+                    let b7 ← tree_cardinality_synth.many a.grade
+                    if b7
+                    then ok (tree_cardinality.Evidence.Branch left right)
+                    else
+                      let b8 ← tree_cardinality_synth.many b.grade
+                      if b8
+                      then ok (tree_cardinality.Evidence.Branch left right)
+                      else ok evidence
+                  else ok evidence
+                else
+                  ok (tree_cardinality.Evidence.Distinct
+                    (tree_cardinality.Production.Application left right))
+              let i3 ← i + 1#usize
+              ok (cont (evidence1, rank1, i3))
+        else let i3 ← i + 1#usize
+             ok (cont (evidence, rank, i3))
+      else let i3 ← i + 1#usize
+           ok (cont (evidence, rank, i3))
+    else let i3 ← i + 1#usize
+         ok (cont (evidence, rank, i3))
+  else
+    let g ← tree_cardinality_synth.evidence_grade evidence
+    ok (done (some { grade := g, rank, evidence }))
+
+/-- [rwlog_sorts::tree_cardinality_synth::promote]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 126:4-158:1 -/
+@[rust_loop]
+def tree_cardinality_synth.promote_loop
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (origin : tree_cardinality.Production)
+  (evidence : tree_cardinality.Evidence) (rank : Std.Usize) (i : Std.Usize)
+  (width : Std.Usize) :
+  Result (Option tree_cardinality_synth.Finite)
+  := do
+  loop
+    (fun (evidence1, rank1, i1) => tree_cardinality_synth.promote_loop.body
+      applications rows state origin width evidence1 rank1 i1)
+    (evidence, rank, i)
+
+/-- [rwlog_sorts::tree_cardinality_synth::promote]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 115:0-158:1 -/
+def tree_cardinality_synth.promote
+  (symbols : Slice tree_automata.SymbolRow) (applications : Slice Std.Usize)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (origin : tree_cardinality.Production) :
+  Result (Option tree_cardinality_synth.Finite)
+  := do
+  let evidence ← tree_cardinality_synth.another_symbol symbols state origin
+  let width := Slice.len rows
+  tree_cardinality_synth.promote_loop applications rows state origin evidence
+    0#usize 0#usize width
+
+/-- [rwlog_sorts::tree_cardinality_synth::sweep_row]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 160:0-182:1 -/
+def tree_cardinality_synth.sweep_row
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (row : tree_cardinality.StateWitness) :
+  Result (tree_cardinality.StateWitness × Bool)
+  := do
+  let (symbols, default, applications, _) ← tree_automata.parts machine
+  if state != default
+  then
+    let b ← tree_cardinality.infinite row.grade
+    if b
+    then
+      let o ←
+        tree_cardinality_synth.promote symbols applications rows state
+          row.origin
+      match o with
+      | none => let sw ← tree_cardinality_synth.copy_row row
+                ok (sw, false)
+      | some finite =>
+        ok
+          ({
+             row
+               with
+               grade := finite.grade,
+               finite_rank := finite.rank,
+               evidence := finite.evidence
+           }, true)
+    else let sw ← tree_cardinality_synth.copy_row row
+         ok (sw, false)
+  else let sw ← tree_cardinality_synth.copy_row row
+       ok (sw, false)
+
+/-- [rwlog_sorts::tree_cardinality_synth::sweep]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 188:4-193:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.sweep_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (changed : Bool) (next : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (ControlFlow (Bool × (alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool))
+  := do
+  let i1 := Slice.len rows
+  if state < i1
+  then
+    let sw ← Slice.index_usize rows state
+    let (row, promoted) ←
+      tree_cardinality_synth.sweep_row
+        { symbols := s, default := i, application := s1, accepting := s2 } rows
+        state sw
+    let changed1 ← if changed
+                     then ok true
+                     else ok promoted
+    let next1 ← alloc.vec.Vec.push next row
+    let state1 ← state + 1#usize
+    ok (cont (changed1, next1, state1))
+  else ok (done (next, changed))
+
+/-- [rwlog_sorts::tree_cardinality_synth::sweep]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 188:4-193:5 -/
+@[rust_loop]
+def tree_cardinality_synth.sweep_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (changed : Bool) (next : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool)
+  := do
+  loop
+    (fun (changed1, next1, state1) => tree_cardinality_synth.sweep_loop.body s
+      i s1 s2 rows changed1 next1 state1)
+    (changed, next, state)
+
+/-- [rwlog_sorts::tree_cardinality_synth::sweep]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 184:0-195:1 -/
+@[reducible]
+def tree_cardinality_synth.sweep
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) :
+  Result ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool)
+  := do
+  tree_cardinality_synth.sweep_loop machine.symbols machine.default
+    machine.application machine.accepting rows false (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::infinite_branch]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 204:4-219:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.infinite_branch_loop.body
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (width : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option tree_cardinality.Evidence))
+  := do
+  let i1 := Slice.len applications
+  if i < i1
+  then
+    let i2 ← Slice.index_usize applications i
+    if i2 = state
+    then
+      let left ← i / width
+      let right ← i % width
+      let sw ← Slice.index_usize rows left
+      let sw1 ← Slice.index_usize rows right
+      let b ← tree_cardinality.infinite sw.grade
+      if b
+      then
+        let b1 ← tree_cardinality.productive sw1.grade
+        if b1
+        then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+        else
+          let b2 ← tree_cardinality.infinite sw1.grade
+          if b2
+          then
+            let b3 ← tree_cardinality.productive sw.grade
+            if b3
+            then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+            else let i3 ← i + 1#usize
+                 ok (cont i3)
+          else let i3 ← i + 1#usize
+               ok (cont i3)
+      else
+        let b1 ← tree_cardinality.infinite sw1.grade
+        if b1
+        then
+          let b2 ← tree_cardinality.productive sw.grade
+          if b2
+          then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+          else let i3 ← i + 1#usize
+               ok (cont i3)
+        else let i3 ← i + 1#usize
+             ok (cont i3)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done none)
+
+/-- [rwlog_sorts::tree_cardinality_synth::infinite_branch]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 204:4-219:1 -/
+@[rust_loop]
+def tree_cardinality_synth.infinite_branch_loop
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (width : Std.Usize) (i : Std.Usize) :
+  Result (Option tree_cardinality.Evidence)
+  := do
+  loop
+    (fun i1 => tree_cardinality_synth.infinite_branch_loop.body applications
+      rows state width i1)
+    i
+
+/-- [rwlog_sorts::tree_cardinality_synth::infinite_branch]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 197:0-219:1 -/
+def tree_cardinality_synth.infinite_branch
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (Option tree_cardinality.Evidence)
+  := do
+  let width := Slice.len rows
+  tree_cardinality_synth.infinite_branch_loop applications rows state width
+    0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::finish_row]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 221:0-242:1 -/
+def tree_cardinality_synth.finish_row
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (row : tree_cardinality.StateWitness) :
+  Result (core.result.Result tree_cardinality.StateWitness
+    tree_cardinality_synth.Failure)
+  := do
+  let (_, default, applications, _) ← tree_automata.parts machine
+  if state != default
+  then
+    let b ← tree_cardinality.infinite row.grade
+    if b
+    then
+      let o ← tree_cardinality_synth.infinite_branch applications rows state
+      match o with
+      | none =>
+        ok (core.result.Result.Err
+          tree_cardinality_synth.Failure.MissingInfiniteBranch)
+      | some evidence => ok (core.result.Result.Ok { row with evidence })
+    else
+      let sw ← tree_cardinality_synth.copy_row row
+      ok (core.result.Result.Ok sw)
+  else
+    let sw ← tree_cardinality_synth.copy_row row
+    ok (core.result.Result.Ok sw)
+
+/-- [rwlog_sorts::tree_cardinality_synth::finish]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 247:4-257:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.finish_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (result : alloc.vec.Vec tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (core.result.Result (alloc.vec.Vec
+    tree_cardinality.StateWitness) tree_cardinality_synth.Failure))
+  := do
+  let i1 := Slice.len rows
+  if state < i1
+  then
+    let sw ← Slice.index_usize rows state
+    let r ←
+      tree_cardinality_synth.finish_row
+        { symbols := s, default := i, application := s1, accepting := s2 } rows
+        state sw
+    match r with
+    | core.result.Result.Ok row =>
+      let result1 ← alloc.vec.Vec.push result row
+      let state1 ← state + 1#usize
+      ok (cont (result1, state1))
+    | core.result.Result.Err reason =>
+      ok (done (core.result.Result.Err reason))
+  else ok (done (core.result.Result.Ok result))
+
+/-- [rwlog_sorts::tree_cardinality_synth::finish]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 247:4-257:5 -/
+@[rust_loop]
+def tree_cardinality_synth.finish_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (result : alloc.vec.Vec tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  loop
+    (fun (result1, state1) => tree_cardinality_synth.finish_loop.body s i s1 s2
+      rows result1 state1)
+    (result, state)
+
+/-- [rwlog_sorts::tree_cardinality_synth::finish]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 244:0-258:1 -/
+@[reducible]
+def tree_cardinality_synth.finish
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  tree_cardinality_synth.finish_loop machine.symbols machine.default
+    machine.application machine.accepting rows (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::generate]: loop body 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 267:4-277:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.generate_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (sweeps : Std.Usize)
+  (rows : alloc.vec.Vec tree_cardinality.StateWitness) (used : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (core.result.Result (alloc.vec.Vec
+    tree_cardinality.StateWitness) tree_cardinality_synth.Failure))
+  := do
+  if used >= sweeps
+  then
+    ok (done (core.result.Result.Err tree_cardinality_synth.Failure.Capacity))
+  else
+    let s3 := alloc.vec.Vec.deref rows
+    let (next, changed) ←
+      tree_cardinality_synth.sweep
+        { symbols := s, default := i, application := s1, accepting := s2 } s3
+    if changed
+    then let used1 ← used + 1#usize
+         ok (cont (next, used1))
+    else
+      let s4 := alloc.vec.Vec.deref next
+      let r ←
+        tree_cardinality_synth.finish
+          { symbols := s, default := i, application := s1, accepting := s2 } s4
+      ok (done r)
+
+/-- [rwlog_sorts::tree_cardinality_synth::generate]: loop 0:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 267:4-277:5 -/
+@[rust_loop]
+def tree_cardinality_synth.generate_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (sweeps : Std.Usize)
+  (rows : alloc.vec.Vec tree_cardinality.StateWitness) (used : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  loop
+    (fun (rows1, used1) => tree_cardinality_synth.generate_loop.body s i s1 s2
+      sweeps rows1 used1)
+    (rows, used)
+
+/-- [rwlog_sorts::tree_cardinality_synth::generate]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 260:0-278:1 -/
+@[reducible]
+def tree_cardinality_synth.generate
+  (machine : tree_automata.Machine)
+  (origins : alloc.vec.Vec tree_cardinality.StateWitness) (sweeps : Std.Usize)
+  :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  tree_cardinality_synth.generate_loop machine.symbols machine.default
+    machine.application machine.accepting sweeps origins 0#usize
+
+/-- [rwlog_sorts::tree_cardinality_synth::synthesize]:
+    Source: 'sorts/src/tree_cardinality_synth.rs', lines 282:0-310:1
+    Visibility: public -/
+def tree_cardinality_synth.synthesize
+  (machine : tree_automata.Machine) (states : Slice Std.Usize)
+  (origins : Slice tree_cardinality.Production)
+  (limits : tree_cardinality_synth.Limits) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  let (symbols, _, applications, accepting) ← tree_automata.parts machine
+  let i := Slice.len states
+  let i1 := Slice.len origins
+  if i != i1
+  then ok (core.result.Result.Err tree_cardinality_synth.Failure.Frontier)
+  else
+    let i2 := Slice.len states
+    let i3 := Slice.len accepting
+    if i2 > i3
+    then ok (core.result.Result.Err tree_cardinality_synth.Failure.Frontier)
+    else
+      let i4 := Slice.len accepting
+      if i4 > limits.verify.states
+      then ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+      else
+        let i5 := Slice.len symbols
+        if i5 > limits.verify.symbols
+        then
+          ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+        else
+          let i6 := Slice.len applications
+          if i6 > limits.verify.pairs
+          then
+            ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+          else
+            let i7 := Slice.len accepting
+            let v ← tree_cardinality_synth.initial states origins i7
+            let r ← tree_cardinality_synth.generate machine v limits.sweeps
+            match r with
+            | core.result.Result.Ok rows =>
+              let s := alloc.vec.Vec.deref rows
+              let r1 ← tree_cardinality.check machine s limits.verify
+              match r1 with
+              | core.result.Result.Ok _ => ok r
+              | core.result.Result.Err reason =>
+                ok (core.result.Result.Err
+                  (tree_cardinality_synth.Failure.Rejected reason))
+            | core.result.Result.Err _ => ok r
 
 end rwlog_sorts

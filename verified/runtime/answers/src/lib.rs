@@ -5,8 +5,8 @@ mod readback;
 
 use rwlog_graph::Arena;
 use rwlog_term::{
-    checks_interned, hop as term_hop, read, Bindings, Equation, Head, Hop, Node, Status, TermId,
-    Unification, View,
+    checks_interned, hop as term_hop, read, take_solved_bindings, Bindings, Equation, Head, Hop,
+    Node, Status, TermId, Unification, View,
 };
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -672,7 +672,7 @@ impl AnswerJob {
             }
             Phase::Match(terms, mut matching) => match matching.resume(arena.nodes(), &mut 1) {
                 Status::Solved => {
-                    let solved = matching.into_bindings().ok_or(AnswerError::Malformed)?;
+                    let solved = take_solved_bindings(matching).ok_or(AnswerError::Malformed)?;
                     Phase::Read(Readback::new(Scope::Bound(solved), terms))
                 }
                 Status::NoSolution => return Ok(JobStep::Ready(None)),
@@ -801,6 +801,36 @@ mod tests {
             &mut arena
         )
         .is_none());
+    }
+
+    #[test]
+    fn matching_and_readback_survive_other_arena_publications() {
+        let mut arena = Arena::new();
+        let x = arena.intern(Node::Var(0));
+        let y = arena.intern(Node::Var(1));
+        let alias = Answer::equation(x, y, &mut arena).unwrap().unwrap();
+        let head = atom(&mut arena, "f");
+        let argument = atom(&mut arena, "a");
+        let value = app(&mut arena, head, argument);
+        let bound = Answer::equation(x, value, &mut arena).unwrap().unwrap();
+        let mut job = AnswerJob::start_join(Arc::new(alias), Arc::new(bound));
+        let mut matching_visits = 0;
+
+        for turn in 0..1000 {
+            matching_visits += usize::from(matches!(&job.phase, Phase::Match(..)));
+            atom(&mut arena, &format!("unrelated-{turn}"));
+            match job.step(&mut arena).unwrap() {
+                JobStep::Pending(next) => job = next,
+                JobStep::Ready(result) => {
+                    assert!(matching_visits > 1);
+                    let row = result.unwrap();
+                    assert_eq!(row.width, 0);
+                    assert_eq!(row.columns, vec![(0, value), (1, value)]);
+                    return;
+                }
+            }
+        }
+        panic!("interleaving unrelated publications should preserve the held join");
     }
 
     #[test]

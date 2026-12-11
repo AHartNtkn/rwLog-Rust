@@ -151,6 +151,11 @@ impl Unification {
     }
 }
 
+/// Move the delayed bindings from a completed, successful match.
+pub fn take_solved_bindings(state: Unification) -> Option<Bindings> {
+    state.into_bindings()
+}
+
 pub fn unify(
     nodes: &[Node],
     bindings: Bindings,

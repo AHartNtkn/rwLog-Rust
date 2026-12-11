@@ -1,3 +1,0 @@
-import RwLogVerified.SynthesisBatch.Start
-import RwLogVerified.SynthesisBatch.Advance
-import RwLogVerified.SynthesisBatch.Coverage

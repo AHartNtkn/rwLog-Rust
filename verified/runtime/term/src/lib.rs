@@ -3,7 +3,7 @@
 mod unify;
 mod view;
 
-pub use unify::{unify, Equation, Status, Unification};
+pub use unify::{take_solved_bindings, unify, Equation, Status, Unification};
 pub use view::{
     checks_interned, hop, read, resolve, Bindings, Error, Head, Hop, Node, TermId, View,
 };

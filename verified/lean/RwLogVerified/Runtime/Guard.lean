@@ -10,7 +10,7 @@ An open observation carries no rejection or simplification claim.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow RwLog
-open rwlog_sorts
+open rwlog_sorts RwLogVerified.Runtime.Sorts
 
 namespace RwLogVerified.Runtime.Guard
 
@@ -124,11 +124,11 @@ open SortRegularAutomata (CommonColumn)
 /-- The first declaration's member column reads the source sort exactly. -/
 theorem checked_column_spec {nm : Option Nat → Sym} (hnm : Function.Injective nm) (sorts : Slice Decl)
     (anchor key : U32) (candidate : Candidate) (common : Slice CommonColumn)
-    (limits : rwlog_core.sort_regular_automata.Limits) (source : Sorts)
+    (limits : rwlog_sorts.sort_regular_automata.Limits) (source : Sorts)
     (faithful : SortDecision.SortsAt nm sorts source) (position : Usize) (column : Column)
     (first : SortAutomataNative.FirstAt sorts.val (fun row => row.name = key) position)
     (selected : candidate.columns.val[position.val]? = some column) :
-    rwlog_core.sort_regular_automata.check sorts anchor candidate common limits ⦃ result =>
+    rwlog_sorts.sort_regular_automata.check sorts anchor candidate common limits ⦃ result =>
       match result with
       | .Ok machine => ∃ valid : TreeAutomataNative.Valid machine,
           Reads source (SortDecision.symbol nm key) column.member.deref

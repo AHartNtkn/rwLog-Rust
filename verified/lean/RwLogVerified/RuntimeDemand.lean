@@ -225,6 +225,23 @@ private theorem shifted_some (cell : Option Cell) (count : Usize) (result : Opti
         obtain rfl := Option.some.inj hNew.symm
         exact works
 
+private theorem shift_present (cell : Option Cell) (count : Usize) (result : Option Cell)
+    (success : shifted cell count = some result) (outer term : Usize)
+    (member : (outer, term) ∈ cell.toList) :
+    ∃ body, (body, term) ∈ result.toList ∧ body.val = outer.val + count.val := by
+  rcases cell with _ | ⟨slot, value⟩
+  · simp at member
+  · simp only [Option.toList_some, List.mem_singleton, Prod.mk.injEq] at member
+    obtain ⟨rfl, rfl⟩ := member
+    have checked := Usize.checked_add_bv_spec outer count
+    cases added : outer.checked_add count with
+    | none => simp [shifted, added] at success
+    | some body =>
+      simp [shifted, added] at success
+      subst result
+      rw [added] at checked
+      exact ⟨body, by simp, checked.2.1⟩
+
 private theorem shifted_failed (cell : Option Cell) (count : Usize)
     (failure : shifted cell count = none) :
     ∃ slot term, cell = some (slot, term) ∧ Usize.max < slot.val + count.val := by
@@ -236,12 +253,15 @@ private theorem shifted_failed (cell : Option Cell) (count : Usize)
 
 /-- Shift both cells past the hidden prefix. The absent result is an
 arithmetic overflow, independent of whether the denoted demand is empty. -/
-theorem into_hidden_body_spec (key : Key) (count : Usize) (normal : Normal key) :
+theorem into_hidden_body_records_spec (key : Key) (count : Usize) (normal : Normal key) :
     demand.into_hidden_body key count ⦃ out =>
       match out with
       | none => ∃ slot term, (slot, term) ∈ cells key ∧ Usize.max < slot.val + count.val
-      | some body => Normal body ∧ ∀ slot term, (slot, term) ∈ cells body ↔
-          ∃ parent, (parent, term) ∈ cells key ∧ slot.val = parent.val + count.val ⦄ := by
+      | some body => Normal body ∧
+          (∀ slot term, (slot, term) ∈ cells body →
+            ∃ parent, (parent, term) ∈ cells key ∧ slot.val = parent.val + count.val) ∧
+          (∀ parent term, (parent, term) ∈ cells key →
+            ∃ slot, (slot, term) ∈ cells body ∧ slot.val = parent.val + count.val) ⦄ := by
   simp only [demand.into_hidden_body, shifted_eq, Std.bind_ok]
   cases first : shifted key.first count with
   | none =>
@@ -258,19 +278,38 @@ theorem into_hidden_body_spec (key : Key) (count : Usize) (normal : Normal key) 
       simp only [WP.spec_ok]
       obtain ⟨specFirst, shFirst, noneFirst⟩ := shifted_some key.first count firstCell first
       obtain ⟨specSecond, shSecond, noneSecond⟩ := shifted_some key.second count secondCell second
-      refine ⟨?_, ?_⟩
+      refine ⟨?_, ?_, ?_⟩
       · rcases key with ⟨beforeFirst, beforeSecond⟩
         cases beforeFirst <;> cases beforeSecond <;> cases firstCell <;> cases secondCell <;>
           simp_all [Normal]
-      · intro slot term
-        simp only [cells, List.mem_append, specFirst, specSecond]
-        constructor
-        · rintro (⟨parent, fromFirst, eq⟩ | ⟨parent, fromSecond, eq⟩)
-          · exact ⟨parent, Or.inl fromFirst, eq⟩
-          · exact ⟨parent, Or.inr fromSecond, eq⟩
-        · rintro ⟨parent, (fromFirst | fromSecond), eq⟩
-          · exact Or.inl ⟨parent, fromFirst, eq⟩
-          · exact Or.inr ⟨parent, fromSecond, eq⟩
+      · intro slot term membership
+        rcases List.mem_append.mp membership with fromFirst | fromSecond
+        · obtain ⟨parent, inside, eq⟩ := (specFirst slot term).mp fromFirst
+          exact ⟨parent, List.mem_append.mpr (Or.inl inside), eq⟩
+        · obtain ⟨parent, inside, eq⟩ := (specSecond slot term).mp fromSecond
+          exact ⟨parent, List.mem_append.mpr (Or.inr inside), eq⟩
+      · intro parent term membership
+        rcases List.mem_append.mp membership with inFirst | inSecond
+        · obtain ⟨slot, inside, eq⟩ := shift_present key.first count firstCell first parent term inFirst
+          exact ⟨slot, List.mem_append.mpr (Or.inl inside), eq⟩
+        · obtain ⟨slot, inside, eq⟩ := shift_present key.second count secondCell second parent term inSecond
+          exact ⟨slot, List.mem_append.mpr (Or.inr inside), eq⟩
+
+theorem into_hidden_body_spec (key : Key) (count : Usize) (normal : Normal key) :
+    demand.into_hidden_body key count ⦃ out =>
+      match out with
+      | none => ∃ slot term, (slot, term) ∈ cells key ∧ Usize.max < slot.val + count.val
+      | some body => Normal body ∧ ∀ slot term, (slot, term) ∈ cells body ↔
+          ∃ parent, (parent, term) ∈ cells key ∧ slot.val = parent.val + count.val ⦄ := by
+  step with into_hidden_body_records_spec key count normal as ⟨out, record⟩
+  cases out with
+  | none => exact record
+  | some body =>
+    refine ⟨record.1, fun slot term => ⟨record.2.1 slot term, ?_⟩⟩
+    rintro ⟨parent, present, eq⟩
+    obtain ⟨inserted, inside, exactSlot⟩ := record.2.2 parent term present
+    have same : inserted = slot := UScalar.val_eq_imp _ _ (exactSlot.trans eq.symm)
+    exact same ▸ inside
 
 private def sharedCell (key : Key) (cell : Option Cell) : Option Cell :=
   match cell with
