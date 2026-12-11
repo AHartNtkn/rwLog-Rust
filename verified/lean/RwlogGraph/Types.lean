@@ -20,12 +20,29 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_term::view::Node]
+    Source: 'term/src/view.rs', lines 4:0-4:13
+    Name pattern: [rwlog_term::view::Node]
+    Visibility: public -/
+@[rust_type "rwlog_term::view::Node"]
+inductive rwlog_term.view.Node where
+| Var : Std.Usize → rwlog_term.view.Node
+| Sym : Std.Usize → rwlog_term.view.Node
+| App : Std.Usize → Std.Usize → rwlog_term.view.Node
+
 /-- [rwlog_graph::demand::GroundKey]
     Source: 'graph/src/demand.rs', lines 10:0-13:1
     Visibility: public -/
 structure demand.GroundKey where
   first : Option (Std.Usize × Std.Usize)
   second : Option (Std.Usize × Std.Usize)
+
+/-- [rwlog_graph::demand::Slots]
+    Source: 'graph/src/demand.rs', lines 167:0-170:1 -/
+@[discriminant isize]
+inductive demand.Slots where
+| Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
+| Unknown : demand.Slots
 
 /-- Trait declaration: [rwlog_graph::lowering::TermSink]
     Source: 'graph/src/lowering.rs', lines 13:0-17:1 -/

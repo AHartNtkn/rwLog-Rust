@@ -1,10 +1,14 @@
 //! The single agenda and shared demand tables for compiled rwLog plans.
 
 use crate::join_index::{Candidates, HeadIndex, HeadKey};
-use crate::validation::{ConstraintJob, ConstraintStep, PreparedSorts};
-use rwlog_agenda::{
-    classify, consume_cursor, dispatch_ticket, join_prefix, resume_prefix, Lifecycle, Outstanding,
+use crate::row_constraints::{ReductionStep, RowReduction};
+use crate::validation::PreparedSorts;
+use rwlog_agenda::delivery::{
+    commit_publication, consume_reader, register, wake_reader, DeliveryError,
+    Publication as Published, Reader,
 };
+use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
+use rwlog_agenda::{classify, join_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::demand::{into_call, into_hidden_body, narrow};
 use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
@@ -21,6 +25,15 @@ pub enum EngineError {
     ConstraintKernel,
     Capacity,
     UnscheduledWork,
+}
+
+impl From<DeliveryError> for EngineError {
+    fn from(error: DeliveryError) -> Self {
+        match error {
+            DeliveryError::Invalid => Self::InvalidTask,
+            DeliveryError::Capacity => Self::Capacity,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -177,13 +190,6 @@ pub(crate) struct StepRecord {
     pub outstanding_after: Outstanding,
 }
 
-#[derive(Clone, Copy)]
-struct Reader {
-    consumer: Consumer,
-    next: usize,
-    queued: bool,
-}
-
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum KeyCell {
     Width(usize),
@@ -208,7 +214,7 @@ struct Table {
     inputs: Option<[usize; 2]>,
     rows: AnswerFamily,
     index: Vec<IndexNode>,
-    readers: Vec<Reader>,
+    readers: Vec<Reader<Consumer>>,
     left_seen: usize,
     right_seen: usize,
     left_index: HeadIndex,
@@ -244,11 +250,7 @@ struct Reduction {
     node: usize,
     #[cfg(test)]
     id: u64,
-    width: usize,
-    columns: Vec<(usize, TermId)>,
-    remaining: std::vec::IntoIter<TermId>,
-    retained: Vec<TermId>,
-    current: Option<(TermId, ConstraintJob)>,
+    state: RowReduction,
 }
 
 struct JoinWork {
@@ -303,11 +305,6 @@ impl Work {
     }
 }
 
-struct Pending {
-    ticket: u64,
-    work: Work,
-}
-
 /// One arena and one table per demanded instruction and normalized restriction.
 /// The engine does not clone the program, its arena, or accumulated tables.
 pub struct Engine {
@@ -316,7 +313,7 @@ pub struct Engine {
     root: Option<usize>,
     table_ids: HashMap<Demand, usize>,
     tables: Vec<Table>,
-    pending: VecDeque<Pending>,
+    pending: VecDeque<Ticketed<Work>>,
     first_ticket: u64,
     next_ticket: u64,
     outstanding: Outstanding,
@@ -389,13 +386,13 @@ impl Engine {
         if self.failure.is_some() {
             return None;
         }
-        let Pending { ticket, work } = self.pending.pop_front()?;
-        let result = match dispatch_ticket(self.first_ticket, self.next_ticket, ticket) {
-            Some(next) => {
+        let result = match dispatch_front(&mut self.pending, self.first_ticket, self.next_ticket) {
+            Dispatched::Idle => return None,
+            Dispatched::Invalid => Err(EngineError::InvalidTask),
+            Dispatched::Ready { next, work } => {
                 self.first_ticket = next;
                 self.dispatch(work)
             }
-            None => Err(EngineError::InvalidTask),
         };
         let effect = match result {
             Ok(effect) => effect,
@@ -441,9 +438,8 @@ impl Engine {
     }
 
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
-        let ticket = self.next_ticket;
-        self.next_ticket = ticket.checked_add(1).ok_or(EngineError::Capacity)?;
-        self.pending.push_back(Pending { ticket, work });
+        self.next_ticket =
+            schedule(&mut self.pending, self.next_ticket, work).ok_or(EngineError::Capacity)?;
         Ok(())
     }
 
@@ -495,25 +491,23 @@ impl Engine {
             .tables
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
-        let reader = table.readers.len();
         let retained = table.rows.len();
-        let queued = retained > 0;
-        self.outstanding.deliveries = self
-            .outstanding
-            .deliveries
-            .checked_add(retained)
-            .ok_or(EngineError::Capacity)?;
-        table.readers.push(Reader {
+        let registered = register(
+            &mut table.readers,
+            retained,
             consumer,
-            next: 0,
-            queued,
-        });
-        if queued {
-            self.enqueue(TaskTag::Consume { source, reader })?;
+            self.outstanding.deliveries,
+        )?;
+        self.outstanding.deliveries = registered.debt;
+        if registered.queued {
+            self.enqueue(TaskTag::Consume {
+                source,
+                reader: registered.reader,
+            })?;
         }
         Ok(Registration {
             source,
-            reader,
+            reader: registered.reader,
             consumer,
             retained,
         })
@@ -580,11 +574,7 @@ impl Engine {
             node,
             #[cfg(test)]
             id: self.next_ticket,
-            width: row.width,
-            columns: row.columns,
-            remaining: row.constraints.into_iter(),
-            retained: Vec::new(),
-            current: None,
+            state: RowReduction::new(row),
         }))
     }
 
@@ -631,50 +621,45 @@ impl Engine {
         }
     }
 
-    fn reduce(&mut self, mut reduction: Reduction) -> Result<StepEffect, EngineError> {
-        if let Some((term, mut job)) = reduction.current.take() {
-            let mut allowance = 1;
-            let status = job
-                .advance(&self.sorts, &self.plan.arena, &mut allowance)
-                .map_err(|_| EngineError::ConstraintKernel)?;
-            match status {
-                ConstraintStep::Pending => reduction.current = Some((term, job)),
-                ConstraintStep::Residual => reduction.retained.push(term),
-                ConstraintStep::Holds(true) => {}
-                ConstraintStep::Holds(false) => {
-                    self.outstanding.reductions = self
-                        .outstanding
-                        .reductions
-                        .checked_sub(1)
-                        .ok_or(EngineError::InvalidTask)?;
-                    return Ok(StepEffect::ReductionReady { candidate: false });
-                }
+    fn reduce(&mut self, reduction: Reduction) -> Result<StepEffect, EngineError> {
+        let Reduction {
+            node,
+            #[cfg(test)]
+            id,
+            state,
+        } = reduction;
+        match state
+            .step(&self.sorts, &self.plan.arena)
+            .map_err(|_| EngineError::ConstraintKernel)?
+        {
+            ReductionStep::Pending(state) => {
+                self.push(Work::Reduce(Reduction {
+                    node,
+                    #[cfg(test)]
+                    id,
+                    state,
+                }))?;
+                Ok(StepEffect::ReductionPending)
             }
-        } else if let Some(term) = reduction.remaining.next() {
-            reduction.current = Some((term, self.sorts.start_constraint(term)));
-        } else {
-            self.outstanding.reductions = self
-                .outstanding
-                .reductions
-                .checked_sub(1)
-                .ok_or(EngineError::InvalidTask)?;
-            self.start_publication(
-                reduction.node,
-                Arc::new(Answer {
-                    width: reduction.width,
-                    columns: reduction.columns,
-                    constraints: reduction.retained,
-                }),
-            )?;
-            return Ok(StepEffect::ReductionReady { candidate: true });
+            ReductionStep::Ready(row) => {
+                self.outstanding.reductions = self
+                    .outstanding
+                    .reductions
+                    .checked_sub(1)
+                    .ok_or(EngineError::InvalidTask)?;
+                let candidate = row.is_some();
+                if let Some(answer) = row {
+                    self.start_publication(node, Arc::new(answer))?;
+                }
+                Ok(StepEffect::ReductionReady { candidate })
+            }
         }
-        self.push(Work::Reduce(reduction))?;
-        Ok(StepEffect::ReductionPending)
     }
 
     fn key_answer(key: GroundKey) -> Answer {
         Answer {
             width: 0,
+            visible_width: 0,
             columns: key.bindings().collect(),
             constraints: Vec::new(),
         }
@@ -818,37 +803,31 @@ impl Engine {
                 None => (None, PublishPhase::Finish),
             },
             PublishPhase::Finish => {
-                self.outstanding.publications = self
-                    .outstanding
-                    .publications
-                    .checked_sub(1)
-                    .ok_or(EngineError::InvalidTask)?;
                 let leaf = table
                     .index
                     .get_mut(work.path)
                     .ok_or(EngineError::InvalidTask)?;
-                if leaf.row.is_some() {
+                let committed = commit_publication(
+                    &mut table.rows,
+                    &mut leaf.row,
+                    table.readers.len(),
+                    work.row,
+                    self.outstanding,
+                )?;
+                self.outstanding = committed.updated;
+                let Published::Appended { row, readers } = committed.publication else {
                     return Ok(StepEffect::Duplicate);
-                }
-                let limit = table.readers.len();
-                self.outstanding.deliveries = self
-                    .outstanding
-                    .deliveries
-                    .checked_add(limit)
-                    .ok_or(EngineError::Capacity)?;
-                let index = table.rows.len();
-                leaf.row = Some(index);
-                table.rows.push(work.row);
-                if limit > 0 {
+                };
+                if readers > 0 {
                     self.enqueue(TaskTag::Wake {
                         source: work.node,
                         next: 0,
-                        limit,
+                        limit: readers,
                     })?;
                 }
                 return Ok(StepEffect::Published(RowId {
                     node: work.node,
-                    index,
+                    index: row,
                 }));
             }
         };
@@ -878,26 +857,23 @@ impl Engine {
             .tables
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
-        if next >= limit || limit > table.readers.len() {
-            return Err(EngineError::InvalidTask);
-        }
-        let reader = &mut table.readers[next];
-        let armed = !reader.queued && reader.next < table.rows.len();
-        if armed {
-            reader.queued = true;
+        let outcome = wake_reader(&mut table.readers, table.rows.len(), next, limit)?;
+        if outcome.armed {
             self.enqueue(TaskTag::Consume {
                 source,
                 reader: next,
             })?;
         }
-        if let Some(after) = resume_prefix(next, limit) {
+        if let Some(after) = outcome.successor {
             self.enqueue(TaskTag::Wake {
                 source,
                 next: after,
                 limit,
             })?;
         }
-        Ok(StepEffect::Woke { armed })
+        Ok(StepEffect::Woke {
+            armed: outcome.armed,
+        })
     }
 
     fn arrive(
@@ -978,24 +954,16 @@ impl Engine {
             .tables
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
-        let reader = table
-            .readers
-            .get_mut(reader_id)
-            .ok_or(EngineError::InvalidTask)?;
-        if !reader.queued {
-            return Err(EngineError::InvalidTask);
-        }
-        let position =
-            consume_cursor(reader.next, table.rows.len()).ok_or(EngineError::InvalidTask)?;
+        let outcome = consume_reader(
+            &mut table.readers,
+            table.rows.len(),
+            reader_id,
+            self.outstanding.deliveries,
+        )?;
+        let position = outcome.position;
+        let consumer = table.readers[reader_id].route;
         let row = Arc::clone(&table.rows[position.row]);
-        let consumer = reader.consumer;
-        reader.next = position.next;
-        reader.queued = position.more;
-        self.outstanding.deliveries = self
-            .outstanding
-            .deliveries
-            .checked_sub(1)
-            .ok_or(EngineError::InvalidTask)?;
+        self.outstanding.deliveries = outcome.debt;
         let id = RowId {
             node: source,
             index: position.row,

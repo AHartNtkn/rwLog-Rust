@@ -5,16 +5,18 @@ import RwLogVerified.Runtime.Term.Occurs
 namespace RwLogVerified.Runtime.Term
 
 open Aeneas Aeneas.Std Result rwlog_term RwLog
+
+variable {M : Type} (impl : unify.OccursMemo M)
 open RwLog (Pat)
 
-inductive Compared (nodes : Slice Node) (symbol : Nat → Sym) (before : KernelState) (θ : Nat → Pat)
-    (a b : Pat) : Phase → KernelState → Prop where
+inductive Compared (nodes : Slice Node) (symbol : Nat → Sym) (before : KernelState M) (θ : Nat → Pat)
+    (a b : Pat) : Phase → KernelState M → Prop where
   | equal (same : a = b) : Compared nodes symbol before θ a b .Pending before
-  | assign {target : Usize} {rhs : View} {t : Pat} {scratch : alloc.vec.Vec View}
+  | assign {target : Usize} {rhs : View} {t : Pat} {scratch : alloc.vec.Vec ScanFrame}
       (term : TermAt nodes symbol before.bindings.val.length rhs t)
       (orientation : (a = .var target.val ∧ b = t) ∨ (b = .var target.val ∧ a = t))
       (inside : target.val < before.bindings.val.length) (unused : slot before.bindings.val target.val = none)
-      (nontrivial : t.bind θ ≠ .var target.val) (single : scratch.val = [rhs]) :
+      (nontrivial : t.bind θ ≠ .var target.val) (single : scratch.val = [.Visit rhs]) :
       Compared nodes symbol before θ a b (.Occurs target rhs) { before with occurs := scratch }
   | decompose {l r u v : View} {la lb ra rb : Pat} {pending : alloc.vec.Vec (View × View)}
       (shapeA : a = .app la lb) (shapeB : b = .app ra rb)
@@ -50,27 +52,27 @@ private theorem app_pattern {nodes : Slice Node} {symbol : Nat → Sym} {binding
   exact ⟨a, b, term_unique read (.app known.1 ha hb), ha, hb⟩
 
 theorem compare_spec (nodes : Slice Node) (symbol : Nat → Sym) (injective : Function.Injective symbol)
-    (before : KernelState) (θ : Nat → Pat) (left right : View) (headL headR : Head) (a b : Pat)
+    (before : KernelState M) (θ : Nat → Pat) (left right : View) (headL headR : Head) (a b : Pat)
     (model : Model nodes symbol before.bindings.val.length before.bindings.val θ)
     (readyL : Ready nodes before.bindings.deref left headL) (readyR : Ready nodes before.bindings.deref right headR)
     (termL : TermAt nodes symbol before.bindings.val.length left a)
     (termR : TermAt nodes symbol before.bindings.val.length right b)
     (empty : before.occurs.val = []) (room : before.pending.val.length + 2 ≤ Usize.max) :
-    before.compare left headL right headR ⦃ phase after => Compared nodes symbol before θ a b phase after ⦄ := by
+    unify.Unification.compare impl before left headL right headR ⦃ phase after => Compared nodes symbol before θ a b phase after ⦄ := by
   have readL : TermAt nodes symbol before.bindings.deref.val.length left a := by simpa only [deref_list]
   have readR : TermAt nodes symbol before.bindings.deref.val.length right b := by simpa only [deref_list]
   have scratchRoom : before.occurs.val.length < Usize.max := by rw [empty]; scalar_tac
   have bindLeft (x : Usize) (root : Ready nodes before.bindings.deref left (.Var x))
-      (different : b.bind θ ≠ .var x.val) (scratch : alloc.vec.Vec View)
-      (pushed : scratch.val = before.occurs.val ++ [right]) :
+      (different : b.bind θ ≠ .var x.val) (scratch : alloc.vec.Vec ScanFrame)
+      (pushed : scratch.val = before.occurs.val ++ [.Visit right]) :
       Compared nodes symbol before θ a b (.Occurs x right) { before with occurs := scratch } := by
     obtain ⟨inside, unused⟩ := free_slot root
     exact .assign termR (.inl ⟨variable_pattern root readL, rfl⟩)
       (by simpa only [deref_list] using inside) (by simpa only [deref_list] using unused) different
       (by simpa only [empty, List.nil_append] using pushed)
   have bindRight (y : Usize) (root : Ready nodes before.bindings.deref right (.Var y))
-      (different : a.bind θ ≠ .var y.val) (scratch : alloc.vec.Vec View)
-      (pushed : scratch.val = before.occurs.val ++ [left]) :
+      (different : a.bind θ ≠ .var y.val) (scratch : alloc.vec.Vec ScanFrame)
+      (pushed : scratch.val = before.occurs.val ++ [.Visit left]) :
       Compared nodes symbol before θ a b (.Occurs y left) { before with occurs := scratch } := by
     obtain ⟨inside, unused⟩ := free_slot root
     exact .assign termL (.inr ⟨variable_pattern root readR, rfl⟩)
@@ -97,20 +99,20 @@ theorem compare_spec (nodes : Slice Node) (symbol : Nat → Sym) (injective : Fu
           have nontrivial : b.bind θ ≠ .var x.val := by
             rw [variableY, RwLog.Term.bind_var, model.identity y.val unused]
             exact fun equality => different (UScalar.eq_of_val_eq (RwLog.Term.var.inj equality).symm)
-          step with alloc.vec.Vec.push_spec before.occurs right scratchRoom as ⟨stack, stored⟩
+          step with alloc.vec.Vec.push_spec before.occurs (.Visit right) scratchRoom as ⟨stack, stored⟩
           exact bindLeft x readyL nontrivial stack stored
       | Sym y =>
-        step with alloc.vec.Vec.push_spec before.occurs right scratchRoom as ⟨stack, stored⟩
+        step with alloc.vec.Vec.push_spec before.occurs (.Visit right) scratchRoom as ⟨stack, stored⟩
         exact bindLeft x readyL (by rw [symbol_pattern readyR readR]; simp) stack stored
       | App u v =>
         obtain ⟨c, d, shape, _, _⟩ := app_pattern readyR readR
-        step with alloc.vec.Vec.push_spec before.occurs right scratchRoom as ⟨stack, stored⟩
+        step with alloc.vec.Vec.push_spec before.occurs (.Visit right) scratchRoom as ⟨stack, stored⟩
         exact bindLeft x readyL (by rw [shape]; simp) stack stored
     | Sym x =>
       have shapeL := symbol_pattern readyL readL
       cases headR with
       | Var y =>
-        step with alloc.vec.Vec.push_spec before.occurs left scratchRoom as ⟨stack, stored⟩
+        step with alloc.vec.Vec.push_spec before.occurs (.Visit left) scratchRoom as ⟨stack, stored⟩
         exact bindRight y readyR (by rw [shapeL]; simp) stack stored
       | Sym y =>
         have shapeR := symbol_pattern readyR readR
@@ -131,7 +133,7 @@ theorem compare_spec (nodes : Slice Node) (symbol : Nat → Sym) (injective : Fu
       obtain ⟨a₁, a₂, shapeL, firstL, secondL⟩ := app_pattern readyL readL
       cases headR with
       | Var y =>
-        step with alloc.vec.Vec.push_spec before.occurs left scratchRoom as ⟨stack, stored⟩
+        step with alloc.vec.Vec.push_spec before.occurs (.Visit left) scratchRoom as ⟨stack, stored⟩
         exact bindRight y readyR (by rw [shapeL]; simp) stack stored
       | Sym y =>
         have shapeR := symbol_pattern readyR readR

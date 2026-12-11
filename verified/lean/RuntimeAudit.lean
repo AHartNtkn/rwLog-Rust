@@ -68,3 +68,27 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeValidation.check_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeValidation.check_wellFormed_spec
+
+/-- info: 'RwLogVerified.RuntimeMetadata.source_metadata_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMetadata.source_metadata_spec
+
+/-- info: 'RwLogVerified.RuntimeDelivery.commit_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.commit_publication_spec
+
+/-- info: 'RwLogVerified.RuntimeDelivery.consume_reader_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.consume_reader_spec
+
+/-- info: 'RwLogVerified.RuntimeQueue.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.dispatch_spec
+
+/-- info: 'RwLogVerified.Runtime.HiddenSorts.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.step_spec
+
+/-- info: 'RwLogVerified.Runtime.HiddenSorts.finished_exact' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.finished_exact
+
+/-- info: 'RwLogAnswers.SortProjection.project_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SortProjection.project_exact
+
+/-- info: 'RwLogAnswers.OccursBudget.bounded_occurs_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.OccursBudget.bounded_occurs_pulse

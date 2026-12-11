@@ -64,3 +64,45 @@ pub fn column_empty(column: &[bool]) -> bool {
 pub fn ground_different(left: usize, right: usize) -> bool {
     left != right
 }
+
+#[derive(Clone, Copy)]
+pub enum HiddenGroupStep {
+    Continue { state: usize, guard: usize },
+    Witness,
+    Empty,
+    Invalid,
+}
+
+/// Test one sort membership bit for one hidden variable's intersection.
+pub fn hidden_group_step(
+    members: &[Vec<bool>],
+    columns: &[usize],
+    width: usize,
+    state: usize,
+    test: usize,
+) -> HiddenGroupStep {
+    if state >= width {
+        return HiddenGroupStep::Empty;
+    }
+    let Some(&column) = columns.get(test) else {
+        return HiddenGroupStep::Invalid;
+    };
+    let Some(row) = members.get(column) else {
+        return HiddenGroupStep::Invalid;
+    };
+    let Some(&accepted) = row.get(state) else {
+        return HiddenGroupStep::Invalid;
+    };
+    if !accepted {
+        return HiddenGroupStep::Continue {
+            state: state + 1,
+            guard: 0,
+        };
+    }
+    let next = test + 1;
+    if next == columns.len() {
+        HiddenGroupStep::Witness
+    } else {
+        HiddenGroupStep::Continue { state, guard: next }
+    }
+}

@@ -436,10 +436,19 @@ impl PreparedSorts {
             .unwrap_or(0)
     }
 
-    fn sort_column(&self, symbol: SymbolId) -> Option<usize> {
+    pub(crate) fn sort_column(&self, symbol: SymbolId) -> Option<usize> {
         u32::try_from(symbol)
             .ok()
             .and_then(|code| self.names.get(&code).copied())
+    }
+
+    pub(crate) fn hidden_group_step(
+        &self,
+        columns: &[usize],
+        state: usize,
+        guard: usize,
+    ) -> guard::HiddenGroupStep {
+        guard::hidden_group_step(&self.members, columns, self.width, state, guard)
     }
 
     fn apply_state(&self, left: usize, right: usize) -> usize {

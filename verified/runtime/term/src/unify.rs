@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::view::{charge, hop, Bindings, Head, Hop, Node, View};
 
 pub type Equation = (View, View);
@@ -30,22 +32,68 @@ enum Phase {
     Done(Status),
 }
 
+/// The extracted kernel uses these four exact set operations on scoped views.
+#[doc(hidden)]
+pub trait OccursMemo {
+    fn empty() -> Self;
+    fn contains(&self, candidate: View) -> bool;
+    fn remember(&mut self, candidate: View);
+    fn discard_one(&mut self) -> bool;
+}
+
+#[doc(hidden)]
+#[derive(Clone, Default)]
+pub struct NativeMemo(BTreeSet<(usize, usize)>);
+
+impl OccursMemo for NativeMemo {
+    fn empty() -> Self {
+        Self::default()
+    }
+
+    fn contains(&self, candidate: View) -> bool {
+        self.0.contains(&(candidate.term, candidate.offset))
+    }
+
+    fn remember(&mut self, candidate: View) {
+        self.0.insert((candidate.term, candidate.offset));
+    }
+
+    fn discard_one(&mut self) -> bool {
+        self.0.pop_first().is_some()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ScanFrame {
+    Visit(View),
+    // The children are discharged before this marker records absence.
+    Finish(View),
+}
+
 /// An owned matching attempt. Reuse the same immutable arena when resuming.
 #[derive(Clone)]
-pub struct Unification {
+pub struct Unification<M = NativeMemo> {
     bindings: Bindings,
     pending: Vec<Equation>,
-    occurs: Vec<View>,
+    occurs: Vec<ScanFrame>,
     phase: Phase,
+    memo: M,
 }
 
 impl Unification {
     pub fn new(bindings: Bindings, equations: Vec<Equation>) -> Self {
+        Self::with_memo(bindings, equations)
+    }
+}
+
+impl<M: OccursMemo> Unification<M> {
+    fn with_memo(bindings: Bindings, equations: Vec<Equation>) -> Self {
         Self {
             bindings,
             pending: equations,
             occurs: Vec::new(),
             phase: Phase::Pending,
+            memo: M::empty(),
         }
     }
 
@@ -70,11 +118,11 @@ impl Unification {
         match (left_head, right_head) {
             (Head::Var(x), Head::Var(y)) if x == y => Phase::Pending,
             (Head::Var(x), _) => {
-                self.occurs.push(right);
+                self.occurs.push(ScanFrame::Visit(right));
                 Phase::Occurs(x, right)
             }
             (_, Head::Var(y)) => {
-                self.occurs.push(left);
+                self.occurs.push(ScanFrame::Visit(left));
                 Phase::Occurs(y, left)
             }
             (Head::Sym(x), Head::Sym(y)) if x == y => Phase::Pending,
@@ -90,25 +138,44 @@ impl Unification {
     fn scan_occurs(&mut self, nodes: &[Node], slot: usize, rhs: View) -> Phase {
         match take_last(&mut self.occurs) {
             None => {
+                // Clear one memo node per credit so the next binding starts fresh
+                // without a single unbounded clear operation.
+                if self.memo.discard_one() {
+                    return Phase::Occurs(slot, rhs);
+                }
                 self.bindings[slot] = Some(rhs);
                 Phase::Pending
             }
-            Some(candidate) => match hop(nodes, &self.bindings, candidate) {
-                Ok(Hop::Link(next)) => {
-                    self.occurs.push(next);
-                    Phase::Occurs(slot, rhs)
+            Some(ScanFrame::Finish(candidate)) => {
+                self.memo.remember(candidate);
+                Phase::Occurs(slot, rhs)
+            }
+            Some(ScanFrame::Visit(candidate)) => {
+                if self.memo.contains(candidate) {
+                    return Phase::Occurs(slot, rhs);
                 }
-                Ok(Hop::Ready(Head::Var(found))) if found == slot => {
-                    Phase::Done(Status::NoSolution)
+                match hop(nodes, &self.bindings, candidate) {
+                    Ok(Hop::Link(next)) => {
+                        self.occurs.push(ScanFrame::Finish(candidate));
+                        self.occurs.push(ScanFrame::Visit(next));
+                        Phase::Occurs(slot, rhs)
+                    }
+                    Ok(Hop::Ready(Head::Var(found))) if found == slot => {
+                        Phase::Done(Status::NoSolution)
+                    }
+                    Ok(Hop::Ready(Head::App(left, right))) => {
+                        self.occurs.push(ScanFrame::Finish(candidate));
+                        self.occurs.push(ScanFrame::Visit(right));
+                        self.occurs.push(ScanFrame::Visit(left));
+                        Phase::Occurs(slot, rhs)
+                    }
+                    Ok(Hop::Ready(_)) => {
+                        self.memo.remember(candidate);
+                        Phase::Occurs(slot, rhs)
+                    }
+                    Err(_) => Phase::Done(Status::Malformed),
                 }
-                Ok(Hop::Ready(Head::App(left, right))) => {
-                    self.occurs.push(right);
-                    self.occurs.push(left);
-                    Phase::Occurs(slot, rhs)
-                }
-                Ok(Hop::Ready(_)) => Phase::Occurs(slot, rhs),
-                Err(_) => Phase::Done(Status::Malformed),
-            },
+            }
         }
     }
 
@@ -134,7 +201,7 @@ impl Unification {
     }
 
     /// Advance one phase transition per work credit. A pause retains the
-    /// current equation, root walk, or occurs-check stack.
+    /// current equation, root walk, or occurs-check stack and memo.
     pub fn resume(&mut self, nodes: &[Node], work: &mut usize) -> Status {
         while let Phase::Pending | Phase::Left(..) | Phase::Right(..) | Phase::Occurs(..) =
             self.phase
@@ -151,8 +218,7 @@ impl Unification {
     }
 }
 
-/// Move the delayed bindings from a completed, successful match.
-pub fn take_solved_bindings(state: Unification) -> Option<Bindings> {
+pub fn take_solved_bindings<M: OccursMemo>(state: Unification<M>) -> Option<Bindings> {
     state.into_bindings()
 }
 
@@ -162,7 +228,16 @@ pub fn unify(
     equations: Vec<Equation>,
     work: &mut usize,
 ) -> (Unification, Status) {
-    let mut state = Unification::new(bindings, equations);
+    unify_with_memo::<NativeMemo>(nodes, bindings, equations, work)
+}
+
+fn unify_with_memo<M: OccursMemo>(
+    nodes: &[Node],
+    bindings: Bindings,
+    equations: Vec<Equation>,
+    work: &mut usize,
+) -> (Unification<M>, Status) {
+    let mut state = Unification::with_memo(bindings, equations);
     let status = state.resume(nodes, work);
     (state, status)
 }
@@ -176,17 +251,17 @@ mod tests {
         View { term, offset }
     }
 
-    fn resume_one_at_a_time(state: &mut Unification, nodes: &[Node]) -> Status {
-        for _ in 0..128 {
+    fn resume_one_at_a_time(state: &mut Unification, nodes: &[Node], cap: usize) -> Status {
+        for _ in 0..cap {
             let mut work = 1;
             let result = state.resume(nodes, &mut work);
+            assert_eq!(work, 0);
             if result != Status::Paused {
                 return result;
             }
-            assert_eq!(work, 0);
             assert!(state.solved_bindings().is_none());
         }
-        panic!("the finite example did not finish");
+        panic!("the example did not finish within the work cap");
     }
 
     #[test]
@@ -196,7 +271,10 @@ mod tests {
         let y = view(0, 1);
         let atom = view(1, 0);
         let mut state = Unification::new(vec![None; 2], vec![(y, atom), (x, y)]);
-        assert_eq!(resume_one_at_a_time(&mut state, &nodes), Status::Solved);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 128),
+            Status::Solved
+        );
         let bindings = state.into_bindings().unwrap();
         assert_eq!(bindings, [Some(y), Some(atom)]);
         let mut work = 3;
@@ -211,7 +289,10 @@ mod tests {
         let y = view(0, 1);
         let wrapped_y = view(2, 1);
         let mut state = Unification::new(vec![None; 2], vec![(x, wrapped_y), (x, y)]);
-        assert_eq!(resume_one_at_a_time(&mut state, &nodes), Status::NoSolution);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 128),
+            Status::NoSolution
+        );
         assert_eq!(state.resume(&nodes, &mut 0), Status::NoSolution);
         assert!(state.into_bindings().is_none());
     }
@@ -222,7 +303,76 @@ mod tests {
         assert_eq!(read(&nodes, view(0, usize::MAX), 2), Err(Error::Malformed));
         assert_eq!(read(&nodes, view(1, 0), 2), Err(Error::Malformed));
         let mut state = Unification::new(vec![None; 2], vec![(view(1, 0), view(2, 0))]);
-        assert_eq!(resume_one_at_a_time(&mut state, &nodes), Status::Malformed);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 128),
+            Status::Malformed
+        );
+    }
+
+    fn repeated_ground_context(depth: usize) -> (Vec<Node>, usize) {
+        let mut nodes = vec![Node::Var(0), Node::Var(1), Node::Sym(7)];
+        let mut root = 2;
+        for _ in 0..depth {
+            nodes.push(Node::App(root, root));
+            root += 1;
+        }
+        (nodes, root)
+    }
+
+    #[test]
+    fn packed_occurs_search_reuses_completed_checks_across_pauses() {
+        let depth = 48;
+        let (nodes, root) = repeated_ground_context(depth);
+        let rhs = view(root, 0);
+        let mut state = Unification::new(vec![None; 2], vec![(view(0, 0), rhs)]);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 4 * depth + 20),
+            Status::Solved
+        );
+        assert_eq!(state.into_bindings(), Some(vec![Some(rhs), None]));
+    }
+
+    #[test]
+    fn packed_occurs_search_still_checks_a_reachable_alias() {
+        let depth = 48;
+        let (mut nodes, root) = repeated_ground_context(depth);
+        let rhs = view(nodes.len(), 0);
+        nodes.push(Node::App(root, 1));
+        let x = view(0, 0);
+        let y = view(1, 0);
+        let mut state = Unification::new(vec![None; 2], vec![(x, rhs), (y, x)]);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 4 * depth + 30),
+            Status::NoSolution
+        );
+        assert_eq!(state.resume(&nodes, &mut 0), Status::NoSolution);
+    }
+
+    #[test]
+    fn occurs_memo_distinguishes_scopes_and_binding_phases() {
+        let nodes = [
+            Node::Var(0),
+            Node::Var(1),
+            Node::Var(2),
+            Node::App(1, 2),
+            Node::Sym(7),
+            Node::App(0, 4),
+        ];
+        let x = view(0, 0);
+        let y = view(1, 0);
+        let z = view(2, 0);
+        let q = view(0, 3);
+        let mut state = Unification::new(vec![None; 4], vec![(x, view(3, 0)), (z, x), (y, q)]);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 128),
+            Status::NoSolution
+        );
+        let rhs = view(5, 0);
+        let mut state = Unification::new(vec![None; 2], vec![(x, rhs), (y, rhs)]);
+        assert_eq!(
+            resume_one_at_a_time(&mut state, &nodes, 128),
+            Status::NoSolution
+        );
     }
 
     #[test]

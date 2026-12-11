@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace rwlog_term
 
 /-- [rwlog_term::unify::take_last]:
-    Source: 'term/src/unify.rs', lines 5:0-14:1 -/
+    Source: 'term/src/unify.rs', lines 7:0-16:1 -/
 def unify.take_last
   {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
   (stack : alloc.vec.Vec T) :
@@ -39,27 +39,53 @@ def unify.take_last
       alloc.vec.Vec.resize coremarkerCopyInst.cloneInst stack top item
     ok (some item, stack1)
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::new]:
-    Source: 'term/src/unify.rs', lines 43:4-50:5
+/-- [rwlog_term::unify::{impl core::clone::Clone for rwlog_term::unify::ScanFrame}::clone]:
+    Source: 'term/src/unify.rs', lines 66:9-66:14
     Visibility: public -/
-def unify.Unification.new
+def unify.ScanFrame.Insts.CoreCloneClone.clone
+  (self : unify.ScanFrame) : Result unify.ScanFrame := do
+  ok self
+
+/-- Trait implementation: [rwlog_term::unify::{impl core::clone::Clone for rwlog_term::unify::ScanFrame}]
+    Source: 'term/src/unify.rs', lines 66:9-66:14 -/
+@[reducible]
+def unify.ScanFrame.Insts.CoreCloneClone : core.clone.Clone unify.ScanFrame
+  := {
+  clone := unify.ScanFrame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_term::unify::{impl core::marker::Copy for rwlog_term::unify::ScanFrame}]
+    Source: 'term/src/unify.rs', lines 66:16-66:20 -/
+@[reducible]
+def unify.ScanFrame.Insts.CoreMarkerCopy : core.marker.Copy unify.ScanFrame
+  := {
+  cloneInst := unify.ScanFrame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::with_memo]:
+    Source: 'term/src/unify.rs', lines 90:4-98:5 -/
+def unify.Unification.with_memo
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
   (bindings : alloc.vec.Vec (Option view.View))
   (equations : alloc.vec.Vec (view.View × view.View)) :
-  Result unify.Unification
+  Result (unify.Unification M)
   := do
+  let t ← OccursMemoInst.empty
   ok
     {
       bindings,
       pending := equations,
-      occurs := (alloc.vec.Vec.new view.View),
-      phase := unify.Phase.Pending
+      occurs := (alloc.vec.Vec.new unify.ScanFrame),
+      phase := unify.Phase.Pending,
+      memo := t
     }
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::into_bindings]:
-    Source: 'term/src/unify.rs', lines 59:4-64:5
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::into_bindings]:
+    Source: 'term/src/unify.rs', lines 107:4-112:5
     Visibility: public -/
 def unify.Unification.into_bindings
-  (self : unify.Unification) :
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) :
   Result (Option (alloc.vec.Vec (Option view.View)))
   := do
   match self.phase with
@@ -74,12 +100,13 @@ def unify.Unification.into_bindings
     | unify.Status.Paused => ok none
     | unify.Status.Malformed => ok none
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::compare]:
-    Source: 'term/src/unify.rs', lines 66:4-88:5 -/
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::compare]:
+    Source: 'term/src/unify.rs', lines 114:4-136:5 -/
 def unify.Unification.compare
-  (self : unify.Unification) (left : view.View) (left_head : view.Head)
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) (left : view.View) (left_head : view.Head)
   (right : view.View) (right_head : view.Head) :
-  Result (unify.Phase × unify.Unification)
+  Result (unify.Phase × (unify.Unification M))
   := do
   if left.term = right.term
   then
@@ -93,18 +120,21 @@ def unify.Unification.compare
           if x = y
           then ok (unify.Phase.Pending, self)
           else
-            let v ← alloc.vec.Vec.push self.occurs right
+            let v ←
+              alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
             ok (unify.Phase.Occurs x right, { self with occurs := v })
         | view.Head.Sym _ =>
-          let v ← alloc.vec.Vec.push self.occurs right
+          let v ←
+            alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
           ok (unify.Phase.Occurs x right, { self with occurs := v })
         | view.Head.App _ _ =>
-          let v ← alloc.vec.Vec.push self.occurs right
+          let v ←
+            alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
           ok (unify.Phase.Occurs x right, { self with occurs := v })
       | view.Head.Sym x =>
         match right_head with
         | view.Head.Var y =>
-          let v ← alloc.vec.Vec.push self.occurs left
+          let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit left)
           ok (unify.Phase.Occurs y left, { self with occurs := v })
         | view.Head.Sym y =>
           if x = y
@@ -115,7 +145,7 @@ def unify.Unification.compare
       | view.Head.App a b =>
         match right_head with
         | view.Head.Var y =>
-          let v ← alloc.vec.Vec.push self.occurs left
+          let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit left)
           ok (unify.Phase.Occurs y left, { self with occurs := v })
         | view.Head.Sym _ =>
           ok (unify.Phase.Done unify.Status.NoSolution, self)
@@ -131,18 +161,19 @@ def unify.Unification.compare
         if x = y
         then ok (unify.Phase.Pending, self)
         else
-          let v ← alloc.vec.Vec.push self.occurs right
+          let v ←
+            alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
           ok (unify.Phase.Occurs x right, { self with occurs := v })
       | view.Head.Sym _ =>
-        let v ← alloc.vec.Vec.push self.occurs right
+        let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
         ok (unify.Phase.Occurs x right, { self with occurs := v })
       | view.Head.App _ _ =>
-        let v ← alloc.vec.Vec.push self.occurs right
+        let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit right)
         ok (unify.Phase.Occurs x right, { self with occurs := v })
     | view.Head.Sym x =>
       match right_head with
       | view.Head.Var y =>
-        let v ← alloc.vec.Vec.push self.occurs left
+        let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit left)
         ok (unify.Phase.Occurs y left, { self with occurs := v })
       | view.Head.Sym y =>
         if x = y
@@ -153,7 +184,7 @@ def unify.Unification.compare
     | view.Head.App a b =>
       match right_head with
       | view.Head.Var y =>
-        let v ← alloc.vec.Vec.push self.occurs left
+        let v ← alloc.vec.Vec.push self.occurs (unify.ScanFrame.Visit left)
         ok (unify.Phase.Occurs y left, { self with occurs := v })
       | view.Head.Sym _ => ok (unify.Phase.Done unify.Status.NoSolution, self)
       | view.Head.App c d =>
@@ -224,73 +255,78 @@ def view.hop
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       view.Hop (core.convert.FromSame view.Error) residual
 
-/-- [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::View}::clone]:
-    Source: 'term/src/view.rs', lines 10:9-10:14
-    Visibility: public -/
-def view.View.Insts.CoreCloneClone.clone
-  (self : view.View) : Result view.View := do
-  ok self
-
-/-- Trait implementation: [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::View}]
-    Source: 'term/src/view.rs', lines 10:9-10:14 -/
-@[reducible]
-def view.View.Insts.CoreCloneClone : core.clone.Clone view.View := {
-  clone := view.View.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_term::view::{impl core::marker::Copy for rwlog_term::view::View}]
-    Source: 'term/src/view.rs', lines 10:16-10:20 -/
-@[reducible]
-def view.View.Insts.CoreMarkerCopy : core.marker.Copy view.View := {
-  cloneInst := view.View.Insts.CoreCloneClone
-}
-
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::scan_occurs]:
-    Source: 'term/src/unify.rs', lines 90:4-113:5 -/
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::scan_occurs]:
+    Source: 'term/src/unify.rs', lines 138:4-180:5 -/
 def unify.Unification.scan_occurs
-  (self : unify.Unification) (nodes : Slice view.Node) (slot : Std.Usize)
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) (nodes : Slice view.Node) (slot : Std.Usize)
   (rhs : view.View) :
-  Result (unify.Phase × unify.Unification)
+  Result (unify.Phase × (unify.Unification M))
   := do
-  let (o, v) ← unify.take_last view.View.Insts.CoreMarkerCopy self.occurs
+  let (o, v) ←
+    unify.take_last unify.ScanFrame.Insts.CoreMarkerCopy self.occurs
   match o with
   | none =>
-    let (_, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        view.View)) self.bindings slot
-    let v1 := index_mut_back (some rhs)
-    ok (unify.Phase.Pending, { self with bindings := v1, occurs := v })
-  | some candidate =>
-    let s := alloc.vec.Vec.deref self.bindings
-    let r ← view.hop nodes s candidate
-    match r with
-    | core.result.Result.Ok h =>
-      match h with
-      | view.Hop.Ready h1 =>
-        match h1 with
-        | view.Head.Var found =>
-          if found = slot
-          then
-            ok (unify.Phase.Done unify.Status.NoSolution,
-              { self with occurs := v })
-          else ok (unify.Phase.Occurs slot rhs, { self with occurs := v })
-        | view.Head.Sym _ =>
-          ok (unify.Phase.Occurs slot rhs, { self with occurs := v })
-        | view.Head.App left right =>
-          let v1 ← alloc.vec.Vec.push v right
-          let v2 ← alloc.vec.Vec.push v1 left
-          ok (unify.Phase.Occurs slot rhs, { self with occurs := v2 })
-      | view.Hop.Link next =>
-        let v1 ← alloc.vec.Vec.push v next
-        ok (unify.Phase.Occurs slot rhs, { self with occurs := v1 })
-    | core.result.Result.Err _ =>
-      ok (unify.Phase.Done unify.Status.Malformed, { self with occurs := v })
+    let (b, t) ← OccursMemoInst.discard_one self.memo
+    if b
+    then ok (unify.Phase.Occurs slot rhs, { self with occurs := v, memo := t })
+    else
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          view.View)) self.bindings slot
+      let v1 := index_mut_back (some rhs)
+      ok (unify.Phase.Pending,
+        { self with bindings := v1, occurs := v, memo := t })
+  | some sf =>
+    match sf with
+    | unify.ScanFrame.Visit candidate =>
+      let b ← OccursMemoInst.contains self.memo candidate
+      if b
+      then ok (unify.Phase.Occurs slot rhs, { self with occurs := v })
+      else
+        let s := alloc.vec.Vec.deref self.bindings
+        let r ← view.hop nodes s candidate
+        match r with
+        | core.result.Result.Ok h =>
+          match h with
+          | view.Hop.Ready h1 =>
+            match h1 with
+            | view.Head.Var found =>
+              if found = slot
+              then
+                ok (unify.Phase.Done unify.Status.NoSolution,
+                  { self with occurs := v })
+              else
+                let t ← OccursMemoInst.remember self.memo candidate
+                ok (unify.Phase.Occurs slot rhs,
+                  { self with occurs := v, memo := t })
+            | view.Head.Sym _ =>
+              let t ← OccursMemoInst.remember self.memo candidate
+              ok (unify.Phase.Occurs slot rhs,
+                { self with occurs := v, memo := t })
+            | view.Head.App left right =>
+              let v1 ←
+                alloc.vec.Vec.push v (unify.ScanFrame.Finish candidate)
+              let v2 ← alloc.vec.Vec.push v1 (unify.ScanFrame.Visit right)
+              let v3 ← alloc.vec.Vec.push v2 (unify.ScanFrame.Visit left)
+              ok (unify.Phase.Occurs slot rhs, { self with occurs := v3 })
+          | view.Hop.Link next =>
+            let v1 ← alloc.vec.Vec.push v (unify.ScanFrame.Finish candidate)
+            let v2 ← alloc.vec.Vec.push v1 (unify.ScanFrame.Visit next)
+            ok (unify.Phase.Occurs slot rhs, { self with occurs := v2 })
+        | core.result.Result.Err _ =>
+          ok (unify.Phase.Done unify.Status.Malformed,
+            { self with occurs := v })
+    | unify.ScanFrame.Finish candidate =>
+      let t ← OccursMemoInst.remember self.memo candidate
+      ok (unify.Phase.Occurs slot rhs, { self with occurs := v, memo := t })
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::step]:
-    Source: 'term/src/unify.rs', lines 115:4-134:5 -/
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::step]:
+    Source: 'term/src/unify.rs', lines 182:4-201:5 -/
 def unify.Unification.step
-  (self : unify.Unification) (nodes : Slice view.Node) :
-  Result unify.Unification
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) (nodes : Slice view.Node) :
+  Result (unify.Unification M)
   := do
   match self.phase with
   | unify.Phase.Pending =>
@@ -326,14 +362,16 @@ def unify.Unification.step
     | core.result.Result.Ok h =>
       match h with
       | view.Hop.Ready other =>
-        let (p, self1) ← unify.Unification.compare self left head right other
+        let (p, self1) ←
+          unify.Unification.compare OccursMemoInst self left head right other
         ok { self1 with phase := p }
       | view.Hop.Link next =>
         ok { self with phase := (unify.Phase.Right left head next) }
     | core.result.Result.Err _ =>
       ok { self with phase := (unify.Phase.Done unify.Status.Malformed) }
   | unify.Phase.Occurs slot rhs =>
-    let (p, self1) ← unify.Unification.scan_occurs self nodes slot rhs
+    let (p, self1) ←
+      unify.Unification.scan_occurs OccursMemoInst self nodes slot rhs
     ok { self1 with phase := p }
   | unify.Phase.Done _ => ok self
 
@@ -345,75 +383,84 @@ def view.charge (work : Std.Usize) : Result (Bool × Std.Usize) := do
   else let work1 ← work - 1#usize
        ok (true, work1)
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::resume]: loop body 0:
-    Source: 'term/src/unify.rs', lines 139:8-146:9
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::resume]: loop body 0:
+    Source: 'term/src/unify.rs', lines 206:8-213:9
     Visibility: public -/
 @[rust_loop_body]
 def unify.Unification.resume_loop.body
-  (nodes : Slice view.Node) (self : unify.Unification) (work : Std.Usize) :
-  Result (ControlFlow (unify.Unification × Std.Usize) ((alloc.vec.Vec (Option
-    view.View)) × (alloc.vec.Vec (view.View × view.View)) × (alloc.vec.Vec
-    view.View) × unify.Phase × Std.Usize))
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M) (nodes : Slice view.Node)
+  (self : unify.Unification M) (work : Std.Usize) :
+  Result (ControlFlow ((unify.Unification M) × Std.Usize) ((alloc.vec.Vec
+    (Option view.View)) × (alloc.vec.Vec (view.View × view.View)) ×
+    (alloc.vec.Vec unify.ScanFrame) × unify.Phase × M × Std.Usize))
   := do
   match self.phase with
   | unify.Phase.Pending =>
     let (b, work1) ← view.charge work
     if b
     then
-      let self1 ← unify.Unification.step self nodes
+      let self1 ← unify.Unification.step OccursMemoInst self nodes
       ok (cont (self1, work1))
     else
       ok (done (self.bindings, self.pending, self.occurs, unify.Phase.Pending,
-        work1))
+        self.memo, work1))
   | unify.Phase.Left _ _ =>
     let (b, work1) ← view.charge work
     if b
     then
-      let self1 ← unify.Unification.step self nodes
+      let self1 ← unify.Unification.step OccursMemoInst self nodes
       ok (cont (self1, work1))
     else
-      ok (done (self.bindings, self.pending, self.occurs, self.phase, work1))
+      ok (done (self.bindings, self.pending, self.occurs, self.phase,
+        self.memo, work1))
   | unify.Phase.Right _ _ _ =>
     let (b, work1) ← view.charge work
     if b
     then
-      let self1 ← unify.Unification.step self nodes
+      let self1 ← unify.Unification.step OccursMemoInst self nodes
       ok (cont (self1, work1))
     else
-      ok (done (self.bindings, self.pending, self.occurs, self.phase, work1))
+      ok (done (self.bindings, self.pending, self.occurs, self.phase,
+        self.memo, work1))
   | unify.Phase.Occurs _ _ =>
     let (b, work1) ← view.charge work
     if b
     then
-      let self1 ← unify.Unification.step self nodes
+      let self1 ← unify.Unification.step OccursMemoInst self nodes
       ok (cont (self1, work1))
     else
-      ok (done (self.bindings, self.pending, self.occurs, self.phase, work1))
+      ok (done (self.bindings, self.pending, self.occurs, self.phase,
+        self.memo, work1))
   | unify.Phase.Done _ =>
-    ok (done (self.bindings, self.pending, self.occurs, self.phase, work))
+    ok (done (self.bindings, self.pending, self.occurs, self.phase, self.memo,
+      work))
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::resume]: loop 0:
-    Source: 'term/src/unify.rs', lines 139:8-146:9
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::resume]: loop 0:
+    Source: 'term/src/unify.rs', lines 206:8-213:9
     Visibility: public -/
 @[rust_loop]
 def unify.Unification.resume_loop
-  (self : unify.Unification) (nodes : Slice view.Node) (work : Std.Usize) :
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) (nodes : Slice view.Node) (work : Std.Usize) :
   Result ((alloc.vec.Vec (Option view.View)) × (alloc.vec.Vec (view.View ×
-    view.View)) × (alloc.vec.Vec view.View) × unify.Phase × Std.Usize)
+    view.View)) × (alloc.vec.Vec unify.ScanFrame) × unify.Phase × M ×
+    Std.Usize)
   := do
   loop
-    (fun (self1, work1) => unify.Unification.resume_loop.body nodes self1
-      work1)
+    (fun (self1, work1) => unify.Unification.resume_loop.body OccursMemoInst
+      nodes self1 work1)
     (self, work)
 
-/-- [rwlog_term::unify::{rwlog_term::unify::Unification}::resume]:
-    Source: 'term/src/unify.rs', lines 138:4-151:5
+/-- [rwlog_term::unify::{rwlog_term::unify::Unification<M>}::resume]:
+    Source: 'term/src/unify.rs', lines 205:4-218:5
     Visibility: public -/
 def unify.Unification.resume
-  (self : unify.Unification) (nodes : Slice view.Node) (work : Std.Usize) :
-  Result (unify.Status × unify.Unification × Std.Usize)
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (self : unify.Unification M) (nodes : Slice view.Node) (work : Std.Usize) :
+  Result (unify.Status × (unify.Unification M) × Std.Usize)
   := do
-  let (v, v1, v2, p, work1) ← unify.Unification.resume_loop self nodes work
+  let (v, v1, v2, p, t, work1) ←
+    unify.Unification.resume_loop OccursMemoInst self nodes work
   match p with
   | unify.Phase.Pending =>
     ok (unify.Status.Paused,
@@ -421,40 +468,47 @@ def unify.Unification.resume
         bindings := v,
         pending := v1,
         occurs := v2,
-        phase := unify.Phase.Pending
+        phase := unify.Phase.Pending,
+        memo := t
       }, work1)
   | unify.Phase.Left _ _ =>
     ok (unify.Status.Paused,
-      { bindings := v, pending := v1, occurs := v2, phase := p }, work1)
+      { bindings := v, pending := v1, occurs := v2, phase := p, memo := t },
+      work1)
   | unify.Phase.Right _ _ _ =>
     ok (unify.Status.Paused,
-      { bindings := v, pending := v1, occurs := v2, phase := p }, work1)
+      { bindings := v, pending := v1, occurs := v2, phase := p, memo := t },
+      work1)
   | unify.Phase.Occurs _ _ =>
     ok (unify.Status.Paused,
-      { bindings := v, pending := v1, occurs := v2, phase := p }, work1)
+      { bindings := v, pending := v1, occurs := v2, phase := p, memo := t },
+      work1)
   | unify.Phase.Done status =>
-    ok (status, { bindings := v, pending := v1, occurs := v2, phase := p },
+    ok (status,
+      { bindings := v, pending := v1, occurs := v2, phase := p, memo := t },
       work1)
 
 /-- [rwlog_term::unify::take_solved_bindings]:
-    Source: 'term/src/unify.rs', lines 155:0-157:1
+    Source: 'term/src/unify.rs', lines 221:0-223:1
     Visibility: public -/
 def unify.take_solved_bindings
-  (state : unify.Unification) :
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M)
+  (state : unify.Unification M) :
   Result (Option (alloc.vec.Vec (Option view.View)))
   := do
-  unify.Unification.into_bindings state
+  unify.Unification.into_bindings OccursMemoInst state
 
-/-- [rwlog_term::unify::unify]:
-    Source: 'term/src/unify.rs', lines 159:0-168:1
-    Visibility: public -/
-def unify.unify
-  (nodes : Slice view.Node) (bindings : alloc.vec.Vec (Option view.View))
+/-- [rwlog_term::unify::unify_with_memo]:
+    Source: 'term/src/unify.rs', lines 234:0-243:1 -/
+def unify.unify_with_memo
+  {M : Type _} (OccursMemoInst : unify.OccursMemo M) (nodes : Slice view.Node)
+  (bindings : alloc.vec.Vec (Option view.View))
   (equations : alloc.vec.Vec (view.View × view.View)) (work : Std.Usize) :
-  Result ((unify.Unification × unify.Status) × Std.Usize)
+  Result (((unify.Unification M) × unify.Status) × Std.Usize)
   := do
-  let state ← unify.Unification.new bindings equations
-  let (status, state1, work1) ← unify.Unification.resume state nodes work
+  let state ← unify.Unification.with_memo OccursMemoInst bindings equations
+  let (status, state1, work1) ←
+    unify.Unification.resume OccursMemoInst state nodes work
   ok ((state1, status), work1)
 
 /-- [rwlog_term::view::resolve]: loop body 0:

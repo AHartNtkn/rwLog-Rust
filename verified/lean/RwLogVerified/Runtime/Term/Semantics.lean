@@ -6,6 +6,8 @@ namespace RwLogVerified.Runtime.Term
 
 open Aeneas Aeneas.Std Result rwlog_term RwLog
 
+variable {M : Type} (members : M → Set View)
+
 abbrev Equation := View × View
 
 def WellEquation (nodes : Slice Node) (symbol : Nat → Sym) (width : Nat) (pair : Equation) : Prop :=
@@ -71,28 +73,28 @@ def ActiveSat {W : Type} (nodes : Slice Node) (symbol : Nat → Sym) (width : Na
   | .Occurs target rhs => BoundSat nodes symbol width σ target rhs
   | .Done _ => False
 
-def Meaning {W : Type} (nodes : Slice Node) (symbol : Nat → Sym) (s : KernelState)
+def Meaning {W : Type} (nodes : Slice Node) (symbol : Nat → Sym) (s : KernelState M)
     (σ : Nat → RwLog.Term W) : Prop :=
   Satisfies nodes symbol s.bindings.val.length s.bindings.val σ ∧
   EqsSat nodes symbol s.bindings.val.length σ s.pending.val ∧
   ActiveSat nodes symbol s.bindings.val.length σ s.phase
 
-def PhaseWell (nodes : Slice Node) (symbol : Nat → Sym) (θ : Nat → Pat) (state : KernelState) : Phase → Prop
-  | .Pending => state.occurs.val = []
-  | .Left left right => state.occurs.val = [] ∧ WellEquation nodes symbol state.bindings.val.length (left, right)
-  | .Right left head right => state.occurs.val = [] ∧ WellEquation nodes symbol state.bindings.val.length (left, right) ∧
+def PhaseWell (nodes : Slice Node) (symbol : Nat → Sym) (θ : Nat → Pat) (state : KernelState M) : Phase → Prop
+  | .Pending => state.occurs.val = [] ∧ members state.memo = ∅
+  | .Left left right => state.occurs.val = [] ∧ members state.memo = ∅ ∧ WellEquation nodes symbol state.bindings.val.length (left, right)
+  | .Right left head right => state.occurs.val = [] ∧ members state.memo = ∅ ∧ WellEquation nodes symbol state.bindings.val.length (left, right) ∧
       Ready nodes state.bindings.deref left head
   | .Occurs target rhs => ∃ t, TermAt nodes symbol state.bindings.val.length rhs t ∧
       target.val < state.bindings.val.length ∧ slot state.bindings.val target.val = none ∧
-      t.bind θ ≠ .var target.val ∧ OccursInvariant nodes symbol state.bindings.val.length θ target.val t state.occurs.val
+      t.bind θ ≠ .var target.val ∧ OccursInvariant nodes symbol state.bindings.val.length θ target.val t state.occurs.val (members state.memo)
   | .Done .Solved => state.pending.val = []
   | .Done .NoSolution => True
   | .Done _ => False
 
-structure KernelWell (nodes : Slice Node) (symbol : Nat → Sym) (state : KernelState) (θ : Nat → Pat) : Prop where
+structure KernelWell (nodes : Slice Node) (symbol : Nat → Sym) (state : KernelState M) (θ : Nat → Pat) : Prop where
   model : Model nodes symbol state.bindings.val.length state.bindings.val θ
   pending : ∀ pair ∈ state.pending.val, WellEquation nodes symbol state.bindings.val.length pair
-  phase : PhaseWell nodes symbol θ state state.phase
+  phase : PhaseWell members nodes symbol θ state state.phase
 
 theorem link_value {W : Type} {nodes : Slice Node} {symbol : Nat → Sym} {bindings : Slice (Option View)}
     {σ : Nat → RwLog.Term W} {sourceView targetView : View}

@@ -2,6 +2,7 @@
 
 mod engine;
 mod join_index;
+mod row_constraints;
 mod validation;
 
 pub use engine::{Advance, EngineError, EngineStatus};

@@ -21,8 +21,119 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- [rwlog_agenda::delivery::register]:
+    Source: 'agenda/src/delivery.rs', lines 26:0-50:1
+    Visibility: public -/
+def delivery.register
+  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
+  (retained : Std.Usize) (route : Route) (debt : Std.Usize) :
+  Result ((core.result.Result delivery.Registered delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  let reader := alloc.vec.Vec.len readers
+  let o ← lift (Usize.checked_add debt retained)
+  match o with
+  | none =>
+    ok (core.result.Result.Err delivery.DeliveryError.Capacity, readers)
+  | some debt1 =>
+    if reader = core.num.Usize.MAX
+    then ok (core.result.Result.Err delivery.DeliveryError.Capacity, readers)
+    else
+      let readers1 ←
+        alloc.vec.Vec.push readers
+          ({ route, next := 0#usize, queued := (retained > 0#usize) } :
+          delivery.Reader Route)
+      ok (core.result.Result.Ok
+        { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
+
+/-- [rwlog_agenda::delivery::commit_publication]:
+    Source: 'agenda/src/delivery.rs', lines 66:0-105:1
+    Visibility: public -/
+def delivery.commit_publication
+  {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
+  (readers : Std.Usize) (row : Row) (debt : Outstanding) :
+  Result ((core.result.Result delivery.Committed delivery.DeliveryError) ×
+    (alloc.vec.Vec Row) × (Option Std.Usize))
+  := do
+  let o ← lift (Usize.checked_sub debt.publications 1#usize)
+  match o with
+  | none =>
+    ok (core.result.Result.Err delivery.DeliveryError.Invalid, rows, leaf)
+  | some publications =>
+    match leaf with
+    | none =>
+      let o1 ← lift (Usize.checked_add debt.deliveries readers)
+      match o1 with
+      | none =>
+        ok (core.result.Result.Err delivery.DeliveryError.Capacity, rows, none)
+      | some deliveries =>
+        let index := alloc.vec.Vec.len rows
+        if index = core.num.Usize.MAX
+        then
+          ok (core.result.Result.Err delivery.DeliveryError.Capacity, rows,
+            none)
+        else
+          let rows1 ← alloc.vec.Vec.push rows row
+          ok (core.result.Result.Ok
+            {
+              updated := { debt with deliveries, publications },
+              publication := (delivery.Publication.Appended index readers)
+            }, rows1, some index)
+    | some _ =>
+      ok (core.result.Result.Ok
+        {
+          updated := { debt with publications },
+          publication := delivery.Publication.Duplicate
+        }, rows, leaf)
+
+/-- [rwlog_agenda::resume_prefix]:
+    Source: 'agenda/src/lib.rs', lines 63:0-73:1
+    Visibility: public -/
+def resume_prefix
+  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
+  if next >= limit
+  then ok none
+  else
+    let after ← next + 1#usize
+    if after < limit
+    then ok (some after)
+    else ok none
+
+/-- [rwlog_agenda::delivery::wake_reader]:
+    Source: 'agenda/src/delivery.rs', lines 115:0-137:1
+    Visibility: public -/
+def delivery.wake_reader
+  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
+  (rows : Std.Usize) (next : Std.Usize) (limit : Std.Usize) :
+  Result ((core.result.Result delivery.Woken delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  if next >= limit
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+  else
+    let i := alloc.vec.Vec.len readers
+    if limit > i
+    then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+    else
+      let successor ← resume_prefix next limit
+      let (reader, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          (delivery.Reader Route)) readers next
+      if reader.queued
+      then
+        let readers1 := index_mut_back reader
+        ok (core.result.Result.Ok { armed := false, successor }, readers1)
+      else
+        if reader.next >= rows
+        then
+          let readers1 := index_mut_back reader
+          ok (core.result.Result.Ok { armed := false, successor }, readers1)
+        else
+          let readers1 := index_mut_back { reader with queued := true }
+          ok (core.result.Result.Ok { armed := true, successor }, readers1)
+
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 11:0-21:1
+    Source: 'agenda/src/lib.rs', lines 14:0-24:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -32,8 +143,46 @@ def consume_cursor
     let after ← next + 1#usize
     ok (some { row := next, next := after, more := (after < length) })
 
+/-- [rwlog_agenda::delivery::consume_reader]:
+    Source: 'agenda/src/delivery.rs', lines 146:0-168:1
+    Visibility: public -/
+def delivery.consume_reader
+  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
+  (rows : Std.Usize) (index : Std.Usize) (debt : Std.Usize) :
+  Result ((core.result.Result delivery.Consumed delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  let i := alloc.vec.Vec.len readers
+  if index >= i
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+  else
+    let (reader, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (delivery.Reader Route)) readers index
+    if reader.queued
+    then
+      let o ← consume_cursor reader.next rows
+      match o with
+      | none =>
+        let readers1 := index_mut_back reader
+        ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+      | some position =>
+        let o1 ← lift (Usize.checked_sub debt 1#usize)
+        match o1 with
+        | none =>
+          let readers1 := index_mut_back reader
+          ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+        | some debt1 =>
+          let readers1 :=
+            index_mut_back
+              { reader with next := position.next, queued := position.more }
+          ok (core.result.Result.Ok { position, debt := debt1 }, readers1)
+    else
+      let readers1 := index_mut_back reader
+      ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
+
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 32:0-58:1
+    Source: 'agenda/src/lib.rs', lines 35:0-61:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -58,21 +207,8 @@ def join_prefix
         ok (some
           { left_seen, right_seen := after, opposite_limit := left_seen })
 
-/-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 60:0-70:1
-    Visibility: public -/
-def resume_prefix
-  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
-  if next >= limit
-  then ok none
-  else
-    let after ← next + 1#usize
-    if after < limit
-    then ok (some after)
-    else ok none
-
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 83:4-90:5
+    Source: 'agenda/src/lib.rs', lines 86:4-93:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -92,7 +228,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 95:0-101:1
+    Source: 'agenda/src/lib.rs', lines 98:0-104:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -107,7 +243,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 112:0-122:1
+    Source: 'agenda/src/lib.rs', lines 115:0-125:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
@@ -123,5 +259,40 @@ def classify
       if b
       then ok Lifecycle.Complete
       else ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::queue::schedule]:
+    Source: 'agenda/src/queue.rs', lines 34:0-47:1
+    Visibility: public -/
+def queue.schedule
+  {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
+  (queue.Ticketed T)) (storage : Storage) (allocated : Std.U64) (work : T) :
+  Result ((Option Std.U64) × Storage)
+  := do
+  let o ← lift (U64.checked_add allocated 1#u64)
+  match o with
+  | none => ok (none, storage)
+  | some _ =>
+    let storage1 ←
+      FifoStorageTicketedInst.append storage ({ ticket := allocated, work } :
+        queue.Ticketed T)
+    ok (o, storage1)
+
+/-- [rwlog_agenda::queue::dispatch]:
+    Source: 'agenda/src/queue.rs', lines 50:0-65:1
+    Visibility: public -/
+def queue.dispatch
+  {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
+  (queue.Ticketed T)) (storage : Storage) (first : Std.U64)
+  (allocated : Std.U64) :
+  Result ((queue.Dispatched T) × Storage)
+  := do
+  let (o, storage1) ← FifoStorageTicketedInst.take_front storage
+  match o with
+  | none => ok (queue.Dispatched.Idle, storage1)
+  | some item =>
+    let o1 ← dispatch_ticket first allocated item.ticket
+    match o1 with
+    | none => ok (queue.Dispatched.Invalid, storage1)
+    | some next => ok (queue.Dispatched.Ready next item.work, storage1)
 
 end rwlog_agenda

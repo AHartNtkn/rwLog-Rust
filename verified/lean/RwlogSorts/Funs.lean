@@ -115,6 +115,47 @@ def guard.ground_different
   (left : Std.Usize) (right : Std.Usize) : Result Bool := do
   ok (left != right)
 
+/-- [rwlog_sorts::guard::hidden_group_step]:
+    Source: 'sorts/src/guard.rs', lines 77:0-108:1
+    Visibility: public -/
+def guard.hidden_group_step
+  (members : Slice (alloc.vec.Vec Bool)) (columns : Slice Std.Usize)
+  (width : Std.Usize) (state : Std.Usize) (test : Std.Usize) :
+  Result guard.HiddenGroupStep
+  := do
+  if state >= width
+  then ok guard.HiddenGroupStep.Empty
+  else
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        columns test
+    match o with
+    | none => ok guard.HiddenGroupStep.Invalid
+    | some column =>
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Bool)) members column
+      match o1 with
+      | none => ok guard.HiddenGroupStep.Invalid
+      | some row =>
+        let s := alloc.vec.Vec.deref row
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) s
+            state
+        match o2 with
+        | none => ok guard.HiddenGroupStep.Invalid
+        | some accepted =>
+          if accepted
+          then
+            let next ← test + 1#usize
+            let i := Slice.len columns
+            if next = i
+            then ok guard.HiddenGroupStep.Witness
+            else ok (guard.HiddenGroupStep.Continue state next)
+          else
+            let i ← state + 1#usize
+            ok (guard.HiddenGroupStep.Continue i 0#usize)
+
 /-- [rwlog_sorts::sort_automata::symbol_position]: loop body 0:
     Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/
 @[rust_loop_body]

@@ -20,24 +20,40 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
-/-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 4:0-8:1
+/-- [rwlog_agenda::delivery::DeliveryError]
+    Source: 'agenda/src/delivery.rs', lines 6:0-9:1
     Visibility: public -/
-structure CursorStep where
-  row : Std.Usize
-  next : Std.Usize
-  more : Bool
+@[discriminant isize]
+inductive delivery.DeliveryError where
+| Invalid : delivery.DeliveryError
+| Capacity : delivery.DeliveryError
 
-/-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 24:0-28:1
+/-- [rwlog_agenda::delivery::Reader]
+    Source: 'agenda/src/delivery.rs', lines 12:0-16:1
     Visibility: public -/
-structure JoinStep where
-  left_seen : Std.Usize
-  right_seen : Std.Usize
-  opposite_limit : Std.Usize
+structure delivery.Reader (Route : Type _) where
+  route : Route
+  next : Std.Usize
+  queued : Bool
+
+/-- [rwlog_agenda::delivery::Registered]
+    Source: 'agenda/src/delivery.rs', lines 19:0-23:1
+    Visibility: public -/
+structure delivery.Registered where
+  reader : Std.Usize
+  queued : Bool
+  debt : Std.Usize
+
+/-- [rwlog_agenda::delivery::Publication]
+    Source: 'agenda/src/delivery.rs', lines 53:0-56:1
+    Visibility: public -/
+@[discriminant isize]
+inductive delivery.Publication where
+| Duplicate : delivery.Publication
+| Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 73:0-80:1
+    Source: 'agenda/src/lib.rs', lines 76:0-83:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -47,8 +63,45 @@ structure Outstanding where
   reductions : Std.Usize
   publications : Std.Usize
 
+/-- [rwlog_agenda::delivery::Committed]
+    Source: 'agenda/src/delivery.rs', lines 59:0-62:1
+    Visibility: public -/
+structure delivery.Committed where
+  updated : Outstanding
+  publication : delivery.Publication
+
+/-- [rwlog_agenda::delivery::Woken]
+    Source: 'agenda/src/delivery.rs', lines 108:0-111:1
+    Visibility: public -/
+structure delivery.Woken where
+  armed : Bool
+  successor : Option Std.Usize
+
+/-- [rwlog_agenda::CursorStep]
+    Source: 'agenda/src/lib.rs', lines 7:0-11:1
+    Visibility: public -/
+structure CursorStep where
+  row : Std.Usize
+  next : Std.Usize
+  more : Bool
+
+/-- [rwlog_agenda::delivery::Consumed]
+    Source: 'agenda/src/delivery.rs', lines 140:0-143:1
+    Visibility: public -/
+structure delivery.Consumed where
+  position : CursorStep
+  debt : Std.Usize
+
+/-- [rwlog_agenda::JoinStep]
+    Source: 'agenda/src/lib.rs', lines 27:0-31:1
+    Visibility: public -/
+structure JoinStep where
+  left_seen : Std.Usize
+  right_seen : Std.Usize
+  opposite_limit : Std.Usize
+
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 104:0-109:1
+    Source: 'agenda/src/lib.rs', lines 107:0-112:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
@@ -56,5 +109,28 @@ inductive Lifecycle where
 | Complete : Lifecycle
 | Failed : Lifecycle
 | Unscheduled : Lifecycle
+
+/-- Trait declaration: [rwlog_agenda::queue::Fifo]
+    Source: 'agenda/src/queue.rs', lines 7:0-10:1
+    Visibility: public -/
+structure queue.Fifo (Self : Type _) (T : Type _) where
+  append : Self → T → Result Self
+  take_front : Self → Result ((Option T) × Self)
+
+/-- [rwlog_agenda::queue::Ticketed]
+    Source: 'agenda/src/queue.rs', lines 22:0-25:1
+    Visibility: public -/
+structure queue.Ticketed (T : Type _) where
+  ticket : Std.U64
+  work : T
+
+/-- [rwlog_agenda::queue::Dispatched]
+    Source: 'agenda/src/queue.rs', lines 27:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive queue.Dispatched (T : Type _) where
+| Idle : queue.Dispatched T
+| Invalid : queue.Dispatched T
+| Ready : Std.U64 → T → queue.Dispatched T
 
 end rwlog_agenda

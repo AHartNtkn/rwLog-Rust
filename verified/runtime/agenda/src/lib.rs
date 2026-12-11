@@ -1,5 +1,8 @@
 //! Checked cursor and lifecycle operations used by the live agenda.
 
+pub mod delivery;
+pub mod queue;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CursorStep {
     pub row: usize,

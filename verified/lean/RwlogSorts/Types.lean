@@ -42,6 +42,16 @@ inductive guard.GuardRouteDecision where
 | «Sort» : Std.Usize → Std.Usize → guard.GuardRouteDecision
 | Different : Std.Usize → Std.Usize → guard.GuardRouteDecision
 
+/-- [rwlog_sorts::guard::HiddenGroupStep]
+    Source: 'sorts/src/guard.rs', lines 69:0-74:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard.HiddenGroupStep where
+| Continue : Std.Usize → Std.Usize → guard.HiddenGroupStep
+| Witness : guard.HiddenGroupStep
+| Empty : guard.HiddenGroupStep
+| Invalid : guard.HiddenGroupStep
+
 /-- [rwlog_sorts::sort_automata::Shape]
     Source: 'sorts/src/sort_automata.rs', lines 9:0-13:1
     Visibility: public -/

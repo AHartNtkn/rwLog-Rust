@@ -105,15 +105,8 @@ impl Plan {
                 "only call instructions record a fixup"
             );
         }
-        let term_slots = term_slots(&compiler.arena);
+        let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &compiler.nodes);
         let slots = node_slots(&compiler.nodes, &term_slots, &compiler.span_ports);
-        let mandatory = mandatory_pass(&compiler.arena, &compiler.nodes, &term_slots, None);
-        let mandatory = mandatory_pass(
-            &compiler.arena,
-            &compiler.nodes,
-            &term_slots,
-            Some(&mandatory),
-        );
         Self {
             nodes: compiler.nodes,
             root,
@@ -126,64 +119,137 @@ impl Plan {
     }
 }
 
+fn source_metadata(terms: &[Node], nodes: &[Instruction]) -> (Vec<Slots>, Vec<Option<GroundKey>>) {
+    let slots = term_slots(terms);
+    let mandatory = mandatory_metadata(terms, nodes, &slots);
+    (slots, mandatory)
+}
+
+fn mandatory_metadata(
+    terms: &[Node],
+    nodes: &[Instruction],
+    term_slots: &[Slots],
+) -> Vec<Option<GroundKey>> {
+    let call_blind = mandatory_pass(terms, nodes, term_slots, None);
+    mandatory_pass(terms, nodes, term_slots, Some(&call_blind))
+}
+
 /// A structural pass may consult the previous call-blind pass. This yields
 /// ground facts from named bodies without doing a recursive static analysis.
 fn mandatory_pass(
-    arena: &Arena,
+    terms: &[Node],
     nodes: &[Instruction],
     term_slots: &[Slots],
     call_blind: Option<&[Option<GroundKey>]>,
 ) -> Vec<Option<GroundKey>> {
-    let mut facts: Vec<Option<GroundKey>> = Vec::with_capacity(nodes.len());
-    for &instruction in nodes {
-        let inferred = match instruction {
-            Instruction::Empty => None,
-            Instruction::Unit | Instruction::Domain(_) => Some(GroundKey::default()),
-            Instruction::Equation(left, right) => {
-                let left_ground = term_slots[left].is_ground();
-                let right_ground = term_slots[right].is_ground();
-                match (arena.nodes()[left], arena.nodes()[right]) {
-                    (Node::Var(slot), _) if right_ground => Some(GroundKey::one(slot, right)),
-                    (_, Node::Var(slot)) if left_ground => Some(GroundKey::one(slot, left)),
-                    _ if left_ground && right_ground && left != right => None,
-                    _ => Some(GroundKey::default()),
-                }
-            }
-            Instruction::Choice { left, right } => match (facts[left], facts[right]) {
-                (Some(left), Some(right)) => Some(common(left, right)),
-                (first, second) => first.or(second),
-            },
-            Instruction::Both { left, right } => {
-                facts[left].and_then(|left| facts[right].and_then(|right| narrow(left, right)))
-            }
-            Instruction::Hide { count, body } => {
-                facts[body].map(|body| out_of_hidden_body(body, count))
-            }
-            Instruction::Call {
-                target,
-                left,
-                right,
-            } => match call_blind {
-                Some(facts) => facts[target].and_then(|body| out_of_call(body, left, right)),
-                None => Some(GroundKey::default()),
-            },
-        };
+    let mut facts = Vec::with_capacity(nodes.len());
+    let mut pc = 0;
+    while pc < nodes.len() {
+        let inferred = mandatory_instruction(nodes[pc], terms, term_slots, &facts, call_blind);
         facts.push(inferred);
+        pc += 1;
     }
     facts
 }
 
-fn term_slots(arena: &Arena) -> Vec<Slots> {
-    let mut slots: Vec<Slots> = Vec::with_capacity(arena.nodes().len());
-    for &node in arena.nodes() {
-        let used = match node {
+fn mandatory_instruction(
+    instruction: Instruction,
+    terms: &[Node],
+    term_slots: &[Slots],
+    facts: &[Option<GroundKey>],
+    call_blind: Option<&[Option<GroundKey>]>,
+) -> Option<GroundKey> {
+    match instruction {
+        Instruction::Empty => None,
+        Instruction::Unit | Instruction::Domain(_) => Some(GroundKey::EMPTY),
+        Instruction::Equation(left, right) => equation_summary(
+            left,
+            right,
+            variable_slot(terms[left]),
+            variable_slot(terms[right]),
+            term_slots[left].is_ground(),
+            term_slots[right].is_ground(),
+        ),
+        Instruction::Choice { left, right } => match (facts[left], facts[right]) {
+            (Some(first), Some(second)) => Some(common(first, second)),
+            (Some(key), None) | (None, Some(key)) => Some(key),
+            (None, None) => None,
+        },
+        Instruction::Both { left, right } => match (facts[left], facts[right]) {
+            (Some(first), Some(second)) => narrow(first, second),
+            _ => None,
+        },
+        Instruction::Hide { count, body } => match read_summary(facts, body) {
+            Some(key) => Some(out_of_hidden_body(key, count)),
+            None => None,
+        },
+        Instruction::Call {
+            target,
+            left,
+            right,
+        } => match call_blind {
+            Some(previous) => match read_summary(previous, target) {
+                Some(body) => out_of_call(body, left, right),
+                None => None,
+            },
+            None => Some(GroundKey::EMPTY),
+        },
+    }
+}
+
+fn read_summary(facts: &[Option<GroundKey>], pc: usize) -> Option<GroundKey> {
+    facts[pc]
+}
+
+fn variable_slot(term: Node) -> Option<usize> {
+    match term {
+        Node::Var(slot) => Some(slot),
+        _ => None,
+    }
+}
+
+fn equation_summary(
+    left: TermId,
+    right: TermId,
+    left_slot: Option<usize>,
+    right_slot: Option<usize>,
+    left_ground: bool,
+    right_ground: bool,
+) -> Option<GroundKey> {
+    if let (Some(slot), true) = (left_slot, right_ground) {
+        return Some(GroundKey::one(slot, right));
+    }
+    if let (Some(slot), true) = (right_slot, left_ground) {
+        return Some(GroundKey::one(slot, left));
+    }
+    if left_ground && right_ground && left != right {
+        None
+    } else {
+        Some(GroundKey::EMPTY)
+    }
+}
+
+fn term_slots(terms: &[Node]) -> Vec<Slots> {
+    let mut slots: Vec<Slots> = Vec::with_capacity(terms.len());
+    let mut index = 0;
+    while index < terms.len() {
+        let used = match read_term(terms, index) {
             Node::Var(slot) => Slots::one(slot),
             Node::Sym(_) => Slots::EMPTY,
-            Node::App(left, right) => slots[left].union(slots[right]),
+            Node::App(left, right) => read_slots(&slots, left).union(read_slots(&slots, right)),
         };
         slots.push(used);
+        index += 1;
     }
     slots
+}
+
+fn read_term(terms: &[Node], index: usize) -> Node {
+    terms[index]
+}
+
+fn read_slots(slots: &[Slots], index: usize) -> Slots {
+    slots[index]
 }
 
 fn node_slots(

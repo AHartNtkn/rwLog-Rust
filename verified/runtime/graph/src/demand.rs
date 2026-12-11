@@ -13,6 +13,11 @@ pub struct GroundKey {
 }
 
 impl GroundKey {
+    pub(crate) const EMPTY: Self = Self {
+        first: None,
+        second: None,
+    };
+
     pub fn is_empty(self) -> bool {
         self.first.is_none()
     }
@@ -189,28 +194,31 @@ impl Slots {
     }
 
     pub(crate) fn union(self, other: Self) -> Self {
-        let (
-            Self::Known {
-                mut slots,
-                mut count,
-            },
-            Self::Known {
-                slots: added,
-                count: used,
-            },
-        ) = (self, other)
+        let Self::Known {
+            mut slots,
+            mut count,
+        } = self
         else {
             return Self::Unknown;
         };
-        for &slot in &added[..used] {
-            if slots[..count].contains(&slot) {
-                continue;
+        let Self::Known {
+            slots: added,
+            count: used,
+        } = other
+        else {
+            return Self::Unknown;
+        };
+        let mut index = 0;
+        while index < used {
+            let slot = added[index];
+            if !contains_slot(&slots, count, slot) {
+                if count == slots.len() {
+                    return Self::Unknown;
+                }
+                slots[count] = slot;
+                count += 1;
             }
-            let Some(next) = slots.get_mut(count) else {
-                return Self::Unknown;
-            };
-            *next = slot;
-            count += 1;
+            index += 1;
         }
         Self::Known { slots, count }
     }
@@ -240,4 +248,15 @@ impl Slots {
             second: kept.next(),
         }
     }
+}
+
+fn contains_slot(slots: &[usize; 3], count: usize, slot: usize) -> bool {
+    let mut index = 0;
+    while index < count {
+        if slots[index] == slot {
+            return true;
+        }
+        index += 1;
+    }
+    false
 }

@@ -18,7 +18,10 @@ jobs:
         with:
           lake-package-directory: verified/lean
           use-mathlib-cache: true
-          build-args: "--wfail"
+          build-args: "--wfail +RwLogVerified.Runtime.Models"
+      - name: Check the runtime proofs and axiom audit
+        working-directory: verified/lean
+        run: lake build --wfail
 
   extraction:
     runs-on: ubuntu-latest

@@ -17,6 +17,8 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Answer {
     pub width: usize,
+    /// Local variables used by the columns occupy this initial slot range.
+    pub visible_width: usize,
     pub columns: Vec<(usize, TermId)>,
     pub constraints: Vec<TermId>,
 }
@@ -311,7 +313,10 @@ impl Readback {
             return Ok(None);
         };
         match item {
-            ReadItem::Column(slot, _) => push(&mut self.row.columns, (slot, term))?,
+            ReadItem::Column(slot, _) => {
+                push(&mut self.row.columns, (slot, term))?;
+                self.row.visible_width = self.reifier.variables.len();
+            }
             ReadItem::Constraint(_) => {
                 if mark(&mut self.seen, term)? {
                     push(&mut self.row.constraints, term)?;
@@ -703,6 +708,7 @@ impl Answer {
     pub fn unit() -> Self {
         Self {
             width: 0,
+            visible_width: 0,
             columns: Vec::new(),
             constraints: Vec::new(),
         }

@@ -49,6 +49,28 @@ extract() {
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar
 
+  if [[ "$package" == graph ]]; then
+    # Both extracted crates contain a qualified term Node. Aeneas names
+    # their generated discriminant instances with the same unqualified name.
+    # The graph kernel only matches constructors, so it needs no such instance.
+    if grep -Eq 'discriminant_value|read_discriminant' "$generated_dir/Funs.lean"; then
+      echo "graph extraction now reads a discriminant; review its Node instance" >&2
+      return 1
+    fi
+    awk '
+      index($0, "@[discriminant isize, rust_type ") == 1 && $0 ~ /rwlog_term::view::Node"]$/ {
+        sub("discriminant isize, ", "")
+        annotation = $0
+        if (getline <= 0 || $0 != "inductive rwlog_term.view.Node where") exit 1
+        print annotation
+        matches++
+      }
+      { print }
+      END { if (matches != 1) exit 1 }
+    ' "$generated_dir/Types.lean" > "$generated_dir/Types.lean.adjusted"
+    mv "$generated_dir/Types.lean.adjusted" "$generated_dir/Types.lean"
+  fi
+
   for generated in "$generated_dir"/*.lean; do
     sed 's/[[:blank:]]*$//' "$generated" > "$generated.clean"
     mv "$generated.clean" "$generated"
@@ -70,15 +92,18 @@ extract() {
 
 for kernel in "${kernels[@]}"; do
   case "$kernel" in
-    term) extract term RwlogTerm view::resolve unify::unify view::checks_interned \
+    term) extract term RwlogTerm view::resolve unify::unify_with_memo view::checks_interned \
       unify::take_solved_bindings ;;
     graph) extract graph RwlogGraph lowering::emit lowering::schedule_expr lowering::patch_call \
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
-      demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call ;;
+      demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
+      plan::source_metadata ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha ;;
-    agenda) extract agenda RwlogAgenda consume_cursor join_prefix resume_prefix dispatch_ticket classify ;;
+    agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
+      delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \
+      consume_cursor join_prefix resume_prefix dispatch_ticket classify ;;
     sorts) extract sorts RwlogSorts guard::classify guard::column_empty guard::ground_sort \
-      guard::ground_different guard::ground_application sort_wellformed::check \
+      guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check \
       tree_cardinality_synth::synthesize ;;
     *) echo "unknown runtime kernel: $kernel" >&2; exit 2 ;;
   esac

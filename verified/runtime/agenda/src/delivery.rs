@@ -1,0 +1,168 @@
+//! Local mutations for the scheduler's retained rows and reader prefixes.
+
+use crate::{consume_cursor, resume_prefix, CursorStep, Outstanding};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeliveryError {
+    Invalid,
+    Capacity,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Reader<Route> {
+    pub route: Route,
+    pub next: usize,
+    pub queued: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Registered {
+    pub reader: usize,
+    pub queued: bool,
+    pub debt: usize,
+}
+
+/// Append a reader and reserve its entire retained prefix.
+pub fn register<Route>(
+    readers: &mut Vec<Reader<Route>>,
+    retained: usize,
+    route: Route,
+    debt: usize,
+) -> Result<Registered, DeliveryError> {
+    let reader = readers.len();
+    let Some(debt) = debt.checked_add(retained) else {
+        return Err(DeliveryError::Capacity);
+    };
+    if reader == usize::MAX {
+        return Err(DeliveryError::Capacity);
+    }
+    let queued = retained > 0;
+    readers.push(Reader {
+        route,
+        next: 0,
+        queued,
+    });
+    Ok(Registered {
+        reader,
+        queued,
+        debt,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Publication {
+    Duplicate,
+    Appended { row: usize, readers: usize },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Committed {
+    pub updated: Outstanding,
+    pub publication: Publication,
+}
+
+/// Complete one publication obligation. A fresh leaf appends exactly
+/// one row and reserves each existing reader's wake obligation.
+pub fn commit_publication<Row>(
+    rows: &mut Vec<Row>,
+    leaf: &mut Option<usize>,
+    readers: usize,
+    row: Row,
+    debt: Outstanding,
+) -> Result<Committed, DeliveryError> {
+    let Some(publications) = debt.publications.checked_sub(1) else {
+        return Err(DeliveryError::Invalid);
+    };
+    if let Some(_) = *leaf {
+        return Ok(Committed {
+            updated: Outstanding {
+                publications,
+                ..debt
+            },
+            publication: Publication::Duplicate,
+        });
+    }
+    let Some(deliveries) = debt.deliveries.checked_add(readers) else {
+        return Err(DeliveryError::Capacity);
+    };
+    let index = rows.len();
+    if index == usize::MAX {
+        return Err(DeliveryError::Capacity);
+    }
+    rows.push(row);
+    *leaf = Some(index);
+    Ok(Committed {
+        updated: Outstanding {
+            publications,
+            deliveries,
+            ..debt
+        },
+        publication: Publication::Appended {
+            row: index,
+            readers,
+        },
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Woken {
+    pub armed: bool,
+    pub successor: Option<usize>,
+}
+
+/// Arm the selected reader if it is dormant with unread rows.
+/// Preserve the exact remaining part of the publication's reader prefix.
+pub fn wake_reader<Route>(
+    readers: &mut Vec<Reader<Route>>,
+    rows: usize,
+    next: usize,
+    limit: usize,
+) -> Result<Woken, DeliveryError> {
+    if next >= limit || limit > readers.len() {
+        return Err(DeliveryError::Invalid);
+    }
+    let successor = resume_prefix(next, limit);
+    let reader = &mut readers[next];
+    if reader.queued || reader.next >= rows {
+        return Ok(Woken {
+            armed: false,
+            successor,
+        });
+    }
+    reader.queued = true;
+    Ok(Woken {
+        armed: true,
+        successor,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Consumed {
+    pub position: CursorStep,
+    pub debt: usize,
+}
+
+/// Advance one live cursor, retaining its route and the immutable row index.
+pub fn consume_reader<Route>(
+    readers: &mut Vec<Reader<Route>>,
+    rows: usize,
+    index: usize,
+    debt: usize,
+) -> Result<Consumed, DeliveryError> {
+    if index >= readers.len() {
+        return Err(DeliveryError::Invalid);
+    }
+    let reader = &mut readers[index];
+    if !reader.queued {
+        return Err(DeliveryError::Invalid);
+    }
+    let Some(position) = consume_cursor(reader.next, rows) else {
+        return Err(DeliveryError::Invalid);
+    };
+    let Some(debt) = debt.checked_sub(1) else {
+        return Err(DeliveryError::Invalid);
+    };
+    reader.next = position.next;
+    reader.queued = position.more;
+    Ok(Consumed { position, debt })
+}

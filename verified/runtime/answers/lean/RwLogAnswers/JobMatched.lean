@@ -8,6 +8,8 @@ namespace RwLogAnswers
 open Aeneas Aeneas.Std Result rwlog_term RwLog
 open RwLogVerified.Runtime.Term
 
+variable {M : Type} {members : M → Set View} {impl : unify.OccursMemo M}
+
 def scopeView (offset : Usize) (id : ScopedId) : View :=
   ⟨id.2, if id.1 then offset else 0#usize⟩
 
@@ -26,22 +28,22 @@ theorem scope_equations_at {nodes : Slice Node} {symbol : Nat → Sym} {width : 
   | cons eq rest ih =>
     exact .cons (read eq (List.mem_cons_self ..)) (ih fun entry seen => read entry (List.mem_cons_of_mem _ seen))
 
-theorem native_join_start {nodes : Slice Node} {symbol : Nat → Sym}
+theorem native_join_start (laws : MemoLaws impl members) {nodes : Slice Node} {symbol : Nat → Sym}
     (bindings : alloc.vec.Vec (Option View)) (equations : alloc.vec.Vec Equation)
     (empty : ∀ i, slot bindings.val i = none) (offset : Usize) (pairs : List ScopedEquation)
     (left right : Usize → Pat) (selected : equations.val = pairs.map (scopeEquation offset))
     (read : ∀ eq ∈ pairs,
       TermAt nodes symbol bindings.val.length (scopeView offset eq.1) (decodeScope left right eq.1) ∧
       TermAt nodes symbol bindings.val.length (scopeView offset eq.2) (decodeScope left right eq.2)) :
-    unify.Unification.new bindings equations ⦃ state =>
-      SolverAt nodes symbol (pairs.map (decodeEquation left right)) state ⦄ := by
-  apply solver_start bindings equations empty
+    unify.Unification.with_memo impl bindings equations ⦃ state =>
+      SolverAt (members := members) nodes symbol (pairs.map (decodeEquation left right)) state ⦄ := by
+  apply solver_start laws bindings equations empty
   rw [selected]
   exact scope_equations_at offset pairs left right read
 
-theorem take_solved_spec (after : KernelState) (remaining : Usize)
+theorem take_solved_spec (after : KernelState M) (remaining : Usize)
     (reported : StatusAt .Solved after.phase remaining) :
-    unify.take_solved_bindings after ⦃ moved => moved = some after.bindings ⦄ := by
+    unify.take_solved_bindings impl after ⦃ moved => moved = some after.bindings ⦄ := by
   have done : after.phase = .Done .Solved := by
     cases phase : after.phase with
     | Done status =>
@@ -53,40 +55,40 @@ theorem take_solved_spec (after : KernelState) (remaining : Usize)
 
 /-- The final native step certifies the moved delayed environment as a
 most-general solution of the very equations admitted when the job began. -/
-theorem solver_moved_exact {original nodes : Slice Node} {symbol : Nat → Sym} {source : Eqns Nat}
-    (injective : Function.Injective symbol) {start current after : KernelState}
-    (visits : SolverVisits original start nodes current) (initial : SolverAt original symbol source start)
+theorem solver_moved_exact (laws : MemoLaws impl members) {original nodes : Slice Node} {symbol : Nat → Sym} {source : Eqns Nat}
+    (injective : Function.Injective symbol) {start current after : KernelState M}
+    (visits : SolverVisits (impl := impl) original start nodes current) (initial : SolverAt (members := members) original symbol source start)
     (room : Room current (1#usize)) {remaining : Usize}
-    (observed : current.resume nodes (1#usize) = .ok (.Solved, after, remaining)) :
-    unify.take_solved_bindings after ⦃ moved => ∃ bindings : alloc.vec.Vec (Option View),
+    (observed : unify.Unification.resume impl current nodes (1#usize) = .ok (.Solved, after, remaining)) :
+    unify.take_solved_bindings impl after ⦃ moved => ∃ bindings : alloc.vec.Vec (Option View),
       moved = some bindings ∧ ∃ θ,
       Model nodes symbol bindings.val.length bindings.val θ ∧ source.Unifies θ ∧
         ∀ {W : Type} (σ : Nat → RwLog.Term W), source.Unifies σ → ∀ v, (θ v).bind σ = σ v ⦄ := by
-  have final := (SolverPauses.refl current).decide injective (visits.held injective initial) room observed
-  apply WP.spec_mono (take_solved_spec after remaining final.statusAt)
+  have final := (SolverPauses.refl (impl := impl) current).decide laws injective (visits.held laws injective initial) room observed
+  apply WP.spec_mono (take_solved_spec (impl := impl) after remaining final.statusAt)
   intro moved native
   exact ⟨after.bindings, native, final.decision⟩
 
 /-- Sound success and exact failure of the live joining match stage now
 follow from native observations, without assuming a solver specification. -/
-theorem joined_readback_exact (sorts : Sorts) (left right : Row) (width : Nat)
+theorem joined_readback_exact (laws : MemoLaws impl members) (sorts : Sorts) (left right : Row) (width : Nat)
     (external : Assignment) {nativeLeft nativeRight : List NativeColumn}
     {columns : List ScopedColumn} {eqs : List ScopedEquation}
     (decodeLeft decodeRight : Usize → Pat) (leftScope : left.Supported (· < width))
     (leftRead : nativeLeft.map (decodeColumn decodeLeft) = left.columns)
     (rightRead : nativeRight.map (decodeColumn decodeRight) = (right.rename (width + ·)).columns)
     (ordering : MergeTrace nativeLeft nativeRight columns eqs)
-    {original nodes readNodes : Slice Node} {symbol : Nat → Sym} {start current after : KernelState}
-    (injective : Function.Injective symbol) (visits : SolverVisits original start nodes current)
-    (initial : SolverAt original symbol (mergeDraft left right width columns eqs decodeLeft decodeRight).equations start)
+    {original nodes readNodes : Slice Node} {symbol : Nat → Sym} {start current after : KernelState M}
+    (injective : Function.Injective symbol) (visits : SolverVisits (impl := impl) original start nodes current)
+    (initial : SolverAt (members := members) original symbol (mergeDraft left right width columns eqs decodeLeft decodeRight).equations start)
     (room : Room current (1#usize)) {remaining : Usize}
-    (matchStep : current.resume nodes (1#usize) = .ok (.Solved, after, remaining))
-    {bindings : alloc.vec.Vec (Option View)} (take : unify.take_solved_bindings after = .ok (some bindings))
+    (matchStep : unify.Unification.resume impl current nodes (1#usize) = .ok (.Solved, after, remaining))
+    {bindings : alloc.vec.Vec (Option View)} (take : unify.take_solved_bindings impl after = .ok (some bindings))
     (extension : PrefixAt nodes readNodes) {allocated : List Nat} {output : Row} (unique : allocated.Nodup)
     (readback : RowReadbackAt readNodes bindings.deref allocated symbol
       (mergeDraft left right width columns eqs decodeLeft decodeRight).toRow output) :
     output.Valid sorts external ↔ left.Valid sorts external ∧ right.Valid sorts external := by
-  have moved := solver_moved_exact injective visits initial room matchStep
+  have moved := solver_moved_exact laws injective visits initial room matchStep
   rw [take] at moved
   have accepted := (WP.spec_ok _).mp moved
   obtain ⟨stored, same, θ, modeled, sound, principal⟩ := accepted
@@ -96,23 +98,23 @@ theorem joined_readback_exact (sorts : Sorts) (left right : Row) (width : Nat)
   exact join_job_exact sorts left right width external decodeLeft decodeRight leftScope leftRead rightRead
     ordering readback unique modelAtReadback sound principal
 
-theorem joined_refutation_exact (sorts : Sorts) (left right : Row) (width : Nat)
+theorem joined_refutation_exact (laws : MemoLaws impl members) (sorts : Sorts) (left right : Row) (width : Nat)
     (external : Assignment) {nativeLeft nativeRight : List NativeColumn}
     {columns : List ScopedColumn} {eqs : List ScopedEquation}
     (decodeLeft decodeRight : Usize → Pat) (leftScope : left.Supported (· < width))
     (leftRead : nativeLeft.map (decodeColumn decodeLeft) = left.columns)
     (rightRead : nativeRight.map (decodeColumn decodeRight) = (right.rename (width + ·)).columns)
     (ordering : MergeTrace nativeLeft nativeRight columns eqs)
-    {original nodes : Slice Node} {symbol : Nat → Sym} {start current after : KernelState}
-    (injective : Function.Injective symbol) (visits : SolverVisits original start nodes current)
-    (initial : SolverAt original symbol (mergeDraft left right width columns eqs decodeLeft decodeRight).equations start)
+    {original nodes : Slice Node} {symbol : Nat → Sym} {start current after : KernelState M}
+    (injective : Function.Injective symbol) (visits : SolverVisits (impl := impl) original start nodes current)
+    (initial : SolverAt (members := members) original symbol (mergeDraft left right width columns eqs decodeLeft decodeRight).equations start)
     (room : Room current (1#usize)) {remaining : Usize}
-    (matchStep : current.resume nodes (1#usize) = .ok (.NoSolution, after, remaining)) :
+    (matchStep : unify.Unification.resume impl current nodes (1#usize) = .ok (.NoSolution, after, remaining)) :
     ¬ (left.Valid sorts external ∧ right.Valid sorts external) := by
   have merged := ordering.decoded decodeLeft decodeRight
   rw [leftRead, rightRead] at merged
-  have absent := solver_refutes_draft injective (SolverPauses.refl current)
-    (visits.held injective initial) room matchStep sorts external
+  have absent := solver_refutes_draft laws injective (SolverPauses.refl (impl := impl) current)
+    (visits.held laws injective initial) room matchStep sorts external
   exact fun found => absent ((join_exact sorts left right width external leftScope _ _ merged).mpr found)
 
 end RwLogAnswers

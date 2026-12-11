@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace rwlog_term
 
 /-- [rwlog_term::unify::Status]
-    Source: 'term/src/unify.rs', lines 17:0-22:1
+    Source: 'term/src/unify.rs', lines 19:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive unify.Status where
@@ -47,7 +47,7 @@ inductive view.Head where
 | App : view.View → view.View → view.Head
 
 /-- [rwlog_term::unify::Phase]
-    Source: 'term/src/unify.rs', lines 25:0-31:1 -/
+    Source: 'term/src/unify.rs', lines 27:0-33:1 -/
 @[discriminant isize]
 inductive unify.Phase where
 | Pending : unify.Phase
@@ -56,14 +56,31 @@ inductive unify.Phase where
 | Occurs : Std.Usize → view.View → unify.Phase
 | Done : unify.Status → unify.Phase
 
-/-- [rwlog_term::unify::Unification]
-    Source: 'term/src/unify.rs', lines 35:0-40:1
+/-- Trait declaration: [rwlog_term::unify::OccursMemo]
+    Source: 'term/src/unify.rs', lines 37:0-42:1
     Visibility: public -/
-structure unify.Unification where
+structure unify.OccursMemo (Self : Type _) where
+  empty : Result Self
+  contains : Self → view.View → Result Bool
+  remember : Self → view.View → Result Self
+  discard_one : Self → Result (Bool × Self)
+
+/-- [rwlog_term::unify::ScanFrame]
+    Source: 'term/src/unify.rs', lines 67:0-71:1 -/
+@[discriminant isize]
+inductive unify.ScanFrame where
+| Visit : view.View → unify.ScanFrame
+| Finish : view.View → unify.ScanFrame
+
+/-- [rwlog_term::unify::Unification]
+    Source: 'term/src/unify.rs', lines 75:0-81:1
+    Visibility: public -/
+structure unify.Unification (M : Type _) where
   bindings : alloc.vec.Vec (Option view.View)
   pending : alloc.vec.Vec (view.View × view.View)
-  occurs : alloc.vec.Vec view.View
+  occurs : alloc.vec.Vec unify.ScanFrame
   phase : unify.Phase
+  memo : M
 
 /-- [rwlog_term::view::Hop]
     Source: 'term/src/view.rs', lines 55:0-58:1

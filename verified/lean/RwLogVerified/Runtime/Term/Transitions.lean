@@ -6,32 +6,35 @@ namespace RwLogVerified.Runtime.Term
 
 open Aeneas Aeneas.Std Result rwlog_term RwLog
 
-structure StepAt (nodes : Slice Node) (symbol : Nat → Sym) (before after : KernelState) : Prop where
+variable {M : Type} (members : M → Set View)
+
+structure StepAt (nodes : Slice Node) (symbol : Nat → Sym) (before after : KernelState M) : Prop where
   width : after.bindings.val.length = before.bindings.val.length
-  well : ∃ θ, KernelWell nodes symbol after θ
+  well : ∃ θ, KernelWell members nodes symbol after θ
   exactSolutions : ∀ {W : Type} (σ : Nat → RwLog.Term W), Meaning nodes symbol before σ ↔ Meaning nodes symbol after σ
   pendingGrowth : after.pending.val.length ≤ before.pending.val.length + 2
   occursGrowth : after.occurs.val.length ≤ before.occurs.val.length + 2
 
-theorem compared_transition {nodes : Slice Node} {symbol : Nat → Sym} {before after : KernelState}
+theorem compared_transition {nodes : Slice Node} {symbol : Nat → Sym} {before after : KernelState M}
     {θ : Nat → Pat} {a b : Pat} {left right : View} {head : Head} {phase : Phase}
-    (state : KernelWell nodes symbol before θ) (active : before.phase = .Right left head right)
+    (state : KernelWell members nodes symbol before θ) (active : before.phase = .Right left head right)
     (termL : TermAt nodes symbol before.bindings.val.length left a)
     (termR : TermAt nodes symbol before.bindings.val.length right b)
     (result : Compared nodes symbol before θ a b phase after) :
-    StepAt nodes symbol before { after with phase } := by
+    StepAt members nodes symbol before { after with phase } := by
   have scratch := state.phase
   rw [active] at scratch
-  have empty : before.occurs.val = [] := scratch.1
+  have empty := scratch.1
+  have memoEmpty := scratch.2.1
   cases result with
   | equal same =>
-    refine ⟨rfl, ⟨θ, state.model, state.pending, empty⟩, ?_, by simp, by simp⟩
+    refine ⟨rfl, ⟨θ, state.model, state.pending, empty, memoEmpty⟩, ?_, by simp, by simp⟩
     intro W σ
     simp [Meaning, active, ActiveSat, eq_sat_exact σ termL termR, same]
   | @assign target rhs t stack represented orientation inside unused proper single =>
     refine ⟨rfl, ⟨θ, state.model, state.pending, ?_⟩, ?_, by simp, by simp [single]⟩
     · exact ⟨t, represented, inside, unused, proper,
-        single.symm ▸ OccursInvariant.singleton represented⟩
+        single.symm ▸ memoEmpty.symm ▸ OccursInvariant.singleton represented⟩
     · intro W σ
       have exactEquation : EqSat nodes symbol before.bindings.val.length σ (left, right) ↔
           BoundSat nodes symbol before.bindings.val.length σ target rhs := by
@@ -41,7 +44,7 @@ theorem compared_transition {nodes : Slice Node} {symbol : Nat → Sym} {before 
         · rw [shapeL, shapeR, RwLog.Term.bind_var, eq_comm]
       simp only [Meaning, active, ActiveSat, exactEquation]
   | @decompose l r u v la lb ra rb pending shapeA shapeB leftA rightA leftB rightB placed =>
-    refine ⟨rfl, ⟨θ, state.model, ?_, empty⟩, ?_, by simp [placed], by simp⟩
+    refine ⟨rfl, ⟨θ, state.model, ?_, empty, memoEmpty⟩, ?_, by simp [placed], by simp⟩
     · intro pair member
       simp only [placed, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
       rcases member with prior | rfl | rfl
@@ -66,23 +69,23 @@ theorem compared_transition {nodes : Slice Node} {symbol : Nat → Sym} {before 
     · rintro ⟨_, _, absurd⟩
       exact absurd.elim
 
-theorem scan_transition {nodes : Slice Node} {symbol : Nat → Sym} {before after : KernelState}
+theorem scan_transition {nodes : Slice Node} {symbol : Nat → Sym} {before after : KernelState M}
     {θ : Nat → Pat} {t : Pat} {target : Usize} {rhs : View} {phase : Phase}
-    (state : KernelWell nodes symbol before θ) (active : before.phase = .Occurs target rhs)
+    (state : KernelWell members nodes symbol before θ) (active : before.phase = .Occurs target rhs)
     (represented : TermAt nodes symbol before.bindings.val.length rhs t)
     (inside : target.val < before.bindings.val.length) (unused : slot before.bindings.val target.val = none)
     (proper : t.bind θ ≠ .var target.val)
-    (result : ScanAt nodes symbol θ before target rhs t phase after) :
-    StepAt nodes symbol before { after with phase } := by
+    (result : ScanAt members nodes symbol θ before target rhs t phase after) :
+    StepAt members nodes symbol before { after with phase } := by
   obtain ⟨pendingSame, growth, effect⟩ := result
   have pendingGrowth : after.pending.val.length ≤ before.pending.val.length + 2 := by rw [pendingSame]; omega
   have occursGrowth : after.occurs.val.length ≤ before.occurs.val.length + 2 := by omega
   cases phase with
   | Pending =>
-    obtain ⟨write, empty, noOccurrence⟩ := effect
+    obtain ⟨write, empty, memoEmpty, noOccurrence⟩ := effect
     have width : after.bindings.val.length = before.bindings.val.length := by rw [write, List.length_set]
     have newModel := state.model.insert inside unused represented noOccurrence
-    refine ⟨width, ⟨(fun i => (θ i).bind (RwLog.Term.single target.val (t.bind θ))), ⟨?_, ?_, empty⟩⟩,
+    refine ⟨width, ⟨(fun i => (θ i).bind (RwLog.Term.single target.val (t.bind θ))), ⟨?_, ?_, empty, memoEmpty⟩⟩,
       ?_, pendingGrowth, occursGrowth⟩
     · simpa only [write, List.length_set] using newModel
     · intro pair member

@@ -212,6 +212,75 @@ fn a_bound_endpoint_closes_without_searching_the_unrelated_infinite_branch() {
 }
 
 #[test]
+fn inhabited_hidden_sort_guard_does_not_keep_a_recursive_table_open() {
+    let reach = call("reach");
+    let identity = Expr::Span(Span {
+        l: sym("a"),
+        r: sym("a"),
+        c: vec![app("Any", SourceTerm::Var(0))],
+    });
+    let program = SourceProgram {
+        defs: vec![(
+            "reach".into(),
+            union(pair("a", "a"), seq(reach.clone(), identity)),
+        )],
+        sorts: vec![(
+            "Any".into(),
+            SourceSortDef {
+                cases: vec![],
+                rest: Some((vec![], None)),
+            },
+        )],
+    };
+
+    let mut query = start(program, reach, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(pairs(&query), BTreeSet::from([("a".into(), "a".into())]));
+    assert_eq!(query.answers().len(), 1);
+    assert!(query.answers()[0].constraints.is_empty());
+}
+
+#[test]
+fn projection_checks_hidden_intersections_and_keeps_visible_guards() {
+    let singleton = |name: &str, symbol: &str| {
+        (
+            name.to_owned(),
+            SourceSortDef {
+                cases: vec![(symbol.to_owned(), vec![])],
+                rest: None,
+            },
+        )
+    };
+    let program = SourceProgram {
+        sorts: vec![singleton("A", "a"), singleton("B", "b")],
+        ..SourceProgram::default()
+    };
+    let visible = SourceTerm::Var(0);
+    let hidden = SourceTerm::Var(1);
+    let valid = Expr::Span(Span {
+        l: visible.clone(),
+        r: sym("kept"),
+        c: vec![app("A", visible), app("B", hidden.clone())],
+    });
+    let invalid = Expr::Span(Span {
+        l: sym("a"),
+        r: sym("rejected"),
+        c: vec![app("A", hidden.clone()), app("B", hidden)],
+    });
+
+    let mut query = start(program, union(valid, invalid), Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("$0".into(), "kept".into())])
+    );
+    let row = &query.answers()[0];
+    assert_eq!(row.width, 1);
+    assert_eq!(row.constraints.len(), 1);
+    assert_eq!(view(&query, row.constraints[0]), "A($0)");
+}
+
+#[test]
 fn rejects_undefined_calls_before_opening_the_query() {
     let result = start(
         SourceProgram::default(),

@@ -7,8 +7,22 @@ namespace RwLogVerified.Runtime.Term
 open Aeneas Aeneas.Std Result ControlFlow rwlog_term
 
 abbrev KernelState := unify.Unification
+abbrev ScanFrame := unify.ScanFrame
 abbrev Phase := unify.Phase
 abbrev Status := unify.Status
+
+variable {M : Type} (impl : unify.OccursMemo M)
+
+structure MemoLaws (impl : unify.OccursMemo M) (members : M → Set View) : Prop where
+  empty : impl.empty ⦃ fresh => members fresh = ∅ ⦄
+  contains : ∀ memo candidate, impl.contains memo candidate ⦃ found =>
+    found = true ↔ candidate ∈ members memo ⦄
+  remember : ∀ memo candidate, impl.remember memo candidate ⦃ updated =>
+    members updated = insert candidate (members memo) ⦄
+  discardOne : ∀ memo, impl.discard_one memo ⦃ removed updated =>
+    if removed then
+      ∃ candidate ∈ members memo, members updated = members memo \ {candidate}
+    else members memo = ∅ ∧ members updated = ∅ ⦄
 
 def Taken {α : Type} (before : List α) (item : Option α) (after : List α) : Prop :=
   match item with
@@ -33,9 +47,9 @@ theorem take_last_spec {α : Type} (copy : core.marker.Copy α) (stack : alloc.v
       List.replicate_zero, List.append_nil, read]
     rw [← List.take_succ_eq_append_getElem inRange, ← last, List.take_length]
 
-inductive Trace (transition : KernelState → KernelState → Prop) (start : KernelState) : Nat → KernelState → Prop where
+inductive Trace (transition : KernelState M → KernelState M → Prop) (start : KernelState M) : Nat → KernelState M → Prop where
   | root : Trace transition start 0 start
-  | extend {n : Nat} {current next : KernelState} (past : Trace transition start n current)
+  | extend {n : Nat} {current next : KernelState M} (past : Trace transition start n current)
       (edge : transition current next) : Trace transition start (n + 1) next
 
 def Stopped (phase : Phase) (work : Usize) : Prop :=
@@ -48,18 +62,18 @@ def StatusAt (status : Status) (phase : Phase) (work : Usize) : Prop :=
   | .Done finished => status = finished
   | _ => status = .Paused ∧ work.val = 0
 
-private def Progress (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
-    (start after : KernelState) (work remaining : Usize) : Prop :=
+private def Progress (valid : KernelState M → Usize → Prop) (transition : KernelState M → KernelState M → Prop)
+    (start after : KernelState M) (work remaining : Usize) : Prop :=
   ∃ used, valid after remaining ∧ Trace transition start used after ∧ used + remaining.val = work.val
 
-private theorem resume_loop_spec (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
-    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start work)
+private theorem resume_loop_spec (valid : KernelState M → Usize → Prop) (transition : KernelState M → KernelState M → Prop)
+    (nodes : Slice Node) (start : KernelState M) (work : Usize) (initial : valid start work)
     (each : ∀ state available remaining, remaining.val + 1 = available.val → valid state available →
-      state.step nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
-    unify.Unification.resume_loop start nodes work ⦃ bindings pending occurs phase remaining =>
-      Progress valid transition start ⟨bindings, pending, occurs, phase⟩ work remaining ∧ Stopped phase remaining ⦄ := by
+      unify.Unification.step impl state nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
+    unify.Unification.resume_loop impl start nodes work ⦃ bindings pending occurs phase memo remaining =>
+      Progress valid transition start ⟨bindings, pending, occurs, phase, memo⟩ work remaining ∧ Stopped phase remaining ⦄ := by
   rw [unify.Unification.resume_loop]
-  apply loop.spec_decr_nat (fun cursor : KernelState × Usize => cursor.2.val)
+  apply loop.spec_decr_nat (fun cursor : KernelState M × Usize => cursor.2.val)
     (fun cursor => Progress valid transition start cursor.1 work cursor.2)
   · rintro ⟨current, available⟩ ⟨spent, represented, past, accounted⟩
     dsimp only at represented past accounted ⊢
@@ -87,25 +101,25 @@ private theorem resume_loop_spec (valid : KernelState → Usize → Prop) (trans
         exact ⟨⟨spent + 1, warranted, .extend past edge, by omega⟩, by omega⟩
   · exact ⟨0, initial, .root, by simp⟩
 
-theorem resume_budget_spec (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
-    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start work)
+theorem resume_budget_spec (valid : KernelState M → Usize → Prop) (transition : KernelState M → KernelState M → Prop)
+    (nodes : Slice Node) (start : KernelState M) (work : Usize) (initial : valid start work)
     (each : ∀ state available remaining, remaining.val + 1 = available.val → valid state available →
-      state.step nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
-    start.resume nodes work ⦃ status after remaining =>
+      unify.Unification.step impl state nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
+    unify.Unification.resume impl start nodes work ⦃ status after remaining =>
       (∃ used, valid after remaining ∧ Trace transition start used after ∧ used + remaining.val = work.val) ∧
         StatusAt status after.phase remaining ⦄ := by
   rw [unify.Unification.resume]
-  step with resume_loop_spec valid transition nodes start work initial each
-    as ⟨bindings, pending, occurs, phase, remaining, taken, stopped⟩
+  step with resume_loop_spec impl valid transition nodes start work initial each
+    as ⟨bindings, pending, occurs, phase, memo, remaining, taken, stopped⟩
   cases phase <;> exact (WP.spec_ok _).mpr ⟨taken, by first | exact rfl | exact ⟨rfl, stopped⟩⟩
 
-theorem resume_spec (valid : KernelState → Prop) (transition : KernelState → KernelState → Prop)
-    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start)
-    (each : ∀ state, valid state → state.step nodes ⦃ after => valid after ∧ transition state after ⦄) :
-    start.resume nodes work ⦃ status after remaining =>
+theorem resume_spec (valid : KernelState M → Prop) (transition : KernelState M → KernelState M → Prop)
+    (nodes : Slice Node) (start : KernelState M) (work : Usize) (initial : valid start)
+    (each : ∀ state, valid state → unify.Unification.step impl state nodes ⦃ after => valid after ∧ transition state after ⦄) :
+    unify.Unification.resume impl start nodes work ⦃ status after remaining =>
       (∃ used, valid after ∧ Trace transition start used after ∧ used + remaining.val = work.val) ∧
         StatusAt status after.phase remaining ⦄ :=
-  resume_budget_spec (fun state _ => valid state) transition nodes start work initial
+  resume_budget_spec impl (fun state _ => valid state) transition nodes start work initial
     (fun state _ _ _ known => each state known)
 
 end RwLogVerified.Runtime.Term
