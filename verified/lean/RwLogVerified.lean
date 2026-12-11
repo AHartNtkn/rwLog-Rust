@@ -17,6 +17,7 @@ import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey
 import RwLogVerified.RuntimeRegistry
+import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.Runtime.Sorts.CardinalityGenerate
 import RwLogVerified.Runtime.Sorts.Grouping

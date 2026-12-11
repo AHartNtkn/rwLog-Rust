@@ -105,7 +105,7 @@ for kernel in "${kernels[@]}"; do
       constructors::empty_indexed constructors::refutes interning::intern_node interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service readback::service_row slots::prepare ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
-      delivery::register_active delivery::service_wake delivery::consume_payload delivery::wake_reader delivery::consume_reader \
+      delivery::register_active delivery::service_wake delivery::consume_payload delivery::relay delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::offer queue::pulse checked_lifecycle \
       completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready \
       completion::begin_component completion::service_component completion::note_row_work \

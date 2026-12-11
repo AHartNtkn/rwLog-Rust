@@ -35,6 +35,123 @@ pub fn consume_payload<Route: Copy, Row: Clone>(
     })
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Consumer {
+    Forward {
+        target: usize,
+    },
+    Transport {
+        target: usize,
+        left: usize,
+        right: usize,
+    },
+    Hide {
+        target: usize,
+        count: usize,
+    },
+    JoinLeft {
+        target: usize,
+    },
+    JoinRight {
+        target: usize,
+    },
+}
+
+impl Consumer {
+    pub fn target(self) -> usize {
+        match self {
+            Self::Forward { target }
+            | Self::Transport { target, .. }
+            | Self::Hide { target, .. }
+            | Self::JoinLeft { target }
+            | Self::JoinRight { target } => target,
+        }
+    }
+}
+
+pub struct Arrival {
+    pub opposite_limit: usize,
+    pub scheduled_pairs: usize,
+}
+
+pub trait RelaySink<Row, Error> {
+    fn closed(&self, target: usize) -> Result<bool, Error>;
+    fn forward(&mut self, target: usize, row: Row) -> Result<(), Error>;
+    fn transport(
+        &mut self,
+        target: usize,
+        left: usize,
+        right: usize,
+        row: Row,
+    ) -> Result<(), Error>;
+    fn hide(&mut self, target: usize, count: usize, row: Row) -> Result<(), Error>;
+    fn join(
+        &mut self,
+        target: usize,
+        source: usize,
+        index: usize,
+        left: bool,
+        row: Row,
+    ) -> Result<Arrival, Error>;
+    fn resume_reader(&mut self, source: usize, reader: usize) -> Result<(), Error>;
+    fn check_target(&mut self, target: usize) -> Result<(), Error>;
+}
+
+fn submit<Row, Error, Sink: RelaySink<Row, Error>>(
+    sink: &mut Sink,
+    target: usize,
+    source: usize,
+    index: usize,
+    route: Consumer,
+    row: Row,
+) -> Result<Option<Arrival>, Error> {
+    if sink.closed(target)? {
+        return Ok(None);
+    }
+    match route {
+        Consumer::Forward { target } => sink.forward(target, row)?,
+        Consumer::Transport {
+            target,
+            left,
+            right,
+        } => sink.transport(target, left, right, row)?,
+        Consumer::Hide { target, count } => sink.hide(target, count, row)?,
+        Consumer::JoinLeft { target } => {
+            return Ok(Some(sink.join(target, source, index, true, row)?))
+        }
+        Consumer::JoinRight { target } => {
+            return Ok(Some(sink.join(target, source, index, false, row)?))
+        }
+    }
+    Ok(None)
+}
+
+/// Route a consumed row to its registered destination and account for the
+/// remaining reader prefix on the same agenda.
+pub fn relay<Row, Error, Sink: RelaySink<Row, Error>>(
+    sink: &mut Sink,
+    source: usize,
+    reader: usize,
+    delivered: Delivered<Consumer, Row>,
+) -> Result<Option<Arrival>, Error> {
+    let position = delivered.consumed.position;
+    let target = delivered.route.target();
+    let arrival = submit(
+        sink,
+        target,
+        source,
+        position.row,
+        delivered.route,
+        delivered.row,
+    )?;
+    if position.more {
+        sink.resume_reader(source, reader)?;
+    } else {
+        sink.check_target(target)?;
+    }
+    Ok(arrival)
+}
+
 /// Apply one wake and schedule the reader and scanner successors in FIFO order.
 pub fn service_wake<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     readers: &mut Vec<Reader<Route>>,

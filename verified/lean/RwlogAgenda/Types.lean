@@ -187,7 +187,7 @@ structure CursorStep where
   more : Bool
 
 /-- [rwlog_agenda::delivery::Consumed]
-    Source: 'agenda/src/delivery.rs', lines 208:0-211:1
+    Source: 'agenda/src/delivery.rs', lines 325:0-328:1
     Visibility: public -/
 structure delivery.Consumed where
   position : CursorStep
@@ -202,12 +202,49 @@ structure delivery.Delivered (Route : Type _) (Row : Type _) where
   row : Row
 
 /-- [rwlog_agenda::delivery::Reader]
-    Source: 'agenda/src/delivery.rs', lines 61:0-65:1
+    Source: 'agenda/src/delivery.rs', lines 178:0-182:1
     Visibility: public -/
 structure delivery.Reader (Route : Type _) where
   route : Route
   next : Std.Usize
   queued : Bool
+
+/-- [rwlog_agenda::delivery::Consumer]
+    Source: 'agenda/src/delivery.rs', lines 39:0-58:1
+    Visibility: public -/
+@[discriminant isize]
+inductive delivery.Consumer where
+| Forward : Std.Usize → delivery.Consumer
+| Transport : Std.Usize → Std.Usize → Std.Usize → delivery.Consumer
+| Hide : Std.Usize → Std.Usize → delivery.Consumer
+| JoinLeft : Std.Usize → delivery.Consumer
+| JoinRight : Std.Usize → delivery.Consumer
+
+/-- [rwlog_agenda::delivery::Arrival]
+    Source: 'agenda/src/delivery.rs', lines 72:0-75:1
+    Visibility: public -/
+structure delivery.Arrival where
+  opposite_limit : Std.Usize
+  scheduled_pairs : Std.Usize
+
+/-- Trait declaration: [rwlog_agenda::delivery::RelaySink]
+    Source: 'agenda/src/delivery.rs', lines 77:0-98:1
+    Visibility: public -/
+structure delivery.RelaySink (Self : Type _) (Row : Type _) (Error : Type _)
+  where
+  closed : Self → Std.Usize → Result (core.result.Result Bool Error)
+  forward : Self → Std.Usize → Row → Result ((core.result.Result Unit
+    Error) × Self)
+  transport : Self → Std.Usize → Std.Usize → Std.Usize → Row → Result
+    ((core.result.Result Unit Error) × Self)
+  hide : Self → Std.Usize → Std.Usize → Row → Result
+    ((core.result.Result Unit Error) × Self)
+  join : Self → Std.Usize → Std.Usize → Std.Usize → Bool → Row →
+    Result ((core.result.Result delivery.Arrival Error) × Self)
+  resume_reader : Self → Std.Usize → Std.Usize → Result
+    ((core.result.Result Unit Error) × Self)
+  check_target : Self → Std.Usize → Result ((core.result.Result Unit Error)
+    × Self)
 
 /-- [rwlog_agenda::queue::Ticketed]
     Source: 'agenda/src/queue.rs', lines 22:0-25:1
@@ -224,14 +261,14 @@ structure queue.Fifo (Self : Type _) (T : Type _) where
   take_front : Self → Result ((Option T) × Self)
 
 /-- [rwlog_agenda::delivery::Woken]
-    Source: 'agenda/src/delivery.rs', lines 176:0-179:1
+    Source: 'agenda/src/delivery.rs', lines 293:0-296:1
     Visibility: public -/
 structure delivery.Woken where
   armed : Bool
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::delivery::Registered]
-    Source: 'agenda/src/delivery.rs', lines 68:0-72:1
+    Source: 'agenda/src/delivery.rs', lines 185:0-189:1
     Visibility: public -/
 structure delivery.Registered where
   reader : Std.Usize
@@ -239,7 +276,7 @@ structure delivery.Registered where
   debt : Std.Usize
 
 /-- [rwlog_agenda::delivery::Publication]
-    Source: 'agenda/src/delivery.rs', lines 121:0-124:1
+    Source: 'agenda/src/delivery.rs', lines 238:0-241:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery.Publication where
@@ -247,7 +284,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::delivery::Committed]
-    Source: 'agenda/src/delivery.rs', lines 127:0-130:1
+    Source: 'agenda/src/delivery.rs', lines 244:0-247:1
     Visibility: public -/
 structure delivery.Committed where
   updated : Outstanding

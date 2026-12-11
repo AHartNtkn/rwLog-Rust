@@ -10,8 +10,8 @@ use rwlog_agenda::completion::{
     InputProgress, ProbeResult,
 };
 use rwlog_agenda::delivery::{
-    consume_payload, register_active, service_wake, DeliveryError, DeliveryWork,
-    Publication as Published, Reader,
+    consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
+    DeliveryWork, Publication as Published, Reader, RelaySink,
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
@@ -76,40 +76,6 @@ pub struct Advance {
 pub struct RowId {
     pub node: usize,
     pub index: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Consumer {
-    Forward {
-        target: usize,
-    },
-    Transport {
-        target: usize,
-        left: usize,
-        right: usize,
-    },
-    Hide {
-        target: usize,
-        count: usize,
-    },
-    JoinLeft {
-        target: usize,
-    },
-    JoinRight {
-        target: usize,
-    },
-}
-
-impl Consumer {
-    fn target(self) -> usize {
-        match self {
-            Self::Forward { target }
-            | Self::Transport { target, .. }
-            | Self::Hide { target, .. }
-            | Self::JoinLeft { target }
-            | Self::JoinRight { target } => target,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -543,6 +509,61 @@ impl ActivationSink<Registration, EngineError> for Engine {
             Consumer::JoinRight { target }
         };
         self.subscribe(demand.instruction, demand.key, consumer)
+    }
+}
+
+impl RelaySink<Arc<Answer>, EngineError> for Engine {
+    fn closed(&self, target: usize) -> Result<bool, EngineError> {
+        Ok(self
+            .tables
+            .get(target)
+            .ok_or(EngineError::InvalidTask)?
+            .closed)
+    }
+
+    fn forward(&mut self, target: usize, row: Arc<Answer>) -> Result<(), EngineError> {
+        self.start_publication(target, row)
+    }
+
+    fn transport(
+        &mut self,
+        target: usize,
+        left: usize,
+        right: usize,
+        row: Arc<Answer>,
+    ) -> Result<(), EngineError> {
+        self.start_restricted_kernel(target, AnswerJob::start_transport(row, left, right))
+    }
+
+    fn hide(&mut self, target: usize, count: usize, row: Arc<Answer>) -> Result<(), EngineError> {
+        self.start_kernel(target, AnswerJob::start_hide_prefix(row, count))
+    }
+
+    fn join(
+        &mut self,
+        target: usize,
+        source: usize,
+        index: usize,
+        left: bool,
+        row: Arc<Answer>,
+    ) -> Result<Arrival, EngineError> {
+        self.arrive(
+            target,
+            RowId {
+                node: source,
+                index,
+            },
+            left,
+            &row,
+        )
+    }
+
+    fn resume_reader(&mut self, source: usize, reader: usize) -> Result<(), EngineError> {
+        self.enqueue(TaskTag::Consume { source, reader })
+    }
+
+    fn check_target(&mut self, target: usize) -> Result<(), EngineError> {
+        self.try_close(target)
     }
 }
 
@@ -1133,7 +1154,7 @@ impl Engine {
         arrived: RowId,
         arrived_left: bool,
         row: &Answer,
-    ) -> Result<(usize, usize), EngineError> {
+    ) -> Result<Arrival, EngineError> {
         let key = self
             .plan
             .join_slot(
@@ -1187,7 +1208,10 @@ impl Engine {
                 remaining: scheduled,
             }))?;
         }
-        Ok((limit, scheduled))
+        Ok(Arrival {
+            opposite_limit: limit,
+            scheduled_pairs: scheduled,
+        })
     }
 
     fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
@@ -1202,61 +1226,17 @@ impl Engine {
             self.outstanding.deliveries,
         )?;
         let position = delivered.consumed.position;
-        let consumer = delivered.route;
-        let row = delivered.row;
         self.outstanding.deliveries = delivered.consumed.debt;
-        let id = RowId {
-            node: source,
-            index: position.row,
-        };
-        let target = consumer.target();
-        let arrival = if self
-            .tables
-            .get(target)
-            .ok_or(EngineError::InvalidTask)?
-            .closed
-        {
-            None
-        } else {
-            match consumer {
-                Consumer::Forward { target } => {
-                    self.start_publication(target, row)?;
-                    None
-                }
-                Consumer::Transport {
-                    target,
-                    left,
-                    right,
-                } => {
-                    self.start_restricted_kernel(
-                        target,
-                        AnswerJob::start_transport(row, left, right),
-                    )?;
-                    None
-                }
-                Consumer::Hide { target, count } => {
-                    self.start_kernel(target, AnswerJob::start_hide_prefix(row, count))?;
-                    None
-                }
-                Consumer::JoinLeft { target } => Some(self.arrive(target, id, true, &row)?),
-                Consumer::JoinRight { target } => Some(self.arrive(target, id, false, &row)?),
-            }
-        };
-        if position.more {
-            self.enqueue(TaskTag::Consume {
-                source,
-                reader: reader_id,
-            })?;
-        }
-        if !position.more {
-            self.try_close(target)?;
-        }
+        let arrival = relay(self, source, reader_id, delivered)?;
         Ok(StepEffect::Consumed {
-            row: id,
+            row: RowId {
+                node: source,
+                index: position.row,
+            },
             reader: reader_id,
             next: position.next,
-            opposite_limit: arrival.map(|(limit, _)| limit),
-            scheduled_pairs: arrival.map_or(0, |(_, scheduled)| scheduled),
+            opposite_limit: arrival.as_ref().map(|joined| joined.opposite_limit),
+            scheduled_pairs: arrival.map_or(0, |joined| joined.scheduled_pairs),
         })
     }
 

@@ -1,0 +1,176 @@
+import RwLogVerified.RuntimeDelivery
+
+/-! The native delivery controller passes the retained row to the installed consumer,
+then resumes that reader or schedules its target's closure check. -/
+
+open Aeneas Aeneas.Std Result alloc.vec rwlog_agenda
+
+namespace RwLogVerified.RuntimeRelay
+
+open RuntimeDelivery (Fallible PayloadAt Reader consume_payload_spec)
+
+def target (route : delivery.Consumer) : Usize :=
+  match route with
+  | .Forward id | .Transport id _ _ | .Hide id _ | .JoinLeft id | .JoinRight id => id
+
+theorem target_spec (route : delivery.Consumer) :
+    delivery.Consumer.target route ⦃ id => id = target route ⦄ := by
+  cases route <;> rw [delivery.Consumer.target, WP.spec_ok] <;> rfl
+
+structure Effects (S Row : Type) where
+  closed : S → Usize → Bool
+  forward : S → Usize → Row → S → Prop
+  transport : S → Usize → Usize → Usize → Row → S → Prop
+  hide : S → Usize → Usize → Row → S → Prop
+  join : S → Usize → Usize → Usize → Bool → Row → delivery.Arrival → S → Prop
+  resume : S → Usize → Usize → S → Prop
+  check : S → Usize → S → Prop
+
+def OnSuccess {Value Error : Type} (result : Fallible Value Error) (post : Value → Prop) : Prop :=
+  match result with
+  | .Ok value => post value
+  | .Err _ => True
+
+structure Realizes {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) : Prop where
+  closed : ∀ s id, hooks.closed s id ⦃ out => OnSuccess out (· = view.closed s id) ⦄
+  forward : ∀ s id row, hooks.forward s id row ⦃ out =>
+    OnSuccess out.1 fun _ => view.forward s id row out.2 ⦄
+  transport : ∀ s id left right row, hooks.transport s id left right row ⦃ out =>
+    OnSuccess out.1 fun _ => view.transport s id left right row out.2 ⦄
+  hide : ∀ s id count row, hooks.hide s id count row ⦃ out =>
+    OnSuccess out.1 fun _ => view.hide s id count row out.2 ⦄
+  join : ∀ s id source index left row, hooks.join s id source index left row ⦃ out =>
+    OnSuccess out.1 fun arrival => view.join s id source index left row arrival out.2 ⦄
+  resume : ∀ s source reader, hooks.resume_reader s source reader ⦃ out =>
+    OnSuccess out.1 fun _ => view.resume s source reader out.2 ⦄
+  check : ∀ s id, hooks.check_target s id ⦃ out =>
+    OnSuccess out.1 fun _ => view.check s id out.2 ⦄
+
+def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Usize)
+    (route : delivery.Consumer) (row : Row) (arrival : Option delivery.Arrival) (next : S) : Prop :=
+  if view.closed s (target route) then arrival = none ∧ next = s
+  else
+    match route with
+    | .Forward id => arrival = none ∧ view.forward s id row next
+    | .Transport id left right => arrival = none ∧ view.transport s id left right row next
+    | .Hide id count => arrival = none ∧ view.hide s id count row next
+    | .JoinLeft id => ∃ work, arrival = some work ∧ view.join s id source index true row work next
+    | .JoinRight id => ∃ work, arrival = some work ∧ view.join s id source index false row work next
+
+theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source index : Usize)
+    (route : delivery.Consumer) (row : Row) :
+    delivery.submit hooks s (target route) source index route row ⦃ out =>
+      OnSuccess out.1 fun arrival => SubmittedAt view s source index route row arrival out.2 ⦄ := by
+  unfold delivery.submit
+  apply WP.spec_bind (laws.closed s (target route))
+  intro result correct
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+  | Ok closed =>
+    change closed = view.closed s (target route) at correct
+    subst closed
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    split
+    · rename_i sealed
+      rw [WP.spec_ok]
+      simp [OnSuccess, SubmittedAt, sealed]
+    · rename_i openTarget
+      cases route
+      case' Forward id => refine WP.spec_bind (laws.forward s id row) ?_
+      case' Transport id left right => refine WP.spec_bind (laws.transport s id left right row) ?_
+      case' Hide id count => refine WP.spec_bind (laws.hide s id count row) ?_
+      case' JoinLeft id => refine WP.spec_bind (laws.join s id source index true row) ?_
+      case' JoinRight id => refine WP.spec_bind (laws.join s id source index false row) ?_
+      all_goals
+        rintro ⟨effect, next⟩ complete
+        cases effect
+        · simp_all [WP.spec_ok, OnSuccess, SubmittedAt, target]
+        · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+
+def RelayedAt {S Row : Type} (view : Effects S Row) (s : S) (source reader : Usize)
+    (delivered : delivery.Delivered delivery.Consumer Row) (arrival : Option delivery.Arrival)
+    (next : S) : Prop :=
+  ∃ submitted,
+    SubmittedAt view s source delivered.consumed.position.row delivered.route delivered.row
+      arrival submitted ∧
+    if delivered.consumed.position.more then view.resume submitted source reader next
+    else view.check submitted (target delivered.route) next
+
+/-- A healthy handoff uses the installed route exactly once. The next obligation is
+either another read on the same cursor or a closure check for its target. -/
+theorem relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source reader : Usize)
+    (delivered : delivery.Delivered delivery.Consumer Row) :
+    delivery.relay hooks s source reader delivered ⦃ out =>
+      OnSuccess out.1 fun arrival => RelayedAt view s source reader delivered arrival out.2 ⦄ := by
+  unfold delivery.relay
+  step with target_spec delivered.route as ⟨id, exactId⟩
+  subst id
+  step with submit_spec hooks view laws s source delivered.consumed.position.row
+    delivered.route delivered.row as ⟨result, submitted, dispatched⟩
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+  | Ok arrival =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    split
+    · rename_i moreRows
+      step with laws.resume submitted source reader as ⟨effect, next, queued⟩
+      cases effect with
+      | Err =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      | Ok =>
+        simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
+        exact ⟨submitted, dispatched, by simpa only [OnSuccess, moreRows, ite_true] using queued⟩
+    · rename_i caughtUp
+      step with laws.check submitted (target delivered.route) as ⟨effect, next, checked⟩
+      cases effect with
+      | Err =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      | Ok =>
+        simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
+        exact ⟨submitted, dispatched, by simpa only [OnSuccess, ite_eq_right caughtUp] using checked⟩
+
+/-- Connecting the live payload and relay calls keeps their row and route tied to
+the retained source prefix. The embedding installs the updated readers and debt
+in the host state before any dispatch. -/
+theorem consume_relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view)
+    (copy : core.marker.Copy delivery.Consumer) (clone : core.clone.Clone Row)
+    (share : ∀ row, clone.clone row ⦃ retained => retained = row ⦄)
+    (readers : Vec (Reader delivery.Consumer)) (rows : Slice Row) (source reader debt : Usize)
+    (install : Vec (Reader delivery.Consumer) → Usize → S) :
+    (do
+      let (outcome, updated) ← delivery.consume_payload copy clone readers rows reader debt
+      match outcome with
+      | .Err _ => ok none
+      | .Ok delivered =>
+        let out ← delivery.relay hooks (install updated delivered.consumed.debt) source reader delivered
+        ok (some out)) ⦃ result =>
+      ∀ outcome next, result = some (outcome, next) → OnSuccess outcome fun arrival =>
+        ∃ delivered updated,
+          PayloadAt readers rows reader debt (.Ok delivered, updated) ∧
+          RelayedAt view (install updated delivered.consumed.debt) source reader delivered arrival next ⦄ := by
+  step with consume_payload_spec copy clone share readers rows reader debt as ⟨result, updated, stored⟩
+  cases result with
+  | Err =>
+    rw [WP.spec_ok]
+    intro outcome next missing
+    cases missing
+  | Ok delivered =>
+    step with relay_spec hooks view laws (install updated delivered.consumed.debt) source reader delivered
+      as ⟨out, routed⟩
+    rcases out with ⟨result, next⟩
+    intro value after same
+    have pair := Option.some.inj same
+    cases pair
+    cases result with
+    | Err => trivial
+    | Ok arrival => exact ⟨delivered, updated, stored, routed⟩
+
+end RwLogVerified.RuntimeRelay

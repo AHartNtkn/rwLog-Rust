@@ -329,3 +329,9 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.ReadbackFlow.root_sequence_returns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.root_sequence_returns
+
+/-- info: 'RwLogVerified.RuntimeRelay.relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.relay_spec
+
+/-- info: 'RwLogVerified.RuntimeRelay.consume_relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_spec

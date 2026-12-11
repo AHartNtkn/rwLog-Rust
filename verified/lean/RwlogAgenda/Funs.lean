@@ -566,7 +566,7 @@ def consume_cursor
     ok (some { row := next, next := after, more := (after < length) })
 
 /-- [rwlog_agenda::delivery::consume_reader]:
-    Source: 'agenda/src/delivery.rs', lines 214:0-236:1
+    Source: 'agenda/src/delivery.rs', lines 331:0-353:1
     Visibility: public -/
 def delivery.consume_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -633,6 +633,143 @@ def delivery.consume_payload
         delivery.DeliveryError) residual
     ok (r1, readers1)
 
+/-- [rwlog_agenda::delivery::{rwlog_agenda::delivery::Consumer}::target]:
+    Source: 'agenda/src/delivery.rs', lines 61:4-69:5
+    Visibility: public -/
+def delivery.Consumer.target
+  (self : delivery.Consumer) : Result Std.Usize := do
+  match self with
+  | delivery.Consumer.Forward target => ok target
+  | delivery.Consumer.Transport target _ _ => ok target
+  | delivery.Consumer.Hide target _ => ok target
+  | delivery.Consumer.JoinLeft target => ok target
+  | delivery.Consumer.JoinRight target => ok target
+
+/-- [rwlog_agenda::delivery::submit]:
+    Source: 'agenda/src/delivery.rs', lines 100:0-127:1 -/
+def delivery.submit
+  {Row : Type _} {Error : Type _} {Sink : Type _} (RelaySinkInst :
+  delivery.RelaySink Sink Row Error) (sink : Sink) (target : Std.Usize)
+  (source : Std.Usize) (index : Std.Usize) (route : delivery.Consumer)
+  (row : Row) :
+  Result ((core.result.Result (Option delivery.Arrival) Error) × Sink)
+  := do
+  let r ← RelaySinkInst.closed sink target
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val
+    then ok (core.result.Result.Ok none, sink)
+    else
+      match route with
+      | delivery.Consumer.Forward target1 =>
+        let (r1, sink1) ← RelaySinkInst.forward sink target1 row
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok none, sink1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option delivery.Arrival) (core.convert.FromSame Error) residual
+          ok (r2, sink1)
+      | delivery.Consumer.Transport target1 left right =>
+        let (r1, sink1) ← RelaySinkInst.transport sink target1 left right row
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok none, sink1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option delivery.Arrival) (core.convert.FromSame Error) residual
+          ok (r2, sink1)
+      | delivery.Consumer.Hide target1 count =>
+        let (r1, sink1) ← RelaySinkInst.hide sink target1 count row
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok none, sink1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option delivery.Arrival) (core.convert.FromSame Error) residual
+          ok (r2, sink1)
+      | delivery.Consumer.JoinLeft target1 =>
+        let (r1, sink1) ←
+          RelaySinkInst.join sink target1 source index true row
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok (some val1), sink1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option delivery.Arrival) (core.convert.FromSame Error) residual
+          ok (r2, sink1)
+      | delivery.Consumer.JoinRight target1 =>
+        let (r1, sink1) ←
+          RelaySinkInst.join sink target1 source index false row
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok (some val1), sink1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              (Option delivery.Arrival) (core.convert.FromSame Error) residual
+          ok (r2, sink1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Option delivery.Arrival) (core.convert.FromSame Error) residual
+    ok (r1, sink)
+
+/-- [rwlog_agenda::delivery::relay]:
+    Source: 'agenda/src/delivery.rs', lines 131:0-153:1
+    Visibility: public -/
+def delivery.relay
+  {Row : Type _} {Error : Type _} {Sink : Type _} (RelaySinkInst :
+  delivery.RelaySink Sink Row Error) (sink : Sink) (source : Std.Usize)
+  (reader : Std.Usize) (delivered : delivery.Delivered delivery.Consumer Row) :
+  Result ((core.result.Result (Option delivery.Arrival) Error) × Sink)
+  := do
+  let target ← delivery.Consumer.target delivered.route
+  let (r, sink1) ←
+    delivery.submit RelaySinkInst sink target source
+      delivered.consumed.position.row delivered.route delivered.row
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if delivered.consumed.position.more
+    then
+      let (r1, sink2) ← RelaySinkInst.resume_reader sink1 source reader
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok val, sink2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Option delivery.Arrival) (core.convert.FromSame Error) residual
+        ok (r2, sink2)
+    else
+      let (r1, sink2) ← RelaySinkInst.check_target sink1 target
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok val, sink2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (Option delivery.Arrival) (core.convert.FromSame Error) residual
+        ok (r2, sink2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Option delivery.Arrival) (core.convert.FromSame Error) residual
+    ok (r1, sink1)
+
 /-- [rwlog_agenda::queue::schedule]:
     Source: 'agenda/src/queue.rs', lines 28:0-41:1
     Visibility: public -/
@@ -664,7 +801,7 @@ def resume_prefix
     else ok none
 
 /-- [rwlog_agenda::delivery::wake_reader]:
-    Source: 'agenda/src/delivery.rs', lines 183:0-205:1
+    Source: 'agenda/src/delivery.rs', lines 300:0-322:1
     Visibility: public -/
 def delivery.wake_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -697,7 +834,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::delivery::service_wake]:
-    Source: 'agenda/src/delivery.rs', lines 39:0-58:1
+    Source: 'agenda/src/delivery.rs', lines 156:0-175:1
     Visibility: public -/
 def delivery.service_wake
   {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
@@ -770,7 +907,7 @@ def delivery.service_wake
     ok (r1, readers1, pending, ticket)
 
 /-- [rwlog_agenda::delivery::register]:
-    Source: 'agenda/src/delivery.rs', lines 94:0-118:1
+    Source: 'agenda/src/delivery.rs', lines 211:0-235:1
     Visibility: public -/
 def delivery.register
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -795,7 +932,7 @@ def delivery.register
         { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
 
 /-- [rwlog_agenda::delivery::register_active]:
-    Source: 'agenda/src/delivery.rs', lines 75:0-91:1
+    Source: 'agenda/src/delivery.rs', lines 192:0-208:1
     Visibility: public -/
 def delivery.register_active
   {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
@@ -835,7 +972,7 @@ def delivery.register_active
     ok (r1, readers1, debt, pending, ticket)
 
 /-- [rwlog_agenda::delivery::commit_publication]:
-    Source: 'agenda/src/delivery.rs', lines 134:0-173:1
+    Source: 'agenda/src/delivery.rs', lines 251:0-290:1
     Visibility: public -/
 def delivery.commit_publication
   {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
