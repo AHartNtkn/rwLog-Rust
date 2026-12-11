@@ -133,7 +133,8 @@ private theorem policy_budget_positive (nil : Sym) (P : Program) (q : Rel)
     have hz : depth ≠ 0 := Nat.ne_of_gt hdepth
     rw [SearchPolicy.prefixBudget, SearchPolicy.prefixBudget, ih (depth + 1) (by omega)]
     cases implementation <;>
-      simp [policy, aliasPolicy_budget, OptimizationPlan.policy, trianglePolicy, wordPolicy, plannedPolicy, hz]
+      simp [policy, aliasPolicy_budget, SearchRegistry.policy, OptimizationPlan.policy,
+        trianglePolicy, wordPolicy, plannedPolicy, hz]
 
 private theorem protected_extend {P : Program} {q : Rel} (base : SearchPolicy P q)
     (stepPolicy : SearchPolicy P q) (first : search.Search) (event : search.SearchStep)

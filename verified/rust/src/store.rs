@@ -91,6 +91,14 @@ pub struct Store {
     ticks: u64,
 }
 
+fn copy_records<T: Copy>(records: &[T]) -> Vec<T> {
+    let mut copied = Vec::new();
+    while copied.len() < records.len() {
+        copied.push(records[copied.len()]);
+    }
+    copied
+}
+
 impl Default for Store {
     fn default() -> Self {
         Self::new()
@@ -104,6 +112,18 @@ impl Store {
         s.trie.push(Trie { kids: [0; 17], val: 0 });
         s.intern(Node::V0);
         s
+    }
+
+    /// Copy the arena and its clocks for a cursor with independent ownership.
+    pub(crate) fn fork(&self) -> Store {
+        Store {
+            nodes: copy_records(&self.nodes),
+            slots: copy_records(&self.slots),
+            trie: copy_records(&self.trie),
+            ea: self.ea,
+            eb: self.eb,
+            ticks: self.ticks,
+        }
     }
 
     /// The ticks spent so far.

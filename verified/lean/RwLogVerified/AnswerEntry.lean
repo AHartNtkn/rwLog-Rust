@@ -2,6 +2,7 @@ import RwLogVerified.SearchOptimized
 import RwLogVerified.WordGrammarNative
 import RwLogVerified.RecurrencePlan
 import RwLogVerified.BooleanUnionPlan
+import RwLogVerified.WordPairSource
 
 /-!
 # Typed native answer entry
@@ -28,11 +29,14 @@ def FamilyDen (nm : Option Nat → Sym) : answer.Family → PRel
   | .Recurrence summary =>
     (RecurrencePlan.model summary).pairs (RecurrencePlan.signature nm summary.symbols)
   | .BooleanProduct product => FiniteProductPlan.denotes product
+  | .WordPairs report => {p | ∃ valid : WordPair.Checked (WordPairSource.borrowed report),
+      p ∈ (WordPair.model (WordPairSource.borrowed report) valid).den}
 
 def FamilyAt (nm : Option Nat → Sym) (P : Program) (q : Rel) : answer.Family → Prop
   | .Words report => ExactAt nm P q report
   | .Recurrence summary => RecurrencePlan.SummaryAt nm P q summary
   | .BooleanProduct product => FiniteProductPlan.denotes product = P.pairs q
+  | .WordPairs report => WordPairSource.ExactAt (nm := nm) P q report
 
 theorem FamilyAt.exact {family : answer.Family} (h : FamilyAt nm P q family) :
     FamilyDen nm family = P.pairs q := by
@@ -46,6 +50,13 @@ theorem FamilyAt.exact {family : answer.Family} (h : FamilyAt nm P q family) :
     rw [h.exact]
     ext pair
     change (∃ valid : WordAutomataIntersection.Checked report.language, pair ∈ (reportModel report valid).den) ↔ _
+    exact ⟨fun ⟨valid, hp⟩ => hp, fun hp => ⟨h.checked, hp⟩⟩
+  | WordPairs report =>
+    change WordPairSource.ExactAt (nm := nm) P q report at h
+    rw [h.exact]
+    ext pair
+    change (∃ valid : WordPair.Checked (WordPairSource.borrowed report),
+      pair ∈ (WordPair.model (WordPairSource.borrowed report) valid).den) ↔ _
     exact ⟨fun ⟨valid, hp⟩ => hp, fun hp => ⟨h.checked, hp⟩⟩
 
 structure CompleteAt (nm : Option Nat → Sym) (names : Nat → Name)
@@ -365,17 +376,81 @@ def productBudget : Option answer.ProductConfig → Nat
 def configuredBudget (plans : answer.Plans) : Nat :=
   productBudget plans.product + (recurrenceBudget plans.recurrence + wordBudget plans.word)
 
-/-- All enabled report plans share one validation and one retained source
-snapshot. Every valid refusal preserves the ordinary optimized cursor. -/
-theorem start_configured_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
-    (q : Rel) (query : eval.Expr) (plans : answer.Plans) (hu : UnfoldingAt nm names P initial)
-    (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
-    (hq : ExprAt nm names initial.arena query q)
+private theorem start_configured_checked_spec (initial unfolding : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (plans : answer.Plans) (priorBudget : Nat)
+    (hnm : Function.Injective nm) (hnames : Function.Injective names)
+    (hadmit : Validation.structural P q = true)
     (hs : ∀ product, plans.product = some product → FiniteSource.SymbolsAt nm product.symbols)
     (hw : WordSettingsAt nm plans.word)
-    (hr : Room initial.arena (checkBudget P q + configuredBudget plans)) :
-    answer.start_configured initial query plans ⦃ StartAt nm names P q query initial (configuredBudget plans) ⦄ := by
-  unfold answer.start_configured
+    (hkeep : Retains nm names P q query initial unfolding (checkBudget P q + priorBudget))
+    (hroom : Room unfolding.arena (configuredBudget plans)) :
+    answer.start_configured_checked unfolding query plans ⦃
+      StartAt nm names P q query initial (priorBudget + configuredBudget plans) ⦄ := by
+  unfold answer.start_configured_checked
+  cases hproduct : plans.product with
+  | none =>
+    simp only [configuredBudget, hproduct, productBudget, Nat.zero_add] at hroom
+    simpa only [configuredBudget, hproduct, productBudget, Nat.zero_add] using
+      start_plans_checked_spec initial unfolding P q query plans.recurrence plans.word priorBudget
+        hnm hnames hadmit hw hkeep hroom
+  | some product =>
+    let budget := BooleanUnionPlan.compileBudget product.inputs.val
+    have hroomAll : Room unfolding.arena (budget + (recurrenceBudget plans.recurrence + wordBudget plans.word)) := by
+      simpa only [configuredBudget, hproduct, productBudget] using hroom
+    step with unfolding_try_product_spec unfolding P q query product hkeep.unfolding hkeep.query
+      (hs product hproduct) (hroomAll.mono (Nat.le_add_right _ _)) as ⟨report, next, hread, hreport⟩
+    have hnext : Retains nm names P q query initial next (checkBudget P q + (priorBudget + budget)) := by
+      simpa only [Nat.add_assoc] using hkeep.trans hread
+    have hremaining : Room next.arena (recurrenceBudget plans.recurrence + wordBudget plans.word) := by
+      simpa only [budget, Nat.add_sub_cancel_left] using hroomAll.next hread.ticks (Nat.le_add_right _ _)
+    cases report with
+    | Complete result =>
+      refine (WP.spec_ok _).mpr
+        ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hreport.complete_exact⟩
+      simp only [configuredBudget, hproduct, productBudget]
+      omega
+    | Unsupported | CapacityLimit =>
+      simpa only [configuredBudget, hproduct, productBudget, Nat.add_assoc] using
+        start_plans_checked_spec initial next P q query plans.recurrence plans.word (priorBudget + budget)
+          hnm hnames hadmit hw hnext hremaining
+
+private theorem unfolding_try_word_pair_report_spec (unfolding : eval.Unfolding) (P : Program) (q : Rel)
+    (query : eval.Expr) (config : answer.WordPairConfig) (hnames : Function.Injective names)
+    (hu : UnfoldingAt nm names P unfolding) (hq : ExprAt nm names unfolding.arena query q)
+    (hs : WordPlan.SymbolsAt nm config.symbols)
+    (hr : Room unfolding.arena (WordPairSource.compileBudget config.states.val.length)) :
+    eval.Unfolding.try_word_pair_report unfolding query config.states config.symbols
+      config.row_capacity config.pair_capacity ⦃ report next =>
+        Retains nm names P q query unfolding next (WordPairSource.compileBudget config.states.val.length) ∧
+          WordPairSource.Compiles (nm := nm) P q report ⦄ := by
+  unfold eval.Unfolding.try_word_pair_report
+  step with WordPairSource.try_report_spec unfolding.arena unfolding.definitions.deref query config.states
+    config.symbols config.row_capacity config.pair_capacity P q hu.arena hu.definitions hq hnames hs hr
+    as ⟨report, arena, hread, hreport⟩
+  have he := hread.extends
+  exact ⟨⟨⟨hread.inv, hu.definitions.extends he, hu.memo.extends he⟩, hq.extends he,
+    rfl, rfl, hread.nodes, hread.ticks⟩, hreport⟩
+
+def wordPairBudget : Option answer.WordPairConfig → Nat
+  | none => 0
+  | some config => WordPairSource.compileBudget config.states.val.length
+
+def WordPairSettingsAt (nm : Option Nat → Sym) : Option answer.WordPairConfig → Prop
+  | none => True
+  | some config => WordPlan.SymbolsAt nm config.symbols
+
+/-- One validation establishes the shared source for the optional word-pair
+report, the other configured plans, and any depth-zero continuation. -/
+theorem start_configured_with_word_pair_spec (hnm : Function.Injective nm) (initial : eval.Unfolding)
+    (P : Program) (q : Rel) (query : eval.Expr) (plans : answer.Plans) (pair : Option answer.WordPairConfig)
+    (hu : UnfoldingAt nm names P initial) (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
+    (hq : ExprAt nm names initial.arena query q) (hp : WordPairSettingsAt nm pair)
+    (hs : ∀ product, plans.product = some product → FiniteSource.SymbolsAt nm product.symbols)
+    (hw : WordSettingsAt nm plans.word)
+    (hr : Room initial.arena (checkBudget P q + (wordPairBudget pair + configuredBudget plans))) :
+    answer.start_configured_with_word_pair initial query plans pair ⦃
+      StartAt nm names P q query initial (wordPairBudget pair + configuredBudget plans) ⦄ := by
+  unfold answer.start_configured_with_word_pair
   step with unfolding_validate_source_spec hnm initial P q query hu hd hq (hr.mono (Nat.le_add_right _ _))
     as ⟨valid, unfolding, hafter, hvalid⟩
   have hkeep : Retains nm names P q query initial unfolding (checkBudget P q) :=
@@ -385,33 +460,58 @@ theorem start_configured_spec (hnm : Function.Injective nm) (initial : eval.Unfo
     exact ⟨hkeep.mono (Nat.le_add_right _ _), ⟨False.elim, fun ht => by simpa using hvalid.mpr ht⟩, trivial⟩
   · simp only [ite_true]
     have hadmit := hvalid.mp rfl
-    have hroom : Room unfolding.arena (configuredBudget plans) := by
+    have hroom : Room unfolding.arena (wordPairBudget pair + configuredBudget plans) := by
       simpa only [Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
-    cases hproduct : plans.product with
+    cases pair with
     | none =>
-      simp only [configuredBudget, hproduct, productBudget, Nat.zero_add] at hroom
-      simpa only [configuredBudget, hproduct, productBudget, Nat.zero_add] using
-        start_plans_checked_spec initial unfolding P q query plans.recurrence plans.word 0
-          hnm hd.injective hadmit hw (by simpa only [Nat.add_zero] using hkeep) hroom
-    | some product =>
-      let budget := BooleanUnionPlan.compileBudget product.inputs.val
-      have hroomAll : Room unfolding.arena (budget + (recurrenceBudget plans.recurrence + wordBudget plans.word)) := by
-        simpa only [configuredBudget, hproduct, productBudget] using hroom
-      step with unfolding_try_product_spec unfolding P q query product hafter.unfolding hafter.query
-        (hs product hproduct) (hroomAll.mono (Nat.le_add_right _ _)) as ⟨report, next, hread, hreport⟩
+      simpa only [wordPairBudget, Nat.zero_add] using start_configured_checked_spec
+        initial unfolding P q query plans 0 hnm hd.injective hadmit hs hw
+        (by simpa only [Nat.add_zero] using hkeep) (by simpa only [wordPairBudget, Nat.zero_add] using hroom)
+    | some config =>
+      let budget := WordPairSource.compileBudget config.states.val.length
+      step with unfolding_try_word_pair_report_spec unfolding P q query config hd.injective hkeep.unfolding
+        hkeep.query hp (hroom.mono (Nat.le_add_right _ _)) as ⟨compiled, next, hread, hcompiled⟩
       have hnext := hkeep.trans hread
-      have hremaining : Room next.arena (recurrenceBudget plans.recurrence + wordBudget plans.word) := by
-        simpa only [budget, Nat.add_sub_cancel_left] using hroomAll.next hread.ticks (Nat.le_add_right _ _)
-      cases report with
-      | Complete result =>
+      have hremaining : Room next.arena (configuredBudget plans) := by
+        simpa only [wordPairBudget, budget, Nat.add_sub_cancel_left] using
+          hroom.next hread.ticks (Nat.le_add_right _ _)
+      cases compiled with
+      | Exact report =>
         refine (WP.spec_ok _).mpr
-          ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hreport.complete_exact⟩
-        simp only [configuredBudget, hproduct, productBudget]
+          ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hcompiled⟩
+        simp only [wordPairBudget]
         omega
-      | Unsupported | CapacityLimit =>
-        simpa only [configuredBudget, hproduct, productBudget] using
-          start_plans_checked_spec initial next P q query plans.recurrence plans.word budget
-            hnm hd.injective hadmit hw hnext hremaining
+      | Unsupported | StateLimit | ProductLimit =>
+        exact start_configured_checked_spec initial next P q query plans budget hnm hd.injective hadmit hs hw
+          hnext hremaining
+
+/-- The original configured entry uses the same status and budgets. -/
+theorem start_configured_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (plans : answer.Plans) (hu : UnfoldingAt nm names P initial)
+    (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
+    (hq : ExprAt nm names initial.arena query q)
+    (hs : ∀ product, plans.product = some product → FiniteSource.SymbolsAt nm product.symbols)
+    (hw : WordSettingsAt nm plans.word)
+    (hr : Room initial.arena (checkBudget P q + configuredBudget plans)) :
+    answer.start_configured initial query plans ⦃ StartAt nm names P q query initial (configuredBudget plans) ⦄ := by
+  unfold answer.start_configured
+  simpa only [wordPairBudget, Nat.zero_add] using
+    start_configured_with_word_pair_spec hnm initial P q query plans none hu hd hq trivial hs hw
+      (by simpa only [wordPairBudget, Nat.zero_add])
+
+/-- The standalone entry emits exactly the source word-pair family when its
+plan succeeds and retains the same query on every lawful refusal. -/
+theorem start_word_pair_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (config : answer.WordPairConfig) (hu : UnfoldingAt nm names P initial)
+    (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
+    (hq : ExprAt nm names initial.arena query q) (hs : WordPlan.SymbolsAt nm config.symbols)
+    (hr : Room initial.arena (checkBudget P q + WordPairSource.compileBudget config.states.val.length)) :
+    answer.start_word_pair initial query config ⦃
+      StartAt nm names P q query initial (WordPairSource.compileBudget config.states.val.length) ⦄ := by
+  unfold answer.start_word_pair
+  simpa only [configuredBudget, productBudget, recurrenceBudget, wordBudget, wordPairBudget, Nat.add_zero] using
+    start_configured_with_word_pair_spec hnm initial P q query ⟨none, none, none⟩ (some config) hu hd hq hs
+      (by simp) trivial (by simp [configuredBudget, productBudget, recurrenceBudget, wordBudget, wordPairBudget, hr])
 
 /-- The specialized public product entry retains the same exact startup
 contract and uses only the budget for the product plan. -/
@@ -433,12 +533,12 @@ theorem accepts_tuple_spec (complete : answer.Complete) (hc : CompleteAt nm name
     (values : Slice Bool) :
     answer.Complete.accepts_tuple complete values ⦃ result =>
       match complete.family with
-      | .Words _ | .Recurrence _ => result = none
+      | .Words _ | .Recurrence _ | .WordPairs _ => result = none
       | .BooleanProduct product => result = some true ↔ values.val.length = product.factors.val.length ∧
           RwLog.Optimized.FiniteSource.decode product.factors.val.length values.val ∈ P.pairs q ⦄ := by
   obtain ⟨family, _⟩ := complete
   cases family with
-  | Words _ | Recurrence _ => exact (WP.spec_ok _).mpr rfl
+  | Words _ | Recurrence _ | WordPairs _ => exact (WP.spec_ok _).mpr rfl
   | BooleanProduct product =>
     unfold answer.Complete.accepts_tuple finite_product_plan.Product.impl.factors
     simp only [bind_ok]
@@ -464,7 +564,7 @@ theorem classify_output_spec (complete : answer.Complete) (hc : CompleteAt nm na
         (result = some (.Classified true) ↔ (Term.sym "nil", term) ∈ P.pairs q) ∧
         (result = some .OutsideAlphabet ↔ ∀ word, WordAutomata.encode word ≠ term) ∧
         result ≠ some .InvalidTerm
-      | .Recurrence _ | .BooleanProduct _ => result = none) ∧
+      | .Recurrence _ | .BooleanProduct _ | .WordPairs _ => result = none) ∧
       CompleteAt nm names P q next ∧ next.family = complete.family ∧
       next.unfolding.definitions = complete.unfolding.definitions ∧
       next.unfolding.memo = complete.unfolding.memo ∧
@@ -472,7 +572,7 @@ theorem classify_output_spec (complete : answer.Complete) (hc : CompleteAt nm na
       next.unfolding.arena.ticks.val ≤ complete.unfolding.arena.ticks.val + 2 * spineReads term ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨rfl, hc, rfl, rfl, rfl, rfl, by omega⟩
+  | Recurrence _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr ⟨rfl, hc, rfl, rfl, rfl, rfl, by omega⟩
   | Words report =>
     unfold answer.Complete.classify_output eval.Unfolding.classify_word_output
     dsimp only
@@ -503,10 +603,10 @@ theorem classify_invalid_handle_spec (complete : answer.Complete) (output : stor
     answer.Complete.classify_output complete output ⦃ result next =>
       (match complete.family with
       | .Words _ => result = some .InvalidTerm
-      | .Recurrence _ | .BooleanProduct _ => result = none) ∧ next = complete ⦄ := by
+      | .Recurrence _ | .BooleanProduct _ | .WordPairs _ => result = none) ∧ next = complete ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+  | Recurrence _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
   | Words report =>
     unfold answer.Complete.classify_output eval.Unfolding.classify_word_output word_grammar.Report.classify_output
     dsimp only
@@ -524,10 +624,10 @@ theorem accepts_word_spec (complete : answer.Complete) (hc : CompleteAt nm names
     answer.Complete.accepts_word complete word ⦃ accepted =>
       match complete.family with
       | .Words _ => accepted = some true ↔ (Term.sym "nil", WordAutomata.encode word.val) ∈ P.pairs q
-      | .Recurrence _ | .BooleanProduct _ => accepted = none ⦄ := by
+      | .Recurrence _ | .BooleanProduct _ | .WordPairs _ => accepted = none ⦄ := by
   obtain ⟨family, _⟩ := complete
   cases family with
-  | Recurrence _ | BooleanProduct _ => exact (WP.spec_ok _).mpr rfl
+  | Recurrence _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr rfl
   | Words report =>
     unfold answer.Complete.accepts_word
     dsimp only
@@ -540,20 +640,59 @@ open RecurrencePlan (signature model SummaryAt)
 theorem accepts_numeric_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete)
     (left right : Usize) : answer.Complete.accepts_numeric complete left right ⦃ accepted =>
       match complete.family with
-      | .Words _ | .BooleanProduct _ => accepted = none
+      | .Words _ | .BooleanProduct _ | .WordPairs _ => accepted = none
       | .Recurrence report =>
         accepted = some true ↔
           (encode (signature nm report.symbols) left.val, encode (signature nm report.symbols) right.val) ∈
             P.pairs q ⦄ := by
   obtain ⟨family, _⟩ := complete
   cases family with
-  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr rfl
+  | Words _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr rfl
   | Recurrence report =>
     unfold answer.Complete.accepts_numeric
     dsimp only
     step with RecurrencePlan.contains_spec report left right as ⟨accepted, haccepted⟩
     rw [Option.some.injEq, haccepted, ProgramOf.pairs, SummaryAt.semAt hc.family P.sorts.interp]
     exact (model report).accepts_iff (signature nm report.symbols) left.val right.val
+
+/-- Ground handles of the checked arena are decoded into source pair membership. -/
+theorem contains_word_pair_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete)
+    (left right : store.TermId) (l r : GTerm) (hnm : Function.Injective nm)
+    (hl : GroundAt nm complete.unfolding.arena left l) (hr : GroundAt nm complete.unfolding.arena right r)
+    (hroom : Room complete.unfolding.arena (WordPair.containsBudget l r)) :
+    answer.Complete.contains_word_pair complete left right ⦃ result next =>
+      (match complete.family with
+      | .WordPairs _ => ∃ accepted, result = some accepted ∧ (accepted = true ↔ (l, r) ∈ P.pairs q)
+      | .Words _ | .Recurrence _ | .BooleanProduct _ => result = none) ∧
+      CompleteAt nm names P q next ∧ next.family = complete.family ∧
+      next.unfolding.definitions = complete.unfolding.definitions ∧
+      next.unfolding.memo = complete.unfolding.memo ∧
+      FiniteSource.ReadPost complete.unfolding.arena next.unfolding.arena (WordPair.containsBudget l r) ⦄ := by
+  obtain ⟨family, unfolding⟩ := complete
+  cases family with
+  | Words _ | Recurrence _ | BooleanProduct _ =>
+    exact (WP.spec_ok _).mpr ⟨rfl, hc, rfl, rfl, rfl, FiniteSource.ReadPost.refl _ hc.unfolding.arena _⟩
+  | WordPairs report =>
+    unfold answer.Complete.contains_word_pair eval.Unfolding.contains_word_pair
+    dsimp only
+    step with WordPairSource.contains_spec report unfolding.arena left right l r P q hc.family
+      hc.unfolding.arena hnm hl hr hroom as ⟨observed, hread, he⟩
+    rcases observed with ⟨result, arena⟩
+    change WP.spec (Std.bind (ok (result, { unfolding with arena := arena }))
+      (fun pair => ok (some pair.1, (⟨.WordPairs report, pair.2⟩ : answer.Complete)))) _
+    simp only [bind_ok, WP.spec_ok, WP.uncurry'_pair]
+    have hext := Extends.of_eq hread.nodes
+    exact ⟨⟨result, rfl, he⟩,
+      ⟨⟨hread.inv, hc.unfolding.definitions.extends hext, hc.unfolding.memo.extends hext⟩, hc.family⟩,
+      trivial, trivial, trivial, hread⟩
+
+/-- Taking the owned family preserves its exact denotation and source arena. -/
+theorem into_parts_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete) :
+    answer.Complete.into_parts complete ⦃ family unfolding =>
+      family = complete.family ∧ unfolding = complete.unfolding ∧
+        FamilyAt nm P q family ∧ UnfoldingAt nm names P unfolding ⦄ := by
+  unfold answer.Complete.into_parts
+  exact (WP.spec_ok _).mpr ⟨rfl, rfl, hc.family, hc.unfolding⟩
 
 /-- The report is exact independently of the capacity of an emptiness probe. -/
 theorem is_empty_spec (complete : answer.Complete) (hc : CompleteAt nm names P q complete) (capacity : Usize) :
@@ -564,6 +703,13 @@ theorem is_empty_spec (complete : answer.Complete) (hc : CompleteAt nm names P q
   obtain ⟨family, _⟩ := complete
   cases family with
   | Words report => exact WordGrammarNative.report_is_empty_spec report hc.family capacity
+  | WordPairs report =>
+    unfold answer.Complete.is_empty
+    dsimp only
+    step with WordPairSource.check_spec report capacity P q hc.family as ⟨result, hcheck⟩
+    cases result with
+    | Err _ => exact (WP.spec_ok _).mpr trivial
+    | Ok check => exact (WP.spec_ok _).mpr hcheck.2
   | Recurrence report =>
     unfold answer.Complete.is_empty
     rw [WP.spec_ok]
@@ -605,7 +751,7 @@ theorem classify_recurrence_spec (complete : answer.Complete) (hc : CompleteAt n
     (limit : Usize) (hr : Room complete.unfolding.arena (RecurrencePlan.groundBudget limit)) :
     answer.Complete.classify_recurrence complete left right limit ⦃ result next =>
       (match complete.family, result with
-      | .Words _, none | .BooleanProduct _, none => True
+      | .Words _, none | .BooleanProduct _, none | .WordPairs _, none => True
       | .Recurrence report, some (.Decided accepted) =>
         tryMembership (signature nm report.symbols) P q (a, b) = some accepted ∧
           (accepted = true ↔ (a, b) ∈ P.pairs q)
@@ -618,7 +764,7 @@ theorem classify_recurrence_spec (complete : answer.Complete) (hc : CompleteAt n
       next.unfolding.arena.ticks.val ≤ complete.unfolding.arena.ticks.val + RecurrencePlan.groundBudget limit ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨trivial, hc, rfl, rfl, rfl, rfl, Nat.le_add_right _ _⟩
+  | Words _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr ⟨trivial, hc, rfl, rfl, rfl, rfl, Nat.le_add_right _ _⟩
   | Recurrence report =>
     unfold answer.Complete.classify_recurrence eval.Unfolding.classify_recurrence_pair
     dsimp only
@@ -642,7 +788,7 @@ theorem materialize_recurrence_spec (complete : answer.Complete) (hc : CompleteA
       next.unfolding.memo = complete.unfolding.memo ∧
       Extends complete.unfolding.arena next.unfolding.arena ∧
       match complete.family, result with
-      | .Words _, none | .BooleanProduct _, none => next.unfolding.arena = complete.unfolding.arena
+      | .Words _, none | .BooleanProduct _, none | .WordPairs _, none => next.unfolding.arena = complete.unfolding.arena
       | .Recurrence report, some (.Pair first last) =>
         let sig := signature nm report.symbols
         (encode sig 0, encode sig right.val) ∈ P.pairs q ∧ right.val ≤ limit.val ∧
@@ -660,7 +806,7 @@ theorem materialize_recurrence_spec (complete : answer.Complete) (hc : CompleteA
       | _, _ => False ⦄ := by
   obtain ⟨family, unfolding⟩ := complete
   cases family with
-  | Words _ | BooleanProduct _ => exact (WP.spec_ok _).mpr ⟨hc, rfl, rfl, rfl, Extends.refl _, rfl⟩
+  | Words _ | BooleanProduct _ | WordPairs _ => exact (WP.spec_ok _).mpr ⟨hc, rfl, rfl, rfl, Extends.refl _, rfl⟩
   | Recurrence report =>
     unfold answer.Complete.materialize_recurrence eval.Unfolding.materialize_recurrence_pair
     dsimp only

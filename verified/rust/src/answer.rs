@@ -12,6 +12,8 @@ use crate::{
     store::TermId,
     word_automata::{CapacityError, SourceObservation},
     word_grammar::{Compilation, Report},
+    word_pair_source::{Compilation as WordPairCompilation, Report as WordPairReport},
+    word_plan::WordSymbols,
 };
 
 /// A finite representation of an exact relation from a checked source plan.
@@ -19,6 +21,7 @@ pub enum Family {
     Words(Report),
     Recurrence(Summary),
     BooleanProduct(Product),
+    WordPairs(WordPairReport),
 }
 
 /// An exact final emission and the arena for its original source handles.
@@ -36,7 +39,7 @@ impl Complete {
     pub fn accepts_word(&self, word: &[bool]) -> Option<bool> {
         match &self.family {
             Family::Words(report) => Some(report.accepts_word(word)),
-            Family::Recurrence(_) | Family::BooleanProduct(_) => None,
+            Family::Recurrence(_) | Family::BooleanProduct(_) | Family::WordPairs(_) => None,
         }
     }
 
@@ -45,7 +48,7 @@ impl Complete {
     pub fn classify_output(&mut self, output: TermId) -> Option<SourceObservation> {
         match &self.family {
             Family::Words(report) => Some(self.unfolding.classify_word_output(report, output)),
-            Family::Recurrence(_) | Family::BooleanProduct(_) => None,
+            Family::Recurrence(_) | Family::BooleanProduct(_) | Family::WordPairs(_) => None,
         }
     }
 
@@ -53,7 +56,7 @@ impl Complete {
     pub fn accepts_numeric(&self, left: usize, right: usize) -> Option<bool> {
         match &self.family {
             Family::Recurrence(summary) => Some(summary.contains(left, right)),
-            Family::Words(_) | Family::BooleanProduct(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) | Family::WordPairs(_) => None,
         }
     }
 
@@ -71,7 +74,7 @@ impl Complete {
                 right,
                 conversion_limit,
             )),
-            Family::Words(_) | Family::BooleanProduct(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) | Family::WordPairs(_) => None,
         }
     }
 
@@ -87,7 +90,7 @@ impl Complete {
                 right,
                 conversion_limit,
             )),
-            Family::Words(_) | Family::BooleanProduct(_) => None,
+            Family::Words(_) | Family::BooleanProduct(_) | Family::WordPairs(_) => None,
         }
     }
 
@@ -97,7 +100,17 @@ impl Complete {
             Family::BooleanProduct(product) => {
                 Some(finite_factors::accepts(product.factors(), values))
             }
-            Family::Words(_) | Family::Recurrence(_) => None,
+            Family::Words(_) | Family::Recurrence(_) | Family::WordPairs(_) => None,
+        }
+    }
+
+    /// Test original arena handles as a pair of finite binary words.
+    pub fn contains_word_pair(&mut self, left: TermId, right: TermId) -> Option<bool> {
+        match &self.family {
+            Family::WordPairs(report) => {
+                Some(self.unfolding.contains_word_pair(report, left, right))
+            }
+            Family::Words(_) | Family::Recurrence(_) | Family::BooleanProduct(_) => None,
         }
     }
 
@@ -107,7 +120,16 @@ impl Complete {
             Family::Words(report) => report.is_empty(pair_capacity),
             Family::Recurrence(_) => Ok(false),
             Family::BooleanProduct(product) => Ok(finite_factors::is_empty(product.factors())),
+            Family::WordPairs(report) => match report.check(pair_capacity) {
+                Ok(check) => Ok(check.empty),
+                Err(error) => Err(error),
+            },
         }
+    }
+
+    /// Move the symbolic family out for operations that consume it.
+    pub fn into_parts(self) -> (Family, Unfolding) {
+        (self.family, self.unfolding)
     }
 
     /// Recover the arena and cached definitions for another query.
@@ -227,10 +249,66 @@ pub struct Plans<'a> {
 /// Try the independent product, then the recurrence and word plans.
 /// Every valid decline retains the general optimized continuation.
 pub fn start_configured(unfolding: Unfolding, query: Expr, plans: Plans<'_>) -> Start {
+    start_configured_with_word_pair(unfolding, query, plans, None)
+}
+
+/// Shared word alphabet and bounds for compiling two endpoint languages.
+#[derive(Clone, Copy)]
+pub struct WordPairConfig<'a> {
+    pub states: &'a [usize],
+    pub symbols: WordSymbols,
+    pub row_capacity: usize,
+    pub pair_capacity: usize,
+}
+
+/// Try a word-pair family before the other configured exact plans.
+/// The plans share one source validation and keep one continuation on refusal.
+pub fn start_configured_with_word_pair(
+    unfolding: Unfolding,
+    query: Expr,
+    plans: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+) -> Start {
     let (valid, unfolding) = unfolding.validate_source(&query);
     if !valid {
         return Start::Invalid(unfolding);
     }
+    let Some(config) = word_pair else {
+        return start_configured_checked(unfolding, query, plans);
+    };
+    let (compiled, unfolding) = unfolding.try_word_pair_report(
+        &query,
+        config.states,
+        config.symbols,
+        config.row_capacity,
+        config.pair_capacity,
+    );
+    match compiled {
+        WordPairCompilation::Exact(report) => Start::Complete(Complete {
+            family: Family::WordPairs(report),
+            unfolding,
+        }),
+        WordPairCompilation::Unsupported
+        | WordPairCompilation::StateLimit
+        | WordPairCompilation::ProductLimit => start_configured_checked(unfolding, query, plans),
+    }
+}
+
+/// Emit a recognized exact word-pair family or retain the optimized cursor.
+pub fn start_word_pair(unfolding: Unfolding, query: Expr, config: WordPairConfig<'_>) -> Start {
+    start_configured_with_word_pair(
+        unfolding,
+        query,
+        Plans {
+            product: None,
+            recurrence: None,
+            word: None,
+        },
+        Some(config),
+    )
+}
+
+fn start_configured_checked(unfolding: Unfolding, query: Expr, plans: Plans<'_>) -> Start {
     let Some(product) = plans.product else {
         return start_plans_checked(unfolding, query, plans.recurrence, plans.word);
     };
@@ -308,7 +386,7 @@ mod tests {
         )
     }
 
-    fn single_state() -> (Unfolding, Expr, TermId) {
+    fn binary_fixture() -> (Store, Expr, TermId) {
         let mut arena = Store::new();
         let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
         let constraints = arena.alloc(Node::Nil);
@@ -323,8 +401,16 @@ mod tests {
             Box::new(seed),
             Box::new(Expr::Or(Box::new(zero), Box::new(one))),
         );
-        let query = Expr::And(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
-        (Unfolding::new(arena, vec![body]), query, nil)
+        (arena, body, nil)
+    }
+
+    fn grammar_query() -> Expr {
+        Expr::And(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)))
+    }
+
+    fn single_state() -> (Unfolding, Expr, TermId) {
+        let (arena, body, nil) = binary_fixture();
+        (Unfolding::new(arena, vec![body]), grammar_query(), nil)
     }
 
     fn word_plan(state_capacity: usize) -> WordConfig<'static> {
@@ -352,6 +438,90 @@ mod tests {
         assert!(matches!(
             start(report.into_unfolding(), Expr::Zero, None),
             Start::Pending(_)
+        ));
+    }
+
+    fn binary_pair(linked: bool) -> (Unfolding, Expr, TermId, TermId) {
+        let (mut arena, body, nil) = binary_fixture();
+        let symbol = arena.alloc(Node::Sym(SYMBOLS.one));
+        let one = arena.alloc(Node::App(symbol, nil));
+        let pair = Expr::Seq(
+            Box::new(Expr::Conv(Box::new(grammar_query()))),
+            Box::new(grammar_query()),
+        );
+        let query = if linked {
+            let c = arena.alloc(Node::Nil);
+            let identity = Expr::Span(Span {
+                l: arena.root(),
+                r: arena.root(),
+                c,
+            });
+            Expr::And(Box::new(pair), Box::new(identity))
+        } else {
+            pair
+        };
+        (Unfolding::new(arena, vec![body]), query, nil, one)
+    }
+
+    fn word_pair_plan(pair_capacity: usize) -> WordPairConfig<'static> {
+        WordPairConfig {
+            states: &[0],
+            symbols: SYMBOLS,
+            row_capacity: 1,
+            pair_capacity,
+        }
+    }
+
+    #[test]
+    fn typed_start_emits_and_queries_exact_word_pairs() {
+        for linked in [false, true] {
+            let (unfolding, query, nil, one) = binary_pair(linked);
+            let Start::Complete(mut complete) =
+                start_word_pair(unfolding, query, word_pair_plan(1))
+            else {
+                panic!("both endpoint generators compile to a complete pair family");
+            };
+            assert_eq!(complete.is_empty(0), Err(CapacityError::PairLimit));
+            assert_eq!(complete.contains_word_pair(nil, one), Some(!linked));
+            assert_eq!(complete.contains_word_pair(one, one), Some(true));
+            assert_eq!(complete.accepts_word(&[true]), None);
+            assert_eq!(complete.is_empty(1), Ok(false));
+            let (Family::WordPairs(_), _) = complete.into_parts() else {
+                panic!("the typed startup owns the symbolic word-pair report");
+            };
+        }
+    }
+
+    #[test]
+    fn typed_word_pair_decline_preserves_or_reuses_the_validated_cursor() {
+        let (unfolding, query, nil, _) = binary_pair(false);
+        let Start::Pending(mut cursor) = start_word_pair(unfolding, query, word_pair_plan(0))
+        else {
+            panic!("capacity refusal keeps the original query ready for search");
+        };
+        assert!(matches!(cursor.inspect(nil), Some(Node::Sym(key)) if key == SYMBOLS.nil));
+        assert!(matches!(
+            cursor.advance(),
+            SearchStep::Emitted { .. } | SearchStep::Complete { .. }
+        ));
+
+        let (unfolding, query, _) = single_state();
+        let plans = Plans {
+            product: None,
+            recurrence: None,
+            word: Some(word_plan(1)),
+        };
+        let Start::Complete(complete) =
+            start_configured_with_word_pair(unfolding, query, plans, Some(word_pair_plan(1)))
+        else {
+            panic!("a word-pair shape decline falls through to the supported word plan");
+        };
+        assert!(matches!(complete.family(), Family::Words(_)));
+
+        let (unfolding, _, _) = single_state();
+        assert!(matches!(
+            start_word_pair(unfolding, Expr::Call(7), word_pair_plan(1)),
+            Start::Invalid(_)
         ));
     }
 

@@ -1,8 +1,9 @@
 import RwLogVerified.Portfolio
-import RwLogVerified.SearchInit
+import RwLogVerified.SearchFork
 import RwLogVerified.SearchWord
 import RwLogVerified.SearchAlias
 import RwLogVerified.SearchPreimage
+import RwLogVerified.SearchRegistry
 
 /-!
 # Refinement of required native search service
@@ -51,20 +52,6 @@ def seenInventory (seen : required_schedule.Inventory) : Inventory :=
 
 def previewInventory (preview : required_schedule.Preview) : Inventory :=
   (seenInventory preview.inventory).append (agendaInventory preview.pending)
-
-theorem copy_query_spec (q : eval.Expr) :
-    required_schedule.copy_query q ⦃ out => out = q ⦄ := by
-  induction q with
-  | Zero | Span | Call => rw [required_schedule.copy_query, WP.spec_ok]
-  | Conv q ih =>
-    rw [required_schedule.copy_query]
-    step with ih as ⟨out, h⟩
-    exact congrArg eval.Expr.Conv h
-  | Or a b iha ihb | Seq a b iha ihb | And a b iha ihb =>
-    rw [required_schedule.copy_query]
-    step with iha as ⟨left, hl⟩
-    step with ihb as ⟨right, hr⟩
-    rw [hl, hr]
 
 theorem preview_tick_spec (preview : required_schedule.Preview) :
     required_schedule.preview_tick preview ⦃ out =>
@@ -152,14 +139,24 @@ def wordView : Option required_schedule.ScheduledWord → Option optimization_pl
 def configView (config : required_schedule.ScheduledConfig) : optimization_plan.Config :=
   ⟨config.root_fuel, config.pair_capacity, config.boolean, wordView config.word⟩
 
-theorem scheduledConfig_advance_eq (config : required_schedule.ScheduledConfig)
-    (state : search.Search) :
-    required_schedule.ScheduledConfig.advance config state =
-      search.Search.advance_alias state config.sorts.deref (configView config) := by
+private theorem scheduledConfig_advance_view (config : required_schedule.ScheduledConfig)
+    (state : search.Search) (plans : Option (Slice optimization_plan.InitialPlan)) :
+    required_schedule.ScheduledConfig.advance config state plans =
+      (match plans with
+      | none => search.Search.advance_alias state config.sorts.deref (configView config)
+      | some registry => do
+        let (event, _) ← state.advance_with_plans config.sorts.deref (configView config) registry
+        ok event) := by
   unfold required_schedule.ScheduledConfig.advance configView
   cases hword : config.word with
-  | none => simp only [wordView, bind_ok]
-  | some word => cases word <;> simp only [wordView, bind_ok]
+  | none => cases plans <;> simp only [wordView, bind_ok]
+  | some word => cases word <;> cases plans <;> simp only [wordView, bind_ok]
+
+theorem scheduledConfig_advance_eq (config : required_schedule.ScheduledConfig)
+    (state : search.Search) :
+    required_schedule.ScheduledConfig.advance config state none =
+      search.Search.advance_alias state config.sorts.deref (configView config) :=
+  scheduledConfig_advance_view config state none
 
 def preimageConfigView (config : required_schedule.ScheduledPreimage) : word_preimage_plan.Config :=
   ⟨config.symbols, config.transducer_rows.deref, config.output_states.deref,
@@ -177,15 +174,20 @@ def policy (nil : Sym) (P : Program) (q : Rel) (initial : store.Store)
   | .Word syms cap => wordPolicy nil P q initial syms cap
   | .Optimized config => aliasPolicy nil P q initial config.sorts.deref (configView config)
   | .Preimage config => preimagePolicy nil P q (preimageConfigView config)
+  | .Registry config plans => SearchRegistry.policy nil P q initial config.sorts.deref (configView config) plans.deref
+
+def ConfigSymbolsAt (nm : Option Nat → Sym) (P : Program) (config : required_schedule.ScheduledConfig) : Prop :=
+  OptimizationPlan.BooleanAt nm P config.sorts.deref config.boolean ∧
+    OptimizationPlan.WordsAt nm (wordView config.word)
 
 def PolicySymbolsAt (nm : Option Nat → Sym) (P : Program) (implementation : required_schedule.Policy) : Prop :=
   match implementation with
   | .Planned _ => True
   | .Word syms _ => WordPlan.SymbolsAt nm syms
-  | .Optimized config =>
-    OptimizationPlan.BooleanAt nm P config.sorts.deref config.boolean ∧
-      OptimizationPlan.WordsAt nm (wordView config.word)
+  | .Optimized config => ConfigSymbolsAt nm P config
   | .Preimage config => WordPlan.SymbolsAt nm config.symbols
+  | .Registry config plans => ConfigSymbolsAt nm P config ∧
+      ∀ plan ∈ plans.deref.val, SearchRegistry.PlanAt nm P config.sorts.deref plan
 
 def Init.unfolding : required_schedule.Init → eval.Unfolding
   | .Ready s => s.required.unfolding
@@ -211,7 +213,7 @@ theorem checked_start_spec (hnm : Function.Injective nm) (unfolding : eval.Unfol
         ScheduledAt nm names P q s ∧ s.slot.val = 0 ∧ s.required.depth.val = 0 ∧
           s.policy = implementation ∧ s.preview.mode = mode ⦄ := by
   rw [required_schedule.ScheduledSearch.start]
-  step with copy_query_spec query as ⟨copy, hcopy⟩
+  step with copy_expr_spec query as ⟨copy, hcopy⟩
   step with search_new_checked_spec hnm unfolding P q query hu hd hq hr as ⟨checked, hchecked⟩
   cases checked with
   | Invalid snapshot =>
@@ -242,49 +244,38 @@ def Slot.source {P : Program} {q : Rel} (state : required_schedule.ScheduledSear
   | .SlotLimit next => next = state
   | .Complete .. | .DepthLimit .. => True
 
-private theorem do_required_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
+theorem policy_advance_eq (nil : Sym) (P : Program) (q : Rel) (arena : store.Store)
+    (implementation : required_schedule.Policy) (state : search.Search) :
+    required_schedule.Policy.advance implementation state = (policy nil P q arena implementation).advance state := by
+  cases implementation with
+  | Planned _ | Word _ _ => rfl
+  | Optimized config => exact scheduledConfig_advance_eq config state
+  | Preimage config => exact scheduledPreimage_advance_eq config state
+  | Registry config plans => exact scheduledConfig_advance_view config state (some plans.deref)
+
+theorem policy_advance_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     {P : Program} {q : Rel} (state : search.Search) (implementation : required_schedule.Policy)
     (hs : SearchAt nm names P q state) (hsyms : PolicySymbolsAt nm P implementation)
     (hr : Room state.unfolding.arena
       ((policy (nm none) P q state.unfolding.arena implementation).budget state.depth.val)) :
-    (match implementation with
-      | .Planned cap => do
-        let event ← search.Search.advance_planned state cap
-        ok (implementation, event)
-      | .Word syms cap => do
-        let event ← search.Search.advance_word state syms cap
-        ok (implementation, event)
-      | .Optimized config => do
-        let event ← required_schedule.ScheduledConfig.advance config state
-        ok (implementation, event)
-      | .Preimage config => do
-        let event ← required_schedule.ScheduledPreimage.advance config state
-        ok (implementation, event))
-      ⦃ out => out.1 = implementation ∧
-        PolicyStep nm names (policy (nm none) P q state.unfolding.arena implementation) state out.2 ⦄ := by
+    required_schedule.Policy.advance implementation state ⦃
+      PolicyStep nm names (policy (nm none) P q state.unfolding.arena implementation) state ⦄ := by
+  rw [policy_advance_eq (nm none) P q state.unfolding.arena]
   cases implementation with
-  | Planned cap =>
-    step with search_advance_planned_spec hnm hnames state cap hs hr as ⟨event, he⟩
-    exact he
-  | Word syms cap =>
-    step with search_advance_word_spec hnm hnames state syms cap hs hsyms hr as ⟨event, he⟩
-    exact he
+  | Planned cap => exact search_advance_planned_spec hnm hnames state cap hs hr
+  | Word syms cap => exact search_advance_word_spec hnm hnames state syms cap hs hsyms hr
   | Optimized config =>
-    have hstep : required_schedule.ScheduledConfig.advance config state ⦃
-        PolicyStep nm names (policy (nm none) P q state.unfolding.arena (.Optimized config)) state ⦄ := by
-      rw [scheduledConfig_advance_eq]
-      exact search_advance_alias_spec hnm hnames state
-        config.sorts.deref (configView config) hs hsyms.1 hsyms.2 hr
-    step with hstep as ⟨event, he⟩
-    exact he
-
+    exact search_advance_alias_spec hnm hnames state config.sorts.deref (configView config)
+      hs hsyms.1 hsyms.2 hr
   | Preimage config =>
-    have hstep : required_schedule.ScheduledPreimage.advance config state ⦃
-        PolicyStep nm names (policy (nm none) P q state.unfolding.arena (.Preimage config)) state ⦄ := by
-      rw [scheduledPreimage_advance_eq]
-      exact search_advance_preimage_spec hnm hnames state (preimageConfigView config) hs hsyms hr
-    step with hstep as ⟨event, he⟩
-    exact he
+    exact search_advance_preimage_spec hnm hnames state (preimageConfigView config) hs hsyms hr
+  | Registry config plans =>
+    change (do
+      let (event, _) ← state.advance_with_plans config.sorts.deref (configView config) plans.deref
+      ok event) ⦃ PolicyStep nm names (policy (nm none) P q state.unfolding.arena (.Registry config plans)) state ⦄
+    step with SearchRegistry.advance_with_plans_spec hnm hnames state config.sorts.deref (configView config)
+      plans.deref hs hsyms.2 hsyms.1.1 hsyms.1.2 hr as ⟨event, _, _, _, hstep⟩
+    exact hstep
 
 /-- A reserved tick has exactly the existing checked native policy
 observation. Other ticks touch only the preview, and slot failure is open. -/
@@ -316,10 +307,8 @@ theorem tick_spec (hnm : Function.Injective nm) (hnames : Function.Injective nam
     step with Usize.add_spec (x := state.slot) (y := 1#usize) (by scalar_tac) as ⟨nextSlot, hnextSlot⟩
     split
     · have ho : (RwLog.Optimized.Portfolio.select state.slot.val).1 = 0 := by scalar_tac
-      step with do_required_spec hnm hnames state.required state.policy hs.required hw (hr hslot ho)
-        as ⟨mode, event, hpolicy, hevent⟩
-      have hsame : mode = state.policy := hpolicy
-      subst mode
+      step with policy_advance_spec hnm hnames state.required state.policy hs.required hw (hr hslot ho)
+        as ⟨event, hevent⟩
       cases event with
       | Emitted depth answers next =>
         rw [WP.spec_ok]

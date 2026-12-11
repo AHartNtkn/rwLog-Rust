@@ -139,6 +139,14 @@ finite class membership and projection. `closure_compile::linearize`
 rewrites a supported recursion before building its unfolding cache.
 `synthesis_step` combines behavior vectors and retains packed provenance.
 
+`competing_search` serves two policies on the same validated source.
+Each policy keeps its own cursor and has reserved service under caller
+advice. The policies can include the checked initial-plan registry.
+`answer::start_configured_with_word_pair` can publish a typed, owned
+linked or independent word-pair report after the shared validation.
+`synthesis_observation` verifies a behavior signature by evaluating the
+supplied point queries in one retained source snapshot.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

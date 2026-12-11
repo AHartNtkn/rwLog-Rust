@@ -100,6 +100,11 @@ impl Search {
         }
     }
 
+    /// Start another policy on this source with independent working state.
+    pub(crate) fn fork_source(&self) -> Self {
+        Self::new(self.unfolding.fork_source(), crate::eval::copy_expr(&self.query))
+    }
+
     /// Start a search only for structurally valid source definitions and query.
     /// The source sort condition is checked independently.
     pub fn new_checked(unfolding: Unfolding, query: Expr) -> SearchInit {

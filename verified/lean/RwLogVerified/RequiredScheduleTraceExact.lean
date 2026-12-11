@@ -18,20 +18,12 @@ private theorem result_of_spec {α : Type} {m : Result α} {p : α → Prop}
   | div => exact (WP.spec_div.mp h).elim
 
 private def nativePolicyStep (model : required_schedule.Policy) (state : search.Search) :
-    Result search.SearchStep :=
-  match model with
-  | .Planned cap => search.Search.advance_planned state cap
-  | .Word symbols cap => search.Search.advance_word state symbols cap
-  | .Optimized config => required_schedule.ScheduledConfig.advance config state
-  | .Preimage config => required_schedule.ScheduledPreimage.advance config state
+    Result search.SearchStep := required_schedule.Policy.advance model state
 
 private theorem nativePolicyStep_eq (nil : Sym) (P : Program) (q : Rel) (arena : store.Store)
     (model : required_schedule.Policy) (state : search.Search) :
-    nativePolicyStep model state = (policy nil P q arena model).advance state := by
-  cases model with
-  | Planned _ | Word _ _ => rfl
-  | Optimized config => exact scheduledConfig_advance_eq config state
-  | Preimage config => exact scheduledPreimage_advance_eq config state
+    nativePolicyStep model state = (policy nil P q arena model).advance state :=
+  policy_advance_eq nil P q arena model state
 
 private def wrapRequired (state : Scheduled) (nextSlot : Usize) :
     search.SearchStep → required_schedule.Slot
@@ -65,15 +57,10 @@ private theorem reserved_tick_eq (state : Scheduled) (hslot : state.slot.val < U
   simp only [Aeneas.Std.bind_ok, hnextSlot]
   change (if owner = 0#usize then _ else _) = _
   rw [ite_eq_left hzero]
-  cases hmodel : state.policy <;>
-    change Aeneas.Std.bind (Aeneas.Std.bind _ _) _ = _
-  all_goals
-    rw [Aeneas.Std.bind_assoc]
-    simp only [nativePolicyStep]
-    apply congrArg (Aeneas.Std.bind _)
-    funext event
-    rw [Aeneas.Std.bind_ok]
-    cases event <;> simp [wrapRequired, hmodel]
+  unfold nativePolicyStep
+  apply congrArg (Aeneas.Std.bind _)
+  funext event
+  cases event <;> rfl
 
 private theorem speculative_tick_eq (state : Scheduled) (hslot : state.slot.val < Usize.max)
     (howner : (Portfolio.select state.slot.val).1 ≠ 0) :

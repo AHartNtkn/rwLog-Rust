@@ -644,11 +644,13 @@ mod tests {
         );
 
         use crate::{
-            eval::{Answers, Unfolding},
+            competing_search::{CompetingSearch, Init, Side, Turn},
+            eval::{copy_expr, Answers, Unfolding},
             optimization_plan::{Config as Fallback, InitialPlan, InitialPreimage},
+            required_schedule::{Policy, ScheduledConfig},
             search::{Search, SearchStep},
         };
-        let plans = [
+        let plans = vec![
             InitialPlan::Alias { capacity: 4, fuel: 4 },
             InitialPlan::Preimage(InitialPreimage {
                 transform_states: vec![3, 0],
@@ -660,11 +662,47 @@ mod tests {
                 emitted_limit: 7,
             }),
         ];
+        let source = Unfolding::new(arena, Vec::from(definitions));
         let fallback = Fallback { root_fuel: 0, pair_capacity: 0, boolean: None, word: None };
-        let search = Search::new(Unfolding::new(arena, Vec::from(definitions)), query);
+        let search = Search::new(source.fork_source(), copy_expr(&query));
         let (event, attempts) = search.advance_with_plans(&[], fallback, &plans);
         assert!(matches!(event, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
         assert_eq!(attempts, 2);
+        let registry = Policy::Registry {
+            fallback: ScheduledConfig {
+                sorts: vec![],
+                root_fuel: 0,
+                pair_capacity: 0,
+                boolean: None,
+                word: None,
+            },
+            plans,
+        };
+        let Init::Ready(state) = CompetingSearch::start(source, query, Policy::Planned(0), registry)
+        else {
+            panic!("the multi-state preimage source must pass validation");
+        };
+        let Turn::Emitted {
+            side: Side::Required,
+            depth: 0,
+            next,
+            ..
+        } = state.tick(Side::Alternative).turn else {
+            panic!("the required round stays open without the checked preimage plan");
+        };
+        let Turn::Complete {
+            side: Side::Alternative,
+            depth: 0,
+            answers: Answers::Nil,
+            remaining,
+            ..
+        } = next.tick(Side::Required).turn else {
+            panic!("the registry closes the exact empty preimage in its reserved slot");
+        };
+        assert!(matches!(
+            remaining.tick(Side::Alternative).turn,
+            Turn::Emitted { side: Side::Required, depth: 1, .. }
+        ));
     }
 
     #[test]

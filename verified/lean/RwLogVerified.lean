@@ -87,3 +87,6 @@ import RwLogVerified.ClosureCompile
 import RwLogVerified.WordPairComposition
 import RwLogVerified.EquivalencePartition
 import RwLogVerified.PrefixJoinNative
+import RwLogVerified.LiveCompeting
+import RwLogVerified.SynthesisObservation
+import RwLogVerified.RegularSortStartup

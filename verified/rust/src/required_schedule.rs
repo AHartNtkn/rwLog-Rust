@@ -2,7 +2,7 @@
 
 use crate::{
     eval::{Answers, Expr, Unfolding},
-    optimization_plan::{Config, WordConfig},
+    optimization_plan::{Config, InitialPlan, WordConfig},
     portfolio,
     search::{BooleanConfig, Search, SearchInit, SearchStep},
     sort_decision::Declaration,
@@ -31,7 +31,7 @@ pub struct ScheduledConfig {
 }
 
 impl ScheduledConfig {
-    fn advance(&self, state: Search) -> SearchStep {
+    fn advance(&self, state: Search, plans: Option<&[InitialPlan]>) -> SearchStep {
         let word = match &self.word {
             None => None,
             Some(ScheduledWord::TwoState(symbols)) => Some(WordConfig::TwoState(*symbols)),
@@ -49,7 +49,10 @@ impl ScheduledConfig {
             boolean: self.boolean,
             word,
         };
-        state.advance_alias(&self.sorts, config)
+        match plans {
+            None => state.advance_alias(&self.sorts, config),
+            Some(plans) => state.advance_with_plans(&self.sorts, config, plans).0,
+        }
     }
 }
 
@@ -83,6 +86,23 @@ pub enum Policy {
     Word(WordSymbols, usize),
     Optimized(ScheduledConfig),
     Preimage(ScheduledPreimage),
+    /// Run these checked refutations at the first round before the fallback.
+    Registry {
+        fallback: ScheduledConfig,
+        plans: Vec<InitialPlan>,
+    },
+}
+
+impl Policy {
+    pub(crate) fn advance(&self, state: Search) -> SearchStep {
+        match self {
+            Self::Planned(capacity) => state.advance_planned(*capacity),
+            Self::Word(symbols, capacity) => state.advance_word(*symbols, *capacity),
+            Self::Optimized(config) => config.advance(state, None),
+            Self::Preimage(config) => config.advance(state),
+            Self::Registry { fallback, plans } => fallback.advance(state, Some(plans)),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -113,18 +133,6 @@ struct Preview {
     pending: Agenda,
     inventory: Inventory,
     mode: PreviewMode,
-}
-
-fn copy_query(expr: &Expr) -> Expr {
-    match expr {
-        Expr::Zero => Expr::Zero,
-        Expr::Span(value) => Expr::Span(*value),
-        Expr::Or(a, b) => Expr::Or(Box::new(copy_query(a)), Box::new(copy_query(b))),
-        Expr::Seq(a, b) => Expr::Seq(Box::new(copy_query(a)), Box::new(copy_query(b))),
-        Expr::And(a, b) => Expr::And(Box::new(copy_query(a)), Box::new(copy_query(b))),
-        Expr::Conv(inner) => Expr::Conv(Box::new(copy_query(inner))),
-        Expr::Call(index) => Expr::Call(*index),
-    }
 }
 
 fn preview_tick(preview: Preview) -> Preview {
@@ -208,7 +216,7 @@ impl ScheduledSearch {
         policy: Policy,
         preview_mode: PreviewMode,
     ) -> Init {
-        let preview_query = copy_query(&query);
+        let preview_query = crate::eval::copy_expr(&query);
         match Search::new_checked(unfolding, query) {
             SearchInit::Invalid(snapshot) => Init::Invalid(snapshot),
             SearchInit::Ready(required) => Init::Ready(Self {
@@ -243,12 +251,7 @@ impl ScheduledSearch {
         let (owner, _) = portfolio::select(slot);
         let next_slot = slot + 1;
         if owner == 0 {
-            let event = match &policy {
-                Policy::Planned(capacity) => required.advance_planned(*capacity),
-                Policy::Word(symbols, capacity) => required.advance_word(*symbols, *capacity),
-                Policy::Optimized(config) => config.advance(required),
-                Policy::Preimage(config) => config.advance(required),
-            };
+            let event = policy.advance(required);
             match event {
                 SearchStep::Emitted {
                     depth,

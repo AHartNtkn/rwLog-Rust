@@ -15,6 +15,18 @@ pub enum Expr {
     Call(usize),
 }
 
+pub(crate) fn copy_expr(expr: &Expr) -> Expr {
+    match expr {
+        Expr::Zero => Expr::Zero,
+        Expr::Span(value) => Expr::Span(*value),
+        Expr::Or(a, b) => Expr::Or(Box::new(copy_expr(a)), Box::new(copy_expr(b))),
+        Expr::Seq(a, b) => Expr::Seq(Box::new(copy_expr(a)), Box::new(copy_expr(b))),
+        Expr::And(a, b) => Expr::And(Box::new(copy_expr(a)), Box::new(copy_expr(b))),
+        Expr::Conv(inner) => Expr::Conv(Box::new(copy_expr(inner))),
+        Expr::Call(index) => Expr::Call(*index),
+    }
+}
+
 pub enum Answers {
     Nil,
     Cons(Span, Box<Answers>),
@@ -222,6 +234,15 @@ impl Unfolding {
         }
     }
 
+    /// Copy the immutable source and arena for a fresh cursor with an empty memo.
+    pub(crate) fn fork_source(&self) -> Self {
+        let mut definitions = Vec::new();
+        while definitions.len() < self.definitions.len() {
+            definitions.push(copy_expr(&self.definitions[definitions.len()]));
+        }
+        Self::new(self.arena.fork(), definitions)
+    }
+
     /// Evaluate a demand and return the updated snapshot for later depths or
     /// queries using the same definitions and arena.
     pub fn evaluate(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
@@ -319,6 +340,35 @@ impl Unfolding {
         output: crate::store::TermId,
     ) -> crate::word_automata::SourceObservation {
         report.classify_output(&mut self.arena, output)
+    }
+
+    pub(crate) fn try_word_pair_report(
+        mut self,
+        query: &Expr,
+        states: &[usize],
+        symbols: crate::word_plan::WordSymbols,
+        row_capacity: usize,
+        pair_capacity: usize,
+    ) -> (crate::word_pair_source::Compilation, Self) {
+        let compiled = crate::word_pair_source::try_report(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            states,
+            symbols,
+            row_capacity,
+            pair_capacity,
+        );
+        (compiled, self)
+    }
+
+    pub(crate) fn contains_word_pair(
+        &mut self,
+        report: &crate::word_pair_source::Report,
+        left: crate::store::TermId,
+        right: crate::store::TermId,
+    ) -> bool {
+        report.contains(&mut self.arena, left, right)
     }
 
     pub(crate) fn try_boolean_product(

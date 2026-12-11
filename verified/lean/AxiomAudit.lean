@@ -809,3 +809,51 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.SynthesisStep.constructor_exact' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisStep.constructor_exact
+
+/-- info: 'RwLogVerified.LiveCompeting.audit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.audit
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.standalone_reports' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.standalone_reports
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.public_union_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.public_union_sound
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.complete_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.complete_report
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.equal_reservation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.equal_reservation
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.required_live_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.required_live_progress
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.alternative_live_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.alternative_live_progress
+
+/-- info: 'RwLogVerified.LiveCompeting.Audit.selection_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompeting.Audit.selection_budget
+
+/-- info: 'RwLogVerified.AnswerEntry.start_configured_with_word_pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.AnswerEntry.start_configured_with_word_pair_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.start_word_pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.AnswerEntry.start_word_pair_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.contains_word_pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.AnswerEntry.contains_word_pair_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.is_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.AnswerEntry.is_empty_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.into_parts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.AnswerEntry.into_parts_spec
+
+/-- info: 'RwLogVerified.SynthesisObservation.verify_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisObservation.verify_spec
+
+/-- info: 'RwLogVerified.SynthesisObservation.verified_bucket' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisObservation.verified_bucket
+
+/-- info: 'RwLogVerified.checkedOptimizedSearch_regularSorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.checkedOptimizedSearch_regularSorts_spec
