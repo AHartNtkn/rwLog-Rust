@@ -52,19 +52,25 @@ structure Answer where
   columns : alloc.vec.Vec (Std.Usize × Std.Usize)
   constraints : alloc.vec.Vec Std.Usize
 
-/-- Trait declaration: [rwlog_answers::assemble::OrderedLocals]
+/-- Trait declaration: [rwlog_answers::assemble::ConstraintIndex]
     Source: 'answers/src/assemble.rs', lines 33:0-35:1 -/
+structure assemble.ConstraintIndex (Self : Type _) where
+  insert_constraint : Self → Std.Usize → Result ((core.result.Result Bool
+    AnswerError) × Self)
+
+/-- Trait declaration: [rwlog_answers::assemble::OrderedLocals]
+    Source: 'answers/src/assemble.rs', lines 65:0-67:1 -/
 structure assemble.OrderedLocals (Self : Type _) where
   next_local : Self → Result ((Option (Std.Usize × Std.Usize)) × Self)
 
 /-- [rwlog_answers::Terms]
-    Source: 'answers/src/lib.rs', lines 228:0-231:1 -/
+    Source: 'answers/src/lib.rs', lines 234:0-237:1 -/
 structure Terms where
   columns : alloc.vec.Vec (Std.Usize × rwlog_term.view.View)
   constraints : alloc.vec.Vec rwlog_term.view.View
 
 /-- [rwlog_answers::Draft]
-    Source: 'answers/src/lib.rs', lines 234:0-238:1 -/
+    Source: 'answers/src/lib.rs', lines 240:0-244:1 -/
 structure Draft where
   width : Std.Usize
   terms : Terms
@@ -99,14 +105,14 @@ inductive columns.Merge where
 | End : columns.Merge
 
 /-- [rwlog_answers::assemble::PortMap]
-    Source: 'answers/src/assemble.rs', lines 114:0-117:1 -/
+    Source: 'answers/src/assemble.rs', lines 146:0-149:1 -/
 @[discriminant isize]
 inductive assemble.PortMap where
 | Hide : Std.Usize → assemble.PortMap
 | Transport : Std.Usize → Std.Usize → assemble.PortMap
 
 /-- [rwlog_answers::assemble::MapPosition]
-    Source: 'answers/src/assemble.rs', lines 119:0-122:1 -/
+    Source: 'answers/src/assemble.rs', lines 151:0-154:1 -/
 structure assemble.MapPosition where
   column : Std.Usize
   constraint : Std.Usize

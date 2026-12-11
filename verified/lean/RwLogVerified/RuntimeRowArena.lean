@@ -125,18 +125,15 @@ theorem join_inputs {nodes : Slice Node} {names : Nat → Sym} {left right : Nat
     intro handle member
     exact rhs.shifted left.width _ (Nat.le_refl _) space handle (.inr member)
 
-def recorded (row : NativeAnswer) : RwLogAnswers.RowReadback.Recorded :=
-  ⟨row.columns.val, row.constraints.val, row.visible_width.val⟩
-
 /-- The handles certified by the finished readback are the handles the
 table will later decode and forward, within the output's own local scope. -/
 theorem finished_readback {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
     (term : Usize → Pat)
     (handles : ∀ handle, InRow row handle → TermAt nodes names row.width.val ⟨handle, 0#usize⟩ (term handle)) :
     Captured nodes names row ∧
-      inputRow row (decode nodes names row.width.val) = RwLogAnswers.RowReadback.decodeRow term (recorded row) := by
+      inputRow row (decode nodes names row.width.val) = RwLogAnswers.RowReadback.decodeRow term (RwLogAnswers.RowReadback.nativeRecorded row) := by
   refine ⟨fun handle found => ⟨term handle, handles handle found⟩, ?_⟩
-  unfold inputRow RwLogAnswers.RowReadback.decodeRow recorded
+  unfold inputRow RwLogAnswers.RowReadback.decodeRow RwLogAnswers.RowReadback.nativeRecorded
   apply congrArg₂ RwLogAnswers.Row.mk
   · apply List.map_congr_left
     rintro ⟨slot, handle⟩ member

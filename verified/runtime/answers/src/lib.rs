@@ -63,6 +63,12 @@ fn mark<T: Eq + std::hash::Hash>(set: &mut HashSet<T>, item: T) -> Result<bool, 
     Ok(set.insert(item))
 }
 
+impl assemble::ConstraintIndex for HashSet<TermId> {
+    fn insert_constraint(&mut self, term: TermId) -> Result<bool, AnswerError> {
+        mark(self, term)
+    }
+}
+
 fn at(term: TermId, offset: usize) -> View {
     View { term, offset }
 }
@@ -271,22 +277,20 @@ impl readback::RowSink<View, Answer> for OutputRow<'_> {
     }
 
     fn column(&mut self, slot: usize, value: TermId) -> Result<(), AnswerError> {
-        push(&mut self.row.columns, (slot, value))?;
-        self.row.visible_width = self.reifier.variables.len();
-        Ok(())
+        assemble::write_column::<CheckedReserve>(
+            self.row,
+            slot,
+            value,
+            self.reifier.variables.len(),
+        )
     }
 
     fn constraint(&mut self, value: TermId) -> Result<(), AnswerError> {
-        if mark(self.seen, value)? {
-            push(&mut self.row.constraints, value)?;
-        }
-        Ok(())
+        assemble::write_constraint::<CheckedReserve, _>(self.row, self.seen, value)
     }
 
     fn finish(&mut self) -> Answer {
-        let mut row = std::mem::replace(self.row, Answer::unit());
-        row.width = self.reifier.variables.len();
-        row
+        assemble::finish_row(self.row, self.reifier.variables.len())
     }
 }
 

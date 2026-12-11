@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 627:4-634:5 -/
+    Source: 'answers/src/lib.rs', lines 631:4-638:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -92,14 +92,72 @@ def assemble.restriction
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Answer (core.convert.FromSame AnswerError) residual
 
+/-- [rwlog_answers::assemble::write_column]:
+    Source: 'answers/src/assemble.rs', lines 37:0-46:1 -/
+def assemble.write_column
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (row : Answer)
+  (slot : Std.Usize) (term : Std.Usize) (visible : Std.Usize) :
+  Result ((core.result.Result Unit AnswerError) × Answer)
+  := do
+  let (r, v) ← assemble.push ReserveInst row.columns (slot, term)
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    ok (core.result.Result.Ok (),
+      { row with visible_width := visible, columns := v })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame AnswerError) residual
+    ok (r1, { row with columns := v })
+
+/-- [rwlog_answers::assemble::write_constraint]:
+    Source: 'answers/src/assemble.rs', lines 48:0-57:1 -/
+def assemble.write_constraint
+  {Space : Type _} {Index : Type _} (ReserveInst : assemble.Reserve Space)
+  (ConstraintIndexInst : assemble.ConstraintIndex Index) (row : Answer)
+  (seen : Index) (term : Std.Usize) :
+  Result ((core.result.Result Unit AnswerError) × Answer × Index)
+  := do
+  let (r, seen1) ← ConstraintIndexInst.insert_constraint seen term
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val
+    then
+      let (r1, v) ← assemble.push ReserveInst row.constraints term
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (), { row with constraints := v }, seen1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame AnswerError) residual
+        ok (r2, { row with constraints := v }, seen1)
+    else ok (core.result.Result.Ok (), row, seen1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame AnswerError) residual
+    ok (r1, row, seen1)
+
+/-- [rwlog_answers::assemble::finish_row]:
+    Source: 'answers/src/assemble.rs', lines 59:0-63:1 -/
+def assemble.finish_row
+  (row : Answer) (width : Std.Usize) : Result (Answer × Answer) := do
+  let a ← Answer.unit
+  let (answer, row1) := core.mem.replace row a
+  ok ({ answer with width }, row1)
+
 /-- [rwlog_answers::at]:
-    Source: 'answers/src/lib.rs', lines 66:0-68:1 -/
+    Source: 'answers/src/lib.rs', lines 72:0-74:1 -/
 def «at»
   (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
   ok { term, offset }
 
 /-- [rwlog_answers::assemble::emit_local]:
-    Source: 'answers/src/assemble.rs', lines 38:0-47:1 -/
+    Source: 'answers/src/assemble.rs', lines 70:0-79:1 -/
 def assemble.emit_local
   {Space : Type _} {Locals : Type _} (ReserveInst : assemble.Reserve Space)
   (OrderedLocalsInst : assemble.OrderedLocals Locals) (draft : Draft)
@@ -126,7 +184,7 @@ def assemble.emit_local
         locals1)
 
 /-- [rwlog_answers::assemble::equation]:
-    Source: 'answers/src/assemble.rs', lines 49:0-64:1 -/
+    Source: 'answers/src/assemble.rs', lines 81:0-96:1 -/
 def assemble.equation
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (left : Std.Usize) (right : Std.Usize) (left_width : Option Std.Usize)
@@ -160,7 +218,7 @@ def assemble.equation
     ok (r1, draft)
 
 /-- [rwlog_answers::assemble::domain]:
-    Source: 'answers/src/assemble.rs', lines 66:0-71:1 -/
+    Source: 'answers/src/assemble.rs', lines 98:0-103:1 -/
 def assemble.domain
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (condition : Std.Usize) :
@@ -256,7 +314,7 @@ def columns.select_join
         { position with left_constraint := i })
 
 /-- [rwlog_answers::assemble::join]:
-    Source: 'answers/src/assemble.rs', lines 75:0-111:1 -/
+    Source: 'answers/src/assemble.rs', lines 107:0-143:1 -/
 def assemble.join
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (left : Answer)
   (right : Answer) (position : columns.JoinPosition) (draft : Draft) :
@@ -411,7 +469,7 @@ def assemble.join
     ok (r1, position, draft)
 
 /-- [rwlog_answers::assemble::transport_column]:
-    Source: 'answers/src/assemble.rs', lines 124:0-145:1 -/
+    Source: 'answers/src/assemble.rs', lines 156:0-177:1 -/
 def assemble.transport_column
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (destination : Std.Usize) (term : Std.Usize) :
@@ -478,7 +536,7 @@ def columns.hide
   ok (Usize.checked_sub slot count)
 
 /-- [rwlog_answers::assemble::map]:
-    Source: 'answers/src/assemble.rs', lines 149:0-177:1 -/
+    Source: 'answers/src/assemble.rs', lines 181:0-209:1 -/
 def assemble.map
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (row : Answer)
   (route : assemble.PortMap) (position : assemble.MapPosition) (draft : Draft)

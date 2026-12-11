@@ -30,6 +30,38 @@ pub(crate) fn restriction<Space: Reserve>(
     Ok(row)
 }
 
+pub(crate) trait ConstraintIndex {
+    fn insert_constraint(&mut self, term: usize) -> Result<bool, AnswerError>;
+}
+
+pub(crate) fn write_column<Space: Reserve>(
+    row: &mut Answer,
+    slot: usize,
+    term: usize,
+    visible: usize,
+) -> Result<(), AnswerError> {
+    push::<_, Space>(&mut row.columns, (slot, term))?;
+    row.visible_width = visible;
+    Ok(())
+}
+
+pub(crate) fn write_constraint<Space: Reserve, Index: ConstraintIndex>(
+    row: &mut Answer,
+    seen: &mut Index,
+    term: usize,
+) -> Result<(), AnswerError> {
+    if seen.insert_constraint(term)? {
+        push::<_, Space>(&mut row.constraints, term)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn finish_row(row: &mut Answer, width: usize) -> Answer {
+    let mut answer = std::mem::replace(row, Answer::unit());
+    answer.width = width;
+    answer
+}
+
 pub(crate) trait OrderedLocals {
     fn next_local(&mut self) -> Option<(usize, usize)>;
 }

@@ -89,6 +89,9 @@ structure Recorded where
   constraints : List Usize
   visibleWidth : Nat
 
+def nativeRecorded (row : rwlog_answers.Answer) : Recorded :=
+  ⟨row.columns.val, row.constraints.val, row.visible_width.val⟩
+
 def WriteAt (dest : Destination) (value : Usize) (width : Nat) (before after : Recorded) : Prop :=
   match dest with
   | .Column slot =>
@@ -99,15 +102,16 @@ def WriteAt (dest : Destination) (value : Usize) (width : Nat) (before after : R
       after.constraints = before.constraints ++ if value ∈ before.constraints then [] else [value]
 
 structure SinkAt {K S Row : Type} (native : readback.RowSink S K Row) (recorded : S → Recorded)
-    (width : S → Nat) (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat) : Prop where
-  reify : ∀ state root, native.reify state root ⦃ (result, next) =>
-    IfOk result fun value => recorded next = recorded state ∧
+    (width : S → Nat) (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
+    (live : S → Prop) : Prop where
+  reify : ∀ state root, live state → native.reify state root ⦃ (result, next) =>
+    IfOk result fun value => live next ∧ recorded next = recorded state ∧
       ∀ term, value = some term → reified next root term ⦄
-  column : ∀ state slot term, native.column state slot term ⦃ (result, next) =>
-    IfOk result fun _ => WriteAt (.Column slot) term (width state) (recorded state) (recorded next) ⦄
-  constraint : ∀ state term, native.constraint state term ⦃ (result, next) =>
-    IfOk result fun _ => WriteAt .Constraint term (width state) (recorded state) (recorded next) ⦄
-  finish : ∀ state, native.finish state ⦃ out => payload out.1 = (recorded state, width state) ⦄
+  column : ∀ state slot term, live state → native.column state slot term ⦃ (result, next) =>
+    IfOk result fun _ => live next ∧ WriteAt (.Column slot) term (width state) (recorded state) (recorded next) ⦄
+  constraint : ∀ state term, live state → native.constraint state term ⦃ (result, next) =>
+    IfOk result fun _ => live next ∧ WriteAt .Constraint term (width state) (recorded state) (recorded next) ⦄
+  finish : ∀ state, live state → native.finish state ⦃ out => payload out.1 = (recorded state, width state) ⦄
 
 def ServiceAt {K S Row : Type} (recorded : S → Recorded) (width : S → Nat)
     (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
@@ -129,48 +133,49 @@ A final answer is produced only after every input root has been consumed. -/
 theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
     (native : readback.RowSink S K Row) (recorded : S → Recorded) (width : S → Nat)
     (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
-    (laws : SinkAt native recorded width reified payload) (columns : Slice (Usize × K))
-    (constraints : Slice K) (sink : S) (cursor : RowCursor) :
+    (live : S → Prop) (laws : SinkAt native recorded width reified payload live) (columns : Slice (Usize × K))
+    (constraints : Slice K) (sink : S) (cursor : RowCursor) (valid : live sink) :
     readback.service_row copy native sink columns constraints cursor ⦃ out =>
-      ServiceAt recorded width reified payload columns.val constraints.val sink cursor out ⦄ := by
+      ServiceAt recorded width reified payload columns.val constraints.val sink cursor out ∧
+        (out.1 = .Ok none → live out.2.1) ⦄ := by
   unfold readback.service_row
   step with next_root_spec copy columns constraints cursor as ⟨next, read⟩
   cases next with
   | none =>
-    step with laws.finish sink as ⟨row, updated, copied⟩
-    exact ⟨read, rfl, copied⟩
+    step with laws.finish sink valid as ⟨row, updated, copied⟩
+    exact ⟨⟨read, rfl, copied⟩, fun impossible => by cases impossible⟩
   | some item =>
-    step with laws.reify sink item.root as ⟨outcome, resolved, h⟩
+    step with laws.reify sink item.root valid as ⟨outcome, resolved, h⟩
     cases outcome with
     | Err error =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
     | Ok memo =>
-      obtain ⟨framed, reads⟩ := h
+      obtain ⟨active, framed, reads⟩ := h
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       cases memo with
-      | none => exact (WP.spec_ok _).mpr (Or.inl ⟨rfl, framed⟩)
+      | none => exact (WP.spec_ok _).mpr ⟨Or.inl ⟨rfl, framed⟩, fun _ => active⟩
       | some term =>
         have relates := reads term rfl
         cases dest : item.destination with
         | Constraint =>
-          step with laws.constraint resolved term as ⟨outcome, updated, committed⟩
+          step with laws.constraint resolved term active as ⟨outcome, updated, committed⟩
           cases outcome with
           | Err error =>
             simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
-            refine Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩
-            rwa [dest, ← framed]
+            refine ⟨Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩, fun _ => committed.1⟩
+            simpa only [dest, ← framed] using committed.2
         | Column slot =>
-          step with laws.column resolved slot term as ⟨outcome, updated, committed⟩
+          step with laws.column resolved slot term active as ⟨outcome, updated, committed⟩
           cases outcome with
           | Err error =>
             simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
-            refine Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩
-            rwa [dest, ← framed]
+            refine ⟨Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩, fun _ => committed.1⟩
+            simpa only [dest, ← framed] using committed.2
 
 /-- Row output contains the readback of the consumed prefixes. Columns
 preserve order and slot identity. Constraints may reuse a retained handle. -/
@@ -257,26 +262,27 @@ row covers all source columns and all constraint roots including duplicates. -/
 theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
     (native : readback.RowSink S K Row) (recorded : S → Recorded) (width : S → Nat)
     (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
-    (laws : SinkAt native recorded width reified payload) (columns : Slice (Usize × K))
-    (constraints : Slice K) (sink : S) (cursor : RowCursor)
+    (live : S → Prop) (laws : SinkAt native recorded width reified payload live) (columns : Slice (Usize × K))
+    (constraints : Slice K) (sink : S) (cursor : RowCursor) (valid : live sink)
     (meaning : K → Usize → Prop) (exactMeaning : ∀ state root value, reified state root value → meaning root value)
     (previous : PrefixAt meaning columns.val constraints.val cursor (recorded sink)) :
     readback.service_row copy native sink columns constraints cursor ⦃ out =>
       match out.1 with
       | .Err _ => out.2.2 = cursor
-      | .Ok none => PrefixAt meaning columns.val constraints.val out.2.2 (recorded out.2.1)
+      | .Ok none => PrefixAt meaning columns.val constraints.val out.2.2 (recorded out.2.1) ∧ live out.2.1
       | .Ok (some row) =>
         (payload row).2 = width sink ∧
           List.Forall₂ (fun source output => source.1 = output.1 ∧ meaning source.2 output.2) columns.val (payload row).1.columns ∧
           ∃ handles, List.Forall₂ meaning constraints.val handles ∧
             ∀ term, term ∈ (payload row).1.constraints ↔ term ∈ handles ⦄ := by
-  apply WP.spec_mono (service_row_spec copy native recorded width reified payload laws columns constraints sink cursor)
-  rintro ⟨outcome, updated, after⟩ h
+  apply WP.spec_mono (service_row_spec copy native recorded width reified payload live laws columns constraints sink cursor valid)
+  rintro ⟨outcome, updated, after⟩ ⟨h, unfinished⟩
   cases outcome with
   | Err error => exact h
   | Ok result =>
     cases result with
     | none =>
+      refine ⟨?_, unfinished rfl⟩
       rcases h with ⟨same, frame⟩ | ⟨item, value, resolved, selected, advanced, decoded, _, written⟩
       · change after = cursor at same
         change recorded updated = recorded sink at frame
@@ -335,8 +341,8 @@ relation under the checked reifier and most-general binding contracts. -/
 theorem service_row_exact {K S NativeRow : Type} (copy : core.marker.Copy K)
     (native : readback.RowSink S K NativeRow) (recorded : S → Recorded) (width : S → Nat)
     (reified : S → K → Usize → Prop) (payload : NativeRow → Recorded × Nat)
-    (laws : SinkAt native recorded width reified payload) (columns : Slice (Usize × K))
-    (constraints : Slice K) (sink : S) (cursor : RowCursor)
+    (live : S → Prop) (laws : SinkAt native recorded width reified payload live) (columns : Slice (Usize × K))
+    (constraints : Slice K) (sink : S) (cursor : RowCursor) (valid : live sink)
     (nodes : Slice Node) (bindings : Slice (Option View)) (allocated : List Nat)
     (symbols : Nat → Sym) (sourceTerm : K → Pat) (outputTerm : Usize → Pat)
     (size : width sink = allocated.length)
@@ -358,7 +364,7 @@ theorem service_row_exact {K S NativeRow : Type} (copy : core.marker.Copy K)
           TermAt nodes symbols (payload row).2 (atZero handle) (outputTerm handle)) ∧
         (∀ external, (decodeRow outputTerm (payload row).1).Valid sorts external ↔ draft.Valid sorts external)) ⦄ := by
   apply WP.spec_mono
-    (service_row_prefix_spec copy native recorded width reified payload laws columns constraints sink cursor
+    (service_row_prefix_spec copy native recorded width reified payload live laws columns constraints sink cursor valid
       _ readTerm previous)
   rintro ⟨result, updated, after⟩ checked row ready
   change result = .Ok (some row) at ready
