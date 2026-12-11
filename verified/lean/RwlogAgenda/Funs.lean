@@ -101,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 40:0-66:1
+    Source: 'agenda/src/lib.rs', lines 41:0-67:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -353,7 +353,7 @@ def completion.component_input_ready
   else ok false
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 91:4-98:5
+    Source: 'agenda/src/lib.rs', lines 92:4-99:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -373,7 +373,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 120:0-130:1
+    Source: 'agenda/src/lib.rs', lines 121:0-131:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
@@ -391,7 +391,7 @@ def classify
       else ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::checked_lifecycle]:
-    Source: 'agenda/src/lib.rs', lines 132:0-145:1
+    Source: 'agenda/src/lib.rs', lines 133:0-146:1
     Visibility: public -/
 def checked_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -555,7 +555,7 @@ def completion.service_component
         ok (core.result.Result.Err error, graph, { probe with next := v })
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 19:0-29:1
+    Source: 'agenda/src/lib.rs', lines 20:0-30:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -788,7 +788,7 @@ def queue.schedule
     ok (o, storage1)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 68:0-78:1
+    Source: 'agenda/src/lib.rs', lines 69:0-79:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -1012,7 +1012,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 103:0-109:1
+    Source: 'agenda/src/lib.rs', lines 104:0-110:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -1025,6 +1025,75 @@ def dispatch_ticket
     then ok none
     else let i ← first + 1#u64
          ok (some i)
+
+/-- [rwlog_agenda::producer::admit]:
+    Source: 'agenda/src/producer.rs', lines 27:0-56:1
+    Visibility: public -/
+def producer.admit
+  {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
+  Queue (queue.Ticketed Work)) (storage : Queue)
+  (probe : Option completion.ComponentProbe) (first_unused : Std.U64)
+  (work : Work) (target : Option producer.Producer) :
+  Result ((core.result.Result producer.Admission producer.ProducerError) ×
+    Queue × (Option completion.ComponentProbe))
+  := do
+  match target with
+  | none =>
+    let (o, storage1) ←
+      queue.schedule queueFifoQueueTicketedInst storage first_unused work
+    match o with
+    | none =>
+      ok (core.result.Result.Err producer.ProducerError.Capacity, storage1,
+        probe)
+    | some first_unused1 =>
+      ok (core.result.Result.Ok
+        { first_unused := first_unused1, updated := none }, storage1, probe)
+  | some owner =>
+    if owner.closed
+    then
+      ok (core.result.Result.Err producer.ProducerError.Invalid, storage,
+        probe)
+    else
+      let o ← lift (Usize.checked_add owner.outstanding 1#usize)
+      match o with
+      | none =>
+        ok (core.result.Result.Err producer.ProducerError.Capacity, storage,
+          probe)
+      | some added =>
+        let (o1, storage1) ←
+          queue.schedule queueFifoQueueTicketedInst storage first_unused work
+        match o1 with
+        | none =>
+          ok (core.result.Result.Err producer.ProducerError.Capacity, storage1,
+            probe)
+        | some first_unused1 =>
+          match probe with
+          | none =>
+            ok (core.result.Result.Ok
+              {
+                first_unused := first_unused1,
+                updated := (some (owner.table, added))
+              }, storage1, none)
+          | some active =>
+            let active1 ← completion.note_row_work active owner.mark
+            ok (core.result.Result.Ok
+              {
+                first_unused := first_unused1,
+                updated := (some (owner.table, added))
+              }, storage1, some active1)
+
+/-- [rwlog_agenda::producer::retire]:
+    Source: 'agenda/src/producer.rs', lines 59:0-65:1
+    Visibility: public -/
+def producer.retire
+  (outstanding : Std.Usize) :
+  Result ((core.result.Result Unit producer.ProducerError) × Std.Usize)
+  := do
+  let o ← lift (Usize.checked_sub outstanding 1#usize)
+  match o with
+  | none =>
+    ok (core.result.Result.Err producer.ProducerError.Invalid, outstanding)
+  | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::publication::descend]:
     Source: 'agenda/src/publication.rs', lines 47:0-67:1

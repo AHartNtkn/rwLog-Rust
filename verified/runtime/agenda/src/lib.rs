@@ -4,6 +4,7 @@ pub mod advance;
 pub mod candidates;
 pub mod completion;
 pub mod delivery;
+pub mod producer;
 pub mod publication;
 pub mod queue;
 pub mod registry;

@@ -353,3 +353,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes
+
+/-- info: 'RwLogVerified.RuntimeProducer.admit_preserves_owed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.admit_preserves_owed
+
+/-- info: 'RwLogVerified.RuntimeProducer.retire_leaves_queue' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.retire_leaves_queue
+
+/-- info: 'RwLogVerified.RuntimeProducer.accounted_close_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.accounted_close_exact

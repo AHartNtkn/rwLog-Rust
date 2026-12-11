@@ -5,16 +5,16 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
-    begin_component, can_close, component_input_ready, input_progress, note_row_work,
-    query_lifecycle, service_component, ComponentError, ComponentGraph, ComponentProbe,
-    InputProgress, ProbeResult,
+    begin_component, can_close, component_input_ready, input_progress, query_lifecycle,
+    service_component, ComponentError, ComponentGraph, ComponentProbe, InputProgress, ProbeResult,
 };
 use rwlog_agenda::delivery::{
     consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
     DeliveryWork, Publication as Published, Reader, RelaySink,
 };
+use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
-use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
+use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
 use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
@@ -403,6 +403,13 @@ impl Service for Engine {
     }
 }
 
+fn producer_error(error: ProducerError) -> EngineError {
+    match error {
+        ProducerError::Invalid => EngineError::InvalidTask,
+        ProducerError::Capacity => EngineError::Capacity,
+    }
+}
+
 impl Pump<Work, StepEffect, EngineError> for Engine {
     fn stopped(&self) -> bool {
         self.failure.is_some() || self.root_closed()
@@ -416,11 +423,8 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
         let producer = work.producer();
         let result = self.dispatch(work)?;
         if let Some(node) = producer {
-            let table = &mut self.tables[node];
-            table.row_work = table
-                .row_work
-                .checked_sub(1)
-                .ok_or(EngineError::InvalidTask)?;
+            let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+            producer::retire(&mut table.row_work).map_err(producer_error)?;
             self.try_close(node)?;
         }
         Ok(result)
@@ -673,24 +677,29 @@ impl Engine {
     }
 
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
-        let producer = if let Some(node) = work.producer() {
-            let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-            if table.closed {
-                return Err(EngineError::InvalidTask);
+        let owner = match work.producer() {
+            Some(node) => {
+                let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
+                Some(Producer {
+                    table: node,
+                    closed: table.closed,
+                    outstanding: table.row_work,
+                    mark: table.closure_mark,
+                })
             }
-            let owed = table.row_work.checked_add(1).ok_or(EngineError::Capacity)?;
-            Some((node, owed))
-        } else {
-            None
+            None => None,
         };
-        self.next_ticket =
-            schedule(&mut self.pending, self.next_ticket, work).ok_or(EngineError::Capacity)?;
-        if let Some((node, owed)) = producer {
-            let table = &mut self.tables[node];
-            table.row_work = owed;
-            if let Some(probe) = &mut self.closure_probe {
-                note_row_work(probe, table.closure_mark);
-            }
+        let admission = producer::admit(
+            &mut self.pending,
+            &mut self.closure_probe,
+            self.next_ticket,
+            work,
+            owner,
+        )
+        .map_err(producer_error)?;
+        self.next_ticket = admission.first_unused;
+        if let Some((table, count)) = admission.updated {
+            self.tables[table].row_work = count;
         }
         Ok(())
     }

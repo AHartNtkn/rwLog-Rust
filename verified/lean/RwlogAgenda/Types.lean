@@ -68,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 32:0-36:1
+    Source: 'agenda/src/lib.rs', lines 33:0-37:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -102,7 +102,7 @@ inductive completion.InputProgress where
 | Empty : completion.InputProgress
 
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 112:0-117:1
+    Source: 'agenda/src/lib.rs', lines 113:0-118:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
@@ -112,7 +112,7 @@ inductive Lifecycle where
 | Unscheduled : Lifecycle
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 81:0-88:1
+    Source: 'agenda/src/lib.rs', lines 82:0-89:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -179,7 +179,7 @@ structure delivery.DeliveryWork (Self : Type _) where
   wake : Std.Usize → Std.Usize → Std.Usize → Result Self
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 12:0-16:1
+    Source: 'agenda/src/lib.rs', lines 13:0-17:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -289,6 +289,30 @@ inductive delivery.Publication where
 structure delivery.Committed where
   updated : Outstanding
   publication : delivery.Publication
+
+/-- [rwlog_agenda::producer::Producer]
+    Source: 'agenda/src/producer.rs', lines 7:0-12:1
+    Visibility: public -/
+structure producer.Producer where
+  table : Std.Usize
+  closed : Bool
+  outstanding : Std.Usize
+  mark : Std.U64
+
+/-- [rwlog_agenda::producer::Admission]
+    Source: 'agenda/src/producer.rs', lines 14:0-17:1
+    Visibility: public -/
+structure producer.Admission where
+  first_unused : Std.U64
+  updated : Option (Std.Usize × Std.Usize)
+
+/-- [rwlog_agenda::producer::ProducerError]
+    Source: 'agenda/src/producer.rs', lines 20:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer.ProducerError where
+| Invalid : producer.ProducerError
+| Capacity : producer.ProducerError
 
 /-- [rwlog_agenda::publication::KeyCell]
     Source: 'agenda/src/publication.rs', lines 9:0-13:1
