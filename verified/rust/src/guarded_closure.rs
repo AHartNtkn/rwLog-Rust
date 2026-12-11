@@ -4,6 +4,8 @@ use crate::finite_closure::{
     empty_membership, fits_capacity, publish, publish_seeds, valid_facts, Fact, MAX_PAIR_SLOTS,
 };
 
+pub mod sparse;
+
 pub enum Start {
     Ready(Table),
     InvalidVertex,

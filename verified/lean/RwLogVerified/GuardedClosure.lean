@@ -16,7 +16,7 @@ abbrev Reach (seeds guards : List Fact) :=
 def Consequence (guards : List Fact) (left right pair : Fact) : Prop :=
   left.2 = right.1 ∧ pair = (left.1, right.2) ∧ pair ∈ guards
 
-private theorem reach_join {seeds guards : List Fact} {left right pair : Fact}
+theorem reach_join {seeds guards : List Fact} {left right pair : Fact}
     (original : Reach seeds guards left) (other : Reach seeds guards right)
     (h : Consequence guards left right pair) : Reach seeds guards pair := by
   obtain ⟨x, y⟩ := left
@@ -33,7 +33,7 @@ private theorem no_adds (queue : List Fact) (prop : Fact → Prop) (none : ∀ p
     Adds queue prop queue :=
   ⟨⟨[], List.append_nil _⟩, fun p => by simp [none p]⟩
 
-private theorem attempt_spec (vertices : Usize) (mask seen : Slice Bool)
+theorem attempt_spec (vertices : Usize) (mask seen : Slice Bool)
     (left right : Fact) (queue : Vec Fact) (guards : List Fact)
     (hMask : MaskAt vertices.val guards mask.val)
     (hWork : WorklistAt vertices.val seen.val queue.val)

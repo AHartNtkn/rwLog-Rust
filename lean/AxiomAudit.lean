@@ -1012,3 +1012,21 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MutualComposition.Plan.complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MutualComposition.Plan.complete
+
+/-- info: 'RwLog.Optimized.RankedContext.Frame.live_child' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RankedContext.Frame.live_child
+
+/-- info: 'RwLog.Optimized.RankedContext.plug_injective' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RankedContext.plug_injective
+
+/-- info: 'RwLog.Optimized.RankedContext.plug_rename' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RankedContext.plug_rename
+
+/-- info: 'RwLog.Optimized.SparseJoin.disjointEdges_candidate_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SparseJoin.disjointEdges_candidate_work
+
+/-- info: 'RwLog.Optimized.TreePair.StateFamily.mem_inflate' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreePair.StateFamily.mem_inflate
+
+/-- info: 'RwLog.Optimized.TreePair.StateFamily.nonempty_iff' does not depend on any axioms -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreePair.StateFamily.nonempty_iff

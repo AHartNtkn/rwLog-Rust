@@ -173,6 +173,10 @@ impl SourceFailures {
         (update, Self { cursor, lemmas })
     }
 
+    pub(crate) fn service_table(&self) -> crate::failure_replay::Snapshot<'_> {
+        self.lemmas.snapshot()
+    }
+
     /// Probe the query captured at startup. A hit excludes only pairs in
     /// the requested mask and source grade. This does no source traversal.
     pub fn probe(&self, mask: Pins, grade: usize, fuel: usize) -> failure_store::Probe {

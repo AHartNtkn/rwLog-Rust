@@ -94,6 +94,47 @@ pub(crate) fn parts(machine: Machine<'_>) -> (&[SymbolRow], usize, &[usize], &[b
     (machine.symbols, machine.default, machine.application, machine.accepting)
 }
 
+pub(crate) struct OwnedMachine {
+    symbols: Vec<SymbolRow>,
+    default: usize,
+    application: Vec<usize>,
+    accepting: Vec<bool>,
+}
+
+fn snapshot_symbols(symbols: &[SymbolRow]) -> Vec<SymbolRow> {
+    let mut copied = Vec::new();
+    let mut index = 0;
+    while index < symbols.len() {
+        let row = &symbols[index];
+        copied.push(SymbolRow {
+            symbol: row.symbol,
+            destination: row.destination,
+        });
+        index += 1;
+    }
+    copied
+}
+
+impl OwnedMachine {
+    pub(crate) fn snapshot(machine: Machine<'_>) -> Self {
+        Self {
+            symbols: snapshot_symbols(machine.symbols),
+            default: machine.default,
+            application: machine.application.to_vec(),
+            accepting: machine.accepting.to_vec(),
+        }
+    }
+
+    pub(crate) fn view(&self) -> Machine<'_> {
+        Machine {
+            symbols: &self.symbols,
+            default: self.default,
+            application: &self.application,
+            accepting: &self.accepting,
+        }
+    }
+}
+
 fn symbol_state(rows: &[SymbolRow], default: usize, symbol: u32) -> usize {
     let mut index = 0;
     while index < rows.len() {

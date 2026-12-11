@@ -41,6 +41,12 @@ pub struct Snapshot<'a> {
     entries: &'a [Entry],
 }
 
+impl<'a> Snapshot<'a> {
+    pub(crate) fn service_entries(&self) -> &'a [Entry] {
+        self.entries
+    }
+}
+
 pub fn snapshot<'a>(parameters: usize, entries: &'a [Entry]) -> Snapshot<'a> {
     Snapshot {
         parameters,

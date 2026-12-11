@@ -213,6 +213,13 @@ operations in one checked source snapshot. `context_source` recognizes finite
 unary source expression graphs directly, and `tree_cardinality_synth`
 generates and checks cardinality evidence for a validated transition table.
 
+`tree_pair` retains exact linked and independent ranked-tree alternatives in
+bounded union and intersection gates. `ranked_context` navigates one compressed
+live path and shares checked ground siblings. The native sort synthesis entries
+verify results against the actual declarations and retain the source cursor.
+`failure_service` resumes an ordered captured join while skipping rows covered
+by a checked exclusion at the requested grade.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

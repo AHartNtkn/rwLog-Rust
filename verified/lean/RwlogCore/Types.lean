@@ -1612,7 +1612,7 @@ inductive failure_replay.ProofEntry where
 | Reject : failure_replay.Reason → failure_replay.ProofEntry
 
 /-- [rwlog_core::failure_replay::Evaluation]
-    Source: 'src/failure_replay.rs', lines 377:0-382:1
+    Source: 'src/failure_replay.rs', lines 383:0-388:1
     Visibility: public -/
 structure failure_replay.Evaluation where
   snapshot : failure_replay.Snapshot
@@ -1621,13 +1621,13 @@ structure failure_replay.Evaluation where
   checked : alloc.vec.Vec failure_replay.ProofEntry
 
 /-- [rwlog_core::failure_replay::Witness]
-    Source: 'src/failure_replay.rs', lines 385:0-387:1
+    Source: 'src/failure_replay.rs', lines 391:0-393:1
     Visibility: public -/
 structure failure_replay.Witness where
   evaluation : failure_replay.Evaluation
 
 /-- [rwlog_core::failure_replay::EvaluationStatus]
-    Source: 'src/failure_replay.rs', lines 426:0-431:1
+    Source: 'src/failure_replay.rs', lines 432:0-437:1
     Visibility: public -/
 @[discriminant isize]
 inductive failure_replay.EvaluationStatus where
@@ -1643,7 +1643,7 @@ structure failure_search.Check where
   charged : Std.Usize
 
 /-- [rwlog_core::failure_replay::EvaluationStop]
-    Source: 'src/failure_replay.rs', lines 438:0-442:1 -/
+    Source: 'src/failure_replay.rs', lines 444:0-448:1 -/
 @[discriminant isize]
 inductive failure_replay.EvaluationStop where
 | NoCredit : failure_replay.EvaluationStop
@@ -1651,14 +1651,14 @@ inductive failure_replay.EvaluationStop where
 | Invalid : failure_replay.EvaluationStop
 
 /-- [rwlog_core::failure_replay::EvaluationScan]
-    Source: 'src/failure_replay.rs', lines 444:0-448:1 -/
+    Source: 'src/failure_replay.rs', lines 450:0-454:1 -/
 structure failure_replay.EvaluationScan where
   checked : alloc.vec.Vec failure_replay.ProofEntry
   charged : Std.Usize
   stop : failure_replay.EvaluationStop
 
 /-- [rwlog_core::failure_replay::Inspection]
-    Source: 'src/failure_replay.rs', lines 347:0-351:1 -/
+    Source: 'src/failure_replay.rs', lines 353:0-357:1 -/
 @[discriminant isize]
 inductive failure_replay.Inspection where
 | Rejected : failure_replay.ProofEntry → failure_replay.Inspection
@@ -1666,7 +1666,7 @@ inductive failure_replay.Inspection where
 | Invalid : failure_replay.Inspection
 
 /-- [rwlog_core::failure_replay::EvaluationReport]
-    Source: 'src/failure_replay.rs', lines 433:0-436:1
+    Source: 'src/failure_replay.rs', lines 439:0-442:1
     Visibility: public -/
 structure failure_replay.EvaluationReport where
   status : failure_replay.EvaluationStatus
@@ -2705,7 +2705,7 @@ structure source_failures.SourceFailures where
   lemmas : failure_store.FailureStore
 
 /-- [rwlog_core::failure_replay::Cursor]
-    Source: 'src/failure_replay.rs', lines 51:0-57:1
+    Source: 'src/failure_replay.rs', lines 57:0-63:1
     Visibility: public -/
 structure failure_replay.Cursor where
   snapshot : failure_replay.Snapshot
@@ -2715,7 +2715,7 @@ structure failure_replay.Cursor where
   position : Std.Usize
 
 /-- [rwlog_core::failure_replay::Exclusion]
-    Source: 'src/failure_replay.rs', lines 59:0-64:1
+    Source: 'src/failure_replay.rs', lines 65:0-70:1
     Visibility: public -/
 structure failure_replay.Exclusion where
   snapshot : failure_replay.Snapshot
@@ -2724,7 +2724,7 @@ structure failure_replay.Exclusion where
   certificate : Slice failure_replay.ProofEntry
 
 /-- [rwlog_core::failure_replay::Status]
-    Source: 'src/failure_replay.rs', lines 76:0-80:1
+    Source: 'src/failure_replay.rs', lines 82:0-86:1
     Visibility: public -/
 @[discriminant isize]
 inductive failure_replay.Status where
@@ -2733,28 +2733,28 @@ inductive failure_replay.Status where
 | Suspended : failure_replay.Cursor → failure_replay.Status
 
 /-- [rwlog_core::failure_replay::Report]
-    Source: 'src/failure_replay.rs', lines 82:0-85:1
+    Source: 'src/failure_replay.rs', lines 88:0-91:1
     Visibility: public -/
 structure failure_replay.Report where
   status : failure_replay.Status
   charged : Std.Usize
 
 /-- [rwlog_core::failure_replay::Scan]
-    Source: 'src/failure_replay.rs', lines 164:0-168:1 -/
+    Source: 'src/failure_replay.rs', lines 170:0-174:1 -/
 structure failure_replay.Scan where
   position : Std.Usize
   charged : Std.Usize
   invalid : Bool
 
 /-- [rwlog_core::failure_replay::Probe]
-    Source: 'src/failure_replay.rs', lines 266:0-269:1
+    Source: 'src/failure_replay.rs', lines 272:0-275:1
     Visibility: public -/
 structure failure_replay.Probe where
   answer : Option Bool
   charged : Std.Usize
 
 /-- [rwlog_core::failure_replay::AttemptStatus]
-    Source: 'src/failure_replay.rs', lines 558:0-563:1
+    Source: 'src/failure_replay.rs', lines 564:0-569:1
     Visibility: public -/
 @[discriminant isize]
 inductive failure_replay.AttemptStatus where
@@ -2764,11 +2764,56 @@ inductive failure_replay.AttemptStatus where
 | Inconclusive : failure_replay.AttemptStatus
 
 /-- [rwlog_core::failure_replay::Attempt]
-    Source: 'src/failure_replay.rs', lines 565:0-568:1
+    Source: 'src/failure_replay.rs', lines 571:0-574:1
     Visibility: public -/
 structure failure_replay.Attempt where
   status : failure_replay.AttemptStatus
   charged : Std.Usize
+
+/-- [rwlog_core::failure_service::Stop]
+    Source: 'src/failure_service.rs', lines 12:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_service.Stop where
+| Complete : failure_service.Stop
+| Paused : failure_service.Stop
+| UnsupportedRow : failure_service.Stop
+
+/-- [rwlog_core::failure_service::Batch]
+    Source: 'src/failure_service.rs', lines 18:0-25:1
+    Visibility: public -/
+structure failure_service.Batch where
+  stop : failure_service.Stop
+  answers : alloc.vec.Vec (Std.U32 × Std.U32)
+  charged : Std.Usize
+  rows_read : Std.Usize
+  rows_skipped : Std.Usize
+
+/-- [rwlog_core::failure_service::Cursor]
+    Source: 'src/failure_service.rs', lines 28:0-33:1
+    Visibility: public -/
+structure failure_service.Cursor where
+  source : source_failures.SourceFailures
+  grade : Std.Usize
+  position : Std.Usize
+  exclude : Option (Array (Option Std.U32) 2#usize)
+
+/-- [rwlog_core::failure_service::Row]
+    Source: 'src/failure_service.rs', lines 35:0-40:1 -/
+@[discriminant isize]
+inductive failure_service.Row where
+| Empty : failure_service.Row
+| Pair : (Std.U32 × Std.U32) → failure_service.Row
+| Covered : failure_service.Row
+| Unsupported : failure_service.Row
+
+/-- [rwlog_core::failure_service::Progress]
+    Source: 'src/failure_service.rs', lines 102:0-107:1 -/
+structure failure_service.Progress where
+  position : Std.Usize
+  answers : alloc.vec.Vec (Std.U32 × Std.U32)
+  rows_read : Std.Usize
+  rows_skipped : Std.Usize
 
 /-- [rwlog_core::failure_session::FailureSession]
     Source: 'src/failure_session.rs', lines 27:0-31:1
@@ -3031,8 +3076,40 @@ structure graded_memo.GradedUnfolding where
   root : Option (Std.Usize × graded.GradedAnswers)
   calls : graded_memo.CallMemo
 
+/-- [rwlog_core::guarded_closure::sparse::Table]
+    Source: 'src/guarded_closure/sparse.rs', lines 13:0-23:1
+    Visibility: public -/
+structure guarded_closure.sparse.Table where
+  vertices : Std.Usize
+  guard : alloc.vec.Vec Bool
+  seen : alloc.vec.Vec Bool
+  queue : alloc.vec.Vec (Std.Usize × Std.Usize)
+  by_start : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  by_end : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  pivot : Std.Usize
+  reverse : Bool
+  offset : Std.Usize
+
+/-- [rwlog_core::guarded_closure::sparse::Start]
+    Source: 'src/guarded_closure/sparse.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guarded_closure.sparse.Start where
+| Ready : guarded_closure.sparse.Table → guarded_closure.sparse.Start
+| InvalidVertex : guarded_closure.sparse.Start
+| CapacityLimit : guarded_closure.sparse.Start
+
+/-- [rwlog_core::guarded_closure::sparse::Progress]
+    Source: 'src/guarded_closure/sparse.rs', lines 25:0-30:1
+    Visibility: public -/
+structure guarded_closure.sparse.Progress where
+  table : guarded_closure.sparse.Table
+  actions : Std.Usize
+  candidates : Std.Usize
+  complete : Bool
+
 /-- [rwlog_core::guarded_closure::Table]
-    Source: 'src/guarded_closure.rs', lines 14:0-21:1
+    Source: 'src/guarded_closure.rs', lines 16:0-23:1
     Visibility: public -/
 structure guarded_closure.Table where
   vertices : Std.Usize
@@ -3043,7 +3120,7 @@ structure guarded_closure.Table where
   partner : Std.Usize
 
 /-- [rwlog_core::guarded_closure::Start]
-    Source: 'src/guarded_closure.rs', lines 7:0-11:1
+    Source: 'src/guarded_closure.rs', lines 9:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive guarded_closure.Start where
@@ -3052,7 +3129,7 @@ inductive guarded_closure.Start where
 | CapacityLimit : guarded_closure.Start
 
 /-- [rwlog_core::guarded_closure::Progress]
-    Source: 'src/guarded_closure.rs', lines 23:0-27:1
+    Source: 'src/guarded_closure.rs', lines 25:0-29:1
     Visibility: public -/
 structure guarded_closure.Progress where
   table : guarded_closure.Table
@@ -3375,6 +3452,41 @@ inductive parallel_source.Start where
 | Unsupported : parallel_source.Fallback → parallel_source.Start
 | CapacityLimit : parallel_source.Fallback → parallel_source.Start
 
+/-- [rwlog_core::polyvariant::Limits]
+    Source: 'src/polyvariant.rs', lines 14:0-17:1
+    Visibility: public -/
+structure polyvariant.Limits where
+  pair_slots : Std.Usize
+  fact_records : Std.Usize
+
+/-- [rwlog_core::polyvariant::Work]
+    Source: 'src/polyvariant.rs', lines 19:0-24:1
+    Visibility: public -/
+structure polyvariant.Work where
+  seed_records : Std.Usize
+  edge_records : Std.Usize
+  first_answers : Std.Usize
+  second_answers : Std.Usize
+
+/-- [rwlog_core::polyvariant::Plan]
+    Source: 'src/polyvariant.rs', lines 26:0-31:1
+    Visibility: public -/
+structure polyvariant.Plan where
+  definitions : alloc.vec.Vec eval.Expr
+  first : Std.Usize
+  second : Std.Usize
+  work : polyvariant.Work
+
+/-- [rwlog_core::polyvariant::Decision]
+    Source: 'src/polyvariant.rs', lines 33:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive polyvariant.Decision where
+| Ready : polyvariant.Plan → polyvariant.Decision
+| Invalid : alloc.vec.Vec eval.Expr → polyvariant.Decision
+| Unsupported : alloc.vec.Vec eval.Expr → polyvariant.Decision
+| CapacityLimit : alloc.vec.Vec eval.Expr → polyvariant.Decision
+
 /-- [rwlog_core::producer_streams::Entry]
     Source: 'src/producer_streams.rs', lines 9:0-12:1
     Visibility: public -/
@@ -3451,6 +3563,86 @@ structure producer_streams.Store where
   readers : alloc.vec.Vec producer_streams.Reader
   stream_capacity : Std.Usize
   reader_capacity : Std.Usize
+
+/-- [rwlog_core::ranked_context::GroundNode]
+    Source: 'src/ranked_context.rs', lines 10:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.GroundNode where
+| Atom : Std.U32 → ranked_context.GroundNode
+| App : Std.Usize → Std.Usize → ranked_context.GroundNode
+
+/-- [rwlog_core::ranked_context::Rule]
+    Source: 'src/ranked_context.rs', lines 16:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.Rule where
+| Hole : ranked_context.Rule
+| KeepLeft : Std.Usize → ranked_context.Rule
+| KeepRight : Std.Usize → ranked_context.Rule
+| Join : Std.Usize → Std.Usize → ranked_context.Rule
+
+/-- [rwlog_core::ranked_context::Index]
+    Source: 'src/ranked_context.rs', lines 23:0-27:1
+    Visibility: public -/
+structure ranked_context.Index where
+  ground : alloc.vec.Vec ranked_context.GroundNode
+  rules : alloc.vec.Vec ranked_context.Rule
+  paths : context_index.Index
+
+/-- [rwlog_core::ranked_context::Tail]
+    Source: 'src/ranked_context.rs', lines 30:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.Tail where
+| Ground : Std.Usize → ranked_context.Tail
+| Variable : term_view.ScopedVar → ranked_context.Tail
+
+/-- [rwlog_core::ranked_context::View]
+    Source: 'src/ranked_context.rs', lines 36:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.View where
+| Ground : Std.Usize → ranked_context.View
+| Context :
+  context_index.Segment →
+  ranked_context.Tail →
+  ranked_context.View
+
+/-- [rwlog_core::ranked_context::Head]
+    Source: 'src/ranked_context.rs', lines 41:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.Head where
+| Atom : Std.U32 → ranked_context.Head
+| Variable : term_view.ScopedVar → ranked_context.Head
+| App : ranked_context.View → ranked_context.View → ranked_context.Head
+
+/-- [rwlog_core::ranked_context::BuildError]
+    Source: 'src/ranked_context.rs', lines 48:0-54:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.BuildError where
+| RecordLimit : ranked_context.BuildError
+| BadGroundReference : ranked_context.BuildError
+| BadSibling : ranked_context.BuildError
+| BadJoin : ranked_context.BuildError
+| LengthOverflow : ranked_context.BuildError
+
+/-- [rwlog_core::ranked_context::ReadError]
+    Source: 'src/ranked_context.rs', lines 57:0-60:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ranked_context.ReadError where
+| InvalidView : ranked_context.ReadError
+| VisitLimit : ranked_context.ReadError
+
+/-- [rwlog_core::ranked_context::Read]
+    Source: 'src/ranked_context.rs', lines 62:0-65:1
+    Visibility: public -/
+structure ranked_context.Read where
+  result : core.result.Result ranked_context.Head ranked_context.ReadError
+  visited : Std.Usize
 
 /-- [rwlog_core::revision_closure::Limits]
     Source: 'src/revision_closure.rs', lines 6:0-9:1
@@ -3933,6 +4125,37 @@ inductive sort_except.Failure where
 | ExceptionLimit : sort_except.Failure
 | InvalidException : sort_except.Failure
 
+/-- [rwlog_core::sort_explicit_compile::Cases]
+    Source: 'src/sort_explicit_compile.rs', lines 17:0-21:1 -/
+structure sort_explicit_compile.Cases where
+  atom : Std.U32
+  unary : Std.U32
+  atom_first : Bool
+
+/-- [rwlog_core::sort_explicit_compile::Fragment]
+    Source: 'src/sort_explicit_compile.rs', lines 23:0-28:1 -/
+structure sort_explicit_compile.Fragment where
+  first_name : Std.U32
+  second_name : Std.U32
+  first : sort_explicit_compile.Cases
+  second : sort_explicit_compile.Cases
+
+/-- [rwlog_core::sort_explicit_compile::Roots]
+    Source: 'src/sort_explicit_compile.rs', lines 31:0-36:1 -/
+structure sort_explicit_compile.Roots where
+  zero : Std.U32
+  one : Std.U32
+  two : Std.U32
+  three : Std.U32
+
+/-- [rwlog_core::sort_explicit_compile::State]
+    Source: 'src/sort_explicit_compile.rs', lines 39:0-44:1 -/
+structure sort_explicit_compile.State where
+  root : Std.Usize
+  arity : Std.Usize
+  first : Bool
+  second : Bool
+
 /-- [rwlog_core::sort_mutual_automata::DeclarationColumn]
     Source: 'src/sort_mutual_automata.rs', lines 9:0-14:1
     Visibility: public -/
@@ -3940,63 +4163,21 @@ structure sort_mutual_automata.DeclarationColumn where
   passed : alloc.vec.Vec Bool
   member : alloc.vec.Vec Bool
 
-/-- [rwlog_core::sort_mutual_automata::Candidate]
-    Source: 'src/sort_mutual_automata.rs', lines 17:0-25:1
-    Visibility: public -/
-structure sort_mutual_automata.Candidate where
-  symbols : Slice tree_automata.SymbolRow
-  default : Std.Usize
-  applications : Slice Std.Usize
-  accepting : Slice Bool
-  shapes : Slice sort_automata.Shape
-  columns : Slice sort_mutual_automata.DeclarationColumn
-
-/-- [rwlog_core::sort_mutual_automata::Limits]
-    Source: 'src/sort_mutual_automata.rs', lines 27:0-35:1
-    Visibility: public -/
-structure sort_mutual_automata.Limits where
-  states : Std.Usize
-  symbols : Std.Usize
-  declarations : Std.Usize
-  cases : Std.Usize
-  pairs : Std.Usize
-  arity : Std.Usize
-
 /-- [rwlog_core::sort_regular_automata::DefaultColumn]
     Source: 'src/sort_regular_automata.rs', lines 10:0-13:1
     Visibility: public -/
 structure sort_regular_automata.DefaultColumn where
   uniform : alloc.vec.Vec Bool
 
-/-- [rwlog_core::sort_regular_automata::Limits]
-    Source: 'src/sort_regular_automata.rs', lines 15:0-24:1
-    Visibility: public -/
-structure sort_regular_automata.Limits where
-  states : Std.Usize
-  symbols : Std.Usize
-  declarations : Std.Usize
-  cases : Std.Usize
-  exclusions : Std.Usize
-  pairs : Std.Usize
-  arity : Std.Usize
-
-/-- [rwlog_core::tree_automata::Reachability]
-    Source: 'src/tree_automata.rs', lines 300:0-304:1
+/-- [rwlog_core::tree_cardinality::Grade]
+    Source: 'src/tree_cardinality.rs', lines 7:0-12:1
     Visibility: public -/
 @[discriminant isize]
-inductive tree_automata.Reachability where
-| Exact : alloc.vec.Vec Std.Usize → Std.Usize → tree_automata.Reachability
-| SeedLimit : tree_automata.Reachability
-| PairLimit : tree_automata.Reachability
-
-/-- [rwlog_core::sort_shapes::Cardinality]
-    Source: 'src/sort_shapes.rs', lines 21:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive sort_shapes.Cardinality where
-| Empty : sort_shapes.Cardinality
-| Singleton : Std.U32 → sort_shapes.Cardinality
-| Infinite : sort_shapes.Cardinality
+inductive tree_cardinality.Grade where
+| Empty : tree_cardinality.Grade
+| One : tree_cardinality.Grade
+| FiniteMany : tree_cardinality.Grade
+| Infinite : tree_cardinality.Grade
 
 /-- [rwlog_core::tree_cardinality::Production]
     Source: 'src/tree_cardinality.rs', lines 15:0-19:1
@@ -4016,16 +4197,6 @@ inductive tree_cardinality.Evidence where
 | Distinct : tree_cardinality.Production → tree_cardinality.Evidence
 | Branch : Std.Usize → Std.Usize → tree_cardinality.Evidence
 
-/-- [rwlog_core::tree_cardinality::Grade]
-    Source: 'src/tree_cardinality.rs', lines 7:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive tree_cardinality.Grade where
-| Empty : tree_cardinality.Grade
-| One : tree_cardinality.Grade
-| FiniteMany : tree_cardinality.Grade
-| Infinite : tree_cardinality.Grade
-
 /-- [rwlog_core::tree_cardinality::StateWitness]
     Source: 'src/tree_cardinality.rs', lines 28:0-37:1
     Visibility: public -/
@@ -4035,6 +4206,156 @@ structure tree_cardinality.StateWitness where
   reach_rank : Std.Usize
   finite_rank : Std.Usize
   evidence : tree_cardinality.Evidence
+
+/-- [rwlog_core::tree_cardinality::Failure]
+    Source: 'src/tree_cardinality.rs', lines 46:0-49:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_cardinality.Failure where
+| Invalid : tree_cardinality.Failure
+| Capacity : tree_cardinality.Failure
+
+/-- [rwlog_core::tree_cardinality_synth::Failure]
+    Source: 'src/tree_cardinality_synth.rs', lines 15:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_cardinality_synth.Failure where
+| Capacity : tree_cardinality_synth.Failure
+| Frontier : tree_cardinality_synth.Failure
+| MissingInfiniteBranch : tree_cardinality_synth.Failure
+| Rejected : tree_cardinality.Failure → tree_cardinality_synth.Failure
+
+/-- [rwlog_core::tree_cardinality_synth::Finite]
+    Source: 'src/tree_cardinality_synth.rs', lines 22:0-26:1 -/
+structure tree_cardinality_synth.Finite where
+  grade : tree_cardinality.Grade
+  rank : Std.Usize
+  evidence : tree_cardinality.Evidence
+
+/-- [rwlog_core::tree_cardinality::Limits]
+    Source: 'src/tree_cardinality.rs', lines 39:0-43:1
+    Visibility: public -/
+structure tree_cardinality.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  pairs : Std.Usize
+
+/-- [rwlog_core::tree_cardinality_synth::Limits]
+    Source: 'src/tree_cardinality_synth.rs', lines 8:0-12:1
+    Visibility: public -/
+structure tree_cardinality_synth.Limits where
+  verify : tree_cardinality.Limits
+  sweeps : Std.Usize
+
+/-- [rwlog_core::tree_cardinality::Checked]
+    Source: 'src/tree_cardinality.rs', lines 51:0-53:1
+    Visibility: public -/
+structure tree_cardinality.Checked where
+  rows : Slice tree_cardinality.StateWitness
+
+/-- [rwlog_core::tree_cardinality::OriginBatchFailure]
+    Source: 'src/tree_cardinality.rs', lines 389:0-392:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_cardinality.OriginBatchFailure where
+| Missing : Std.Usize → tree_cardinality.OriginBatchFailure
+| Check : tree_cardinality.Failure → tree_cardinality.OriginBatchFailure
+
+/-- [rwlog_core::tree_automata::Reachability]
+    Source: 'src/tree_automata.rs', lines 341:0-345:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_automata.Reachability where
+| Exact : alloc.vec.Vec Std.Usize → Std.Usize → tree_automata.Reachability
+| SeedLimit : tree_automata.Reachability
+| PairLimit : tree_automata.Reachability
+
+/-- [rwlog_core::sort_synthesis::Failure]
+    Source: 'src/sort_synthesis.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_synthesis.Failure where
+| Unsupported : sort_synthesis.Failure
+| Table : sort_automata.CheckError → sort_synthesis.Failure
+| ReachSeeds : sort_synthesis.Failure
+| ReachPairs : sort_synthesis.Failure
+| Origin : tree_cardinality.OriginBatchFailure → sort_synthesis.Failure
+| Cardinality : tree_cardinality_synth.Failure → sort_synthesis.Failure
+
+/-- [rwlog_core::sort_regular_automata::Limits]
+    Source: 'src/sort_regular_automata.rs', lines 15:0-24:1
+    Visibility: public -/
+structure sort_regular_automata.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  declarations : Std.Usize
+  cases : Std.Usize
+  exclusions : Std.Usize
+  pairs : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_core::sort_synthesis::Budget]
+    Source: 'src/sort_synthesis.rs', lines 14:0-21:1
+    Visibility: public -/
+structure sort_synthesis.Budget where
+  table : sort_regular_automata.Limits
+  reach_seeds : Std.Usize
+  reach_pairs : Std.Usize
+  origin_symbols : Std.Usize
+  origin_pairs : Std.Usize
+  cardinality : tree_cardinality_synth.Limits
+
+/-- [rwlog_core::sort_mutual_automata::Candidate]
+    Source: 'src/sort_mutual_automata.rs', lines 17:0-25:1
+    Visibility: public -/
+structure sort_mutual_automata.Candidate where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  applications : Slice Std.Usize
+  accepting : Slice Bool
+  shapes : Slice sort_automata.Shape
+  columns : Slice sort_mutual_automata.DeclarationColumn
+
+/-- [rwlog_core::sort_synthesis::Attempt]
+    Source: 'src/sort_synthesis.rs', lines 32:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_synthesis.Attempt where
+| Exact : search.Search → tree_cardinality.Grade → sort_synthesis.Attempt
+| Refused : search.Search → sort_synthesis.Failure → sort_synthesis.Attempt
+
+/-- [rwlog_core::sort_generated_start::Startup]
+    Source: 'src/sort_generated_start.rs', lines 11:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_generated_start.Startup where
+| Ready : search.Search → sort_generated_start.Startup
+| Invalid : eval.Unfolding → sort_generated_start.Startup
+| IllFormed : search.Search → sort_generated_start.Startup
+| Declined :
+  search.Search →
+  sort_synthesis.Failure →
+  sort_generated_start.Startup
+
+/-- [rwlog_core::sort_mutual_automata::Limits]
+    Source: 'src/sort_mutual_automata.rs', lines 27:0-35:1
+    Visibility: public -/
+structure sort_mutual_automata.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  declarations : Std.Usize
+  cases : Std.Usize
+  pairs : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_core::sort_shapes::Cardinality]
+    Source: 'src/sort_shapes.rs', lines 21:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Cardinality where
+| Empty : sort_shapes.Cardinality
+| Singleton : Std.U32 → sort_shapes.Cardinality
+| Infinite : sort_shapes.Cardinality
 
 /-- [rwlog_core::sort_wellformed::Certificate]
     Source: 'src/sort_wellformed.rs', lines 13:0-19:1
@@ -4051,14 +4372,6 @@ structure sort_wellformed.Certificate where
 structure sort_wellformed.Limits where
   sorts : sort_regular_automata.Limits
   triples : Std.Usize
-
-/-- [rwlog_core::tree_cardinality::Failure]
-    Source: 'src/tree_cardinality.rs', lines 46:0-49:1
-    Visibility: public -/
-@[discriminant isize]
-inductive tree_cardinality.Failure where
-| Invalid : tree_cardinality.Failure
-| Capacity : tree_cardinality.Failure
 
 /-- [rwlog_core::sort_wellformed::Failure]
     Source: 'src/sort_wellformed.rs', lines 28:0-32:1
@@ -4081,20 +4394,6 @@ inductive sort_wellformed.Startup where
   eval.Expr →
   sort_wellformed.Failure →
   sort_wellformed.Startup
-
-/-- [rwlog_core::tree_cardinality::Checked]
-    Source: 'src/tree_cardinality.rs', lines 51:0-53:1
-    Visibility: public -/
-structure tree_cardinality.Checked where
-  rows : Slice tree_cardinality.StateWitness
-
-/-- [rwlog_core::tree_cardinality::Limits]
-    Source: 'src/tree_cardinality.rs', lines 39:0-43:1
-    Visibility: public -/
-structure tree_cardinality.Limits where
-  states : Std.Usize
-  symbols : Std.Usize
-  pairs : Std.Usize
 
 /-- [rwlog_core::source_failures::Outcome]
     Source: 'src/source_failures.rs', lines 71:0-75:1
@@ -4604,8 +4903,16 @@ inductive term_view.Head where
 | Symbol : Std.U32 → term_view.Head
 | App : term_view.View → term_view.View → term_view.Head
 
+/-- [rwlog_core::tree_automata::OwnedMachine]
+    Source: 'src/tree_automata.rs', lines 97:0-102:1 -/
+structure tree_automata.OwnedMachine where
+  symbols : alloc.vec.Vec tree_automata.SymbolRow
+  default : Std.Usize
+  application : alloc.vec.Vec Std.Usize
+  accepting : alloc.vec.Vec Bool
+
 /-- [rwlog_core::tree_automata::TermError]
-    Source: 'src/tree_automata.rs', lines 124:0-128:1
+    Source: 'src/tree_automata.rs', lines 165:0-169:1
     Visibility: public -/
 @[discriminant isize]
 inductive tree_automata.TermError where
@@ -4614,7 +4921,7 @@ inductive tree_automata.TermError where
 | DepthLimit : tree_automata.TermError
 
 /-- [rwlog_core::tree_automata::Emptiness]
-    Source: 'src/tree_automata.rs', lines 261:0-269:1
+    Source: 'src/tree_automata.rs', lines 302:0-310:1
     Visibility: public -/
 @[discriminant isize]
 inductive tree_automata.Emptiness where
@@ -4622,37 +4929,82 @@ inductive tree_automata.Emptiness where
 | SeedLimit : tree_automata.Emptiness
 | PairLimit : tree_automata.Emptiness
 
-/-- [rwlog_core::tree_cardinality::OriginBatchFailure]
-    Source: 'src/tree_cardinality.rs', lines 389:0-392:1
+/-- [rwlog_core::tree_pair::empty::Emptiness]
+    Source: 'src/tree_pair/empty.rs', lines 7:0-19:1
     Visibility: public -/
 @[discriminant isize]
-inductive tree_cardinality.OriginBatchFailure where
-| Missing : Std.Usize → tree_cardinality.OriginBatchFailure
-| Check : tree_cardinality.Failure → tree_cardinality.OriginBatchFailure
+inductive tree_pair.empty.Emptiness where
+| Exact :
+  Bool →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  tree_pair.empty.Emptiness
+| DifferentLayout : tree_pair.empty.Emptiness
+| SeedLimit : tree_pair.empty.Emptiness
+| TransitionLimit : tree_pair.empty.Emptiness
+| FrontierLimit : tree_pair.empty.Emptiness
+| WorkLimit : tree_pair.empty.Emptiness
 
-/-- [rwlog_core::tree_cardinality_synth::Limits]
-    Source: 'src/tree_cardinality_synth.rs', lines 8:0-12:1
-    Visibility: public -/
-structure tree_cardinality_synth.Limits where
-  verify : tree_cardinality.Limits
-  sweeps : Std.Usize
+/-- [rwlog_core::tree_pair::Operation]
+    Source: 'src/tree_pair.rs', lines 16:0-19:1 -/
+@[discriminant isize]
+inductive tree_pair.Operation where
+| Union : tree_pair.Operation
+| Intersection : tree_pair.Operation
 
-/-- [rwlog_core::tree_cardinality_synth::Failure]
-    Source: 'src/tree_cardinality_synth.rs', lines 15:0-20:1
+/-- [rwlog_core::tree_pair::Mode]
+    Source: 'src/tree_pair.rs', lines 11:0-14:1
     Visibility: public -/
 @[discriminant isize]
-inductive tree_cardinality_synth.Failure where
-| Capacity : tree_cardinality_synth.Failure
-| Frontier : tree_cardinality_synth.Failure
-| MissingInfiniteBranch : tree_cardinality_synth.Failure
-| Rejected : tree_cardinality.Failure → tree_cardinality_synth.Failure
+inductive tree_pair.Mode where
+| Independent : tree_pair.Mode
+| Linked : tree_pair.Mode
 
-/-- [rwlog_core::tree_cardinality_synth::Finite]
-    Source: 'src/tree_cardinality_synth.rs', lines 22:0-26:1 -/
-structure tree_cardinality_synth.Finite where
-  grade : tree_cardinality.Grade
-  rank : Std.Usize
-  evidence : tree_cardinality.Evidence
+/-- [rwlog_core::tree_pair::Expr]
+    Source: 'src/tree_pair.rs', lines 21:0-25:1 -/
+@[discriminant isize]
+inductive tree_pair.Expr where
+| Empty : tree_pair.Expr
+| Leaf :
+  tree_pair.Mode →
+  tree_automata.OwnedMachine →
+  tree_automata.OwnedMachine →
+  tree_pair.Expr
+| Gate :
+  tree_pair.Operation →
+  tree_pair.Expr →
+  tree_pair.Expr →
+  tree_pair.Expr
+
+/-- [rwlog_core::tree_pair::Report]
+    Source: 'src/tree_pair.rs', lines 29:0-35:1
+    Visibility: public -/
+structure tree_pair.Report where
+  expression : tree_pair.Expr
+  scope : Array Unit 0#usize
+  nodes : Std.Usize
+  depth : Std.Usize
+
+/-- [rwlog_core::tree_pair::Limit]
+    Source: 'src/tree_pair.rs', lines 37:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_pair.Limit where
+| Nodes : tree_pair.Limit
+| Depth : tree_pair.Limit
+
+/-- [rwlog_core::tree_pair::Combination]
+    Source: 'src/tree_pair.rs', lines 42:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_pair.Combination where
+| Exact : tree_pair.Report → tree_pair.Combination
+| Refused :
+  tree_pair.Report →
+  tree_pair.Report →
+  tree_pair.Limit →
+  tree_pair.Combination
 
 /-- [rwlog_core::uniform_match::Binding]
     Source: 'src/uniform_match.rs', lines 10:0-13:1

@@ -274,6 +274,17 @@ theorem start_checked_spec (hnm : Function.Injective nm) (source : eval.Unfoldin
     step with start_spec hnm cursor P q fuel entryCapacity lemmaCapacity hstart.start.1 hroom as ⟨started, h⟩
     exact ⟨.Ready cursor, hstart, h⟩
 
+/-- The retained table is the complete compiled source and keeps the
+same atom encoding as the original captured query. -/
+theorem captured_source (hnm : Function.Injective nm) {s : source_failures.SourceFailures}
+    {P : Program} {q : Rel} (hs : At nm names P q s) :
+    ∃ (keys : Sym → Option U32) (model : Snapshot 2 U32),
+      (∀ sym key, keys sym = some key → atomName nm key = sym) ∧
+      Function.Injective (atomName nm) ∧ FailureReplaySource.compile keys 0 q = some model ∧
+      FailureReplay.SnapshotAt (FailureCapture.view s.lemmas.captured) model := by
+  obtain ⟨model, hc, ht⟩ := hs.source
+  exact ⟨encode nm, model, fun _ _ h => decode_code h, atomName_injective hnm, hc, ht.table⟩
+
 theorem into_search_spec (session : source_failures.SourceFailures) :
     session.into_search ⦃ ordinary => ordinary = session.cursor ⦄ := by
   simp [source_failures.SourceFailures.into_search]

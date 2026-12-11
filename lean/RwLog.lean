@@ -96,3 +96,9 @@ import RwLog.Optimized.ContextSource
 import RwLog.Optimized.GuardedClosure
 
 import RwLog.Optimized.MutualComposition
+
+import RwLog.Optimized.TreePairEmpty
+
+import RwLog.Optimized.RankedContext.Scope
+
+import RwLog.Optimized.SparseJoin

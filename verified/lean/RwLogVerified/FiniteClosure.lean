@@ -610,7 +610,7 @@ private theorem saturate_rows_loop_spec (vertices : Usize) (rows : Slice (Vec Us
         exact hprocessed _ (by simpa only [hdone, List.take_length] using ih) _ he
   · exact h
 
-private theorem saturate_rows_spec (vertices slots : Usize) (rows : Slice (Vec Usize))
+theorem saturate_rows_spec (vertices slots : Usize) (rows : Slice (Vec Usize))
     (seeds : Slice Fact) (edges : List Fact) (hslots : slots.val = vertices.val * vertices.val)
     (hs : ∀ p ∈ seeds.val, Within vertices.val p) (he : ∀ p ∈ edges, Within vertices.val p)
     (hrows : RowsAt vertices.val edges rows.val) :

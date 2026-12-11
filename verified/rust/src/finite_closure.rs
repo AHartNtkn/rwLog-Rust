@@ -86,7 +86,12 @@ fn expand(
     }
 }
 
-fn saturate_rows(vertices: usize, rows: &[Vec<usize>], seeds: &[Fact], slots: usize) -> Vec<Fact> {
+pub(crate) fn saturate_rows(
+    vertices: usize,
+    rows: &[Vec<usize>],
+    seeds: &[Fact],
+    slots: usize,
+) -> Vec<Fact> {
     let mut seen = empty_membership(slots);
     let mut queue = Vec::new();
     publish_seeds(vertices, seeds, &mut seen, &mut queue);
