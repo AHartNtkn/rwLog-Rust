@@ -39,15 +39,15 @@ def ChoiceAt (left right : List NativeColumn) (leftConstraints rightConstraints 
   | .RightConstraint term => l = none ∧ r = none ∧ c = none ∧ d = some term ∧ Advanced before after 0 0 0 1
   | .Done => l = none ∧ r = none ∧ c = none ∧ d = none ∧ after = before
 
-private theorem selectedLeft {l r : Option NativeColumn} {column : NativeColumn}
+theorem selectedLeft {l r : Option NativeColumn} {column : NativeColumn}
     (chosen : MergeAt l r (.Left column)) : l = some column := by
   cases l <;> cases r <;> simp [MergeAt] at chosen ⊢ <;> aesop
 
-private theorem selectedRight {l r : Option NativeColumn} {column : NativeColumn}
+theorem selectedRight {l r : Option NativeColumn} {column : NativeColumn}
     (chosen : MergeAt l r (.Right column)) : r = some column := by
   cases l <;> cases r <;> simp [MergeAt] at chosen ⊢ <;> aesop
 
-private theorem selectedShared {l r : Option NativeColumn} {column : NativeColumn} {other : Usize}
+theorem selectedShared {l r : Option NativeColumn} {column : NativeColumn} {other : Usize}
     (chosen : MergeAt l r (.Shared column other)) : l = some column ∧ ∃ right, r = some right := by
   cases l <;> cases r <;> simp [MergeAt] at chosen ⊢; aesop
 

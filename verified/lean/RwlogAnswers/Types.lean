@@ -20,22 +20,50 @@ set_option maxRecDepth 2048
 
 namespace rwlog_answers
 
-/-- [rwlog_answers::columns::Merge]
-    Source: 'answers/src/columns.rs', lines 5:0-10:1 -/
-@[discriminant isize]
-inductive columns.Merge where
-| Left : (Std.Usize × Std.Usize) → columns.Merge
-| Right : (Std.Usize × Std.Usize) → columns.Merge
-| Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
-| End : columns.Merge
+/-- [rwlog_term::view::View]
+    Source: 'term/src/view.rs', lines 11:0-11:15
+    Name pattern: [rwlog_term::view::View]
+    Visibility: public -/
+@[rust_type "rwlog_term::view::View"]
+structure rwlog_term.view.View where
+  term : Std.Usize
+  offset : Std.Usize
 
-/-- [rwlog_answers::columns::JoinPosition]
-    Source: 'answers/src/columns.rs', lines 41:0-46:1 -/
-structure columns.JoinPosition where
-  left_column : Std.Usize
-  right_column : Std.Usize
-  left_constraint : Std.Usize
-  right_constraint : Std.Usize
+/-- Trait declaration: [rwlog_answers::assemble::Reserve]
+    Source: 'answers/src/assemble.rs', lines 6:0-8:1 -/
+structure assemble.Reserve (Self : Type _) where
+  reserve : forall {T : Type}, alloc.vec.Vec T → Result (Bool ×
+    (alloc.vec.Vec T))
+
+/-- [rwlog_answers::AnswerError]
+    Source: 'answers/src/lib.rs', lines 34:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive AnswerError where
+| Malformed : AnswerError
+| Capacity : AnswerError
+
+/-- [rwlog_answers::Terms]
+    Source: 'answers/src/lib.rs', lines 228:0-231:1 -/
+structure Terms where
+  columns : alloc.vec.Vec (Std.Usize × rwlog_term.view.View)
+  constraints : alloc.vec.Vec rwlog_term.view.View
+
+/-- [rwlog_answers::Draft]
+    Source: 'answers/src/lib.rs', lines 234:0-238:1 -/
+structure Draft where
+  width : Std.Usize
+  terms : Terms
+  equations : alloc.vec.Vec (rwlog_term.view.View × rwlog_term.view.View)
+
+/-- [rwlog_answers::Answer]
+    Source: 'answers/src/lib.rs', lines 23:0-29:1
+    Visibility: public -/
+structure Answer where
+  width : Std.Usize
+  visible_width : Std.Usize
+  columns : alloc.vec.Vec (Std.Usize × Std.Usize)
+  constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_answers::columns::JoinAction]
     Source: 'answers/src/columns.rs', lines 48:0-55:1 -/
@@ -48,13 +76,22 @@ inductive columns.JoinAction where
 | RightConstraint : Std.Usize → columns.JoinAction
 | Done : columns.JoinAction
 
-/-- [rwlog_answers::AnswerError]
-    Source: 'answers/src/lib.rs', lines 33:0-36:1
-    Visibility: public -/
+/-- [rwlog_answers::columns::JoinPosition]
+    Source: 'answers/src/columns.rs', lines 41:0-46:1 -/
+structure columns.JoinPosition where
+  left_column : Std.Usize
+  right_column : Std.Usize
+  left_constraint : Std.Usize
+  right_constraint : Std.Usize
+
+/-- [rwlog_answers::columns::Merge]
+    Source: 'answers/src/columns.rs', lines 5:0-10:1 -/
 @[discriminant isize]
-inductive AnswerError where
-| Malformed : AnswerError
-| Capacity : AnswerError
+inductive columns.Merge where
+| Left : (Std.Usize × Std.Usize) → columns.Merge
+| Right : (Std.Usize × Std.Usize) → columns.Merge
+| Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
+| End : columns.Merge
 
 /-- [rwlog_answers::readback::Alpha]
     Source: 'answers/src/readback.rs', lines 4:0-8:1 -/

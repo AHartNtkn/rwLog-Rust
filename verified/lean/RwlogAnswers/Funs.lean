@@ -21,6 +21,43 @@ set_option maxRecDepth 2048
 
 namespace rwlog_answers
 
+/-- [rwlog_answers::assemble::push]:
+    Source: 'answers/src/assemble.rs', lines 10:0-16:1 -/
+def assemble.push
+  {T : Type _} {Space : Type _} (ReserveInst : assemble.Reserve Space)
+  (items : alloc.vec.Vec T) (item : T) :
+  Result ((core.result.Result Unit AnswerError) × (alloc.vec.Vec T))
+  := do
+  let i := alloc.vec.Vec.len items
+  if i = core.num.Usize.MAX
+  then ok (core.result.Result.Err AnswerError.Capacity, items)
+  else
+    let (b, items1) ← ReserveInst.reserve items
+    if b
+    then
+      let items2 ← alloc.vec.Vec.push items1 item
+      ok (core.result.Result.Ok (), items2)
+    else ok (core.result.Result.Err AnswerError.Capacity, items1)
+
+/-- [rwlog_answers::at]:
+    Source: 'answers/src/lib.rs', lines 66:0-68:1 -/
+def «at»
+  (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
+  ok { term, offset }
+
+/-- [rwlog_answers::columns::read_at]:
+    Source: 'answers/src/columns.rs', lines 57:0-63:1 -/
+def columns.read_at
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T) (items : Slice T)
+  (index : Std.Usize) :
+  Result (Option T)
+  := do
+  let i := Slice.len items
+  if index < i
+  then let t ← Slice.index_usize items index
+       ok (some t)
+  else ok none
+
 /-- [rwlog_answers::columns::merge]:
     Source: 'answers/src/columns.rs', lines 12:0-27:1 -/
 def columns.merge
@@ -45,36 +82,6 @@ def columns.merge
         if i = i1
         then ok (columns.Merge.Shared left1 i2)
         else ok (columns.Merge.Right right1)
-
-/-- [rwlog_answers::columns::hide]:
-    Source: 'answers/src/columns.rs', lines 29:0-31:1 -/
-def columns.hide
-  (slot : Std.Usize) (count : Std.Usize) : Result (Option Std.Usize) := do
-  ok (Usize.checked_sub slot count)
-
-/-- [rwlog_answers::columns::transport]:
-    Source: 'answers/src/columns.rs', lines 33:0-39:1 -/
-def columns.transport
-  (slot : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  match slot.val with
-  | 0 => ok (some left)
-  | 1 => ok (some right)
-  | _ => ok none
-
-/-- [rwlog_answers::columns::read_at]:
-    Source: 'answers/src/columns.rs', lines 57:0-63:1 -/
-def columns.read_at
-  {T : Type _} (coremarkerCopyInst : core.marker.Copy T) (items : Slice T)
-  (index : Std.Usize) :
-  Result (Option T)
-  := do
-  let i := Slice.len items
-  if index < i
-  then let t ← Slice.index_usize items index
-       ok (some t)
-  else ok none
 
 /-- [rwlog_answers::columns::select_join]:
     Source: 'answers/src/columns.rs', lines 67:0-102:1 -/
@@ -122,6 +129,178 @@ def columns.select_join
       let i ← position.left_constraint + 1#usize
       ok (columns.JoinAction.LeftConstraint item,
         { position with left_constraint := i })
+
+/-- [rwlog_answers::assemble::join]:
+    Source: 'answers/src/assemble.rs', lines 20:0-56:1 -/
+def assemble.join
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (left : Answer)
+  (right : Answer) (position : columns.JoinPosition) (draft : Draft) :
+  Result ((core.result.Result Bool AnswerError) × columns.JoinPosition ×
+    Draft)
+  := do
+  let o ← lift (Usize.checked_add left.width right.width)
+  let r ← core.option.Option.ok_or o AnswerError.Capacity
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let s := alloc.vec.Vec.deref left.columns
+    let s1 := alloc.vec.Vec.deref right.columns
+    let s2 := alloc.vec.Vec.deref left.constraints
+    let s3 := alloc.vec.Vec.deref right.constraints
+    let (ja, position1) ← columns.select_join s s1 s2 s3 position
+    match ja with
+    | columns.JoinAction.Left p =>
+      let (slot, term) := p
+      let v ← «at» term 0#usize
+      let (r1, v1) ← assemble.push ReserveInst draft.terms.columns (slot, v)
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok false, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with columns := v1 }
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r2, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with columns := v1 }
+          })
+    | columns.JoinAction.Right p =>
+      let (slot, term) := p
+      let v ← «at» term left.width
+      let (r1, v1) ← assemble.push ReserveInst draft.terms.columns (slot, v)
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok false, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with columns := v1 }
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r2, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with columns := v1 }
+          })
+    | columns.JoinAction.Shared p other =>
+      let (slot, term) := p
+      let v ← «at» term 0#usize
+      let (r1, v1) ← assemble.push ReserveInst draft.terms.columns (slot, v)
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let v2 ← «at» other left.width
+        let (r2, v3) ← assemble.push ReserveInst draft.equations (v, v2)
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok false, position1,
+            {
+              width := val,
+              terms := { draft.terms with columns := v1 },
+              equations := v3
+            })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Bool (core.convert.FromSame AnswerError) residual
+          ok (r3, position1,
+            {
+              width := val,
+              terms := { draft.terms with columns := v1 },
+              equations := v3
+            })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r2, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with columns := v1 }
+          })
+    | columns.JoinAction.LeftConstraint term =>
+      let v ← «at» term 0#usize
+      let (r1, v1) ← assemble.push ReserveInst draft.terms.constraints v
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok false, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with constraints := v1 }
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r2, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with constraints := v1 }
+          })
+    | columns.JoinAction.RightConstraint term =>
+      let v ← «at» term left.width
+      let (r1, v1) ← assemble.push ReserveInst draft.terms.constraints v
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok false, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with constraints := v1 }
+          })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r2, position1,
+          {
+            draft
+              with
+              width := val, terms := { draft.terms with constraints := v1 }
+          })
+    | columns.JoinAction.Done =>
+      ok (core.result.Result.Ok true, position1, { draft with width := val })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Bool (core.convert.FromSame AnswerError) residual
+    ok (r1, position, draft)
+
+/-- [rwlog_answers::columns::hide]:
+    Source: 'answers/src/columns.rs', lines 29:0-31:1 -/
+def columns.hide
+  (slot : Std.Usize) (count : Std.Usize) : Result (Option Std.Usize) := do
+  ok (Usize.checked_sub slot count)
+
+/-- [rwlog_answers::columns::transport]:
+    Source: 'answers/src/columns.rs', lines 33:0-39:1 -/
+def columns.transport
+  (slot : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match slot.val with
+  | 0 => ok (some left)
+  | 1 => ok (some right)
+  | _ => ok none
 
 /-- [rwlog_answers::readback::alpha]:
     Source: 'answers/src/readback.rs', lines 10:0-16:1 -/

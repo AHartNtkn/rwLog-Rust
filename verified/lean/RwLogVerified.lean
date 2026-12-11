@@ -30,6 +30,7 @@ import RwLogVerified.Runtime.Term.GuardHead
 import RwLogVerified.Runtime.Term.Unification
 import RwLogVerified.SourceValidation
 import RwLogAnswers.JobMatched
+import RwLogAnswers.JoinAssembly
 import RwLogAnswers.JoinSelect
 import RwLogAnswers.JoinSlots
 import RwLogAnswers.JoinedMatchProgress

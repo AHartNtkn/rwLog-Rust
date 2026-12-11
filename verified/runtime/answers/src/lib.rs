@@ -1,5 +1,6 @@
 //! Projected symbolic answers over one engine-owned term arena.
 
+mod assemble;
 mod columns;
 mod readback;
 mod slots;
@@ -35,10 +36,16 @@ pub enum AnswerError {
     Capacity,
 }
 
+struct CheckedReserve;
+
+impl assemble::Reserve for CheckedReserve {
+    fn reserve<T>(items: &mut Vec<T>) -> bool {
+        items.try_reserve(1).is_ok()
+    }
+}
+
 fn push<T>(out: &mut Vec<T>, item: T) -> Result<(), AnswerError> {
-    out.try_reserve(1).map_err(|_| AnswerError::Capacity)?;
-    out.push(item);
-    Ok(())
+    assemble::push::<T, CheckedReserve>(out, item)
 }
 
 fn insert<K: Eq + std::hash::Hash, V>(
@@ -461,40 +468,19 @@ impl Select {
                 column,
                 constraint,
             } => {
-                let offset = self.row.width;
-                self.draft.width = offset
-                    .checked_add(right.width)
-                    .ok_or(AnswerError::Capacity)?;
                 let mut position = columns::JoinPosition {
                     left_column: self.column,
                     right_column: column,
                     left_constraint: self.constraint,
                     right_constraint: constraint,
                 };
-                match columns::select_join(
-                    &self.row.columns,
-                    &right.columns,
-                    &self.row.constraints,
-                    &right.constraints,
+                if assemble::join::<CheckedReserve>(
+                    &self.row,
+                    &right,
                     &mut position,
-                ) {
-                    columns::JoinAction::Left((slot, term)) => {
-                        push(&mut self.draft.terms.columns, (slot, at(term, 0)))?;
-                    }
-                    columns::JoinAction::Right((slot, term)) => {
-                        push(&mut self.draft.terms.columns, (slot, at(term, offset)))?;
-                    }
-                    columns::JoinAction::Shared((slot, term), other) => {
-                        push(&mut self.draft.terms.columns, (slot, at(term, 0)))?;
-                        push(&mut self.draft.equations, (at(term, 0), at(other, offset)))?;
-                    }
-                    columns::JoinAction::LeftConstraint(term) => {
-                        push(&mut self.draft.terms.constraints, at(term, 0))?;
-                    }
-                    columns::JoinAction::RightConstraint(term) => {
-                        push(&mut self.draft.terms.constraints, at(term, offset))?;
-                    }
-                    columns::JoinAction::Done => return Ok(self.draft.next()),
+                    &mut self.draft,
+                )? {
+                    return Ok(self.draft.next());
                 }
                 self.column = position.left_column;
                 self.constraint = position.left_constraint;

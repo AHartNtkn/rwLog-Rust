@@ -374,3 +374,9 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.SolveFlow.ready_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_join
+
+/-- info: 'RwLogAnswers.JoinAssembly.join_progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.JoinAssembly.join_progress
+
+/-- info: 'RwLogAnswers.JoinAssembly.ready_assembled_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.JoinAssembly.ready_assembled_join
