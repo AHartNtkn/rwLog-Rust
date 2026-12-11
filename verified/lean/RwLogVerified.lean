@@ -33,3 +33,5 @@ import RwLogVerified.GradeBucketHistory
 import RwLogVerified.ProducerStreams
 import RwLogVerified.ProducerStreamsInit
 import RwLogVerified.SearchEntry
+import RwLogVerified.SearchEntryObservation
+import RwLogVerified.RequiredSchedule

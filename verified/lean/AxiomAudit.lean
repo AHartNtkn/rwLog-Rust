@@ -229,3 +229,27 @@ info: 'RwLogVerified.WordAutomataSource.classify_invalid_handle_spec' depends on
 
 /-- info: 'RwLogVerified.GradeBuckets.read_through_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.GradeBuckets.read_through_spec
+
+/-- info: 'RwLogVerified.allCheckedPairs_eq_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.allCheckedPairs_eq_reference
+
+/-- info: 'RwLogVerified.checkedWordSearch_final_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_final_spec
+
+/-- info: 'RwLogVerified.RequiredSchedule.checked_start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredSchedule.checked_start_spec
+
+/-- info: 'RwLogVerified.RequiredSchedule.preview_does_one' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredSchedule.preview_does_one
+
+/-- info: 'RwLogVerified.RequiredSchedule.ready_inventory_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredSchedule.ready_inventory_spec
+
+/-- info: 'RwLogVerified.RequiredSchedule.tick_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.RequiredSchedule.tick_spec
+
+/-- info: 'RwLogVerified.FiniteClosure.triangle_outcome_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteClosure.triangle_outcome_spec
+
+/-- info: 'RwLogVerified.FiniteClosure.triangle_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FiniteClosure.triangle_source_spec

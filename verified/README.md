@@ -29,6 +29,11 @@ For incremental exact weights, `grade_buckets::GradedBuckets::advance`
 adds one next bucket at a time. `read_through` returns completed answers in
 ascending grade order without reevaluating any weight.
 
+`required_schedule::ScheduledSearch` gives required rounds protected slots.
+Between rounds it can visit one node of a private syntax preview. Its events
+distinguish preview work, emitted answers, completion, and the depth and slot
+limits. `into_search` recovers the required continuation from a slot limit.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh
@@ -44,6 +49,8 @@ evaluator to `RwLog.Naive.round` and the ground semantics. They preserve both
 the exact spans and the completion flag as the arena and memo grow.
 `RwLogVerified.checkedWordSearch_spec` checks finite prefixes starting
 with `new_checked` and `advance_word`.
+`RwLogVerified.checkedWordSearch_final_spec` proves that a completed report,
+its emission prefix, and the pinned evaluator's full answer set agree.
 `RwLogVerified.checkedWordSearch_covers_derivation` transfers ground
 derivations, and `RwLogVerified.checkedWordSearch_preserves_reference_completion`
 transfers finite completion from the pinned epoch-1 evaluator. The proofs

@@ -524,6 +524,52 @@ structure producer_streams.Store where
   stream_capacity : Std.Usize
   reader_capacity : Std.Usize
 
+/-- [rwlog_core::required_schedule::Policy]
+    Source: 'src/required_schedule.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.Policy where
+| Planned : Std.Usize → required_schedule.Policy
+| Word : word_plan.WordSymbols → Std.Usize → required_schedule.Policy
+
+/-- [rwlog_core::required_schedule::PreviewMode]
+    Source: 'src/required_schedule.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.PreviewMode where
+| Run : required_schedule.PreviewMode
+| Paused : required_schedule.PreviewMode
+
+/-- [rwlog_core::required_schedule::Calls]
+    Source: 'src/required_schedule.rs', lines 24:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.Calls where
+| Empty : required_schedule.Calls
+| Entry : Std.Usize → required_schedule.Calls → required_schedule.Calls
+
+/-- [rwlog_core::required_schedule::Inventory]
+    Source: 'src/required_schedule.rs', lines 30:0-34:1
+    Visibility: public -/
+structure required_schedule.Inventory where
+  calls : required_schedule.Calls
+  contains_sequence : Bool
+  contains_conjunction : Bool
+
+/-- [rwlog_core::required_schedule::Agenda]
+    Source: 'src/required_schedule.rs', lines 36:0-39:1 -/
+@[discriminant isize]
+inductive required_schedule.Agenda where
+| Empty : required_schedule.Agenda
+| Entry : eval.Expr → required_schedule.Agenda → required_schedule.Agenda
+
+/-- [rwlog_core::required_schedule::Preview]
+    Source: 'src/required_schedule.rs', lines 41:0-45:1 -/
+structure required_schedule.Preview where
+  pending : required_schedule.Agenda
+  inventory : required_schedule.Inventory
+  mode : required_schedule.PreviewMode
+
 /-- [rwlog_core::search::Search]
     Source: 'src/search.rs', lines 11:0-16:1
     Visibility: public -/
@@ -532,6 +578,46 @@ structure search.Search where
   query : eval.Expr
   depth : Std.Usize
   flags : alloc.vec.Vec Bool
+
+/-- [rwlog_core::required_schedule::ScheduledSearch]
+    Source: 'src/required_schedule.rs', lines 98:0-103:1
+    Visibility: public -/
+structure required_schedule.ScheduledSearch where
+  required : search.Search
+  policy : required_schedule.Policy
+  preview : required_schedule.Preview
+  slot : Std.Usize
+
+/-- [rwlog_core::required_schedule::Init]
+    Source: 'src/required_schedule.rs', lines 105:0-108:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.Init where
+| Ready : required_schedule.ScheduledSearch → required_schedule.Init
+| Invalid : eval.Unfolding → required_schedule.Init
+
+/-- [rwlog_core::required_schedule::Slot]
+    Source: 'src/required_schedule.rs', lines 110:0-129:1
+    Visibility: public -/
+@[discriminant isize]
+inductive required_schedule.Slot where
+| Speculated : required_schedule.ScheduledSearch → required_schedule.Slot
+| Emitted :
+  Std.Usize →
+  eval.Answers →
+  required_schedule.ScheduledSearch →
+  required_schedule.Slot
+| Complete :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  required_schedule.Slot
+| DepthLimit :
+  Std.Usize →
+  eval.Answers →
+  eval.Unfolding →
+  required_schedule.Slot
+| SlotLimit : required_schedule.ScheduledSearch → required_schedule.Slot
 
 /-- [rwlog_core::search::SearchInit]
     Source: 'src/search.rs', lines 20:0-23:1

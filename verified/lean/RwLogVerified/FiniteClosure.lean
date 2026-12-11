@@ -770,4 +770,460 @@ theorem saturate_call_spec (vertices : Usize) (seeds edges : Slice Fact) (budget
       simp only [Set.mem_ofPred_eq, List.mem_map, hreach])
   | InvalidVertex | InsufficientCapacity => trivial
 
+
+private structure MarksAt (vertices : Nat) (facts : List Fact) (seen : List Bool) : Prop where
+  size : seen.length = vertices * vertices
+  lookup : ∀ p, Within vertices p → (bit seen (slot vertices p) = true ↔ p ∈ facts)
+
+private theorem marks_empty {vertices : Nat} {seen : List Bool}
+    (hseen : seen = List.replicate (vertices * vertices) false) : MarksAt vertices [] seen :=
+  ⟨(initial_worklist hseen).size, (initial_worklist hseen).lookup⟩
+
+private theorem marks_write {vertices : Nat} {facts : List Fact} {seen : List Bool}
+    (h : MarksAt vertices facts seen) {p : Fact} (hp : Within vertices p) :
+    MarksAt vertices (facts ++ [p]) (seen.set (slot vertices p) true) := by
+  refine ⟨by simpa using h.size, fun q hq => ?_⟩
+  have hbound : slot vertices p < seen.length := h.size ▸ slot_bound hp
+  by_cases he : q = p
+  · subst q
+    simp [bit, List.getElem?_set_self hbound]
+  · have hne : slot vertices p ≠ slot vertices q := fun hs => he (slot_inj hq hp hs.symm)
+    simpa only [bit, List.getElem?_set_ne hne, List.mem_append, List.mem_singleton, he, or_false]
+      using h.lookup q hq
+
+private theorem mark_closing_facts_loop_spec (vertices : Usize) (facts : Slice Fact)
+    (hvalid : ∀ p ∈ facts.val, Within vertices.val p) (seen : Slice Bool) (index : Usize)
+    (hbound : index.val ≤ facts.val.length)
+    (hmarks : MarksAt vertices.val (facts.val.take index.val) seen.val) :
+    finite_closure.mark_closing_facts_loop vertices facts seen index ⦃ out =>
+      MarksAt vertices.val facts.val out.val ⦄ := by
+  unfold finite_closure.mark_closing_facts_loop
+  apply loop.spec_decr_nat (fun state : Slice Bool × Usize => facts.val.length - state.2.val)
+    (fun state => state.2.val ≤ facts.val.length ∧
+      MarksAt vertices.val (facts.val.take state.2.val) state.1.val)
+  · rintro ⟨seen, cursor⟩ ⟨hbound, hmarks⟩
+    unfold finite_closure.mark_closing_facts_loop.body
+    dsimp only at hbound hmarks ⊢
+    split
+    · rename_i hlt
+      have hi : cursor.val < facts.val.length := by scalar_tac
+      step with Slice.index_usize_spec facts cursor hi as ⟨fact, he⟩
+      obtain ⟨x, z⟩ := fact
+      have hp : (x, z) ∈ facts.val := by simpa only [← he] using List.getElem_mem hi
+      have hv := hvalid _ hp
+      have hslot := slot_bound hv
+      change x.val * vertices.val + z.val < vertices.val * vertices.val at hslot
+      have hsmax : vertices.val * vertices.val ≤ Usize.max := by
+        rw [← hmarks.size]
+        scalar_tac
+      step with Usize.mul_spec (x := x) (y := vertices) (by omega) as ⟨mul, hmul⟩
+      step with Usize.add_spec (x := mul) (y := z) (by omega) as ⟨offset, hoffset⟩
+      have hd : offset.val = slot vertices.val (x, z) := by simpa only [slot, hmul] using hoffset
+      have hb : offset.val < seen.val.length := by rw [hmarks.size]; omega
+      step with Slice.update_spec seen offset true hb as ⟨changed, hchanged⟩
+      step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac)
+        as ⟨next, hnext⟩
+      have hn : next.val = cursor.val + 1 := by scalar_tac
+      refine ⟨by omega, ?_, by omega⟩
+      rw [hn, List.take_succ_eq_append_getElem hi, ← he, hchanged, Slice.set_val_eq, hd]
+      exact marks_write hmarks hv
+    · rename_i hge
+      have he : cursor.val = facts.val.length := by scalar_tac
+      rw [WP.spec_ok]
+      simpa only [he, List.take_length] using hmarks
+  · exact ⟨hbound, hmarks⟩
+
+private theorem mark_closing_facts_spec (vertices : Usize) (facts : Slice Fact)
+    (hvalid : ∀ p ∈ facts.val, Within vertices.val p) (seen : Slice Bool)
+    (hseen : seen.val = List.replicate (vertices.val * vertices.val) false) :
+    finite_closure.mark_closing_facts vertices facts seen ⦃ out =>
+      MarksAt vertices.val facts.val out.val ⦄ := by
+  unfold finite_closure.mark_closing_facts
+  exact mark_closing_facts_loop_spec vertices facts hvalid seen 0#usize (by simp)
+    (marks_empty hseen)
+
+private def BoundOutputs (x key : Usize) (choices : List Usize) (closing : List Fact)
+    (p : Fact) : Prop :=
+  p.1 = x ∧ p.2 ∈ choices ∧ (key, p.2) ∈ closing
+
+private theorem boundOutputs_snoc (x key z : Usize) (choices : List Usize)
+    (closing : List Fact) (p : Fact) :
+    BoundOutputs x key (choices ++ [z]) closing p ↔
+      BoundOutputs x key choices closing p ∨ (p = (x, z) ∧ (key, z) ∈ closing) := by
+  obtain ⟨px, pz⟩ := p
+  simp only [BoundOutputs, List.mem_append, List.mem_singleton, Prod.mk.injEq]
+  constructor
+  · rintro ⟨rfl, h | rfl, hc⟩
+    · exact Or.inl ⟨rfl, h, hc⟩
+    · exact Or.inr ⟨⟨rfl, rfl⟩, hc⟩
+  · rintro (⟨rfl, h, hc⟩ | ⟨⟨rfl, rfl⟩, hc⟩)
+    · exact ⟨rfl, Or.inl h, hc⟩
+    · exact ⟨rfl, Or.inr rfl, hc⟩
+
+private theorem triangle_candidates_loop_spec (vertices x key : Usize) (choices : Slice Usize)
+    (hx : x.val < vertices.val) (hk : key.val < vertices.val)
+    (hvalid : ∀ z ∈ choices.val, z.val < vertices.val)
+    (closing : Slice Bool) (facts : List Fact) (hclosing : MarksAt vertices.val facts closing.val)
+    (initial : List Fact) (seen : Slice Bool) (queue : Vec Fact) (index : Usize)
+    (hi : index.val ≤ choices.val.length) (hq : WorklistAt vertices.val seen.val queue.val)
+    (ha : Adds initial (BoundOutputs x key (choices.val.take index.val) facts) queue.val) :
+    finite_closure.triangle_candidates_loop vertices x key choices closing seen queue index ⦃ out =>
+      WorklistAt vertices.val out.1.val out.2.val ∧
+        Adds initial (BoundOutputs x key choices.val facts) out.2.val ⦄ := by
+  unfold finite_closure.triangle_candidates_loop
+  apply loop.spec_decr_nat
+    (fun state : Slice Bool × Vec Fact × Usize => choices.val.length - state.2.2.val)
+    (fun state => state.2.2.val ≤ choices.val.length ∧
+      WorklistAt vertices.val state.1.val state.2.1.val ∧
+      Adds initial (BoundOutputs x key (choices.val.take state.2.2.val) facts) state.2.1.val)
+  · rintro ⟨seen, queue, cursor⟩ ⟨hi, hq, ha⟩
+    unfold finite_closure.triangle_candidates_loop.body
+    dsimp only at hi hq ha ⊢
+    split
+    · rename_i hlt
+      have hbound : cursor.val < choices.val.length := by scalar_tac
+      step with Slice.index_usize_spec choices cursor hbound as ⟨z, hz⟩
+      have hmem : z ∈ choices.val := by simpa only [← hz] using List.getElem_mem hbound
+      have hv := hvalid _ hmem
+      have hslot := slot_bound (p := (key, z)) ⟨hk, hv⟩
+      change key.val * vertices.val + z.val < vertices.val * vertices.val at hslot
+      have hsmax : vertices.val * vertices.val ≤ Usize.max := by
+        rw [← hclosing.size]
+        scalar_tac
+      step with Usize.mul_spec (x := key) (y := vertices) (by omega) as ⟨mul, hmul⟩
+      step with Usize.add_spec (x := mul) (y := z) (by omega) as ⟨offset, hoffset⟩
+      have hd : offset.val = slot vertices.val (key, z) := by simpa only [slot, hmul] using hoffset
+      have hb : offset.val < closing.val.length := by rw [hclosing.size]; omega
+      step with Slice.index_usize_spec closing offset hb as ⟨b, hb'⟩
+      have hbit : b = true ↔ (key, z) ∈ facts := by
+        rw [hb', ← bit_get hb, hd]
+        exact hclosing.lookup _ ⟨hk, hv⟩
+      have hbranch : (if b then finite_closure.publish vertices (x, z) seen queue
+          else ok (seen, queue)) ⦃ out =>
+          WorklistAt vertices.val out.1.val out.2.val ∧
+          Adds initial (BoundOutputs x key (choices.val.take cursor.val ++ [z]) facts) out.2.val ⦄ := by
+        cases b with
+        | false =>
+          rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+          have hnot : (key, z) ∉ facts := fun hm => by simpa using hbit.mpr hm
+          exact ⟨hq, ⟨ha.order, fun p => by rw [ha.facts, boundOutputs_snoc]; simp [hnot]⟩⟩
+        | true =>
+          rw [ite_eq_left (rfl : (true : Bool) = true)]
+          refine WP.spec_mono (publish_spec vertices (x, z) seen queue hq ⟨hx, hv⟩) ?_
+          rintro ⟨seen', queue'⟩ ⟨hq', ha'⟩
+          have ha'' := adds_step ha ha'
+          exact ⟨hq', ⟨ha''.order, fun p => by
+            rw [ha''.facts, boundOutputs_snoc]
+            simp [hbit.mp rfl]⟩⟩
+      step with hbranch as ⟨seen', queue', hq', ha'⟩
+      step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨next, hnext⟩
+      have hn : next.val = cursor.val + 1 := by scalar_tac
+      refine ⟨by omega, hq', ?_, by omega⟩
+      rw [hn, List.take_succ_eq_append_getElem hbound, ← hz]
+      exact ha'
+    · rename_i hge
+      have he : cursor.val = choices.val.length := by scalar_tac
+      rw [WP.spec_ok]
+      exact ⟨hq, by simpa only [he, List.take_length] using ha⟩
+  · exact ⟨hi, hq, ha⟩
+
+private theorem triangle_candidates_spec (vertices x key : Usize) (choices : Slice Usize)
+    (hx : x.val < vertices.val) (hk : key.val < vertices.val)
+    (hvalid : ∀ z ∈ choices.val, z.val < vertices.val)
+    (closing : Slice Bool) (facts : List Fact) (hclosing : MarksAt vertices.val facts closing.val)
+    (seen : Slice Bool) (queue : Vec Fact) (hq : WorklistAt vertices.val seen.val queue.val) :
+    finite_closure.triangle_candidates vertices x key choices closing seen queue ⦃ out =>
+      WorklistAt vertices.val out.1.val out.2.val ∧
+        Adds queue.val (BoundOutputs x key choices.val facts) out.2.val ⦄ := by
+  unfold finite_closure.triangle_candidates
+  exact triangle_candidates_loop_spec vertices x key choices hx hk hvalid closing facts hclosing
+    queue.val seen queue 0#usize (by simp) hq ⟨(adds_empty queue.val).order, by simp [BoundOutputs]⟩
+
+/-- The output of `(AB ; BC) ∩ AC` existentially projects away `B`. -/
+def TriangleProjected (ab bc ac : List Fact) (p : Fact) : Prop :=
+  ∃ y, (p.1, y) ∈ ab ∧ (y, p.2) ∈ bc ∧ p ∈ ac
+
+theorem triangle_within {vertices : Nat} {ab bc ac : List Fact}
+    (hac : ∀ p ∈ ac, Within vertices p) {p : Fact}
+    (h : TriangleProjected ab bc ac p) : Within vertices p :=
+  hac p h.choose_spec.2.2
+
+private def FromAB (bc ac : List Fact) (x y : Usize) (p : Fact) : Prop :=
+  p.1 = x ∧ (y, p.2) ∈ bc ∧ (x, p.2) ∈ ac
+
+private theorem triangleProjected_snoc (ab bc ac : List Fact) (x y : Usize) (p : Fact) :
+    TriangleProjected (ab ++ [(x, y)]) bc ac p ↔
+      TriangleProjected ab bc ac p ∨ FromAB bc ac x y p := by
+  obtain ⟨px, pz⟩ := p
+  simp only [TriangleProjected, FromAB, List.mem_append, List.mem_singleton, Prod.mk.injEq]
+  constructor
+  · rintro ⟨k, h | ⟨rfl, rfl⟩, hbc, hac⟩
+    · exact Or.inl ⟨k, h, hbc, hac⟩
+    · exact Or.inr ⟨rfl, hbc, hac⟩
+  · rintro (⟨k, h, hbc, hac⟩ | ⟨rfl, hbc, hac⟩)
+    · exact ⟨k, Or.inl h, hbc, hac⟩
+    · exact ⟨y, Or.inr ⟨rfl, rfl⟩, hbc, hac⟩
+
+private theorem adds_merge {initial old new : List Fact} {P Q : Fact → Prop}
+    (prior : Adds initial P old) (added : Adds old Q new) :
+    Adds initial (fun p => P p ∨ Q p) new :=
+  ⟨prior.order.trans added.order, fun p => by rw [added.facts, prior.facts, or_assoc]⟩
+
+private theorem adds_equiv {initial out : List Fact} {P Q : Fact → Prop}
+    (h : Adds initial P out) (he : ∀ p, P p ↔ Q p) : Adds initial Q out :=
+  ⟨h.order, fun p => by rw [h.facts, he]⟩
+
+private theorem triangle_rows_loop_spec (vertices : Usize) (ab : Slice Fact)
+    (bcRows acRows : Slice (Vec Usize)) (bcContains acContains : Slice Bool)
+    (bc ac : List Fact) (hab : ∀ p ∈ ab.val, Within vertices.val p)
+    (hbc : ∀ p ∈ bc, Within vertices.val p) (hac : ∀ p ∈ ac, Within vertices.val p)
+    (hbcRows : RowsAt vertices.val bc bcRows.val) (hacRows : RowsAt vertices.val ac acRows.val)
+    (hbcContains : MarksAt vertices.val bc bcContains.val)
+    (hacContains : MarksAt vertices.val ac acContains.val)
+    (seen : Vec Bool) (queue : Vec Fact) (index : Usize)
+    (hi : index.val ≤ ab.val.length) (hq : WorklistAt vertices.val seen.val queue.val)
+    (ha : Adds [] (TriangleProjected (ab.val.take index.val) bc ac) queue.val) :
+    finite_closure.triangle_rows_loop vertices ab bcRows acRows bcContains acContains
+      seen queue index ⦃ out => out.val.Nodup ∧ ∀ p, p ∈ out.val ↔ TriangleProjected ab.val bc ac p ⦄ := by
+  unfold finite_closure.triangle_rows_loop
+  apply loop.spec_decr_nat
+    (fun state : Vec Bool × Vec Fact × Usize => ab.val.length - state.2.2.val)
+    (fun state => state.2.2.val ≤ ab.val.length ∧
+      WorklistAt vertices.val state.1.val state.2.1.val ∧
+      Adds [] (TriangleProjected (ab.val.take state.2.2.val) bc ac) state.2.1.val)
+  · rintro ⟨seen, queue, cursor⟩ ⟨hi, hq, ha⟩
+    unfold finite_closure.triangle_rows_loop.body
+    dsimp only at hi hq ha ⊢
+    split
+    · rename_i hlt
+      have hbound : cursor.val < ab.val.length := by scalar_tac
+      step with Slice.index_usize_spec ab cursor hbound as ⟨fact, hf⟩
+      obtain ⟨x, y⟩ := fact
+      have hmem : (x, y) ∈ ab.val := by simpa only [← hf] using List.getElem_mem hbound
+      obtain ⟨hx, hy⟩ := hab _ hmem
+      have hy' : y.val < bcRows.val.length := hbcRows.size ▸ hy
+      have hx' : x.val < acRows.val.length := hacRows.size ▸ hx
+      step with Slice.index_usize_spec bcRows y hy' as ⟨fromY, hfromY⟩
+      step with Slice.index_usize_spec acRows x hx' as ⟨fromX, hfromX⟩
+      have hbclook (z : Usize) : z ∈ fromY.deref.val ↔ (y, z) ∈ bc := by
+        have hl := hbcRows.lookup y z
+        rw [rowAt_get hy', ← hfromY] at hl
+        simpa [Vec.deref] using hl
+      have haclook (z : Usize) : z ∈ fromX.deref.val ↔ (x, z) ∈ ac := by
+        have hl := hacRows.lookup x z
+        rw [rowAt_get hx', ← hfromX] at hl
+        simpa [Vec.deref] using hl
+      have hyCandidates (z : Usize) (hz : z ∈ fromY.deref.val) : z.val < vertices.val :=
+        (hbc _ ((hbclook z).mp hz)).2
+      have hxCandidates (z : Usize) (hz : z ∈ fromX.deref.val) : z.val < vertices.val :=
+        (hac _ ((haclook z).mp hz)).2
+      have hbranch :
+          (if fromY.len <= fromX.len then do
+            let (s, write) ← lift (Vec.deref_mut seen)
+            let (s', q') ← finite_closure.triangle_candidates vertices x x fromY.deref acContains s queue
+            ok (write s', q')
+          else do
+            let (s, write) ← lift (Vec.deref_mut seen)
+            let (s', q') ← finite_closure.triangle_candidates vertices x y fromX.deref bcContains s queue
+            ok (write s', q')) ⦃ out =>
+            WorklistAt vertices.val out.1.val out.2.val ∧
+            Adds queue.val (FromAB bc ac x y) out.2.val ⦄ := by
+        split
+        · simp only [Vec.deref_mut, lift]
+          step with triangle_candidates_spec vertices x x fromY.deref hx hx hyCandidates
+            acContains ac hacContains seen.slice queue hq as ⟨seen', queue', hq', ha'⟩
+          exact ⟨hq', adds_equiv ha' (by intro p; simp only [BoundOutputs, FromAB, hbclook])⟩
+        · simp only [Vec.deref_mut, lift]
+          step with triangle_candidates_spec vertices x y fromX.deref hx hy hxCandidates
+            bcContains bc hbcContains seen.slice queue hq as ⟨seen', queue', hq', ha'⟩
+          exact ⟨hq', adds_equiv ha' (by
+            intro p
+            simp only [BoundOutputs, FromAB, haclook]
+            exact and_congr_right fun _ => and_comm)⟩
+      step with hbranch as ⟨seen', queue', hq', ha'⟩
+      step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨next, hnext⟩
+      have hn : next.val = cursor.val + 1 := by scalar_tac
+      refine ⟨by omega, hq', ?_, by omega⟩
+      rw [hn, List.take_succ_eq_append_getElem hbound, ← hf]
+      exact adds_equiv (adds_merge ha ha') (fun p => (triangleProjected_snoc _ bc ac x y p).symm)
+    · rename_i hge
+      have he : cursor.val = ab.val.length := by scalar_tac
+      rw [WP.spec_ok]
+      refine ⟨hq.unique, ?_⟩
+      intro p
+      simpa only [he, List.take_length, List.not_mem_nil, false_or] using ha.facts p
+  · exact ⟨hi, hq, ha⟩
+
+private theorem triangle_rows_spec (vertices slots : Usize) (ab : Slice Fact)
+    (bcRows acRows : Slice (Vec Usize)) (bcContains acContains : Slice Bool)
+    (bc ac : List Fact) (hslots : slots.val = vertices.val * vertices.val)
+    (hab : ∀ p ∈ ab.val, Within vertices.val p)
+    (hbc : ∀ p ∈ bc, Within vertices.val p) (hac : ∀ p ∈ ac, Within vertices.val p)
+    (hbcRows : RowsAt vertices.val bc bcRows.val) (hacRows : RowsAt vertices.val ac acRows.val)
+    (hbcContains : MarksAt vertices.val bc bcContains.val)
+    (hacContains : MarksAt vertices.val ac acContains.val) :
+    finite_closure.triangle_rows vertices ab bcRows acRows bcContains acContains slots ⦃ out =>
+      out.val.Nodup ∧ ∀ p, p ∈ out.val ↔ TriangleProjected ab.val bc ac p ⦄ := by
+  unfold finite_closure.triangle_rows
+  step with empty_membership_spec slots as ⟨seen, hseen⟩
+  exact triangle_rows_loop_spec vertices ab bcRows acRows bcContains acContains bc ac hab hbc hac
+    hbcRows hacRows hbcContains hacContains seen (Vec.new Fact) 0#usize (by simp)
+    (initial_worklist (hslots ▸ hseen)) ⟨(adds_empty []).order, by simp [TriangleProjected]⟩
+
+private def InCarrier (vertices : Nat) (ab bc ac : List Fact) : Prop :=
+  (∀ p ∈ ab, Within vertices p) ∧
+  (∀ p ∈ bc, Within vertices p) ∧
+  (∀ p ∈ ac, Within vertices p)
+
+/-- Successful native triangle output is the exact duplicate-free projection.
+The two refusals identify an unsupported carrier or allocation bound. -/
+def TriangleOutcome (vertices capacity : Nat) (ab bc ac : List Fact) :
+    finite_closure.Completion → Prop
+  | .Complete out =>
+      HasCapacity vertices capacity ∧ InCarrier vertices ab bc ac ∧
+        out.val.Nodup ∧ ∀ p, p ∈ out.val ↔ TriangleProjected ab bc ac p
+  | .InvalidVertex => HasCapacity vertices capacity ∧ ¬ InCarrier vertices ab bc ac
+  | .InsufficientCapacity => ¬ HasCapacity vertices capacity
+
+/-- The extracted bound-row triangle kernel returns the exact projected
+finite relation on completion and checks all three input carriers. -/
+theorem triangle_outcome_spec (vertices : Usize) (ab bc ac : Slice Fact) (budget : Usize) :
+    finite_closure.triangle vertices ab bc ac budget ⦃ out =>
+      TriangleOutcome vertices.val budget.val ab.val bc.val ac.val out ⦄ := by
+  unfold finite_closure.triangle
+  step with fits_capacity_spec vertices budget as ⟨fits, hfits⟩
+  cases fits with
+  | false =>
+    rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+    exact fun h => by simpa using hfits.mpr h.1
+  | true =>
+    rw [ite_eq_left (rfl : (true : Bool) = true)]
+    have hlogical := hfits.mp rfl
+    step with Usize.mul_spec (x := vertices) (y := vertices) (by scalar_tac)
+      as ⟨slots, hslots⟩
+    step with max_pair_slots_spec as ⟨limit, hlimit⟩
+    split
+    · rename_i hlarge
+      rw [WP.spec_ok]
+      intro h
+      have hb := h.2
+      rw [← hslots, ← hlimit] at hb
+      scalar_tac
+    · rename_i hsmall
+      have hcapacity : HasCapacity vertices.val budget.val := by
+        refine ⟨hlogical, ?_⟩
+        rw [← hslots, ← hlimit]
+        scalar_tac
+      step with valid_facts_spec ab vertices as ⟨abOK, hab⟩
+      cases abOK with
+      | false =>
+        rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+        exact ⟨hcapacity, fun h => by simpa using hab.mpr h.1⟩
+      | true =>
+        rw [ite_eq_left (rfl : (true : Bool) = true)]
+        have hab' := hab.mp rfl
+        step with valid_facts_spec bc vertices as ⟨bcOK, hbc⟩
+        cases bcOK with
+        | false =>
+          rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+          exact ⟨hcapacity, fun h => by simpa using hbc.mpr h.2.1⟩
+        | true =>
+          rw [ite_eq_left (rfl : (true : Bool) = true)]
+          have hbc' := hbc.mp rfl
+          step with valid_facts_spec ac vertices as ⟨acOK, hac⟩
+          cases acOK with
+          | false =>
+            rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
+            exact ⟨hcapacity, fun h => by simpa using hac.mpr h.2.2⟩
+          | true =>
+            rw [ite_eq_left (rfl : (true : Bool) = true)]
+            have hac' := hac.mp rfl
+            step with adjacency_spec vertices bc hbc' as ⟨bcRows, hbcRows⟩
+            step with adjacency_spec vertices ac hac' as ⟨acRows, hacRows⟩
+            step with empty_membership_spec slots as ⟨blank, hblank⟩
+            simp only [Vec.deref_mut, lift]
+            have hseen : blank.slice.val = List.replicate (vertices.val * vertices.val) false :=
+              hslots ▸ hblank
+            step with mark_closing_facts_spec vertices bc hbc' blank.slice hseen
+              as ⟨bcContains, hbcContains⟩
+            step with mark_closing_facts_spec vertices ac hac' blank.slice hseen
+              as ⟨acContains, hacContains⟩
+            have hbcRows' : RowsAt vertices.val bc.val bcRows.deref.val := by
+              simpa [Vec.deref] using hbcRows
+            have hacRows' : RowsAt vertices.val ac.val acRows.deref.val := by
+              simpa [Vec.deref] using hacRows
+            let bcGrid := ({ slice := bcContains } : Vec Bool).deref
+            let acGrid := ({ slice := acContains } : Vec Bool).deref
+            have hbcGrid : MarksAt vertices.val bc.val bcGrid.val := by
+              simpa [bcGrid, Vec.deref, Vec.val] using hbcContains
+            have hacGrid : MarksAt vertices.val ac.val acGrid.val := by
+              simpa [acGrid, Vec.deref, Vec.val] using hacContains
+            step with triangle_rows_spec vertices slots ab bcRows.deref acRows.deref
+              bcGrid acGrid bc.val ac.val hslots hab' hbc' hac'
+              hbcRows' hacRows' hbcGrid hacGrid as ⟨out, hn, he⟩
+            exact ⟨hcapacity, ⟨hab', hbc', hac'⟩, hn, he⟩
+
+/-- Injective carrier decoding transports both equality joins and projection. -/
+theorem map_triangle_iff {vertices : Nat} {ab bc ac : List Fact}
+    (decode : Usize → RwLog.GTerm)
+    (hinj : ∀ x y, x.val < vertices → y.val < vertices → decode x = decode y → x = y)
+    (hab : ∀ p ∈ ab, Within vertices p) (hbc : ∀ p ∈ bc, Within vertices p)
+    (hac : ∀ p ∈ ac, Within vertices p) (p : RwLog.Optimized.Closure.GroundPair) :
+    (∃ q, TriangleProjected ab bc ac q ∧ decodeFact decode q = p) ↔
+      p ∈ RwLog.PRel.comp {q | q ∈ ab.map (decodeFact decode)} {q | q ∈ bc.map (decodeFact decode)} ∩
+        {q | q ∈ ac.map (decodeFact decode)} := by
+  obtain ⟨src, dst⟩ := p
+  change (∃ q, TriangleProjected ab bc ac q ∧ decodeFact decode q = (src, dst)) ↔
+    (∃ mid, (src, mid) ∈ ab.map (decodeFact decode) ∧
+      (mid, dst) ∈ bc.map (decodeFact decode)) ∧ (src, dst) ∈ ac.map (decodeFact decode)
+  constructor
+  · rintro ⟨⟨x, z⟩, ⟨y, hp, hq, hr⟩, he⟩
+    change (decode x, decode z) = (src, dst) at he
+    have hx := congrArg Prod.fst he
+    have hz := congrArg Prod.snd he
+    dsimp at hx hz
+    subst src
+    subst dst
+    exact ⟨⟨decode y, List.mem_map_of_mem hp, List.mem_map_of_mem hq⟩, List.mem_map_of_mem hr⟩
+  · rintro ⟨⟨mid, hp, hq⟩, hr⟩
+    obtain ⟨⟨x, y⟩, hxy, hdxy⟩ := List.mem_map.mp hp
+    obtain ⟨⟨y', z⟩, hyz, hdyz⟩ := List.mem_map.mp hq
+    obtain ⟨⟨x', z'⟩, hxz, hdxz⟩ := List.mem_map.mp hr
+    have hm : y = y' := hinj _ _ (hab _ hxy).2 (hbc _ hyz).1
+      ((congrArg Prod.snd hdxy).trans (congrArg Prod.fst hdyz).symm)
+    have hx : x = x' := hinj _ _ (hab _ hxy).1 (hac _ hxz).1
+      ((congrArg Prod.fst hdxy).trans (congrArg Prod.fst hdxz).symm)
+    have hz : z = z' := hinj _ _ (hbc _ hyz).2 (hac _ hxz).2
+      ((congrArg Prod.snd hdyz).trans (congrArg Prod.snd hdxz).symm)
+    subst y'
+    subst x'
+    subst z'
+    exact ⟨(x, z), ⟨y, hxy, hyz, hxz⟩, hdxz⟩
+
+/-- Completed output denotes the actual source triangle when each closed
+input relation was encoded exactly using the common finite carrier. -/
+theorem triangle_source_spec (vertices : Usize) (ab bc ac : Slice Fact) (budget : Usize)
+    (decode : Usize → RwLog.GTerm)
+    (hinj : ∀ x y, x.val < vertices.val → y.val < vertices.val → decode x = decode y → x = y)
+    {P : RwLog.Program} {a b c : RwLog.Rel}
+    (ha : P.pairs a = {p | p ∈ ab.val.map (decodeFact decode)})
+    (hb : P.pairs b = {p | p ∈ bc.val.map (decodeFact decode)})
+    (hc : P.pairs c = {p | p ∈ ac.val.map (decodeFact decode)}) :
+    finite_closure.triangle vertices ab bc ac budget ⦃ out =>
+      match out with
+      | .Complete facts => P.pairs (.and (.seq a b) c) = {p | p ∈ facts.val.map (decodeFact decode)}
+      | .InvalidVertex | .InsufficientCapacity => True ⦄ := by
+  refine WP.spec_mono (triangle_outcome_spec vertices ab bc ac budget) ?_
+  intro out hout
+  cases out with
+  | Complete facts =>
+    obtain ⟨_, ⟨hva, hvb, hvc⟩, _, he⟩ := hout
+    change (P.pairs a).comp (P.pairs b) ∩ P.pairs c = _
+    rw [ha, hb, hc]
+    ext p
+    exact (map_triangle_iff decode hinj hva hvb hvc p).symm.trans (by
+      simp only [Set.mem_ofPred_eq, List.mem_map, he])
+  | InvalidVertex | InsufficientCapacity => trivial
+
+
 end RwLogVerified.FiniteClosure

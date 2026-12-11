@@ -127,9 +127,125 @@ pub fn saturate(
     Completion::Complete(saturate_rows(vertices, &rows, seeds, slots))
 }
 
+fn mark_closing_facts(vertices: usize, facts: &[Fact], seen: &mut [bool]) {
+    let mut index = 0;
+    while index < facts.len() {
+        let (x, z) = facts[index];
+        seen[x * vertices + z] = true;
+        index += 1;
+    }
+}
+
+fn triangle_candidates(
+    vertices: usize,
+    x: usize,
+    key: usize,
+    choices: &[usize],
+    closing: &[bool],
+    seen: &mut [bool],
+    result: &mut Vec<Fact>,
+) {
+    let mut index = 0;
+    while index < choices.len() {
+        let z = choices[index];
+        if closing[key * vertices + z] {
+            publish(vertices, (x, z), seen, result);
+        }
+        index += 1;
+    }
+}
+
+fn triangle_rows(
+    vertices: usize,
+    ab: &[Fact],
+    bc_rows: &[Vec<usize>],
+    ac_rows: &[Vec<usize>],
+    bc_contains: &[bool],
+    ac_contains: &[bool],
+    slots: usize,
+) -> Vec<Fact> {
+    let mut seen = empty_membership(slots);
+    let mut answers = Vec::new();
+    let mut index = 0;
+    while index < ab.len() {
+        let (x, y) = ab[index];
+        let from_y = &bc_rows[y];
+        let from_x = &ac_rows[x];
+        if from_y.len() <= from_x.len() {
+            triangle_candidates(vertices, x, x, from_y, ac_contains, &mut seen, &mut answers);
+        } else {
+            triangle_candidates(vertices, x, y, from_x, bc_contains, &mut seen, &mut answers);
+        }
+        index += 1;
+    }
+    answers
+}
+
+/// Project a finite triangle onto its first and last coordinates. All
+/// vertices must lie in the indicated finite carrier and the capacity
+/// bounds each dense membership table.
+pub fn triangle(
+    vertices: usize,
+    ab: &[Fact],
+    bc: &[Fact],
+    ac: &[Fact],
+    pair_capacity: usize,
+) -> Completion {
+    if !fits_capacity(vertices, pair_capacity) {
+        return Completion::InsufficientCapacity;
+    }
+    let slots = vertices * vertices;
+    if slots > MAX_PAIR_SLOTS {
+        return Completion::InsufficientCapacity;
+    }
+    if !valid_facts(ab, vertices) || !valid_facts(bc, vertices) || !valid_facts(ac, vertices) {
+        return Completion::InvalidVertex;
+    }
+
+    let bc_rows = adjacency(vertices, bc);
+    let ac_rows = adjacency(vertices, ac);
+    let mut bc_contains = empty_membership(slots);
+    let mut ac_contains = empty_membership(slots);
+    mark_closing_facts(vertices, bc, &mut bc_contains);
+    mark_closing_facts(vertices, ac, &mut ac_contains);
+
+    Completion::Complete(triangle_rows(
+        vertices,
+        ab,
+        &bc_rows,
+        &ac_rows,
+        &bc_contains,
+        &ac_contains,
+        slots,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{saturate, Completion};
+    use super::{saturate, triangle, Completion};
+
+    #[test]
+    fn triangle_projects_join_keys_and_rejects_open_wedges() {
+        let ab = [(0, 1), (0, 2), (0, 1)];
+        let bc = [(1, 3), (2, 3), (2, 4)];
+        let ac = [(0, 3)];
+        assert_eq!(
+            triangle(5, &ab, &bc, &ac, 25),
+            Completion::Complete(vec![(0, 3)])
+        );
+        assert_eq!(
+            triangle(5, &ab, &bc, &[(0, 0)], 25),
+            Completion::Complete(vec![])
+        );
+        assert_eq!(
+            triangle(5, &ab, &bc, &[(0, 5)], 25),
+            Completion::InvalidVertex
+        );
+        assert_eq!(
+            triangle(5, &ab, &bc, &ac, 24),
+            Completion::InsufficientCapacity
+        );
+    }
 
     #[test]
     fn propagates_only_from_the_seeded_component() {

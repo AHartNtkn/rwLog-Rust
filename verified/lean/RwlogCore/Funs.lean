@@ -3269,6 +3269,227 @@ def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
   ok self.arena
 
+/-- [rwlog_core::finite_closure::mark_closing_facts]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 132:4-136:5 -/
+@[rust_loop_body]
+def finite_closure.mark_closing_facts_loop.body
+  (vertices : Std.Usize) (facts : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (index : Std.Usize) :
+  Result (ControlFlow ((Slice Bool) × Std.Usize) (Slice Bool))
+  := do
+  let i := Slice.len facts
+  if index < i
+  then
+    let p ← Slice.index_usize facts index
+    let (x, _) := p
+    let (_, z) := p
+    let i1 ← x * vertices
+    let i2 ← i1 + z
+    let s ← Slice.update seen i2 true
+    let index1 ← index + 1#usize
+    ok (cont (s, index1))
+  else ok (done seen)
+
+/-- [rwlog_core::finite_closure::mark_closing_facts]: loop 0:
+    Source: 'src/finite_closure.rs', lines 132:4-136:5 -/
+@[rust_loop]
+def finite_closure.mark_closing_facts_loop
+  (vertices : Std.Usize) (facts : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) (index : Std.Usize) :
+  Result (Slice Bool)
+  := do
+  loop
+    (fun (seen1, index1) => finite_closure.mark_closing_facts_loop.body
+      vertices facts seen1 index1)
+    (seen, index)
+
+/-- [rwlog_core::finite_closure::mark_closing_facts]:
+    Source: 'src/finite_closure.rs', lines 130:0-137:1 -/
+@[reducible]
+def finite_closure.mark_closing_facts
+  (vertices : Std.Usize) (facts : Slice (Std.Usize × Std.Usize))
+  (seen : Slice Bool) :
+  Result (Slice Bool)
+  := do
+  finite_closure.mark_closing_facts_loop vertices facts seen 0#usize
+
+/-- [rwlog_core::finite_closure::triangle_candidates]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 149:4-155:5 -/
+@[rust_loop_body]
+def finite_closure.triangle_candidates_loop.body
+  (vertices : Std.Usize) (x : Std.Usize) (key : Std.Usize)
+  (choices : Slice Std.Usize) (closing : Slice Bool) (seen : Slice Bool)
+  (result : alloc.vec.Vec (Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result (ControlFlow ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))
+    × Std.Usize) ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize))))
+  := do
+  let i := Slice.len choices
+  if index < i
+  then
+    let z ← Slice.index_usize choices index
+    let i1 ← key * vertices
+    let i2 ← i1 + z
+    let b ← Slice.index_usize closing i2
+    let (seen1, result1) ←
+      if b
+      then finite_closure.publish vertices (x, z) seen result
+      else ok (seen, result)
+    let index1 ← index + 1#usize
+    ok (cont (seen1, result1, index1))
+  else ok (done (seen, result))
+
+/-- [rwlog_core::finite_closure::triangle_candidates]: loop 0:
+    Source: 'src/finite_closure.rs', lines 149:4-155:5 -/
+@[rust_loop]
+def finite_closure.triangle_candidates_loop
+  (vertices : Std.Usize) (x : Std.Usize) (key : Std.Usize)
+  (choices : Slice Std.Usize) (closing : Slice Bool) (seen : Slice Bool)
+  (result : alloc.vec.Vec (Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  loop
+    (fun (seen1, result1, index1) =>
+      finite_closure.triangle_candidates_loop.body vertices x key choices
+      closing seen1 result1 index1)
+    (seen, result, index)
+
+/-- [rwlog_core::finite_closure::triangle_candidates]:
+    Source: 'src/finite_closure.rs', lines 139:0-156:1 -/
+@[reducible]
+def finite_closure.triangle_candidates
+  (vertices : Std.Usize) (x : Std.Usize) (key : Std.Usize)
+  (choices : Slice Std.Usize) (closing : Slice Bool) (seen : Slice Bool)
+  (result : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  finite_closure.triangle_candidates_loop vertices x key choices closing seen
+    result 0#usize
+
+/-- [rwlog_core::finite_closure::triangle_rows]: loop body 0:
+    Source: 'src/finite_closure.rs', lines 170:4-180:5 -/
+@[rust_loop_body]
+def finite_closure.triangle_rows_loop.body
+  (vertices : Std.Usize) (ab : Slice (Std.Usize × Std.Usize))
+  (bc_rows : Slice (alloc.vec.Vec Std.Usize))
+  (ac_rows : Slice (alloc.vec.Vec Std.Usize)) (bc_contains : Slice Bool)
+  (ac_contains : Slice Bool) (seen : alloc.vec.Vec Bool)
+  (answers : alloc.vec.Vec (Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Bool) × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize)) × Std.Usize) (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let i := Slice.len ab
+  if index < i
+  then
+    let p ← Slice.index_usize ab index
+    let (x, _) := p
+    let (_, y) := p
+    let from_y ← Slice.index_usize bc_rows y
+    let from_x ← Slice.index_usize ac_rows x
+    let i1 := alloc.vec.Vec.len from_y
+    let i2 := alloc.vec.Vec.len from_x
+    let (seen1, answers1) ←
+      if i1 <= i2
+      then
+        do
+        let s := alloc.vec.Vec.deref from_y
+        let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+        let (s2, answers2) ←
+          finite_closure.triangle_candidates vertices x x s ac_contains s1
+            answers
+        let seen2 := deref_mut_back s2
+        ok (seen2, answers2)
+      else
+        do
+        let s := alloc.vec.Vec.deref from_x
+        let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut seen)
+        let (s2, answers2) ←
+          finite_closure.triangle_candidates vertices x y s bc_contains s1
+            answers
+        let seen2 := deref_mut_back s2
+        ok (seen2, answers2)
+    let index1 ← index + 1#usize
+    ok (cont (seen1, answers1, index1))
+  else ok (done answers)
+
+/-- [rwlog_core::finite_closure::triangle_rows]: loop 0:
+    Source: 'src/finite_closure.rs', lines 170:4-180:5 -/
+@[rust_loop]
+def finite_closure.triangle_rows_loop
+  (vertices : Std.Usize) (ab : Slice (Std.Usize × Std.Usize))
+  (bc_rows : Slice (alloc.vec.Vec Std.Usize))
+  (ac_rows : Slice (alloc.vec.Vec Std.Usize)) (bc_contains : Slice Bool)
+  (ac_contains : Slice Bool) (seen : alloc.vec.Vec Bool)
+  (answers : alloc.vec.Vec (Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun (seen1, answers1, index1) => finite_closure.triangle_rows_loop.body
+      vertices ab bc_rows ac_rows bc_contains ac_contains seen1 answers1
+      index1)
+    (seen, answers, index)
+
+/-- [rwlog_core::finite_closure::triangle_rows]:
+    Source: 'src/finite_closure.rs', lines 158:0-182:1 -/
+def finite_closure.triangle_rows
+  (vertices : Std.Usize) (ab : Slice (Std.Usize × Std.Usize))
+  (bc_rows : Slice (alloc.vec.Vec Std.Usize))
+  (ac_rows : Slice (alloc.vec.Vec Std.Usize)) (bc_contains : Slice Bool)
+  (ac_contains : Slice Bool) (slots : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  let seen ← finite_closure.empty_membership slots
+  finite_closure.triangle_rows_loop vertices ab bc_rows ac_rows bc_contains
+    ac_contains seen (alloc.vec.Vec.new (Std.Usize × Std.Usize)) 0#usize
+
+/-- [rwlog_core::finite_closure::triangle]:
+    Source: 'src/finite_closure.rs', lines 187:0-221:1
+    Visibility: public -/
+def finite_closure.triangle
+  (vertices : Std.Usize) (ab : Slice (Std.Usize × Std.Usize))
+  (bc : Slice (Std.Usize × Std.Usize)) (ac : Slice (Std.Usize × Std.Usize))
+  (pair_capacity : Std.Usize) :
+  Result finite_closure.Completion
+  := do
+  let b ← finite_closure.fits_capacity vertices pair_capacity
+  if b
+  then
+    let slots ← vertices * vertices
+    let i ← finite_closure.MAX_PAIR_SLOTS
+    if slots > i
+    then ok finite_closure.Completion.InsufficientCapacity
+    else
+      let b1 ← finite_closure.valid_facts ab vertices
+      if b1
+      then
+        let b2 ← finite_closure.valid_facts bc vertices
+        if b2
+        then
+          let b3 ← finite_closure.valid_facts ac vertices
+          if b3
+          then
+            let bc_rows ← finite_closure.adjacency vertices bc
+            let ac_rows ← finite_closure.adjacency vertices ac
+            let bc_contains ← finite_closure.empty_membership slots
+            let (s, deref_mut_back) ←
+              lift (alloc.vec.Vec.deref_mut bc_contains)
+            let s1 ← finite_closure.mark_closing_facts vertices bc s
+            let (s2, deref_mut_back1) ←
+              lift (alloc.vec.Vec.deref_mut bc_contains)
+            let s3 ← finite_closure.mark_closing_facts vertices ac s2
+            let s4 := alloc.vec.Vec.deref bc_rows
+            let s5 := alloc.vec.Vec.deref ac_rows
+            let bc_contains1 := deref_mut_back s1
+            let s6 := alloc.vec.Vec.deref bc_contains1
+            let ac_contains := deref_mut_back1 s3
+            let s7 := alloc.vec.Vec.deref ac_contains
+            let v ←
+              finite_closure.triangle_rows vertices ab s4 s5 s6 s7 slots
+            ok (finite_closure.Completion.Complete v)
+          else ok finite_closure.Completion.InvalidVertex
+        else ok finite_closure.Completion.InvalidVertex
+      else ok finite_closure.Completion.InvalidVertex
+  else ok finite_closure.Completion.InsufficientCapacity
+
 /-- [rwlog_core::finite_factors::{impl core::clone::Clone for rwlog_core::finite_factors::BoolDomain}::clone]:
     Source: 'src/finite_factors.rs', lines 5:9-5:14
     Visibility: public -/
@@ -5668,22 +5889,149 @@ def producer_streams.Store.read
       let v := index_mut_back r2
       ok (r1, { self with readers := v })
 
-/-- [rwlog_core::search::finish_round]:
-    Source: 'src/search.rs', lines 48:0-80:1 -/
-def search.finish_round
-  (unfolding : eval.Unfolding) (query : eval.Expr) (depth : Std.Usize)
-  (flags : alloc.vec.Vec Bool) (answers : eval.Answers) (closed : Bool) :
-  Result search.SearchStep
+/-- [rwlog_core::required_schedule::{impl core::clone::Clone for rwlog_core::required_schedule::Policy}::clone]:
+    Source: 'src/required_schedule.rs', lines 11:9-11:14
+    Visibility: public -/
+def required_schedule.Policy.Insts.CoreCloneClone.clone
+  (self : required_schedule.Policy) : Result required_schedule.Policy := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::required_schedule::{impl core::clone::Clone for rwlog_core::required_schedule::Policy}]
+    Source: 'src/required_schedule.rs', lines 11:9-11:14 -/
+@[reducible]
+def required_schedule.Policy.Insts.CoreCloneClone : core.clone.Clone
+  required_schedule.Policy := {
+  clone := required_schedule.Policy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::required_schedule::{impl core::marker::Copy for rwlog_core::required_schedule::Policy}]
+    Source: 'src/required_schedule.rs', lines 11:16-11:20 -/
+@[reducible]
+def required_schedule.Policy.Insts.CoreMarkerCopy : core.marker.Copy
+  required_schedule.Policy := {
+  cloneInst := required_schedule.Policy.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::required_schedule::{impl core::clone::Clone for rwlog_core::required_schedule::PreviewMode}::clone]:
+    Source: 'src/required_schedule.rs', lines 17:9-17:14
+    Visibility: public -/
+def required_schedule.PreviewMode.Insts.CoreCloneClone.clone
+  (self : required_schedule.PreviewMode) :
+  Result required_schedule.PreviewMode
   := do
-  if closed
-  then ok (search.SearchStep.Complete depth answers unfolding)
-  else
-    if depth = core.num.Usize.MAX
-    then ok (search.SearchStep.DepthLimit depth answers unfolding)
-    else
-      let i ← depth + 1#usize
-      ok (search.SearchStep.Emitted depth answers
-        { unfolding, query, depth := i, flags })
+  ok self
+
+/-- Trait implementation: [rwlog_core::required_schedule::{impl core::clone::Clone for rwlog_core::required_schedule::PreviewMode}]
+    Source: 'src/required_schedule.rs', lines 17:9-17:14 -/
+@[reducible]
+def required_schedule.PreviewMode.Insts.CoreCloneClone : core.clone.Clone
+  required_schedule.PreviewMode := {
+  clone := required_schedule.PreviewMode.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::required_schedule::{impl core::marker::Copy for rwlog_core::required_schedule::PreviewMode}]
+    Source: 'src/required_schedule.rs', lines 17:16-17:20 -/
+@[reducible]
+def required_schedule.PreviewMode.Insts.CoreMarkerCopy : core.marker.Copy
+  required_schedule.PreviewMode := {
+  cloneInst := required_schedule.PreviewMode.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::required_schedule::copy_query]:
+    Source: 'src/required_schedule.rs', lines 47:0-57:1 -/
+def required_schedule.copy_query (expr : eval.Expr) : Result eval.Expr := do
+  match expr with
+  | eval.Expr.Zero => ok eval.Expr.Zero
+  | eval.Expr.Span _ => ok expr
+  | eval.Expr.Or a b =>
+    let e ← required_schedule.copy_query a
+    let e1 ← required_schedule.copy_query b
+    ok (eval.Expr.Or e e1)
+  | eval.Expr.Seq a b =>
+    let e ← required_schedule.copy_query a
+    let e1 ← required_schedule.copy_query b
+    ok (eval.Expr.Seq e e1)
+  | eval.Expr.And a b =>
+    let e ← required_schedule.copy_query a
+    let e1 ← required_schedule.copy_query b
+    ok (eval.Expr.And e e1)
+  | eval.Expr.Conv inner =>
+    let e ← required_schedule.copy_query inner
+    ok (eval.Expr.Conv e)
+  | eval.Expr.Call _ => ok expr
+partial_fixpoint
+
+/-- [rwlog_core::required_schedule::preview_tick]:
+    Source: 'src/required_schedule.rs', lines 59:0-95:1 -/
+def required_schedule.preview_tick
+  (preview : required_schedule.Preview) :
+  Result required_schedule.Preview
+  := do
+  match preview.mode with
+  | required_schedule.PreviewMode.Run =>
+    match preview.pending with
+    | required_schedule.Agenda.Empty => ok preview
+    | required_schedule.Agenda.Entry node rest =>
+      match node with
+      | eval.Expr.Zero => ok { preview with pending := rest }
+      | eval.Expr.Span _ => ok { preview with pending := rest }
+      | eval.Expr.Or left right =>
+        ok
+          {
+            preview
+              with
+              pending :=
+                (required_schedule.Agenda.Entry
+                  left
+                  (required_schedule.Agenda.Entry
+                  right
+                  rest))
+          }
+      | eval.Expr.Seq left right =>
+        ok
+          {
+            pending :=
+              (required_schedule.Agenda.Entry
+                left
+                (required_schedule.Agenda.Entry
+                right
+                rest)),
+            inventory := { preview.inventory with contains_sequence := true },
+            mode := required_schedule.PreviewMode.Run
+          }
+      | eval.Expr.And left right =>
+        ok
+          {
+            pending :=
+              (required_schedule.Agenda.Entry
+                left
+                (required_schedule.Agenda.Entry
+                right
+                rest)),
+            inventory :=
+              { preview.inventory with contains_conjunction := true },
+            mode := required_schedule.PreviewMode.Run
+          }
+      | eval.Expr.Conv body =>
+        ok
+          { preview with pending := (required_schedule.Agenda.Entry body rest)
+          }
+      | eval.Expr.Call index =>
+        ok
+          {
+            pending := rest,
+            inventory :=
+              {
+                preview.inventory
+                  with
+                  calls :=
+                    (required_schedule.Calls.Entry
+                      index
+                      preview.inventory.calls)
+              },
+            mode := required_schedule.PreviewMode.Run
+          }
+  | required_schedule.PreviewMode.Paused => ok preview
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::new]:
     Source: 'src/search.rs', lines 83:4-91:5
@@ -5707,15 +6055,58 @@ def search.Search.new_checked
     ok (search.SearchInit.Ready s)
   else ok (search.SearchInit.Invalid unfolding1)
 
-/-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
-    Source: 'src/search.rs', lines 105:4-114:5
+/-- [rwlog_core::required_schedule::{rwlog_core::required_schedule::ScheduledSearch}::start]:
+    Source: 'src/required_schedule.rs', lines 134:4-158:5
     Visibility: public -/
-def search.Search.advance
-  (self : search.Search) : Result search.SearchStep := do
-  let s := alloc.vec.Vec.deref self.flags
-  let ((answers, closed), unfolding) ←
-    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
-  search.finish_round unfolding self.query self.depth self.flags answers closed
+def required_schedule.ScheduledSearch.start
+  (unfolding : eval.Unfolding) (query : eval.Expr)
+  (policy : required_schedule.Policy)
+  (preview_mode : required_schedule.PreviewMode) :
+  Result required_schedule.Init
+  := do
+  let preview_query ← required_schedule.copy_query query
+  let si ← search.Search.new_checked unfolding query
+  match si with
+  | search.SearchInit.Ready required =>
+    ok (required_schedule.Init.Ready
+      {
+        required,
+        policy,
+        preview :=
+          {
+            pending :=
+              (required_schedule.Agenda.Entry
+                preview_query
+                required_schedule.Agenda.Empty),
+            inventory :=
+              {
+                calls := required_schedule.Calls.Empty,
+                contains_sequence := false,
+                contains_conjunction := false
+              },
+            mode := preview_mode
+          },
+        slot := 0#usize
+      })
+  | search.SearchInit.Invalid snapshot =>
+    ok (required_schedule.Init.Invalid snapshot)
+
+/-- [rwlog_core::search::finish_round]:
+    Source: 'src/search.rs', lines 48:0-80:1 -/
+def search.finish_round
+  (unfolding : eval.Unfolding) (query : eval.Expr) (depth : Std.Usize)
+  (flags : alloc.vec.Vec Bool) (answers : eval.Answers) (closed : Bool) :
+  Result search.SearchStep
+  := do
+  if closed
+  then ok (search.SearchStep.Complete depth answers unfolding)
+  else
+    if depth = core.num.Usize.MAX
+    then ok (search.SearchStep.DepthLimit depth answers unfolding)
+    else
+      let i ← depth + 1#usize
+      ok (search.SearchStep.Emitted depth answers
+        { unfolding, query, depth := i, flags })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_pinned]:
     Source: 'src/search.rs', lines 117:4-126:5
@@ -5783,6 +6174,72 @@ def search.Search.advance_word
       search.Search.advance_planned { self with unfolding } pair_capacity
     | word_plan.Decision.CapacityLimit =>
       search.Search.advance_planned { self with unfolding } pair_capacity
+
+/-- [rwlog_core::required_schedule::{rwlog_core::required_schedule::ScheduledSearch}::tick]:
+    Source: 'src/required_schedule.rs', lines 162:4-221:5
+    Visibility: public -/
+def required_schedule.ScheduledSearch.tick
+  (self : required_schedule.ScheduledSearch) :
+  Result required_schedule.Slot
+  := do
+  if self.slot = core.num.Usize.MAX
+  then ok (required_schedule.Slot.SlotLimit self)
+  else
+    let (owner, _) ← portfolio.select self.slot
+    let next_slot ← self.slot + 1#usize
+    if owner = 0#usize
+    then
+      let (policy, event) ←
+        match self.policy with
+        | required_schedule.Policy.Planned capacity =>
+          do
+          let event1 ← search.Search.advance_planned self.required capacity
+          ok (self.policy, event1)
+        | required_schedule.Policy.Word symbols capacity =>
+          do
+          let event1 ←
+            search.Search.advance_word self.required symbols capacity
+          ok (self.policy, event1)
+      match event with
+      | search.SearchStep.Emitted depth answers next =>
+        ok (required_schedule.Slot.Emitted depth answers
+          { self with required := next, policy, slot := next_slot })
+      | search.SearchStep.Complete depth answers unfolding =>
+        ok (required_schedule.Slot.Complete depth answers unfolding)
+      | search.SearchStep.DepthLimit depth answers unfolding =>
+        ok (required_schedule.Slot.DepthLimit depth answers unfolding)
+    else
+      let p ← required_schedule.preview_tick self.preview
+      ok (required_schedule.Slot.Speculated
+        { self with preview := p, slot := next_slot })
+
+/-- [rwlog_core::required_schedule::{rwlog_core::required_schedule::ScheduledSearch}::inventory]:
+    Source: 'src/required_schedule.rs', lines 223:4-228:5
+    Visibility: public -/
+def required_schedule.ScheduledSearch.inventory
+  (self : required_schedule.ScheduledSearch) :
+  Result (Option required_schedule.Inventory)
+  := do
+  match self.preview.pending with
+  | required_schedule.Agenda.Empty => ok (some self.preview.inventory)
+  | required_schedule.Agenda.Entry _ _ => ok none
+
+/-- [rwlog_core::required_schedule::{rwlog_core::required_schedule::ScheduledSearch}::into_search]:
+    Source: 'src/required_schedule.rs', lines 230:4-232:5
+    Visibility: public -/
+def required_schedule.ScheduledSearch.into_search
+  (self : required_schedule.ScheduledSearch) : Result search.Search := do
+  ok self.required
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
+    Source: 'src/search.rs', lines 105:4-114:5
+    Visibility: public -/
+def search.Search.advance
+  (self : search.Search) : Result search.SearchStep := do
+  let s := alloc.vec.Vec.deref self.flags
+  let ((answers, closed), unfolding) ←
+    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
+  search.finish_round unfolding self.query self.depth self.flags answers closed
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::inspect]:
     Source: 'src/search.rs', lines 163:4-165:5

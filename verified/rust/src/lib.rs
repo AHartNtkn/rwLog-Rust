@@ -14,6 +14,7 @@ pub mod portfolio;
 pub mod producer_streams;
 pub mod productivity;
 pub mod productivity_infer;
+pub mod required_schedule;
 pub mod search;
 pub mod source_validation;
 pub mod sort_decision;
