@@ -68,3 +68,4 @@ import RwLog.Optimized.PrefixJoin
 import RwLog.Optimized.TreeAutomata
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.EquivalencePartition
+import RwLog.Optimized.SortAutomata

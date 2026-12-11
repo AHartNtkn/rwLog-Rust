@@ -541,3 +541,18 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.EquivalencePartition.members_nodup' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.EquivalencePartition.members_nodup
+
+/-- info: 'RwLog.Optimized.ClosureLinearization.replace_with_linear_wellFormed' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ClosureLinearization.replace_with_linear_wellFormed
+
+/-- info: 'RwLog.Optimized.SortAutomata.accepts_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.accepts_exact
+
+/-- info: 'RwLog.Optimized.SortAutomata.tryCompile_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.tryCompile_spec
+
+/-- info: 'RwLog.Optimized.SortAutomata.tryEmpty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.tryEmpty_spec
+
+/-- info: 'RwLog.Optimized.SortAutomata.Examples.unseeded_cycle_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.Examples.unseeded_cycle_empty

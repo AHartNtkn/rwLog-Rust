@@ -179,4 +179,48 @@ theorem replace_with_linear (P : Program) (key : Name) (seed query : Rel)
     rfl hbody (replaceBody_key P _ hk)
     (fun _ => replaceBody_other P _) query
 
+private theorem replaceBody_dependencies {Item : Type} (collect : Rel → List Item)
+    (empty : collect .zero = []) (P : Program) (key : Name) (newBody : Rel)
+    (covered : collect newBody ⊆ collect (P.body key)) :
+    ((replaceBody P key newBody).defs.flatMap fun d => collect d.2) ⊆
+      (P.defs.flatMap fun d => collect d.2) := by
+  intro item hin
+  obtain ⟨d, hd, hitem⟩ := List.mem_flatMap.mp hin
+  obtain ⟨old, hold, rfl⟩ := List.mem_map.mp hd
+  by_cases he : old.1 = key
+  · have hbody := covered (by simpa [he] using hitem)
+    unfold ProgramOf.body at hbody
+    cases hlookup : P.defs.lookup key with
+    | none => simp [hlookup, empty] at hbody
+    | some body =>
+      obtain ⟨before, after, hdefs, _⟩ := List.lookup_eq_some_iff.mp hlookup
+      refine List.mem_flatMap.mpr ⟨(key, body), ?_, ?_⟩
+      · rw [hdefs]
+        exact List.mem_append_right _ (List.mem_cons_self ..)
+      · simpa [hlookup] using hbody
+  · exact List.mem_flatMap.mpr ⟨old, hold, by simpa [he] using hitem⟩
+
+/-- The rewrite preserves well-formedness and introduces no new
+definitions, call names, spans, or sort declarations. -/
+theorem replace_with_linear_wellFormed {P : Program} {q seed : Rel} {key : Name}
+    (wf : P.WellFormed q) (hbody : P.body key = binaryBody key seed) :
+    (replaceBody P key (linearBody key seed)).WellFormed q := by
+  obtain ⟨hnames, hcalls, hsorts, hspans⟩ := wf
+  refine ⟨by simpa only [replaceBody_names] using hnames, ?_, hsorts, ?_⟩
+  · have hcovered : (linearBody key seed).calls ⊆ (P.body key).calls := by
+      rw [hbody]
+      intro name hn
+      simpa [linearBody, binaryBody, RelOf.calls, or_assoc] using hn
+    intro name hn
+    rw [replaceBody_names]
+    exact hcalls name (List.mem_append.mpr ((List.mem_append.mp hn).imp_right
+      (fun h => replaceBody_dependencies RelOf.calls rfl P key _ hcovered h)))
+  · have hcovered : (linearBody key seed).spans ⊆ (P.body key).spans := by
+      rw [hbody]
+      intro s hs
+      simpa [linearBody, binaryBody, RelOf.spans] using hs
+    intro s hs
+    exact hspans s (List.mem_append.mpr ((List.mem_append.mp hs).imp_right
+      (fun h => replaceBody_dependencies RelOf.spans rfl P key _ hcovered h)))
+
 end RwLog.Optimized.ClosureLinearization
