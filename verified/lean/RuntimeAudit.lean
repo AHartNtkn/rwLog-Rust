@@ -107,3 +107,6 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRoutes.pair_progress_of_service' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_progress_of_service
+
+/-- info: 'RwLogAnswers.finite_native_join_match' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.finite_native_join_match
