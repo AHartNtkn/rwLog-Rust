@@ -432,6 +432,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.owns_registered' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.owns_registered
 
+/-- info: 'RwLogVerified.RuntimeSnapshot.register_preserves_observations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.register_preserves_observations
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.registered_root_readout' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.registered_root_readout
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.observe_published' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_published
 

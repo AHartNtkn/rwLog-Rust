@@ -37,6 +37,67 @@ def Owns (identify : Usize → GTerm) (tables : List TableRead) (id : Nat) (targ
   ∀ (place : Nat) (table : TableRead),
     tables[place]? = some table → demandOf identify table = target → place = id
 
+theorem observe_register_empty {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : Slice Node} {tables : List TableRead} {fresh : TableRead} (vacant : fresh.rows = [])
+    (target : Demand) (σ : Assignment) :
+    Observes sorts names identify arena (tables ++ [fresh]) target σ ↔
+      Observes sorts names identify arena tables target σ := by
+  constructor
+  · rintro ⟨id, table, read, same, found⟩
+    by_cases earlier : id < tables.length
+    · exact ⟨id, table, (List.getElem?_append_left earlier).symm ▸ read, same, found⟩
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt earlier)] at read
+      cases index : id - tables.length with
+      | zero =>
+        simp only [index, List.getElem?_cons_zero, Option.some.injEq] at read
+        subst table
+        simp [ObservesRows, vacant] at found
+      | succ n => simp [index] at read
+  · rintro ⟨id, table, stored, same, found⟩
+    have earlier := (List.getElem?_eq_some_iff.mp stored).1
+    exact ⟨id, table, (List.getElem?_append_left earlier).trans stored, same, found⟩
+
+open rwlog_agenda
+open alloc.vec (Vec)
+
+/-- Reusing a table, failing to admit one, or installing a vacant producer
+all preserve the current observations. The fresh producer's activation
+may publish rows in a later scheduler step. -/
+theorem register_preserves_observations {Table Index Work Queue : Type}
+    (copy : core.marker.Copy rwlog_graph.activation.Demand)
+    (entries : registry.TableEntry Table rwlog_graph.activation.Demand) (read : Table → TableRead)
+    (entry : RuntimeRegistry.EntryLaws entries (TableRead.demand ∘ read) (fun table => (read table).rows = []))
+    (directory : registry.DemandMap Index rwlog_graph.activation.Demand)
+    (view : Index → rwlog_graph.activation.Demand → Option Usize)
+    (maps : RuntimeRegistry.MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (fifo : queue.Fifo Queue (queue.Ticketed Work)) (queueView : Queue → List (queue.Ticketed Work))
+    (fifoLaw : RuntimeQueue.FifoAt fifo queueView) (key : rwlog_graph.activation.Demand) (tables : Vec Table)
+    (ids : Index) (owed : Usize) (pending : Queue) (ticket : U64)
+    (known : RuntimeRegistry.At (view ids) (tables.val.map (TableRead.demand ∘ read)))
+    (sorts : Sorts) (names : Nat → Sym) (identify : Usize → GTerm) (arena : Slice Node) :
+    registry.demand_active copy entries directory build fifo key tables ids owed pending ticket ⦃ out =>
+      ∀ target σ, Observes sorts names identify arena (out.2.1.val.map read) target σ ↔
+        Observes sorts names identify arena (tables.val.map read) target σ ⦄ := by
+  refine WP.spec_mono (RuntimeRegistry.demand_active_spec copy entries (TableRead.demand ∘ read)
+    (fun table => (read table).rows = []) entry directory view maps build purpose activates fifo queueView fifoLaw
+    key tables ids owed pending ticket known) ?_
+  rintro ⟨selected, installed, updated, charged, queued, issued⟩ event target σ
+  cases found : view ids key with
+  | some table =>
+    simp only [RuntimeRegistry.ActivationAt, found] at event
+    rw [show installed.val = tables.val from event.2.2.1]
+  | none =>
+    cases selected with
+    | none =>
+      simp only [RuntimeRegistry.ActivationAt, found] at event
+      rw [show installed.val = tables.val from event.2.1]
+    | some table =>
+      simp only [RuntimeRegistry.ActivationAt, found] at event
+      obtain ⟨fresh, _, vacant, added⟩ := event.2.2.2.1
+      rw [show installed.val = tables.val ++ [fresh] from added, List.map_append, List.map_singleton]
+      exact observe_register_empty vacant target σ
+
 /-- The native directory and canonical ground handles identify one physical
 table for each decoded, normalized demand. -/
 theorem owns_registered {identify : Usize → GTerm} {tables : List TableRead}
@@ -79,6 +140,25 @@ theorem observe_selected {sorts : Sorts} {names : Nat → Sym} {identify : Usize
     obtain rfl := owns place retained read same
     obtain rfl := Option.some.inj (stored.symm.trans read)
     exact found
+
+/-- The public reader uses the physical table installed for the unkeyed
+root, even when restricted instances of that instruction also exist. -/
+theorem registered_root_readout {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : Slice Node} {tables : List TableRead} {root : Nat} {id : Usize} {table : TableRead}
+    {directory : rwlog_graph.activation.Demand → Option Usize}
+    (registry : RuntimeRegistry.At directory (tables.map TableRead.demand))
+    (fits : tables.length ≤ 2^UScalarTy.Usize.numBits) (valid : Usize → Prop)
+    (keyAt : ∀ (place : Nat) (entry : TableRead), tables[place]? = some entry →
+      Normal entry.demand.key ∧ Grounds valid entry.demand.key)
+    (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
+    (stored : tables[id.val]? = some table) (atRoot : table.demand.instruction.val = root)
+    (unkeyed : table.demand.key = rwlog_graph.demand.GroundKey.EMPTY) (σ : Assignment) :
+    ObservesRows (meaning sorts arena names) table.rows σ ↔
+      Observes sorts names identify arena tables ⟨root, []⟩ σ := by
+  have demand : demandOf identify table = (⟨root, []⟩ : Demand) := by
+    simp [demandOf, atRoot, unkeyed, decodeBindings, RuntimeDemand.cells, rwlog_graph.demand.GroundKey.EMPTY]
+  rw [← demand]
+  exact observe_selected stored (owns_registered registry fits valid keyAt canonical stored) σ
 
 /-- Publishing changes exactly the selected producer's row observation.
 All observations of other demands still read the old table and arena. -/

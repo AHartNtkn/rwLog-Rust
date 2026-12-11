@@ -14,9 +14,9 @@ structure MapLaws {Key Index : Type} (operations : registry.DemandMap Index Key)
     view updated key = some table ∧ ∀ prior, prior ≠ key → view updated prior = view index prior ⦄
 
 structure EntryLaws {Key Table : Type} (operations : registry.TableEntry Table Key)
-    (demandOf : Table → Key) : Prop where
+    (demandOf : Table → Key) (initialized : Table → Prop) : Prop where
   reserve : ∀ tables, operations.reserve_one tables ⦃ result => result.2.val = tables.val ⦄
-  empty : ∀ key, operations.empty key ⦃ table => demandOf table = key ⦄
+  empty : ∀ key, operations.empty key ⦃ table => demandOf table = key ∧ initialized table ⦄
 
 def At {Key : Type} (view : Key → Option Usize) (demands : List Key) : Prop :=
   ∀ key table, view key = some table ↔ demands[table.val]? = some key
@@ -60,7 +60,7 @@ theorem append_directory {Key : Type} {before after : Key → Option Usize} {dem
     simp [fresh]
 
 def ResolvedAt {Key Table Index : Type} (view : Index → Key → Option Usize)
-    (demandOf : Table → Key) (key : Key) (tables : Vec Table) (ids : Index)
+    (demandOf : Table → Key) (initialized : Table → Prop) (key : Key) (tables : Vec Table) (ids : Index)
     (activations : Usize) (ticket : U64) (out : Option registry.Resolved × Vec Table × Index) : Prop :=
   At (view out.2.2) (out.2.1.val.map demandOf) ∧
   match out.1 with
@@ -70,18 +70,19 @@ def ResolvedAt {Key Table Index : Type} (view : Index → Key → Option Usize)
   | some (.Opened table owed) =>
     view ids key = none ∧ view out.2.2 key = some table ∧ table.val = tables.val.length ∧
       owed.val = activations.val + 1 ∧ ticket.val < U64.max ∧
-      ∃ new, demandOf new = key ∧ out.2.1.val = tables.val ++ [new]
+      ∃ new, demandOf new = key ∧ initialized new ∧ out.2.1.val = tables.val ++ [new]
 
 /-- The native demand allocator preserves the bijection between descriptors
 and physical table IDs. A fresh allocation keeps every prior table and
 reserves exactly one activation with an available ticket. -/
 theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
-    (entries : registry.TableEntry Table Key) (demandOf : Table → Key) (entry : EntryLaws entries demandOf)
+    (entries : registry.TableEntry Table Key) (demandOf : Table → Key)
+    (initialized : Table → Prop) (entry : EntryLaws entries demandOf initialized)
     (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
     (maps : MapLaws directory view) (key : Key) (tables : Vec Table) (ids : Index)
     (activations : Usize) (ticket : U64) (known : At (view ids) (tables.val.map demandOf)) :
     registry.demand copy entries directory key tables ids activations ticket ⦃ out =>
-      ResolvedAt view demandOf key tables ids activations ticket out ⦄ := by
+      ResolvedAt view demandOf initialized key tables ids activations ticket out ⦄ := by
   unfold registry.demand
   refine WP.spec_bind (maps.find ids key) ?_
   intro found exactRead
@@ -116,15 +117,15 @@ theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
           rintro ⟨tablesReserved, reservedTables⟩ retainedTables
           change reservedTables.val = tables.val at retainedTables
           change (if tablesReserved = true then _ else _) ⦃ out =>
-            ResolvedAt view demandOf key tables ids activations ticket out ⦄
+            ResolvedAt view demandOf initialized key tables ids activations ticket out ⦄
           split
           · refine WP.spec_bind (maps.reserve ids) ?_
             rintro ⟨mapReserved, reservedIds⟩ retainedIds
             change view reservedIds = view ids at retainedIds
             change (if mapReserved = true then _ else _) ⦃ out =>
-              ResolvedAt view demandOf key tables ids activations ticket out ⦄
+              ResolvedAt view demandOf initialized key tables ids activations ticket out ⦄
             split
-            · step with entry.empty key as ⟨new, descriptor⟩
+            · step with entry.empty key as ⟨new, descriptor, initializedTable⟩
               step with maps.record reservedIds key tables.len as ⟨updated, issued, older⟩
               have spare : reservedTables.val.length < Usize.max := by rwa [retainedTables]
               step with Vec.push_spec reservedTables new spare as ⟨after, appended⟩
@@ -133,13 +134,14 @@ theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
                 rw [afterTables, List.map_append, List.map_singleton, descriptor]
                 exact append_directory known exactRead.symm issued (by simp) (by simpa [retainedIds] using older)
               exact ⟨newRegistry, exactRead.symm, issued, Vec.len_val _, one, ticketBound,
-                new, descriptor, afterTables⟩
+                new, descriptor, initializedTable, afterTables⟩
             · exact (WP.spec_ok _).mpr
                 ⟨by simpa [retainedTables, retainedIds] using known, exactRead.symm, retainedTables, retainedIds⟩
           · exact (WP.spec_ok _).mpr ⟨by simpa [retainedTables] using known, exactRead.symm, retainedTables, rfl⟩
 
 def ActivationAt {Key Table Index Work Queue : Type} (view : Index → Key → Option Usize)
-    (demandOf : Table → Key) (key : Key) (tables : Vec Table) (ids : Index) (activations : Usize)
+    (demandOf : Table → Key) (initialized : Table → Prop) (key : Key)
+    (tables : Vec Table) (ids : Index) (activations : Usize)
     (observe : Queue → List (queue.Ticketed Work)) (purpose : Work → Option Usize) (pending : Queue)
     (ticket : U64) (out : Option Usize × Vec Table × Index × Usize × Queue × U64) : Prop :=
   let (selected, installed, directory, owed, queued, issued) := out
@@ -152,7 +154,7 @@ def ActivationAt {Key Table Index Work Queue : Type} (view : Index → Key → O
       | none => installed.val = tables.val ∧ view directory = view ids ∧
           owed = activations ∧ observe queued = observe pending ∧ issued = ticket
       | some table => view directory key = some table ∧ table.val = tables.val.length ∧
-        (∃ new, demandOf new = key ∧ installed.val = tables.val ++ [new]) ∧
+        (∃ new, demandOf new = key ∧ initialized new ∧ installed.val = tables.val ++ [new]) ∧
         owed.val = activations.val + 1 ∧ issued.val = ticket.val + 1 ∧
         (observe queued).map (fun task => purpose task.work) =
           (observe pending).map (fun task => purpose task.work) ++ [some table]
@@ -161,7 +163,8 @@ def ActivationAt {Key Table Index Work Queue : Type} (view : Index → Key → O
 Reusing a table preserves its whole queue. A newly installed table gets
 one activation under a fresh ticket. A failed admission installs nothing. -/
 theorem demand_active_spec {Key Table Index Work Queue : Type} (copy : core.marker.Copy Key)
-    (entries : registry.TableEntry Table Key) (demandOf : Table → Key) (entry : EntryLaws entries demandOf)
+    (entries : registry.TableEntry Table Key) (demandOf : Table → Key)
+    (initialized : Table → Prop) (entry : EntryLaws entries demandOf initialized)
     (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
     (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
     (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
@@ -170,9 +173,9 @@ theorem demand_active_spec {Key Table Index Work Queue : Type} (copy : core.mark
     (ids : Index) (activations : Usize) (pending : Queue) (ticket : U64)
     (known : At (view ids) (tables.val.map demandOf)) :
     registry.demand_active copy entries directory build fifo key tables ids activations pending ticket ⦃ out =>
-      ActivationAt view demandOf key tables ids activations observe purpose pending ticket out ⦄ := by
+      ActivationAt view demandOf initialized key tables ids activations observe purpose pending ticket out ⦄ := by
   unfold registry.demand_active
-  refine WP.spec_bind (demand_spec copy entries demandOf entry directory view maps key tables
+  refine WP.spec_bind (demand_spec copy entries demandOf initialized entry directory view maps key tables
     ids activations ticket known) ?_
   rintro ⟨selected, installed, updated⟩ ⟨valid, receipt⟩
   cases selected with
@@ -203,7 +206,8 @@ theorem demand_active_spec {Key Table Index Work Queue : Type} (copy : core.mark
 /-- The initial source demand gets table zero and one activation, or
 leaves the fresh registry and queue empty on capacity failure. -/
 theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marker.Copy Key)
-    (entries : registry.TableEntry Table Key) (demandOf : Table → Key) (entry : EntryLaws entries demandOf)
+    (entries : registry.TableEntry Table Key) (demandOf : Table → Key)
+    (initialized : Table → Prop) (entry : EntryLaws entries demandOf initialized)
     (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
     (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
     (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
@@ -215,9 +219,10 @@ theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marke
       match result with
       | none => installed.val = [] ∧ observe queued = [] ∧ owed = 0#usize ∧ issued = 0#u64
       | some root => root.val = 0 ∧ installed.val.map demandOf = [key] ∧ view updated key = some root ∧
-          owed.val = 1 ∧ issued.val = 1 ∧ (observe queued).map (fun task => purpose task.work) = [some root] ⦄ := by
+          owed.val = 1 ∧ issued.val = 1 ∧ (observe queued).map (fun task => purpose task.work) = [some root] ∧
+          ∀ table ∈ installed.val, initialized table ⦄ := by
   have initial : At (view ids) ((Vec.new Table).val.map demandOf) := by simp [At, missing, Vec.new]
-  apply WP.spec_mono (demand_active_spec copy entries demandOf entry directory view maps build purpose
+  apply WP.spec_mono (demand_active_spec copy entries demandOf initialized entry directory view maps build purpose
     activates fifo observe fifoLaw key (Vec.new Table) ids 0#usize pending 0#u64 initial)
   rintro ⟨result, installed, updated, owed, queued, issued⟩ ready
   unfold ActivationAt at ready
@@ -227,9 +232,10 @@ theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marke
     obtain ⟨sameTables, _, sameOwed, sameQueue, sameTicket⟩ := ready.2
     exact ⟨by simpa [Vec.new] using sameTables, sameQueue.trans vacant, sameOwed, sameTicket⟩
   | some root =>
-    obtain ⟨found, first, ⟨new, descriptor, written⟩, madeOwed, advanced, scheduled⟩ := ready.2
+    obtain ⟨found, first, ⟨new, descriptor, ready, written⟩, madeOwed, advanced, scheduled⟩ := ready.2
     change installed.val = (Vec.new Table).val ++ [new] at written
     exact ⟨by simpa [Vec.new] using first, by simp [Vec.new, written, descriptor], found,
-      by simpa using madeOwed, by simpa using advanced, by simpa [vacant] using scheduled⟩
+      by simpa using madeOwed, by simpa using advanced, by simpa [vacant] using scheduled,
+      by simpa [Vec.new, written] using ready⟩
 
 end RwLogVerified.RuntimeRegistry
