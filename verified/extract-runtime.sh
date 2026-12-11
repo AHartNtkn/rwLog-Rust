@@ -42,6 +42,9 @@ extract() {
   for name in "$@"; do
     roots+=(--start-from "rwlog_$package::$name")
   done
+  if [[ "$package" == graph ]]; then
+    roots+=(--include rwlog_sorts::sort_input::SortDef)
+  fi
   mkdir "$generated_dir"
   (
     cd "$here/runtime/$package"
@@ -94,7 +97,7 @@ for kernel in "${kernels[@]}"; do
   case "$kernel" in
     term) extract term RwlogTerm view::resolve unify::unify_with_memo view::checks_interned \
       unify::take_solved_bindings ;;
-    graph) extract graph RwlogGraph driver::compile_program lowering::emit lowering::schedule_expr lowering::patch_call \
+    graph) extract graph RwlogGraph sort_lowering::lower_sorts driver::compile_program lowering::emit lowering::schedule_expr lowering::patch_call \
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
@@ -105,7 +108,7 @@ for kernel in "${kernels[@]}"; do
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       candidates::admit candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
-    sorts) extract sorts RwlogSorts guard::classify guard::column_empty guard::ground_sort \
+    sorts) extract sorts RwlogSorts sort_input::encode guard::classify guard::column_empty guard::ground_sort \
       guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check \
       tree_cardinality_synth::synthesize ;;
     *) echo "unknown runtime kernel: $kernel" >&2; exit 2 ;;

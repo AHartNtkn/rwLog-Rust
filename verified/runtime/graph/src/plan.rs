@@ -5,7 +5,8 @@ use rwlog_term::{Node, TermId};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::driver::{compile_program, PlanAdapter};
 use crate::lowering::{DefinitionLookup, TermSink};
-use crate::{Arena, Expr, GroundKey, SourceProgram, SourceSortDef, SymbolId};
+use crate::sort_lowering::lower_sorts;
+use crate::{Arena, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
@@ -30,15 +31,6 @@ pub enum Instruction {
         count: usize,
         body: usize,
     },
-}
-
-pub type SortCase = (SymbolId, Vec<Option<SymbolId>>);
-pub type SortDefault = (Vec<(SymbolId, usize)>, Option<SymbolId>);
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SortDef {
-    pub cases: Vec<SortCase>,
-    pub rest: Option<SortDefault>,
 }
 
 #[derive(Debug)]
@@ -105,13 +97,8 @@ impl Plan {
             join_slots: HashMap::new(),
             span_ports: HashMap::new(),
         };
-        let sorts = sorts
-            .into_iter()
-            .map(|(name, body)| {
-                let id = compiler.arena.intern_symbol(&name);
-                (id, compiler.sort(body))
-            })
-            .collect();
+        let interned_sorts = lower_sorts(&mut compiler.arena, &sorts);
+        drop(sorts);
         let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
         let (nodes, root) = compile_program(&mut compiler, &mut definitions, query);
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
@@ -121,7 +108,7 @@ impl Plan {
             nodes,
             root,
             arena: compiler.arena,
-            sorts,
+            sorts: interned_sorts,
             join_slots: compiler.join_slots,
             mandatory,
             constructor_empty,
@@ -417,36 +404,10 @@ impl PlanAdapter for Compiler {
     }
 }
 
-impl Compiler {
-    fn sort(&mut self, sort: SourceSortDef) -> SortDef {
-        let cases = sort
-            .cases
-            .into_iter()
-            .map(|(name, arguments)| {
-                let head = self.arena.intern_symbol(&name);
-                let arguments = arguments
-                    .into_iter()
-                    .map(|name| name.map(|name| self.arena.intern_symbol(&name)))
-                    .collect();
-                (head, arguments)
-            })
-            .collect();
-        let rest = sort.rest.map(|(excluded, child)| {
-            let excluded = excluded
-                .into_iter()
-                .map(|(name, arity)| (self.arena.intern_symbol(&name), arity))
-                .collect();
-            let child = child.map(|name| self.arena.intern_symbol(&name));
-            (excluded, child)
-        });
-        SortDef { cases, rest }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SourceTerm, Span};
+    use crate::{SourceSortDef, SourceTerm, Span};
 
     #[test]
     fn deeply_nested_terms_are_compiled_without_recursive_ownership() {

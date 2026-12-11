@@ -4,6 +4,7 @@ use std::sync::Arc;
 use rwlog_term::{Node, TermId};
 
 use crate::lowering::emit;
+use crate::sort_lowering::SymbolSink;
 
 pub type SymbolId = usize;
 
@@ -57,11 +58,21 @@ impl Arena {
     }
 
     pub fn contains_symbol(&self, id: SymbolId) -> bool {
-        id < self.symbols.len()
+        id < self.symbol_count()
+    }
+
+    pub fn symbol_count(&self) -> usize {
+        self.symbols.len()
     }
 
     pub fn symbol_id(&self, name: &str) -> Option<SymbolId> {
         self.symbol_ids.get(name).copied()
+    }
+}
+
+impl SymbolSink for Arena {
+    fn intern(&mut self, name: &String) -> SymbolId {
+        self.intern_symbol(name.as_str())
     }
 }
 

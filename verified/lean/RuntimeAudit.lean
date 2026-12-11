@@ -111,6 +111,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
 
+/-- info: 'RwLogVerified.PlanSortInput.lower_and_prepare_input_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.lower_and_prepare_input_spec
+
+/-- info: 'RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec
+
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.drained_reader' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.drained_reader
 

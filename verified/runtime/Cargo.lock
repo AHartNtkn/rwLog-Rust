@@ -29,6 +29,7 @@ dependencies = [
 name = "rwlog_graph"
 version = "0.1.0"
 dependencies = [
+ "rwlog_sorts",
  "rwlog_term",
 ]
 

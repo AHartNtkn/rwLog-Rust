@@ -20,6 +20,16 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_sorts::sort_input::SortDef]
+    Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
+    Name pattern: [rwlog_sorts::sort_input::SortDef]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_input::SortDef"]
+structure rwlog_sorts.sort_input.SortDef where
+  cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
+  rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
+    Std.Usize))
+
 /-- [rwlog_term::view::Node]
     Source: 'term/src/view.rs', lines 4:0-4:13
     Name pattern: [rwlog_term::view::Node]
@@ -57,7 +67,7 @@ structure demand.GroundKey where
 def constructors.Bounds := demand.GroundKey
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 11:0-33:1
+    Source: 'graph/src/plan.rs', lines 12:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -173,6 +183,18 @@ inductive lowering.ExprJob where
 | Choice : lowering.ExprJob
 | Both : Std.Usize → lowering.ExprJob
 | Hide : lowering.ExprJob
+
+/-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
+    Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/
+structure sort_lowering.SymbolSink (Self : Type _) where
+  intern : Self → String → Result (Std.Usize × Self)
+
+/-- [rwlog_graph::source::SourceSortDef]
+    Source: 'graph/src/source.rs', lines 33:0-36:1
+    Visibility: public -/
+structure source.SourceSortDef where
+  cases : alloc.vec.Vec (String × (alloc.vec.Vec (Option String)))
+  rest : Option ((alloc.vec.Vec (String × Std.Usize)) × (Option String))
 
 /-- Trait declaration: [rwlog_graph::source_structure::DefinitionNames]
     Source: 'graph/src/source_structure.rs', lines 9:0-12:1

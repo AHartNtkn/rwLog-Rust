@@ -421,6 +421,450 @@ def sort_automata.check_atoms
   then sort_automata.check_atoms_loop cases symbols shapes passed 0#usize
   else ok false
 
+/-- [rwlog_sorts::sort_input::spend]:
+    Source: 'sorts/src/sort_input.rs', lines 33:0-39:1 -/
+def sort_input.spend
+  (work : Std.Usize) (units : Std.Usize) :
+  Result ((core.result.Result Unit sort_input.InputError) × Std.Usize)
+  := do
+  if units > work
+  then ok (core.result.Result.Err sort_input.InputError.Capacity, work)
+  else let work1 ← work - units
+       ok (core.result.Result.Ok (), work1)
+
+/-- [rwlog_sorts::sort_input::code]:
+    Source: 'sorts/src/sort_input.rs', lines 42:0-50:1 -/
+def sort_input.code
+  (symbol : Std.Usize) (symbol_count : Std.Usize) :
+  Result (core.result.Result Std.U32 sort_input.InputError)
+  := do
+  let i ← lift (UScalar.cast .Usize core.num.U32.MAX)
+  if symbol > i
+  then ok (core.result.Result.Err sort_input.InputError.Capacity)
+  else
+    if symbol >= symbol_count
+    then ok (core.result.Result.Err sort_input.InputError.UnknownSymbol)
+    else
+      let i1 ← lift (UScalar.cast .U32 symbol)
+      ok (core.result.Result.Ok i1)
+
+/-- [rwlog_sorts::sort_input::child]:
+    Source: 'sorts/src/sort_input.rs', lines 52:0-60:1 -/
+def sort_input.child
+  (symbol : Option Std.Usize) (symbol_count : Std.Usize) :
+  Result (core.result.Result (Option Std.U32) sort_input.InputError)
+  := do
+  match symbol with
+  | none => ok (core.result.Result.Ok none)
+  | some symbol1 =>
+    let r ← sort_input.code symbol1 symbol_count
+    match r with
+    | core.result.Result.Ok word => ok (core.result.Result.Ok (some word))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [rwlog_sorts::sort_input::children]: loop body 0:
+    Source: 'sorts/src/sort_input.rs', lines 65:4-74:5 -/
+@[rust_loop_body]
+def sort_input.children_loop.body
+  (names : Slice (Option Std.Usize)) (symbol_count : Std.Usize)
+  (words : alloc.vec.Vec (Option Std.U32)) (cursor : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Option Std.U32)) × Std.Usize)
+    (core.result.Result (alloc.vec.Vec (Option Std.U32))
+    sort_input.InputError))
+  := do
+  let i := Slice.len names
+  if cursor = i
+  then ok (done (core.result.Result.Ok words))
+  else
+    let o ← Slice.index_usize names cursor
+    let r ← sort_input.child o symbol_count
+    match r with
+    | core.result.Result.Ok word =>
+      let words1 ← alloc.vec.Vec.push words word
+      let cursor1 ← cursor + 1#usize
+      ok (cont (words1, cursor1))
+    | core.result.Result.Err error => ok (done (core.result.Result.Err error))
+
+/-- [rwlog_sorts::sort_input::children]: loop 0:
+    Source: 'sorts/src/sort_input.rs', lines 65:4-74:5 -/
+@[rust_loop]
+def sort_input.children_loop
+  (names : Slice (Option Std.Usize)) (symbol_count : Std.Usize)
+  (words : alloc.vec.Vec (Option Std.U32)) (cursor : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec (Option Std.U32))
+    sort_input.InputError)
+  := do
+  loop
+    (fun (words1, cursor1) => sort_input.children_loop.body names symbol_count
+      words1 cursor1)
+    (words, cursor)
+
+/-- [rwlog_sorts::sort_input::children]:
+    Source: 'sorts/src/sort_input.rs', lines 62:0-75:1 -/
+@[reducible]
+def sort_input.children
+  (names : Slice (Option Std.Usize)) (symbol_count : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec (Option Std.U32))
+    sort_input.InputError)
+  := do
+  sort_input.children_loop names symbol_count (alloc.vec.Vec.new (Option
+    Std.U32)) 0#usize
+
+/-- [rwlog_sorts::sort_input::cases]: loop body 0:
+    Source: 'sorts/src/sort_input.rs', lines 86:4-109:5 -/
+@[rust_loop_body]
+def sort_input.cases_loop.body
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O)
+  (rows : Slice (Std.Usize × (alloc.vec.Vec (Option Std.Usize))))
+  (symbol_count : Std.Usize) (observer : O) (work : Std.Usize)
+  (largest_arity : Std.Usize) (checked : alloc.vec.Vec sort_decision.Case)
+  (cursor : Std.Usize) :
+  Result (ControlFlow (O × Std.Usize × Std.Usize × (alloc.vec.Vec
+    sort_decision.Case) × Std.Usize) ((core.result.Result (alloc.vec.Vec
+    sort_decision.Case) sort_input.InputError) × O × Std.Usize × Std.Usize))
+  := do
+  let i := Slice.len rows
+  if cursor = i
+  then ok (done (core.result.Result.Ok checked, observer, work, largest_arity))
+  else
+    let («name», arguments) ← Slice.index_usize rows cursor
+    let i1 := alloc.vec.Vec.len arguments
+    let (r, work1) ← sort_input.spend work i1
+    match r with
+    | core.result.Result.Ok _ =>
+      let r1 ← sort_input.code «name» symbol_count
+      match r1 with
+      | core.result.Result.Ok word =>
+        let observer1 ← InputObserverInst.constructor observer word
+        let i2 := alloc.vec.Vec.len arguments
+        let largest_arity1 ←
+          lift (core.cmp.impls.OrdUsize.max largest_arity i2)
+        let s := alloc.vec.Vec.deref arguments
+        let r2 ← sort_input.children s symbol_count
+        match r2 with
+        | core.result.Result.Ok words =>
+          let checked1 ←
+            alloc.vec.Vec.push checked
+              ({ constructor := word, children := words } : sort_decision.Case)
+          let cursor1 ← cursor + 1#usize
+          ok (cont (observer1, work1, largest_arity1, checked1, cursor1))
+        | core.result.Result.Err error =>
+          ok (done (core.result.Result.Err error, observer1, work1,
+            largest_arity1))
+      | core.result.Result.Err error =>
+        ok (done (core.result.Result.Err error, observer, work1,
+          largest_arity))
+    | core.result.Result.Err error =>
+      ok (done (core.result.Result.Err error, observer, work1, largest_arity))
+
+/-- [rwlog_sorts::sort_input::cases]: loop 0:
+    Source: 'sorts/src/sort_input.rs', lines 86:4-109:5 -/
+@[rust_loop]
+def sort_input.cases_loop
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (rows : Slice (Std.Usize × (alloc.vec.Vec (Option Std.Usize))))
+  (symbol_count : Std.Usize) (work : Std.Usize) (largest_arity : Std.Usize)
+  (checked : alloc.vec.Vec sort_decision.Case) (cursor : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec sort_decision.Case)
+    sort_input.InputError) × O × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (observer1, work1, largest_arity1, checked1, cursor1) =>
+      sort_input.cases_loop.body InputObserverInst rows symbol_count observer1
+      work1 largest_arity1 checked1 cursor1)
+    (observer, work, largest_arity, checked, cursor)
+
+/-- [rwlog_sorts::sort_input::cases]:
+    Source: 'sorts/src/sort_input.rs', lines 77:0-110:1 -/
+@[reducible]
+def sort_input.cases
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (rows : Slice (Std.Usize × (alloc.vec.Vec (Option Std.Usize))))
+  (symbol_count : Std.Usize) (work : Std.Usize) (largest_arity : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec sort_decision.Case)
+    sort_input.InputError) × O × Std.Usize × Std.Usize)
+  := do
+  sort_input.cases_loop InputObserverInst observer rows symbol_count work
+    largest_arity (alloc.vec.Vec.new sort_decision.Case) 0#usize
+
+/-- [rwlog_sorts::sort_input::exclusions]: loop body 0:
+    Source: 'sorts/src/sort_input.rs', lines 120:4-133:5 -/
+@[rust_loop_body]
+def sort_input.exclusions_loop.body
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O)
+  (rows : Slice (Std.Usize × Std.Usize)) (symbol_count : Std.Usize)
+  (observer : O) (largest_arity : Std.Usize)
+  (checked : alloc.vec.Vec (Std.U32 × Std.Usize)) (cursor : Std.Usize) :
+  Result (ControlFlow (O × Std.Usize × (alloc.vec.Vec (Std.U32 × Std.Usize))
+    × Std.Usize) ((core.result.Result (alloc.vec.Vec (Std.U32 × Std.Usize))
+    sort_input.InputError) × O × Std.Usize))
+  := do
+  let i := Slice.len rows
+  if cursor = i
+  then ok (done (core.result.Result.Ok checked, observer, largest_arity))
+  else
+    let p ← Slice.index_usize rows cursor
+    let («name», _) := p
+    let (_, arity) := p
+    let r ← sort_input.code «name» symbol_count
+    match r with
+    | core.result.Result.Ok word =>
+      let observer1 ← InputObserverInst.constructor observer word
+      let largest_arity1 ←
+        lift (core.cmp.impls.OrdUsize.max largest_arity arity)
+      let checked1 ← alloc.vec.Vec.push checked (word, arity)
+      let cursor1 ← cursor + 1#usize
+      ok (cont (observer1, largest_arity1, checked1, cursor1))
+    | core.result.Result.Err error =>
+      ok (done (core.result.Result.Err error, observer, largest_arity))
+
+/-- [rwlog_sorts::sort_input::exclusions]: loop 0:
+    Source: 'sorts/src/sort_input.rs', lines 120:4-133:5 -/
+@[rust_loop]
+def sort_input.exclusions_loop
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (rows : Slice (Std.Usize × Std.Usize)) (symbol_count : Std.Usize)
+  (largest_arity : Std.Usize) (checked : alloc.vec.Vec (Std.U32 × Std.Usize))
+  (cursor : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec (Std.U32 × Std.Usize))
+    sort_input.InputError) × O × Std.Usize)
+  := do
+  loop
+    (fun (observer1, largest_arity1, checked1, cursor1) =>
+      sort_input.exclusions_loop.body InputObserverInst rows symbol_count
+      observer1 largest_arity1 checked1 cursor1)
+    (observer, largest_arity, checked, cursor)
+
+/-- [rwlog_sorts::sort_input::exclusions]:
+    Source: 'sorts/src/sort_input.rs', lines 112:0-134:1 -/
+@[reducible]
+def sort_input.exclusions
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (rows : Slice (Std.Usize × Std.Usize)) (symbol_count : Std.Usize)
+  (largest_arity : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec (Std.U32 × Std.Usize))
+    sort_input.InputError) × O × Std.Usize)
+  := do
+  sort_input.exclusions_loop InputObserverInst observer rows symbol_count
+    largest_arity (alloc.vec.Vec.new (Std.U32 × Std.Usize)) 0#usize
+
+/-- [rwlog_sorts::sort_input::declaration]:
+    Source: 'sorts/src/sort_input.rs', lines 136:0-167:1 -/
+def sort_input.declaration
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  («name» : Std.Usize) (body : sort_input.SortDef) (position : Std.Usize)
+  (symbol_count : Std.Usize) (work : Std.Usize) (largest_arity : Std.Usize) :
+  Result ((core.result.Result sort_decision.Declaration sort_input.InputError)
+    × O × Std.Usize × Std.Usize)
+  := do
+  let (r, work1) ← sort_input.spend work 1#usize
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let i := alloc.vec.Vec.len body.cases
+    let (r1, work2) ← sort_input.spend work1 i
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let r2 ← sort_input.code «name» symbol_count
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let observer1 ← InputObserverInst.declaration observer val position
+        let s := alloc.vec.Vec.deref body.cases
+        let (r3, observer2, work3, largest_arity1) ←
+          sort_input.cases InputObserverInst observer1 s symbol_count work2
+            largest_arity
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          match body.rest with
+          | none =>
+            ok (core.result.Result.Ok
+              { «name» := val, cases := val1, default := none }, observer2,
+              work3, largest_arity1)
+          | some p =>
+            let (keys, sort) := p
+            let i1 := alloc.vec.Vec.len keys
+            let (r4, work4) ← sort_input.spend work3 i1
+            let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf4 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let s1 := alloc.vec.Vec.deref keys
+              let (r5, observer3, largest_arity2) ←
+                sort_input.exclusions InputObserverInst observer2 s1
+                  symbol_count largest_arity1
+              let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+              match cf5 with
+              | core.ops.control_flow.ControlFlow.Continue val2 =>
+                let r6 ← sort_input.child sort symbol_count
+                let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r6
+                match cf6 with
+                | core.ops.control_flow.ControlFlow.Continue val3 =>
+                  ok (core.result.Result.Ok
+                    {
+                      «name» := val,
+                      cases := val1,
+                      default :=
+                        (some { excluded := val2, child_sort := val3 })
+                    }, observer3, work4, largest_arity2)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r7 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      sort_decision.Declaration (core.convert.FromSame
+                      sort_input.InputError) residual
+                  ok (r7, observer3, work4, largest_arity2)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r6 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    sort_decision.Declaration (core.convert.FromSame
+                    sort_input.InputError) residual
+                ok (r6, observer3, work4, largest_arity2)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r5 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  sort_decision.Declaration (core.convert.FromSame
+                  sort_input.InputError) residual
+              ok (r5, observer2, work4, largest_arity1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              sort_decision.Declaration (core.convert.FromSame
+              sort_input.InputError) residual
+          ok (r4, observer2, work3, largest_arity1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            sort_decision.Declaration (core.convert.FromSame
+            sort_input.InputError) residual
+        ok (r3, observer, work2, largest_arity)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          sort_decision.Declaration (core.convert.FromSame
+          sort_input.InputError) residual
+      ok (r2, observer, work2, largest_arity)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        sort_decision.Declaration (core.convert.FromSame sort_input.InputError)
+        residual
+    ok (r1, observer, work1, largest_arity)
+
+/-- [rwlog_sorts::sort_input::exclusion_count]:
+    Source: 'sorts/src/sort_input.rs', lines 169:0-174:1 -/
+def sort_input.exclusion_count
+  (row : sort_decision.Declaration) : Result Std.Usize := do
+  match row.default with
+  | none => ok 0#usize
+  | some default => ok (alloc.vec.Vec.len default.excluded)
+
+/-- [rwlog_sorts::sort_input::declarations]: loop body 0:
+    Source: 'sorts/src/sort_input.rs', lines 187:4-208:5 -/
+@[rust_loop_body]
+def sort_input.declarations_loop.body
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O)
+  (source : Slice (Std.Usize × sort_input.SortDef)) (symbol_count : Std.Usize)
+  (observer : O) (work : Std.Usize) (largest_arity : Std.Usize)
+  (rows : alloc.vec.Vec sort_decision.Declaration) (case_count : Std.Usize)
+  (exclusion_count : Std.Usize) (cursor : Std.Usize) :
+  Result (ControlFlow (O × Std.Usize × Std.Usize × (alloc.vec.Vec
+    sort_decision.Declaration) × Std.Usize × Std.Usize × Std.Usize)
+    ((core.result.Result ((alloc.vec.Vec sort_decision.Declaration) ×
+    Std.Usize × Std.Usize) sort_input.InputError) × O × Std.Usize ×
+    Std.Usize))
+  := do
+  let i := Slice.len source
+  if cursor = i
+  then
+    ok (done (core.result.Result.Ok (rows, case_count, exclusion_count),
+      observer, work, largest_arity))
+  else
+    let («name», body) ← Slice.index_usize source cursor
+    let (r, observer1, work1, largest_arity1) ←
+      sort_input.declaration InputObserverInst observer «name» body cursor
+        symbol_count work largest_arity
+    match r with
+    | core.result.Result.Ok row =>
+      let i1 ← sort_input.exclusion_count row
+      let exclusion_count1 ← exclusion_count + i1
+      let i2 := alloc.vec.Vec.len row.cases
+      let case_count1 ← case_count + i2
+      let rows1 ← alloc.vec.Vec.push rows row
+      let cursor1 ← cursor + 1#usize
+      ok (cont (observer1, work1, largest_arity1, rows1, case_count1,
+        exclusion_count1, cursor1))
+    | core.result.Result.Err error =>
+      ok (done (core.result.Result.Err error, observer1, work1,
+        largest_arity1))
+
+/-- [rwlog_sorts::sort_input::declarations]: loop 0:
+    Source: 'sorts/src/sort_input.rs', lines 187:4-208:5 -/
+@[rust_loop]
+def sort_input.declarations_loop
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (source : Slice (Std.Usize × sort_input.SortDef)) (symbol_count : Std.Usize)
+  (work : Std.Usize) (largest_arity : Std.Usize)
+  (rows : alloc.vec.Vec sort_decision.Declaration) (case_count : Std.Usize)
+  (exclusion_count : Std.Usize) (cursor : Std.Usize) :
+  Result ((core.result.Result ((alloc.vec.Vec sort_decision.Declaration) ×
+    Std.Usize × Std.Usize) sort_input.InputError) × O × Std.Usize ×
+    Std.Usize)
+  := do
+  loop
+    (fun (observer1, work1, largest_arity1, rows1, case_count1,
+      exclusion_count1, cursor1) => sort_input.declarations_loop.body
+      InputObserverInst source symbol_count observer1 work1 largest_arity1
+      rows1 case_count1 exclusion_count1 cursor1)
+    (observer, work, largest_arity, rows, case_count, exclusion_count, cursor)
+
+/-- [rwlog_sorts::sort_input::declarations]:
+    Source: 'sorts/src/sort_input.rs', lines 176:0-209:1 -/
+@[reducible]
+def sort_input.declarations
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (source : Slice (Std.Usize × sort_input.SortDef)) (symbol_count : Std.Usize)
+  (work : Std.Usize) (largest_arity : Std.Usize) :
+  Result ((core.result.Result ((alloc.vec.Vec sort_decision.Declaration) ×
+    Std.Usize × Std.Usize) sort_input.InputError) × O × Std.Usize ×
+    Std.Usize)
+  := do
+  sort_input.declarations_loop InputObserverInst observer source symbol_count
+    work largest_arity (alloc.vec.Vec.new sort_decision.Declaration) 0#usize
+    0#usize 0#usize
+
+/-- [rwlog_sorts::sort_input::encode]:
+    Source: 'sorts/src/sort_input.rs', lines 211:0-229:1
+    Visibility: public -/
+def sort_input.encode
+  {O : Type _} (InputObserverInst : sort_input.InputObserver O) (observer : O)
+  (source : Slice (Std.Usize × sort_input.SortDef)) (symbol_count : Std.Usize)
+  (work : Std.Usize) :
+  Result ((core.result.Result sort_input.Input sort_input.InputError) × O ×
+    Std.Usize)
+  := do
+  let (r, observer1, work1, largest_arity) ←
+    sort_input.declarations InputObserverInst observer source symbol_count work
+      0#usize
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (declarations, case_count, exclusion_count) := val
+    let o ← lift (Usize.checked_add largest_arity 1#usize)
+    match o with
+    | none =>
+      ok (core.result.Result.Err sort_input.InputError.Capacity, observer1,
+        work1)
+    | some overflow_arity =>
+      ok (core.result.Result.Ok
+        { declarations, case_count, exclusion_count, overflow_arity },
+        observer1, work1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        sort_input.Input (core.convert.FromSame sort_input.InputError) residual
+    ok (r1, observer1, work1)
+
 /-- [rwlog_sorts::sort_mutual_automata::name_position]: loop body 0:
     Source: 'sorts/src/sort_mutual_automata.rs', lines 39:4-44:5 -/
 @[rust_loop_body]

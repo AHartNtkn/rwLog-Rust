@@ -1,6 +1,7 @@
 import RwLogVerified.Runtime.Models
 import RwLogVerified.ArenaCanonical
 import RwLogVerified.GraphProgramDriver
+import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeConstructors
 import RwLogVerified.RuntimeDeliveryInvariant
 import RwLogVerified.Runtime.Guard

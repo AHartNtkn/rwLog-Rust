@@ -9,7 +9,8 @@ use rwlog_graph::{
 use rwlog_sorts::{
     guard::{self, GuardHeadObservation as Head, GuardRouteDecision as Route},
     sort_automata::{CheckError, Shape},
-    sort_decision::{Case, Declaration, DefaultCase},
+    sort_decision::Declaration,
+    sort_input::{self, InputError, InputObserver},
     sort_mutual_automata::{Candidate, DeclarationColumn},
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
@@ -80,17 +81,20 @@ impl Work {
     }
 }
 
-/// A declared symbol keeps its arena ID in the checked sort certificate.
-fn declared_code(arena: &Arena, symbol: SymbolId) -> Result<u32, ValidationError> {
-    let code = u32::try_from(symbol).map_err(|_| ValidationError::SortBudgetExceeded)?;
-    if !arena.contains_symbol(symbol) {
-        return Err(ValidationError::SortCertificateRejected);
-    }
-    Ok(code)
+#[derive(Default)]
+struct SourceIndex {
+    first_name: HashMap<u32, usize>,
+    roots: BTreeSet<u32>,
 }
 
-fn declared_child(arena: &Arena, child: Option<SymbolId>) -> Result<Option<u32>, ValidationError> {
-    child.map(|symbol| declared_code(arena, symbol)).transpose()
+impl InputObserver for SourceIndex {
+    fn declaration(&mut self, name: u32, position: usize) {
+        self.first_name.entry(name).or_insert(position);
+    }
+
+    fn constructor(&mut self, name: u32) {
+        self.roots.insert(name);
+    }
 }
 
 struct SortSource {
@@ -104,66 +108,24 @@ struct SortSource {
 
 impl SortSource {
     fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
-        let arena = &plan.arena;
-        let mut roots = BTreeSet::new();
-        let mut first_name = HashMap::new();
-        let mut declarations = Vec::new();
-        let mut largest_arity = 0;
-        let mut case_count = 0;
-        let mut exclusion_count = 0;
-        for (name, source) in &plan.sorts {
-            work.spend(1)?;
-            work.spend(source.cases.len())?;
-            let name = declared_code(arena, *name)?;
-            first_name.entry(name).or_insert(declarations.len());
-            let mut cases = Vec::new();
-            for (constructor, children) in &source.cases {
-                work.spend(children.len())?;
-                let constructor = declared_code(arena, *constructor)?;
-                roots.insert(constructor);
-                largest_arity = largest_arity.max(children.len());
-                cases.push(Case {
-                    constructor,
-                    children: children
-                        .iter()
-                        .map(|child| declared_child(arena, *child))
-                        .collect::<Result<_, _>>()?,
-                });
-            }
-            let default = if let Some((excluded, child)) = &source.rest {
-                work.spend(excluded.len())?;
-                let mut keys = Vec::new();
-                for (constructor, arity) in excluded {
-                    let constructor = declared_code(arena, *constructor)?;
-                    roots.insert(constructor);
-                    largest_arity = largest_arity.max(*arity);
-                    keys.push((constructor, *arity));
-                }
-                exclusion_count += keys.len();
-                Some(DefaultCase {
-                    excluded: keys,
-                    child_sort: declared_child(arena, *child)?,
-                })
-            } else {
-                None
-            };
-            case_count += cases.len();
-            declarations.push(Declaration {
-                name,
-                cases,
-                default,
-            });
-        }
-        let overflow_arity = largest_arity
-            .checked_add(1)
-            .ok_or(ValidationError::SortBudgetExceeded)?;
+        let mut index = SourceIndex::default();
+        let input = sort_input::encode(
+            &mut index,
+            &plan.sorts,
+            plan.arena.symbol_count(),
+            &mut work.0,
+        )
+        .map_err(|error| match error {
+            InputError::Capacity => ValidationError::SortBudgetExceeded,
+            InputError::UnknownSymbol => ValidationError::SortCertificateRejected,
+        })?;
         Ok(Self {
-            declarations,
-            first_name,
-            roots: roots.into_iter().collect(),
-            case_count,
-            exclusion_count,
-            overflow_arity,
+            declarations: input.declarations,
+            first_name: index.first_name,
+            roots: index.roots.into_iter().collect(),
+            case_count: input.case_count,
+            exclusion_count: input.exclusion_count,
+            overflow_arity: input.overflow_arity,
         })
     }
 
@@ -987,6 +949,37 @@ mod tests {
         assert_eq!(prepared.disequality, Some(id("!=")));
         assert_ne!(prepared.atom_state(id("κεφαλή")), 0);
         assert_eq!(prepared.atom_state(id("term-only 🧩")), 0);
+    }
+
+    #[test]
+    fn ordered_sort_input_keeps_its_original_charge_and_error_order() {
+        let mut first = row("順序", &[("head", &[None, Some("missing")])]);
+        first.1.rest = Some((vec![("head".into(), 5), ("excluded".into(), 0)], None));
+        let mut plan = Plan::compile(sorts(vec![first, row("順序", &[])]), Expr::Zero);
+        let mut exact = Work(7);
+        let source = SortSource::encode(&plan, &mut exact)
+            .ok()
+            .expect("exact budget");
+        assert_eq!(exact.0, 0);
+        assert_eq!(source.case_count, 1);
+        assert_eq!(source.exclusion_count, 2);
+        assert_eq!(source.overflow_arity, 6);
+        assert_eq!(source.first_name[&source.declarations[0].name], 0);
+        assert_eq!(source.declarations[0].name, source.declarations[1].name);
+        assert!(matches!(
+            SortSource::encode(&plan, &mut Work(6)),
+            Err(ValidationError::SortBudgetExceeded)
+        ));
+
+        plan.sorts[0].0 = plan.arena.symbol_count();
+        assert!(matches!(
+            SortSource::encode(&plan, &mut Work(1)),
+            Err(ValidationError::SortBudgetExceeded)
+        ));
+        assert!(matches!(
+            SortSource::encode(&plan, &mut Work(2)),
+            Err(ValidationError::SortCertificateRejected)
+        ));
     }
 
     #[test]

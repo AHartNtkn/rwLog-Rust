@@ -4,6 +4,7 @@ pub mod guard;
 
 pub mod sort_automata;
 pub mod sort_decision;
+pub mod sort_input;
 pub mod sort_mutual_automata;
 pub mod sort_regular_automata;
 pub mod sort_wellformed;

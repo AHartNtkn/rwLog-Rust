@@ -1206,7 +1206,7 @@ def driver.compile_program
   ok ((v1, root), adapter2, definitions1)
 
 /-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 283:0-285:1 -/
+    Source: 'graph/src/plan.rs', lines 270:0-272:1 -/
 def plan.read_summary
   (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -1214,7 +1214,7 @@ def plan.read_summary
   Slice.index_usize facts pc
 
 /-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 133:0-142:1 -/
+    Source: 'graph/src/plan.rs', lines 120:0-129:1 -/
 def plan.read_mandatory
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) :
@@ -1230,7 +1230,7 @@ def plan.read_mandatory
     else ok none
 
 /-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 144:0-149:1 -/
+    Source: 'graph/src/plan.rs', lines 131:0-136:1 -/
 def plan.permits_activation
   (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
   Result Bool
@@ -1242,7 +1242,7 @@ def plan.permits_activation
     ok (core.option.Option.is_some o)
 
 /-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 151:0-166:1 -/
+    Source: 'graph/src/plan.rs', lines 138:0-153:1 -/
 def plan.narrow_input
   (key : demand.GroundKey) (opposite : Option demand.GroundKey)
   (slots : Option demand.Slots) :
@@ -1258,7 +1258,7 @@ def plan.narrow_input
     demand.narrow key relevant
 
 /-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 168:0-181:1 -/
+    Source: 'graph/src/plan.rs', lines 155:0-168:1 -/
 def plan.narrow_pair
   (key : demand.GroundKey) (left : Option demand.GroundKey)
   (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
@@ -1275,7 +1275,7 @@ def plan.narrow_pair
     | some right1 => ok (some (left1, right1))
 
 /-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 183:0-185:1 -/
+    Source: 'graph/src/plan.rs', lines 170:0-172:1 -/
 def plan.activation_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) (key : demand.GroundKey) :
@@ -1285,7 +1285,7 @@ def plan.activation_from
   plan.permits_activation o key
 
 /-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 187:0-203:1 -/
+    Source: 'graph/src/plan.rs', lines 174:0-190:1 -/
 def plan.pair_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
@@ -1297,13 +1297,13 @@ def plan.pair_from
   plan.narrow_pair key o o1 left_slots right_slots
 
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 334:0-336:1 -/
+    Source: 'graph/src/plan.rs', lines 321:0-323:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 330:0-332:1 -/
+    Source: 'graph/src/plan.rs', lines 317:0-319:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -1311,7 +1311,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 318:4-326:5 -/
+    Source: 'graph/src/plan.rs', lines 305:4-313:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1340,7 +1340,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 318:4-326:5 -/
+    Source: 'graph/src/plan.rs', lines 305:4-313:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1352,7 +1352,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 315:0-328:1 -/
+    Source: 'graph/src/plan.rs', lines 302:0-315:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -1362,7 +1362,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 294:0-313:1 -/
+    Source: 'graph/src/plan.rs', lines 281:0-300:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -1427,7 +1427,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 287:0-292:1 -/
+    Source: 'graph/src/plan.rs', lines 274:0-279:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -1436,7 +1436,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 238:0-281:1 -/
+    Source: 'graph/src/plan.rs', lines 225:0-268:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -1494,7 +1494,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 230:4-234:5 -/
+    Source: 'graph/src/plan.rs', lines 217:4-221:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1517,7 +1517,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 230:4-234:5 -/
+    Source: 'graph/src/plan.rs', lines 217:4-221:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1532,7 +1532,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 222:0-236:1 -/
+    Source: 'graph/src/plan.rs', lines 209:0-223:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -1544,7 +1544,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 211:0-218:1 -/
+    Source: 'graph/src/plan.rs', lines 198:0-205:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -1555,7 +1555,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 205:0-209:1 -/
+    Source: 'graph/src/plan.rs', lines 192:0-196:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option
@@ -1565,6 +1565,241 @@ def plan.source_metadata
   let s := alloc.vec.Vec.deref slots
   let mandatory ← plan.mandatory_metadata terms nodes s
   ok (slots, mandatory)
+
+/-- [rwlog_graph::sort_lowering::optional]:
+    Source: 'graph/src/sort_lowering.rs', lines 9:0-14:1 -/
+def sort_lowering.optional
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  («name» : Option String) :
+  Result ((Option Std.Usize) × S)
+  := do
+  match «name» with
+  | none => ok (none, symbols)
+  | some name1 =>
+    let (i, symbols1) ← SymbolSinkInst.intern symbols name1
+    ok (some i, symbols1)
+
+/-- [rwlog_graph::sort_lowering::children]: loop body 0:
+    Source: 'graph/src/sort_lowering.rs', lines 19:4-22:5 -/
+@[rust_loop_body]
+def sort_lowering.children_loop.body
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S)
+  (names : Slice (Option String)) (symbols : S)
+  (ids : alloc.vec.Vec (Option Std.Usize)) (cursor : Std.Usize) :
+  Result (ControlFlow (S × (alloc.vec.Vec (Option Std.Usize)) × Std.Usize)
+    ((alloc.vec.Vec (Option Std.Usize)) × S))
+  := do
+  let i := Slice.len names
+  if cursor < i
+  then
+    let o ← Slice.index_usize names cursor
+    let (o1, symbols1) ← sort_lowering.optional SymbolSinkInst symbols o
+    let ids1 ← alloc.vec.Vec.push ids o1
+    let cursor1 ← cursor + 1#usize
+    ok (cont (symbols1, ids1, cursor1))
+  else ok (done (ids, symbols))
+
+/-- [rwlog_graph::sort_lowering::children]: loop 0:
+    Source: 'graph/src/sort_lowering.rs', lines 19:4-22:5 -/
+@[rust_loop]
+def sort_lowering.children_loop
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (names : Slice (Option String)) (ids : alloc.vec.Vec (Option Std.Usize))
+  (cursor : Std.Usize) :
+  Result ((alloc.vec.Vec (Option Std.Usize)) × S)
+  := do
+  loop
+    (fun (symbols1, ids1, cursor1) => sort_lowering.children_loop.body
+      SymbolSinkInst names symbols1 ids1 cursor1)
+    (symbols, ids, cursor)
+
+/-- [rwlog_graph::sort_lowering::children]:
+    Source: 'graph/src/sort_lowering.rs', lines 16:0-24:1 -/
+@[reducible]
+def sort_lowering.children
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (names : Slice (Option String)) :
+  Result ((alloc.vec.Vec (Option Std.Usize)) × S)
+  := do
+  sort_lowering.children_loop SymbolSinkInst symbols names (alloc.vec.Vec.new
+    (Option Std.Usize)) 0#usize
+
+/-- [rwlog_graph::sort_lowering::cases]: loop body 0:
+    Source: 'graph/src/sort_lowering.rs', lines 29:4-34:5 -/
+@[rust_loop_body]
+def sort_lowering.cases_loop.body
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S)
+  (source : Slice (String × (alloc.vec.Vec (Option String)))) (symbols : S)
+  (rows : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize))))
+  (cursor : Std.Usize) :
+  Result (ControlFlow (S × (alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option
+    Std.Usize)))) × Std.Usize) ((alloc.vec.Vec (Std.Usize × (alloc.vec.Vec
+    (Option Std.Usize)))) × S))
+  := do
+  let i := Slice.len source
+  if cursor < i
+  then
+    let («name», arguments) ← Slice.index_usize source cursor
+    let (head, symbols1) ← SymbolSinkInst.intern symbols «name»
+    let s := alloc.vec.Vec.deref arguments
+    let (v, symbols2) ← sort_lowering.children SymbolSinkInst symbols1 s
+    let rows1 ← alloc.vec.Vec.push rows (head, v)
+    let cursor1 ← cursor + 1#usize
+    ok (cont (symbols2, rows1, cursor1))
+  else ok (done (rows, symbols))
+
+/-- [rwlog_graph::sort_lowering::cases]: loop 0:
+    Source: 'graph/src/sort_lowering.rs', lines 29:4-34:5 -/
+@[rust_loop]
+def sort_lowering.cases_loop
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (source : Slice (String × (alloc.vec.Vec (Option String))))
+  (rows : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize))))
+  (cursor : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) ×
+    S)
+  := do
+  loop
+    (fun (symbols1, rows1, cursor1) => sort_lowering.cases_loop.body
+      SymbolSinkInst source symbols1 rows1 cursor1)
+    (symbols, rows, cursor)
+
+/-- [rwlog_graph::sort_lowering::cases]:
+    Source: 'graph/src/sort_lowering.rs', lines 26:0-36:1 -/
+@[reducible]
+def sort_lowering.cases
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (source : Slice (String × (alloc.vec.Vec (Option String)))) :
+  Result ((alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) ×
+    S)
+  := do
+  sort_lowering.cases_loop SymbolSinkInst symbols source (alloc.vec.Vec.new
+    (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) 0#usize
+
+/-- [rwlog_graph::sort_lowering::exclusions]: loop body 0:
+    Source: 'graph/src/sort_lowering.rs', lines 41:4-45:5 -/
+@[rust_loop_body]
+def sort_lowering.exclusions_loop.body
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S)
+  (keys : Slice (String × Std.Usize)) (symbols : S)
+  (ids : alloc.vec.Vec (Std.Usize × Std.Usize)) (cursor : Std.Usize) :
+  Result (ControlFlow (S × (alloc.vec.Vec (Std.Usize × Std.Usize)) ×
+    Std.Usize) ((alloc.vec.Vec (Std.Usize × Std.Usize)) × S))
+  := do
+  let i := Slice.len keys
+  if cursor < i
+  then
+    let («name», arity) ← Slice.index_usize keys cursor
+    let (i1, symbols1) ← SymbolSinkInst.intern symbols «name»
+    let ids1 ← alloc.vec.Vec.push ids (i1, arity)
+    let cursor1 ← cursor + 1#usize
+    ok (cont (symbols1, ids1, cursor1))
+  else ok (done (ids, symbols))
+
+/-- [rwlog_graph::sort_lowering::exclusions]: loop 0:
+    Source: 'graph/src/sort_lowering.rs', lines 41:4-45:5 -/
+@[rust_loop]
+def sort_lowering.exclusions_loop
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (keys : Slice (String × Std.Usize))
+  (ids : alloc.vec.Vec (Std.Usize × Std.Usize)) (cursor : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × Std.Usize)) × S)
+  := do
+  loop
+    (fun (symbols1, ids1, cursor1) => sort_lowering.exclusions_loop.body
+      SymbolSinkInst keys symbols1 ids1 cursor1)
+    (symbols, ids, cursor)
+
+/-- [rwlog_graph::sort_lowering::exclusions]:
+    Source: 'graph/src/sort_lowering.rs', lines 38:0-47:1 -/
+@[reducible]
+def sort_lowering.exclusions
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (keys : Slice (String × Std.Usize)) :
+  Result ((alloc.vec.Vec (Std.Usize × Std.Usize)) × S)
+  := do
+  sort_lowering.exclusions_loop SymbolSinkInst symbols keys (alloc.vec.Vec.new
+    (Std.Usize × Std.Usize)) 0#usize
+
+/-- [rwlog_graph::sort_lowering::default]:
+    Source: 'graph/src/sort_lowering.rs', lines 49:0-60:1 -/
+def sort_lowering.default
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (rest : Option ((alloc.vec.Vec (String × Std.Usize)) × (Option String))) :
+  Result ((Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
+    Std.Usize))) × S)
+  := do
+  match rest with
+  | none => ok (none, symbols)
+  | some p =>
+    let (keys, child) := p
+    let s := alloc.vec.Vec.deref keys
+    let (keys1, symbols1) ← sort_lowering.exclusions SymbolSinkInst symbols s
+    let (o, symbols2) ← sort_lowering.optional SymbolSinkInst symbols1 child
+    ok (some (keys1, o), symbols2)
+
+/-- [rwlog_graph::sort_lowering::declaration]:
+    Source: 'graph/src/sort_lowering.rs', lines 62:0-66:1 -/
+def sort_lowering.declaration
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (body : source.SourceSortDef) :
+  Result (rwlog_sorts.sort_input.SortDef × S)
+  := do
+  let s := alloc.vec.Vec.deref body.cases
+  let (cases, symbols1) ← sort_lowering.cases SymbolSinkInst symbols s
+  let (rest, symbols2) ←
+    sort_lowering.default SymbolSinkInst symbols1 body.rest
+  ok ({ cases, rest }, symbols2)
+
+/-- [rwlog_graph::sort_lowering::lower_sorts]: loop body 0:
+    Source: 'graph/src/sort_lowering.rs', lines 74:4-79:5 -/
+@[rust_loop_body]
+def sort_lowering.lower_sorts_loop.body
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S)
+  (source : Slice (String × source.SourceSortDef)) (symbols : S)
+  (rows : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (cursor : Std.Usize) :
+  Result (ControlFlow (S × (alloc.vec.Vec (Std.Usize ×
+    rwlog_sorts.sort_input.SortDef)) × Std.Usize) ((alloc.vec.Vec (Std.Usize
+    × rwlog_sorts.sort_input.SortDef)) × S))
+  := do
+  let i := Slice.len source
+  if cursor < i
+  then
+    let («name», body) ← Slice.index_usize source cursor
+    let (id, symbols1) ← SymbolSinkInst.intern symbols «name»
+    let (sd, symbols2) ←
+      sort_lowering.declaration SymbolSinkInst symbols1 body
+    let rows1 ← alloc.vec.Vec.push rows (id, sd)
+    let cursor1 ← cursor + 1#usize
+    ok (cont (symbols2, rows1, cursor1))
+  else ok (done (rows, symbols))
+
+/-- [rwlog_graph::sort_lowering::lower_sorts]: loop 0:
+    Source: 'graph/src/sort_lowering.rs', lines 74:4-79:5 -/
+@[rust_loop]
+def sort_lowering.lower_sorts_loop
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (source : Slice (String × source.SourceSortDef))
+  (rows : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (cursor : Std.Usize) :
+  Result ((alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)) × S)
+  := do
+  loop
+    (fun (symbols1, rows1, cursor1) => sort_lowering.lower_sorts_loop.body
+      SymbolSinkInst source symbols1 rows1 cursor1)
+    (symbols, rows, cursor)
+
+/-- [rwlog_graph::sort_lowering::lower_sorts]:
+    Source: 'graph/src/sort_lowering.rs', lines 68:0-81:1 -/
+@[reducible]
+def sort_lowering.lower_sorts
+  {S : Type _} (SymbolSinkInst : sort_lowering.SymbolSink S) (symbols : S)
+  (source : Slice (String × source.SourceSortDef)) :
+  Result ((alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)) × S)
+  := do
+  sort_lowering.lower_sorts_loop SymbolSinkInst symbols source
+    (alloc.vec.Vec.new (Std.Usize × rwlog_sorts.sort_input.SortDef)) 0#usize
 
 /-- [rwlog_graph::source_structure::first_order]: loop body 0:
     Source: 'graph/src/source_structure.rs', lines 26:4-36:1 -/
