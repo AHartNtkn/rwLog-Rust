@@ -73,6 +73,8 @@ import RwLog.Optimized.MsoTree.Checked
 import RwLog.Optimized.MsoTree.Expansion
 import RwLog.Optimized.MsoTree.CompileLogic
 import RwLog.Optimized.MsoTree.Preimage
+import RwLog.Optimized.MsoTree.Domain
+import RwLog.Optimized.MsoTree.Equivalence
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.UnionFactor
 import RwLog.Optimized.EquivalencePartition

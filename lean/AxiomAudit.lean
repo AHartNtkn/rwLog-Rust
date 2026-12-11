@@ -796,3 +796,30 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MsoTree.Interpretation.compileRestrictedPreimage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compileRestrictedPreimage_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.rankedSentence_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.rankedSentence_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.endpointSentence_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.endpointSentence_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.invalidOutputSentence_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.invalidOutputSentence_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.FiniteMachine.empty_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.FiniteMachine.empty_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.checkDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.checkDomain_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.FiniteMachine.isSubset_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.FiniteMachine.isSubset_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.FiniteMachine.sameLanguage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.FiniteMachine.sameLanguage_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.compileDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.compileDomain_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.sameDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.sameDomain_exact
