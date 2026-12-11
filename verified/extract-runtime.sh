@@ -106,7 +106,7 @@ for kernel in "${kernels[@]}"; do
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service slots::prepare ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::wake_reader delivery::consume_reader \
-      queue::schedule queue::dispatch checked_lifecycle \
+      queue::schedule queue::offer queue::pulse checked_lifecycle \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::publish_leaf \
       registry::demand \

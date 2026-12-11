@@ -73,20 +73,20 @@ theorem schedule_projection_spec {Storage Work : Type}
 
 /-- Front dispatch exposes the exact routing tag and retains the suffix.
 The work payload is the same queued Rust value. -/
-theorem dispatch_projection_spec {Storage Work : Type}
+theorem offer_projection_spec {Storage Work : Type}
     (native : queue.Fifo Storage (queue.Ticketed Work))
     (view : Storage → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt native view)
     (project : Work → Option (Nat × Task))
     (storage : Storage) (first allocated : U64) :
-    queue.dispatch native storage first allocated ⦃ out =>
-      ∀ next work, out.1 = .Ready next work →
+    queue.offer native storage first allocated ⦃ out =>
+      ∀ work, out.1 = .Ready work →
         ((view storage).map fun task => project task.work) =
-          project work :: ((view out.2).map fun task => project task.work) ⦄ := by
-  step with RuntimeQueue.dispatch_spec native view law storage first allocated as ⟨out, record⟩
-  obtain ⟨event, updated⟩ := out
-  rename_i next work ready
-  change event = .Ready next work at ready
+          project work :: ((view out.2.1).map fun task => project task.work) ⦄ := by
+  step with RuntimeQueue.offer_spec native view law storage first allocated as ⟨out, record⟩
+  obtain ⟨event, updated, next⟩ := out
+  rename_i work ready
+  change event = .Ready work at ready
   subst event
   obtain ⟨tailEq, ticket, wasFirst, sameWork, _, _, _⟩ := record
   cases before : view storage with

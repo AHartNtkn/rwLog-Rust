@@ -1,7 +1,7 @@
 use rwlog_agenda::delivery::{
     commit_publication, consume_reader, register, wake_reader, DeliveryError, Reader,
 };
-use rwlog_agenda::queue::{dispatch, schedule, Dispatched};
+use rwlog_agenda::queue::{offer, schedule, Offer};
 use rwlog_agenda::Outstanding;
 use std::collections::VecDeque;
 
@@ -48,19 +48,17 @@ fn issued_tickets_and_payloads_stay_in_fifo_order() {
     assert_eq!(schedule(&mut pending, 12, "first"), Some(13));
     assert_eq!(schedule(&mut pending, 13, "second"), Some(14));
     assert_eq!(schedule(&mut pending, u64::MAX, "refused"), None);
+    let mut first = 12;
     assert!(matches!(
-        dispatch(&mut pending, 12, 14),
-        Dispatched::Ready {
-            next: 13,
-            work: "first",
-        }
+        offer(&mut pending, &mut first, 14),
+        Offer::Ready("first")
     ));
+    assert_eq!(first, 13);
     assert!(matches!(
-        dispatch(&mut pending, 13, 14),
-        Dispatched::Ready {
-            next: 14,
-            work: "second",
-        }
+        offer(&mut pending, &mut first, 14),
+        Offer::Ready("second")
     ));
-    assert!(matches!(dispatch(&mut pending, 14, 14), Dispatched::Idle));
+    assert_eq!(first, 14);
+    assert!(matches!(offer(&mut pending, &mut first, 14), Offer::Idle));
+    assert_eq!(first, 14);
 }

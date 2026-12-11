@@ -102,8 +102,26 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeDelivery.consume_payload_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.consume_payload_spec
 
-/-- info: 'RwLogVerified.RuntimeQueue.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.dispatch_spec
+/-- info: 'RwLogVerified.RuntimeQueue.offer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.offer_spec
+
+/-- info: 'RwLogVerified.RuntimeQueue.schedule_aligned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.schedule_aligned
+
+/-- info: 'RwLogVerified.RuntimeQueue.offer_aligned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.offer_aligned
+
+/-- info: 'RwLogVerified.RuntimeAdvance.offer_from_aligned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.offer_from_aligned
+
+/-- info: 'RwLogVerified.RuntimeAdvance.pump_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.pump_spec
+
+/-- info: 'RwLogVerified.RuntimeAdvance.pulse_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.pulse_spec
+
+/-- info: 'RwLogVerified.RuntimeAdvance.service_of_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_of_pulse
 
 /-- info: 'RwLogVerified.RuntimeAdvance.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.advance_spec

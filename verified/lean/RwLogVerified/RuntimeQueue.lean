@@ -37,35 +37,115 @@ theorem schedule_spec {Storage T : Type} (native : queue.Fifo Storage (queue.Tic
     step with laws.append storage ⟨allocated, work⟩ as ⟨updated, entries⟩
     exact ⟨checked.2.1, entries⟩
 
-def DispatchAt {T : Type} (before after : List (queue.Ticketed T)) (first allocated : U64)
-    (out : queue.Dispatched T) : Prop :=
+def OfferAt {T : Type} (before after : List (queue.Ticketed T)) (first allocated : U64)
+    (event : queue.Offer T) (next : U64) : Prop :=
   after = before.tail ∧
-  match out with
-  | .Idle => before = []
-  | .Invalid => ∃ ticket, before.head? = some ticket ∧
+  match event with
+  | .Idle => before = [] ∧ next = first
+  | .Invalid => next = first ∧ ∃ ticket, before.head? = some ticket ∧
       (first.val ≠ ticket.ticket.val ∨ allocated.val ≤ ticket.ticket.val)
-  | .Ready next work => ∃ ticket, before.head? = some ticket ∧ ticket.work = work ∧
+  | .Ready work => ∃ ticket, before.head? = some ticket ∧ ticket.work = work ∧
       first = ticket.ticket ∧ ticket.ticket.val < allocated.val ∧ next.val = first.val + 1
 
-/-- The scheduler services only a checked front ticket. A contradictory
-ticket reports failure rather than handing a wrong task to dispatch. -/
-theorem dispatch_spec {Storage T : Type} (native : queue.Fifo Storage (queue.Ticketed T))
+/-- The live offer updates the service frontier only when it returns a
+checked entry. -/
+theorem offer_spec {Storage T : Type} (native : queue.Fifo Storage (queue.Ticketed T))
     (view : Storage → List (queue.Ticketed T)) (laws : FifoAt native view)
     (storage : Storage) (first allocated : U64) :
-    queue.dispatch native storage first allocated ⦃ out =>
-      DispatchAt (view storage) (view out.2) first allocated out.1 ⦄ := by
-  unfold queue.dispatch
-  step with laws.take storage as ⟨result, _updated, head, rest⟩
-  rcases result with _ | item
-  · rw [WP.spec_ok]
-    exact ⟨rest, List.head?_eq_none_iff.mp head.symm⟩
-  · step with RwLogVerified.RuntimeAgenda.dispatch_ticket_spec first allocated item.ticket as ⟨next, ticket⟩
+    queue.offer native storage first allocated ⦃ (event, updated, next) =>
+      OfferAt (view storage) (view updated) first allocated event next ⦄ := by
+  unfold queue.offer
+  step with laws.take storage as ⟨result, updated, head, rest⟩
+  cases result with
+  | none =>
+    exact (WP.spec_ok _).mpr ⟨rest, List.head?_eq_none_iff.mp head.symm, rfl⟩
+  | some item =>
+    step with RwLogVerified.RuntimeAgenda.dispatch_ticket_spec first allocated item.ticket as ⟨next, ticket⟩
     cases next with
     | none =>
-      rw [WP.spec_ok]
-      exact ⟨rest, item, head.symm, ticket⟩
+      exact (WP.spec_ok _).mpr ⟨rest, rfl, item, head.symm, ticket⟩
     | some advance =>
-      rw [WP.spec_ok]
-      exact ⟨rest, item, head.symm, rfl, UScalar.val_eq_imp _ _ ticket.1, ticket.2.1, ticket.2.2⟩
+      exact (WP.spec_ok _).mpr ⟨rest, item, head.symm, rfl, UScalar.val_eq_imp _ _ ticket.1, ticket.2.1, ticket.2.2⟩
+
+/-- Tickets retained by the queue form the half-open interval between
+the service and allocation frontiers. -/
+inductive Contiguous {T : Type} : Nat → Nat → List (queue.Ticketed T) → Prop where
+  | empty (n : Nat) : Contiguous n n []
+  | cons {first last : Nat} {head : queue.Ticketed T} {tail : List (queue.Ticketed T)} :
+    head.ticket.val = first → Contiguous (first + 1) last tail → Contiguous first last (head :: tail)
+
+theorem Contiguous.ordered {T : Type} {first last : Nat} {entries : List (queue.Ticketed T)}
+    (aligned : Contiguous first last entries) : first ≤ last := by
+  induction aligned with
+  | empty => omega
+  | cons _ _ ih => omega
+
+theorem Contiguous.append {T : Type} {first last : Nat} {entries : List (queue.Ticketed T)}
+    (aligned : Contiguous first last entries) (head : queue.Ticketed T) (current : head.ticket.val = last) :
+    Contiguous first (last + 1) (entries ++ [head]) := by
+  induction aligned with
+  | empty n => exact .cons current (.empty (n + 1))
+  | cons exactHead _ ih => exact .cons exactHead (ih current)
+
+private theorem Contiguous.head_tail {T : Type} {first last : Nat} {head : queue.Ticketed T}
+    {tail : List (queue.Ticketed T)} (aligned : Contiguous first last (head :: tail)) :
+    head.ticket.val = first ∧ Contiguous (first + 1) last tail := by
+  cases aligned with
+  | cons first rest => exact ⟨first, rest⟩
+
+/-- Scheduling preserves ticket alignment. Capacity failure changes no
+queued work. -/
+theorem schedule_aligned {Storage T : Type} (native : queue.Fifo Storage (queue.Ticketed T))
+    (view : Storage → List (queue.Ticketed T)) (laws : FifoAt native view)
+    (storage : Storage) (first allocated : U64) (work : T)
+    (aligned : Contiguous first.val allocated.val (view storage)) :
+    queue.schedule native storage allocated work ⦃ (next, updated) =>
+      Contiguous first.val (next.getD allocated).val (view updated) ⦄ := by
+  apply WP.spec_mono (schedule_spec native view laws storage allocated work)
+  rintro ⟨next, updated⟩ receipt
+  change Contiguous first.val (next.getD allocated).val (view updated)
+  cases next with
+  | none => simpa only [Option.getD_none, receipt.2] using aligned
+  | some after =>
+    simp only [Option.getD_some, receipt.1, receipt.2]
+    exact aligned.append ⟨allocated, work⟩ rfl
+
+/-- A healthy live queue yields its actual head and retains the aligned
+tail. Invalid offers are unreachable from aligned tickets. -/
+theorem offer_aligned {Storage T : Type} (native : queue.Fifo Storage (queue.Ticketed T))
+    (view : Storage → List (queue.Ticketed T)) (laws : FifoAt native view)
+    (storage : Storage) (first allocated : U64)
+    (aligned : Contiguous first.val allocated.val (view storage)) :
+    queue.offer native storage first allocated ⦃ (event, updated, next) =>
+      Contiguous next.val allocated.val (view updated) ∧
+      match event with
+      | .Idle => view storage = [] ∧ view updated = [] ∧ next = first
+      | .Invalid => False
+      | .Ready work => ∃ head, (view storage).head? = some head ∧ head.work = work ∧
+          view updated = (view storage).tail ⦄ := by
+  apply WP.spec_mono (offer_spec native view laws storage first allocated)
+  rintro ⟨event, updated, next⟩ ⟨rest, receipt⟩
+  cases event with
+  | Idle =>
+    exact ⟨by simpa [receipt.1, receipt.2, rest] using aligned, receipt.1, by simp [rest, receipt.1], receipt.2⟩
+  | Invalid =>
+    obtain ⟨_, ticket, existsHead, bad⟩ := receipt
+    cases named : view storage with
+    | nil => simp [named] at existsHead
+    | cons head tail =>
+      rw [named] at aligned
+      have selected : head = ticket := by simpa [named] using existsHead
+      subst ticket
+      obtain ⟨ticket, tailAligned⟩ := aligned.head_tail
+      have enough := tailAligned.ordered
+      exact False.elim (bad.elim (fun mismatch => mismatch ticket.symm) (fun unavailable => by omega))
+  | Ready work =>
+    obtain ⟨ticket, atHead, same, _, _, advanced⟩ := receipt
+    refine ⟨?_, ticket, atHead, same, rest⟩
+    cases named : view storage with
+    | nil => simp [named] at atHead
+    | cons head tail =>
+      rw [named] at aligned
+      simpa [advanced, rest, named] using aligned.head_tail.2
 
 end RwLogVerified.RuntimeQueue

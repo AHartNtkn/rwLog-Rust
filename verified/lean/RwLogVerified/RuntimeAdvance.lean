@@ -1,4 +1,4 @@
-import RwlogAgenda.Funs
+import RwLogVerified.RuntimeQueue
 import RwLog.Runtime.SchedulerInvariant
 
 namespace RwLogVerified.RuntimeAdvance
@@ -23,6 +23,129 @@ structure ServiceAt {S Status Row : Type} (service : advance.Service S Status)
   count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄
   statusAt : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄
   keepsRows : ∀ before after, offered before after → ∃ added, rows after = rows before ++ added
+
+def Offered {S Work Row : Type} (queue : S → List Work) (rows : S → List Row)
+    (before after : S) : Prop :=
+  (∃ work, FifoStep (queue before) work (queue after)) ∧ ∃ added, rows after = rows before ++ added
+
+def offerAt {S Work Row : Type} (valid : S → Prop) (tasks : S → List Work) (rows : S → List Row)
+    (state : S) (event : queue.Offer Work × S) : Prop :=
+  match event.1 with
+  | .Idle => event.2 = state ∧ tasks state = []
+  | .Invalid => False
+  | .Ready work => valid event.2 ∧ rows event.2 = rows state ∧
+      tasks state = work :: tasks event.2
+
+/-- The storage adapter obtains the exact offer from its aligned native
+queue. Its enclosing update installs the returned queue and frontier. -/
+theorem offer_from_aligned {S Storage Work Row : Type}
+    (native : queue.Fifo Storage (queue.Ticketed Work)) (view : Storage → List (queue.Ticketed Work))
+    (fifo : RuntimeQueue.FifoAt native view) (valid : S → Prop) (tasks : S → List Work)
+    (rows : S → List Row) (state : S) (storage : Storage) (first allocated : U64)
+    (install : Storage → U64 → S)
+    (alignment : RuntimeQueue.Contiguous first.val allocated.val (view storage))
+    (queueBefore : tasks state = (view storage).map queue.Ticketed.work)
+    (queueAfter : ∀ updated next, tasks (install updated next) = (view updated).map queue.Ticketed.work)
+    (idle : ∀ updated next, view storage = [] → view updated = [] → next = first → install updated next = state)
+    (framed : ∀ updated next, rows (install updated next) = rows state)
+    (keeps : ∀ updated next, RuntimeQueue.Contiguous next.val allocated.val (view updated) →
+      valid (install updated next)) :
+    queue.offer native storage first allocated ⦃ (event, updated, next) =>
+      offerAt valid tasks rows state (event, install updated next) ⦄ := by
+  apply WP.spec_mono (RuntimeQueue.offer_aligned native view fifo storage first allocated alignment)
+  rintro ⟨event, updated, next⟩ ⟨aligned, receipt⟩
+  cases event with
+  | Idle =>
+    obtain ⟨empty, noneLeft, same⟩ := receipt
+    exact ⟨idle updated next empty noneLeft same, by simp [queueBefore, empty]⟩
+  | Invalid => exact receipt
+  | Ready work =>
+    obtain ⟨head, found, same, rest⟩ := receipt
+    refine ⟨keeps updated next aligned, framed updated next, ?_⟩
+    rw [queueBefore, queueAfter, rest]
+    cases before : view storage with
+    | nil => simp [before] at found
+    | cons ticket tail =>
+      have id : ticket = head := by simpa [before] using found
+      subst ticket
+      simp [same]
+
+/-- Contracts at the production pump's storage and work boundaries. The
+outer control flow and sticky-failure branch come from extracted Rust. -/
+structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
+    (valid failed : S → Prop) (queue : S → List Work) (rows : S → List Row) : Prop where
+  failedAt : ∀ state, valid state → pump.failed state ⦃ b => b = true ↔ failed state ⦄
+  front : ∀ state, valid state → ¬failed state → pump.offer state ⦃ out => offerAt valid queue rows state out ⦄
+  work : ∀ state task, valid state → pump.run state task ⦃ out =>
+    valid out.2 ∧ (∃ spawned, queue out.2 = queue state ++ spawned) ∧ ∃ added, rows out.2 = rows state ++ added ⦄
+  fail : ∀ state error, valid state → pump.fail state error ⦃ out =>
+    valid out.2 ∧ failed out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
+
+/-- Each charged pulse is exactly one checked FIFO offer. Successful
+dispatch and reported dispatch failure both preserve previously emitted rows. -/
+theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
+    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid failed queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    rwlog_agenda.queue.pump pump state invalid ⦃ (effect, final) =>
+      valid final ∧ (match effect with
+        | none => final = state ∧ (queue state = [] ∨ failed state)
+        | some _ => Offered queue rows state final) ⦄ := by
+  unfold rwlog_agenda.queue.pump
+  step with laws.failedAt state initial as ⟨failedNow, reflects⟩
+  cases failedNow with
+  | true =>
+    exact (WP.spec_ok _).mpr ⟨initial, rfl, Or.inr (reflects.mp rfl)⟩
+  | false =>
+    have running : ¬failed state := fun seen => Bool.noConfusion (reflects.mpr seen)
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    step with laws.front state initial running as ⟨event, popped, front⟩
+    cases event with
+    | Idle =>
+      obtain ⟨rfl, empty⟩ := front
+      exact (WP.spec_ok _).mpr ⟨initial, rfl, Or.inl empty⟩
+    | Invalid => exact False.elim front
+    | Ready work =>
+      obtain ⟨ready, framedRows, head⟩ := front
+      refine WP.spec_bind (laws.work popped work ready) ?_
+      rintro ⟨outcome, serviced⟩ ⟨healthy, ⟨spawned, appended⟩, ⟨added, published⟩⟩
+      cases outcome with
+      | Ok effect =>
+        exact (WP.spec_ok _).mpr ⟨healthy,
+          ⟨work, queue popped, spawned, head, appended⟩, ⟨added, published.trans (congrArg (· ++ added) framedRows)⟩⟩
+      | Err error =>
+        step with laws.fail serviced error healthy as ⟨effect, failedState, stillValid, failedThere, sameTasks, sameRows⟩
+        exact ⟨stillValid, ⟨work, queue popped, spawned, head, sameTasks.trans appended⟩,
+          ⟨added, by rw [sameRows, published, framedRows]⟩⟩
+
+/-- The production credit counter observes the same checked offer
+whether dispatch returned an effect or latched a failure. -/
+theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
+    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid failed queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    rwlog_agenda.queue.pulse pump state invalid ⦃ result =>
+      match result.1 with
+      | some () => valid result.2 ∧ Offered queue rows state result.2
+      | none => result.2 = state ∧ (queue state = [] ∨ failed state) ⦄ := by
+  unfold rwlog_agenda.queue.pulse
+  step with pump_spec laws state invalid initial as ⟨effect, final, healthy, transition⟩
+  cases effect with
+  | none => exact (WP.spec_ok _).mpr transition
+  | some occurred => exact (WP.spec_ok _).mpr ⟨healthy, transition⟩
+
+/-- Connect the budget loop to the extracted pulse implementation.
+The remaining native observations read the root count and lifecycle. -/
+theorem service_of_pulse {S Work Effect Error Row Status : Type}
+    {service : advance.Service S Status} {pump : queue.Pump S Work Effect Error}
+    {valid failed : S → Prop} {queue : S → List Work} {rows : S → List Row} {status : S → Status}
+    (laws : PumpLaws pump valid failed queue rows) (invalid : Error)
+    (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
+    (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
+    (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :
+    ServiceAt service valid (Offered queue rows) (fun state => queue state = [] ∨ failed state) rows status := by
+  refine ⟨?_, count, observe, fun _ _ h => h.2⟩
+  intro state healthy
+  rw [usesPulse]
+  exact pulse_spec laws state invalid healthy
 
 theorem Runs.rows_prefix {S Row : Type} {offered : S → S → Prop} {rows : S → List Row}
     (keeps : ∀ before after, offered before after → ∃ added, rows after = rows before ++ added)

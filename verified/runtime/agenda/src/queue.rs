@@ -24,12 +24,6 @@ pub struct Ticketed<T> {
     pub work: T,
 }
 
-pub enum Dispatched<T> {
-    Idle,
-    Invalid,
-    Ready { next: u64, work: T },
-}
-
 /// Reserve the next unique ticket and append before returning it.
 pub fn schedule<T, Storage: Fifo<Ticketed<T>>>(
     storage: &mut Storage,
@@ -46,20 +40,62 @@ pub fn schedule<T, Storage: Fifo<Ticketed<T>>>(
     Some(after)
 }
 
-/// Pop the next queued item, checking its ticket before dispatch.
-pub fn dispatch<T, Storage: Fifo<Ticketed<T>>>(
+pub enum Offer<T> {
+    Idle,
+    Invalid,
+    Ready(T),
+}
+
+/// Remove at most one item and advance the service frontier only for a valid ticket.
+pub fn offer<T, Storage: Fifo<Ticketed<T>>>(
     storage: &mut Storage,
-    first: u64,
+    first: &mut u64,
     allocated: u64,
-) -> Dispatched<T> {
+) -> Offer<T> {
     let Some(item) = storage.take_front() else {
-        return Dispatched::Idle;
+        return Offer::Idle;
     };
-    let Some(next) = dispatch_ticket(first, allocated, item.ticket) else {
-        return Dispatched::Invalid;
+    let Some(next) = dispatch_ticket(*first, allocated, item.ticket) else {
+        return Offer::Invalid;
     };
-    Dispatched::Ready {
-        next,
-        work: item.work,
+    *first = next;
+    Offer::Ready(item.work)
+}
+
+pub trait Pump<Work, Effect, Error> {
+    fn failed(&self) -> bool;
+    fn offer(&mut self) -> Offer<Work>;
+    fn run(&mut self, work: Work) -> Result<Effect, Error>;
+    fn fail(&mut self, error: Error) -> Effect;
+}
+
+/// Service one checked offer. All failed operations leave a sticky failure.
+pub fn pump<State: Pump<Work, Effect, Error>, Work, Effect, Error>(
+    state: &mut State,
+    invalid: Error,
+) -> Option<Effect> {
+    if state.failed() {
+        return None;
+    }
+    let result = match state.offer() {
+        Offer::Idle => return None,
+        Offer::Invalid => Err(invalid),
+        Offer::Ready(work) => state.run(work),
+    };
+    Some(match result {
+        Ok(effect) => effect,
+        Err(error) => state.fail(error),
+    })
+}
+
+/// Charge a credit for an offer regardless of the work's effect.
+pub fn pulse<State: Pump<Work, Effect, Error>, Work, Effect, Error>(
+    state: &mut State,
+    invalid: Error,
+) -> Option<()> {
+    if pump(state, invalid).is_some() {
+        Some(())
+    } else {
+        None
     }
 }

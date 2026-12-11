@@ -242,14 +242,24 @@ structure publication.EdgeIndex (Self : Type _) where
   insert : Self → (Std.Usize × publication.KeyCell) → Std.Usize → Result
     Self
 
-/-- [rwlog_agenda::queue::Dispatched]
-    Source: 'agenda/src/queue.rs', lines 27:0-31:1
+/-- [rwlog_agenda::queue::Offer]
+    Source: 'agenda/src/queue.rs', lines 43:0-47:1
     Visibility: public -/
 @[discriminant isize]
-inductive queue.Dispatched (T : Type _) where
-| Idle : queue.Dispatched T
-| Invalid : queue.Dispatched T
-| Ready : Std.U64 → T → queue.Dispatched T
+inductive queue.Offer (T : Type _) where
+| Idle : queue.Offer T
+| Invalid : queue.Offer T
+| Ready : T → queue.Offer T
+
+/-- Trait declaration: [rwlog_agenda::queue::Pump]
+    Source: 'agenda/src/queue.rs', lines 65:0-70:1
+    Visibility: public -/
+structure queue.Pump (Self : Type _) (Work : Type _) (Effect : Type _) (Error :
+  Type _) where
+  failed : Self → Result Bool
+  offer : Self → Result ((queue.Offer Work) × Self)
+  run : Self → Work → Result ((core.result.Result Effect Error) × Self)
+  fail : Self → Error → Result (Effect × Self)
 
 /-- Trait declaration: [rwlog_agenda::registry::DemandMap]
     Source: 'agenda/src/registry.rs', lines 6:0-10:1

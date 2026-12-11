@@ -338,7 +338,7 @@ def delivery.consume_payload
     ok (r1, readers1)
 
 /-- [rwlog_agenda::queue::schedule]:
-    Source: 'agenda/src/queue.rs', lines 34:0-47:1
+    Source: 'agenda/src/queue.rs', lines 28:0-41:1
     Visibility: public -/
 def queue.schedule
   {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
@@ -788,23 +788,63 @@ def publication.next_cell
     else ok (publication.KeyStep.Skip publication.PublishPhase.Finish)
   | publication.PublishPhase.Finish => ok publication.KeyStep.Finish
 
-/-- [rwlog_agenda::queue::dispatch]:
-    Source: 'agenda/src/queue.rs', lines 50:0-65:1
+/-- [rwlog_agenda::queue::offer]:
+    Source: 'agenda/src/queue.rs', lines 50:0-63:1
     Visibility: public -/
-def queue.dispatch
+def queue.offer
   {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
   (queue.Ticketed T)) (storage : Storage) (first : Std.U64)
   (allocated : Std.U64) :
-  Result ((queue.Dispatched T) × Storage)
+  Result ((queue.Offer T) × Storage × Std.U64)
   := do
   let (o, storage1) ← FifoStorageTicketedInst.take_front storage
   match o with
-  | none => ok (queue.Dispatched.Idle, storage1)
+  | none => ok (queue.Offer.Idle, storage1, first)
   | some item =>
     let o1 ← dispatch_ticket first allocated item.ticket
     match o1 with
-    | none => ok (queue.Dispatched.Invalid, storage1)
-    | some next => ok (queue.Dispatched.Ready next item.work, storage1)
+    | none => ok (queue.Offer.Invalid, storage1, first)
+    | some next => ok (queue.Offer.Ready item.work, storage1, next)
+
+/-- [rwlog_agenda::queue::pump]:
+    Source: 'agenda/src/queue.rs', lines 73:0-89:1
+    Visibility: public -/
+def queue.pump
+  {State : Type _} {Work : Type _} {Effect : Type _} {Error : Type _} (PumpInst
+  : queue.Pump State Work Effect Error) (state : State) (invalid : Error) :
+  Result ((Option Effect) × State)
+  := do
+  let b ← PumpInst.failed state
+  if b
+  then ok (none, state)
+  else
+    let (o, state1) ← PumpInst.offer state
+    match o with
+    | queue.Offer.Idle => ok (none, state1)
+    | queue.Offer.Invalid =>
+      let (effect, state2) ← PumpInst.fail state1 invalid
+      ok (some effect, state2)
+    | queue.Offer.Ready work =>
+      let (result, state2) ← PumpInst.run state1 work
+      match result with
+      | core.result.Result.Ok effect => ok (some effect, state2)
+      | core.result.Result.Err error =>
+        let (effect, state3) ← PumpInst.fail state2 error
+        ok (some effect, state3)
+
+/-- [rwlog_agenda::queue::pulse]:
+    Source: 'agenda/src/queue.rs', lines 92:0-101:1
+    Visibility: public -/
+def queue.pulse
+  {State : Type _} {Work : Type _} {Effect : Type _} {Error : Type _} (PumpInst
+  : queue.Pump State Work Effect Error) (state : State) (invalid : Error) :
+  Result ((Option Unit) × State)
+  := do
+  let (o, state1) ← queue.pump PumpInst state invalid
+  let b := core.option.Option.is_some o
+  if b
+  then ok (some (), state1)
+  else ok (none, state1)
 
 /-- [rwlog_agenda::registry::demand]:
     Source: 'agenda/src/registry.rs', lines 38:0-66:1

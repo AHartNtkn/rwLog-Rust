@@ -9,7 +9,7 @@ use rwlog_agenda::delivery::{
     Publication as Published, Reader,
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
-use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
+use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
 use rwlog_agenda::{checked_lifecycle, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
@@ -327,11 +327,30 @@ impl Service for Engine {
     }
 
     fn pump_one(&mut self) -> Option<()> {
-        self.pump().map(|_| ())
+        pulse(self, EngineError::InvalidTask)
     }
 
     fn status(&self) -> Self::Status {
         Engine::status(self)
+    }
+}
+
+impl Pump<Work, StepEffect, EngineError> for Engine {
+    fn failed(&self) -> bool {
+        self.failure.is_some()
+    }
+
+    fn offer(&mut self) -> Offer<Work> {
+        offer(&mut self.pending, &mut self.first_ticket, self.next_ticket)
+    }
+
+    fn run(&mut self, work: Work) -> Result<StepEffect, EngineError> {
+        self.dispatch(work)
+    }
+
+    fn fail(&mut self, error: EngineError) -> StepEffect {
+        self.failure = Some(error);
+        StepEffect::Failed(error)
     }
 }
 
@@ -403,28 +422,6 @@ impl Engine {
         }
     }
 
-    fn pump(&mut self) -> Option<StepEffect> {
-        if self.failure.is_some() {
-            return None;
-        }
-        let result = match dispatch_front(&mut self.pending, self.first_ticket, self.next_ticket) {
-            Dispatched::Idle => return None,
-            Dispatched::Invalid => Err(EngineError::InvalidTask),
-            Dispatched::Ready { next, work } => {
-                self.first_ticket = next;
-                self.dispatch(work)
-            }
-        };
-        let effect = match result {
-            Ok(effect) => effect,
-            Err(error) => {
-                self.failure = Some(error);
-                StepEffect::Failed(error)
-            }
-        };
-        Some(effect)
-    }
-
     /// Observe the exact transition of the same pump that `advance` uses.
     #[cfg(test)]
     pub(crate) fn step(&mut self) -> Option<StepRecord> {
@@ -433,7 +430,7 @@ impl Engine {
         let task = head.work.tag();
         let before = self.outstanding;
         let first_spawned = self.next_ticket;
-        let effect = self.pump()?;
+        let effect = rwlog_agenda::queue::pump(self, EngineError::InvalidTask)?;
         Some(StepRecord {
             ticket,
             task,
