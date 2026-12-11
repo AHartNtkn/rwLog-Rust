@@ -1084,3 +1084,150 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MacroTree.Separated.Pipeline.preimage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Pipeline.preimage_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Pipeline.evaluateGround_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Pipeline.evaluateGround_source
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Pipeline.preimage_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Pipeline.preimage_source_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.BottomUp.sameDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.BottomUp.sameDomain_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Basic.checkRankedOutput_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Basic.checkRankedOutput_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedWidth_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedWidth_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.StateCodes.bottomUp_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.StateCodes.bottomUp_accepts
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.RankedStage.compose' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.RankedStage.compose
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.RankedStage.compose_associative' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.RankedStage.compose_associative
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Basic.rankedStage' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Basic.rankedStage
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.run_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.run_node
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.mismatch_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.mismatch_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.compare_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.compare_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.sameDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.sameDomain_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.agreesOnOverlap_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.agreesOnOverlap_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_evaluateOn_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_evaluateOn_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.equivalentTotal_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.equivalentTotal_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.comparison_state_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.comparison_state_count
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.lower_evaluate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.lower_evaluate
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.lower_preimage_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.lower_preimage_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.evaluateLowerOn_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.evaluateLowerOn_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_lower_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.TopDownRelabel.equivalent_lower_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.Tree.preorderWord_cancel' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Tree.preorderWord_cancel
+
+/-- info: 'RwLog.Optimized.MacroTree.Tree.preorderWord_difference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Tree.preorderWord_difference
+
+/-- info: 'RwLog.Optimized.MacroTree.Tree.addresses_ordered' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Tree.addresses_ordered
+
+/-- info: 'RwLog.Optimized.MacroTree.Tree.coordinate_before' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Tree.coordinate_before
+
+/-- info: 'RwLog.Optimized.MsoTree.Formula.reaches_ranked' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Formula.reaches_ranked
+
+/-- info: 'RwLog.Optimized.MsoTree.Formula.preorderBefore_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Formula.preorderBefore_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_preorder_label' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_preorder_label
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.preorderBefore_addresses' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.preorderBefore_addresses
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_preorder_index' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_preorder_index
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_predecessor_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_predecessor_count
+
+/-- info: 'RwLog.Optimized.MsoTree.Relations.reconstruct_difference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Relations.reconstruct_difference
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.predecessorMarks_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.predecessorMarks_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.predecessorMarks_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.predecessorMarks_count
+
+/-- info: 'RwLog.Optimized.MsoTree.Interpretation.markedDifference_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.markedDifference_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.markedLabelWitness_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.markedLabelWitness_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.reconstructed_marked_mismatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.reconstructed_marked_mismatch
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.evaluate_state' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.evaluate_state
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.evaluate_weight_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.evaluate_weight_node
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.mem_candidates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.mem_candidates
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.candidates_length' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.candidates_length
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.records_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.records_bound
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.retained_sized' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.retained_sized
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.retained_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.retained_sound
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.retained_closed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.retained_closed
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.retained_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.retained_covers
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.hasNonzero_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.hasNonzero_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.all_accepted_zero_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.all_accepted_zero_exact

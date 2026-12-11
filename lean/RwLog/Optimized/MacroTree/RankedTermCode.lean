@@ -55,6 +55,13 @@ private def vectors (entries : List State) : (n : Nat) → List (Fin n → State
   | 0 => [Fin.elim0]
   | n + 1 => entries.flatMap fun first => (vectors entries n).map fun rest => Fin.cons first rest
 
+private theorem vectors_length (entries : List State) (n : Nat) : (vectors entries n).length = entries.length ^ n := by
+  induction n with
+  | zero => simp [vectors]
+  | succ n ih =>
+    simp only [vectors, List.length_flatMap, List.length_map, ih, List.map_const', List.sum_replicate_nat, Nat.pow_succ]
+    exact Nat.mul_comm _ _
+
 private theorem vectors_complete (codes : StateCodes State) (n : Nat) (f : Fin n → State) : f ∈ vectors codes.entries n := by
   induction n with
   | zero =>
@@ -95,6 +102,13 @@ def finCodes (width : Nat) : StateCodes (Fin width) where
 
 abbrev rankedWidth (alphabet : Alphabet count) (codes : StateCodes State) : Nat :=
   (alphabet.termStateCodes codes).entries.length
+
+/-- One reject state plus each partially applied constructor and its state vector. -/
+theorem rankedWidth_exact (alphabet : Alphabet count) (codes : StateCodes State) :
+    alphabet.rankedWidth codes = 1 + ((List.finRange count).map fun label =>
+      ((List.finRange (alphabet.arity label + 1)).map fun used => codes.entries.length ^ used.val).sum).sum := by
+  simp only [rankedWidth, termStateCodes, List.length_cons, List.length_flatMap, List.length_map, vectors_length]
+  exact Nat.add_comm _ _
 
 private instance decidableTermState (alphabet : Alphabet count) [DecidableEq State] : DecidableEq (alphabet.TermState State) := by
   unfold TermState Pending

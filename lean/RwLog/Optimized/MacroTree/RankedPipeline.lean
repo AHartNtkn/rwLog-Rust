@@ -10,7 +10,7 @@ private def valuesCodes (width : Nat) : (params : Nat) → StateCodes (Values wi
   | 0 => finCodes width
   | n + 1 => (valuesCodes width n).vector width
 
-private def summaryCodes (states width params : Nat) : StateCodes (Summary states width params) :=
+def summaryCodes (states width params : Nat) : StateCodes (Summary states width params) :=
   (valuesCodes width params).vector states
 
 variable {Input Look₁ Look₂ Domain₁ Domain₂ : Type} {inputArity : Input → Nat}
