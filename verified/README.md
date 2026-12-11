@@ -154,6 +154,11 @@ pinned service when their checks decline. `word_pair::intersect` carries
 linked equality through the resulting report. `synthesis_point` builds
 verified source observations for a pre-encoded candidate.
 
+The native map codec supports checked intersection, update, and deletion.
+The seedless demand observer can close branching zero and call groups
+with exact charged work. Synthesis candidates retain their checked
+observations and can append new coordinates without reevaluating old ones.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

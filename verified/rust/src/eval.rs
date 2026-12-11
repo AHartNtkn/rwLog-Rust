@@ -489,6 +489,16 @@ impl Unfolding {
         matches!(try_close(&self.definitions, query, capacity, fuel).outcome, Outcome::Empty(_))
     }
 
+    /// Check only the reachable immutable source definitions.
+    pub(crate) fn check_demand_scc(
+        &self,
+        query: &Expr,
+        capacity: usize,
+        fuel: usize,
+    ) -> crate::demand_scc::Observation {
+        crate::demand_scc::try_close(&self.definitions, query, capacity, fuel)
+    }
+
     /// Check a join boundary before allocating any matching intermediates.
     pub(crate) fn try_root_boundary(
         mut self,

@@ -306,6 +306,36 @@ fn merge_rows(
     Ok(rows)
 }
 
+fn intersect_rows(
+    arena: &mut Store,
+    left: &[Entry],
+    right: &[Entry],
+    ranks: &[u32],
+    limits: Limits,
+    fuel: &mut usize,
+) -> Result<Vec<Entry>, Error> {
+    let mut rows = Vec::new();
+    let mut l = 0;
+    let mut r = 0;
+    while l < left.len() && r < right.len() {
+        let a = left[l];
+        let b = right[r];
+        match compare(arena, a.key, b.key, ranks, limits.depth, fuel)? {
+            Order::Less => l += 1,
+            Order::Greater => r += 1,
+            Order::Equal => {
+                if rows.len() == limits.rows {
+                    return Err(Error::CapacityLimit);
+                }
+                rows.push(b);
+                l += 1;
+                r += 1;
+            }
+        }
+    }
+    Ok(rows)
+}
+
 fn encode_rows(
     arena: &mut Store,
     rows: &[Entry],
@@ -330,6 +360,31 @@ fn encode_rows(
     Ok(result)
 }
 
+enum MergeMode {
+    Union,
+    Intersection,
+}
+
+fn merge_source(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+    mode: MergeMode,
+) -> Result<TermId, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let left = decode_rows(arena, left, ranks, symbols, limits, &mut fuel)?;
+    let right = decode_rows(arena, right, ranks, symbols, limits, &mut fuel)?;
+    let rows = match mode {
+        MergeMode::Union => merge_rows(arena, &left, &right, ranks, limits, &mut fuel)?,
+        MergeMode::Intersection => intersect_rows(arena, &left, &right, ranks, limits, &mut fuel)?,
+    };
+    encode_rows(arena, &rows, symbols, fuel)
+}
+
 /// Take the right value at a shared key and encode the union in the arena.
 /// Check the complete output budget before interning any result node.
 pub fn union(
@@ -340,12 +395,111 @@ pub fn union(
     symbols: Symbols,
     limits: Limits,
 ) -> Result<TermId, Error> {
+    merge_source(arena, left, right, ranks, symbols, limits, MergeMode::Union)
+}
+
+/// Keep exactly the shared keys and take their values from the right map.
+pub fn intersection(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    merge_source(
+        arena,
+        left,
+        right,
+        ranks,
+        symbols,
+        limits,
+        MergeMode::Intersection,
+    )
+}
+
+fn delete_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    key: TermId,
+    fuel: &mut usize,
+) -> Result<Vec<Entry>, Error> {
+    let count = rows.len();
+    if count > *fuel {
+        return Err(Error::CapacityLimit);
+    }
+    // Checked ground keys are interned. Reserve one identity test per row.
+    *fuel -= count;
+    let mut retained = Vec::new();
+    let mut index = 0;
+    while index < count {
+        let row = rows[index];
+        if !arena.same(row.key, key) {
+            retained.push(row);
+        }
+        index += 1;
+    }
+    Ok(retained)
+}
+
+fn edit_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    key: TermId,
+    value: Option<TermId>,
+    ranks: &[u32],
+    limits: Limits,
+    fuel: &mut usize,
+) -> Result<Vec<Entry>, Error> {
+    match value {
+        Some(value) => {
+            ground(arena, value, ranks, limits.depth, fuel)?;
+            merge_rows(arena, rows, &[Entry { key, value }], ranks, limits, fuel)
+        }
+        None => delete_rows(arena, rows, key, fuel),
+    }
+}
+
+fn edit_source(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    value: Option<TermId>,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
     check(arena, ranks, symbols, limits)?;
     let mut fuel = limits.ticks;
-    let left = decode_rows(arena, left, ranks, symbols, limits, &mut fuel)?;
-    let right = decode_rows(arena, right, ranks, symbols, limits, &mut fuel)?;
-    let rows = merge_rows(arena, &left, &right, ranks, limits, &mut fuel)?;
-    encode_rows(arena, &rows, symbols, fuel)
+    let rows = decode_rows(arena, term, ranks, symbols, limits, &mut fuel)?;
+    ground(arena, key, ranks, limits.depth, &mut fuel)?;
+    let edited = edit_rows(arena, &rows, key, value, ranks, limits, &mut fuel)?;
+    encode_rows(arena, &edited, symbols, fuel)
+}
+
+/// Insert or replace one ground key in a canonical source map.
+pub fn update(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    value: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    edit_source(arena, term, key, Some(value), ranks, symbols, limits)
+}
+
+/// Remove a ground key while retaining the canonical order of the other rows.
+pub fn delete(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    edit_source(arena, term, key, None, ranks, symbols, limits)
 }
 
 #[cfg(test)]
@@ -413,6 +567,130 @@ mod tests {
         assert!(lookup(&mut arena, result, extra, &RANKS, SYMBOLS, LIMITS)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn source_intersection_keeps_only_shared_ground_keys() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let old = node(&mut arena, 4);
+        let nested = app(&mut arena, b, a);
+        let left = source_map(&mut arena, &[(a, old), (nested, old)]);
+        let right = source_map(&mut arena, &[(b, old), (nested, a)]);
+        let result = intersection(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = source_map(&mut arena, &[(nested, a)]);
+        assert!(arena.same(result, expected));
+
+        let other = source_map(&mut arena, &[(b, old)]);
+        let empty = intersection(&mut arena, left, other, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let nil = node(&mut arena, SYMBOLS.nil);
+        assert!(arena.same(empty, nil));
+    }
+
+    #[test]
+    fn source_updates_and_deletion_preserve_canonical_key_order() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let extra = node(&mut arena, 6);
+        let payload = node(&mut arena, 4);
+        let nested = app(&mut arena, extra, b);
+        let original = source_map(&mut arena, &[(a, payload), (nested, a)]);
+
+        let inserted = update(&mut arena, original, b, nested, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let replaced = update(&mut arena, inserted, nested, b, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = source_map(&mut arena, &[(a, payload), (b, nested), (nested, b)]);
+        assert!(arena.same(replaced, expected));
+        let rows = decode(&mut arena, replaced, &RANKS, SYMBOLS, LIMITS).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(arena.same(rows[1].key, b));
+        assert!(arena.same(rows[1].value, nested));
+
+        let deleted = delete(&mut arena, replaced, nested, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = source_map(&mut arena, &[(a, payload), (b, nested)]);
+        assert!(arena.same(deleted, expected));
+        let absent = delete(&mut arena, deleted, extra, &RANKS, SYMBOLS, LIMITS).unwrap();
+        assert!(arena.same(absent, deleted));
+
+        let root = arena.root();
+        assert!(matches!(
+            update(&mut arena, original, a, root, &RANKS, SYMBOLS, LIMITS),
+            Err(Error::Malformed)
+        ));
+        assert!(matches!(
+            delete(&mut arena, original, root, &RANKS, SYMBOLS, LIMITS),
+            Err(Error::Malformed)
+        ));
+    }
+
+    #[test]
+    fn source_edits_honor_row_and_encoding_limits() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let single = source_map(&mut arena, &[(a, a)]);
+        assert!(matches!(
+            update(
+                &mut arena,
+                single,
+                b,
+                b,
+                &RANKS,
+                SYMBOLS,
+                Limits { rows: 1, ..LIMITS }
+            ),
+            Err(Error::CapacityLimit)
+        ));
+        let replaced = update(
+            &mut arena,
+            single,
+            a,
+            b,
+            &RANKS,
+            SYMBOLS,
+            Limits { rows: 1, ..LIMITS },
+        )
+        .unwrap();
+        let found = lookup(&mut arena, replaced, a, &RANKS, SYMBOLS, LIMITS)
+            .unwrap()
+            .unwrap();
+        assert!(arena.same(found, b));
+        let before_decode = arena.ticks();
+        decode(&mut arena, single, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let decode_ticks = (arena.ticks() - before_decode) as usize;
+        let before_short_scan = arena.ticks();
+        let short_scan = Limits {
+            ticks: decode_ticks + 1,
+            ..LIMITS
+        };
+        assert!(matches!(
+            delete(&mut arena, single, a, &RANKS, SYMBOLS, short_scan),
+            Err(Error::CapacityLimit)
+        ));
+        assert_eq!(
+            (arena.ticks() - before_short_scan) as usize,
+            decode_ticks + 1
+        );
+        // Validation of `a` and the identity test cost one tick each. The
+        // encoder needs three more ticks even when the result will be empty.
+        let before_delete = arena.ticks();
+        let limits = Limits {
+            ticks: decode_ticks + 4,
+            ..LIMITS
+        };
+        assert!(matches!(
+            delete(&mut arena, single, a, &RANKS, SYMBOLS, limits),
+            Err(Error::CapacityLimit)
+        ));
+        assert_eq!((arena.ticks() - before_delete) as usize, decode_ticks + 2);
+        let found = lookup(&mut arena, single, a, &RANKS, SYMBOLS, LIMITS)
+            .unwrap()
+            .unwrap();
+        assert!(arena.same(found, a));
+        let empty = delete(&mut arena, single, a, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let nil = node(&mut arena, SYMBOLS.nil);
+        assert!(arena.same(empty, nil));
     }
 
     #[test]

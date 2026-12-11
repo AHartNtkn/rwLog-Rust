@@ -32,6 +32,20 @@ pub struct BooleanConfig {
     pub gate_capacity: usize,
 }
 
+/// A complete empty report or a cursor kept at the same source depth.
+pub enum SeedlessObservation {
+    Complete {
+        depth: usize,
+        keys: Vec<usize>,
+        unfolding: Unfolding,
+    },
+    Refused {
+        reason: crate::demand_scc::Refusal,
+        cursor: Search,
+    },
+    CapacityLimit(Search),
+}
+
 /// The observation from evaluating one depth of a search.
 /// Every variant emits its answers, including a complete final report.
 pub enum SearchStep {
@@ -371,6 +385,27 @@ impl Search {
         }
     }
 
+    /// Check a reachable group before unfolding the query. Every refusal
+    /// returns the original cursor and the number of inspected body nodes.
+    pub fn observe_seedless(self, capacity: usize, fuel: usize) -> (SeedlessObservation, usize) {
+        use crate::demand_scc::Outcome;
+
+        let report = self.unfolding.check_demand_scc(&self.query, capacity, fuel);
+        let observation = match report.outcome {
+            Outcome::Empty(keys) => SeedlessObservation::Complete {
+                depth: self.depth,
+                keys,
+                unfolding: self.unfolding,
+            },
+            Outcome::Refused(reason) => SeedlessObservation::Refused {
+                reason,
+                cursor: self,
+            },
+            Outcome::CapacityLimit => SeedlessObservation::CapacityLimit(self),
+        };
+        (observation, report.inspected)
+    }
+
     /// Try the supplied refutation checks in order before optimized search.
     /// The returned count includes the closing attempt. At later depths
     /// the checks are skipped and the count is zero.
@@ -636,6 +671,38 @@ mod tests {
         };
         let (_, spent) = Search::new(unfolding, *left).advance_failure_replay(&[], config, 14, 2);
         assert_eq!(spent, 1);
+    }
+
+    #[test]
+    fn seedless_observation_preserves_the_cursor_until_an_exact_report() {
+        use crate::demand_scc::Refusal;
+
+        let defs = vec![
+            Expr::Or(Box::new(Expr::Call(1)), Box::new(Expr::Call(2))),
+            Expr::Or(Box::new(Expr::Call(0)), Box::new(Expr::Zero)),
+            Expr::Zero,
+        ];
+        let cursor = Search::new(Unfolding::new(Store::new(), defs), Expr::Call(0));
+        let ticks = cursor.unfolding.ticks();
+        let (observation, inspected) = cursor.observe_seedless(2, 7);
+        let SeedlessObservation::CapacityLimit(cursor) = observation else {
+            panic!("the dense table needs three slots");
+        };
+        assert_eq!(inspected, 0);
+        let (observation, inspected) = cursor.observe_seedless(3, 6);
+        let SeedlessObservation::Refused { reason: Refusal::WorkLimit, cursor } = observation else {
+            panic!("the zero exit still needs one unit of work");
+        };
+        assert_eq!(inspected, 6);
+        assert_eq!(cursor.unfolding.ticks(), ticks);
+        let (observation, inspected) = cursor.observe_seedless(3, 7);
+        let SeedlessObservation::Complete { depth, keys, unfolding } = observation else {
+            panic!("all reachable definitions should close together");
+        };
+        assert_eq!(depth, 0);
+        assert_eq!(keys, [0, 1, 2]);
+        assert_eq!(inspected, 7);
+        assert_eq!(unfolding.ticks(), ticks);
     }
 
     #[test]

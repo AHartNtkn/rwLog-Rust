@@ -932,3 +932,60 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.SortAutomataNative.is_empty_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortAutomataNative.is_empty_source_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.intersect_rows_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.intersect_rows_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.intersection_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.intersection_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.delete_rows_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.delete_rows_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.update_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.update_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.delete_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.delete_spec
+
+/-- info: 'RwLogVerified.DemandSccSource.try_close_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DemandSccSource.try_close_spec
+
+/-- info: 'RwLogVerified.DemandSccSource.try_close_complete_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DemandSccSource.try_close_complete_spec
+
+/-- info: 'RwLogVerified.DemandSccSource.try_close_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DemandSccSource.try_close_source_spec
+
+/-- info: 'RwLogVerified.SearchSeedless.observe_seedless_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchSeedless.observe_seedless_spec
+
+/-- info: 'RwLogVerified.LiveCompetingWork.start_work_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompetingWork.start_work_spec
+
+/-- info: 'RwLogVerified.LiveCompetingWork.work_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.LiveCompetingWork.work_budget
+
+/-- info: 'RwLogVerified.SynthesisResume.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisResume.advance_spec
+
+/-- info: 'RwLogVerified.SynthesisResume.published_bucket' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisResume.published_bucket
+
+/-- info: 'RwLogVerified.SynthesisResume.release_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisResume.release_spec
+
+/-- info: 'RwLogVerified.SynthesisExtend.extend_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisExtend.extend_spec
+
+/-- info: 'RwLogVerified.SynthesisExtend.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisExtend.advance_spec
+
+/-- info: 'RwLogVerified.SynthesisExtend.certified_bucket' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisExtend.certified_bucket
+
+/-- info: 'RwLogVerified.SortMutualAutomata.check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortMutualAutomata.check_spec
+
+/-- info: 'RwLogVerified.SortMutualAutomata.check_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortMutualAutomata.check_source_spec

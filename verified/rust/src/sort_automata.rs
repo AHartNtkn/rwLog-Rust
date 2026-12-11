@@ -62,7 +62,7 @@ fn case_position(cases: &[Case], code: u32, arity: usize) -> usize {
     index
 }
 
-fn max_arity(left: usize, right: usize) -> usize {
+pub(crate) fn max_arity(left: usize, right: usize) -> usize {
     if left < right {
         right
     } else {
@@ -70,7 +70,7 @@ fn max_arity(left: usize, right: usize) -> usize {
     }
 }
 
-fn arity_bound(cases: &[Case], symbols: &[SymbolRow], limit: usize) -> Option<usize> {
+pub(crate) fn arity_bound(cases: &[Case], symbols: &[SymbolRow], limit: usize) -> Option<usize> {
     let mut largest = 0;
     let mut index = 0;
     while index < cases.len() {
@@ -126,7 +126,7 @@ fn check_atom(shapes: &[Shape], passed: &[bool], width: usize, state: usize, roo
     true
 }
 
-fn check_atoms(
+pub(crate) fn check_atoms(
     cases: &[Case],
     symbols: &[SymbolRow],
     shapes: &[Shape],
@@ -194,7 +194,7 @@ fn check_transition(
     true
 }
 
-fn check_states(
+pub(crate) fn check_states(
     cases: &[Case],
     symbols: &[SymbolRow],
     shapes: &[Shape],

@@ -99,3 +99,10 @@ import RwLogVerified.LiveLinearized
 import RwLogVerified.SearchIndexedTriangle
 import RwLogVerified.SortAutomataNative
 import RwLogVerified.LivePinned
+import RwLogVerified.DemandSccSource
+import RwLogVerified.SynthesisResume
+import RwLogVerified.SearchSeedless
+import RwLogVerified.SearchForkWork
+import RwLogVerified.LiveCompetingWork
+import RwLogVerified.SynthesisExtend
+import RwLogVerified.SortMutualAutomata

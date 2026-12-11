@@ -514,6 +514,13 @@ inductive canonical_map.Order where
 | Equal : canonical_map.Order
 | Greater : canonical_map.Order
 
+/-- [rwlog_core::canonical_map::MergeMode]
+    Source: 'src/canonical_map.rs', lines 363:0-366:1 -/
+@[discriminant isize]
+inductive canonical_map.MergeMode where
+| Union : canonical_map.MergeMode
+| Intersection : canonical_map.MergeMode
+
 /-- [rwlog_core::competing_search::Side]
     Source: 'src/competing_search.rs', lines 11:0-14:1
     Visibility: public -/
@@ -715,7 +722,7 @@ structure competing_search.Tick where
   turn : competing_search.Turn
 
 /-- [rwlog_core::search::SearchStep]
-    Source: 'src/search.rs', lines 37:0-56:1
+    Source: 'src/search.rs', lines 51:0-70:1
     Visibility: public -/
 @[discriminant isize]
 inductive search.SearchStep where
@@ -1392,6 +1399,38 @@ inductive required_schedule.Slot where
   eval.Unfolding →
   required_schedule.Slot
 | SlotLimit : required_schedule.ScheduledSearch → required_schedule.Slot
+
+/-- [rwlog_core::demand_scc::Refusal]
+    Source: 'src/demand_scc.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive demand_scc.Refusal where
+| Unsupported : demand_scc.Refusal
+| InvalidName : demand_scc.Refusal
+| WorkLimit : demand_scc.Refusal
+
+/-- [rwlog_core::demand_scc::Outcome]
+    Source: 'src/demand_scc.rs', lines 11:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive demand_scc.Outcome where
+| Empty : alloc.vec.Vec Std.Usize → demand_scc.Outcome
+| Refused : demand_scc.Refusal → demand_scc.Outcome
+| CapacityLimit : demand_scc.Outcome
+
+/-- [rwlog_core::demand_scc::Observation]
+    Source: 'src/demand_scc.rs', lines 17:0-20:1
+    Visibility: public -/
+structure demand_scc.Observation where
+  outcome : demand_scc.Outcome
+  inspected : Std.Usize
+
+/-- [rwlog_core::demand_scc::Walk]
+    Source: 'src/demand_scc.rs', lines 22:0-26:1 -/
+structure demand_scc.Walk where
+  seen : alloc.vec.Vec Bool
+  keys : alloc.vec.Vec Std.Usize
+  inspected : Std.Usize
 
 /-- [rwlog_core::equivalence_partition::Limits]
     Source: 'src/equivalence_partition.rs', lines 6:0-9:1
@@ -2278,8 +2317,21 @@ structure scheduled_snapshot.Observation where
   snapshot : snapshot_join.SnapshotJoin
   spare : scheduled_snapshot.SpareReports
 
+/-- [rwlog_core::search::SeedlessObservation]
+    Source: 'src/search.rs', lines 36:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive search.SeedlessObservation where
+| Complete :
+  Std.Usize →
+  alloc.vec.Vec Std.Usize →
+  eval.Unfolding →
+  search.SeedlessObservation
+| Refused : demand_scc.Refusal → search.Search → search.SeedlessObservation
+| CapacityLimit : search.Search → search.SeedlessObservation
+
 /-- [rwlog_core::search::NonlinearObservation]
-    Source: 'src/search.rs', lines 59:0-68:1
+    Source: 'src/search.rs', lines 73:0-82:1
     Visibility: public -/
 @[discriminant isize]
 inductive search.NonlinearObservation where
@@ -2378,6 +2430,35 @@ inductive sort_except.Failure where
 | ExceptionLimit : sort_except.Failure
 | InvalidException : sort_except.Failure
 
+/-- [rwlog_core::sort_mutual_automata::DeclarationColumn]
+    Source: 'src/sort_mutual_automata.rs', lines 9:0-14:1
+    Visibility: public -/
+structure sort_mutual_automata.DeclarationColumn where
+  passed : alloc.vec.Vec Bool
+  member : alloc.vec.Vec Bool
+
+/-- [rwlog_core::sort_mutual_automata::Candidate]
+    Source: 'src/sort_mutual_automata.rs', lines 17:0-25:1
+    Visibility: public -/
+structure sort_mutual_automata.Candidate where
+  symbols : Slice tree_automata.SymbolRow
+  default : Std.Usize
+  applications : Slice Std.Usize
+  accepting : Slice Bool
+  shapes : Slice sort_automata.Shape
+  columns : Slice sort_mutual_automata.DeclarationColumn
+
+/-- [rwlog_core::sort_mutual_automata::Limits]
+    Source: 'src/sort_mutual_automata.rs', lines 27:0-35:1
+    Visibility: public -/
+structure sort_mutual_automata.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  declarations : Std.Usize
+  cases : Std.Usize
+  pairs : Std.Usize
+  arity : Std.Usize
+
 /-- [rwlog_core::sort_shapes::Cardinality]
     Source: 'src/sort_shapes.rs', lines 21:0-25:1
     Visibility: public -/
@@ -2455,6 +2536,151 @@ inductive synthesis_buckets.Error where
 | NodeLimit : synthesis_buckets.Error
 | WorkLimit : synthesis_buckets.Error
 
+/-- [rwlog_core::synthesis_observation::Verified]
+    Source: 'src/synthesis_observation.rs', lines 23:0-26:1
+    Visibility: public -/
+structure synthesis_observation.Verified where
+  bucket : synthesis_buckets.Bucket
+  values : alloc.vec.Vec Std.U128
+
+/-- [rwlog_core::synthesis_resume::Completed]
+    Source: 'src/synthesis_resume.rs', lines 43:0-47:1
+    Visibility: public -/
+structure synthesis_resume.Completed where
+  verified : synthesis_observation.Verified
+  provenance : alloc.vec.Vec synthesis_index.Node
+  session : eval.Unfolding
+
+/-- [rwlog_core::synthesis_resume::Candidate]
+    Source: 'src/synthesis_resume.rs', lines 13:0-18:1
+    Visibility: public -/
+structure synthesis_resume.Candidate where
+  evaluator : Std.Usize
+  program : store.TermId
+  root : Std.Usize
+  symbols : synthesis_point.Symbols
+
+/-- [rwlog_core::synthesis_extend::Certified]
+    Source: 'src/synthesis_extend.rs', lines 11:0-14:1
+    Visibility: public -/
+structure synthesis_extend.Certified where
+  candidate : synthesis_resume.Candidate
+  completed : synthesis_resume.Completed
+
+/-- [rwlog_core::synthesis_resume::Observation]
+    Source: 'src/synthesis_resume.rs', lines 20:0-24:1
+    Visibility: public -/
+structure synthesis_resume.Observation where
+  argument : Std.U128
+  environment : alloc.vec.Vec Std.U128
+  result : Std.U128
+
+/-- [rwlog_core::synthesis_resume::State]
+    Source: 'src/synthesis_resume.rs', lines 33:0-41:1
+    Visibility: public -/
+structure synthesis_resume.State where
+  session : eval.Unfolding
+  provenance : alloc.vec.Vec synthesis_index.Node
+  candidate : synthesis_resume.Candidate
+  observations : alloc.vec.Vec synthesis_resume.Observation
+  prepared : alloc.vec.Vec synthesis_observation.Point
+  values : alloc.vec.Vec Std.U128
+  position : Std.Usize
+
+/-- [rwlog_core::synthesis_extend::State]
+    Source: 'src/synthesis_extend.rs', lines 16:0-20:1
+    Visibility: public -/
+structure synthesis_extend.State where
+  candidate : synthesis_resume.Candidate
+  «prefix» : alloc.vec.Vec Std.U128
+  suffix : synthesis_resume.State
+
+/-- [rwlog_core::synthesis_extend::Capacity]
+    Source: 'src/synthesis_extend.rs', lines 22:0-25:1
+    Visibility: public -/
+structure synthesis_extend.Capacity where
+  previous : synthesis_extend.Certified
+  additional : alloc.vec.Vec synthesis_resume.Observation
+
+/-- [rwlog_core::synthesis_resume::Pending]
+    Source: 'src/synthesis_resume.rs', lines 51:0-59:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_resume.Pending where
+| NextPoint : synthesis_resume.Pending
+| ConstructionLimit : synthesis_resume.Pending
+| EvaluationLimit : synthesis_resume.Pending
+| EvaluationPending : synthesis_resume.Pending
+| InvalidProgram : synthesis_resume.Pending
+| InvalidRoot : synthesis_resume.Pending
+| ObservationLimit : synthesis_resume.Pending
+
+/-- [rwlog_core::synthesis_extend::Step]
+    Source: 'src/synthesis_extend.rs', lines 27:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_extend.Step where
+| Pending :
+  synthesis_extend.State →
+  synthesis_resume.Pending →
+  synthesis_extend.Step
+| Absent : synthesis_extend.Certified → Std.Usize → synthesis_extend.Step
+| Complete : synthesis_extend.Certified → synthesis_extend.Step
+
+/-- [rwlog_core::synthesis_resume::Step]
+    Source: 'src/synthesis_resume.rs', lines 61:0-65:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_resume.Step where
+| Pending :
+  synthesis_resume.State →
+  synthesis_resume.Pending →
+  synthesis_resume.Step
+| Absent : synthesis_resume.State → Std.Usize → synthesis_resume.Step
+| Complete : synthesis_resume.Completed → synthesis_resume.Step
+
+/-- [rwlog_core::synthesis_resume::Charges]
+    Source: 'src/synthesis_resume.rs', lines 68:0-71:1
+    Visibility: public -/
+structure synthesis_resume.Charges where
+  construction : Std.U64
+  evaluation : Std.U64
+
+/-- [rwlog_core::synthesis_resume::Limits]
+    Source: 'src/synthesis_resume.rs', lines 27:0-31:1
+    Visibility: public -/
+structure synthesis_resume.Limits where
+  construction : Std.Usize
+  depth : Std.Usize
+  scans : Std.Usize
+
+/-- [rwlog_core::synthesis_observation::PointResult]
+    Source: 'src/synthesis_observation.rs', lines 37:0-41:1 -/
+@[discriminant isize]
+inductive synthesis_observation.PointResult where
+| Found : synthesis_observation.PointResult
+| Absent : synthesis_observation.PointResult
+| Pending : synthesis_observation.PointResult
+
+/-- [rwlog_core::synthesis_observation::Outcome]
+    Source: 'src/synthesis_observation.rs', lines 28:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_observation.Outcome where
+| Verified : synthesis_observation.Verified → synthesis_observation.Outcome
+| Absent : Std.Usize → synthesis_observation.Outcome
+| Pending : Std.Usize → synthesis_observation.Outcome
+| InvalidRoot : synthesis_observation.Outcome
+| CapacityLimit : synthesis_observation.Outcome
+
+/-- [rwlog_core::synthesis_observation::Limits]
+    Source: 'src/synthesis_observation.rs', lines 17:0-21:1
+    Visibility: public -/
+structure synthesis_observation.Limits where
+  points : Std.Usize
+  depth : Std.Usize
+  scans : Std.Usize
+
 /-- [rwlog_core::synthesis_index::Row]
     Source: 'src/synthesis_index.rs', lines 20:0-23:1 -/
 structure synthesis_index.Row where
@@ -2507,40 +2733,6 @@ inductive synthesis_index.Error where
 | DepthLimit : synthesis_index.Error
 | VisitLimit : synthesis_index.Error
 | TokenLimit : synthesis_index.Error
-
-/-- [rwlog_core::synthesis_observation::Limits]
-    Source: 'src/synthesis_observation.rs', lines 17:0-21:1
-    Visibility: public -/
-structure synthesis_observation.Limits where
-  points : Std.Usize
-  depth : Std.Usize
-  scans : Std.Usize
-
-/-- [rwlog_core::synthesis_observation::Verified]
-    Source: 'src/synthesis_observation.rs', lines 23:0-26:1
-    Visibility: public -/
-structure synthesis_observation.Verified where
-  bucket : synthesis_buckets.Bucket
-  values : alloc.vec.Vec Std.U128
-
-/-- [rwlog_core::synthesis_observation::Outcome]
-    Source: 'src/synthesis_observation.rs', lines 28:0-34:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_observation.Outcome where
-| Verified : synthesis_observation.Verified → synthesis_observation.Outcome
-| Absent : Std.Usize → synthesis_observation.Outcome
-| Pending : Std.Usize → synthesis_observation.Outcome
-| InvalidRoot : synthesis_observation.Outcome
-| CapacityLimit : synthesis_observation.Outcome
-
-/-- [rwlog_core::synthesis_observation::PointResult]
-    Source: 'src/synthesis_observation.rs', lines 37:0-41:1 -/
-@[discriminant isize]
-inductive synthesis_observation.PointResult where
-| Found : synthesis_observation.PointResult
-| Absent : synthesis_observation.PointResult
-| Pending : synthesis_observation.PointResult
 
 /-- [rwlog_core::synthesis_step::Limits]
     Source: 'src/synthesis_step.rs', lines 9:0-14:1
