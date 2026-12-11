@@ -8,6 +8,7 @@ namespace RwLogVerified.GraphOpenCalls
 
 open Aeneas Aeneas.Std Result rwlog_graph RwLog RwLog.Optimized RwLog.Runtime
 open GraphLowering (DecodesTape)
+open RwLog.Runtime.OpenCalls (possible_choice possible_both possible_hide)
 
 abbrev Instruction := plan.Instruction
 abbrev Builder := open_calls.Builder
@@ -344,7 +345,7 @@ theorem link_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
   · simpa only [GraphLowering.decodeInstruction, ir, or] using reads _ _ (retained keepsTwo secondRead.2)
 
 /-- The emitted equations transport a binary callee without restricting any other caller slot. -/
-private theorem linked_ports_exact (relation : PRel) (left right : Nat) (σ : Assignment) :
+theorem linked_ports_exact (relation : PRel) (left right : Nat) (σ : Assignment) :
     (∃ χ : Fin 2 → GTerm, (σ.enter χ) 0 = σ left ∧ (σ.enter χ) 1 = σ right ∧
       ((σ.enter χ) 0, (σ.enter χ) 1) ∈ relation) ↔ (σ left, σ right) ∈ relation := by
   constructor
@@ -397,39 +398,6 @@ private theorem terminal_split {term : Usize → Pat} {M : Interp} {nodes : List
     refine ⟨False.elim, ?_⟩
     intro possible
     cases shape <;> cases possible
-
-private theorem possible_choice {M : Interp} {left right : Graph} {σ : Assignment} :
-    OpenCalls.Possible M (.choice left right) σ ↔
-      OpenCalls.Possible M left σ ∨ OpenCalls.Possible M right σ := by
-  constructor
-  · intro used
-    cases used with
-    | choiceLeft left => exact Or.inl left
-    | choiceRight right => exact Or.inr right
-  · exact fun proof => proof.elim OpenCalls.Possible.choiceLeft OpenCalls.Possible.choiceRight
-
-private theorem possible_both {M : Interp} {left right : Graph} {σ : Assignment} :
-    OpenCalls.Possible M (.both left right) σ ↔
-      (OpenCalls.Possible M left σ ∧ right.holds M ⊤ σ) ∨
-        (left.holds M ⊤ σ ∧ OpenCalls.Possible M right σ) := by
-  constructor
-  · intro used
-    cases used with
-    | bothLeft left right => exact Or.inl ⟨left, right⟩
-    | bothRight left right => exact Or.inr ⟨left, right⟩
-  · rintro (⟨left, right⟩ | ⟨left, right⟩)
-    · exact .bothLeft left right
-    · exact .bothRight left right
-
-private theorem possible_hide {M : Interp} {body : Graph} {count : Nat} {σ : Assignment} :
-    OpenCalls.Possible M (.hide count body) σ ↔ ∃ localValues : Fin count → GTerm,
-      OpenCalls.Possible M body (σ.enter localValues) := by
-  constructor
-  · intro used
-    cases used with
-    | hide found => exact ⟨_, found⟩
-  · rintro ⟨_, found⟩
-    exact .hide found
 
 inductive OperandsAt (term : Usize → Pat) (M : Interp) (nodes : List Instruction)
     (known : List open_calls.Split) (original : Usize) : Instruction → Graph → Prop where

@@ -1,6 +1,6 @@
 //! Finite graph cuts used to refute branches dependent on unresolved calls.
 
-use crate::Instruction;
+use crate::{Arena, Instruction};
 
 const EMPTY: usize = crate::lowering::EMPTY;
 
@@ -208,4 +208,139 @@ pub(crate) fn build(nodes: &[Instruction]) -> Option<Cut> {
         index += 1;
     }
     Some(builder.cut)
+}
+
+/// The two most recent finite unfold layers of the original graph. The cut
+/// instructions share the plan tape and all stable call-free addresses.
+#[derive(Default)]
+pub struct CompletionLayers {
+    previous: Vec<Split>,
+    current: Vec<Split>,
+    source_has_call: Vec<bool>,
+    hole: Option<usize>,
+}
+
+pub enum LayerProgress {
+    Working,
+    Ready(CompletionProbe),
+}
+
+fn finish_layer(
+    current: &mut Vec<Split>,
+    previous: &mut Vec<Split>,
+    root: usize,
+) -> CompletionProbe {
+    let query = current[root];
+    std::mem::swap(current, previous);
+    *current = Vec::with_capacity(previous.len());
+    CompletionProbe {
+        without_calls: query.without_calls,
+        with_call: query.with_call,
+    }
+}
+
+fn source_has_call(instruction: Instruction, earlier: &[bool]) -> bool {
+    match instruction {
+        Instruction::Call { .. } => true,
+        Instruction::Choice { left, right } | Instruction::Both { left, right } => {
+            earlier[left] || earlier[right]
+        }
+        Instruction::Hide { body, .. } => earlier[body],
+        _ => false,
+    }
+}
+
+fn transport(
+    nodes: &mut Vec<Instruction>,
+    arena: &mut Arena,
+    left: usize,
+    right: usize,
+    body: usize,
+) -> Option<usize> {
+    if body == EMPTY {
+        return Some(EMPTY);
+    }
+    crate::cut_scope::enter_call(nodes, arena, left, right, body)
+}
+
+impl CompletionLayers {
+    /// Append at most one source instruction's cut and return the new root
+    /// pair once its operands are ready. A completed layer remains available
+    /// for the next layer, including after a pause during table evaluation.
+    pub(crate) fn step(
+        &mut self,
+        nodes: &mut Vec<Instruction>,
+        arena: &mut Arena,
+        root: usize,
+        source_count: usize,
+        mut note_join: impl FnMut(usize, usize),
+    ) -> Option<LayerProgress> {
+        let hole = *self
+            .hole
+            .get_or_insert_with(|| crate::lowering::emit(nodes, Instruction::Unit));
+        let index = self.current.len();
+        let instruction = nodes[index];
+        if index == self.source_has_call.len() {
+            self.source_has_call
+                .push(source_has_call(instruction, &self.source_has_call));
+        }
+        let split = if self.source_has_call[index] {
+            match instruction {
+                Instruction::Call {
+                    target,
+                    left,
+                    right,
+                } if !self.previous.is_empty() => {
+                    let previous = self.previous[target];
+                    let all = transport(nodes, arena, left, right, previous.all)?;
+                    let without_calls = if previous.without_calls == previous.all {
+                        all
+                    } else {
+                        transport(nodes, arena, left, right, previous.without_calls)?
+                    };
+                    let with_call = if previous.with_call == previous.all {
+                        all
+                    } else {
+                        transport(nodes, arena, left, right, previous.with_call)?
+                    };
+                    Split {
+                        all,
+                        without_calls,
+                        with_call,
+                    }
+                }
+                _ => {
+                    let mut builder = Builder {
+                        base: nodes.len(),
+                        cut: Cut {
+                            instructions: Vec::new(),
+                            join_origins: Vec::new(),
+                            probes: Vec::new(),
+                        },
+                    };
+                    let split = builder.split(index, instruction, &self.current, hole);
+                    for (new, original) in builder.cut.join_origins {
+                        note_join(new, original);
+                    }
+                    nodes.extend(builder.cut.instructions);
+                    split
+                }
+            }
+        } else {
+            Split {
+                all: index,
+                without_calls: index,
+                with_call: EMPTY,
+            }
+        };
+        self.current.push(split);
+        if self.current.len() < source_count {
+            return Some(LayerProgress::Working);
+        }
+        Some(LayerProgress::Ready(finish_layer(
+            &mut self.current,
+            &mut self.previous,
+            root,
+        )))
+    }
 }

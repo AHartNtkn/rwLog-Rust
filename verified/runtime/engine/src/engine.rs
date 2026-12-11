@@ -17,12 +17,12 @@ use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
-use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
+use rwlog_agenda::{consume_cursor, resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
     install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
 };
-use rwlog_graph::{Arena, CompletionProbe, GroundKey, Plan};
+use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
 use rwlog_term::TermId;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -132,6 +132,29 @@ struct ReaderFrontier {
     rows: usize,
 }
 
+struct CompletionSearch {
+    layers: CompletionLayers,
+    phase: CompletionPhase,
+}
+
+#[derive(Clone, Copy)]
+enum CompletionPhase {
+    Build,
+    Test {
+        source: usize,
+        without_calls: usize,
+    },
+    Read {
+        source: usize,
+    },
+    Copy {
+        source: usize,
+        next: usize,
+        limit: usize,
+    },
+    Drain,
+}
+
 /// Exact parameters of a popped agenda entry. A publication entry retains
 /// the same immutable candidate as the actual dispatch.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -175,6 +198,13 @@ pub(crate) enum TaskTag {
         limit: usize,
     },
     Closure,
+    CheckClose {
+        node: usize,
+    },
+    BuildCompletion,
+    CopyCompletion {
+        node: usize,
+    },
     #[cfg(test)]
     Join {
         target: usize,
@@ -209,6 +239,7 @@ pub(crate) enum StepEffect {
     },
     NotifiedClose,
     CheckedClosure,
+    CheckedCompletion,
     Consumed {
         row: RowId,
         reader: usize,
@@ -319,7 +350,11 @@ enum Work {
 impl Work {
     fn producer(&self) -> Option<usize> {
         match self {
-            Self::Agenda(TaskTag::Activate { node } | TaskTag::ResumeActivation { node, .. })
+            Self::Agenda(
+                TaskTag::Activate { node }
+                | TaskTag::ResumeActivation { node, .. }
+                | TaskTag::CopyCompletion { node },
+            )
             | Self::Kernel { node, .. } => Some(*node),
             Self::Publish(publication) => Some(publication.node),
             Self::Reduce(reduction) => Some(reduction.node),
@@ -393,6 +428,7 @@ pub struct Engine {
     closure_waiting: VecDeque<usize>,
     // Held through service so a retry joins the same waiting list.
     closure_scheduled: bool,
+    completion: Option<CompletionSearch>,
     first_ticket: u64,
     next_ticket: u64,
     outstanding: Outstanding,
@@ -532,11 +568,8 @@ impl ActivationSink<Registration, EngineError> for Engine {
 
 impl RelaySink<Arc<Answer>, EngineError> for Engine {
     fn closed(&self, target: usize) -> Result<bool, EngineError> {
-        Ok(self
-            .tables
-            .get(target)
-            .ok_or(EngineError::InvalidTask)?
-            .closed)
+        let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
+        Ok(table.closed || self.completion_took_over(target))
     }
 
     fn forward(&mut self, target: usize, row: Arc<Answer>) -> Result<(), EngineError> {
@@ -588,6 +621,10 @@ impl RelaySink<Arc<Answer>, EngineError> for Engine {
 impl Engine {
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
         let root = plan.root;
+        let completion = plan.completion_layers().map(|layers| CompletionSearch {
+            layers,
+            phase: CompletionPhase::Build,
+        });
         let mut engine = Self {
             plan,
             sorts,
@@ -599,13 +636,21 @@ impl Engine {
             closure_probe: None,
             closure_waiting: VecDeque::new(),
             closure_scheduled: false,
+            completion,
             first_ticket: 0,
             next_ticket: 0,
             outstanding: Outstanding::default(),
             failure: None,
         };
         match engine.demand(root, GroundKey::default()) {
-            Ok(table) => engine.root = Some(table),
+            Ok(table) => {
+                engine.root = Some(table);
+                if engine.completion.is_some() {
+                    if let Err(error) = engine.enqueue(TaskTag::BuildCompletion) {
+                        engine.failure = Some(error);
+                    }
+                }
+            }
             Err(error) => engine.failure = Some(error),
         }
         engine
@@ -689,6 +734,16 @@ impl Engine {
 
     fn root_closed(&self) -> bool {
         self.root.is_some_and(|root| self.tables[root].closed)
+    }
+
+    fn completion_took_over(&self, node: usize) -> bool {
+        self.root == Some(node)
+            && self.completion.as_ref().is_some_and(|search| {
+                matches!(
+                    search.phase,
+                    CompletionPhase::Copy { .. } | CompletionPhase::Drain
+                )
+            })
     }
 
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
@@ -788,7 +843,14 @@ impl Engine {
 
     fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
         let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-        if table.closed || table.row_work != 0 {
+        if table.closed {
+            return Ok(());
+        }
+        if self.root == Some(node) && self.observe_completion(node)? {
+            return Ok(());
+        }
+        let table = &self.tables[node];
+        if table.row_work != 0 {
             return Ok(());
         }
         if let Inputs::Probe {
@@ -845,6 +907,139 @@ impl Engine {
             self.tables[node].closure_requested = true;
         }
         Ok(())
+    }
+
+    /// An upper probe shares the ordinary table scheduler. Once its finite
+    /// exact producer seals, the root retains that producer's complete prefix.
+    fn observe_completion(&mut self, node: usize) -> Result<bool, EngineError> {
+        let Some(search) = &self.completion else {
+            return Ok(false);
+        };
+        let phase = match search.phase {
+            CompletionPhase::Build => return Ok(false),
+            CompletionPhase::Test {
+                source,
+                without_calls,
+            } => {
+                let upper = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+                let Demand { instruction, key } = self.tables[node].demand;
+                match resolve_probe(
+                    upper.closed,
+                    upper.rows.is_empty(),
+                    instruction,
+                    without_calls,
+                    true,
+                ) {
+                    ProbeAction::Wait => return Ok(false),
+                    ProbeAction::Continue => {
+                        self.enqueue(TaskTag::BuildCompletion)?;
+                        CompletionPhase::Build
+                    }
+                    ProbeAction::Activate(backing) => {
+                        let exact =
+                            self.subscribe(backing, key, Consumer::Probe { target: node })?;
+                        self.notify_closed_source(exact.source, node)?;
+                        CompletionPhase::Read {
+                            source: exact.source,
+                        }
+                    }
+                }
+            }
+            CompletionPhase::Read { source } => {
+                let exact = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+                if !exact.closed || matches!(self.tables[node].inputs, Inputs::Probe { .. }) {
+                    return Ok(false);
+                }
+                let limit = exact.rows.len();
+                self.enqueue(TaskTag::CopyCompletion { node })?;
+                CompletionPhase::Copy {
+                    source,
+                    next: 0,
+                    limit,
+                }
+            }
+            CompletionPhase::Copy { .. } => return Ok(true),
+            CompletionPhase::Drain => {
+                if self.tables[node].row_work == 0 {
+                    self.seal_table(node)?;
+                }
+                return Ok(true);
+            }
+        };
+        let using_prefix = matches!(phase, CompletionPhase::Copy { .. });
+        self.completion
+            .as_mut()
+            .ok_or(EngineError::InvalidTask)?
+            .phase = phase;
+        Ok(using_prefix)
+    }
+
+    fn build_completion(&mut self) -> Result<StepEffect, EngineError> {
+        let search = self.completion.as_mut().ok_or(EngineError::InvalidTask)?;
+        if !matches!(search.phase, CompletionPhase::Build) {
+            return Err(EngineError::InvalidTask);
+        }
+        match self
+            .plan
+            .extend_completion(&mut search.layers)
+            .ok_or(EngineError::Capacity)?
+        {
+            LayerProgress::Working => self.enqueue(TaskTag::BuildCompletion)?,
+            LayerProgress::Ready(probe) => {
+                let node = self.root.ok_or(EngineError::InvalidTask)?;
+                let key = self.tables[node].demand.key;
+                let upper =
+                    self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
+                self.completion
+                    .as_mut()
+                    .ok_or(EngineError::InvalidTask)?
+                    .phase = CompletionPhase::Test {
+                    source: upper.source,
+                    without_calls: probe.without_calls,
+                };
+                self.notify_closed_source(upper.source, node)?;
+            }
+        }
+        Ok(StepEffect::CheckedCompletion)
+    }
+
+    fn copy_completion(&mut self, node: usize) -> Result<StepEffect, EngineError> {
+        let search = self.completion.as_ref().ok_or(EngineError::InvalidTask)?;
+        let CompletionPhase::Copy {
+            source,
+            next,
+            limit,
+        } = search.phase
+        else {
+            return Err(EngineError::InvalidTask);
+        };
+        let phase = if let Some(cursor) = consume_cursor(next, limit) {
+            let row = self
+                .answer(RowId {
+                    node: source,
+                    index: cursor.row,
+                })
+                .ok_or(EngineError::InvalidTask)?
+                .clone();
+            self.start_publication(node, row)?;
+            if cursor.more {
+                self.enqueue(TaskTag::CopyCompletion { node })?;
+                CompletionPhase::Copy {
+                    source,
+                    next: cursor.next,
+                    limit,
+                }
+            } else {
+                CompletionPhase::Drain
+            }
+        } else {
+            CompletionPhase::Drain
+        };
+        self.completion
+            .as_mut()
+            .ok_or(EngineError::InvalidTask)?
+            .phase = phase;
+        Ok(StepEffect::CheckedCompletion)
     }
 
     /// Waiting roots share one agenda ticket with the active walk.
@@ -914,6 +1109,13 @@ impl Engine {
 
     fn enqueue(&mut self, work: TaskTag) -> Result<(), EngineError> {
         self.push(Work::Agenda(work))
+    }
+
+    fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
+        if self.tables[source].closed {
+            self.enqueue(TaskTag::CheckClose { node: target })?;
+        }
+        Ok(())
     }
 
     fn check_node(&self, node: usize) -> Result<(), EngineError> {
@@ -1126,6 +1328,7 @@ impl Engine {
     ) -> Result<Registration, EngineError> {
         let registration =
             self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
+        self.notify_closed_source(registration.source, node)?;
         self.tables[node].inputs = Inputs::Probe {
             input: registration.into(),
             position,
@@ -1420,6 +1623,12 @@ impl Engine {
                     limit,
                 } => self.close_readers(source, next, limit),
                 TaskTag::Closure => self.service_closure(),
+                TaskTag::CheckClose { node } => {
+                    self.try_close(node)?;
+                    Ok(StepEffect::NotifiedClose)
+                }
+                TaskTag::BuildCompletion => self.build_completion(),
+                TaskTag::CopyCompletion { node } => self.copy_completion(node),
                 #[cfg(test)]
                 TaskTag::Publish { .. }
                 | TaskTag::Kernel { .. }

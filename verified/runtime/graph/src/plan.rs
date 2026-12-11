@@ -7,7 +7,10 @@ use crate::activation::{activation_at, Activation, ActivationError};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::sort_lowering::lower_sorts;
-use crate::{Arena, CompletionProbe, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
+use crate::{
+    Arena, CompletionLayers, CompletionProbe, Expr, GroundKey, LayerProgress, SortDef,
+    SourceProgram, SymbolId,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
@@ -46,6 +49,8 @@ pub struct Plan {
     slots: Vec<Slots>,
     probe_ranges: Vec<Range<usize>>,
     completion_probes: Vec<CompletionProbe>,
+    source_count: usize,
+    source_has_cycle: bool,
 }
 
 impl Plan {
@@ -70,6 +75,32 @@ impl Plan {
         self.completion_probes[range].get(position).copied()
     }
 
+    pub fn completion_layers(&self) -> Option<CompletionLayers> {
+        self.source_has_cycle.then(CompletionLayers::default)
+    }
+
+    /// Append a bounded cut step to the production tape. Derived instructions
+    /// may use conservative metadata without changing activation semantics.
+    pub fn extend_completion(&mut self, layers: &mut CompletionLayers) -> Option<LayerProgress> {
+        let joins = &mut self.join_slots;
+        let progress = layers.step(
+            &mut self.nodes,
+            &mut self.arena,
+            self.root,
+            self.source_count,
+            |new, original| {
+                if let Some(slot) = joins.get(&original).copied() {
+                    joins.insert(new, slot);
+                }
+            },
+        );
+        self.mandatory
+            .resize(self.nodes.len(), Some(GroundKey::EMPTY));
+        self.constructor_empty.resize(self.nodes.len(), false);
+        self.slots.resize(self.nodes.len(), Slots::Unknown);
+        progress
+    }
+
     /// Lower all definitions and the query once. Named calls are resolved
     /// after emission so recursive targets require no unfolding.
     pub fn compile(program: SourceProgram, query: Expr) -> Self {
@@ -83,26 +114,27 @@ impl Plan {
         };
         let interned_sorts = lower_sorts(&mut compiler.arena, &sorts);
         drop(sorts);
-        let mut definitions: Vec<_> = defs
-            .into_iter()
-            .map(|(name, body)| Some((name, crate::sequence::group_finite_sequences(body))))
-            .collect();
-        let query = crate::sequence::group_finite_sequences(query);
+        let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
         let mut adapter = Adapter { store: compiler };
         let (mut nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
         let mut compiler = adapter.store;
         let source_count = nodes.len();
+        let source_has_calls = nodes
+            .iter()
+            .any(|node| matches!(node, Instruction::Call { .. }));
         let scoped_cut = if nodes
             .iter()
             .any(|node| matches!(node, Instruction::Choice { .. }))
-            && nodes
-                .iter()
-                .any(|node| matches!(node, Instruction::Call { .. }))
+            && source_has_calls
         {
             Some(crate::cut_scope::expose(&mut nodes, &mut compiler.arena))
         } else {
             None
         };
+        let source_has_cycle = source_has_calls
+            && scoped_cut
+                .as_ref()
+                .map_or_else(|| crate::cut_scope::has_cycle(&nodes), |cut| cut.has_cycle);
         let mut completion_probes = Vec::new();
         let mut probe_ranges = Vec::new();
         match crate::open_calls::build(&nodes) {
@@ -151,6 +183,8 @@ impl Plan {
             slots,
             probe_ranges,
             completion_probes,
+            source_count,
+            source_has_cycle,
         }
     }
 }

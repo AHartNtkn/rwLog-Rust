@@ -263,6 +263,33 @@ fn completion_probes_continue_after_an_inconclusive_cut() {
 }
 
 #[test]
+fn resumable_completion_cuts_preserve_the_finite_answer_prefix() {
+    let value = SourceTerm::Var(0);
+    let count = union(
+        pair("z", "z"),
+        seq(call("count"), span(value.clone(), app("s", value.clone()))),
+    );
+    let program = SourceProgram {
+        defs: vec![("count".into(), count)],
+        ..SourceProgram::default()
+    };
+    for depth in [1, 3] {
+        let incompatible = (0..depth).fold(app("f", value.clone()), |pattern, _| app("s", pattern));
+        let closure = seq(call("count"), span(incompatible, value.clone()));
+        let goal = union(closure, pair("fixed", "kept"));
+        let mut query = start(program.clone(), goal.clone(), Default::default()).unwrap();
+        let mut batched = start(program.clone(), goal, Default::default()).unwrap();
+        finish(&mut query, 1);
+        finish(&mut batched, 997);
+        let expected = BTreeSet::from([("fixed".into(), "kept".into())]);
+        assert_eq!(pairs(&query), expected);
+        assert_eq!(pairs(&batched), expected);
+        assert_eq!(query.answers().len(), 1);
+        assert_eq!(batched.answers().len(), 1);
+    }
+}
+
+#[test]
 fn completion_probes_preserve_exact_answers_on_both_outcomes() {
     let value = SourceTerm::Var(0);
     let tagged = |tag| SourceTerm::App(Box::new(app("k", sym(tag))), Box::new(value.clone()));

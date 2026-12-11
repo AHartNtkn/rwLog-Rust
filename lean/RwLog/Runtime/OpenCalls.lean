@@ -19,6 +19,39 @@ inductive Possible (M : Interp) : Graph → Assignment → Prop where
   | hide {count body σ} {locals : Fin count → GTerm} : Possible M body (σ.enter locals) →
       Possible M (.hide count body) σ
 
+theorem possible_choice {M : Interp} {left right : Graph} {σ : Assignment} :
+    Possible M (.choice left right) σ ↔
+      Possible M left σ ∨ Possible M right σ := by
+  constructor
+  · intro used
+    cases used with
+    | choiceLeft left => exact Or.inl left
+    | choiceRight right => exact Or.inr right
+  · exact fun proof => proof.elim Possible.choiceLeft Possible.choiceRight
+
+theorem possible_both {M : Interp} {left right : Graph} {σ : Assignment} :
+    Possible M (.both left right) σ ↔
+      (Possible M left σ ∧ right.holds M ⊤ σ) ∨
+        (left.holds M ⊤ σ ∧ Possible M right σ) := by
+  constructor
+  · intro used
+    cases used with
+    | bothLeft left right => exact Or.inl ⟨left, right⟩
+    | bothRight left right => exact Or.inr ⟨left, right⟩
+  · rintro (⟨left, right⟩ | ⟨left, right⟩)
+    · exact .bothLeft left right
+    · exact .bothRight left right
+
+theorem possible_hide {M : Interp} {body : Graph} {count : Nat} {σ : Assignment} :
+    Possible M (.hide count body) σ ↔ ∃ localValues : Fin count → GTerm,
+      Possible M body (σ.enter localValues) := by
+  constructor
+  · intro used
+    cases used with
+    | hide found => exact ⟨_, found⟩
+  · rintro ⟨_, found⟩
+    exact .hide found
+
 theorem upper {M : Interp} {graph : Graph} {σ : Assignment} (possible : Possible M graph σ) :
     graph.holds M ⊤ σ := by
   induction possible with
@@ -103,6 +136,53 @@ private theorem guards_cannot_call {M : Interp} (cs : Store) (rename : Nat → N
     | bothLeft domain _ => cases domain
     | bothRight _ tail => exact ih tail
 
+private theorem span_cannot_call {M : Interp} (s : Span) (l r : Nat) (σ : Assignment) :
+    ¬ Possible M (compileWith l r (.span s)) σ := by
+  rw [compileWith_span_eq, possible_hide]
+  rintro ⟨_, inside⟩
+  cases inside with
+  | bothLeft first _ => cases first
+  | bothRight _ rest =>
+    cases rest with
+    | bothLeft second _ => cases second
+    | bothRight _ guards => exact guards_cannot_call s.c _ _ guards
+
+/-- A source relation's marked branches depend only on the two exposed ports. -/
+theorem possible_compile_congr (M : Interp) (q : Rel) (l r l' r' : Nat) (σ τ : Assignment)
+    (left : σ l = τ l') (right : σ r = τ r') :
+    Possible M (compileWith l r q) σ ↔ Possible M (compileWith l' r' q) τ := by
+  induction q generalizing l r l' r' σ τ with
+  | zero => constructor <;> intro found <;> cases found
+  | span s => exact iff_of_false (span_cannot_call s l r σ) (span_cannot_call s l' r' τ)
+  | call _ => exact ⟨fun _ => .call, fun _ => .call⟩
+  | conv _ ih => exact ih r l r' l' σ τ right left
+  | or a b ihA ihB =>
+    simp only [compileWith, possible_choice, ihA l r l' r' σ τ left right, ihB l r l' r' σ τ left right]
+  | and a b ihA ihB =>
+    simp only [compileWith, possible_both, ihA l r l' r' σ τ left right, ihB l r l' r' σ τ left right,
+      compileWith_holds, left, right]
+  | seq a b ihA ihB =>
+    simp only [compileWith, possible_hide, possible_both]
+    refine exists_congr fun χ => ?_
+    have middle : (σ.enter χ) 0 = (τ.enter χ) 0 := by simp [Assignment.enter]
+    rw [ihA (l + 1) 0 (l' + 1) 0 (σ.enter χ) (τ.enter χ) (by simpa using left) middle,
+      ihB 0 (r + 1) 0 (r' + 1) (σ.enter χ) (τ.enter χ) middle (by simpa using right)]
+    simp only [compileWith_holds, Assignment.enter_outer, middle, left, right]
+
+def possiblePairs (M : Interp) (q : Rel) : PRel :=
+  {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ Possible M (compileGraph q) σ}
+
+theorem possible_compile_pairs (M : Interp) (q : Rel) (l r : Nat) (σ : Assignment) :
+    Possible M (compileWith l r q) σ ↔ (σ l, σ r) ∈ possiblePairs M q := by
+  constructor
+  · intro found
+    let τ : Assignment := fun i => if i = 0 then σ l else σ r
+    have left : σ l = τ 0 := by simp [τ]
+    have right : σ r = τ 1 := by simp [τ]
+    exact ⟨τ, left.symm, right.symm, (possible_compile_congr M q l r 0 1 σ τ left right).mp found⟩
+  · rintro ⟨τ, left, right, found⟩
+    exact (possible_compile_congr M q l r 0 1 σ τ left.symm right.symm).mpr found
+
 open EpochNormalize in
 private def ProductOf (products : List (List Rel)) (marked : Bool) (left right : GTerm) : Prop :=
   ∃ p ∈ products, (∃ store : GStore, (left, right, store) ∈ denote ⊤ (toRel p)) ∧
@@ -169,17 +249,7 @@ private theorem normalized_of_marked (M : Interp) (q : Rel) (neg marked : Bool) 
         change (σ r, σ l, store) ∈ s.swap.den
         rw [swap_den]
         exact witness
-    | true =>
-      rw [compileWith_span_eq] at found
-      change Possible M (.hide _ (.both (.equation _ _) (.both (.equation _ _) _))) σ at found
-      cases found with
-      | hide inside =>
-        cases inside with
-        | bothLeft first _ => cases first
-        | bothRight _ rest =>
-          cases rest with
-          | bothLeft second _ => cases second
-          | bothRight _ guards => exact (guards_cannot_call s.c _ _ guards).elim
+    | true => exact (span_cannot_call s l r σ found).elim
   | call name =>
     cases neg with
     | false => exact ⟨[.call name], by simp [norm], ⟨∅, trivial⟩, by simp [toRel, RelOf.calls]⟩

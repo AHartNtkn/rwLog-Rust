@@ -48,8 +48,18 @@ impl Order {
     }
 }
 
+pub(crate) fn has_cycle(source: &[Instruction]) -> bool {
+    let mut order = Order::new(source);
+    let mut count = 0;
+    while let Some(node) = order.ready.pop() {
+        count += 1;
+        order.finish(node);
+    }
+    count != source.len()
+}
+
 /// Share the callee at a fresh two-slot prefix and connect that prefix to the caller.
-fn enter_call(
+pub(crate) fn enter_call(
     nodes: &mut Vec<Instruction>,
     arena: &mut Arena,
     left: usize,
@@ -96,6 +106,7 @@ fn link(
 pub(crate) struct ScopedCut {
     pub source: Vec<Option<usize>>,
     pub joins: Vec<(usize, usize)>,
+    pub has_cycle: bool,
 }
 
 /// Schedule structural operands before their parents. When only cycles remain,
@@ -107,6 +118,7 @@ pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedC
     let mut cut = ScopedCut {
         source: vec![None; count],
         joins: Vec::new(),
+        has_cycle: false,
     };
     let mut calls = 0;
     loop {
@@ -119,6 +131,7 @@ pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedC
                 let next = calls;
                 calls += 1;
                 if order.pending[next] != 0 && matches!(nodes[next], Instruction::Call { .. }) {
+                    cut.has_cycle = true;
                     order.pending[next] = 0;
                     break next;
                 }

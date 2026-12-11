@@ -4,7 +4,7 @@ import RwLogVerified.ArenaSortInput
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.GraphOpenCalls
-import RwLogVerified.GraphSequence
+import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeAdvance

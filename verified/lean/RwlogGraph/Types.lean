@@ -94,7 +94,7 @@ inductive activation.ActivationError where
 | Capacity : activation.ActivationError
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 13:0-35:1
+    Source: 'graph/src/plan.rs', lines 16:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -326,28 +326,6 @@ structure open_calls.Cut where
 structure open_calls.Builder where
   base : Std.Usize
   cut : open_calls.Cut
-
-/-- [rwlog_graph::sequence::Connective]
-    Source: 'graph/src/sequence.rs', lines 6:0-9:1 -/
-@[discriminant isize]
-inductive sequence.Connective where
-| Union : sequence.Connective
-| Intersection : sequence.Connective
-
-/-- [rwlog_graph::sequence::Job]
-    Source: 'graph/src/sequence.rs', lines 11:0-16:1 -/
-@[discriminant isize]
-inductive sequence.Job where
-| Visit : source.Expr → sequence.Job
-| Binary : sequence.Connective → sequence.Job
-| Converse : sequence.Job
-| Sequence : Std.Usize → sequence.Job
-
-/-- [rwlog_graph::sequence::Factor]
-    Source: 'graph/src/sequence.rs', lines 18:0-21:1 -/
-structure sequence.Factor where
-  expr : source.Expr
-  call_free : Bool
 
 /-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
     Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/

@@ -255,15 +255,6 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec
 
-/-- info: 'RwLogVerified.GraphSequence.group_finite_sequences_uniform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.group_finite_sequences_uniform
-
-/-- info: 'RwLogVerified.GraphSequence.grouped_program_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.grouped_program_pairs
-
-/-- info: 'RwLogVerified.GraphSequence.grouped_stage_coverage' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.grouped_stage_coverage
-
 /-- info: 'RwLogVerified.GraphOpenCalls.split_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.split_spec
 
@@ -275,6 +266,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphOpenCalls.Grafted.probe_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.Grafted.probe_exact
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.finish_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.finish_layer_spec
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final
 
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec

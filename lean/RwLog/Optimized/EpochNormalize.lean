@@ -514,42 +514,42 @@ private theorem unfoldN_succ (k : Nat) (q : Rel) :
     unfoldN P (k + 1) q = unfold P (unfoldN P k q) :=
   Function.iterate_succ_apply' _ _ _
 
-@[simp] private theorem unfoldN_zero (k : Nat) : unfoldN P k .zero = .zero := by
+@[simp] theorem unfoldN_zero (k : Nat) : unfoldN P k .zero = .zero := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_span (k : Nat) (s : Span) :
+@[simp] theorem unfoldN_span (k : Nat) (s : Span) :
     unfoldN P k (.span s) = .span s := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_or (k : Nat) (a b : Rel) :
+@[simp] theorem unfoldN_or (k : Nat) (a b : Rel) :
     unfoldN P k (.or a b) = .or (unfoldN P k a) (unfoldN P k b) := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_and (k : Nat) (a b : Rel) :
+@[simp] theorem unfoldN_and (k : Nat) (a b : Rel) :
     unfoldN P k (.and a b) = .and (unfoldN P k a) (unfoldN P k b) := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_seq (k : Nat) (a b : Rel) :
+@[simp] theorem unfoldN_seq (k : Nat) (a b : Rel) :
     unfoldN P k (.seq a b) = .seq (unfoldN P k a) (unfoldN P k b) := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_conv (k : Nat) (a : Rel) :
+@[simp] theorem unfoldN_conv (k : Nat) (a : Rel) :
     unfoldN P k (.conv a) = .conv (unfoldN P k a) := by
   induction k with
   | zero => rfl
   | succ k ih => simp only [unfoldN_succ, ih, unfold]
 
-@[simp] private theorem unfoldN_call (k : Nat) (n : Name) :
+@[simp] theorem unfoldN_call (k : Nat) (n : Name) :
     unfoldN P (k + 1) (.call n) = unfoldN P k (P.body n) :=
   Function.iterate_succ_apply _ _ _
 
