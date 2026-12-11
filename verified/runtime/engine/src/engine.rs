@@ -1,6 +1,6 @@
 //! The single agenda and shared demand tables for compiled rwLog plans.
 
-use crate::join_index::{Candidates, HeadIndex, HeadKey, IndexError};
+use crate::join_index::{head_key, Candidates, HeadIndex, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
@@ -1143,7 +1143,7 @@ impl Engine {
                     .demand
                     .instruction,
             )
-            .map(|slot| HeadKey::of(row, slot, &self.plan.arena));
+            .map(|slot| head_key(row, slot, &self.plan.arena));
         let table = self
             .tables
             .get_mut(target)
@@ -1360,7 +1360,7 @@ mod tests {
     use crate::validation::{prepare_sorts, ValidationBudget};
     use rwlog_graph::Instruction;
     use rwlog_graph::{Expr, SourceProgram};
-    use rwlog_term::{Node, TermId};
+    use rwlog_term::{JoinHead, Node, TermId};
 
     fn engine(nodes: Vec<Instruction>, root: usize, arena: Arena) -> Engine {
         let mut plan = Plan::compile(SourceProgram::default(), Expr::Zero);
@@ -1505,9 +1505,9 @@ mod tests {
                     assert_eq!(left.node, right.node);
                     let l = engine.answer(left).unwrap();
                     let r = engine.answer(right).unwrap();
-                    let l = HeadKey::of(l, 0, engine.arena());
-                    let r = HeadKey::of(r, 0, engine.arena());
-                    assert!(l == HeadKey::Open || r == HeadKey::Open || l == r);
+                    let l = head_key(l, 0, engine.arena());
+                    let r = head_key(r, 0, engine.arena());
+                    assert!(l == JoinHead::Open || r == JoinHead::Open || l == r);
                     Some((left.index, right.index))
                 }
                 _ => None,

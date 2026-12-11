@@ -4,27 +4,14 @@ use rwlog_agenda::candidates::{self, Cursor, Frozen, Next, Wanted};
 use rwlog_agenda::JoinStep;
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
-use rwlog_term::Node;
+use rwlog_term::{checked_join_head, JoinHead as HeadKey};
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum HeadKey {
-    Open,
-    Symbol(usize),
-    Application,
-}
-
-impl HeadKey {
-    pub(super) fn of(row: &Answer, slot: usize, arena: &Arena) -> Self {
-        let Ok(index) = row.columns.binary_search_by_key(&slot, |&(slot, _)| slot) else {
-            return Self::Open;
-        };
-        let term = row.columns[index].1;
-        match arena.nodes().get(term) {
-            Some(Node::Sym(symbol)) => Self::Symbol(*symbol),
-            Some(Node::App(..)) => Self::Application,
-            _ => Self::Open,
-        }
-    }
+pub(super) fn head_key(row: &Answer, slot: usize, arena: &Arena) -> HeadKey {
+    let candidate = row
+        .columns
+        .binary_search_by_key(&slot, |&(slot, _)| slot)
+        .ok();
+    checked_join_head(arena.nodes(), &row.columns, slot, candidate)
 }
 
 /// Each side records rows in their delivery order. Cursors retain the end of

@@ -57,6 +57,41 @@ theorem unary_local_spec (nodes : Slice Node) (term : Usize) :
       rename_i lhs rhs
       cases lhs <;> cases rhs <;> simp_all [WP.spec_ok, UnaryLocalAt]
 
+def joinHeadOfNode : Option Node → view.JoinHead
+  | some (.Sym code) => .Symbol code
+  | some (.App _ _) => .Application
+  | _ => .Open
+
+def joinHeadAt (nodes : Slice Node) (columns : Slice (Usize × Usize))
+    (slot : Usize) (candidate : Option Usize) : view.JoinHead :=
+  joinHeadOfNode (do
+    let index ← candidate
+    let column ← columns.val[index.val]?
+    if column.1 = slot then nodes.val[column.2.val]? else none)
+
+/-- A rigid key comes from the requested column even if the preceding
+binary search returns an arbitrary candidate. An unusable hint leaves the
+arrival open and preserves all possible pairs. -/
+theorem checked_join_head_spec (nodes : Slice Node) (columns : Slice (Usize × Usize))
+    (slot : Usize) (candidate : Option Usize) :
+    view.checked_join_head nodes columns slot candidate ⦃ key => key = joinHeadAt nodes columns slot candidate ⦄ := by
+  unfold view.checked_join_head
+  cases candidate with
+  | none => exact (WP.spec_ok _).mpr rfl
+  | some index =>
+    simp only [slice_get_list, bind_ok]
+    cases selected : columns.val[index.val]? with
+    | none => simp [joinHeadAt, joinHeadOfNode, selected, WP.spec_ok]
+    | some column =>
+      obtain ⟨found, term⟩ := column
+      by_cases equal : found = slot
+      · subst found
+        cases stored : nodes.val[term.val]? with
+        | none => simp [joinHeadAt, joinHeadOfNode, selected, stored, WP.spec_ok]
+        | some node => cases node <;> simp [joinHeadAt, joinHeadOfNode, selected, stored, WP.spec_ok]
+      · have unequal : found.val ≠ slot.val := fun same => equal (UScalar.val_eq_imp _ _ same)
+        simp [joinHeadAt, joinHeadOfNode, selected, unequal, WP.spec_ok]
+
 theorem deref_list {α : Type} (vector : alloc.vec.Vec α) :
     (alloc.vec.Vec.deref vector).val = vector.val := by
   simp only [alloc.vec.Vec.deref, Slice.from_val]

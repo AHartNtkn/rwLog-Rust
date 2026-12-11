@@ -5,6 +5,6 @@ mod view;
 
 pub use unify::{take_solved_bindings, unify, Equation, Status, Unification};
 pub use view::{
-    checks_interned, hop, read, resolve, unary_local, Bindings, Error, Head, Hop, Node, TermId,
-    View,
+    checked_join_head, checks_interned, hop, read, resolve, unary_local, Bindings, Error, Head,
+    Hop, JoinHead, Node, TermId, View,
 };

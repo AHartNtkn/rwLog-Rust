@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeJoinCursor
 import RwLogVerified.RuntimeAgenda
+import RwLogVerified.Runtime.Term.Views
 import RwLog.Runtime.JoinIndex
 import Mathlib.Data.List.Nodup
 
@@ -20,6 +21,83 @@ theorem mem_bucketFor (keys : List HeadKey) (key : HeadKey) (i : Nat) :
     i ∈ bucketFor keys key ↔ keys[i]? = some key := by
   simp only [bucketFor, List.mem_filter, List.mem_range, decide_eq_true_eq]
   exact ⟨And.right, fun read => ⟨(List.getElem?_eq_some_iff.mp read).1, read⟩⟩
+
+abbrev NativeHead := rwlog_term.view.JoinHead
+
+def decodeHead (names : Nat → Sym) : NativeHead → HeadKey
+  | .Open => .openSlot
+  | .Symbol symbol => .symbol (names symbol.val)
+  | .Application => .application
+
+def Fits (names : Nat → Sym) (head : NativeHead) (value : GTerm) : Prop :=
+  match head with
+  | .Open => True
+  | .Symbol code => value = .sym (names code.val)
+  | .Application => ∃ left right, value = .app left right
+
+open RwLogVerified.Runtime.Term (HeadAt TermAt joinHeadAt joinHeadOfNode checked_join_head_spec)
+
+private theorem key_fits_binding {nodes : Slice rwlog_term.view.Node} {names : Nat → Sym}
+    {width : Nat} {term : rwlog_term.view.View} {pat : Pat} (decoded : TermAt nodes names width term pat)
+    (witness : Nat → GTerm) :
+    Fits names (joinHeadOfNode nodes.val[term.term.val]?) (pat.bind witness) := by
+  cases decoded with
+  | var root =>
+    obtain ⟨_, stored, _, _⟩ := root
+    simp [stored, Fits, joinHeadOfNode]
+  | sym root =>
+    rw [show nodes.val[term.term.val]? = some (.Sym _) from root]
+    rfl
+  | app root _ _ =>
+    obtain ⟨stored, _, _, _, _⟩ := root
+    rw [stored]
+    exact ⟨_, _, rfl⟩
+
+/-- One scoped row that admits a concrete value at the join slot always
+fits the native constructor key selected from its stored columns. -/
+theorem checked_head_fits_spec (nodes : Slice rwlog_term.view.Node) (columns : Slice (Usize × Usize))
+    (names : Nat → Sym) (width : Nat) (slot : Usize) (candidate : Option Usize)
+    (witness : Nat → GTerm) (value : GTerm)
+    (readColumn : ∀ (index term : Usize), columns.val[index.val]? = some (slot, term) →
+      ∃ pat, TermAt nodes names width ⟨term, 0#usize⟩ pat ∧ pat.bind witness = value) :
+    rwlog_term.view.checked_join_head nodes columns slot candidate ⦃ head => Fits names head value ⦄ := by
+  apply WP.spec_mono (checked_join_head_spec nodes columns slot candidate)
+  intro head readback
+  rw [readback]
+  cases candidate with
+  | none => trivial
+  | some index =>
+    unfold joinHeadAt
+    cases stored : columns.val[index.val]? with
+    | none => simp [stored, joinHeadOfNode, Fits]
+    | some column =>
+      obtain ⟨found, term⟩ := column
+      by_cases requested : found = slot
+      · subst found
+        obtain ⟨pattern, decoded, rfl⟩ := readColumn index term stored
+        simpa [stored] using key_fits_binding decoded witness
+      · simp [stored, requested, joinHeadOfNode, Fits]
+
+/-- Injective arena symbol IDs make the exact-head bucket equivalence
+coincide with the semantic constructor key equivalence. -/
+theorem decode_head_injective {names : Nat → Sym} (injective : Function.Injective names) :
+    Function.Injective (decodeHead names) := by
+  intro left right equal
+  cases left <;> cases right <;> simp [decodeHead] at equal ⊢
+  exact UScalar.val_eq_imp _ _ (injective equal)
+
+theorem fits_common_compatible {names : Nat → Sym} {left right : NativeHead} {value : GTerm}
+    (lhs : Fits names left value) (rhs : Fits names right value) :
+    HeadKey.Compatible (decodeHead names left) (decodeHead names right) := by
+  cases left <;> cases right <;> simp [decodeHead, HeadKey.Compatible, Fits] at lhs rhs ⊢
+  · rw [lhs] at rhs
+    exact RwLog.Term.sym.inj rhs
+  · obtain ⟨_, _, applied⟩ := rhs
+    rw [lhs] at applied
+    cases applied
+  · obtain ⟨_, _, applied⟩ := lhs
+    rw [rhs] at applied
+    cases applied
 
 private theorem bucket_nodup (keys : List HeadKey) (key : HeadKey) :
     (bucketFor keys key).Nodup :=
@@ -124,6 +202,17 @@ structure FrozenAt (keys : List HeadKey) (key : HeadKey) (same openRows : List U
   unique : (remaining same openRows frozen.cursor).Nodup
   count : frozen.count.val = (remaining same openRows frozen.cursor).length
   exact : ∀ i, i ∈ remaining same openRows frozen.cursor ↔ Eligible keys key i
+
+/-- Freezing the indexed candidates retains every row that can match
+the arrival's concrete join value. The two Fits premises follow from
+the live checked head reads on those rows. -/
+theorem frozen_contains_shared_value {names : Nat → Sym} {left right : NativeHead} {value : GTerm}
+    {keys : List HeadKey} {index : Nat} {same openRows : List Usize} {frozen : candidates.Frozen}
+    (captured : FrozenAt keys (decodeHead names left) same openRows frozen)
+    (stored : keys[index]? = some (decodeHead names right))
+    (lhs : Fits names left value) (rhs : Fits names right value) :
+    index ∈ remaining same openRows frozen.cursor :=
+  (captured.exact index).mpr ⟨_, stored, fits_common_compatible lhs rhs⟩
 
 /-- An open arrival can match every preceding opposite row. -/
 theorem freeze_open_spec (keys : List HeadKey) (same openRows : List Usize) (limit : Usize)

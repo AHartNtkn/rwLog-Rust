@@ -107,4 +107,13 @@ inductive view.Node where
 | Sym : Std.Usize → view.Node
 | App : Std.Usize → Std.Usize → view.Node
 
+/-- [rwlog_term::view::JoinHead]
+    Source: 'term/src/view.rs', lines 104:0-108:1
+    Visibility: public -/
+@[discriminant isize]
+inductive view.JoinHead where
+| Open : view.JoinHead
+| Symbol : Std.Usize → view.JoinHead
+| Application : view.JoinHead
+
 end rwlog_term

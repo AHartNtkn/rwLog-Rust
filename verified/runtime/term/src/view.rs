@@ -100,6 +100,37 @@ pub fn resolve(
     outcome
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum JoinHead {
+    Open,
+    Symbol(usize),
+    Application,
+}
+
+/// Use a binary-search result as a hint only. A rigid key must be read
+/// from an actual column at the requested slot in this row.
+pub fn checked_join_head(
+    nodes: &[Node],
+    columns: &[(usize, TermId)],
+    slot: usize,
+    candidate: Option<usize>,
+) -> JoinHead {
+    let Some(index) = candidate else {
+        return JoinHead::Open;
+    };
+    let Some(&(found, term)) = columns.get(index) else {
+        return JoinHead::Open;
+    };
+    if found != slot {
+        return JoinHead::Open;
+    }
+    match nodes.get(term) {
+        Some(Node::Sym(symbol)) => JoinHead::Symbol(*symbol),
+        Some(Node::App(..)) => JoinHead::Application,
+        _ => JoinHead::Open,
+    }
+}
+
 /// Check the node returned by an arena lookup or append. Applications
 /// must point to older handles, including when the descriptor exists.
 pub fn checks_interned(nodes: &[Node], id: TermId, requested: Node) -> bool {

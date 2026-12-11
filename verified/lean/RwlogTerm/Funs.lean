@@ -559,8 +559,40 @@ def view.resolve
   := do
   view.resolve_loop nodes bindings handle work
 
+/-- [rwlog_term::view::checked_join_head]:
+    Source: 'term/src/view.rs', lines 112:0-132:1
+    Visibility: public -/
+def view.checked_join_head
+  (nodes : Slice view.Node) (columns : Slice (Std.Usize × Std.Usize))
+  (slot : Std.Usize) (candidate : Option Std.Usize) :
+  Result view.JoinHead
+  := do
+  match candidate with
+  | none => ok view.JoinHead.Open
+  | some index =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+        Std.Usize)) columns index
+    match o with
+    | none => ok view.JoinHead.Open
+    | some p =>
+      let (found, term) := p
+      if found != slot
+      then ok view.JoinHead.Open
+      else
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            view.Node) nodes term
+        match o1 with
+        | none => ok view.JoinHead.Open
+        | some n =>
+          match n with
+          | view.Node.Var _ => ok view.JoinHead.Open
+          | view.Node.Sym symbol => ok (view.JoinHead.Symbol symbol)
+          | view.Node.App _ _ => ok view.JoinHead.Application
+
 /-- [rwlog_term::view::checks_interned]:
-    Source: 'term/src/view.rs', lines 105:0-114:1
+    Source: 'term/src/view.rs', lines 136:0-145:1
     Visibility: public -/
 def view.checks_interned
   (nodes : Slice view.Node) (id : Std.Usize) (requested : view.Node) :
@@ -598,7 +630,7 @@ def view.checks_interned
         else ok false
 
 /-- [rwlog_term::view::unary_local]:
-    Source: 'term/src/view.rs', lines 117:0-127:1
+    Source: 'term/src/view.rs', lines 148:0-158:1
     Visibility: public -/
 def view.unary_local
   (nodes : Slice view.Node) (term : Std.Usize) :

@@ -3,6 +3,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
 
+/-- info: 'RwLogVerified.Runtime.Term.checked_join_head_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.checked_join_head_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.checked_head_fits_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.checked_head_fits_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.decode_head_injective' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.decode_head_injective
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.frozen_contains_shared_value' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.frozen_contains_shared_value
+
 /-- info: 'RwLogVerified.Runtime.Term.unary_local_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.unary_local_spec
 
