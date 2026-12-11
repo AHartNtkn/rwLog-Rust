@@ -21,6 +21,197 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- [rwlog_agenda::candidates::freeze_all]:
+    Source: 'agenda/src/candidates.rs', lines 23:0-31:1
+    Visibility: public -/
+def candidates.freeze_all (limit : Std.Usize) : Result candidates.Frozen := do
+  ok
+    {
+      cursor := (candidates.Cursor.All { next := 0#usize, «end» := limit }),
+      count := limit
+    }
+
+/-- [rwlog_agenda::candidates::freeze_matching]:
+    Source: 'agenda/src/candidates.rs', lines 33:0-47:1
+    Visibility: public -/
+def candidates.freeze_matching
+  (same : Std.Usize) («open» : Std.Usize) (limit : Std.Usize) :
+  Result (Option candidates.Frozen)
+  := do
+  let o ← lift (Usize.checked_add same «open»)
+  match o with
+  | none => ok none
+  | some count =>
+    if count > limit
+    then ok none
+    else
+      ok (some
+        {
+          cursor :=
+            (candidates.Cursor.Matching
+              { next := 0#usize, «end» := same }
+              { next := 0#usize, «end» := «open» }),
+          count
+        })
+
+/-- [rwlog_agenda::join_prefix]:
+    Source: 'agenda/src/lib.rs', lines 36:0-62:1
+    Visibility: public -/
+def join_prefix
+  (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
+  (right_seen : Std.Usize) :
+  Result (Option JoinStep)
+  := do
+  let this_seen ← if arrived_left
+                    then ok left_seen
+                    else ok right_seen
+  if row != this_seen
+  then ok none
+  else
+    let o ← lift (Usize.checked_add row 1#usize)
+    match o with
+    | none => ok none
+    | some after =>
+      if arrived_left
+      then
+        ok (some
+          { left_seen := after, right_seen, opposite_limit := right_seen })
+      else
+        ok (some
+          { left_seen, right_seen := after, opposite_limit := left_seen })
+
+/-- [rwlog_agenda::candidates::admit]:
+    Source: 'agenda/src/candidates.rs', lines 62:0-83:1
+    Visibility: public -/
+def candidates.admit
+  (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
+  (right_seen : Std.Usize) (wanted : candidates.Wanted) :
+  Result (Option candidates.Admission)
+  := do
+  let o ← join_prefix arrived_left row left_seen right_seen
+  match o with
+  | none => ok none
+  | some update =>
+    match wanted with
+    | candidates.Wanted.All =>
+      let frozen ← candidates.freeze_all update.opposite_limit
+      ok (some { update, frozen })
+    | candidates.Wanted.Matching same «open» =>
+      let o1 ← candidates.freeze_matching same «open» update.opposite_limit
+      match o1 with
+      | none => ok none
+      | some frozen => ok (some { update, frozen })
+
+/-- [rwlog_agenda::candidates::is_empty]:
+    Source: 'agenda/src/candidates.rs', lines 85:0-90:1
+    Visibility: public -/
+def candidates.is_empty (cursor : candidates.Cursor) : Result Bool := do
+  match cursor with
+  | candidates.Cursor.All rows => ok (rows.next = rows.end)
+  | candidates.Cursor.Matching same «open» =>
+    if same.next = same.end
+    then ok («open».next = «open».end)
+    else ok false
+
+/-- [rwlog_agenda::candidates::head]:
+    Source: 'agenda/src/candidates.rs', lines 99:0-105:1 -/
+def candidates.head
+  (rows : Slice Std.Usize) (range : candidates.Interval) :
+  Result (Option Std.Usize)
+  := do
+  if range.next < range.end
+  then let i ← Slice.index_usize rows range.next
+       ok (some i)
+  else ok none
+
+/-- [rwlog_agenda::candidates::step]:
+    Source: 'agenda/src/candidates.rs', lines 109:0-158:1
+    Visibility: public -/
+def candidates.step
+  (cursor : candidates.Cursor) (same_rows : Slice Std.Usize)
+  (open_rows : Slice Std.Usize) :
+  Result candidates.Next
+  := do
+  match cursor with
+  | candidates.Cursor.All rows =>
+    if rows.next > rows.end
+    then ok candidates.Next.Invalid
+    else
+      if rows.next = rows.end
+      then ok candidates.Next.Finished
+      else
+        let i ← rows.next + 1#usize
+        ok (candidates.Next.Row rows.next (candidates.Cursor.All
+          { rows with next := i }))
+  | candidates.Cursor.Matching same «open» =>
+    if same.next > same.end
+    then ok candidates.Next.Invalid
+    else
+      let i := Slice.len same_rows
+      if same.end > i
+      then ok candidates.Next.Invalid
+      else
+        if «open».next > «open».end
+        then ok candidates.Next.Invalid
+        else
+          let i1 := Slice.len open_rows
+          if «open».end > i1
+          then ok candidates.Next.Invalid
+          else
+            let a ← candidates.head same_rows same
+            let b ← candidates.head open_rows «open»
+            match a with
+            | none =>
+              match b with
+              | none => ok candidates.Next.Finished
+              | some b1 =>
+                let i2 ← «open».next + 1#usize
+                ok (candidates.Next.Row b1 (candidates.Cursor.Matching same
+                  { «open» with next := i2 }))
+            | some a1 =>
+              match b with
+              | none =>
+                let i2 ← same.next + 1#usize
+                ok (candidates.Next.Row a1 (candidates.Cursor.Matching
+                  { same with next := i2 } «open»))
+              | some b1 =>
+                if a1 = b1
+                then ok candidates.Next.Invalid
+                else
+                  if a1 < b1
+                  then
+                    let i2 ← same.next + 1#usize
+                    ok (candidates.Next.Row a1 (candidates.Cursor.Matching
+                      { same with next := i2 } «open»))
+                  else
+                    let i2 ← «open».next + 1#usize
+                    ok (candidates.Next.Row b1 (candidates.Cursor.Matching same
+                      { «open» with next := i2 }))
+
+/-- [rwlog_agenda::candidates::append_index]:
+    Source: 'agenda/src/candidates.rs', lines 162:0-172:1
+    Visibility: public -/
+def candidates.append_index
+  (bucket : alloc.vec.Vec Std.Usize) (row : Std.Usize) :
+  Result (Bool × (alloc.vec.Vec Std.Usize))
+  := do
+  let length := alloc.vec.Vec.len bucket
+  if length = core.num.Usize.MAX
+  then ok (false, bucket)
+  else
+    if length > 0#usize
+    then
+      let i ← length - 1#usize
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          bucket i
+      if i1 >= row
+      then ok (false, bucket)
+      else let bucket1 ← alloc.vec.Vec.push bucket row
+           ok (true, bucket1)
+    else let bucket1 ← alloc.vec.Vec.push bucket row
+         ok (true, bucket1)
+
 /-- [rwlog_agenda::delivery::register]:
     Source: 'agenda/src/delivery.rs', lines 26:0-50:1
     Visibility: public -/
@@ -87,7 +278,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 63:0-73:1
+    Source: 'agenda/src/lib.rs', lines 64:0-74:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -133,7 +324,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 14:0-24:1
+    Source: 'agenda/src/lib.rs', lines 15:0-25:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -181,34 +372,8 @@ def delivery.consume_reader
       let readers1 := index_mut_back reader
       ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
-/-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 35:0-61:1
-    Visibility: public -/
-def join_prefix
-  (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
-  (right_seen : Std.Usize) :
-  Result (Option JoinStep)
-  := do
-  let this_seen ← if arrived_left
-                    then ok left_seen
-                    else ok right_seen
-  if row != this_seen
-  then ok none
-  else
-    let o ← lift (Usize.checked_add row 1#usize)
-    match o with
-    | none => ok none
-    | some after =>
-      if arrived_left
-      then
-        ok (some
-          { left_seen := after, right_seen, opposite_limit := right_seen })
-      else
-        ok (some
-          { left_seen, right_seen := after, opposite_limit := left_seen })
-
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 86:4-93:5
+    Source: 'agenda/src/lib.rs', lines 87:4-94:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -228,7 +393,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 98:0-104:1
+    Source: 'agenda/src/lib.rs', lines 99:0-105:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -243,7 +408,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 115:0-125:1
+    Source: 'agenda/src/lib.rs', lines 116:0-126:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :

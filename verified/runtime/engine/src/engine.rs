@@ -1,6 +1,6 @@
 //! The single agenda and shared demand tables for compiled rwLog plans.
 
-use crate::join_index::{Candidates, HeadIndex, HeadKey};
+use crate::join_index::{Candidates, HeadIndex, HeadKey, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::delivery::{
@@ -8,7 +8,7 @@ use rwlog_agenda::delivery::{
     Publication as Published, Reader,
 };
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
-use rwlog_agenda::{classify, join_prefix, Lifecycle, Outstanding};
+use rwlog_agenda::{classify, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::demand::{into_call, into_hidden_body};
 use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
@@ -884,37 +884,27 @@ impl Engine {
             .tables
             .get_mut(target)
             .ok_or(EngineError::InvalidTask)?;
-        let update = join_prefix(
-            arrived_left,
-            arrived.index,
-            table.left_seen,
-            table.right_seen,
-        )
-        .ok_or(EngineError::InvalidTask)?;
-        let limit = update.opposite_limit;
         let (own, other) = if arrived_left {
             (&mut table.left_index, &table.right_index)
         } else {
             (&mut table.right_index, &table.left_index)
         };
-        let candidates = match key {
-            Some(key) => {
-                let retained = other.candidates(key, limit);
-                own.insert(key, arrived.index)
-                    .map_err(|_| EngineError::Capacity)?;
-                retained
-            }
-            None => Candidates::All(0..limit),
-        };
-        let scheduled = match &candidates {
-            Candidates::All(rows) => rows.len(),
-            Candidates::Matching { same, open, .. } => same
-                .len()
-                .checked_add(open.len())
-                .ok_or(EngineError::Capacity)?,
-        };
-        if scheduled > limit {
-            return Err(EngineError::InvalidTask);
+        let (candidates, scheduled, update) = other
+            .admit(
+                key,
+                arrived_left,
+                arrived.index,
+                table.left_seen,
+                table.right_seen,
+            )
+            .ok_or(EngineError::InvalidTask)?;
+        let limit = update.opposite_limit;
+        if let Some(key) = key {
+            own.insert(key, arrived.index)
+                .map_err(|error| match error {
+                    IndexError::Invalid => EngineError::InvalidTask,
+                    IndexError::Capacity => EngineError::Capacity,
+                })?;
         }
         self.outstanding.pairs = self
             .outstanding
@@ -1157,6 +1147,71 @@ mod tests {
         pairs.sort_unstable();
         assert_eq!(pairs, vec![(0, 0), (0, 1), (1, 0), (1, 1)]);
         assert_eq!(engine.answers().len(), 2);
+    }
+
+    #[test]
+    fn indexed_self_join_assigns_compatible_pairs_to_one_side() {
+        use rwlog_graph::{SourceTerm, Span};
+
+        fn span(left: SourceTerm) -> Expr {
+            Expr::Span(Span {
+                l: left,
+                r: SourceTerm::Sym("shared_output".into()),
+                c: Vec::new(),
+            })
+        }
+        let p = "producer";
+        let body = Expr::Or(
+            Box::new(span(SourceTerm::Sym("a".into()))),
+            Box::new(Expr::Or(
+                Box::new(span(SourceTerm::Sym("b".into()))),
+                Box::new(span(SourceTerm::Var(0))),
+            )),
+        );
+        let program = SourceProgram {
+            defs: vec![(p.into(), body)],
+            ..SourceProgram::default()
+        };
+        let query = Expr::And(
+            Box::new(Expr::Call(p.into())),
+            Box::new(Expr::Call(p.into())),
+        );
+        let mut plan = Plan::compile(program, query);
+        let root = plan.root;
+        assert_eq!(plan.join_slot(root), Some(0));
+        let Instruction::Both { left, .. } = plan.nodes[root] else {
+            panic!("query should compile to a binary join");
+        };
+        // The equivalent source calls may share their physical producer.
+        plan.nodes[root] = Instruction::Both { left, right: left };
+        let sorts = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        let mut engine = Engine::new(plan, sorts);
+        let root = engine.root.unwrap();
+        let steps = drain(&mut engine);
+        let mut observed: Vec<_> = steps
+            .iter()
+            .filter_map(|step| match step.effect {
+                StepEffect::Joined {
+                    target,
+                    left,
+                    right,
+                } if target == root => {
+                    assert_eq!(left.node, right.node);
+                    let l = engine.answer(left).unwrap();
+                    let r = engine.answer(right).unwrap();
+                    let l = HeadKey::of(l, 0, engine.arena());
+                    let r = HeadKey::of(r, 0, engine.arena());
+                    assert!(l == HeadKey::Open || r == HeadKey::Open || l == r);
+                    Some((left.index, right.index))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(observed.len(), 7);
+        observed.sort_unstable();
+        observed.dedup();
+        assert_eq!(observed.len(), 7);
+        assert_eq!(engine.answers().len(), 3);
     }
 
     #[test]

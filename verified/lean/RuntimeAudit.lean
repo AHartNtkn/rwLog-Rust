@@ -81,6 +81,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeQueue.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQueue.dispatch_spec
 
+/-- info: 'RwLogVerified.RuntimeJoinCursor.step_after_append_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinCursor.step_after_append_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.admit_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.admit_spec
+
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.step_spec
 

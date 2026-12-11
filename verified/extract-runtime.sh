@@ -101,7 +101,9 @@ for kernel in "${kernels[@]}"; do
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \
-      consume_cursor join_prefix resume_prefix dispatch_ticket classify ;;
+      consume_cursor join_prefix resume_prefix dispatch_ticket classify \
+      candidates::admit candidates::freeze_all candidates::freeze_matching \
+      candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts guard::classify guard::column_empty guard::ground_sort \
       guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check \
       tree_cardinality_synth::synthesize ;;

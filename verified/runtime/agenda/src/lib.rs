@@ -1,5 +1,6 @@
 //! Checked cursor and lifecycle operations used by the live agenda.
 
+pub mod candidates;
 pub mod delivery;
 pub mod queue;
 

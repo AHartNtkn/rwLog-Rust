@@ -4,6 +4,7 @@ import RwLogVerified.GraphProgramDriver
 import RwLogVerified.RuntimeDeliveryInvariant
 import RwLogVerified.Runtime.Guard
 import RwLogVerified.Runtime.HiddenSorts
+import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.Runtime.Sorts.CardinalityGenerate
 import RwLogVerified.Runtime.Term.Unification

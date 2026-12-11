@@ -20,6 +20,60 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- [rwlog_agenda::candidates::Interval]
+    Source: 'agenda/src/candidates.rs', lines 6:0-9:1
+    Visibility: public -/
+structure candidates.Interval where
+  next : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_agenda::candidates::Cursor]
+    Source: 'agenda/src/candidates.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive candidates.Cursor where
+| All : candidates.Interval → candidates.Cursor
+| Matching : candidates.Interval → candidates.Interval → candidates.Cursor
+
+/-- [rwlog_agenda::candidates::Frozen]
+    Source: 'agenda/src/candidates.rs', lines 18:0-21:1
+    Visibility: public -/
+structure candidates.Frozen where
+  cursor : candidates.Cursor
+  count : Std.Usize
+
+/-- [rwlog_agenda::candidates::Wanted]
+    Source: 'agenda/src/candidates.rs', lines 50:0-53:1
+    Visibility: public -/
+@[discriminant isize]
+inductive candidates.Wanted where
+| All : candidates.Wanted
+| Matching : Std.Usize → Std.Usize → candidates.Wanted
+
+/-- [rwlog_agenda::JoinStep]
+    Source: 'agenda/src/lib.rs', lines 28:0-32:1
+    Visibility: public -/
+structure JoinStep where
+  left_seen : Std.Usize
+  right_seen : Std.Usize
+  opposite_limit : Std.Usize
+
+/-- [rwlog_agenda::candidates::Admission]
+    Source: 'agenda/src/candidates.rs', lines 56:0-59:1
+    Visibility: public -/
+structure candidates.Admission where
+  update : JoinStep
+  frozen : candidates.Frozen
+
+/-- [rwlog_agenda::candidates::Next]
+    Source: 'agenda/src/candidates.rs', lines 93:0-97:1
+    Visibility: public -/
+@[discriminant isize]
+inductive candidates.Next where
+| Invalid : candidates.Next
+| Finished : candidates.Next
+| Row : Std.Usize → candidates.Cursor → candidates.Next
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 6:0-9:1
     Visibility: public -/
@@ -53,7 +107,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 76:0-83:1
+    Source: 'agenda/src/lib.rs', lines 77:0-84:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -78,7 +132,7 @@ structure delivery.Woken where
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 7:0-11:1
+    Source: 'agenda/src/lib.rs', lines 8:0-12:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -92,16 +146,8 @@ structure delivery.Consumed where
   position : CursorStep
   debt : Std.Usize
 
-/-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 27:0-31:1
-    Visibility: public -/
-structure JoinStep where
-  left_seen : Std.Usize
-  right_seen : Std.Usize
-  opposite_limit : Std.Usize
-
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 107:0-112:1
+    Source: 'agenda/src/lib.rs', lines 108:0-113:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
