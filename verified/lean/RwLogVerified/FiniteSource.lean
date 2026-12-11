@@ -483,14 +483,14 @@ theorem binary_sort_spec (hnm : Function.Injective nm) (sorts : Slice sort_decis
           · simp [WP.spec_ok]
         · simp [WP.spec_ok]
 
-private structure Emitted {n : Nat} (previous : List (Circuit n))
+structure Emitted {n : Nat} (previous : List (Circuit n))
     (gates : Vec finite_solver.Gate) (output : Usize) (meaning : Circuit n) where
   meanings : List (Circuit n)
   rows : RowsAt n gates.val meanings
   added : ∃ tail, meanings = previous ++ tail
   at_output : meanings[output.val]? = some meaning
 
-private theorem Emitted.earlier {n : Nat} {before : List (Circuit n)}
+theorem Emitted.earlier {n : Nat} {before : List (Circuit n)}
     {gates : Vec finite_solver.Gate} {cursor : Usize} {meaning : Circuit n}
     (out : Emitted before gates cursor meaning) {index : Usize} {earlier : Circuit n}
     (h : before[index.val]? = some earlier) : out.meanings[index.val]? = some earlier := by
@@ -498,7 +498,7 @@ private theorem Emitted.earlier {n : Nat} {before : List (Circuit n)}
   rw [ht]
   exact getElem?_append_of_some h tail
 
-private def Emitted.from_earlier {n : Nat} {before middle : List (Circuit n)}
+def Emitted.from_earlier {n : Nat} {before middle : List (Circuit n)}
     {gates : Vec finite_solver.Gate} {cursor : Usize} {meaning : Circuit n}
     (out : Emitted middle gates cursor meaning) (h : ∃ tail, middle = before ++ tail) :
     Emitted before gates cursor meaning := by
@@ -507,11 +507,11 @@ private def Emitted.from_earlier {n : Nat} {before middle : List (Circuit n)}
   obtain ⟨t₂, h₂⟩ := out.added
   exact ⟨t₁ ++ t₂, by rw [h₂, h₁, List.append_assoc]⟩
 
-private theorem push_spec {n : Nat} (gates : Vec finite_solver.Gate) (capacity : Usize)
+theorem push_bounded_spec {n : Nat} (gates : Vec finite_solver.Gate) (capacity : Usize)
     (gate : finite_solver.Gate) {before : List (Circuit n)} {meaning : Circuit n}
     (hr : RowsAt n gates.val before) (hg : GateAt before gate meaning) :
     finite_source.push gates capacity gate ⦃ result out =>
-      match result with
+      out.val.length ≤ max gates.val.length capacity.val ∧ match result with
       | .Err _ => True
       | .Ok index => Nonempty (Emitted before out index meaning) ⦄ := by
   unfold finite_source.push
@@ -521,10 +521,23 @@ private theorem push_spec {n : Nat} (gates : Vec finite_solver.Gate) (capacity :
   · have hspace : gates.val.length < Usize.max := by scalar_tac
     step with Vec.push_spec gates gate hspace as ⟨out, hout⟩
     have hindex : (Vec.len gates).val = before.length := hr.length_eq.symm
-    refine ⟨⟨before ++ [meaning], hout ▸ .snoc hr hg, ⟨[meaning], rfl⟩, ?_⟩⟩
-    simp [hindex]
+    refine ⟨?_, ⟨⟨before ++ [meaning], hout ▸ .snoc hr hg, ⟨[meaning], rfl⟩, ?_⟩⟩⟩
+    · simp only [hout, List.length_append, List.length_singleton]
+      exact Nat.le_trans (by scalar_tac) (Nat.le_max_right _ _)
+    · simp [hindex]
 
-private theorem residual_same (T : Type) {E : Type} (e : E) :
+theorem push_spec {n : Nat} (gates : Vec finite_solver.Gate) (capacity : Usize)
+    (gate : finite_solver.Gate) {before : List (Circuit n)} {meaning : Circuit n}
+    (hr : RowsAt n gates.val before) (hg : GateAt before gate meaning) :
+    finite_source.push gates capacity gate ⦃ result out =>
+      match result with
+      | .Err _ => True
+      | .Ok index => Nonempty (Emitted before out index meaning) ⦄ := by
+  refine WP.spec_mono (push_bounded_spec gates capacity gate hr hg) ?_
+  rintro ⟨result, out⟩ h
+  exact h.2
+
+theorem residual_same (T : Type) {E : Type} (e : E) :
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
       T (core.convert.FromSame E) (.Err e) = ok (.Err e) := by
   simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
@@ -533,7 +546,7 @@ private theorem disequality_spec (s : store.Store) (term : store.TermId) (symbol
     (inputs : Usize) (gates : Vec finite_solver.Gate) (capacity : Usize) {before : List (Circuit inputs.val)}
     (hsy : SymbolsAt nm symbols) (hrows : RowsAt inputs.val gates.val before) (hi : Inv s) (hr : Room s 19) :
     finite_source.disequality s term symbols inputs gates capacity ⦃ result t out =>
-      ReadPost s t 19 ∧ ∀ index, result = .Ok index → ∃ p meaning,
+      ReadPost s t 19 ∧ out.val.length ≤ max gates.val.length capacity.val ∧ ∀ index, result = .Ok index → ∃ p meaning,
         Repr nm s.nodes.val term.val p ∧ compileTest inputs.val p = some meaning ∧
           Nonempty (Emitted before out index meaning) ⦄ := by
   unfold finite_source.disequality
@@ -576,21 +589,26 @@ private theorem disequality_spec (s : store.Store) (term : store.TermId) (symbol
               | none => simp [WP.spec_ok, h15]
               | some rgate =>
                 obtain ⟨q, r, hq, hqcomp, hrgate⟩ := hright rgate rfl
-                step with push_spec gates capacity lgate hrows (hlgate _) as ⟨lr, g1, hlrow⟩
+                step with push_bounded_spec gates capacity lgate hrows (hlgate _) as ⟨lr, g1, hcap, hlrow⟩
+                have hb1 := hcap
                 cases lr with
                 | Err e =>
                   simp [core.result.Result.Insts.CoreOpsTry.branch, residual_same, h15]
+                  omega
                 | Ok il =>
                   simp only [core.result.Result.Insts.CoreOpsTry.branch]
                   obtain ⟨lrow⟩ := hlrow
-                  step with push_spec g1 capacity rgate lrow.rows (hrgate _) as ⟨rr, g2, hrrow⟩
+                  step with push_bounded_spec g1 capacity rgate lrow.rows (hrgate _) as ⟨rr, g2, hcap, hrrow⟩
+                  have hb2 := hcap.trans (max_le hb1 (Nat.le_max_right _ _))
                   cases rr with
-                  | Err e => simp [residual_same, h15]
+                  | Err e =>
+                    simp [residual_same, h15]
+                    omega
                   | Ok ir =>
                     obtain ⟨rrow⟩ := hrrow
-                    step with push_spec g2 capacity (.Xor il ir) rrow.rows
-                      (.xor (rrow.earlier lrow.at_output) rrow.at_output) as ⟨result, gout, hresult⟩
-                    refine ⟨h15, fun index hindex => ?_⟩
+                    step with push_bounded_spec g2 capacity (.Xor il ir) rrow.rows
+                      (.xor (rrow.earlier lrow.at_output) rrow.at_output) as ⟨result, gout, hcap, hresult⟩
+                    refine ⟨h15, hcap.trans (max_le hb2 (Nat.le_max_right _ _)), fun index hindex => ?_⟩
                     obtain rfl := hindex
                     obtain ⟨row⟩ := hresult
                     have hoff : Repr nm s.nodes.val op.val (.sym neSym) :=
@@ -601,15 +619,15 @@ private theorem disequality_spec (s : store.Store) (term : store.TermId) (symbol
                       ⟨(row.from_earlier rrow.added).from_earlier lrow.added⟩⟩
           · simp [WP.spec_ok, hp]
 
-private def testsBudget (source : List Pat) : Nat := 1 + 20 * source.length
+def testsBudget (source : List Pat) : Nat := 1 + 20 * source.length
 
-private theorem tests_spec (s : store.Store) (list : store.TermId) (symbols : finite_source.Symbols)
+theorem tests_bounded_spec (s : store.Store) (list : store.TermId) (symbols : finite_source.Symbols)
     (inputs : Usize) (gates : Vec finite_solver.Gate) (capacity : Usize)
     {source : List Pat} {before : List (Circuit inputs.val)} (hsy : SymbolsAt nm symbols)
     (hlist : Repr nm s.nodes.val list.val (encList (nm none) source))
     (hrows : RowsAt inputs.val gates.val before) (hi : Inv s) (hr : Room s (testsBudget source)) :
     finite_source.tests s list symbols inputs gates capacity ⦃ result t out =>
-      ReadPost s t (testsBudget source) ∧ ∀ index, result = .Ok index → ∃ meaning,
+      ReadPost s t (testsBudget source) ∧ out.val.length ≤ max gates.val.length capacity.val ∧ ∀ index, result = .Ok index → ∃ meaning,
         compileTests inputs.val source = some meaning ∧ Nonempty (Emitted before out index meaning) ⦄ := by
   rw [finite_source.tests.eq_def]
   have hb : 1 ≤ testsBudget source := by unfold testsBudget; omega
@@ -622,41 +640,56 @@ private theorem tests_spec (s : store.Store) (list : store.TermId) (symbols : fi
     | V0 | VL _ | VR _ | Sym _ => simp [WP.spec_ok, hp]
     | Nil =>
       have hnils : source = [] := encList_of_not_app hlist hn.symm (by intro a b h; cases h)
-      step with push_spec gates capacity (.Const true) hrows (.const true) as ⟨result, out, he⟩
-      refine ⟨hp, fun index h => ?_⟩
+      step with push_bounded_spec gates capacity (.Const true) hrows (.const true) as ⟨result, out, hlen, he⟩
+      refine ⟨hp, hlen, fun index h => ?_⟩
       obtain rfl := h
       exact ⟨_, by simp [hnils, compileTests], he⟩
     | App term rest =>
       obtain ⟨p, residual, hs, helem, hrest⟩ := encList_of_app hlist hn.symm
       have hroom : Room s1 19 := h1.room (hr.mono (by simp [testsBudget, hs]; omega))
       step with disequality_spec s1 term symbols inputs gates capacity hsy hrows h1.inv hroom
-        as ⟨head, s2, g1, h2, hh⟩
+        as ⟨head, s2, g1, h2, hcap1, hh⟩
       have h12 : ReadPost s s2 20 := h1.trans h2
       have hb' : 20 + testsBudget residual ≤ testsBudget source := by rw [hs]; simp [testsBudget]; omega
       cases head with
       | Err e =>
         simp [core.result.Result.Insts.CoreOpsTry.branch, residual_same,
           h12.weaken (by omega : 20 ≤ testsBudget source)]
+        omega
       | Ok left =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch]
         obtain ⟨parsed, a, hparsed, ha, ⟨row⟩⟩ := hh left rfl
         have heq := helem.unique (h1.nodes ▸ hparsed)
         subst parsed
-        step with tests_spec s2 rest symbols inputs g1 capacity hsy (h12.repr hrest) row.rows h2.inv
-          (h12.room (hr.mono hb')) as ⟨tail, s3, g2, h3, ht⟩
+        step with tests_bounded_spec s2 rest symbols inputs g1 capacity hsy (h12.repr hrest) row.rows h2.inv
+          (h12.room (hr.mono hb')) as ⟨tail, s3, g2, h3, hcap2, ht⟩
         have h13 := (h12.trans h3).weaken hb'
         cases tail with
-        | Err e => simp [residual_same, h13]
+        | Err e =>
+          simp [residual_same, h13]
+          omega
         | Ok right =>
           obtain ⟨b, hmeaning, ⟨rtail⟩⟩ := ht right rfl
-          step with push_spec g2 capacity (.Conj left right) rtail.rows
-            (.conj (rtail.earlier row.at_output) rtail.at_output) as ⟨result, out, hresult⟩
-          refine ⟨h13, fun index h => ?_⟩
+          step with push_bounded_spec g2 capacity (.Conj left right) rtail.rows
+            (.conj (rtail.earlier row.at_output) rtail.at_output) as ⟨result, out, hcap3, hresult⟩
+          refine ⟨h13, hcap3.trans (max_le (hcap2.trans (max_le hcap1 (Nat.le_max_right _ _))) (Nat.le_max_right _ _)), fun index h => ?_⟩
           obtain rfl := h
           obtain ⟨rout⟩ := hresult
           exact ⟨_, by simp [hs, compileTests, ha, hmeaning],
             ⟨(rout.from_earlier rtail.added).from_earlier row.added⟩⟩
 termination_by source.length
+
+theorem tests_spec (s : store.Store) (list : store.TermId) (symbols : finite_source.Symbols)
+    (inputs : Usize) (gates : Vec finite_solver.Gate) (capacity : Usize)
+    {source : List Pat} {before : List (Circuit inputs.val)} (hsy : SymbolsAt nm symbols)
+    (hlist : Repr nm s.nodes.val list.val (encList (nm none) source))
+    (hrows : RowsAt inputs.val gates.val before) (hi : Inv s) (hr : Room s (testsBudget source)) :
+    finite_source.tests s list symbols inputs gates capacity ⦃ result t out =>
+      ReadPost s t (testsBudget source) ∧ ∀ index, result = .Ok index → ∃ meaning,
+        compileTests inputs.val source = some meaning ∧ Nonempty (Emitted before out index meaning) ⦄ := by
+  refine WP.spec_mono (tests_bounded_spec s list symbols inputs gates capacity hsy hlist hrows hi hr) ?_
+  rintro ⟨result, t, out⟩ ⟨post, _, h⟩
+  exact ⟨post, h⟩
 
 private def spanBudget (n : Nat) (source : Span) : Nat := 18 * n + 2 + testsBudget source.c
 

@@ -1,3 +1,4 @@
+import RwLogVerified.BooleanUnionSolver
 import RwLogVerified.SearchBoolean
 import RwLogVerified.SearchRoot
 import RwLogVerified.SearchTriangle
@@ -25,7 +26,8 @@ def wordBudget : Option optimization_plan.WordConfig → Nat
 
 def booleanBudget (q : Rel) : Option search.BooleanConfig → Nat
   | none => 0
-  | some config => FiniteSource.compileBudget config.inputs.val q
+  | some config => BooleanUnionSolver.compileBudget config.inputs.val q +
+      FiniteSource.compileBudget config.inputs.val q
 
 def emptyBudget (q : Rel) (config : optimization_plan.Config) : Nat :=
   config.root_fuel.val + (booleanBudget q config.boolean + wordBudget config.word)
@@ -90,6 +92,37 @@ private theorem word_empty_spec (hnames : Function.Injective names) (arena : sto
       | Unsupported | StateLimit | ProductLimit =>
         exact (WP.spec_ok _).mpr ⟨Kept.ofReads hread, Bool.noConfusion⟩
 
+private theorem boolean_empty_spec (hnm : Function.Injective nm)
+    (arena : store.Store) (sorts : Slice sort_decision.Declaration) (expr : eval.Expr)
+    (P : Program) (q : Rel) (config : search.BooleanConfig) (hi : Inv arena)
+    (hq : ExprAt nm names arena expr q) (hconfig : BooleanAt nm P sorts (some config))
+    (hr : Room arena (booleanBudget q (some config))) :
+    optimization_plan.boolean_empty arena sorts expr config ⦃ empty next =>
+      Kept arena next (booleanBudget q (some config)) ∧ (empty = true → P.pairs q = ∅) ⦄ := by
+  unfold optimization_plan.boolean_empty
+  step with BooleanUnionSolver.try_decide_spec arena expr config.symbols config.inputs config.gate_capacity P
+    hconfig.1 hq hi (hr.mono (Nat.le_add_right _ _)) as ⟨decision, work, current, hpost, hdecision⟩
+  have hk : Kept arena current (BooleanUnionSolver.compileBudget config.inputs.val q) :=
+    ⟨hpost.inv, hpost.nodes, hpost.cost⟩
+  have fallback : (do
+      let (outcome, next) ← finite_source.try_decide current sorts expr config.symbols config.inputs config.gate_capacity
+      match outcome with
+      | .Unsupported => ok (false, next)
+      | .CapacityLimit => ok (false, next)
+      | .Refuted => ok (true, next)
+      | .Witness _ => ok (false, next)) ⦃ empty next =>
+        Kept arena next (booleanBudget q (some config)) ∧ (empty = true → P.pairs q = ∅) ⦄ := by
+    step with FiniteSource.try_decide_spec current sorts expr config.symbols config.inputs config.gate_capacity
+      hnm hconfig.1 hconfig.2 (hq.extends hk.extends) hk.inv (hk.room hr)
+      as ⟨outcome, next, hinv, hnodes, hticks, hresult⟩
+    have hnext := hk.trans (show Kept current next _ from ⟨hinv, hnodes, hticks⟩)
+    cases outcome with
+    | Refuted => exact (WP.spec_ok _).mpr ⟨hnext, fun _ => hresult⟩
+    | Unsupported | CapacityLimit | Witness _ => exact (WP.spec_ok _).mpr ⟨hnext, Bool.noConfusion⟩
+  cases decision with
+  | Refuted => exact (WP.spec_ok _).mpr ⟨hk.mono (Nat.le_add_right _ _), fun _ => hdecision.2.2⟩
+  | Unsupported | CapacityLimit | Witness _ => exact fallback
+
 theorem try_empty_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
     (arena : store.Store) (defs : Slice eval.Expr) (expr : eval.Expr) (P : Program) (q : Rel)
     (sorts : Slice sort_decision.Declaration) (config : optimization_plan.Config)
@@ -122,19 +155,17 @@ theorem try_empty_spec (hnm : Function.Injective nm) (hnames : Function.Injectiv
     | none =>
       exact finish afterRoot (by simpa only [hopt, booleanBudget, Nat.add_zero] using hk)
     | some configB =>
-      have hrB : Room afterRoot (FiniteSource.compileBudget configB.inputs.val q) :=
-        (hk.room hr).mono (by simp [hopt, booleanBudget])
+      have hrB : Room afterRoot (booleanBudget q (some configB)) :=
+        (hk.room hr).mono (by rw [hopt]; exact Nat.le_add_right _ _)
       have hwB : BooleanAt nm P sorts (some configB) := hopt ▸ hb
-      step with FiniteSource.try_decide_spec afterRoot sorts expr configB.symbols configB.inputs
-        configB.gate_capacity hnm hwB.1 hwB.2 (hq.extends hk.extends) hk.inv hrB
-        as ⟨decision, current, hI, hnodes, hticks, hanswer⟩
-      have hnext := hk.trans (show Kept afterRoot current _ from ⟨hI, hnodes, hticks⟩)
+      step with boolean_empty_spec hnm afterRoot sorts expr P q configB hk.inv (hq.extends hk.extends) hwB hrB
+        as ⟨refuted, current, hpost, hanswer⟩
       have htotal : Kept arena current (config.root_fuel.val + booleanBudget q config.boolean) := by
-        simpa only [hopt, booleanBudget] using hnext
-      cases decision with
-      | Refuted =>
-        exact (WP.spec_ok _).mpr ⟨htotal.mono (by unfold emptyBudget; omega), fun _ => hanswer⟩
-      | Unsupported | CapacityLimit | Witness _ => exact finish current htotal
+        simpa only [hopt] using hk.trans hpost
+      cases refuted with
+      | true =>
+        exact (WP.spec_ok _).mpr ⟨htotal.mono (by unfold emptyBudget; omega), hanswer⟩
+      | false => exact finish current htotal
 
 theorem unfolding_try_optimized_empty_spec (hnm : Function.Injective nm)
     (hnames : Function.Injective names) (session : eval.Unfolding) (P : Program) (q : Rel)

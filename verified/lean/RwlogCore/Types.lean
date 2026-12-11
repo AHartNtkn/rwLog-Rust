@@ -45,7 +45,7 @@ structure word_automata.Alphabet where
   one : Std.U32
 
 /-- [rwlog_core::word_grammar::Report]
-    Source: 'src/word_grammar.rs', lines 111:0-114:1
+    Source: 'src/word_grammar.rs', lines 146:0-149:1
     Visibility: public -/
 structure word_grammar.Report where
   language : word_automata.Intersection
@@ -279,7 +279,7 @@ structure word_plan.WordSymbols where
   one : Std.U32
 
 /-- [rwlog_core::word_grammar::Compilation]
-    Source: 'src/word_grammar.rs', lines 130:0-134:1
+    Source: 'src/word_grammar.rs', lines 165:0-169:1
     Visibility: public -/
 @[discriminant isize]
 inductive word_grammar.Compilation where
@@ -288,7 +288,7 @@ inductive word_grammar.Compilation where
 | StateLimit : word_grammar.Compilation
 
 /-- [rwlog_core::optimization_plan::WordConfig]
-    Source: 'src/optimization_plan.rs', lines 16:0-23:1
+    Source: 'src/optimization_plan.rs', lines 17:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive optimization_plan.WordConfig where
@@ -344,11 +344,19 @@ inductive finite_product_plan.Report where
 | CapacityLimit : finite_product_plan.Report
 
 /-- [rwlog_core::answer::RecurrenceConfig]
-    Source: 'src/answer.rs', lines 192:0-195:1
+    Source: 'src/answer.rs', lines 178:0-181:1
     Visibility: public -/
 structure answer.RecurrenceConfig where
   symbols : recurrence_plan.Symbols
   stride_limit : Std.Usize
+
+/-- [rwlog_core::answer::Plans]
+    Source: 'src/answer.rs', lines 221:0-225:1
+    Visibility: public -/
+structure answer.Plans where
+  product : Option answer.ProductConfig
+  recurrence : Option answer.RecurrenceConfig
+  word : Option optimization_plan.WordConfig
 
 /-- [rwlog_core::recurrence_plan::Compilation]
     Source: 'src/recurrence_plan.rs', lines 23:0-27:1
@@ -358,6 +366,59 @@ inductive recurrence_plan.Compilation where
 | Complete : recurrence_plan.Summary → recurrence_plan.Compilation
 | Unsupported : recurrence_plan.Compilation
 | CapacityLimit : recurrence_plan.Compilation
+
+/-- [rwlog_core::boolean_union_solver::Work]
+    Source: 'src/boolean_union_solver.rs', lines 16:0-19:1
+    Visibility: public -/
+structure boolean_union_solver.Work where
+  gate_rows : Std.Usize
+  visits : Std.U64
+
+/-- [rwlog_core::finite_source::Declined]
+    Source: 'src/finite_source.rs', lines 22:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Declined where
+| Unsupported : finite_source.Declined
+| CapacityLimit : finite_source.Declined
+
+/-- [rwlog_core::finite_solver::Gate]
+    Source: 'src/finite_solver.rs', lines 4:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.Gate where
+| Const : Bool → finite_solver.Gate
+| Input : Std.Usize → finite_solver.Gate
+| Neg : Std.Usize → finite_solver.Gate
+| Conj : Std.Usize → Std.Usize → finite_solver.Gate
+| Xor : Std.Usize → Std.Usize → finite_solver.Gate
+
+/-- [rwlog_core::finite_source::Decision]
+    Source: 'src/finite_source.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Decision where
+| Unsupported : finite_source.Decision
+| CapacityLimit : finite_source.Decision
+| Refuted : finite_source.Decision
+| Witness : alloc.vec.Vec Bool → finite_source.Decision
+
+/-- [rwlog_core::finite_solver::Circuit]
+    Source: 'src/finite_solver.rs', lines 21:0-25:1
+    Visibility: public -/
+structure finite_solver.Circuit where
+  inputs : Std.Usize
+  gates : Slice finite_solver.Gate
+  output : Std.Usize
+
+/-- [rwlog_core::finite_solver::CircuitError]
+    Source: 'src/finite_solver.rs', lines 13:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.CircuitError where
+| InvalidOutput : finite_solver.CircuitError
+| InvalidGate : Std.Usize → finite_solver.CircuitError
+| WidthLimit : finite_solver.CircuitError
 
 /-- [rwlog_core::context_grammar::Window]
     Source: 'src/context_grammar.rs', lines 10:0-13:1
@@ -442,6 +503,24 @@ inductive context_grammar.Residual where
 | NoMatch : context_grammar.Residual
 | ComparisonLimit : context_grammar.Residual
 | EmptyPeriod : context_grammar.Residual
+
+/-- [rwlog_core::context_match::Binding]
+    Source: 'src/context_match.rs', lines 8:0-11:1
+    Visibility: public -/
+structure context_match.Binding where
+  «variable» : term_view.ScopedVar
+  value : context_grammar.View
+
+/-- [rwlog_core::context_match::Outcome]
+    Source: 'src/context_match.rs', lines 13:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_match.Outcome where
+| Unsupported : context_match.Outcome
+| NoMatch : context_match.Outcome
+| ComparisonLimit : context_match.Outcome
+| EmptyPeriod : context_match.Outcome
+| Bound : context_match.Binding → context_match.Outcome
 
 mutual
 
@@ -580,59 +659,13 @@ inductive word_grammar.Decision where
 | ProductLimit : word_grammar.Decision
 
 /-- [rwlog_core::optimization_plan::Config]
-    Source: 'src/optimization_plan.rs', lines 27:0-32:1
+    Source: 'src/optimization_plan.rs', lines 28:0-33:1
     Visibility: public -/
 structure optimization_plan.Config where
   root_fuel : Std.Usize
   pair_capacity : Std.Usize
   boolean : Option search.BooleanConfig
   word : Option optimization_plan.WordConfig
-
-/-- [rwlog_core::finite_source::Declined]
-    Source: 'src/finite_source.rs', lines 22:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_source.Declined where
-| Unsupported : finite_source.Declined
-| CapacityLimit : finite_source.Declined
-
-/-- [rwlog_core::finite_solver::Gate]
-    Source: 'src/finite_solver.rs', lines 4:0-10:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_solver.Gate where
-| Const : Bool → finite_solver.Gate
-| Input : Std.Usize → finite_solver.Gate
-| Neg : Std.Usize → finite_solver.Gate
-| Conj : Std.Usize → Std.Usize → finite_solver.Gate
-| Xor : Std.Usize → Std.Usize → finite_solver.Gate
-
-/-- [rwlog_core::finite_source::Decision]
-    Source: 'src/finite_source.rs', lines 27:0-32:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_source.Decision where
-| Unsupported : finite_source.Decision
-| CapacityLimit : finite_source.Decision
-| Refuted : finite_source.Decision
-| Witness : alloc.vec.Vec Bool → finite_source.Decision
-
-/-- [rwlog_core::finite_solver::Circuit]
-    Source: 'src/finite_solver.rs', lines 21:0-25:1
-    Visibility: public -/
-structure finite_solver.Circuit where
-  inputs : Std.Usize
-  gates : Slice finite_solver.Gate
-  output : Std.Usize
-
-/-- [rwlog_core::finite_solver::CircuitError]
-    Source: 'src/finite_solver.rs', lines 13:0-17:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_solver.CircuitError where
-| InvalidOutput : finite_solver.CircuitError
-| InvalidGate : Std.Usize → finite_solver.CircuitError
-| WidthLimit : finite_solver.CircuitError
 
 /-- [rwlog_core::finite_plan::PlanResult]
     Source: 'src/finite_plan.rs', lines 10:0-14:1
@@ -772,6 +805,78 @@ structure failure_replay.Probe where
   answer : Option Bool
   charged : Std.Usize
 
+/-- [rwlog_core::failure_replay::Inspection]
+    Source: 'src/failure_replay.rs', lines 337:0-341:1 -/
+@[discriminant isize]
+inductive failure_replay.Inspection where
+| Rejected : failure_replay.ProofEntry → failure_replay.Inspection
+| Witness : failure_replay.Inspection
+| Invalid : failure_replay.Inspection
+
+/-- [rwlog_core::failure_replay::Evaluation]
+    Source: 'src/failure_replay.rs', lines 367:0-372:1
+    Visibility: public -/
+structure failure_replay.Evaluation where
+  snapshot : failure_replay.Snapshot
+  mask : Slice (Option Std.U32)
+  grade : Std.Usize
+  checked : alloc.vec.Vec failure_replay.ProofEntry
+
+/-- [rwlog_core::failure_replay::Witness]
+    Source: 'src/failure_replay.rs', lines 375:0-377:1
+    Visibility: public -/
+structure failure_replay.Witness where
+  evaluation : failure_replay.Evaluation
+
+/-- [rwlog_core::failure_replay::EvaluationStatus]
+    Source: 'src/failure_replay.rs', lines 416:0-421:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_replay.EvaluationStatus where
+| Exhausted : failure_replay.Evaluation → failure_replay.EvaluationStatus
+| Witness : failure_replay.Witness → failure_replay.EvaluationStatus
+| Paused : failure_replay.Evaluation → failure_replay.EvaluationStatus
+| Invalid : failure_replay.EvaluationStatus
+
+/-- [rwlog_core::failure_replay::EvaluationReport]
+    Source: 'src/failure_replay.rs', lines 423:0-426:1
+    Visibility: public -/
+structure failure_replay.EvaluationReport where
+  status : failure_replay.EvaluationStatus
+  charged : Std.Usize
+
+/-- [rwlog_core::failure_replay::EvaluationStop]
+    Source: 'src/failure_replay.rs', lines 428:0-432:1 -/
+@[discriminant isize]
+inductive failure_replay.EvaluationStop where
+| NoCredit : failure_replay.EvaluationStop
+| Witness : failure_replay.EvaluationStop
+| Invalid : failure_replay.EvaluationStop
+
+/-- [rwlog_core::failure_replay::EvaluationScan]
+    Source: 'src/failure_replay.rs', lines 434:0-438:1 -/
+structure failure_replay.EvaluationScan where
+  checked : alloc.vec.Vec failure_replay.ProofEntry
+  charged : Std.Usize
+  stop : failure_replay.EvaluationStop
+
+/-- [rwlog_core::failure_replay::AttemptStatus]
+    Source: 'src/failure_replay.rs', lines 544:0-549:1
+    Visibility: public -/
+@[discriminant isize]
+inductive failure_replay.AttemptStatus where
+| Replayed : failure_replay.Exclusion → failure_replay.AttemptStatus
+| ReplayPaused : failure_replay.Cursor → failure_replay.AttemptStatus
+| Evaluated : failure_replay.EvaluationStatus → failure_replay.AttemptStatus
+| Inconclusive : failure_replay.AttemptStatus
+
+/-- [rwlog_core::failure_replay::Attempt]
+    Source: 'src/failure_replay.rs', lines 551:0-554:1
+    Visibility: public -/
+structure failure_replay.Attempt where
+  status : failure_replay.AttemptStatus
+  charged : Std.Usize
+
 /-- [rwlog_core::grade_buckets::Expression]
     Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
 @[discriminant isize]
@@ -870,6 +975,68 @@ structure graded_memo.GradedUnfolding where
   query : eval.Expr
   root : Option (Std.Usize × graded.GradedAnswers)
   calls : graded_memo.CallMemo
+
+/-- [rwlog_core::parallel_closure::Rule]
+    Source: 'src/parallel_closure.rs', lines 7:0-10:1
+    Visibility: public -/
+structure parallel_closure.Rule where
+  owner : Std.Usize
+  consequences : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_core::parallel_closure::Action]
+    Source: 'src/parallel_closure.rs', lines 13:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive parallel_closure.Action where
+| Expand : Std.Usize → parallel_closure.Action
+| Deliver : Std.Usize → parallel_closure.Action
+
+/-- [rwlog_core::parallel_closure::Event]
+    Source: 'src/parallel_closure.rs', lines 19:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive parallel_closure.Event where
+| Expanded : Std.Usize → Std.Usize → Std.Usize → parallel_closure.Event
+| Published : Std.Usize → Std.Usize → parallel_closure.Event
+| InvalidWorker : parallel_closure.Event
+| WorkerIdle : parallel_closure.Event
+| InvalidFact : parallel_closure.Event
+| NotInFlight : parallel_closure.Event
+
+/-- [rwlog_core::parallel_closure::Worker]
+    Source: 'src/parallel_closure.rs', lines 51:0-54:1 -/
+structure parallel_closure.Worker where
+  facts : alloc.vec.Vec Std.Usize
+  next : Std.Usize
+
+/-- [rwlog_core::parallel_closure::Phase]
+    Source: 'src/parallel_closure.rs', lines 43:0-48:1 -/
+@[discriminant isize]
+inductive parallel_closure.Phase where
+| Unseen : parallel_closure.Phase
+| InFlight : parallel_closure.Phase
+| Pending : parallel_closure.Phase
+| Expanded : parallel_closure.Phase
+
+/-- [rwlog_core::parallel_closure::Coordinator]
+    Source: 'src/parallel_closure.rs', lines 57:0-63:1
+    Visibility: public -/
+structure parallel_closure.Coordinator where
+  rules : alloc.vec.Vec parallel_closure.Rule
+  phases : alloc.vec.Vec parallel_closure.Phase
+  workers : alloc.vec.Vec parallel_closure.Worker
+  pending : Std.Usize
+  in_flight : Std.Usize
+
+/-- [rwlog_core::parallel_closure::Start]
+    Source: 'src/parallel_closure.rs', lines 35:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive parallel_closure.Start where
+| Ready : parallel_closure.Coordinator → parallel_closure.Start
+| CapacityLimit : parallel_closure.Start
+| InvalidSeeds : parallel_closure.Start
+| InvalidRules : parallel_closure.Start
 
 /-- [rwlog_core::producer_streams::Entry]
     Source: 'src/producer_streams.rs', lines 9:0-12:1
@@ -1252,6 +1419,32 @@ inductive sort_decision.GroundDecision where
 | Decided : Bool → sort_decision.GroundDecision
 | InvalidTerm : sort_decision.GroundDecision
 
+/-- [rwlog_core::sort_shapes::Shape]
+    Source: 'src/sort_shapes.rs', lines 8:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Shape where
+| Empty : sort_shapes.Shape
+| Singleton : Std.U32 → sort_shapes.Shape
+| Outside : alloc.vec.Vec (Std.U32 × Std.Usize) → sort_shapes.Shape
+
+/-- [rwlog_core::sort_shapes::Failure]
+    Source: 'src/sort_shapes.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Failure where
+| Unsupported : sort_shapes.Failure
+| CapacityLimit : sort_shapes.Failure
+
+/-- [rwlog_core::sort_shapes::Cardinality]
+    Source: 'src/sort_shapes.rs', lines 21:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_shapes.Cardinality where
+| Empty : sort_shapes.Cardinality
+| Singleton : Std.U32 → sort_shapes.Cardinality
+| Infinite : sort_shapes.Cardinality
+
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1
     Visibility: public -/
@@ -1316,6 +1509,17 @@ structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
 
+/-- [rwlog_core::word_grammar::DfaCompilation]
+    Source: 'src/word_grammar.rs', lines 109:0-113:1 -/
+@[discriminant isize]
+inductive word_grammar.DfaCompilation where
+| Exact :
+  Std.Usize →
+  alloc.vec.Vec word_automata.Row →
+  word_grammar.DfaCompilation
+| Unsupported : word_grammar.DfaCompilation
+| StateLimit : word_grammar.DfaCompilation
+
 /-- [rwlog_core::word_transducer::Edge]
     Source: 'src/word_transducer.rs', lines 5:0-8:1
     Visibility: public -/
@@ -1330,6 +1534,46 @@ structure word_transducer.Row where
   zero : word_transducer.Edge
   one : word_transducer.Edge
   finish : Option (alloc.vec.Vec Bool)
+
+/-- [rwlog_core::word_preimage_plan::Config]
+    Source: 'src/word_preimage_plan.rs', lines 16:0-23:1
+    Visibility: public -/
+structure word_preimage_plan.Config where
+  symbols : word_plan.WordSymbols
+  transducer_rows : Slice word_transducer.Row
+  output_states : Slice Std.Usize
+  row_limit : Std.Usize
+  pair_limit : Std.Usize
+  emitted_limit : Std.Usize
+
+/-- [rwlog_core::word_preimage_plan::Decision]
+    Source: 'src/word_preimage_plan.rs', lines 26:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_preimage_plan.Decision where
+| DecidedEmpty : Bool → word_preimage_plan.Decision
+| Unsupported : word_preimage_plan.Decision
+| RowLimit : word_preimage_plan.Decision
+| Capacity : word_automata.CapacityError → word_preimage_plan.Decision
+| WorkLimit : word_preimage_plan.Decision
+
+/-- [rwlog_core::word_transducer::Visit]
+    Source: 'src/word_transducer.rs', lines 48:0-53:1 -/
+@[discriminant isize]
+inductive word_transducer.Visit where
+| Accepting : Std.Usize → word_transducer.Visit
+| Expanded : Std.Usize → word_transducer.Visit
+| Capacity : word_automata.CapacityError → word_transducer.Visit
+| WorkLimit : word_transducer.Visit
+
+/-- [rwlog_core::word_transducer::Emptiness]
+    Source: 'src/word_transducer.rs', lines 38:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_transducer.Emptiness where
+| Decided : Bool → Std.Usize → Std.Usize → word_transducer.Emptiness
+| Capacity : word_automata.CapacityError → word_transducer.Emptiness
+| WorkLimit : word_transducer.Emptiness
 
 /-- [rwlog_core::word_transducer::Preimage]
     Source: 'src/word_transducer.rs', lines 18:0-22:1
@@ -1356,24 +1600,6 @@ inductive word_transducer.Compilation where
 inductive word_transducer.Decision where
 | Decided : Bool → Std.Usize → word_transducer.Decision
 | WorkLimit : word_transducer.Decision
-
-/-- [rwlog_core::word_transducer::Emptiness]
-    Source: 'src/word_transducer.rs', lines 38:0-46:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_transducer.Emptiness where
-| Decided : Bool → Std.Usize → Std.Usize → word_transducer.Emptiness
-| Capacity : word_automata.CapacityError → word_transducer.Emptiness
-| WorkLimit : word_transducer.Emptiness
-
-/-- [rwlog_core::word_transducer::Visit]
-    Source: 'src/word_transducer.rs', lines 48:0-53:1 -/
-@[discriminant isize]
-inductive word_transducer.Visit where
-| Accepting : Std.Usize → word_transducer.Visit
-| Expanded : Std.Usize → word_transducer.Visit
-| Capacity : word_automata.CapacityError → word_transducer.Visit
-| WorkLimit : word_transducer.Visit
 
 /-- [rwlog_core::word_transducer::Walk]
     Source: 'src/word_transducer.rs', lines 55:0-62:1 -/

@@ -53,7 +53,7 @@ pub(crate) fn declaration(sorts: &[Declaration], name: u32) -> Option<&Declarati
     None
 }
 
-fn case_of(cases: &[Case], constructor: u32, arity: usize) -> Option<&Case> {
+pub(crate) fn case_of(cases: &[Case], constructor: u32, arity: usize) -> Option<&Case> {
     let mut index = 0;
     while index < cases.len() {
         let explicit = &cases[index];
@@ -65,7 +65,7 @@ fn case_of(cases: &[Case], constructor: u32, arity: usize) -> Option<&Case> {
     None
 }
 
-fn is_excluded(keys: &[(u32, usize)], constructor: u32, arity: usize) -> bool {
+pub(crate) fn is_excluded(keys: &[(u32, usize)], constructor: u32, arity: usize) -> bool {
     let mut index = 0;
     while index < keys.len() {
         let key = keys[index];

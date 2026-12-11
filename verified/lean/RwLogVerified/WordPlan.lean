@@ -67,7 +67,7 @@ private theorem inspect_spec (arena : store.Store) (term : store.TermId) (hi : I
     rw [WP.spec_ok]
     exact ⟨(List.getElem?_eq_none (by scalar_tac)).symm, Reads.refl arena hi 1⟩
 
-private theorem variable_zero_spec (arena : store.Store) (term : store.TermId) (hi : Inv arena)
+theorem variable_zero_spec (arena : store.Store) (term : store.TermId) (hi : Inv arena)
     (hr : Room arena 1) : word_plan.var_zero arena term ⦃ result next =>
       Reads arena next 1 ∧ (result = true ↔ arena.nodes.val[term.val]? = some .V0) ⦄ := by
   unfold word_plan.var_zero
@@ -77,7 +77,7 @@ private theorem variable_zero_spec (arena : store.Store) (term : store.TermId) (
   | none => exact (WP.spec_ok _).mpr ⟨hread, by simp⟩
   | some value => cases value <;> exact (WP.spec_ok _).mpr ⟨hread, by simp⟩
 
-private theorem empty_constraints_spec (arena : store.Store) (term : store.TermId) (hi : Inv arena)
+theorem empty_constraints_spec (arena : store.Store) (term : store.TermId) (hi : Inv arena)
     (hr : Room arena 1) : word_plan.empty_constraints arena term ⦃ result next =>
       Reads arena next 1 ∧ (result = true ↔ arena.nodes.val[term.val]? = some .Nil) ⦄ := by
   unfold word_plan.empty_constraints
@@ -87,7 +87,7 @@ private theorem empty_constraints_spec (arena : store.Store) (term : store.TermI
   | none => exact (WP.spec_ok _).mpr ⟨hread, by simp⟩
   | some value => cases value <;> exact (WP.spec_ok _).mpr ⟨hread, by simp⟩
 
-private theorem reads_symbol_spec (arena : store.Store) (term : store.TermId) (code : U32)
+theorem reads_symbol_spec (arena : store.Store) (term : store.TermId) (code : U32)
     (hi : Inv arena) (hr : Room arena 1) : word_plan.reads_symbol arena term code ⦃ result next =>
       Reads arena next 1 ∧ (result = true ↔ arena.nodes.val[term.val]? = some (.Sym code)) ⦄ := by
   unfold word_plan.reads_symbol

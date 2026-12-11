@@ -1,0 +1,379 @@
+//! Check the source syntax of a one-state word transducer and its filter.
+
+use crate::{
+    eval::Expr,
+    span::Span,
+    store::{Node, Store, TermId},
+    word_automata::CapacityError,
+    word_grammar::{self, DfaCompilation},
+    word_plan::{empty_constraints, reads_prefix_span, reads_symbol, var_zero, WordSymbols},
+    word_transducer::{self, Compilation, Emptiness, Row},
+};
+
+/// The provided transducer row is a hint. Both emitted words and the
+/// terminal suffix are checked against the source before trusting it.
+#[derive(Clone, Copy)]
+pub struct Config<'a> {
+    pub symbols: WordSymbols,
+    pub transducer_rows: &'a [Row],
+    pub output_states: &'a [usize],
+    pub row_limit: usize,
+    pub pair_limit: usize,
+    pub emitted_limit: usize,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub enum Decision {
+    DecidedEmpty(bool),
+    Unsupported,
+    RowLimit,
+    Capacity(CapacityError),
+    WorkLimit,
+}
+
+fn matches_wrap(
+    arena: &mut Store,
+    mut term: TermId,
+    tail: TermId,
+    bits: &[bool],
+    symbols: WordSymbols,
+) -> bool {
+    let mut cursor = 0;
+    while cursor < bits.len() {
+        let Some(Node::App(head, arg)) = arena.inspect(term) else {
+            return false;
+        };
+        let symbol = if bits[cursor] {
+            symbols.one
+        } else {
+            symbols.zero
+        };
+        if !reads_symbol(arena, head, symbol) {
+            return false;
+        }
+        term = arg;
+        cursor += 1;
+    }
+    arena.same(term, tail)
+}
+
+fn matches_emit(arena: &mut Store, span: Span, bits: &[bool], symbols: WordSymbols) -> bool {
+    var_zero(arena, span.l)
+        && empty_constraints(arena, span.c)
+        && matches_wrap(arena, span.r, span.l, bits, symbols)
+}
+
+fn matches_terminal(
+    arena: &mut Store,
+    clause: &Expr,
+    suffix: &Option<Vec<bool>>,
+    symbols: WordSymbols,
+) -> bool {
+    match suffix {
+        None => matches!(clause, Expr::Zero),
+        Some(bits) => {
+            let Expr::Span(span) = clause else {
+                return false;
+            };
+            reads_symbol(arena, span.l, symbols.nil)
+                && empty_constraints(arena, span.c)
+                && matches_wrap(arena, span.r, span.l, bits, symbols)
+        }
+    }
+}
+
+fn matches_edge(
+    arena: &mut Store,
+    clause: &Expr,
+    symbol: u32,
+    output: &[bool],
+    start: usize,
+    symbols: WordSymbols,
+) -> bool {
+    let Expr::Seq(unpack, tail) = clause else {
+        return false;
+    };
+    let Expr::Conv(prefix) = &**unpack else {
+        return false;
+    };
+    let Expr::Span(prefix) = &**prefix else {
+        return false;
+    };
+    let Expr::Seq(recur, emit) = &**tail else {
+        return false;
+    };
+    let Expr::Call(name) = &**recur else {
+        return false;
+    };
+    let Expr::Span(emit) = &**emit else {
+        return false;
+    };
+    *name == start
+        && reads_prefix_span(arena, *prefix, symbol)
+        && matches_emit(arena, *emit, output, symbols)
+}
+
+fn matches_body(
+    arena: &mut Store,
+    body: &Expr,
+    start: usize,
+    row: &Row,
+    symbols: WordSymbols,
+) -> bool {
+    let Expr::Or(terminal, edges) = body else {
+        return false;
+    };
+    let Expr::Or(zero, one) = &**edges else {
+        return false;
+    };
+    matches_terminal(arena, terminal, &row.finish, symbols)
+        && matches_edge(arena, zero, symbols.zero, &row.zero.output, start, symbols)
+        && matches_edge(arena, one, symbols.one, &row.one.output, start, symbols)
+}
+
+fn run(
+    arena: &mut Store,
+    definitions: &[Expr],
+    transform: usize,
+    filter: usize,
+    config: Config<'_>,
+) -> Decision {
+    if config.row_limit == 0 {
+        return Decision::RowLimit;
+    }
+    if config.transducer_rows.len() != 1 || transform >= definitions.len() {
+        return Decision::Unsupported;
+    }
+    if !matches_body(
+        arena,
+        &definitions[transform],
+        transform,
+        &config.transducer_rows[0],
+        config.symbols,
+    ) {
+        return Decision::Unsupported;
+    }
+
+    let (start, output) = match word_grammar::try_dfa(
+        arena,
+        definitions,
+        filter,
+        config.output_states,
+        config.symbols,
+        config.row_limit - 1,
+    ) {
+        DfaCompilation::Exact { start, rows } => (start, rows),
+        DfaCompilation::Unsupported => return Decision::Unsupported,
+        DfaCompilation::StateLimit => return Decision::RowLimit,
+    };
+    let product =
+        match word_transducer::compile(0, config.transducer_rows, start, &output, config.row_limit)
+        {
+            Compilation::Complete(product) => product,
+            Compilation::RowLimit => return Decision::RowLimit,
+            Compilation::InvalidTransducer | Compilation::InvalidOutput => {
+                return Decision::Unsupported
+            }
+        };
+    match product.is_empty(config.pair_limit, config.emitted_limit) {
+        Emptiness::Decided { empty, .. } => Decision::DecidedEmpty(empty),
+        Emptiness::Capacity(error) => Decision::Capacity(error),
+        Emptiness::WorkLimit => Decision::WorkLimit,
+    }
+}
+
+/// Try `call transform ; converse (call filter)`. Source shape or
+/// capacity refusals leave the original query available for search.
+pub fn try_empty(
+    arena: &mut Store,
+    definitions: &[Expr],
+    query: &Expr,
+    config: Config<'_>,
+) -> Decision {
+    let Expr::Seq(transform, inverse) = query else {
+        return Decision::Unsupported;
+    };
+    let Expr::Call(transform) = &**transform else {
+        return Decision::Unsupported;
+    };
+    let Expr::Conv(filter) = &**inverse else {
+        return Decision::Unsupported;
+    };
+    let Expr::Call(filter) = &**filter else {
+        return Decision::Unsupported;
+    };
+    run(arena, definitions, *transform, *filter, config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::word_transducer::Edge;
+
+    const SYMBOLS: WordSymbols = WordSymbols {
+        nil: 10,
+        zero: 11,
+        one: 12,
+    };
+
+    fn wrap(arena: &mut Store, mut tail: TermId, bits: &[bool]) -> TermId {
+        for bit in bits.iter().rev() {
+            let symbol = if *bit { SYMBOLS.one } else { SYMBOLS.zero };
+            let head = arena.alloc(Node::Sym(symbol));
+            tail = arena.alloc(Node::App(head, tail));
+        }
+        tail
+    }
+
+    fn emit(arena: &mut Store, left: TermId, bits: &[bool]) -> Expr {
+        let right = wrap(arena, left, bits);
+        let nil = arena.alloc(Node::Nil);
+        Expr::Span(Span {
+            l: left,
+            r: right,
+            c: nil,
+        })
+    }
+
+    fn transform_edge(arena: &mut Store, bit: bool, output: &[bool]) -> Expr {
+        let var = arena.root();
+        let unpack = Expr::Conv(Box::new(emit(arena, var, &[bit])));
+        let tail = Expr::Seq(Box::new(Expr::Call(0)), Box::new(emit(arena, var, output)));
+        Expr::Seq(Box::new(unpack), Box::new(tail))
+    }
+
+    fn output_edge(arena: &mut Store, bit: bool, next: usize) -> Expr {
+        let var = arena.root();
+        Expr::Seq(
+            Box::new(Expr::Call(next)),
+            Box::new(emit(arena, var, &[bit])),
+        )
+    }
+
+    fn definition(arena: &mut Store, seed: Expr, even: usize, odd: usize) -> Expr {
+        let zero = output_edge(arena, false, even);
+        let one = output_edge(arena, true, odd);
+        Expr::Or(
+            Box::new(seed),
+            Box::new(Expr::Or(Box::new(zero), Box::new(one))),
+        )
+    }
+
+    fn fixture(zero_output: &[bool]) -> (Store, [Expr; 3], Expr) {
+        let mut arena = Store::new();
+        let literal_nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let seed = emit(&mut arena, literal_nil, &[]);
+        let zero = transform_edge(&mut arena, false, zero_output);
+        let one = transform_edge(&mut arena, true, &[false]);
+        let transform = Expr::Or(
+            Box::new(emit(&mut arena, literal_nil, &[])),
+            Box::new(Expr::Or(Box::new(zero), Box::new(one))),
+        );
+        let even = definition(&mut arena, Expr::Zero, 1, 2);
+        let odd = definition(&mut arena, seed, 2, 1);
+        let query = Expr::Seq(
+            Box::new(Expr::Call(0)),
+            Box::new(Expr::Conv(Box::new(Expr::Call(1)))),
+        );
+        (arena, [transform, even, odd], query)
+    }
+
+    fn hints(zero: Vec<bool>) -> [Row; 1] {
+        [Row {
+            zero: Edge {
+                next: 0,
+                output: zero,
+            },
+            one: Edge {
+                next: 0,
+                output: vec![false],
+            },
+            finish: Some(vec![]),
+        }]
+    }
+
+    #[test]
+    fn checks_cyclic_source_and_rejects_all_lengths_without_unfolding() {
+        let (mut arena, defs, query) = fixture(&[true, true]);
+        let transducer = hints(vec![true, true]);
+        let config = Config {
+            symbols: SYMBOLS,
+            transducer_rows: &transducer,
+            output_states: &[2, 1],
+            row_limit: 3,
+            pair_limit: 1,
+            emitted_limit: 3,
+        };
+        assert_eq!(
+            try_empty(&mut arena, &defs, &query, config),
+            Decision::DecidedEmpty(true)
+        );
+        assert_eq!(
+            try_empty(
+                &mut arena,
+                &defs,
+                &query,
+                Config {
+                    emitted_limit: 2,
+                    ..config
+                }
+            ),
+            Decision::WorkLimit
+        );
+        let wrong = hints(vec![true]);
+        assert_eq!(
+            try_empty(
+                &mut arena,
+                &defs,
+                &query,
+                Config {
+                    transducer_rows: &wrong,
+                    ..config
+                }
+            ),
+            Decision::Unsupported
+        );
+        assert_eq!(
+            try_empty(
+                &mut arena,
+                &defs,
+                &query,
+                Config {
+                    row_limit: 2,
+                    ..config
+                }
+            ),
+            Decision::RowLimit
+        );
+    }
+
+    #[test]
+    fn a_reached_odd_word_refutes_emptiness() {
+        let (mut arena, defs, query) = fixture(&[true]);
+        let transducer = hints(vec![true]);
+        let config = Config {
+            symbols: SYMBOLS,
+            transducer_rows: &transducer,
+            output_states: &[2, 1],
+            row_limit: 3,
+            pair_limit: 2,
+            emitted_limit: 2,
+        };
+        assert_eq!(
+            try_empty(&mut arena, &defs, &query, config),
+            Decision::DecidedEmpty(false)
+        );
+        assert_eq!(
+            try_empty(
+                &mut arena,
+                &defs,
+                &query,
+                Config {
+                    pair_limit: 1,
+                    ..config
+                }
+            ),
+            Decision::Capacity(CapacityError::PairLimit)
+        );
+    }
+}

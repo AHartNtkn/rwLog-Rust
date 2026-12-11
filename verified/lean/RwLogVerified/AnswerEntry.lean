@@ -283,6 +283,42 @@ def recurrenceBudget : Option answer.RecurrenceConfig → Nat
   | none => 0
   | some config => RecurrencePlan.compileBudget config.stride_limit
 
+private theorem start_plans_checked_spec (initial unfolding : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (recurrence : Option answer.RecurrenceConfig)
+    (word : Option optimization_plan.WordConfig) (prior : Nat)
+    (hnm : Function.Injective nm) (hnames : Function.Injective names) (hvalid : Validation.structural P q = true)
+    (hw : WordSettingsAt nm word)
+    (hkeep : Retains nm names P q query initial unfolding (checkBudget P q + prior))
+    (hr : Room unfolding.arena (recurrenceBudget recurrence + wordBudget word)) :
+    answer.start_plans_checked unfolding query recurrence word ⦃
+      StartAt nm names P q query initial (prior + (recurrenceBudget recurrence + wordBudget word)) ⦄ := by
+  unfold answer.start_plans_checked
+  cases recurrence with
+  | none =>
+    have hroom : Room unfolding.arena (wordBudget word) := by
+      simpa only [recurrenceBudget, Nat.zero_add] using hr
+    simpa only [recurrenceBudget, Nat.zero_add] using
+      start_word_checked_spec initial unfolding P q query word prior hnames hvalid hw hkeep hroom
+  | some config =>
+    let budget := RecurrencePlan.compileBudget config.stride_limit
+    have hroom : Room unfolding.arena (budget + wordBudget word) := hr
+    step with unfolding_try_recurrence_report_spec hnm unfolding P q query
+      config.symbols config.stride_limit hkeep.unfolding hkeep.query (hroom.mono (Nat.le_add_right _ _))
+      as ⟨compiled, next, hscan, hcomp⟩
+    have hnext : Retains nm names P q query initial next (checkBudget P q + (prior + budget)) := by
+      simpa only [Nat.add_assoc] using hkeep.trans hscan
+    have hword : Room next.arena (wordBudget word) := by
+      simpa only [budget, Nat.add_sub_cancel_left] using hroom.next hscan.ticks (Nat.le_add_right _ _)
+    cases compiled with
+    | Complete summary =>
+      refine (WP.spec_ok _).mpr
+        ⟨hnext.mono ?_, ⟨fun _ => hvalid, fun _ => trivial⟩, hscan.unfolding, hcomp.2.2⟩
+      change checkBudget P q + (prior + budget) ≤ checkBudget P q + (prior + (budget + wordBudget word))
+      omega
+    | Unsupported | CapacityLimit =>
+      simpa only [recurrenceBudget, budget, Nat.add_assoc] using
+        start_word_checked_spec initial next P q query word (prior + budget) hnames hvalid hw hnext hword
+
 /-- Validate once and publish the first exact enabled symbolic plan.
 When both plans decline, the ordinary optimized cursor keeps the source. -/
 theorem start_plans_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
@@ -306,29 +342,8 @@ theorem start_plans_spec (hnm : Function.Injective nm) (initial : eval.Unfolding
     have hadmit := hvalid.mp rfl
     have hroom : Room unfolding.arena (recurrenceBudget recurrence + wordBudget word) := by
       simpa only [Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
-    cases recurrence with
-    | none =>
-      have hroomWord : Room unfolding.arena (wordBudget word) := by
-        simpa only [recurrenceBudget, Nat.zero_add] using hroom
-      exact start_word_checked_spec initial unfolding P q query word 0 hd.injective hadmit hw
-        (by simpa only [Nat.add_zero] using hkeep) hroomWord
-    | some config =>
-      have hroomRecurrence : Room unfolding.arena (RecurrencePlan.compileBudget config.stride_limit) :=
-        hroom.mono (Nat.le_add_right _ _)
-      step with unfolding_try_recurrence_report_spec hnm unfolding P q query config.symbols config.stride_limit
-        hafter.unfolding hafter.query hroomRecurrence as ⟨compiled, next, hscan, hcomp⟩
-      have hnext := hkeep.trans hscan
-      have hroomWord : Room next.arena (wordBudget word) := by
-        change Room unfolding.arena (RecurrencePlan.compileBudget config.stride_limit + wordBudget word) at hroom
-        simpa only [Nat.add_sub_cancel_left] using hroom.next hscan.ticks (Nat.le_add_right _ _)
-      cases compiled with
-      | Complete summary =>
-        refine (WP.spec_ok _).mpr
-          ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hscan.unfolding, hcomp.2.2⟩
-        exact Nat.add_le_add_left (Nat.le_add_right _ _) _
-      | Unsupported | CapacityLimit =>
-        exact start_word_checked_spec initial next P q query word (RecurrencePlan.compileBudget config.stride_limit)
-          hd.injective hadmit hw hnext hroomWord
+    simpa only [Nat.zero_add] using start_plans_checked_spec initial unfolding P q query
+      recurrence word 0 hnm hd.injective hadmit hw (by simpa only [Nat.add_zero] using hkeep) hroom
 
 private theorem unfolding_try_product_spec (unfolding : eval.Unfolding) (P : Program) (q : Rel)
     (query : eval.Expr) (config : answer.ProductConfig) (hu : UnfoldingAt nm names P unfolding)
@@ -343,16 +358,24 @@ private theorem unfolding_try_product_spec (unfolding : eval.Unfolding) (P : Pro
   have he := Extends.of_eq hn
   exact ⟨⟨⟨hi, hu.definitions.extends he, hu.memo.extends he⟩, hq.extends he, rfl, rfl, hn, ht⟩, hreport⟩
 
-/-- A product obtained from the public entry covers the whole valid query.
-Every valid refusal preserves the ordinary optimized cursor. -/
-theorem start_product_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
-    (q : Rel) (query : eval.Expr) (config : answer.ProductConfig) (hu : UnfoldingAt nm names P initial)
+def productBudget : Option answer.ProductConfig → Nat
+  | none => 0
+  | some product => BooleanUnionPlan.compileBudget product.inputs.val
+
+def configuredBudget (plans : answer.Plans) : Nat :=
+  productBudget plans.product + (recurrenceBudget plans.recurrence + wordBudget plans.word)
+
+/-- All enabled report plans share one validation and one retained source
+snapshot. Every valid refusal preserves the ordinary optimized cursor. -/
+theorem start_configured_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (plans : answer.Plans) (hu : UnfoldingAt nm names P initial)
     (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
-    (hq : ExprAt nm names initial.arena query q) (hs : FiniteSource.SymbolsAt nm config.symbols)
-    (hr : Room initial.arena (checkBudget P q + BooleanUnionPlan.compileBudget config.inputs.val)) :
-    answer.start_product initial query config ⦃
-      StartAt nm names P q query initial (BooleanUnionPlan.compileBudget config.inputs.val) ⦄ := by
-  unfold answer.start_product
+    (hq : ExprAt nm names initial.arena query q)
+    (hs : ∀ product, plans.product = some product → FiniteSource.SymbolsAt nm product.symbols)
+    (hw : WordSettingsAt nm plans.word)
+    (hr : Room initial.arena (checkBudget P q + configuredBudget plans)) :
+    answer.start_configured initial query plans ⦃ StartAt nm names P q query initial (configuredBudget plans) ⦄ := by
+  unfold answer.start_configured
   step with unfolding_validate_source_spec hnm initial P q query hu hd hq (hr.mono (Nat.le_add_right _ _))
     as ⟨valid, unfolding, hafter, hvalid⟩
   have hkeep : Retains nm names P q query initial unfolding (checkBudget P q) :=
@@ -362,17 +385,47 @@ theorem start_product_spec (hnm : Function.Injective nm) (initial : eval.Unfoldi
     exact ⟨hkeep.mono (Nat.le_add_right _ _), ⟨False.elim, fun ht => by simpa using hvalid.mpr ht⟩, trivial⟩
   · simp only [ite_true]
     have hadmit := hvalid.mp rfl
-    have hroom : Room unfolding.arena (BooleanUnionPlan.compileBudget config.inputs.val) := by
+    have hroom : Room unfolding.arena (configuredBudget plans) := by
       simpa only [Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
-    step with unfolding_try_product_spec unfolding P q query config hafter.unfolding hafter.query hs hroom
-      as ⟨report, next, hread, hreport⟩
-    have hnext := hkeep.trans hread
-    cases report with
-    | Complete product =>
-      exact (WP.spec_ok _).mpr
-        ⟨hnext, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hreport.complete_exact⟩
-    | Unsupported | CapacityLimit =>
-      exact pending_spec initial next query P q _ hd.injective hnext hadmit
+    cases hproduct : plans.product with
+    | none =>
+      simp only [configuredBudget, hproduct, productBudget, Nat.zero_add] at hroom
+      simpa only [configuredBudget, hproduct, productBudget, Nat.zero_add] using
+        start_plans_checked_spec initial unfolding P q query plans.recurrence plans.word 0
+          hnm hd.injective hadmit hw (by simpa only [Nat.add_zero] using hkeep) hroom
+    | some product =>
+      let budget := BooleanUnionPlan.compileBudget product.inputs.val
+      have hroomAll : Room unfolding.arena (budget + (recurrenceBudget plans.recurrence + wordBudget plans.word)) := by
+        simpa only [configuredBudget, hproduct, productBudget] using hroom
+      step with unfolding_try_product_spec unfolding P q query product hafter.unfolding hafter.query
+        (hs product hproduct) (hroomAll.mono (Nat.le_add_right _ _)) as ⟨report, next, hread, hreport⟩
+      have hnext := hkeep.trans hread
+      have hremaining : Room next.arena (recurrenceBudget plans.recurrence + wordBudget plans.word) := by
+        simpa only [budget, Nat.add_sub_cancel_left] using hroomAll.next hread.ticks (Nat.le_add_right _ _)
+      cases report with
+      | Complete result =>
+        refine (WP.spec_ok _).mpr
+          ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hreport.complete_exact⟩
+        simp only [configuredBudget, hproduct, productBudget]
+        omega
+      | Unsupported | CapacityLimit =>
+        simpa only [configuredBudget, hproduct, productBudget] using
+          start_plans_checked_spec initial next P q query plans.recurrence plans.word budget
+            hnm hd.injective hadmit hw hnext hremaining
+
+/-- The specialized public product entry retains the same exact startup
+contract and uses only the budget for the product plan. -/
+theorem start_product_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)
+    (q : Rel) (query : eval.Expr) (config : answer.ProductConfig) (hu : UnfoldingAt nm names P initial)
+    (hd : DenseProgramAt nm names initial.arena initial.definitions.deref P)
+    (hq : ExprAt nm names initial.arena query q) (hs : FiniteSource.SymbolsAt nm config.symbols)
+    (hr : Room initial.arena (checkBudget P q + BooleanUnionPlan.compileBudget config.inputs.val)) :
+    answer.start_product initial query config ⦃
+      StartAt nm names P q query initial (BooleanUnionPlan.compileBudget config.inputs.val) ⦄ := by
+  unfold answer.start_product
+  simpa only [configuredBudget, productBudget, recurrenceBudget, wordBudget, Nat.add_zero] using
+    start_configured_spec hnm initial P q query ⟨some config, none, none⟩ hu hd hq
+      (fun _ h => Option.some.inj h ▸ hs) trivial (by simpa [configuredBudget, productBudget, recurrenceBudget, wordBudget])
 
 /-- Direct tuple membership agrees with the original source relation.
 A tuple must have the advertised width before decoding. -/

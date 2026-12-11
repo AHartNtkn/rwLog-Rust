@@ -168,7 +168,7 @@ fn operand(arena: &mut Store, term: TermId, symbols: Symbols, inputs: usize) -> 
     }
 }
 
-fn push(gates: &mut Vec<Gate>, capacity: usize, gate: Gate) -> Result<usize, Declined> {
+pub(crate) fn push(gates: &mut Vec<Gate>, capacity: usize, gate: Gate) -> Result<usize, Declined> {
     let index = gates.len();
     if index >= capacity {
         return Err(Declined::CapacityLimit);
@@ -205,7 +205,7 @@ fn disequality(
     push(gates, capacity, Gate::Xor(left, right))
 }
 
-fn tests(
+pub(crate) fn tests(
     arena: &mut Store,
     list: TermId,
     symbols: Symbols,

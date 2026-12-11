@@ -23,7 +23,7 @@ variable {nm : Option Nat → Sym}
 def symbol (nm : Option Nat → Sym) (word : U32) : Sym :=
   nm (some word.val)
 
-private theorem symbol_inj (hnm : Function.Injective nm) :
+theorem symbol_inj (hnm : Function.Injective nm) :
     Function.Injective (symbol nm) := by
   intro x y h
   have he := Option.some.inj (hnm h)
@@ -33,10 +33,10 @@ def decodeCase (nm : Option Nat → Sym) (c : sort_decision.Case) :
     Sym × List (Option Name) :=
   (symbol nm c.constructor, c.children.val.map (Option.map (symbol nm)))
 
-private def decodeExcluded (nm : Option Nat → Sym) (entry : U32 × Usize) : Sym × Nat :=
+def decodeExcluded (nm : Option Nat → Sym) (entry : U32 × Usize) : Sym × Nat :=
   (symbol nm entry.1, entry.2.val)
 
-private def decodeDefault (nm : Option Nat → Sym) (d : sort_decision.DefaultCase) :
+def decodeDefault (nm : Option Nat → Sym) (d : sort_decision.DefaultCase) :
     List (Sym × Nat) × Option Name :=
   (d.excluded.val.map (decodeExcluded nm), d.child_sort.map (symbol nm))
 
@@ -186,7 +186,7 @@ private theorem case_of_loop_spec (cases : Slice sort_decision.Case) (ctor : U32
       simpa [he] using hlook
   · exact ⟨hc, rfl⟩
 
-private theorem case_of_spec (hnm : Function.Injective nm)
+theorem case_of_spec (hnm : Function.Injective nm)
     (cases : Slice sort_decision.Case) (ctor : U32) (arity : Usize) (d : SortDef)
     (hc : cases.val.map (decodeCase nm) = d.cases) :
     sort_decision.case_of cases ctor arity ⦃ out =>
@@ -255,7 +255,7 @@ private theorem excluded_loop_spec (hnm : Function.Injective nm) (keys : Slice (
       simpa only [he, List.drop_length, List.map_nil, List.not_mem_nil, Bool.false_eq_true] using hlook
   · exact ⟨hc, Iff.rfl⟩
 
-private theorem excluded_spec (hnm : Function.Injective nm) (keys : Slice (U32 × Usize))
+theorem excluded_spec (hnm : Function.Injective nm) (keys : Slice (U32 × Usize))
     (ctor : U32) (arity : Usize) :
     sort_decision.is_excluded keys ctor arity ⦃ b =>
       b = true ↔ (symbol nm ctor, arity.val) ∈ keys.val.map (decodeExcluded nm) ⦄ := by

@@ -106,6 +106,41 @@ fn read_rows(
     rows
 }
 
+pub(crate) enum DfaCompilation {
+    Exact { start: usize, rows: Vec<Row> },
+    Unsupported,
+    StateLimit,
+}
+
+/// Check one ordered word grammar with a designated source start.
+pub(crate) fn try_dfa(
+    arena: &mut Store,
+    definitions: &[Expr],
+    start: usize,
+    states: &[usize],
+    symbols: WordSymbols,
+    row_limit: usize,
+) -> DfaCompilation {
+    if states.len() > row_limit || states.len() > MAX_ROWS {
+        return DfaCompilation::StateLimit;
+    }
+    if alphabet(symbols.nil, symbols.zero, symbols.one).is_none()
+        || !valid_states(states, definitions.len())
+    {
+        return DfaCompilation::Unsupported;
+    }
+    let index = position(states, start);
+    if index >= states.len() {
+        return DfaCompilation::Unsupported;
+    }
+    let rows = read_rows(arena, definitions, states, symbols);
+    if rows.len() == states.len() {
+        DfaCompilation::Exact { start: index, rows }
+    } else {
+        DfaCompilation::Unsupported
+    }
+}
+
 /// A complete symbolic answer for the intersection of checked source
 /// calls. The input is fixed to nil, and the output is a common word.
 pub struct Report {

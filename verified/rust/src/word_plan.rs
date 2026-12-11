@@ -22,7 +22,7 @@ pub enum Decision {
     CapacityLimit,
 }
 
-fn reads_symbol(arena: &mut Store, term: TermId, code: u32) -> bool {
+pub(crate) fn reads_symbol(arena: &mut Store, term: TermId, code: u32) -> bool {
     matches!(arena.inspect(term), Some(Node::Sym(symbol)) if symbol == code)
 }
 
@@ -43,11 +43,11 @@ pub(crate) fn read_seed(arena: &mut Store, nil: u32, query: &Expr) -> Option<boo
     }
 }
 
-fn var_zero(arena: &mut Store, term: TermId) -> bool {
+pub(crate) fn var_zero(arena: &mut Store, term: TermId) -> bool {
     matches!(arena.inspect(term), Some(Node::V0))
 }
 
-fn empty_constraints(arena: &mut Store, term: TermId) -> bool {
+pub(crate) fn empty_constraints(arena: &mut Store, term: TermId) -> bool {
     matches!(arena.inspect(term), Some(Node::Nil))
 }
 

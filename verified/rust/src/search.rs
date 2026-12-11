@@ -248,6 +248,33 @@ impl Search {
         }
     }
 
+    /// Try the checked Boolean union plan at depth zero and report its
+    /// gate and solver work. Only a refutation can finish the query early.
+    pub fn advance_boolean_union(
+        self,
+        config: BooleanConfig,
+    ) -> (SearchStep, crate::boolean_union_solver::Work) {
+        if self.depth != 0 {
+            return (self.advance_pinned(), crate::boolean_union_solver::NO_WORK);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let ((result, work), unfolding) = unfolding.try_boolean_union(
+            &query,
+            config.symbols,
+            config.inputs,
+            config.gate_capacity,
+        );
+        let event = match result {
+            BooleanDecision::Refuted => {
+                finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+            }
+            BooleanDecision::Witness(_) | BooleanDecision::Unsupported | BooleanDecision::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_pinned()
+            }
+        };
+        (event, work)
+    }
+
     /// Read a term from this continuation's arena, including emitted spans.
     pub fn inspect(&mut self, term: TermId) -> Option<Node> {
         self.unfolding.inspect(term)

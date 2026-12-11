@@ -426,3 +426,77 @@ info: 'RwLogVerified.AnswerEntry.StartAt.pending_preserves_reference_completion'
 
 /-- info: 'RwLogVerified.AnswerEntry.is_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.AnswerEntry.is_empty_spec
+
+/-- info: 'RwLogVerified.AnswerEntry.start_configured_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.AnswerEntry.start_configured_spec
+
+/-- info: 'RwLogVerified.BooleanUnionSolver.try_decide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.BooleanUnionSolver.try_decide_spec
+
+/-- info: 'RwLogVerified.search_advance_boolean_union_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.search_advance_boolean_union_spec
+
+/-- info: 'RwLogVerified.OptimizationPlan.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.OptimizationPlan.try_empty_spec
+
+/-- info: 'RwLogVerified.ContextMatch.match_periodic_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ContextMatch.match_periodic_spec
+
+/-- info: 'RwLogVerified.FailureReplaySource.compile_sourceBridge' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.FailureReplaySource.compile_sourceBridge
+
+/-- info: 'RwLogVerified.FailureReplaySource.compile_grade_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.FailureReplaySource.compile_grade_complete
+
+/-- info: 'RwLogVerified.FailureReplayEval.reevaluate_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.FailureReplayEval.reevaluate_spec
+
+/-- info: 'RwLogVerified.FailureReplayEval.try_weaken_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.FailureReplayEval.try_weaken_spec
+
+/-- info: 'RwLogVerified.FailureReplayEval.witness_coordinate_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.FailureReplayEval.witness_coordinate_spec
+
+/-- info: 'RwLogVerified.ParallelClosure.start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.start_spec
+
+/-- info: 'RwLogVerified.ParallelClosure.apply_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.apply_spec
+
+/--
+info: 'RwLogVerified.ParallelClosure.delayed_delivery_blocks_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.delayed_delivery_blocks_completion
+
+/--
+info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.Interleaving.completed_known_eq
+
+/-- info: 'RwLogVerified.ParallelClosure.Interleaving.event_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.Interleaving.event_bound
+
+/-- info: 'RwLogVerified.ParallelClosure.Interleaving.scan_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.ParallelClosure.Interleaving.scan_bound
+
+/-- info: 'RwLogVerified.SortShapes.classify_name_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.SortShapes.classify_name_spec
+
+/-- info: 'RwLogVerified.SortShapes.intersection_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.SortShapes.intersection_spec
+
+/-- info: 'RwLogVerified.SortShapes.inclusion_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.SortShapes.inclusion_spec
+
+/-- info: 'RwLogVerified.SortShapes.cardinality_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.SortShapes.cardinality_spec
+
+/-- info: 'RwLogVerified.WordGrammarNative.try_dfa_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.WordGrammarNative.try_dfa_spec
+
+/-- info: 'RwLogVerified.WordPreimagePlan.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLogVerified.WordPreimagePlan.try_empty_spec

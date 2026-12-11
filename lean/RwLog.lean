@@ -53,3 +53,7 @@ import RwLog.Optimized.IndependentClosure
 import RwLog.Optimized.SubtermAvoidance
 import RwLog.Optimized.GroundCanonicalMaps
 import RwLog.Optimized.DeltaJoin
+import RwLog.Optimized.ContextMatch
+import RwLog.Optimized.DemandScc
+import RwLog.Optimized.WordPair
+import RwLog.Optimized.WordRows

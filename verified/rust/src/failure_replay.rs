@@ -282,6 +282,316 @@ impl<'a> Exclusion<'a> {
     }
 }
 
+fn probe_cost(entry: &Entry, parameters: usize, fuel: usize) -> Option<usize> {
+    if fuel == 0 {
+        return None;
+    }
+    match entry {
+        Entry::Alternative => Some(1),
+        Entry::Candidate(row) => {
+            let locals = row.left.join_values.len();
+            let remaining = fuel - 1;
+            if locals > remaining {
+                return None;
+            }
+            if parameters > (remaining - locals) / 3 {
+                return None;
+            }
+            Some(1 + locals + 3 * parameters)
+        }
+    }
+}
+
+fn join_mismatch(mask: &[Option<u32>], grade: usize, row: &Candidate) -> usize {
+    let mut i = 0;
+    while i < row.left.join_values.len() {
+        if check_reason(mask, grade, row, Reason::JoinMismatch(i)) {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
+fn binding_conflict(mask: &[Option<u32>], grade: usize, row: &Candidate) -> Option<Reason> {
+    let mut i = 0;
+    let mut reason = None;
+    while i < mask.len() {
+        if check_reason(mask, grade, row, Reason::IncompatibleFacts(i)) {
+            reason = Some(Reason::IncompatibleFacts(i));
+            break;
+        }
+        if check_reason(mask, grade, row, Reason::LeftDemand(i)) {
+            reason = Some(Reason::LeftDemand(i));
+            break;
+        }
+        if check_reason(mask, grade, row, Reason::RightDemand(i)) {
+            reason = Some(Reason::RightDemand(i));
+            break;
+        }
+        i += 1;
+    }
+    reason
+}
+
+enum Inspection {
+    Rejected(ProofEntry),
+    Witness,
+    Invalid,
+}
+
+fn inspect(mask: &[Option<u32>], grade: usize, entry: &Entry) -> Inspection {
+    let Entry::Candidate(row) = entry else {
+        return Inspection::Rejected(ProofEntry::Alternative);
+    };
+    if row.left.bindings.len() != mask.len() || row.right.bindings.len() != mask.len() {
+        return Inspection::Invalid;
+    }
+    if row.left.join_values.len() != row.right.join_values.len() {
+        return Inspection::Invalid;
+    }
+    if check_reason(mask, grade, row, Reason::GradeLimit) {
+        return Inspection::Rejected(ProofEntry::Reject(Reason::GradeLimit));
+    }
+    let local = join_mismatch(mask, grade, row);
+    if local < row.left.join_values.len() {
+        return Inspection::Rejected(ProofEntry::Reject(Reason::JoinMismatch(local)));
+    }
+    match binding_conflict(mask, grade, row) {
+        Some(reason) => Inspection::Rejected(ProofEntry::Reject(reason)),
+        None => Inspection::Witness,
+    }
+}
+
+/// The inspected prefix owns one checked reason for each rejected entry.
+pub struct Evaluation<'a> {
+    snapshot: Snapshot<'a>,
+    mask: &'a [Option<u32>],
+    grade: usize,
+    checked: Vec<ProofEntry>,
+}
+
+/// A compatible row at the first position after the checked prefix.
+pub struct Witness<'a> {
+    evaluation: Evaluation<'a>,
+}
+
+fn chosen_value(mask: Option<u32>, left: Option<u32>, right: Option<u32>) -> u32 {
+    if let Some(value) = mask {
+        return value;
+    }
+    if let Some(value) = left {
+        return value;
+    }
+    match right {
+        Some(value) => value,
+        None => 0,
+    }
+}
+
+impl Witness<'_> {
+    pub fn position(&self) -> usize {
+        self.evaluation.checked.len()
+    }
+
+    /// Read one public coordinate of the witness. All pinned coordinates
+    /// and both facts agree on the chosen value.
+    pub fn coordinate(&self, i: usize) -> Option<u32> {
+        let evaluation = &self.evaluation;
+        let position = evaluation.checked.len();
+        if position >= evaluation.snapshot.entries.len() || i >= evaluation.mask.len() {
+            return None;
+        }
+        let Entry::Candidate(row) = &evaluation.snapshot.entries[position] else {
+            return None;
+        };
+        Some(chosen_value(
+            evaluation.mask[i],
+            row.left.bindings[i],
+            row.right.bindings[i],
+        ))
+    }
+}
+
+pub enum EvaluationStatus<'a> {
+    Exhausted(Evaluation<'a>),
+    Witness(Witness<'a>),
+    Paused(Evaluation<'a>),
+    Invalid,
+}
+
+pub struct EvaluationReport<'a> {
+    pub status: EvaluationStatus<'a>,
+    pub charged: usize,
+}
+
+enum EvaluationStop {
+    NoCredit,
+    Witness,
+    Invalid,
+}
+
+struct EvaluationScan {
+    checked: Vec<ProofEntry>,
+    charged: usize,
+    stop: EvaluationStop,
+}
+
+fn evaluate_rows(
+    entries: &[Entry],
+    mask: &[Option<u32>],
+    grade: usize,
+    mut checked: Vec<ProofEntry>,
+    fuel: usize,
+) -> EvaluationScan {
+    let mut charged = 0;
+    let mut stop = EvaluationStop::NoCredit;
+    while checked.len() < entries.len() {
+        let entry = &entries[checked.len()];
+        let Some(cost) = probe_cost(entry, mask.len(), fuel - charged) else {
+            break;
+        };
+        charged += cost;
+        match inspect(mask, grade, entry) {
+            Inspection::Rejected(proof) => checked.push(proof),
+            Inspection::Witness => {
+                stop = EvaluationStop::Witness;
+                break;
+            }
+            Inspection::Invalid => {
+                stop = EvaluationStop::Invalid;
+                break;
+            }
+        }
+    }
+    EvaluationScan {
+        checked,
+        charged,
+        stop,
+    }
+}
+
+pub fn reevaluate<'a>(
+    snapshot: Snapshot<'a>,
+    mask: &'a [Option<u32>],
+    grade: usize,
+    fuel: usize,
+) -> EvaluationReport<'a> {
+    if mask.len() != snapshot.parameters {
+        return EvaluationReport {
+            status: EvaluationStatus::Invalid,
+            charged: 0,
+        };
+    }
+    Evaluation {
+        snapshot,
+        mask,
+        grade,
+        checked: Vec::new(),
+    }
+    .resume(fuel)
+}
+
+impl<'a> Evaluation<'a> {
+    /// Reserve a complete row probe before inspecting any of its premises.
+    /// Pauses retain the checked prefix and the old snapshot, mask and grade.
+    pub fn resume(self, fuel: usize) -> EvaluationReport<'a> {
+        let Self {
+            snapshot,
+            mask,
+            grade,
+            checked,
+        } = self;
+        let scan = evaluate_rows(snapshot.entries, mask, grade, checked, fuel);
+        let next = Evaluation {
+            snapshot,
+            mask,
+            grade,
+            checked: scan.checked,
+        };
+        let status = match scan.stop {
+            EvaluationStop::NoCredit => {
+                if next.checked.len() == snapshot.entries.len() {
+                    EvaluationStatus::Exhausted(next)
+                } else {
+                    EvaluationStatus::Paused(next)
+                }
+            }
+            EvaluationStop::Witness => EvaluationStatus::Witness(Witness { evaluation: next }),
+            EvaluationStop::Invalid => EvaluationStatus::Invalid,
+        };
+        EvaluationReport {
+            status,
+            charged: scan.charged,
+        }
+    }
+
+    /// Exhaustion makes the complete certificate available for reuse.
+    pub fn exclusion(&self) -> Option<Exclusion<'_>> {
+        if self.checked.len() == self.snapshot.entries.len() {
+            Some(Exclusion {
+                snapshot: self.snapshot,
+                mask: self.mask,
+                grade: self.grade,
+                certificate: &self.checked,
+            })
+        } else {
+            None
+        }
+    }
+}
+
+pub enum AttemptStatus<'a> {
+    Replayed(Exclusion<'a>),
+    ReplayPaused(Cursor<'a>),
+    Evaluated(EvaluationStatus<'a>),
+    Inconclusive,
+}
+
+pub struct Attempt<'a> {
+    pub status: AttemptStatus<'a>,
+    pub charged: usize,
+}
+
+impl<'a> Exclusion<'a> {
+    /// Check the weakening and try reusing the certificate first. Failed
+    /// replay is charged before examining rows for a new explanation.
+    pub fn try_weaken(&self, mask: &'a [Option<u32>], fuel: usize) -> Attempt<'a> {
+        if mask.len() != self.mask.len() || mask.len() >= fuel {
+            return Attempt {
+                status: AttemptStatus::Inconclusive,
+                charged: 0,
+            };
+        }
+        let proposal = 1 + mask.len();
+        if !implies(self.mask, mask) {
+            return Attempt {
+                status: AttemptStatus::Inconclusive,
+                charged: proposal,
+            };
+        }
+        let replay = self.replay_at(mask, fuel - proposal);
+        let charged = proposal + replay.charged;
+        match replay.status {
+            Status::Rejected(exclusion) => Attempt {
+                status: AttemptStatus::Replayed(exclusion),
+                charged,
+            },
+            Status::Suspended(cursor) => Attempt {
+                status: AttemptStatus::ReplayPaused(cursor),
+                charged,
+            },
+            Status::Invalid => {
+                let result = reevaluate(self.snapshot, mask, self.grade, fuel - charged);
+                Attempt {
+                    status: AttemptStatus::Evaluated(result.status),
+                    charged: charged + result.charged,
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,5 +704,57 @@ mod tests {
             replay(super::snapshot(1, &malformed), &[None], 0, &proof[1..], 1).status,
             Status::Invalid
         ));
+    }
+
+    #[test]
+    fn rechecks_the_same_rows_and_charges_failed_learning() {
+        let entries = [
+            Entry::Alternative,
+            pair(
+                row(&[Some(1), None], &[0], 1),
+                row(&[None, Some(0)], &[1], 1),
+            ),
+            Entry::Alternative,
+            pair(
+                row(&[Some(0), None], &[0], 1),
+                row(&[None, Some(1)], &[0], 1),
+            ),
+        ];
+        let proof = [
+            ProofEntry::Alternative,
+            ProofEntry::Reject(Reason::LeftDemand(0)),
+            ProofEntry::Alternative,
+            ProofEntry::Reject(Reason::RightDemand(1)),
+        ];
+        let snap = snapshot(2, &entries);
+        let Status::Rejected(exclusion) = replay(snap, &[Some(0), Some(0)], 2, &proof, 4).status
+        else {
+            panic!("the initial exclusion checks");
+        };
+        let first = exclusion.try_weaken(&[None, Some(0)], 6);
+        assert_eq!(first.charged, 6);
+        let AttemptStatus::Evaluated(EvaluationStatus::Paused(cursor)) = first.status else {
+            panic!("failed replay leaves only one marker's worth of credit");
+        };
+        let continued = cursor.resume(17);
+        assert_eq!(continued.charged, 17);
+        let EvaluationStatus::Exhausted(done) = continued.status else {
+            panic!("alternate reasons cover every row");
+        };
+        let generalized = done.exclusion().expect("complete replayable certificate");
+        assert_eq!(
+            generalized.probe(&[Some(1), Some(0)], 2, 3).answer,
+            Some(true)
+        );
+        let changed = generalized.try_weaken(&[None, None], 32);
+        assert_eq!(changed.charged, 25);
+        let AttemptStatus::Evaluated(EvaluationStatus::Witness(witness)) = changed.status else {
+            panic!("removing the decisive pin enables a row");
+        };
+        assert_eq!(witness.position(), 3);
+        assert_eq!(witness.coordinate(0), Some(0));
+        assert_eq!(witness.coordinate(1), Some(1));
+        assert_eq!(witness.coordinate(2), None);
+        assert_eq!(generalized.probe(&[None, Some(0)], 2, 3).answer, Some(true));
     }
 }

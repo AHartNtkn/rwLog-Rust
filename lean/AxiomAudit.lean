@@ -385,3 +385,42 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.DeltaJoin.prefixProbes_le_uniform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.DeltaJoin.prefixProbes_le_uniform
+
+/-- info: 'RwLog.Optimized.ContextMatch.matched_iff' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.ContextMatch.matched_iff
+
+/-- info: 'RwLog.Optimized.ContextMatch.no_match' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.ContextMatch.no_match
+
+/-- info: 'RwLog.Optimized.DemandScc.component_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.DemandScc.component_exact
+
+/-- info: 'RwLog.Optimized.DemandScc.productive_unfold' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.DemandScc.productive_unfold
+
+/-- info: 'RwLog.Optimized.DemandScc.Compiled.tryEmpty_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.DemandScc.Compiled.tryEmpty_sound
+
+/-- info: 'RwLog.Optimized.WordRows.composeRows_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordRows.composeRows_exact
+
+/-- info: 'RwLog.Optimized.WordRows.composeRows_recordCount' depends on axioms: [propext] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordRows.composeRows_recordCount
+
+/-- info: 'RwLog.Optimized.WordRows.Joined.rightEndpoints_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordRows.Joined.rightEndpoints_exact
+
+/-- info: 'RwLog.Optimized.WordRows.Joined.isEmpty_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordRows.Joined.isEmpty_exact
+
+/-- info: 'RwLog.Optimized.WordPair.compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordPair.compile_exact
+
+/-- info: 'RwLog.Optimized.WordPair.Report.check_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordPair.Report.check_empty
+
+/-- info: 'RwLog.Optimized.WordPair.Report.atRank_fair' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordPair.Report.atRank_fair
+
+/-- info: 'RwLog.Optimized.WordPair.Report.projectRight_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := normalized) in #print axioms RwLog.Optimized.WordPair.Report.projectRight_exact

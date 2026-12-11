@@ -25,7 +25,7 @@ pub struct Circuit<'a> {
 }
 
 // A binary search tree with 63 levels of decisions has at most u64::MAX nodes.
-const MAX_INPUTS: usize = 63;
+pub(crate) const MAX_INPUTS: usize = 63;
 
 fn valid_gate(inputs: usize, index: usize, gate: Gate) -> bool {
     match gate {

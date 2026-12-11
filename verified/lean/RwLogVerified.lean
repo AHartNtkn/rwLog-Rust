@@ -53,3 +53,9 @@ import RwLogVerified.SnapshotJoin
 import RwLogVerified.BooleanUnionPlan
 import RwLogVerified.FailureReplay
 import RwLogVerified.WordTransducerNative
+import RwLogVerified.ContextMatch
+import RwLogVerified.FailureReplayEval
+import RwLogVerified.ParallelClosure
+import RwLogVerified.SearchBooleanUnion
+import RwLogVerified.SortShapes
+import RwLogVerified.WordPreimagePlan

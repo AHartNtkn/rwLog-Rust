@@ -166,25 +166,11 @@ pub struct ProductConfig {
 /// Validate the query and report an exact compact product when recognized.
 /// A refused attempt leaves the original query available to optimized search.
 pub fn start_product(unfolding: Unfolding, query: Expr, config: ProductConfig) -> Start {
-    let (valid, unfolding) = unfolding.validate_source(&query);
-    if !valid {
-        return Start::Invalid(unfolding);
-    }
-    let (compiled, unfolding) = unfolding.try_boolean_product(
-        &query,
-        config.symbols,
-        config.inputs,
-        config.coordinate_capacity,
-    );
-    match compiled {
-        ProductReport::Complete(product) => Start::Complete(Complete {
-            family: Family::BooleanProduct(product),
-            unfolding,
-        }),
-        ProductReport::Unsupported | ProductReport::CapacityLimit => {
-            Start::Pending(Search::new(unfolding, query))
-        }
-    }
+    start_configured(unfolding, query, Plans {
+        product: Some(config),
+        recurrence: None,
+        word: None,
+    })
 }
 
 /// Source symbols and the maximum number of unary constructors in a stride.
@@ -205,6 +191,15 @@ pub fn start_plans(
     if !valid {
         return Start::Invalid(unfolding);
     }
+    start_plans_checked(unfolding, query, recurrence, word)
+}
+
+fn start_plans_checked(
+    unfolding: Unfolding,
+    query: Expr,
+    recurrence: Option<RecurrenceConfig>,
+    word: Option<WordConfig<'_>>,
+) -> Start {
     let Some(recurrence) = recurrence else {
         return start_word_checked(unfolding, query, word);
     };
@@ -217,6 +212,41 @@ pub fn start_plans(
         }),
         RecurrenceCompilation::Unsupported | RecurrenceCompilation::CapacityLimit => {
             start_word_checked(unfolding, query, word)
+        }
+    }
+}
+
+/// Enabled exact report plans for one validated source snapshot.
+#[derive(Clone, Copy)]
+pub struct Plans<'a> {
+    pub product: Option<ProductConfig>,
+    pub recurrence: Option<RecurrenceConfig>,
+    pub word: Option<WordConfig<'a>>,
+}
+
+/// Try the independent product, then the recurrence and word plans.
+/// Every valid decline retains the general optimized continuation.
+pub fn start_configured(unfolding: Unfolding, query: Expr, plans: Plans<'_>) -> Start {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return Start::Invalid(unfolding);
+    }
+    let Some(product) = plans.product else {
+        return start_plans_checked(unfolding, query, plans.recurrence, plans.word);
+    };
+    let (compiled, unfolding) = unfolding.try_boolean_product(
+        &query,
+        product.symbols,
+        product.inputs,
+        product.coordinate_capacity,
+    );
+    match compiled {
+        ProductReport::Complete(product) => Start::Complete(Complete {
+            family: Family::BooleanProduct(product),
+            unfolding,
+        }),
+        ProductReport::Unsupported | ProductReport::CapacityLimit => {
+            start_plans_checked(unfolding, query, plans.recurrence, plans.word)
         }
     }
 }
@@ -422,6 +452,32 @@ mod tests {
             start_plans(unfolding, Expr::Call(1), options, Some(word_plan(1))),
             Start::Invalid(_)
         ));
+    }
+
+    #[test]
+    fn combined_entry_preserves_word_reports_when_the_product_is_inapplicable() {
+        let (unfolding, query, _) = single_state();
+        let plans = Plans {
+            product: Some(ProductConfig {
+                symbols: crate::finite_source::Symbols {
+                    tuple: 20,
+                    unit: 21,
+                    bit: 22,
+                    bit0: 23,
+                    bit1: 24,
+                    ne: 25,
+                },
+                inputs: 2,
+                coordinate_capacity: 2,
+            }),
+            recurrence: None,
+            word: Some(word_plan(1)),
+        };
+        let Start::Complete(complete) = start_configured(unfolding, query, plans) else {
+            panic!("word planning must continue after the product recognizer declines");
+        };
+        assert!(matches!(complete.family(), Family::Words(_)));
+        assert_eq!(complete.accepts_word(&[true, false, true]), Some(true));
     }
 
     #[test]

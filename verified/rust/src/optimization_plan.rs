@@ -1,6 +1,7 @@
 //! Select checked initial query plans for one resumable search.
 
 use crate::{
+    boolean_union_solver,
     eval::Expr,
     finite_source::{self, Decision as BooleanDecision},
     root_boundary,
@@ -69,6 +70,38 @@ fn word_empty(
     }
 }
 
+fn boolean_empty(
+    arena: &mut Store,
+    sorts: &[Declaration],
+    query: &Expr,
+    config: BooleanConfig,
+) -> bool {
+    let (decision, _) = boolean_union_solver::try_decide(
+        arena,
+        query,
+        config.symbols,
+        config.inputs,
+        config.gate_capacity,
+    );
+    if let BooleanDecision::Refuted = decision {
+        return true;
+    }
+    let decision = finite_source::try_decide(
+        arena,
+        sorts,
+        query,
+        config.symbols,
+        config.inputs,
+        config.gate_capacity,
+    );
+    match decision {
+        BooleanDecision::Refuted => true,
+        BooleanDecision::Unsupported
+        | BooleanDecision::CapacityLimit
+        | BooleanDecision::Witness(_) => false,
+    }
+}
+
 pub(crate) fn try_empty(
     arena: &mut Store,
     definitions: &[Expr],
@@ -80,15 +113,7 @@ pub(crate) fn try_empty(
         return true;
     }
     if let Some(boolean) = config.boolean {
-        let decision = finite_source::try_decide(
-            arena,
-            sorts,
-            query,
-            boolean.symbols,
-            boolean.inputs,
-            boolean.gate_capacity,
-        );
-        if let BooleanDecision::Refuted = decision {
+        if boolean_empty(arena, sorts, query, boolean) {
             return true;
         }
     }

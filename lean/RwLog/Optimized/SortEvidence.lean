@@ -127,10 +127,10 @@ theorem outside_infinite (excluded : List Key) : (Shape.outside excluded).den.In
   omega
 
 
-private def unrestricted (d : SortDef) : Bool :=
+def unrestricted (d : SortDef) : Bool :=
   d.cases.all fun row => row.2.all Option.isNone
 
-private def activeExclusions (d : SortDef) (excluded : List Key) : List Key :=
+def activeExclusions (d : SortDef) (excluded : List Key) : List Key :=
   excluded.filter fun key => (d.caseOf key.1 key.2).isNone
 
 /-- Recognize one declaration. An unrestricted explicit case overrides the

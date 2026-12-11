@@ -52,29 +52,39 @@ that representation. `recurrence_plan::try_summary` recognizes a canonical
 unary recurrence, supporting arithmetic membership and separately capped
 materialization of a chosen member.
 
-`answer::start_plans` validates the source and tries the enabled symbolic
-report plans. A completed report represents the entire source relation.
+`answer::start_configured` validates the source once and tries the enabled
+Boolean product, recurrence, and word plans. A completed report represents the entire source relation.
 An unsupported query retains its cursor for `advance_optimized`. The Lean
-proof `RwLogVerified.AnswerEntry.start_plans_spec` covers all startup outcomes.
+proof `RwLogVerified.AnswerEntry.start_configured_spec` covers all startup outcomes.
 `finite_product_plan::try_product` verifies compact Boolean products and
 indexed restrictions for the two-element named-sort encoding. The
 well-formed source interface uses relation unions for finite choices.
 `answer::start_product` recognizes a meet of legal coordinate unions and
 pins. It returns one factor per coordinate with direct membership and
 emptiness observations. Lean verifies the whole source relation and the
-retained search cursor after a refusal. The Lean `BooleanUnionSolver` also
-checks coupled disequalities over this finite domain.
+retained search cursor after a refusal. The optimized search's Boolean phase
+also checks coupled disequalities over this legal finite domain and verifies
+witness membership, refutation, and the checked solver's work bounds.
 
 `snapshot_join::SnapshotJoin` joins two selected producer prefixes across
 publication and reclamation. `revision_closure::{prepare,repair}` gives exact
 finite unary closure across revisions, with separate counts for comparisons,
 boundary lookup, and rederivation. `failure_replay::probe` checks reuse of
 failure explanations against finite join snapshots and source budgets.
+`try_weaken` charges replay before re-evaluating with the remaining fuel.
 
 `word_transducer` checks deterministic binary word transducer tables and
 regular output restrictions. It uses lazy membership and sparse preimage
 emptiness with separate pair and emitted-bit limits. Lean connects these
 observations to canonical source bodies under the checked encoding.
+`word_preimage_plan::try_empty` checks the actual source composition and
+recognizes the one-state transform with a selected ordered output grammar.
+
+The native `sort_shapes` kernel checks ordinary inclusion and cardinality
+for the supported sort declarations. `context_match::match_periodic`
+returns a scoped compressed residual. `parallel_closure::Coordinator`
+accounts for delayed delivery in finite unary closure under explicit worker
+events, including a bound on events and adjacency scans.
 
 Run the recursive counting example and tests from the repository root.
 

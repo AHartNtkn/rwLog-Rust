@@ -639,4 +639,77 @@ theorem try_empty_state_limit_spec (arena : store.Store) (definitions : Slice ev
   subst result next
   exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
 
+
+/-- A single checked word grammar starts at the requested source body and
+denotes exactly that call's relation from nil to encoded words. -/
+structure DfaAt (P : Program) (targetName : Name) (start : Usize) (rows : Vec Row) : Prop where
+  valid : Valid ⟨rows.deref, start⟩
+  exact : P.pairs (.call targetName) = language (model ⟨rows.deref, start⟩ valid)
+    (model ⟨rows.deref, start⟩ valid).start
+
+private theorem dfa_source (P : Program) (states : List Usize) (rows : Vec Row)
+    (start raw : Usize) (hlen : rows.val.length = states.length)
+    (hrows : RowsAt names P states rows.val) (hnames : Function.Injective names)
+    (hunique : states.Nodup) (hstart : start.val < states.length)
+    (hpos : PositionAt states raw start) :
+    DfaAt P (names raw.val) start rows := by
+  let dfa : RustDfa := ⟨rows.deref, start⟩
+  have he : dfa.rows.val = rows.val := by simp [dfa, Vec.deref]
+  have hlen' : dfa.rows.val.length = states.length := (congrArg List.length he).trans hlen
+  have hrows' : RowsAt names P states dfa.rows.val := he ▸ hrows
+  have hv : Valid dfa := by
+    refine ⟨hlen' ▸ hstart, ?_⟩
+    intro row hmem
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hmem
+    have hr := hrows'.at_index i hi (hlen' ▸ hi)
+    exact ⟨hlen' ▸ hr.zero, hlen' ▸ hr.one⟩
+  refine ⟨hv, ?_⟩
+  have h := model_source_call P states dfa hv hrows' hlen' hnames hunique
+  rw [model_start_label (names := names) (hv := hv) (hlen := hlen') rfl hpos] at h
+  exact h
+
+def DfaCompilationAt (P : Program) (targetName : Name) : word_grammar.DfaCompilation → Prop
+  | .Exact start rows => DfaAt P targetName start rows
+  | .Unsupported | .StateLimit => True
+
+/-- Read only the chosen word grammar and bind its checked native DFA
+to the actual designated source call. -/
+theorem try_dfa_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+    (raw : Usize) (states : Slice Usize) (symbols : word_plan.WordSymbols) (rowLimit : Usize)
+    (hnames : Function.Injective names) (hi : Inv arena)
+    (hP : ProgramAt nm names arena definitions P) (hs : SymbolsAt nm symbols)
+    (hr : Room arena (13 * states.val.length)) :
+    word_grammar.try_dfa arena definitions raw states symbols rowLimit ⦃ result next =>
+      Reads arena next (13 * states.val.length) ∧ DfaCompilationAt P (names raw.val) result ⦄ := by
+  unfold word_grammar.try_dfa
+  dsimp only
+  split
+  · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hi _, trivial⟩
+  · step with max_rows_spec as ⟨limit, _⟩
+    split
+    · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hi _, trivial⟩
+    · apply WP.spec_bind (WordPlan.alphabet_spec symbols hs)
+      intro alphabet halphabet
+      subst alphabet
+      change (Std.bind (word_grammar.valid_states states definitions.len) _) ⦃ result next =>
+        Reads arena next (13 * states.val.length) ∧ DfaCompilationAt P (names raw.val) result ⦄
+      step with valid_states_spec states definitions.len as ⟨good, hgood⟩
+      split
+      · rename_i hchecked
+        have hc := hgood hchecked
+        step with position_spec states raw as ⟨start, hpos⟩
+        split
+        · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hi _, trivial⟩
+        · rename_i hstart
+          have hbound : start.val < states.val.length := by scalar_tac
+          step with read_rows_spec arena definitions states symbols P hi hP hs hc (by scalar_tac) hr
+            as ⟨rows, after, hread, hrows⟩
+          split
+          · rename_i hfull
+            have hlen : rows.val.length = states.val.length := by scalar_tac
+            exact (WP.spec_ok _).mpr ⟨hread, dfa_source P states.val rows start raw hlen hrows hnames
+              hc.unique hbound hpos⟩
+          · exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+      · exact (WP.spec_ok _).mpr ⟨Reads.refl arena hi _, trivial⟩
+
 end RwLogVerified.WordGrammarNative

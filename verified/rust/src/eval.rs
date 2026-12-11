@@ -381,6 +381,24 @@ impl Unfolding {
         (result, self)
     }
 
+    /// Decide a coupled test over a checked source Boolean union product.
+    pub(crate) fn try_boolean_union(
+        mut self,
+        query: &Expr,
+        symbols: crate::finite_source::Symbols,
+        inputs: usize,
+        gate_capacity: usize,
+    ) -> ((crate::finite_source::Decision, crate::boolean_union_solver::Work), Self) {
+        let result = crate::boolean_union_solver::try_decide(
+            &mut self.arena,
+            query,
+            symbols,
+            inputs,
+            gate_capacity,
+        );
+        (result, self)
+    }
+
     /// Validate source structure and retain the definition table and memo.
     pub fn validate_source(self, query: &Expr) -> (bool, Self) {
         let Self {
