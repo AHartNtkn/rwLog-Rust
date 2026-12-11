@@ -298,6 +298,22 @@ def compileWith (left right : Nat) : Rel → Graph
   | .conv a => compileWith right left a
   | .call n => .call n left right
 
+/-- The span layout consumed by indexed graph implementations. -/
+theorem compileWith_span_eq (left right : Nat) (s : Span) :
+    let slots := (s.l.vars ++ s.r.vars ++ s.c.flatMap Term.vars).eraseDups
+    let n := slots.length
+    compileWith left right (.span s) =
+      .hide n (.both (.equation (.var (left + n)) (s.l.rename slots.idxOf))
+        (.both (.equation (.var (right + n)) (s.r.rename slots.idxOf))
+          (s.c.foldr (fun c tail => .both (.domain (c.rename slots.idxOf)) tail) .unit))) := by
+  have constraints (slots : List Nat) (cs : Store) :
+      compileConstraints slots cs =
+        cs.foldr (fun c tail => .both (.domain (c.rename slots.idxOf)) tail) .unit := by
+    induction cs with
+    | nil => rfl
+    | cons c cs ih => simp only [compileConstraints, List.foldr_cons, ih]
+  simp only [compileWith, compileSpan, spanVariables, constraints]
+
 theorem compileWith_holds (M : Interp) (ρ : Name → PRel) (q : Rel)
     (left right : Nat) (σ : Assignment) :
     (compileWith left right q).holds M ρ σ ↔ (σ left, σ right) ∈ denoteAt M ρ q := by

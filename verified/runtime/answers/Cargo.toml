@@ -1,0 +1,9 @@
+[package]
+name = "rwlog_answers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rwlog_term = { path = "../term" }
+rwlog_graph = { path = "../graph" }

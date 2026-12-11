@@ -52,7 +52,14 @@ for generated in "$temp/lean"/*.lean; do
 done
 
 if [[ "$check" == 1 ]]; then
-  diff -ru "$out" "$temp/lean"
+  # A source location can move when a Rust module is shared with a smaller
+  # crate. Compare the definitions and source paths without their line spans.
+  mkdir "$temp/recorded"
+  cp -R "$out/." "$temp/recorded/"
+  for generated in "$temp/recorded"/*.lean "$temp/lean"/*.lean; do
+    sed -E -i "s/^(    Source: '[^']+', lines )[0-9]+:[0-9]+-[0-9]+:[0-9]+/\1<location>/" "$generated"
+  done
+  diff -ru "$temp/recorded" "$temp/lean"
 else
   mkdir -p "$out"
   for old in "$out"/*.lean; do

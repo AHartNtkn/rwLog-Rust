@@ -11,7 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Test the runnable evaluator
+      - name: Test source queries through the shared runtime
+        working-directory: verified/runtime
+        run: cargo test --locked --workspace --all-targets
+      - name: Test the legacy evaluator and its kernels
         working-directory: verified/rust
         run: |
           cargo test --locked --no-run
@@ -37,3 +40,8 @@ jobs:
           source verified/versions.env
           flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
           nix shell "$flake#aeneas" "$flake#charon" -c verified/extract.sh --check
+      - name: Check the independently extracted runtime kernels
+        run: |
+          source verified/versions.env
+          flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
+          nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check

@@ -1,0 +1,218 @@
+use rwlog::{
+    start, EngineStatus, Expr, Node, Query, SourceProgram, SourceSortDef, SourceTerm, Span,
+    ValidationError,
+};
+use std::collections::BTreeSet;
+
+fn sym(name: &str) -> SourceTerm {
+    SourceTerm::Sym(name.into())
+}
+
+fn app(name: &str, argument: SourceTerm) -> SourceTerm {
+    SourceTerm::App(Box::new(sym(name)), Box::new(argument))
+}
+
+fn span(l: SourceTerm, r: SourceTerm) -> Expr {
+    Expr::Span(Span { l, r, c: vec![] })
+}
+
+fn pair(l: &str, r: &str) -> Expr {
+    span(sym(l), sym(r))
+}
+
+fn call(name: &str) -> Expr {
+    Expr::Call(name.into())
+}
+
+fn union(l: Expr, r: Expr) -> Expr {
+    Expr::Or(Box::new(l), Box::new(r))
+}
+
+fn seq(l: Expr, r: Expr) -> Expr {
+    Expr::Seq(Box::new(l), Box::new(r))
+}
+
+fn finish(query: &mut Query, work: usize) {
+    for _ in 0..10_000 {
+        let before = query.answers().len();
+        let step = query.advance(work);
+        assert_eq!(step.emitted, before..query.answers().len());
+        assert!(step.spent <= work);
+        match step.status {
+            EngineStatus::Pending => assert_ne!(step.spent, 0),
+            EngineStatus::Failed(error) => panic!("query failed: {error:?}"),
+            EngineStatus::Complete => {
+                let after = query.advance(work);
+                assert_eq!(after.status, EngineStatus::Complete);
+                assert_eq!(after.spent, 0);
+                assert_eq!(after.emitted, query.answers().len()..query.answers().len());
+                return;
+            }
+        }
+    }
+    panic!("expected finite evaluation to complete");
+}
+
+fn view(query: &Query, term: usize) -> String {
+    match query
+        .node(term)
+        .expect("answer term belongs to its snapshot")
+    {
+        Node::Var(slot) => format!("${slot}"),
+        Node::Sym(id) => query.symbol(id).unwrap().to_owned(),
+        Node::App(left, right) => format!("{}({})", view(query, left), view(query, right)),
+    }
+}
+
+fn pairs(query: &Query) -> BTreeSet<(String, String)> {
+    query
+        .answers()
+        .iter()
+        .map(|answer| match answer.columns.as_slice() {
+            [(0, left), (1, right)] => (view(query, *left), view(query, *right)),
+            columns => panic!("missing endpoint columns in {columns:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn incrementally_closes_nested_mutual_recursion() {
+    let p = "reachable 🪶";
+    let q = "seed + step";
+    let program = SourceProgram {
+        defs: vec![
+            (
+                p.into(),
+                union(
+                    pair("a", "a"),
+                    seq(call(q), union(pair("a", "b"), pair("b", "c"))),
+                ),
+            ),
+            (q.into(), call(p)),
+        ],
+        ..SourceProgram::default()
+    };
+    let flipped = Expr::Conv(Box::new(Expr::Conv(Box::new(call(q)))));
+    let goal = Expr::And(
+        Box::new(flipped),
+        Box::new(union(
+            Expr::Zero,
+            span(sym("a"), SourceTerm::Var(usize::MAX)),
+        )),
+    );
+
+    let mut query = start(program.clone(), goal.clone(), Default::default()).unwrap();
+    let no_work = query.advance(0);
+    assert_eq!(no_work.status, EngineStatus::Pending);
+    assert!(no_work.emitted.is_empty());
+    assert_eq!(no_work.spent, 0);
+    finish(&mut query, 1);
+
+    let mut batched = start(program, goal, Default::default()).unwrap();
+    finish(&mut batched, 1000);
+    let expected = BTreeSet::from([
+        ("a".into(), "a".into()),
+        ("a".into(), "b".into()),
+        ("a".into(), "c".into()),
+    ]);
+    assert_eq!(pairs(&query), expected);
+    assert_eq!(pairs(&batched), expected);
+    assert_eq!(query.answers().len(), expected.len());
+}
+
+#[test]
+fn joins_fresh_scopes_and_preserves_symbolic_sharing() {
+    let x = SourceTerm::Var(7);
+    let y = SourceTerm::Var(7);
+    let goal = seq(
+        span(x.clone(), app("f", x)),
+        span(app("f", app("g", y.clone())), app("h", y)),
+    );
+    let mut query = start(SourceProgram::default(), goal, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("g($0)".into(), "h($0)".into())])
+    );
+}
+
+#[test]
+fn closes_unseeded_cycles_and_refutes_cyclic_bindings() {
+    let x = SourceTerm::Var(0);
+    let y = SourceTerm::Var(9);
+    let program = SourceProgram {
+        defs: vec![("cycle".into(), call("cycle"))],
+        ..SourceProgram::default()
+    };
+    let impossible = Expr::And(
+        Box::new(span(x.clone(), x)),
+        Box::new(span(y.clone(), app("f", y))),
+    );
+    let mut query = start(
+        program,
+        union(call("cycle"), impossible),
+        Default::default(),
+    )
+    .unwrap();
+    finish(&mut query, 1);
+    assert!(query.answers().is_empty());
+}
+
+#[test]
+fn nonlinear_recursion_closes_under_connectivity() {
+    let reach = call("path");
+    let body = union(
+        union(pair("a", "b"), union(pair("b", "c"), pair("c", "a"))),
+        seq(reach.clone(), reach.clone()),
+    );
+    let program = SourceProgram {
+        defs: vec![("path".into(), body)],
+        ..SourceProgram::default()
+    };
+    let mut query = start(program, reach, Default::default()).unwrap();
+    finish(&mut query, 1);
+    let expected = ["a", "b", "c"]
+        .into_iter()
+        .flat_map(|a| ["a", "b", "c"].map(|b| (a.to_owned(), b.to_owned())))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(pairs(&query), expected);
+    assert_eq!(query.answers().len(), expected.len());
+}
+
+#[test]
+fn rejects_undefined_calls_before_opening_the_query() {
+    let result = start(
+        SourceProgram::default(),
+        call("missing"),
+        Default::default(),
+    );
+    assert!(matches!(result, Err(ValidationError::UndefinedCall(name)) if name == "missing"));
+}
+
+#[test]
+fn checks_the_fixed_sort_after_another_subdemand_binds_the_argument() {
+    let program = SourceProgram {
+        sorts: vec![(
+            "singleton".into(),
+            SourceSortDef {
+                cases: vec![("a".into(), vec![])],
+                rest: None,
+            },
+        )],
+        ..SourceProgram::default()
+    };
+    let x = SourceTerm::Var(50);
+    let guarded = Expr::Span(Span {
+        l: x.clone(),
+        r: x.clone(),
+        c: vec![app("singleton", x)],
+    });
+    let goal = Expr::And(
+        Box::new(union(pair("a", "a"), pair("b", "b"))),
+        Box::new(Expr::Conv(Box::new(guarded))),
+    );
+    let mut query = start(program, goal, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(pairs(&query), BTreeSet::from([("a".into(), "a".into())]));
+    assert!(query.answers().iter().all(|row| row.constraints.is_empty()));
+}

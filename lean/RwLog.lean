@@ -78,6 +78,8 @@ import RwLog.Optimized.MsoTree.Equivalence
 import RwLog.Optimized.MsoTree.CompositionView
 import RwLog.Optimized.MacroTree.WeightedSource
 import RwLog.Optimized.MacroTree.RankedStage
+import RwLog.Runtime.EngineCorrect
+import RwLog.Runtime.JoinIndex
 import RwLog.Optimized.MacroTree.FiniteRange
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.UnionFactor

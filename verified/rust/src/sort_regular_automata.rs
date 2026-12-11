@@ -360,7 +360,7 @@ pub fn discover<'a>(
     Ok((machine, frontier))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-adapters"))]
 mod tests {
     use super::*;
     use crate::{

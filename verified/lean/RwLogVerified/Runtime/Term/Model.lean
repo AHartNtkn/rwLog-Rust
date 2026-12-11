@@ -1,0 +1,191 @@
+import RwLogVerified.Runtime.Term.Views
+
+/-! Mathematical finite-term meanings of delayed, immutable bindings. -/
+
+namespace RwLogVerified.Runtime.Term
+
+open Aeneas Aeneas.Std Result rwlog_term RwLog
+
+theorem view_eq {left right : View} (term : left.term = right.term) (offset : left.offset = right.offset) :
+    left = right := by
+  cases left
+  cases right
+  cases term
+  cases offset
+  rfl
+
+theorem head_unique {nodes : Slice Node} {width : Nat} {v : View} {a b : Head}
+    (first : HeadAt nodes width v a) (second : HeadAt nodes width v b) : a = b := by
+  cases a with
+  | Var x =>
+    obtain ⟨raw, loaded, code, _⟩ := first
+    cases b with
+    | Var y =>
+      obtain ⟨other, read, mapped, _⟩ := second
+      have same := view.Node.Var.inj (Option.some.inj (loaded.symm.trans read))
+      subst other
+      exact congrArg view.Head.Var (UScalar.eq_of_val_eq (code.trans mapped.symm))
+    | Sym y => simp [HeadAt, loaded] at second
+    | App l r => simp [HeadAt, loaded] at second
+  | Sym x =>
+    cases b with
+    | Sym y => exact congrArg view.Head.Sym (view.Node.Sym.inj (Option.some.inj (first.symm.trans second)))
+    | Var y => simp [HeadAt, show nodes.val[v.term.val]? = some (.Sym x) from first] at second
+    | App l r => simp [HeadAt, show nodes.val[v.term.val]? = some (.Sym x) from first] at second
+  | App l r =>
+    obtain ⟨loaded, offsetL, offsetR, _, _⟩ := first
+    cases b with
+    | Var y => simp [HeadAt, loaded] at second
+    | Sym y => simp [HeadAt, loaded] at second
+    | App otherL otherR =>
+      obtain ⟨read, sameL, sameR, _, _⟩ := second
+      obtain ⟨left, right⟩ := view.Node.App.inj (Option.some.inj (loaded.symm.trans read))
+      exact congrArg₂ view.Head.App (view_eq left (offsetL.trans sameL.symm))
+        (view_eq right (offsetR.trans sameR.symm))
+
+theorem term_unique {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {v : View} {a b : Pat}
+    (first : TermAt nodes symbol width v a) (second : TermAt nodes symbol width v b) : a = b := by
+  induction first generalizing b with
+  | var atVar =>
+    cases second with
+    | var other =>
+      cases head_unique atVar other
+      rfl
+    | sym other => cases head_unique atVar other
+    | app other _ _ => cases head_unique atVar other
+  | sym atSymbol =>
+    cases second with
+    | var other => cases head_unique atSymbol other
+    | sym other =>
+      cases head_unique atSymbol other
+      rfl
+    | app other _ _ => cases head_unique atSymbol other
+  | app atApp _ _ ihl ihr =>
+    cases second with
+    | var other => cases head_unique atApp other
+    | sym other => cases head_unique atApp other
+    | app other hl hr =>
+      obtain ⟨rfl, rfl⟩ := view.Head.App.inj (head_unique atApp other)
+      exact congrArg₂ RwLog.Term.app (ihl hl) (ihr hr)
+
+abbrev Slots := List (Option View)
+
+def slot (environment : Slots) (index : Nat) : Option View := environment[index]?.getD none
+
+def Free (environment : Slots) (term : Pat) : Prop := ∀ x ∈ term.vars, slot environment x = none
+
+def Satisfies {W : Type} (nodes : Slice Node) (symbol : Nat → Sym) (width : Nat)
+    (environment : Slots) (σ : Nat → RwLog.Term W) : Prop :=
+  ∀ x rhs, slot environment x = some rhs →
+    ∃ t, TermAt nodes symbol width rhs t ∧ σ x = t.bind σ
+
+structure Model (nodes : Slice Node) (symbol : Nat → Sym) (width : Nat) (environment : Slots)
+    (θ : Nat → Pat) : Prop where
+  identity : ∀ x, slot environment x = none → θ x = .var x
+  normal : ∀ x, Free environment (θ x)
+  solves : Satisfies nodes symbol width environment θ
+  factors : ∀ {W : Type} (σ : Nat → RwLog.Term W), Satisfies nodes symbol width environment σ →
+    ∀ x, (θ x).bind σ = σ x
+
+theorem Model.empty (nodes : Slice Node) (symbol : Nat → Sym) (width : Nat) (environment : Slots)
+    (unused : ∀ x, slot environment x = none) : Model nodes symbol width environment RwLog.Term.var := by
+  constructor
+  · intro _ _
+    rfl
+  · intro x y h
+    exact unused y
+  · intro x rhs taken
+    simp [unused x] at taken
+  · intro W σ _ x
+    rfl
+
+namespace Model
+
+theorem bind_free {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {env : Slots} {θ : Nat → Pat}
+    (known : Model nodes symbol width env θ) (t : Pat) : Free env (t.bind θ) := by
+  induction t with
+  | var x => exact known.normal x
+  | sym f => simp [Free, RwLog.Term.vars]
+  | app a b ha hb =>
+    intro x seen
+    exact (List.mem_append.mp seen).elim (ha x) (hb x)
+
+private theorem slot_set (env : Slots) (index : Nat) (rhs : View) (i : Nat) (inside : index < env.length) :
+    slot (env.set index (some rhs)) i = if i = index then some rhs else slot env i := by
+  by_cases equal : i = index
+  · subst i
+    simp [slot, inside]
+  · simp [slot, List.getElem?_set_ne, equal, Ne.symm equal]
+
+theorem satisfies_insert {W : Type} {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat}
+    {env : Slots} {x : Nat} {rhs : View} {t : Pat} {σ : Nat → RwLog.Term W}
+    (inside : x < env.length) (unused : slot env x = none) (represented : TermAt nodes symbol width rhs t) :
+    Satisfies nodes symbol width (env.set x (some rhs)) σ ↔
+      Satisfies nodes symbol width env σ ∧ σ x = t.bind σ := by
+  constructor
+  · intro changed
+    have read := changed x rhs (by simp [slot_set, inside])
+    obtain ⟨other, known, exactValue⟩ := read
+    refine ⟨?_, (term_unique known represented) ▸ exactValue⟩
+    intro i entry found
+    have distinct : i ≠ x := by rintro rfl; simp [unused] at found
+    exact changed i entry (by simp [slot_set, distinct, inside, found])
+  · rintro ⟨old, equation⟩ i entry found
+    by_cases same : i = x
+    · subst i
+      have exactEntry : rhs = entry := Option.some.inj (by simpa [slot_set, inside] using found)
+      subst entry
+      exact ⟨t, represented, equation⟩
+    · exact old i entry (by simpa [slot_set, inside, same] using found)
+
+theorem insert {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {env : Slots} {θ : Nat → Pat}
+    (known : Model nodes symbol width env θ) {x : Nat} {rhs : View} {t : Pat}
+    (inside : x < env.length) (unused : slot env x = none) (represented : TermAt nodes symbol width rhs t)
+    (acyclic : x ∉ (t.bind θ).vars) : Model nodes symbol width (env.set x (some rhs))
+      (fun i => (θ i).bind (RwLog.Term.single x (t.bind θ))) := by
+  let u := t.bind θ
+  let θ' := fun i => (θ i).bind (RwLog.Term.single x u)
+  have xShape := known.identity x unused
+  have uFree := known.bind_free t
+  have uFixed : u.bind (RwLog.Term.single x u) = u := RwLog.Term.bind_single_of_not_mem acyclic
+  constructor
+  · intro i free
+    have different : i ≠ x := by
+      intro same
+      subst i
+      simp [slot_set, inside] at free
+    have earlier : slot env i = none := by simpa [slot_set, inside, different] using free
+    simp [known.identity i earlier, RwLog.Term.single, different]
+  · intro i y member
+    rw [slot_set _ _ _ _ inside, ite_eq_right]
+    · rcases RwLog.Term.vars_bind_single y member with ⟨prior, _⟩ | included
+      · exact known.normal i y prior
+      · exact uFree y included
+    · intro same
+      subst y
+      rcases RwLog.Term.vars_bind_single x member with ⟨_, different⟩ | included
+      · exact different rfl
+      · exact acyclic included
+  · apply (satisfies_insert inside unused represented).mpr
+    refine ⟨?_, ?_⟩
+    · intro i entry found
+      obtain ⟨old, oldTerm, correct⟩ := known.solves i entry found
+      refine ⟨old, oldTerm, ?_⟩
+      change (θ i).bind (RwLog.Term.single x u) = old.bind θ'
+      rw [correct, RwLog.Term.bind_bind]
+    · change (θ x).bind (RwLog.Term.single x u) = t.bind θ'
+      rw [← RwLog.Term.bind_bind, xShape, uFixed]
+      simp [RwLog.Term.single]
+  · intro W σ updated i
+    obtain ⟨earlier, extra⟩ := (satisfies_insert inside unused represented).mp updated
+    have eq : σ x = u.bind σ := extra.trans (by
+      unfold u
+      rw [RwLog.Term.bind_bind]
+      exact (RwLog.Term.bind_congr (fun y _ => known.factors σ earlier y)).symm)
+    change ((θ i).bind (RwLog.Term.single x u)).bind σ = σ i
+    rw [RwLog.bind_single_bind eq]
+    exact known.factors σ earlier i
+
+end Model
+
+end RwLogVerified.Runtime.Term

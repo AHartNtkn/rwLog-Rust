@@ -1,7 +1,29 @@
 # Optimization implementation
 
 The [specification](optimization_specification.md) defines the completion
-criteria. This manifest records the executable paths and proofs available so far.
+criteria.
+
+## Rust source runtime
+
+The `rwlog::start` path in `verified/runtime/engine` validates typed source,
+interns source names, compiles a scoped graph, and opens the root demand.
+`Query::advance` services the same agenda for primitive constraints, recursive
+calls, disjunction, conjunction, and existential projection. Its rows share an
+append-only term arena and carry residual constraints in the fixed source
+interpretation. Tests exercise finite and nonlinear recursion, symbolic
+composition, constraint propagation, and resumption through this entry.
+
+| Runtime boundary | Current evidence |
+| --- | --- |
+| Source validation and constraints | `RuntimeValidation.check_wellFormed_spec` uses the shared extracted sort-certificate checker. `Runtime.Guard.classify_refuted_spec` and `ground_sort_reads_spec` verify the native guard decisions given the decoded arena and checked sort table. The source string, interning, and validation adapters need direct refinement. |
+| Graph lowering | `GraphLowering.emit_span_spec` and `patch_call_spec` cover the extracted span layout and recursive fixup steps. `Runtime.DecodedPlan.SourceAt` states the invariant for the full source compiler and `root_stage_exact` relates decoded stages to source call-depth semantics. The interner and whole compiler driver must establish that invariant for the public entry. |
+| Scoped rows and term operations | `Runtime.Term.resolve_spec` verifies native scoped view resolution with credit accounting. The extracted answer column merge, hide, and transport steps have transfer laws against the symbolic row denotation. The unification phase semantics and the whole native answer job's refinement remain open. |
+| Demand tables and scheduling | Indexed tables publish retained rows and send delta deliveries in one FIFO queue. The scheduler uses extracted reader cursor, join prefix, ticket, and completion checks. Compiled conjunctions can use the head index with variable and missing-column wildcards. `Runtime.DecodedPlan.root_matches_epoch_reference` uses source decoding, support, and service witnesses. `completed_report_exact` uses a closed, supported snapshot. The runtime refinement must establish those witnesses for actual publication and completion, and still needs the implication from reference termination to runtime termination. |
+
+## Earlier implementation evidence
+
+The following evidence concerns the depth-round runtime and mathematical
+fragments. The source query path above runs through the graph agenda.
 
 | Spec | Executable path | Correctness and resource evidence |
 | --- | --- | --- |

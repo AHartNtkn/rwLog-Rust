@@ -315,7 +315,7 @@ pub fn check<'a>(
     Ok(machine)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-adapters"))]
 mod tests {
     use super::*;
     use crate::{

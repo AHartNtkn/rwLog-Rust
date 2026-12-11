@@ -1,5 +1,7 @@
 import RwLogVerified
 import RwLog.Naive.Correct
+import RwLogAnswers.Model
+import RwLogAnswers.MergeTrace
 
 /-- info: 'RwLogVerified.round_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.round_spec
@@ -1835,3 +1837,36 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.SparseGuarded.ProgressAt.complete_charges' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SparseGuarded.ProgressAt.complete_charges
+
+/-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
+
+/-- info: 'RwLogVerified.Runtime.Term.resume_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resume_spec
+
+/-- info: 'RwLogVerified.Runtime.Term.Model.insert' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.Model.insert
+
+/-- info: 'RwLogAnswers.MergeTrace.exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.MergeTrace.exact
+
+/-- info: 'RwLogAnswers.join_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.join_exact
+
+/-- info: 'RwLogVerified.GraphLowering.SpanAt.source_encoded' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphLowering.SpanAt.source_encoded
+
+/-- info: 'RwLogVerified.GraphLowering.emit_span_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphLowering.emit_span_spec
+
+/-- info: 'RwLogVerified.RuntimeAgenda.dispatch_ticket_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAgenda.dispatch_ticket_spec
+
+/-- info: 'RwLogVerified.RuntimeAgenda.classify_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAgenda.classify_spec
+
+/-- info: 'RwLogVerified.Runtime.Guard.classify_refuted_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.classify_refuted_spec
+
+/-- info: 'RwLogVerified.Runtime.Guard.ground_sort_reads_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.ground_sort_reads_spec

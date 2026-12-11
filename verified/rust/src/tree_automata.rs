@@ -1,5 +1,6 @@
 //! Validated deterministic bottom-up automata for source symbols and applications.
 
+#[cfg(feature = "legacy-adapters")]
 use crate::store::{Node, Store, TermId};
 
 const MAX_STATES: usize = isize::MAX as usize / usize::BITS as usize;
@@ -91,9 +92,15 @@ pub fn validate<'a>(
 }
 
 pub(crate) fn parts(machine: Machine<'_>) -> (&[SymbolRow], usize, &[usize], &[bool]) {
-    (machine.symbols, machine.default, machine.application, machine.accepting)
+    (
+        machine.symbols,
+        machine.default,
+        machine.application,
+        machine.accepting,
+    )
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub(crate) struct OwnedMachine {
     symbols: Vec<SymbolRow>,
     default: usize,
@@ -101,6 +108,7 @@ pub(crate) struct OwnedMachine {
     accepting: Vec<bool>,
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn snapshot_symbols(symbols: &[SymbolRow]) -> Vec<SymbolRow> {
     let mut copied = Vec::new();
     let mut index = 0;
@@ -115,6 +123,7 @@ fn snapshot_symbols(symbols: &[SymbolRow]) -> Vec<SymbolRow> {
     copied
 }
 
+#[cfg(feature = "legacy-adapters")]
 impl OwnedMachine {
     pub(crate) fn snapshot(machine: Machine<'_>) -> Self {
         Self {
@@ -135,6 +144,7 @@ impl OwnedMachine {
     }
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn symbol_state(rows: &[SymbolRow], default: usize, symbol: u32) -> usize {
     let mut index = 0;
     while index < rows.len() {
@@ -151,6 +161,7 @@ pub(crate) fn application_state(rows: &[usize], states: usize, left: usize, righ
     rows[left * states + right]
 }
 
+#[cfg(feature = "legacy-adapters")]
 impl Machine<'_> {
     pub(crate) fn transition_symbol(self, symbol: u32) -> usize {
         symbol_state(self.symbols, self.default, symbol)
@@ -161,6 +172,7 @@ impl Machine<'_> {
     }
 }
 
+#[cfg(feature = "legacy-adapters")]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub enum TermError {
     Malformed,
@@ -168,6 +180,7 @@ pub enum TermError {
     DepthLimit,
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn run(
     machine: Machine<'_>,
     arena: &mut Store,
@@ -214,6 +227,7 @@ fn run(
 
 /// Decide membership for a ground term with a bounded number of Store
 /// inspections. Each symbol visit searches at most the checked symbol count.
+#[cfg(feature = "legacy-adapters")]
 pub fn accepts(
     machine: Machine<'_>,
     arena: &mut Store,
@@ -374,7 +388,7 @@ pub fn reachable_states(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-adapters"))]
 mod tests {
     use super::*;
 

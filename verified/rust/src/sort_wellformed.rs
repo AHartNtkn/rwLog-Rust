@@ -1,8 +1,11 @@
-//! Check the source sort condition before starting a structurally checked search.
+//! Check the source sort condition against a supplied finite certificate.
 
+#[cfg(feature = "legacy-adapters")]
 use crate::{
     eval::{Expr, Unfolding},
     search::{Search, SearchInit},
+};
+use crate::{
     sort_automata::CheckError,
     sort_decision::Declaration,
     sort_mutual_automata::{Candidate, DeclarationColumn},
@@ -31,6 +34,7 @@ pub enum Failure {
     Capacity,
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub enum Startup {
     Checked(SearchInit),
     IllFormed(Unfolding, Expr),
@@ -150,6 +154,7 @@ pub fn check(
     ))
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub fn start(
     unfolding: Unfolding,
     query: Expr,
@@ -164,7 +169,7 @@ pub fn start(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-adapters"))]
 mod tests {
     use super::*;
     use crate::{

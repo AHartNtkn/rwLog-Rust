@@ -23,5 +23,6 @@ lake build --wfail
 
 The Lean toolchain and mathlib revision are pinned in the project files.
 
-The Rust reference implementation uses the same semantics. See its
+The Rust runtime accepts symbolic source queries and advances them over a
+shared relational graph. See its
 [build, run, and verification instructions](verified/README.md).

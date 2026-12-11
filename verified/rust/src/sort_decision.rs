@@ -1,5 +1,6 @@
 //! Decide ground source sorts and disequality in declaration order.
 
+#[cfg(feature = "legacy-adapters")]
 use crate::{
     finite_plan::ground,
     store::{Node, Store, Tbl, TermId},
@@ -21,6 +22,7 @@ pub struct Declaration {
     pub default: Option<DefaultCase>,
 }
 
+#[cfg(feature = "legacy-adapters")]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub enum GroundDecision {
     Decided(bool),
@@ -28,6 +30,7 @@ pub enum GroundDecision {
 }
 
 // Copying the spine's child identifiers does not expand its subtrees.
+#[cfg(feature = "legacy-adapters")]
 fn spine(arena: &mut Store, mut term: TermId) -> Option<(u32, Vec<TermId>)> {
     let mut reversed = Vec::new();
     loop {
@@ -42,6 +45,7 @@ fn spine(arena: &mut Store, mut term: TermId) -> Option<(u32, Vec<TermId>)> {
     }
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub(crate) fn declaration(sorts: &[Declaration], name: u32) -> Option<&Declaration> {
     let mut index = 0;
     while index < sorts.len() {
@@ -53,6 +57,7 @@ pub(crate) fn declaration(sorts: &[Declaration], name: u32) -> Option<&Declarati
     None
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub(crate) fn case_of(cases: &[Case], constructor: u32, arity: usize) -> Option<&Case> {
     let mut index = 0;
     while index < cases.len() {
@@ -65,6 +70,7 @@ pub(crate) fn case_of(cases: &[Case], constructor: u32, arity: usize) -> Option<
     None
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub(crate) fn is_excluded(keys: &[(u32, usize)], constructor: u32, arity: usize) -> bool {
     let mut index = 0;
     while index < keys.len() {
@@ -77,6 +83,7 @@ pub(crate) fn is_excluded(keys: &[(u32, usize)], constructor: u32, arity: usize)
     false
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn default_children(
     arena: &mut Store,
     sorts: &[Declaration],
@@ -92,6 +99,7 @@ fn default_children(
         && default_children(arena, sorts, reversed, name, next)
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn check_requirement(
     arena: &mut Store,
     sorts: &[Declaration],
@@ -104,6 +112,7 @@ fn check_requirement(
     }
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn explicit_children(
     arena: &mut Store,
     sorts: &[Declaration],
@@ -119,6 +128,7 @@ fn explicit_children(
         && explicit_children(arena, sorts, reversed, required, child + 1)
 }
 
+#[cfg(feature = "legacy-adapters")]
 fn member(arena: &mut Store, sorts: &[Declaration], name: u32, term: TermId) -> bool {
     let Some(decl) = declaration(sorts, name) else {
         return false;
@@ -142,6 +152,7 @@ fn member(arena: &mut Store, sorts: &[Declaration], name: u32, term: TermId) -> 
     }
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub(crate) fn valid_ground(arena: &mut Store, term: TermId) -> bool {
     if arena.inspect(term).is_none() {
         return false;
@@ -150,6 +161,7 @@ pub(crate) fn valid_ground(arena: &mut Store, term: TermId) -> bool {
     ground(arena, term)
 }
 
+#[cfg(feature = "legacy-adapters")]
 pub fn contains(
     arena: &mut Store,
     sorts: &[Declaration],
@@ -164,6 +176,7 @@ pub fn contains(
 
 /// A unary constructor names a sort. A binary constructor has a meaning
 /// only when its code is the designated source disequality symbol.
+#[cfg(feature = "legacy-adapters")]
 pub fn holds(
     arena: &mut Store,
     sorts: &[Declaration],
@@ -188,7 +201,7 @@ pub fn holds(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-adapters"))]
 mod tests {
     use super::*;
 

@@ -1,5 +1,5 @@
 name = "RwLogVerified"
-defaultTargets = ["RwlogCore", "RwLogVerified", "AxiomAudit"]
+defaultTargets = ["RwlogCore", "RwlogTerm", "RwlogGraph", "RwlogAnswers", "RwlogAgenda", "RwlogSorts", "RwLogAnswers", "RwLogVerified", "AxiomAudit"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -20,6 +20,37 @@ subDir = "backends/lean"
 [[lean_lib]]
 name = "RwlogCore"
 globs = ["RwlogCore.+"]
+
+# Focused extraction from the modular Rust term crate.
+[[lean_lib]]
+name = "RwlogTerm"
+globs = ["RwlogTerm.+"]
+
+# Focused extraction of graph instruction emission.
+[[lean_lib]]
+name = "RwlogGraph"
+globs = ["RwlogGraph.+"]
+
+# Focused extraction of the modular Rust answer column operations.
+[[lean_lib]]
+name = "RwlogAnswers"
+globs = ["RwlogAnswers.+"]
+
+# Symbolic answer denotation and transfer theorems.
+[[lean_lib]]
+name = "RwLogAnswers"
+srcDir = "../runtime/answers/lean"
+globs = ["RwLogAnswers.+"]
+
+# Focused extraction of the live Rust agenda arithmetic.
+[[lean_lib]]
+name = "RwlogAgenda"
+globs = ["RwlogAgenda.+"]
+
+# Focused extraction of the guard classification and transition kernels.
+[[lean_lib]]
+name = "RwlogSorts"
+globs = ["RwlogSorts.+"]
 
 [[lean_lib]]
 name = "RwLogVerified"

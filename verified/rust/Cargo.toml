@@ -6,6 +6,10 @@ edition = "2021"
 [lib]
 path = "src/lib.rs"
 
+[features]
+default = ["legacy-adapters"]
+legacy-adapters = []
+
 [workspace]
 
 # Aeneas models integer overflow as a panic. Every theorem proves the code does
