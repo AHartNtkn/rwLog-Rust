@@ -109,3 +109,7 @@ import RwLog.Optimized.MacroTree.TopDownRelabel.Lower
 import RwLog.Optimized.MsoTree.MarkedComparison
 
 import RwLog.Optimized.MacroTree.WeightedTree
+
+import RwLog.Optimized.MsoTree.OutputSize
+import RwLog.Optimized.MacroTree.WeightedHistogramUnit
+import RwLog.Optimized.MacroTree.RankedTermTable

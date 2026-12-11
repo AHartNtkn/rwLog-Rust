@@ -1231,3 +1231,72 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MacroTree.WeightedTree.all_accepted_zero_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.all_accepted_zero_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.discover_eq_saturate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.discover_eq_saturate
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.hasNonzeroDiscovered_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.hasNonzeroDiscovered_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.compile_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.compile_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.markActual_accepted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.markActual_accepted
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.activeVertices_evaluated' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.activeVertices_evaluated
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.markTally_activeSize' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.markTally_activeSize
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.total_eq_size_difference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.total_eq_size_difference
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.hasSizeDifference_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.hasSizeDifference_exact
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.activeSize_evaluateTree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.activeSize_evaluateTree
+
+/-- info: 'RwLog.Optimized.MsoTree.OutputSize.hasSizeDifference_evaluateTree_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.OutputSize.hasSizeDifference_evaluateTree_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.histogram_balanced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.histogram_balanced
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.histogram_reachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.histogram_reachable
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.Reachable.slot' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.Reachable.slot
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.histogram_weight_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.histogram_weight_exact
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.accepted_zero_has_histogram' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.accepted_zero_has_histogram
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.unit_histogram_of_balanced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.unit_histogram_of_balanced
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.unit_accepted_zero_iff_histogram' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.unit_accepted_zero_iff_histogram
+
+/-- info: 'RwLog.Optimized.MacroTree.WeightedTree.unit_accepted_zero_iff_balance_weight' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.WeightedTree.unit_accepted_zero_iff_balance_weight
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_symbols' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_symbols
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_sorted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_sorted
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_accepting' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_accepting
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_application' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_application
+
+/-- info: 'RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_symbol_encoded' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MacroTree.Separated.Alphabet.rankedTermTable_symbol_encoded
