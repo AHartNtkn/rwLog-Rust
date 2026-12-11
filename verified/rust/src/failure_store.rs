@@ -118,6 +118,10 @@ impl FailureStore {
         })
     }
 
+    pub(crate) fn watch_evidence(&self) -> &[Evidence] {
+        &self.lemmas
+    }
+
     /// The original captured query remains available for ordinary evaluation.
     pub fn snapshot(&self) -> Snapshot<'_> {
         self.captured.snapshot()
@@ -145,6 +149,14 @@ impl FailureStore {
         Probe {
             charged: 1 + checked.charged,
             ..checked
+        }
+    }
+
+    pub(crate) fn clause_at(&self, slot: usize) -> Option<&Evidence> {
+        if slot < self.lemmas.len() {
+            Some(&self.lemmas[slot])
+        } else {
+            None
         }
     }
 

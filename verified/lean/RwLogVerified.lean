@@ -151,3 +151,21 @@ import RwLogVerified.ContextCompare
 import RwLogVerified.CanonicalMap.Join
 
 import RwLogVerified.ProductiveEntry
+
+import RwLogVerified.SearchMigration
+
+import RwLogVerified.FailureWatch
+
+import RwLogVerified.CanonicalCodec
+
+import RwLogVerified.ContextSource
+
+import RwLogVerified.CardinalityGenerate
+
+import RwLogVerified.ContextSourceEntry
+
+import RwLogVerified.GuardedSource
+
+import RwLogVerified.FailureConflict
+
+import RwLogVerified.FunctionalSource

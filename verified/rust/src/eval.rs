@@ -228,6 +228,21 @@ pub struct Unfolding {
 }
 
 impl Unfolding {
+    pub(crate) fn observe_context(
+        &mut self,
+        query: &Expr,
+        record_limit: usize,
+        allowance: usize,
+    ) -> crate::context_source::Report {
+        crate::context_source::run(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            record_limit,
+            allowance,
+        )
+    }
+
     pub fn new(arena: Store, definitions: Vec<Expr>) -> Self {
         Self {
             definitions,
@@ -843,9 +858,28 @@ impl Unfolding {
         (witness, self)
     }
 
+    /// Execute a bounded operation on ground terms in this source snapshot.
+    /// Recover the cached definitions and arena with either result.
+    pub fn execute_codec(
+        mut self,
+        ranks: &[u32],
+        limits: crate::canonical_map::Limits,
+        request: crate::canonical_codec::Request,
+    ) -> (
+        Result<crate::canonical_codec::Answer, crate::canonical_map::Error>,
+        Self,
+    ) {
+        let result = crate::canonical_codec::execute(&mut self.arena, ranks, limits, request);
+        (result, self)
+    }
+
     /// Arena operations charged so far.
     pub fn ticks(&self) -> u64 {
         self.arena.ticks()
+    }
+
+    pub(crate) fn same_query(&mut self, left: &Expr, right: &Expr) -> bool {
+        crate::revision_reuse::same_expr(&mut self.arena, left, right)
     }
 
     pub(crate) fn copy_answer_arena(&self) -> Store {

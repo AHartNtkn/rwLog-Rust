@@ -282,6 +282,21 @@ def Excludes (nm : Option Nat → Sym) (P : Program) (q : Rel) (mask : Pins) (gr
   levelPairs P grade.val q ∩ {pair | ∃ v, Mask.Accepts (pins mask) v ∧
     FailureReplaySource.observe (atomName nm) v = pair} = ∅
 
+/-- An admitted lemma entails the exact bounded exclusion whenever the
+request keeps every premise and stays within the checked source grade. -/
+theorem applicable_excludes (hnm : Function.Injective nm) {s : source_failures.SourceFailures}
+    {P : Program} {q : Rel} (hs : At nm names P q s) {entry : failure_session.Evidence}
+    (he : entry ∈ s.lemmas.lemmas.val) {mask : Pins} {grade : Usize}
+    (hf : FailureStore.Fits mask grade entry) : Excludes nm P q mask grade := by
+  obtain ⟨snapshot, hcompiled, hstore⟩ := hs.source
+  have bridge := FailureReplaySource.compile_sourceBridge
+    (fun _ _ => decode_code (nm := nm)) (atomName_injective hnm) P q 0 hcompiled
+  obtain ⟨ex, _, hm, hg⟩ := FailureSession.view_at hstore.table (hstore.checked entry he)
+  have accepted : Optimized.FailureReplay.checkReuse ex (pins mask) grade.val = true := by
+    rw [Optimized.FailureReplay.checkReuse_exact, hm, hg]
+    exact hf
+  exact Optimized.FailureReplay.checkReuse_source_empty bridge accepted
+
 theorem probe_spec (hnm : Function.Injective nm) (s : source_failures.SourceFailures) (P : Program)
     (q : Rel) (mask : Pins) (grade fuel : Usize) (hs : At nm names P q s) :
     s.probe mask grade fuel ⦃ report =>
@@ -373,5 +388,21 @@ theorem probe_query_spec (hnm : Function.Injective nm) (s : source_failures.Sour
       refine ⟨hnext, hsession, rfl, hb, hex.symm, hq', ?_, hq'.symm ▸ hemp⟩
       have hb' := hp.budget
       scalar_tac
+
+/-- The original premise mask of an admitted slot excludes every covered
+source pair at a requested grade within its checked allowance. -/
+theorem selected_clause_excludes (hnm : Function.Injective nm) {s : source_failures.SourceFailures}
+    {P : Program} {q : Rel} (hs : At nm names P q s) (slot grade : Usize)
+    {entry : failure_session.Evidence} (he : s.lemmas.lemmas.val[slot.val]? = some entry)
+    (hg : grade.val ≤ entry.grade.val) : Excludes nm P q entry.mask grade := by
+  obtain ⟨snapshot, hcompiled, hstore⟩ := hs.source
+  have bridge := FailureReplaySource.compile_sourceBridge
+    (fun _ _ => decode_code (nm := nm)) (atomName_injective hnm) P q 0 hcompiled
+  obtain ⟨ex, _, hmask, hgrade⟩ := FailureSession.view_at hstore.table
+    (hstore.checked entry (List.mem_of_getElem? he))
+  have accepted : Optimized.FailureReplay.checkReuse ex (pins entry.mask) grade.val = true := by
+    rw [Optimized.FailureReplay.checkReuse_exact, hmask, hgrade]
+    exact ⟨hg, fun _ _ h => h⟩
+  exact Optimized.FailureReplay.checkReuse_source_empty bridge accepted
 
 end RwLogVerified.SourceFailures

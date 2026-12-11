@@ -24,7 +24,7 @@ enum Attempt {
     WorkLimit,
 }
 
-fn count_nodes(query: &Expr, cap: usize) -> Option<usize> {
+pub(crate) fn count_nodes(query: &Expr, cap: usize) -> Option<usize> {
     if cap == 0 {
         return None;
     }

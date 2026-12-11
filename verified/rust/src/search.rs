@@ -116,6 +116,17 @@ fn finish_round(
 }
 
 impl Search {
+    /// Try the checked unary source plan for the current query. The same
+    /// cursor remains available for ordinary unfolding after a refusal.
+    pub fn observe_context(
+        &mut self,
+        record_limit: usize,
+        allowance: usize,
+    ) -> crate::context_source::Report {
+        self.unfolding
+            .observe_context(&self.query, record_limit, allowance)
+    }
+
     pub fn new(unfolding: Unfolding, query: Expr) -> Self {
         let flags = unfolding.infer_productivity();
         Self {
@@ -564,6 +575,8 @@ impl Search {
         self.unfolding
     }
 }
+
+pub mod migration;
 
 #[cfg(test)]
 mod tests {
@@ -1179,6 +1192,47 @@ mod tests {
                 answers: Answers::Cons(..),
                 ..
             }
+        ));
+    }
+}
+
+#[cfg(test)]
+mod context_source_tests {
+    use super::*;
+    use crate::{
+        context_source::{Outcome, Refusal},
+        span::Span,
+        store::Store,
+    };
+
+    #[test]
+    fn compressed_source_observation_keeps_the_live_search_cursor() {
+        let mut arena = Store::new();
+        let x = arena.alloc(Node::V0);
+        let nil = arena.alloc(Node::Nil);
+        let atom = arena.alloc(Node::Sym(7));
+        let extended = arena.alloc(Node::App(atom, x));
+        let definitions = vec![Expr::Span(Span {
+            l: x,
+            r: extended,
+            c: nil,
+        })];
+        let query = Expr::And(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
+        let mut cursor = Search::new(Unfolding::new(arena, definitions), query);
+        let before = cursor.unfolding.ticks();
+        let refused = cursor.observe_context(0, 32);
+        assert!(matches!(
+            refused.outcome,
+            Outcome::Refused(Refusal::RecordLimit)
+        ));
+        assert_eq!(cursor.unfolding.ticks(), before);
+        let result = cursor.observe_context(1, 2);
+        assert!(matches!(result.outcome, Outcome::Graph(_)));
+        assert_eq!(cursor.unfolding.ticks() - before, 5);
+        assert_eq!(cursor.depth, 0);
+        assert!(matches!(
+            cursor.advance_pinned(),
+            SearchStep::Emitted { depth: 0, .. }
         ));
     }
 }

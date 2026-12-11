@@ -1118,7 +1118,7 @@ def word_grammar.Report.classify_output
   word_automata.Intersection.classify self.language self.alphabet arena output
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::classify_word_output]:
-    Source: 'src/eval.rs', lines 362:4-368:5 -/
+    Source: 'src/eval.rs', lines 377:4-383:5 -/
 def eval.Unfolding.classify_word_output
   (self : eval.Unfolding) (report : word_grammar.Report)
   (output : store.TermId) :
@@ -1281,7 +1281,7 @@ def recurrence_plan.Summary.contains_ground
   else ok (recurrence_plan.Membership.Decided false, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::classify_recurrence_pair]:
-    Source: 'src/eval.rs', lines 324:4-332:5 -/
+    Source: 'src/eval.rs', lines 339:4-347:5 -/
 def eval.Unfolding.classify_recurrence_pair
   (self : eval.Unfolding) (summary : recurrence_plan.Summary)
   (left : store.TermId) (right : store.TermId) (conversion_limit : Std.Usize) :
@@ -1514,7 +1514,7 @@ def recurrence_plan.Summary.materialize
   else ok (recurrence_plan.Materialization.Outside, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::materialize_recurrence_pair]:
-    Source: 'src/eval.rs', lines 334:4-341:5 -/
+    Source: 'src/eval.rs', lines 349:4-356:5 -/
 def eval.Unfolding.materialize_recurrence_pair
   (self : eval.Unfolding) (summary : recurrence_plan.Summary)
   (right : Std.Usize) (conversion_limit : Std.Usize) :
@@ -1709,7 +1709,7 @@ def word_pair_source.Report.contains
   word_pair.Report.contains r arena left right
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::contains_word_pair]:
-    Source: 'src/eval.rs', lines 423:4-430:5 -/
+    Source: 'src/eval.rs', lines 438:4-445:5 -/
 def eval.Unfolding.contains_word_pair
   (self : eval.Unfolding) (report : word_pair_source.Report)
   (left : store.TermId) (right : store.TermId) :
@@ -2153,7 +2153,7 @@ def productivity_infer.infer
   productivity_infer.infer_loop definitions flags count
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::infer_productivity]:
-    Source: 'src/eval.rs', lines 291:4-293:5
+    Source: 'src/eval.rs', lines 306:4-308:5
     Visibility: public -/
 def eval.Unfolding.infer_productivity
   (self : eval.Unfolding) : Result (alloc.vec.Vec Bool) := do
@@ -2161,7 +2161,7 @@ def eval.Unfolding.infer_productivity
   productivity_infer.infer s
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::new]:
-    Source: 'src/search.rs', lines 119:4-127:5
+    Source: 'src/search.rs', lines 130:4-138:5
     Visibility: public -/
 def search.Search.new
   (unfolding : eval.Unfolding) (query : eval.Expr) : Result search.Search := do
@@ -2594,7 +2594,7 @@ def word_grammar.try_report
         | eval.Expr.Call _ => ok (word_grammar.Compilation.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_report]:
-    Source: 'src/eval.rs', lines 344:4-360:5 -/
+    Source: 'src/eval.rs', lines 359:4-375:5 -/
 def eval.Unfolding.try_word_report
   (self : eval.Unfolding) (query : eval.Expr) (symbols : word_plan.WordSymbols)
   (states : Slice Std.Usize) (state_capacity : Std.Usize) :
@@ -2903,7 +2903,7 @@ def source_validation.check
   else ok (false, arena3)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::validate_source]:
-    Source: 'src/eval.rs', lines 647:4-662:5
+    Source: 'src/eval.rs', lines 662:4-677:5
     Visibility: public -/
 def eval.Unfolding.validate_source
   (self : eval.Unfolding) (query : eval.Expr) :
@@ -3058,7 +3058,7 @@ def word_pair_source.try_report
       ok (word_pair_source.Compilation.StateLimit, arena2)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_pair_report]:
-    Source: 'src/eval.rs', lines 370:4-388:5 -/
+    Source: 'src/eval.rs', lines 385:4-403:5 -/
 def eval.Unfolding.try_word_pair_report
   (self : eval.Unfolding) (query : eval.Expr) (states : Slice Std.Usize)
   (symbols : word_plan.WordSymbols) (row_capacity : Std.Usize)
@@ -3445,7 +3445,7 @@ def boolean_union_plan.try_product
       (alloc.vec.Vec.new finite_factors.BoolDomain)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_product]:
-    Source: 'src/eval.rs', lines 432:4-447:5 -/
+    Source: 'src/eval.rs', lines 447:4-462:5 -/
 def eval.Unfolding.try_boolean_product
   (self : eval.Unfolding) (query : eval.Expr) (symbols : finite_source.Symbols)
   (inputs : Std.Usize) (coordinate_capacity : Std.Usize) :
@@ -3634,7 +3634,7 @@ def recurrence_plan.try_summary
       | eval.Expr.Call _ => ok (recurrence_plan.Compilation.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_recurrence_report]:
-    Source: 'src/eval.rs', lines 313:4-322:5 -/
+    Source: 'src/eval.rs', lines 328:4-337:5 -/
 def eval.Unfolding.try_recurrence_report
   (self : eval.Unfolding) (query : eval.Expr)
   (symbols : recurrence_plan.Symbols) (stride_limit : Std.Usize) :
@@ -4913,7 +4913,7 @@ def prefix_triangle.try_join
   | eval.Expr.Call _ => ok (prefix_triangle.Outcome.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_indexed_triangle]:
-    Source: 'src/eval.rs', lines 739:4-748:5 -/
+    Source: 'src/eval.rs', lines 754:4-763:5 -/
 def eval.Unfolding.try_indexed_triangle
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize)
   (record_capacity : Std.Usize) :
@@ -5677,7 +5677,7 @@ def separator_source.try_path
   else ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_separator_plan]:
-    Source: 'src/eval.rs', lines 751:4-759:5 -/
+    Source: 'src/eval.rs', lines 766:4-774:5 -/
 def eval.Unfolding.try_separator_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (limits : separator_source.Limits) :
@@ -5988,7 +5988,7 @@ def nonlinear_closure.try_close
       | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_nonlinear_plan]:
-    Source: 'src/eval.rs', lines 717:4-725:5 -/
+    Source: 'src/eval.rs', lines 732:4-740:5 -/
 def eval.Unfolding.try_nonlinear_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -6689,7 +6689,7 @@ def word_pair_union.Report.contains
   word_pair_union.Report.contains_loop self arena left right 0#usize
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::contains_word_pair_union]:
-    Source: 'src/eval.rs', lines 414:4-421:5 -/
+    Source: 'src/eval.rs', lines 429:4-436:5 -/
 def eval.Unfolding.contains_word_pair_union
   (self : eval.Unfolding) (report : word_pair_union.Report)
   (left : store.TermId) (right : store.TermId) :
@@ -6993,7 +6993,7 @@ def word_pair_union_source.try_report
         { visited := i, attempted := i1 }), arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_pair_union_report]:
-    Source: 'src/eval.rs', lines 390:4-412:5 -/
+    Source: 'src/eval.rs', lines 405:4-427:5 -/
 def eval.Unfolding.try_word_pair_union_report
   (self : eval.Unfolding) (query : eval.Expr) (states : Slice Std.Usize)
   (symbols : word_plan.WordSymbols) (limits : word_pair_union_source.Limits) :
@@ -7877,192 +7877,156 @@ def boolean_union_solver.try_decide
       ok ((finite_source.Decision.Unsupported, boolean_union_solver.NO_WORK),
         arena)
 
-/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Symbols}::clone]:
-    Source: 'src/canonical_map.rs', lines 10:9-10:14
-    Visibility: public -/
-def canonical_map.Symbols.Insts.CoreCloneClone.clone
-  (self : canonical_map.Symbols) : Result canonical_map.Symbols := do
-  ok self
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Symbols}]
-    Source: 'src/canonical_map.rs', lines 10:9-10:14 -/
-@[reducible]
-def canonical_map.Symbols.Insts.CoreCloneClone : core.clone.Clone
-  canonical_map.Symbols := {
-  clone := canonical_map.Symbols.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Symbols}]
-    Source: 'src/canonical_map.rs', lines 10:16-10:20 -/
-@[reducible]
-def canonical_map.Symbols.Insts.CoreMarkerCopy : core.marker.Copy
-  canonical_map.Symbols := {
-  cloneInst := canonical_map.Symbols.Insts.CoreCloneClone
-}
-
-/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Limits}::clone]:
-    Source: 'src/canonical_map.rs', lines 17:9-17:14
-    Visibility: public -/
-def canonical_map.Limits.Insts.CoreCloneClone.clone
-  (self : canonical_map.Limits) : Result canonical_map.Limits := do
-  ok self
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Limits}]
-    Source: 'src/canonical_map.rs', lines 17:9-17:14 -/
-@[reducible]
-def canonical_map.Limits.Insts.CoreCloneClone : core.clone.Clone
-  canonical_map.Limits := {
-  clone := canonical_map.Limits.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Limits}]
-    Source: 'src/canonical_map.rs', lines 17:16-17:20 -/
-@[reducible]
-def canonical_map.Limits.Insts.CoreMarkerCopy : core.marker.Copy
-  canonical_map.Limits := {
-  cloneInst := canonical_map.Limits.Insts.CoreCloneClone
-}
-
-/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Entry}::clone]:
-    Source: 'src/canonical_map.rs', lines 31:9-31:14
-    Visibility: public -/
-def canonical_map.Entry.Insts.CoreCloneClone.clone
-  (self : canonical_map.Entry) : Result canonical_map.Entry := do
-  ok self
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Entry}]
-    Source: 'src/canonical_map.rs', lines 31:9-31:14 -/
-@[reducible]
-def canonical_map.Entry.Insts.CoreCloneClone : core.clone.Clone
-  canonical_map.Entry := {
-  clone := canonical_map.Entry.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Entry}]
-    Source: 'src/canonical_map.rs', lines 31:16-31:20 -/
-@[reducible]
-def canonical_map.Entry.Insts.CoreMarkerCopy : core.marker.Copy
-  canonical_map.Entry := {
-  cloneInst := canonical_map.Entry.Insts.CoreCloneClone
-}
-
-/-- [rwlog_core::canonical_map::WORD_BYTES]
-    Source: 'src/canonical_map.rs', lines 44:0-44:51 -/
-@[global_simps, irreducible]
-def canonical_map.WORD_BYTES : Result Std.Usize := do
-  let i ← lift (UScalar.cast .Usize core.num.Usize.BITS)
-  i / 8#usize
-
-/-- [rwlog_core::canonical_map::MAX_ROWS]
-    Source: 'src/canonical_map.rs', lines 45:0-45:63 -/
-@[global_simps, irreducible]
-def canonical_map.MAX_ROWS : Result Std.Usize := do
-  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
-  let i1 ← canonical_map.WORD_BYTES
-  let i2 ← 4#usize * i1
-  i / i2
-
-/-- [rwlog_core::canonical_map::MAX_DEPTH]
-    Source: 'src/canonical_map.rs', lines 46:0-46:29 -/
-@[global_simps, irreducible]
-def canonical_map.MAX_DEPTH : Std.Usize := 128#usize
-
-/-- [rwlog_core::canonical_map::MAX_TICKS]
-    Source: 'src/canonical_map.rs', lines 47:0-47:56 -/
-@[global_simps, irreducible]
-def canonical_map.MAX_TICKS : Result Std.U64 := do
-  let i ← core.num.Usize.MAX - 100#usize
-  let i1 ← i / 40#usize
-  ok (UScalar.cast .U64 i1)
-
-/-- [rwlog_core::canonical_map::rank]:
-    Source: 'src/canonical_map.rs', lines 49:0-56:1 -/
-def canonical_map.rank
-  (ranks : Slice Std.U32) (symbol : Std.U32) :
-  Result (core.result.Result Std.U32 canonical_map.Error)
+/-- [rwlog_core::canonical_map::pair_values]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 554:4-559:5 -/
+@[rust_loop_body]
+def canonical_map.pair_values_loop.body
+  (joined : Slice canonical_map.JoinedEntry) (pair : store.TermId)
+  (arena : store.Store) (rows : alloc.vec.Vec canonical_map.Entry) :
+  Result (ControlFlow (store.Store × (alloc.vec.Vec canonical_map.Entry))
+    ((alloc.vec.Vec canonical_map.Entry) × store.Store))
   := do
-  let index ← lift (UScalar.cast .Usize symbol)
-  let i := Slice.len ranks
-  if index < i
-  then let i1 ← Slice.index_usize ranks index
-       ok (core.result.Result.Ok i1)
-  else ok (core.result.Result.Err canonical_map.Error.UnmappedSymbol)
+  let i := alloc.vec.Vec.len rows
+  let i1 := Slice.len joined
+  if i < i1
+  then
+    let i2 := alloc.vec.Vec.len rows
+    let row ← Slice.index_usize joined i2
+    let («prefix», arena1) ←
+      store.Store.alloc arena (store.Node.App pair row.left)
+    let (value, arena2) ←
+      store.Store.alloc arena1 (store.Node.App «prefix» row.right)
+    let rows1 ←
+      alloc.vec.Vec.push rows ({ key := row.key, value } : canonical_map.Entry)
+    ok (cont (arena2, rows1))
+  else ok (done (rows, arena))
 
-/-- [rwlog_core::store::{rwlog_core::store::Store}::ticks]:
-    Source: 'src/store.rs', lines 130:4-132:5
-    Visibility: public -/
-def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
-  ok self.ticks
-
-/-- [rwlog_core::canonical_map::check_limits]:
-    Source: 'src/canonical_map.rs', lines 58:0-67:1 -/
-def canonical_map.check_limits
-  (arena : store.Store) (limits : canonical_map.Limits) :
-  Result (core.result.Result Unit canonical_map.Error)
+/-- [rwlog_core::canonical_map::pair_values]: loop 0:
+    Source: 'src/canonical_map.rs', lines 554:4-559:5 -/
+@[rust_loop]
+def canonical_map.pair_values_loop
+  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
+  (pair : store.TermId) (rows : alloc.vec.Vec canonical_map.Entry) :
+  Result ((alloc.vec.Vec canonical_map.Entry) × store.Store)
   := do
-  let spent ← store.Store.impl.ticks arena
-  let i ← canonical_map.MAX_ROWS
-  if limits.rows > i
-  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+  loop
+    (fun (arena1, rows1) => canonical_map.pair_values_loop.body joined pair
+      arena1 rows1)
+    (arena, rows)
+
+/-- [rwlog_core::canonical_map::pair_values]:
+    Source: 'src/canonical_map.rs', lines 552:0-561:1 -/
+@[reducible]
+def canonical_map.pair_values
+  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
+  (pair : store.TermId) :
+  Result ((alloc.vec.Vec canonical_map.Entry) × store.Store)
+  := do
+  canonical_map.pair_values_loop arena joined pair (alloc.vec.Vec.new
+    canonical_map.Entry)
+
+/-- [rwlog_core::canonical_map::encode_rows]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 357:4-364:5 -/
+@[rust_loop_body]
+def canonical_map.encode_rows_loop.body
+  (rows : Slice canonical_map.Entry) (cons : store.TermId)
+  (pair : store.TermId) (arena : store.Store) (result : store.TermId)
+  (remaining : Std.Usize) :
+  Result (ControlFlow (store.Store × store.TermId × Std.Usize) (store.Store
+    × store.TermId))
+  := do
+  if remaining != 0#usize
+  then
+    let remaining1 ← remaining - 1#usize
+    let row ← Slice.index_usize rows remaining1
+    let (pair_prefix, arena1) ←
+      store.Store.alloc arena (store.Node.App pair row.key)
+    let (entry, arena2) ←
+      store.Store.alloc arena1 (store.Node.App pair_prefix row.value)
+    let (cons_prefix, arena3) ←
+      store.Store.alloc arena2 (store.Node.App cons entry)
+    let (result1, arena4) ←
+      store.Store.alloc arena3 (store.Node.App cons_prefix result)
+    ok (cont (arena4, result1, remaining1))
+  else ok (done (arena, result))
+
+/-- [rwlog_core::canonical_map::encode_rows]: loop 0:
+    Source: 'src/canonical_map.rs', lines 357:4-364:5 -/
+@[rust_loop]
+def canonical_map.encode_rows_loop
+  (arena : store.Store) (rows : Slice canonical_map.Entry)
+  (cons : store.TermId) (pair : store.TermId) (result : store.TermId)
+  (remaining : Std.Usize) :
+  Result (store.Store × store.TermId)
+  := do
+  loop
+    (fun (arena1, result1, remaining1) => canonical_map.encode_rows_loop.body
+      rows cons pair arena1 result1 remaining1)
+    (arena, result, remaining)
+
+/-- [rwlog_core::canonical_map::encode_rows]:
+    Source: 'src/canonical_map.rs', lines 344:0-366:1 -/
+def canonical_map.encode_rows
+  (arena : store.Store) (rows : Slice canonical_map.Entry)
+  (symbols : canonical_map.Symbols) (fuel : Std.Usize) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  if fuel < 3#usize
+  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
   else
-    if limits.depth > canonical_map.MAX_DEPTH
-    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+    let i := Slice.len rows
+    let i1 ← fuel - 3#usize
+    let i2 ← i1 / 4#usize
+    if i > i2
+    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
     else
-      let i1 ← canonical_map.MAX_TICKS
-      if spent > i1
-      then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
-      else
-        let i2 ← lift (UScalar.cast .U64 limits.ticks)
-        let i3 ← i1 - spent
-        if i2 > i3
-        then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
-        else ok (core.result.Result.Ok ())
+      let (cons, arena1) ←
+        store.Store.alloc arena (store.Node.Sym symbols.cons)
+      let (pair, arena2) ←
+        store.Store.alloc arena1 (store.Node.Sym symbols.pair)
+      let (result, arena3) ←
+        store.Store.alloc arena2 (store.Node.Sym symbols.nil)
+      let remaining := Slice.len rows
+      let (arena4, result1) ←
+        canonical_map.encode_rows_loop arena3 rows cons pair result remaining
+      ok (core.result.Result.Ok result1, arena4)
 
-/-- [rwlog_core::canonical_map::check]:
-    Source: 'src/canonical_map.rs', lines 69:0-78:1 -/
-def canonical_map.check
-  (arena : store.Store) (ranks : Slice Std.U32)
-  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
-  Result (core.result.Result Unit canonical_map.Error)
+/-- [rwlog_core::canonical_map::encode_joined_rows]:
+    Source: 'src/canonical_map.rs', lines 563:0-576:1 -/
+def canonical_map.encode_joined_rows
+  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
+  (symbols : canonical_map.Symbols) (fuel : Std.Usize) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
   := do
-  let r ← canonical_map.check_limits arena limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    if symbols.nil = symbols.cons
-    then ok (core.result.Result.Err canonical_map.Error.Malformed)
+  if fuel < 4#usize
+  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
+  else
+    let i := Slice.len joined
+    let i1 ← fuel - 4#usize
+    let i2 ← i1 / 6#usize
+    if i > i2
+    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
     else
-      if symbols.nil = symbols.pair
-      then ok (core.result.Result.Err canonical_map.Error.Malformed)
-      else
-        if symbols.cons = symbols.pair
-        then ok (core.result.Result.Err canonical_map.Error.Malformed)
-        else
-          let r1 ← canonical_map.rank ranks symbols.nil
-          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-          match cf1 with
-          | core.ops.control_flow.ControlFlow.Continue _ =>
-            let r2 ← canonical_map.rank ranks symbols.cons
-            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-            match cf2 with
-            | core.ops.control_flow.ControlFlow.Continue _ =>
-              let r3 ← canonical_map.rank ranks symbols.pair
-              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-              match cf3 with
-              | core.ops.control_flow.ControlFlow.Continue _ =>
-                ok (core.result.Result.Ok ())
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Unit (core.convert.FromSame canonical_map.Error) residual
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                Unit (core.convert.FromSame canonical_map.Error) residual
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame canonical_map.Error) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      Unit (core.convert.FromSame canonical_map.Error) residual
+      let (pair, arena1) ←
+        store.Store.alloc arena (store.Node.Sym symbols.pair)
+      let (rows, arena2) ← canonical_map.pair_values arena1 joined pair
+      let s := alloc.vec.Vec.deref rows
+      let i3 ← fuel - 1#usize
+      let i4 := Slice.len joined
+      let i5 ← 2#usize * i4
+      let i6 ← i3 - i5
+      canonical_map.encode_rows arena2 s symbols i6
+
+/-- [rwlog_core::canonical_map::compare_rank]:
+    Source: 'src/canonical_map.rs', lines 114:0-122:1 -/
+def canonical_map.compare_rank
+  (left : Std.U32) (right : Std.U32) : Result canonical_map.Order := do
+  if left < right
+  then ok canonical_map.Order.Less
+  else
+    if left = right
+    then ok canonical_map.Order.Equal
+    else ok canonical_map.Order.Greater
 
 /-- [rwlog_core::canonical_map::inspect]:
     Source: 'src/canonical_map.rs', lines 80:0-89:1 -/
@@ -8082,76 +8046,18 @@ def canonical_map.inspect
       ok (core.result.Result.Err canonical_map.Error.Malformed, arena1, fuel1)
     | some node => ok (core.result.Result.Ok node, arena1, fuel1)
 
-/-- [rwlog_core::canonical_map::ground]:
-    Source: 'src/canonical_map.rs', lines 91:0-112:1 -/
-def canonical_map.ground
-  (arena : store.Store) (term : store.TermId) (ranks : Slice Std.U32)
-  (depth : Std.Usize) (fuel : Std.Usize) :
-  Result ((core.result.Result Unit canonical_map.Error) × store.Store ×
-    Std.Usize)
+/-- [rwlog_core::canonical_map::rank]:
+    Source: 'src/canonical_map.rs', lines 49:0-56:1 -/
+def canonical_map.rank
+  (ranks : Slice Std.U32) (symbol : Std.U32) :
+  Result (core.result.Result Std.U32 canonical_map.Error)
   := do
-  if depth = 0#usize
-  then
-    ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena, fuel)
-  else
-    let (r, arena1, fuel1) ← canonical_map.inspect arena term fuel
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      match val with
-      | store.Node.V0 =>
-        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
-          fuel1)
-      | store.Node.VL _ =>
-        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
-          fuel1)
-      | store.Node.VR _ =>
-        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
-          fuel1)
-      | store.Node.Sym symbol =>
-        let r1 ← canonical_map.rank ranks symbol
-        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-        match cf1 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          ok (core.result.Result.Ok (), arena1, fuel1)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r2 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame canonical_map.Error) residual
-          ok (r2, arena1, fuel1)
-      | store.Node.App head tail =>
-        let i ← depth - 1#usize
-        let (r1, arena2, fuel2) ←
-          canonical_map.ground arena1 head ranks i fuel1
-        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-        match cf1 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          canonical_map.ground arena2 tail ranks i fuel2
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r2 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame canonical_map.Error) residual
-          ok (r2, arena2, fuel2)
-      | store.Node.Nil =>
-        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
-          fuel1)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame canonical_map.Error) residual
-      ok (r1, arena1, fuel1)
-partial_fixpoint
-
-/-- [rwlog_core::canonical_map::compare_rank]:
-    Source: 'src/canonical_map.rs', lines 114:0-122:1 -/
-def canonical_map.compare_rank
-  (left : Std.U32) (right : Std.U32) : Result canonical_map.Order := do
-  if left < right
-  then ok canonical_map.Order.Less
-  else
-    if left = right
-    then ok canonical_map.Order.Equal
-    else ok canonical_map.Order.Greater
+  let index ← lift (UScalar.cast .Usize symbol)
+  let i := Slice.len ranks
+  if index < i
+  then let i1 ← Slice.index_usize ranks index
+       ok (core.result.Result.Ok i1)
+  else ok (core.result.Result.Err canonical_map.Error.UnmappedSymbol)
 
 /-- [rwlog_core::canonical_map::compare]:
     Source: 'src/canonical_map.rs', lines 124:0-147:1 -/
@@ -8278,6 +8184,93 @@ def canonical_map.compare
       ok (r1, arena1, fuel1)
 partial_fixpoint
 
+/-- [rwlog_core::canonical_map::join_rows]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 529:4-550:1 -/
+@[rust_loop_body]
+def canonical_map.join_rows_loop.body
+  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
+  (ranks : Slice Std.U32) (depth : Std.Usize) (match_capacity : Std.Usize)
+  (arena : store.Store) (fuel : Std.Usize)
+  (rows : alloc.vec.Vec canonical_map.JoinedEntry) (l : Std.Usize)
+  (r : Std.Usize) :
+  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
+    canonical_map.JoinedEntry) × Std.Usize × Std.Usize) ((core.result.Result
+    (alloc.vec.Vec canonical_map.JoinedEntry) canonical_map.Error) ×
+    store.Store × Std.Usize))
+  := do
+  let i := Slice.len left
+  if l < i
+  then
+    let i1 := Slice.len right
+    if r < i1
+    then
+      let a ← Slice.index_usize left l
+      let b ← Slice.index_usize right r
+      let (r1, arena1, fuel1) ←
+        canonical_map.compare arena a.key b.key ranks depth fuel
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        match val with
+        | canonical_map.Order.Less =>
+          let l1 ← l + 1#usize
+          ok (cont (arena1, fuel1, rows, l1, r))
+        | canonical_map.Order.Equal =>
+          let i2 := alloc.vec.Vec.len rows
+          if i2 = match_capacity
+          then
+            ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
+              arena1, fuel1))
+          else
+            let rows1 ←
+              alloc.vec.Vec.push rows
+                ({ key := a.key, left := a.value, right := b.value } :
+                canonical_map.JoinedEntry)
+            let l1 ← l + 1#usize
+            let r2 ← r + 1#usize
+            ok (cont (arena1, fuel1, rows1, l1, r2))
+        | canonical_map.Order.Greater =>
+          let r2 ← r + 1#usize
+          ok (cont (arena1, fuel1, rows, l, r2))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (alloc.vec.Vec canonical_map.JoinedEntry) (core.convert.FromSame
+            canonical_map.Error) residual
+        ok (done (r2, arena1, fuel1))
+    else ok (done (core.result.Result.Ok rows, arena, fuel))
+  else ok (done (core.result.Result.Ok rows, arena, fuel))
+
+/-- [rwlog_core::canonical_map::join_rows]: loop 0:
+    Source: 'src/canonical_map.rs', lines 529:4-550:1 -/
+@[rust_loop]
+def canonical_map.join_rows_loop
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (depth : Std.Usize) (match_capacity : Std.Usize) (fuel : Std.Usize)
+  (rows : alloc.vec.Vec canonical_map.JoinedEntry) (l : Std.Usize)
+  (r : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.JoinedEntry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  loop
+    (fun (arena1, fuel1, rows1, l1, r1) => canonical_map.join_rows_loop.body
+      left right ranks depth match_capacity arena1 fuel1 rows1 l1 r1)
+    (arena, fuel, rows, l, r)
+
+/-- [rwlog_core::canonical_map::join_rows]:
+    Source: 'src/canonical_map.rs', lines 517:0-550:1 -/
+@[reducible]
+def canonical_map.join_rows
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (depth : Std.Usize) (match_capacity : Std.Usize) (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.JoinedEntry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  canonical_map.join_rows_loop arena left right ranks depth match_capacity fuel
+    (alloc.vec.Vec.new canonical_map.JoinedEntry) 0#usize 0#usize
+
 /-- [rwlog_core::canonical_map::operand]:
     Source: 'src/canonical_map.rs', lines 149:0-162:1 -/
 def canonical_map.operand
@@ -8338,6 +8331,66 @@ def canonical_map.operand
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         store.TermId (core.convert.FromSame canonical_map.Error) residual
     ok (r1, arena1, fuel1)
+
+/-- [rwlog_core::canonical_map::ground]:
+    Source: 'src/canonical_map.rs', lines 91:0-112:1 -/
+def canonical_map.ground
+  (arena : store.Store) (term : store.TermId) (ranks : Slice Std.U32)
+  (depth : Std.Usize) (fuel : Std.Usize) :
+  Result ((core.result.Result Unit canonical_map.Error) × store.Store ×
+    Std.Usize)
+  := do
+  if depth = 0#usize
+  then
+    ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena, fuel)
+  else
+    let (r, arena1, fuel1) ← canonical_map.inspect arena term fuel
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | store.Node.V0 =>
+        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
+          fuel1)
+      | store.Node.VL _ =>
+        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
+          fuel1)
+      | store.Node.VR _ =>
+        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
+          fuel1)
+      | store.Node.Sym symbol =>
+        let r1 ← canonical_map.rank ranks symbol
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok (), arena1, fuel1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame canonical_map.Error) residual
+          ok (r2, arena1, fuel1)
+      | store.Node.App head tail =>
+        let i ← depth - 1#usize
+        let (r1, arena2, fuel2) ←
+          canonical_map.ground arena1 head ranks i fuel1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          canonical_map.ground arena2 tail ranks i fuel2
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame canonical_map.Error) residual
+          ok (r2, arena2, fuel2)
+      | store.Node.Nil =>
+        ok (core.result.Result.Err canonical_map.Error.Malformed, arena1,
+          fuel1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame canonical_map.Error) residual
+      ok (r1, arena1, fuel1)
+partial_fixpoint
 
 /-- [rwlog_core::canonical_map::decode_entry]:
     Source: 'src/canonical_map.rs', lines 164:0-180:1 -/
@@ -8541,28 +8594,600 @@ def canonical_map.decode_rows
   canonical_map.decode_rows_loop arena term ranks symbols limits fuel
     (alloc.vec.Vec.new canonical_map.Entry) none
 
-/-- [rwlog_core::canonical_map::decode]:
-    Source: 'src/canonical_map.rs', lines 219:0-229:1
+/-- [rwlog_core::store::{rwlog_core::store::Store}::ticks]:
+    Source: 'src/store.rs', lines 130:4-132:5
     Visibility: public -/
-def canonical_map.decode
-  (arena : store.Store) (term : store.TermId) (ranks : Slice Std.U32)
+def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
+  ok self.ticks
+
+/-- [rwlog_core::canonical_map::MAX_TICKS]
+    Source: 'src/canonical_map.rs', lines 47:0-47:56 -/
+@[global_simps, irreducible]
+def canonical_map.MAX_TICKS : Result Std.U64 := do
+  let i ← core.num.Usize.MAX - 100#usize
+  let i1 ← i / 40#usize
+  ok (UScalar.cast .U64 i1)
+
+/-- [rwlog_core::canonical_map::MAX_DEPTH]
+    Source: 'src/canonical_map.rs', lines 46:0-46:29 -/
+@[global_simps, irreducible]
+def canonical_map.MAX_DEPTH : Std.Usize := 128#usize
+
+/-- [rwlog_core::canonical_map::WORD_BYTES]
+    Source: 'src/canonical_map.rs', lines 44:0-44:51 -/
+@[global_simps, irreducible]
+def canonical_map.WORD_BYTES : Result Std.Usize := do
+  let i ← lift (UScalar.cast .Usize core.num.Usize.BITS)
+  i / 8#usize
+
+/-- [rwlog_core::canonical_map::MAX_ROWS]
+    Source: 'src/canonical_map.rs', lines 45:0-45:63 -/
+@[global_simps, irreducible]
+def canonical_map.MAX_ROWS : Result Std.Usize := do
+  let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
+  let i1 ← canonical_map.WORD_BYTES
+  let i2 ← 4#usize * i1
+  i / i2
+
+/-- [rwlog_core::canonical_map::check_limits]:
+    Source: 'src/canonical_map.rs', lines 58:0-67:1 -/
+def canonical_map.check_limits
+  (arena : store.Store) (limits : canonical_map.Limits) :
+  Result (core.result.Result Unit canonical_map.Error)
+  := do
+  let spent ← store.Store.impl.ticks arena
+  let i ← canonical_map.MAX_ROWS
+  if limits.rows > i
+  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+  else
+    if limits.depth > canonical_map.MAX_DEPTH
+    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+    else
+      let i1 ← canonical_map.MAX_TICKS
+      if spent > i1
+      then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+      else
+        let i2 ← lift (UScalar.cast .U64 limits.ticks)
+        let i3 ← i1 - spent
+        if i2 > i3
+        then ok (core.result.Result.Err canonical_map.Error.CapacityLimit)
+        else ok (core.result.Result.Ok ())
+
+/-- [rwlog_core::canonical_map::check]:
+    Source: 'src/canonical_map.rs', lines 69:0-78:1 -/
+def canonical_map.check
+  (arena : store.Store) (ranks : Slice Std.U32)
   (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store)
+  Result (core.result.Result Unit canonical_map.Error)
+  := do
+  let r ← canonical_map.check_limits arena limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    if symbols.nil = symbols.cons
+    then ok (core.result.Result.Err canonical_map.Error.Malformed)
+    else
+      if symbols.nil = symbols.pair
+      then ok (core.result.Result.Err canonical_map.Error.Malformed)
+      else
+        if symbols.cons = symbols.pair
+        then ok (core.result.Result.Err canonical_map.Error.Malformed)
+        else
+          let r1 ← canonical_map.rank ranks symbols.nil
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let r2 ← canonical_map.rank ranks symbols.cons
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              let r3 ← canonical_map.rank ranks symbols.pair
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                ok (core.result.Result.Ok ())
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame canonical_map.Error) residual
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame canonical_map.Error) residual
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame canonical_map.Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Unit (core.convert.FromSame canonical_map.Error) residual
+
+/-- [rwlog_core::canonical_map::join]:
+    Source: 'src/canonical_map.rs', lines 581:0-604:1
+    Visibility: public -/
+def canonical_map.join
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
+  (limits : canonical_map.Limits) (match_capacity : Std.Usize) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
   := do
   let r ← canonical_map.check arena ranks symbols limits
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, arena1, _) ←
-      canonical_map.decode_rows arena term ranks symbols limits limits.ticks
-    ok (r1, arena1)
+    let (r1, arena1, fuel) ←
+      canonical_map.decode_rows arena left ranks symbols limits limits.ticks
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, arena2, fuel1) ←
+        canonical_map.decode_rows arena1 right ranks symbols limits fuel
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let s := alloc.vec.Vec.deref val
+        let s1 := alloc.vec.Vec.deref val1
+        let (r3, arena3, fuel2) ←
+          canonical_map.join_rows arena2 s s1 ranks limits.depth match_capacity
+            fuel1
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let s2 := alloc.vec.Vec.deref val2
+          canonical_map.encode_joined_rows arena3 s2 symbols fuel2
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              store.TermId (core.convert.FromSame canonical_map.Error) residual
+          ok (r4, arena3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            store.TermId (core.convert.FromSame canonical_map.Error) residual
+        ok (r3, arena2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          store.TermId (core.convert.FromSame canonical_map.Error) residual
+      ok (r2, arena1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
-        canonical_map.Error) residual
+        store.TermId (core.convert.FromSame canonical_map.Error) residual
     ok (r1, arena)
+
+/-- [rwlog_core::canonical_map::delete_rows]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 440:4-446:5 -/
+@[rust_loop_body]
+def canonical_map.delete_rows_loop.body
+  (rows : Slice canonical_map.Entry) (key : store.TermId) (count : Std.Usize)
+  (arena : store.Store) (retained : alloc.vec.Vec canonical_map.Entry)
+  (index : Std.Usize) :
+  Result (ControlFlow (store.Store × (alloc.vec.Vec canonical_map.Entry) ×
+    Std.Usize) (store.Store × (alloc.vec.Vec canonical_map.Entry)))
+  := do
+  if index < count
+  then
+    let row ← Slice.index_usize rows index
+    let (b, arena1) ← store.Store.same arena row.key key
+    let retained1 ←
+      if b
+      then ok retained
+      else alloc.vec.Vec.push retained row
+    let index1 ← index + 1#usize
+    ok (cont (arena1, retained1, index1))
+  else ok (done (arena, retained))
+
+/-- [rwlog_core::canonical_map::delete_rows]: loop 0:
+    Source: 'src/canonical_map.rs', lines 440:4-446:5 -/
+@[rust_loop]
+def canonical_map.delete_rows_loop
+  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
+  (count : Std.Usize) (retained : alloc.vec.Vec canonical_map.Entry)
+  (index : Std.Usize) :
+  Result (store.Store × (alloc.vec.Vec canonical_map.Entry))
+  := do
+  loop
+    (fun (arena1, retained1, index1) => canonical_map.delete_rows_loop.body
+      rows key count arena1 retained1 index1)
+    (arena, retained, index)
+
+/-- [rwlog_core::canonical_map::delete_rows]:
+    Source: 'src/canonical_map.rs', lines 426:0-448:1 -/
+def canonical_map.delete_rows
+  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
+  (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  let count := Slice.len rows
+  if count > fuel
+  then
+    ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena, fuel)
+  else
+    let fuel1 ← fuel - count
+    let (arena1, retained) ←
+      canonical_map.delete_rows_loop arena rows key count (alloc.vec.Vec.new
+        canonical_map.Entry) 0#usize
+    ok (core.result.Result.Ok retained, arena1, fuel1)
+
+/-- [rwlog_core::canonical_map::merge_rows]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 277:4-312:1 -/
+@[rust_loop_body]
+def canonical_map.merge_rows_loop.body
+  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
+  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (arena : store.Store)
+  (fuel : Std.Usize) (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize)
+  (r : Std.Usize) :
+  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
+    canonical_map.Entry) × Std.Usize × Std.Usize) ((core.result.Result
+    (alloc.vec.Vec canonical_map.Entry) canonical_map.Error) × store.Store ×
+    Std.Usize))
+  := do
+  let i := Slice.len left
+  let i1 := Slice.len right
+  if (l < i) || (r < i1)
+  then
+    let i2 := alloc.vec.Vec.len rows
+    if i2 = limits.rows
+    then
+      ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
+        arena, fuel))
+    else
+      let i3 := Slice.len left
+      if l = i3
+      then
+        let row ← Slice.index_usize right r
+        let r1 ← r + 1#usize
+        let rows1 ← alloc.vec.Vec.push rows row
+        ok (cont (arena, fuel, rows1, l, r1))
+      else
+        let i4 := Slice.len right
+        if r = i4
+        then
+          let row ← Slice.index_usize left l
+          let l1 ← l + 1#usize
+          let rows1 ← alloc.vec.Vec.push rows row
+          ok (cont (arena, fuel, rows1, l1, r))
+        else
+          let e ← Slice.index_usize left l
+          let e1 ← Slice.index_usize right r
+          let (r1, arena1, fuel1) ←
+            canonical_map.compare arena e.key e1.key ranks limits.depth fuel
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue val =>
+            let (l1, r2, row) ←
+              match val with
+              | canonical_map.Order.Less =>
+                do
+                let l2 ← l + 1#usize
+                ok (l2, r, e)
+              | canonical_map.Order.Equal =>
+                do
+                let l2 ← l + 1#usize
+                let r3 ← r + 1#usize
+                ok (l2, r3, e1)
+              | canonical_map.Order.Greater =>
+                do
+                let r3 ← r + 1#usize
+                ok (l, r3, e1)
+            let rows1 ← alloc.vec.Vec.push rows row
+            ok (cont (arena1, fuel1, rows1, l1, r2))
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
+                canonical_map.Error) residual
+            ok (done (r2, arena1, fuel1))
+  else ok (done (core.result.Result.Ok rows, arena, fuel))
+
+/-- [rwlog_core::canonical_map::merge_rows]: loop 0:
+    Source: 'src/canonical_map.rs', lines 277:4-312:1 -/
+@[rust_loop]
+def canonical_map.merge_rows_loop
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize)
+  (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize) (r : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  loop
+    (fun (arena1, fuel1, rows1, l1, r1) => canonical_map.merge_rows_loop.body
+      left right ranks limits arena1 fuel1 rows1 l1 r1)
+    (arena, fuel, rows, l, r)
+
+/-- [rwlog_core::canonical_map::merge_rows]:
+    Source: 'src/canonical_map.rs', lines 266:0-312:1 -/
+@[reducible]
+def canonical_map.merge_rows
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  canonical_map.merge_rows_loop arena left right ranks limits fuel
+    (alloc.vec.Vec.new canonical_map.Entry) 0#usize 0#usize
+
+/-- [rwlog_core::canonical_map::edit_rows]:
+    Source: 'src/canonical_map.rs', lines 450:0-466:1 -/
+def canonical_map.edit_rows
+  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
+  (value : Option store.TermId) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  match value with
+  | none => canonical_map.delete_rows arena rows key fuel
+  | some value1 =>
+    let (r, arena1, fuel1) ←
+      canonical_map.ground arena value1 ranks limits.depth fuel
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let s ←
+        lift (Array.to_slice
+          (Array.make 1#usize [
+            ({ key, value := value1 } : canonical_map.Entry)
+            ]))
+      canonical_map.merge_rows arena1 rows s ranks limits fuel1
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
+          canonical_map.Error) residual
+      ok (r1, arena1, fuel1)
+
+/-- [rwlog_core::canonical_map::edit_source]:
+    Source: 'src/canonical_map.rs', lines 468:0-483:1 -/
+def canonical_map.edit_source
+  (arena : store.Store) (term : store.TermId) (key : store.TermId)
+  (value : Option store.TermId) (ranks : Slice Std.U32)
+  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  let r ← canonical_map.check arena ranks symbols limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, arena1, fuel) ←
+      canonical_map.decode_rows arena term ranks symbols limits limits.ticks
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, arena2, fuel1) ←
+        canonical_map.ground arena1 key ranks limits.depth fuel
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let s := alloc.vec.Vec.deref val
+        let (r3, arena3, fuel2) ←
+          canonical_map.edit_rows arena2 s key value ranks limits fuel1
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let s1 := alloc.vec.Vec.deref val1
+          canonical_map.encode_rows arena3 s1 symbols fuel2
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              store.TermId (core.convert.FromSame canonical_map.Error) residual
+          ok (r4, arena3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            store.TermId (core.convert.FromSame canonical_map.Error) residual
+        ok (r3, arena2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          store.TermId (core.convert.FromSame canonical_map.Error) residual
+      ok (r2, arena1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        store.TermId (core.convert.FromSame canonical_map.Error) residual
+    ok (r1, arena)
+
+/-- [rwlog_core::canonical_map::delete]:
+    Source: 'src/canonical_map.rs', lines 499:0-508:1
+    Visibility: public -/
+def canonical_map.delete
+  (arena : store.Store) (term : store.TermId) (key : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_map.edit_source arena term key none ranks symbols limits
+
+/-- [rwlog_core::canonical_map::update]:
+    Source: 'src/canonical_map.rs', lines 486:0-496:1
+    Visibility: public -/
+def canonical_map.update
+  (arena : store.Store) (term : store.TermId) (key : store.TermId)
+  (value : store.TermId) (ranks : Slice Std.U32)
+  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_map.edit_source arena term key (some value) ranks symbols limits
+
+/-- [rwlog_core::canonical_map::intersect_rows]: loop body 0:
+    Source: 'src/canonical_map.rs', lines 325:4-342:1 -/
+@[rust_loop_body]
+def canonical_map.intersect_rows_loop.body
+  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
+  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (arena : store.Store)
+  (fuel : Std.Usize) (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize)
+  (r : Std.Usize) :
+  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
+    canonical_map.Entry) × Std.Usize × Std.Usize) ((core.result.Result
+    (alloc.vec.Vec canonical_map.Entry) canonical_map.Error) × store.Store ×
+    Std.Usize))
+  := do
+  let i := Slice.len left
+  if l < i
+  then
+    let i1 := Slice.len right
+    if r < i1
+    then
+      let a ← Slice.index_usize left l
+      let b ← Slice.index_usize right r
+      let (r1, arena1, fuel1) ←
+        canonical_map.compare arena a.key b.key ranks limits.depth fuel
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        match val with
+        | canonical_map.Order.Less =>
+          let l1 ← l + 1#usize
+          ok (cont (arena1, fuel1, rows, l1, r))
+        | canonical_map.Order.Equal =>
+          let i2 := alloc.vec.Vec.len rows
+          if i2 = limits.rows
+          then
+            ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
+              arena1, fuel1))
+          else
+            let rows1 ← alloc.vec.Vec.push rows b
+            let l1 ← l + 1#usize
+            let r2 ← r + 1#usize
+            ok (cont (arena1, fuel1, rows1, l1, r2))
+        | canonical_map.Order.Greater =>
+          let r2 ← r + 1#usize
+          ok (cont (arena1, fuel1, rows, l, r2))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
+            canonical_map.Error) residual
+        ok (done (r2, arena1, fuel1))
+    else ok (done (core.result.Result.Ok rows, arena, fuel))
+  else ok (done (core.result.Result.Ok rows, arena, fuel))
+
+/-- [rwlog_core::canonical_map::intersect_rows]: loop 0:
+    Source: 'src/canonical_map.rs', lines 325:4-342:1 -/
+@[rust_loop]
+def canonical_map.intersect_rows_loop
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize)
+  (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize) (r : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  loop
+    (fun (arena1, fuel1, rows1, l1, r1) =>
+      canonical_map.intersect_rows_loop.body left right ranks limits arena1
+      fuel1 rows1 l1 r1)
+    (arena, fuel, rows, l, r)
+
+/-- [rwlog_core::canonical_map::intersect_rows]:
+    Source: 'src/canonical_map.rs', lines 314:0-342:1 -/
+@[reducible]
+def canonical_map.intersect_rows
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  canonical_map.intersect_rows_loop arena left right ranks limits fuel
+    (alloc.vec.Vec.new canonical_map.Entry) 0#usize 0#usize
+
+/-- [rwlog_core::canonical_map::merge_source]:
+    Source: 'src/canonical_map.rs', lines 373:0-391:1 -/
+def canonical_map.merge_source
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
+  (limits : canonical_map.Limits) (mode : canonical_map.MergeMode) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  let r ← canonical_map.check arena ranks symbols limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, arena1, fuel) ←
+      canonical_map.decode_rows arena left ranks symbols limits limits.ticks
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, arena2, fuel1) ←
+        canonical_map.decode_rows arena1 right ranks symbols limits fuel
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        match mode with
+        | canonical_map.MergeMode.Union =>
+          let s := alloc.vec.Vec.deref val
+          let s1 := alloc.vec.Vec.deref val1
+          let (r3, arena3, fuel2) ←
+            canonical_map.merge_rows arena2 s s1 ranks limits fuel1
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            let s2 := alloc.vec.Vec.deref val2
+            canonical_map.encode_rows arena3 s2 symbols fuel2
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r4 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                store.TermId (core.convert.FromSame canonical_map.Error)
+                residual
+            ok (r4, arena3)
+        | canonical_map.MergeMode.Intersection =>
+          let s := alloc.vec.Vec.deref val
+          let s1 := alloc.vec.Vec.deref val1
+          let (r3, arena3, fuel2) ←
+            canonical_map.intersect_rows arena2 s s1 ranks limits fuel1
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            let s2 := alloc.vec.Vec.deref val2
+            canonical_map.encode_rows arena3 s2 symbols fuel2
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r4 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                store.TermId (core.convert.FromSame canonical_map.Error)
+                residual
+            ok (r4, arena3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            store.TermId (core.convert.FromSame canonical_map.Error) residual
+        ok (r3, arena2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          store.TermId (core.convert.FromSame canonical_map.Error) residual
+      ok (r2, arena1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        store.TermId (core.convert.FromSame canonical_map.Error) residual
+    ok (r1, arena)
+
+/-- [rwlog_core::canonical_map::intersection]:
+    Source: 'src/canonical_map.rs', lines 407:0-424:1
+    Visibility: public -/
+def canonical_map.intersection
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_map.merge_source arena left right ranks symbols limits
+    canonical_map.MergeMode.Intersection
+
+/-- [rwlog_core::canonical_map::union]:
+    Source: 'src/canonical_map.rs', lines 395:0-404:1
+    Visibility: public -/
+def canonical_map.union
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_map.merge_source arena left right ranks symbols limits
+    canonical_map.MergeMode.Union
 
 /-- [rwlog_core::canonical_map::lookup_rows]: loop body 0:
     Source: 'src/canonical_map.rs', lines 240:4-249:1 -/
@@ -8674,801 +9299,173 @@ def canonical_map.lookup
         residual
     ok (r1, arena)
 
-/-- [rwlog_core::canonical_map::merge_rows]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 277:4-312:1 -/
+/-- [rwlog_core::canonical_codec::execute_map]:
+    Source: 'src/canonical_codec.rs', lines 42:0-71:1 -/
+def canonical_codec.execute_map
+  (arena : store.Store) (ranks : Slice Std.U32) (limits : canonical_map.Limits)
+  (symbols : canonical_map.Symbols) (operation : canonical_codec.MapOperation)
+  :
+  Result ((core.result.Result canonical_codec.Answer canonical_map.Error) ×
+    store.Store)
+  := do
+  match operation with
+  | canonical_codec.MapOperation.Lookup map key =>
+    let (r, arena1) ← canonical_map.lookup arena map key ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.MapValue val), arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r1, arena1)
+  | canonical_codec.MapOperation.Update map key value =>
+    let (result, arena1) ←
+      canonical_map.update arena map key value ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedMap val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.MapOperation.Delete map key =>
+    let (result, arena1) ←
+      canonical_map.delete arena map key ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedMap val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.MapOperation.Union left right =>
+    let (result, arena1) ←
+      canonical_map.union arena left right ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedMap val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.MapOperation.Intersection left right =>
+    let (result, arena1) ←
+      canonical_map.intersection arena left right ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedMap val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.MapOperation.Join left right match_capacity =>
+    let (result, arena1) ←
+      canonical_map.join arena left right ranks symbols limits match_capacity
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedMap val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+
+/-- [rwlog_core::canonical_set::edit_rows]:
+    Source: 'src/canonical_set.rs', lines 216:0-236:1 -/
+def canonical_set.edit_rows
+  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
+  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (fuel : Std.Usize)
+  (operation : canonical_set.Edit) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  match operation with
+  | canonical_set.Edit.Insert =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 1#usize [ ({ key, value := key } : canonical_map.Entry) ]))
+    canonical_map.merge_rows arena rows s ranks limits fuel
+  | canonical_set.Edit.Delete => canonical_map.delete_rows arena rows key fuel
+
+/-- [rwlog_core::canonical_set::encode_rows]: loop body 0:
+    Source: 'src/canonical_set.rs', lines 131:4-135:5 -/
 @[rust_loop_body]
-def canonical_map.merge_rows_loop.body
-  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
-  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (arena : store.Store)
-  (fuel : Std.Usize) (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize)
-  (r : Std.Usize) :
-  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
-    canonical_map.Entry) × Std.Usize × Std.Usize) ((core.result.Result
-    (alloc.vec.Vec canonical_map.Entry) canonical_map.Error) × store.Store ×
-    Std.Usize))
-  := do
-  let i := Slice.len left
-  let i1 := Slice.len right
-  if (l < i) || (r < i1)
-  then
-    let i2 := alloc.vec.Vec.len rows
-    if i2 = limits.rows
-    then
-      ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
-        arena, fuel))
-    else
-      let i3 := Slice.len left
-      if l = i3
-      then
-        let row ← Slice.index_usize right r
-        let r1 ← r + 1#usize
-        let rows1 ← alloc.vec.Vec.push rows row
-        ok (cont (arena, fuel, rows1, l, r1))
-      else
-        let i4 := Slice.len right
-        if r = i4
-        then
-          let row ← Slice.index_usize left l
-          let l1 ← l + 1#usize
-          let rows1 ← alloc.vec.Vec.push rows row
-          ok (cont (arena, fuel, rows1, l1, r))
-        else
-          let e ← Slice.index_usize left l
-          let e1 ← Slice.index_usize right r
-          let (r1, arena1, fuel1) ←
-            canonical_map.compare arena e.key e1.key ranks limits.depth fuel
-          let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-          match cf with
-          | core.ops.control_flow.ControlFlow.Continue val =>
-            let (l1, r2, row) ←
-              match val with
-              | canonical_map.Order.Less =>
-                do
-                let l2 ← l + 1#usize
-                ok (l2, r, e)
-              | canonical_map.Order.Equal =>
-                do
-                let l2 ← l + 1#usize
-                let r3 ← r + 1#usize
-                ok (l2, r3, e1)
-              | canonical_map.Order.Greater =>
-                do
-                let r3 ← r + 1#usize
-                ok (l, r3, e1)
-            let rows1 ← alloc.vec.Vec.push rows row
-            ok (cont (arena1, fuel1, rows1, l1, r2))
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r2 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
-                canonical_map.Error) residual
-            ok (done (r2, arena1, fuel1))
-  else ok (done (core.result.Result.Ok rows, arena, fuel))
-
-/-- [rwlog_core::canonical_map::merge_rows]: loop 0:
-    Source: 'src/canonical_map.rs', lines 277:4-312:1 -/
-@[rust_loop]
-def canonical_map.merge_rows_loop
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize)
-  (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize) (r : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  loop
-    (fun (arena1, fuel1, rows1, l1, r1) => canonical_map.merge_rows_loop.body
-      left right ranks limits arena1 fuel1 rows1 l1 r1)
-    (arena, fuel, rows, l, r)
-
-/-- [rwlog_core::canonical_map::merge_rows]:
-    Source: 'src/canonical_map.rs', lines 266:0-312:1 -/
-@[reducible]
-def canonical_map.merge_rows
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  canonical_map.merge_rows_loop arena left right ranks limits fuel
-    (alloc.vec.Vec.new canonical_map.Entry) 0#usize 0#usize
-
-/-- [rwlog_core::canonical_map::intersect_rows]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 325:4-342:1 -/
-@[rust_loop_body]
-def canonical_map.intersect_rows_loop.body
-  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
-  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (arena : store.Store)
-  (fuel : Std.Usize) (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize)
-  (r : Std.Usize) :
-  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
-    canonical_map.Entry) × Std.Usize × Std.Usize) ((core.result.Result
-    (alloc.vec.Vec canonical_map.Entry) canonical_map.Error) × store.Store ×
-    Std.Usize))
-  := do
-  let i := Slice.len left
-  if l < i
-  then
-    let i1 := Slice.len right
-    if r < i1
-    then
-      let a ← Slice.index_usize left l
-      let b ← Slice.index_usize right r
-      let (r1, arena1, fuel1) ←
-        canonical_map.compare arena a.key b.key ranks limits.depth fuel
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        match val with
-        | canonical_map.Order.Less =>
-          let l1 ← l + 1#usize
-          ok (cont (arena1, fuel1, rows, l1, r))
-        | canonical_map.Order.Equal =>
-          let i2 := alloc.vec.Vec.len rows
-          if i2 = limits.rows
-          then
-            ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
-              arena1, fuel1))
-          else
-            let rows1 ← alloc.vec.Vec.push rows b
-            let l1 ← l + 1#usize
-            let r2 ← r + 1#usize
-            ok (cont (arena1, fuel1, rows1, l1, r2))
-        | canonical_map.Order.Greater =>
-          let r2 ← r + 1#usize
-          ok (cont (arena1, fuel1, rows, l, r2))
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r2 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
-            canonical_map.Error) residual
-        ok (done (r2, arena1, fuel1))
-    else ok (done (core.result.Result.Ok rows, arena, fuel))
-  else ok (done (core.result.Result.Ok rows, arena, fuel))
-
-/-- [rwlog_core::canonical_map::intersect_rows]: loop 0:
-    Source: 'src/canonical_map.rs', lines 325:4-342:1 -/
-@[rust_loop]
-def canonical_map.intersect_rows_loop
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize)
-  (rows : alloc.vec.Vec canonical_map.Entry) (l : Std.Usize) (r : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  loop
-    (fun (arena1, fuel1, rows1, l1, r1) =>
-      canonical_map.intersect_rows_loop.body left right ranks limits arena1
-      fuel1 rows1 l1 r1)
-    (arena, fuel, rows, l, r)
-
-/-- [rwlog_core::canonical_map::intersect_rows]:
-    Source: 'src/canonical_map.rs', lines 314:0-342:1 -/
-@[reducible]
-def canonical_map.intersect_rows
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  canonical_map.intersect_rows_loop arena left right ranks limits fuel
-    (alloc.vec.Vec.new canonical_map.Entry) 0#usize 0#usize
-
-/-- [rwlog_core::canonical_map::encode_rows]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 357:4-364:5 -/
-@[rust_loop_body]
-def canonical_map.encode_rows_loop.body
+def canonical_set.encode_rows_loop.body
   (rows : Slice canonical_map.Entry) (cons : store.TermId)
-  (pair : store.TermId) (arena : store.Store) (result : store.TermId)
-  (remaining : Std.Usize) :
+  (arena : store.Store) (result : store.TermId) (remaining : Std.Usize) :
   Result (ControlFlow (store.Store × store.TermId × Std.Usize) (store.Store
     × store.TermId))
   := do
   if remaining != 0#usize
   then
     let remaining1 ← remaining - 1#usize
-    let row ← Slice.index_usize rows remaining1
-    let (pair_prefix, arena1) ←
-      store.Store.alloc arena (store.Node.App pair row.key)
-    let (entry, arena2) ←
-      store.Store.alloc arena1 (store.Node.App pair_prefix row.value)
-    let (cons_prefix, arena3) ←
-      store.Store.alloc arena2 (store.Node.App cons entry)
-    let (result1, arena4) ←
-      store.Store.alloc arena3 (store.Node.App cons_prefix result)
-    ok (cont (arena4, result1, remaining1))
+    let e ← Slice.index_usize rows remaining1
+    let («prefix», arena1) ←
+      store.Store.alloc arena (store.Node.App cons e.key)
+    let (result1, arena2) ←
+      store.Store.alloc arena1 (store.Node.App «prefix» result)
+    ok (cont (arena2, result1, remaining1))
   else ok (done (arena, result))
 
-/-- [rwlog_core::canonical_map::encode_rows]: loop 0:
-    Source: 'src/canonical_map.rs', lines 357:4-364:5 -/
+/-- [rwlog_core::canonical_set::encode_rows]: loop 0:
+    Source: 'src/canonical_set.rs', lines 131:4-135:5 -/
 @[rust_loop]
-def canonical_map.encode_rows_loop
+def canonical_set.encode_rows_loop
   (arena : store.Store) (rows : Slice canonical_map.Entry)
-  (cons : store.TermId) (pair : store.TermId) (result : store.TermId)
-  (remaining : Std.Usize) :
+  (cons : store.TermId) (result : store.TermId) (remaining : Std.Usize) :
   Result (store.Store × store.TermId)
   := do
   loop
-    (fun (arena1, result1, remaining1) => canonical_map.encode_rows_loop.body
-      rows cons pair arena1 result1 remaining1)
+    (fun (arena1, result1, remaining1) => canonical_set.encode_rows_loop.body
+      rows cons arena1 result1 remaining1)
     (arena, result, remaining)
 
-/-- [rwlog_core::canonical_map::encode_rows]:
-    Source: 'src/canonical_map.rs', lines 344:0-366:1 -/
-def canonical_map.encode_rows
+/-- [rwlog_core::canonical_set::encode_rows]:
+    Source: 'src/canonical_set.rs', lines 119:0-137:1 -/
+def canonical_set.encode_rows
   (arena : store.Store) (rows : Slice canonical_map.Entry)
-  (symbols : canonical_map.Symbols) (fuel : Std.Usize) :
+  (symbols : canonical_set.Symbols) (fuel : Std.Usize) :
   Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
   := do
-  if fuel < 3#usize
+  if fuel < 2#usize
   then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
   else
     let i := Slice.len rows
-    let i1 ← fuel - 3#usize
-    let i2 ← i1 / 4#usize
+    let i1 ← fuel - 2#usize
+    let i2 ← i1 / 2#usize
     if i > i2
     then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
     else
       let (cons, arena1) ←
         store.Store.alloc arena (store.Node.Sym symbols.cons)
-      let (pair, arena2) ←
-        store.Store.alloc arena1 (store.Node.Sym symbols.pair)
-      let (result, arena3) ←
-        store.Store.alloc arena2 (store.Node.Sym symbols.nil)
+      let (result, arena2) ←
+        store.Store.alloc arena1 (store.Node.Sym symbols.nil)
       let remaining := Slice.len rows
-      let (arena4, result1) ←
-        canonical_map.encode_rows_loop arena3 rows cons pair result remaining
-      ok (core.result.Result.Ok result1, arena4)
-
-/-- [rwlog_core::canonical_map::merge_source]:
-    Source: 'src/canonical_map.rs', lines 373:0-391:1 -/
-def canonical_map.merge_source
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
-  (limits : canonical_map.Limits) (mode : canonical_map.MergeMode) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  let r ← canonical_map.check arena ranks symbols limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, arena1, fuel) ←
-      canonical_map.decode_rows arena left ranks symbols limits limits.ticks
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let (r2, arena2, fuel1) ←
-        canonical_map.decode_rows arena1 right ranks symbols limits fuel
-      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val1 =>
-        match mode with
-        | canonical_map.MergeMode.Union =>
-          let s := alloc.vec.Vec.deref val
-          let s1 := alloc.vec.Vec.deref val1
-          let (r3, arena3, fuel2) ←
-            canonical_map.merge_rows arena2 s s1 ranks limits fuel1
-          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-          match cf3 with
-          | core.ops.control_flow.ControlFlow.Continue val2 =>
-            let s2 := alloc.vec.Vec.deref val2
-            canonical_map.encode_rows arena3 s2 symbols fuel2
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r4 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                store.TermId (core.convert.FromSame canonical_map.Error)
-                residual
-            ok (r4, arena3)
-        | canonical_map.MergeMode.Intersection =>
-          let s := alloc.vec.Vec.deref val
-          let s1 := alloc.vec.Vec.deref val1
-          let (r3, arena3, fuel2) ←
-            canonical_map.intersect_rows arena2 s s1 ranks limits fuel1
-          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-          match cf3 with
-          | core.ops.control_flow.ControlFlow.Continue val2 =>
-            let s2 := alloc.vec.Vec.deref val2
-            canonical_map.encode_rows arena3 s2 symbols fuel2
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r4 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                store.TermId (core.convert.FromSame canonical_map.Error)
-                residual
-            ok (r4, arena3)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r3 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            store.TermId (core.convert.FromSame canonical_map.Error) residual
-        ok (r3, arena2)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          store.TermId (core.convert.FromSame canonical_map.Error) residual
-      ok (r2, arena1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        store.TermId (core.convert.FromSame canonical_map.Error) residual
-    ok (r1, arena)
-
-/-- [rwlog_core::canonical_map::union]:
-    Source: 'src/canonical_map.rs', lines 395:0-404:1
-    Visibility: public -/
-def canonical_map.union
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_map.merge_source arena left right ranks symbols limits
-    canonical_map.MergeMode.Union
-
-/-- [rwlog_core::canonical_map::intersection]:
-    Source: 'src/canonical_map.rs', lines 407:0-424:1
-    Visibility: public -/
-def canonical_map.intersection
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_map.merge_source arena left right ranks symbols limits
-    canonical_map.MergeMode.Intersection
-
-/-- [rwlog_core::canonical_map::delete_rows]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 440:4-446:5 -/
-@[rust_loop_body]
-def canonical_map.delete_rows_loop.body
-  (rows : Slice canonical_map.Entry) (key : store.TermId) (count : Std.Usize)
-  (arena : store.Store) (retained : alloc.vec.Vec canonical_map.Entry)
-  (index : Std.Usize) :
-  Result (ControlFlow (store.Store × (alloc.vec.Vec canonical_map.Entry) ×
-    Std.Usize) (store.Store × (alloc.vec.Vec canonical_map.Entry)))
-  := do
-  if index < count
-  then
-    let row ← Slice.index_usize rows index
-    let (b, arena1) ← store.Store.same arena row.key key
-    let retained1 ←
-      if b
-      then ok retained
-      else alloc.vec.Vec.push retained row
-    let index1 ← index + 1#usize
-    ok (cont (arena1, retained1, index1))
-  else ok (done (arena, retained))
-
-/-- [rwlog_core::canonical_map::delete_rows]: loop 0:
-    Source: 'src/canonical_map.rs', lines 440:4-446:5 -/
-@[rust_loop]
-def canonical_map.delete_rows_loop
-  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
-  (count : Std.Usize) (retained : alloc.vec.Vec canonical_map.Entry)
-  (index : Std.Usize) :
-  Result (store.Store × (alloc.vec.Vec canonical_map.Entry))
-  := do
-  loop
-    (fun (arena1, retained1, index1) => canonical_map.delete_rows_loop.body
-      rows key count arena1 retained1 index1)
-    (arena, retained, index)
-
-/-- [rwlog_core::canonical_map::delete_rows]:
-    Source: 'src/canonical_map.rs', lines 426:0-448:1 -/
-def canonical_map.delete_rows
-  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
-  (fuel : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  let count := Slice.len rows
-  if count > fuel
-  then
-    ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena, fuel)
-  else
-    let fuel1 ← fuel - count
-    let (arena1, retained) ←
-      canonical_map.delete_rows_loop arena rows key count (alloc.vec.Vec.new
-        canonical_map.Entry) 0#usize
-    ok (core.result.Result.Ok retained, arena1, fuel1)
-
-/-- [rwlog_core::canonical_map::edit_rows]:
-    Source: 'src/canonical_map.rs', lines 450:0-466:1 -/
-def canonical_map.edit_rows
-  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
-  (value : Option store.TermId) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  match value with
-  | none => canonical_map.delete_rows arena rows key fuel
-  | some value1 =>
-    let (r, arena1, fuel1) ←
-      canonical_map.ground arena value1 ranks limits.depth fuel
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue _ =>
-      let s ←
-        lift (Array.to_slice
-          (Array.make 1#usize [
-            ({ key, value := value1 } : canonical_map.Entry)
-            ]))
-      canonical_map.merge_rows arena1 rows s ranks limits fuel1
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
-          canonical_map.Error) residual
-      ok (r1, arena1, fuel1)
-
-/-- [rwlog_core::canonical_map::edit_source]:
-    Source: 'src/canonical_map.rs', lines 468:0-483:1 -/
-def canonical_map.edit_source
-  (arena : store.Store) (term : store.TermId) (key : store.TermId)
-  (value : Option store.TermId) (ranks : Slice Std.U32)
-  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  let r ← canonical_map.check arena ranks symbols limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, arena1, fuel) ←
-      canonical_map.decode_rows arena term ranks symbols limits limits.ticks
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let (r2, arena2, fuel1) ←
-        canonical_map.ground arena1 key ranks limits.depth fuel
-      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let s := alloc.vec.Vec.deref val
-        let (r3, arena3, fuel2) ←
-          canonical_map.edit_rows arena2 s key value ranks limits fuel1
-        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-        match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let s1 := alloc.vec.Vec.deref val1
-          canonical_map.encode_rows arena3 s1 symbols fuel2
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r4 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              store.TermId (core.convert.FromSame canonical_map.Error) residual
-          ok (r4, arena3)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r3 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            store.TermId (core.convert.FromSame canonical_map.Error) residual
-        ok (r3, arena2)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          store.TermId (core.convert.FromSame canonical_map.Error) residual
-      ok (r2, arena1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        store.TermId (core.convert.FromSame canonical_map.Error) residual
-    ok (r1, arena)
-
-/-- [rwlog_core::canonical_map::update]:
-    Source: 'src/canonical_map.rs', lines 486:0-496:1
-    Visibility: public -/
-def canonical_map.update
-  (arena : store.Store) (term : store.TermId) (key : store.TermId)
-  (value : store.TermId) (ranks : Slice Std.U32)
-  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_map.edit_source arena term key (some value) ranks symbols limits
-
-/-- [rwlog_core::canonical_map::delete]:
-    Source: 'src/canonical_map.rs', lines 499:0-508:1
-    Visibility: public -/
-def canonical_map.delete
-  (arena : store.Store) (term : store.TermId) (key : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_map.edit_source arena term key none ranks symbols limits
-
-/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::JoinedEntry}::clone]:
-    Source: 'src/canonical_map.rs', lines 510:9-510:14
-    Visibility: public -/
-def canonical_map.JoinedEntry.Insts.CoreCloneClone.clone
-  (self : canonical_map.JoinedEntry) : Result canonical_map.JoinedEntry := do
-  ok self
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::JoinedEntry}]
-    Source: 'src/canonical_map.rs', lines 510:9-510:14 -/
-@[reducible]
-def canonical_map.JoinedEntry.Insts.CoreCloneClone : core.clone.Clone
-  canonical_map.JoinedEntry := {
-  clone := canonical_map.JoinedEntry.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::JoinedEntry}]
-    Source: 'src/canonical_map.rs', lines 510:16-510:20 -/
-@[reducible]
-def canonical_map.JoinedEntry.Insts.CoreMarkerCopy : core.marker.Copy
-  canonical_map.JoinedEntry := {
-  cloneInst := canonical_map.JoinedEntry.Insts.CoreCloneClone
-}
-
-/-- [rwlog_core::canonical_map::join_rows]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 529:4-550:1 -/
-@[rust_loop_body]
-def canonical_map.join_rows_loop.body
-  (left : Slice canonical_map.Entry) (right : Slice canonical_map.Entry)
-  (ranks : Slice Std.U32) (depth : Std.Usize) (match_capacity : Std.Usize)
-  (arena : store.Store) (fuel : Std.Usize)
-  (rows : alloc.vec.Vec canonical_map.JoinedEntry) (l : Std.Usize)
-  (r : Std.Usize) :
-  Result (ControlFlow (store.Store × Std.Usize × (alloc.vec.Vec
-    canonical_map.JoinedEntry) × Std.Usize × Std.Usize) ((core.result.Result
-    (alloc.vec.Vec canonical_map.JoinedEntry) canonical_map.Error) ×
-    store.Store × Std.Usize))
-  := do
-  let i := Slice.len left
-  if l < i
-  then
-    let i1 := Slice.len right
-    if r < i1
-    then
-      let a ← Slice.index_usize left l
-      let b ← Slice.index_usize right r
-      let (r1, arena1, fuel1) ←
-        canonical_map.compare arena a.key b.key ranks depth fuel
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        match val with
-        | canonical_map.Order.Less =>
-          let l1 ← l + 1#usize
-          ok (cont (arena1, fuel1, rows, l1, r))
-        | canonical_map.Order.Equal =>
-          let i2 := alloc.vec.Vec.len rows
-          if i2 = match_capacity
-          then
-            ok (done (core.result.Result.Err canonical_map.Error.CapacityLimit,
-              arena1, fuel1))
-          else
-            let rows1 ←
-              alloc.vec.Vec.push rows
-                ({ key := a.key, left := a.value, right := b.value } :
-                canonical_map.JoinedEntry)
-            let l1 ← l + 1#usize
-            let r2 ← r + 1#usize
-            ok (cont (arena1, fuel1, rows1, l1, r2))
-        | canonical_map.Order.Greater =>
-          let r2 ← r + 1#usize
-          ok (cont (arena1, fuel1, rows, l, r2))
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r2 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            (alloc.vec.Vec canonical_map.JoinedEntry) (core.convert.FromSame
-            canonical_map.Error) residual
-        ok (done (r2, arena1, fuel1))
-    else ok (done (core.result.Result.Ok rows, arena, fuel))
-  else ok (done (core.result.Result.Ok rows, arena, fuel))
-
-/-- [rwlog_core::canonical_map::join_rows]: loop 0:
-    Source: 'src/canonical_map.rs', lines 529:4-550:1 -/
-@[rust_loop]
-def canonical_map.join_rows_loop
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (depth : Std.Usize) (match_capacity : Std.Usize) (fuel : Std.Usize)
-  (rows : alloc.vec.Vec canonical_map.JoinedEntry) (l : Std.Usize)
-  (r : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.JoinedEntry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  loop
-    (fun (arena1, fuel1, rows1, l1, r1) => canonical_map.join_rows_loop.body
-      left right ranks depth match_capacity arena1 fuel1 rows1 l1 r1)
-    (arena, fuel, rows, l, r)
-
-/-- [rwlog_core::canonical_map::join_rows]:
-    Source: 'src/canonical_map.rs', lines 517:0-550:1 -/
-@[reducible]
-def canonical_map.join_rows
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (depth : Std.Usize) (match_capacity : Std.Usize) (fuel : Std.Usize) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.JoinedEntry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  canonical_map.join_rows_loop arena left right ranks depth match_capacity fuel
-    (alloc.vec.Vec.new canonical_map.JoinedEntry) 0#usize 0#usize
-
-/-- [rwlog_core::canonical_map::pair_values]: loop body 0:
-    Source: 'src/canonical_map.rs', lines 554:4-559:5 -/
-@[rust_loop_body]
-def canonical_map.pair_values_loop.body
-  (joined : Slice canonical_map.JoinedEntry) (pair : store.TermId)
-  (arena : store.Store) (rows : alloc.vec.Vec canonical_map.Entry) :
-  Result (ControlFlow (store.Store × (alloc.vec.Vec canonical_map.Entry))
-    ((alloc.vec.Vec canonical_map.Entry) × store.Store))
-  := do
-  let i := alloc.vec.Vec.len rows
-  let i1 := Slice.len joined
-  if i < i1
-  then
-    let i2 := alloc.vec.Vec.len rows
-    let row ← Slice.index_usize joined i2
-    let («prefix», arena1) ←
-      store.Store.alloc arena (store.Node.App pair row.left)
-    let (value, arena2) ←
-      store.Store.alloc arena1 (store.Node.App «prefix» row.right)
-    let rows1 ←
-      alloc.vec.Vec.push rows ({ key := row.key, value } : canonical_map.Entry)
-    ok (cont (arena2, rows1))
-  else ok (done (rows, arena))
-
-/-- [rwlog_core::canonical_map::pair_values]: loop 0:
-    Source: 'src/canonical_map.rs', lines 554:4-559:5 -/
-@[rust_loop]
-def canonical_map.pair_values_loop
-  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
-  (pair : store.TermId) (rows : alloc.vec.Vec canonical_map.Entry) :
-  Result ((alloc.vec.Vec canonical_map.Entry) × store.Store)
-  := do
-  loop
-    (fun (arena1, rows1) => canonical_map.pair_values_loop.body joined pair
-      arena1 rows1)
-    (arena, rows)
-
-/-- [rwlog_core::canonical_map::pair_values]:
-    Source: 'src/canonical_map.rs', lines 552:0-561:1 -/
-@[reducible]
-def canonical_map.pair_values
-  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
-  (pair : store.TermId) :
-  Result ((alloc.vec.Vec canonical_map.Entry) × store.Store)
-  := do
-  canonical_map.pair_values_loop arena joined pair (alloc.vec.Vec.new
-    canonical_map.Entry)
-
-/-- [rwlog_core::canonical_map::encode_joined_rows]:
-    Source: 'src/canonical_map.rs', lines 563:0-576:1 -/
-def canonical_map.encode_joined_rows
-  (arena : store.Store) (joined : Slice canonical_map.JoinedEntry)
-  (symbols : canonical_map.Symbols) (fuel : Std.Usize) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  if fuel < 4#usize
-  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
-  else
-    let i := Slice.len joined
-    let i1 ← fuel - 4#usize
-    let i2 ← i1 / 6#usize
-    if i > i2
-    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
-    else
-      let (pair, arena1) ←
-        store.Store.alloc arena (store.Node.Sym symbols.pair)
-      let (rows, arena2) ← canonical_map.pair_values arena1 joined pair
-      let s := alloc.vec.Vec.deref rows
-      let i3 ← fuel - 1#usize
-      let i4 := Slice.len joined
-      let i5 ← 2#usize * i4
-      let i6 ← i3 - i5
-      canonical_map.encode_rows arena2 s symbols i6
-
-/-- [rwlog_core::canonical_map::join]:
-    Source: 'src/canonical_map.rs', lines 581:0-604:1
-    Visibility: public -/
-def canonical_map.join
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_map.Symbols)
-  (limits : canonical_map.Limits) (match_capacity : Std.Usize) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  let r ← canonical_map.check arena ranks symbols limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, arena1, fuel) ←
-      canonical_map.decode_rows arena left ranks symbols limits limits.ticks
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let (r2, arena2, fuel1) ←
-        canonical_map.decode_rows arena1 right ranks symbols limits fuel
-      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val1 =>
-        let s := alloc.vec.Vec.deref val
-        let s1 := alloc.vec.Vec.deref val1
-        let (r3, arena3, fuel2) ←
-          canonical_map.join_rows arena2 s s1 ranks limits.depth match_capacity
-            fuel1
-        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-        match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val2 =>
-          let s2 := alloc.vec.Vec.deref val2
-          canonical_map.encode_joined_rows arena3 s2 symbols fuel2
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r4 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              store.TermId (core.convert.FromSame canonical_map.Error) residual
-          ok (r4, arena3)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r3 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            store.TermId (core.convert.FromSame canonical_map.Error) residual
-        ok (r3, arena2)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          store.TermId (core.convert.FromSame canonical_map.Error) residual
-      ok (r2, arena1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        store.TermId (core.convert.FromSame canonical_map.Error) residual
-    ok (r1, arena)
-
-/-- [rwlog_core::canonical_set::{impl core::clone::Clone for rwlog_core::canonical_set::Symbols}::clone]:
-    Source: 'src/canonical_set.rs', lines 11:9-11:14
-    Visibility: public -/
-def canonical_set.Symbols.Insts.CoreCloneClone.clone
-  (self : canonical_set.Symbols) : Result canonical_set.Symbols := do
-  ok self
-
-/-- Trait implementation: [rwlog_core::canonical_set::{impl core::clone::Clone for rwlog_core::canonical_set::Symbols}]
-    Source: 'src/canonical_set.rs', lines 11:9-11:14 -/
-@[reducible]
-def canonical_set.Symbols.Insts.CoreCloneClone : core.clone.Clone
-  canonical_set.Symbols := {
-  clone := canonical_set.Symbols.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [rwlog_core::canonical_set::{impl core::marker::Copy for rwlog_core::canonical_set::Symbols}]
-    Source: 'src/canonical_set.rs', lines 11:16-11:20 -/
-@[reducible]
-def canonical_set.Symbols.Insts.CoreMarkerCopy : core.marker.Copy
-  canonical_set.Symbols := {
-  cloneInst := canonical_set.Symbols.Insts.CoreCloneClone
-}
-
-/-- [rwlog_core::canonical_set::check]:
-    Source: 'src/canonical_set.rs', lines 17:0-25:1 -/
-def canonical_set.check
-  (arena : store.Store) (ranks : Slice Std.U32)
-  (symbols : canonical_set.Symbols) (limits : canonical_map.Limits) :
-  Result (core.result.Result Unit canonical_map.Error)
-  := do
-  let r ← canonical_map.check_limits arena limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    if symbols.nil = symbols.cons
-    then ok (core.result.Result.Err canonical_map.Error.Malformed)
-    else
-      let r1 ← canonical_map.rank ranks symbols.nil
-      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let r2 ← canonical_map.rank ranks symbols.cons
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-        match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue _ =>
-          ok (core.result.Result.Ok ())
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Unit (core.convert.FromSame canonical_map.Error) residual
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Unit (core.convert.FromSame canonical_map.Error) residual
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      Unit (core.convert.FromSame canonical_map.Error) residual
+      let (arena3, result1) ←
+        canonical_set.encode_rows_loop arena2 rows cons result remaining
+      ok (core.result.Result.Ok result1, arena3)
 
 /-- [rwlog_core::canonical_set::decode_rows]: loop body 0:
     Source: 'src/canonical_set.rs', lines 37:4-61:5 -/
@@ -9604,14 +9601,47 @@ def canonical_set.decode_rows
   canonical_set.decode_rows_loop arena term ranks symbols limits fuel
     (alloc.vec.Vec.new canonical_map.Entry) none
 
-/-- [rwlog_core::canonical_set::contains]:
-    Source: 'src/canonical_set.rs', lines 65:0-81:1
+/-- [rwlog_core::canonical_set::check]:
+    Source: 'src/canonical_set.rs', lines 17:0-25:1 -/
+def canonical_set.check
+  (arena : store.Store) (ranks : Slice Std.U32)
+  (symbols : canonical_set.Symbols) (limits : canonical_map.Limits) :
+  Result (core.result.Result Unit canonical_map.Error)
+  := do
+  let r ← canonical_map.check_limits arena limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    if symbols.nil = symbols.cons
+    then ok (core.result.Result.Err canonical_map.Error.Malformed)
+    else
+      let r1 ← canonical_map.rank ranks symbols.nil
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let r2 ← canonical_map.rank ranks symbols.cons
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok ())
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame canonical_map.Error) residual
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame canonical_map.Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      Unit (core.convert.FromSame canonical_map.Error) residual
+
+/-- [rwlog_core::canonical_set::edit]:
+    Source: 'src/canonical_set.rs', lines 239:0-254:1
     Visibility: public -/
-def canonical_set.contains
+def canonical_set.edit
   (arena : store.Store) (term : store.TermId) (key : store.TermId)
   (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result Bool canonical_map.Error) × store.Store)
+  (limits : canonical_map.Limits) (operation : canonical_set.Edit) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
   := do
   let r ← canonical_set.check arena ranks symbols limits
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -9628,34 +9658,149 @@ def canonical_set.contains
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
         let s := alloc.vec.Vec.deref val
-        let (r3, arena3, _) ←
-          canonical_map.lookup_rows arena2 s key ranks limits.depth fuel1
+        let (r3, arena3, fuel2) ←
+          canonical_set.edit_rows arena2 s key ranks limits fuel1 operation
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
-          match val1 with
-          | none => ok (core.result.Result.Ok false, arena3)
-          | some _ => ok (core.result.Result.Ok true, arena3)
+          let s1 := alloc.vec.Vec.deref val1
+          canonical_set.encode_rows arena3 s1 symbols fuel2
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Bool (core.convert.FromSame canonical_map.Error) residual
+              store.TermId (core.convert.FromSame canonical_map.Error) residual
           ok (r4, arena3)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r3 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Bool (core.convert.FromSame canonical_map.Error) residual
+            store.TermId (core.convert.FromSame canonical_map.Error) residual
         ok (r3, arena2)
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r2 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          Bool (core.convert.FromSame canonical_map.Error) residual
+          store.TermId (core.convert.FromSame canonical_map.Error) residual
       ok (r2, arena1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Bool (core.convert.FromSame canonical_map.Error) residual
+        store.TermId (core.convert.FromSame canonical_map.Error) residual
     ok (r1, arena)
+
+/-- [rwlog_core::canonical_set::delete]:
+    Source: 'src/canonical_set.rs', lines 269:0-278:1
+    Visibility: public -/
+def canonical_set.delete
+  (arena : store.Store) (term : store.TermId) (key : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_set.edit arena term key ranks symbols limits
+    canonical_set.Edit.Delete
+
+/-- [rwlog_core::canonical_set::insert]:
+    Source: 'src/canonical_set.rs', lines 257:0-266:1
+    Visibility: public -/
+def canonical_set.insert
+  (arena : store.Store) (term : store.TermId) (key : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_set.edit arena term key ranks symbols limits
+    canonical_set.Edit.Insert
+
+/-- [rwlog_core::canonical_set::merge_rows]:
+    Source: 'src/canonical_set.rs', lines 144:0-159:1 -/
+def canonical_set.merge_rows
+  (arena : store.Store) (left : Slice canonical_map.Entry)
+  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (fuel : Std.Usize)
+  (mode : canonical_set.MergeMode) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store × Std.Usize)
+  := do
+  match mode with
+  | canonical_set.MergeMode.Union =>
+    canonical_map.merge_rows arena left right ranks limits fuel
+  | canonical_set.MergeMode.Intersection =>
+    canonical_map.intersect_rows arena left right ranks limits fuel
+
+/-- [rwlog_core::canonical_set::merge_source]:
+    Source: 'src/canonical_set.rs', lines 161:0-176:1 -/
+def canonical_set.merge_source
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
+  (limits : canonical_map.Limits) (mode : canonical_set.MergeMode) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  let r ← canonical_set.check arena ranks symbols limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, arena1, fuel) ←
+      canonical_set.decode_rows arena left ranks symbols limits limits.ticks
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r2, arena2, fuel1) ←
+        canonical_set.decode_rows arena1 right ranks symbols limits fuel
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let s := alloc.vec.Vec.deref val
+        let s1 := alloc.vec.Vec.deref val1
+        let (r3, arena3, fuel2) ←
+          canonical_set.merge_rows arena2 s s1 ranks limits fuel1 mode
+        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+        match cf3 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let s2 := alloc.vec.Vec.deref val2
+          canonical_set.encode_rows arena3 s2 symbols fuel2
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r4 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              store.TermId (core.convert.FromSame canonical_map.Error) residual
+          ok (r4, arena3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            store.TermId (core.convert.FromSame canonical_map.Error) residual
+        ok (r3, arena2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          store.TermId (core.convert.FromSame canonical_map.Error) residual
+      ok (r2, arena1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        store.TermId (core.convert.FromSame canonical_map.Error) residual
+    ok (r1, arena)
+
+/-- [rwlog_core::canonical_set::intersection]:
+    Source: 'src/canonical_set.rs', lines 191:0-208:1
+    Visibility: public -/
+def canonical_set.intersection
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_set.merge_source arena left right ranks symbols limits
+    canonical_set.MergeMode.Intersection
+
+/-- [rwlog_core::canonical_set::union]:
+    Source: 'src/canonical_set.rs', lines 179:0-188:1
+    Visibility: public -/
+def canonical_set.union
+  (arena : store.Store) (left : store.TermId) (right : store.TermId)
+  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  := do
+  canonical_set.merge_source arena left right ranks symbols limits
+    canonical_set.MergeMode.Union
 
 /-- [rwlog_core::canonical_set::disjoint_rows]: loop body 0:
     Source: 'src/canonical_set.rs', lines 93:4-101:1 -/
@@ -9770,181 +9915,14 @@ def canonical_set.disjoint
         Bool (core.convert.FromSame canonical_map.Error) residual
     ok (r1, arena)
 
-/-- [rwlog_core::canonical_set::encode_rows]: loop body 0:
-    Source: 'src/canonical_set.rs', lines 131:4-135:5 -/
-@[rust_loop_body]
-def canonical_set.encode_rows_loop.body
-  (rows : Slice canonical_map.Entry) (cons : store.TermId)
-  (arena : store.Store) (result : store.TermId) (remaining : Std.Usize) :
-  Result (ControlFlow (store.Store × store.TermId × Std.Usize) (store.Store
-    × store.TermId))
-  := do
-  if remaining != 0#usize
-  then
-    let remaining1 ← remaining - 1#usize
-    let e ← Slice.index_usize rows remaining1
-    let («prefix», arena1) ←
-      store.Store.alloc arena (store.Node.App cons e.key)
-    let (result1, arena2) ←
-      store.Store.alloc arena1 (store.Node.App «prefix» result)
-    ok (cont (arena2, result1, remaining1))
-  else ok (done (arena, result))
-
-/-- [rwlog_core::canonical_set::encode_rows]: loop 0:
-    Source: 'src/canonical_set.rs', lines 131:4-135:5 -/
-@[rust_loop]
-def canonical_set.encode_rows_loop
-  (arena : store.Store) (rows : Slice canonical_map.Entry)
-  (cons : store.TermId) (result : store.TermId) (remaining : Std.Usize) :
-  Result (store.Store × store.TermId)
-  := do
-  loop
-    (fun (arena1, result1, remaining1) => canonical_set.encode_rows_loop.body
-      rows cons arena1 result1 remaining1)
-    (arena, result, remaining)
-
-/-- [rwlog_core::canonical_set::encode_rows]:
-    Source: 'src/canonical_set.rs', lines 119:0-137:1 -/
-def canonical_set.encode_rows
-  (arena : store.Store) (rows : Slice canonical_map.Entry)
-  (symbols : canonical_set.Symbols) (fuel : Std.Usize) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  if fuel < 2#usize
-  then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
-  else
-    let i := Slice.len rows
-    let i1 ← fuel - 2#usize
-    let i2 ← i1 / 2#usize
-    if i > i2
-    then ok (core.result.Result.Err canonical_map.Error.CapacityLimit, arena)
-    else
-      let (cons, arena1) ←
-        store.Store.alloc arena (store.Node.Sym symbols.cons)
-      let (result, arena2) ←
-        store.Store.alloc arena1 (store.Node.Sym symbols.nil)
-      let remaining := Slice.len rows
-      let (arena3, result1) ←
-        canonical_set.encode_rows_loop arena2 rows cons result remaining
-      ok (core.result.Result.Ok result1, arena3)
-
-/-- [rwlog_core::canonical_set::merge_rows]:
-    Source: 'src/canonical_set.rs', lines 144:0-159:1 -/
-def canonical_set.merge_rows
-  (arena : store.Store) (left : Slice canonical_map.Entry)
-  (right : Slice canonical_map.Entry) (ranks : Slice Std.U32)
-  (limits : canonical_map.Limits) (fuel : Std.Usize)
-  (mode : canonical_set.MergeMode) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  match mode with
-  | canonical_set.MergeMode.Union =>
-    canonical_map.merge_rows arena left right ranks limits fuel
-  | canonical_set.MergeMode.Intersection =>
-    canonical_map.intersect_rows arena left right ranks limits fuel
-
-/-- [rwlog_core::canonical_set::merge_source]:
-    Source: 'src/canonical_set.rs', lines 161:0-176:1 -/
-def canonical_set.merge_source
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) (mode : canonical_set.MergeMode) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  let r ← canonical_set.check arena ranks symbols limits
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue _ =>
-    let (r1, arena1, fuel) ←
-      canonical_set.decode_rows arena left ranks symbols limits limits.ticks
-    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-    match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let (r2, arena2, fuel1) ←
-        canonical_set.decode_rows arena1 right ranks symbols limits fuel
-      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-      match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val1 =>
-        let s := alloc.vec.Vec.deref val
-        let s1 := alloc.vec.Vec.deref val1
-        let (r3, arena3, fuel2) ←
-          canonical_set.merge_rows arena2 s s1 ranks limits fuel1 mode
-        let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-        match cf3 with
-        | core.ops.control_flow.ControlFlow.Continue val2 =>
-          let s2 := alloc.vec.Vec.deref val2
-          canonical_set.encode_rows arena3 s2 symbols fuel2
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r4 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              store.TermId (core.convert.FromSame canonical_map.Error) residual
-          ok (r4, arena3)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r3 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            store.TermId (core.convert.FromSame canonical_map.Error) residual
-        ok (r3, arena2)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      let r2 ←
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          store.TermId (core.convert.FromSame canonical_map.Error) residual
-      ok (r2, arena1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        store.TermId (core.convert.FromSame canonical_map.Error) residual
-    ok (r1, arena)
-
-/-- [rwlog_core::canonical_set::union]:
-    Source: 'src/canonical_set.rs', lines 179:0-188:1
+/-- [rwlog_core::canonical_set::contains]:
+    Source: 'src/canonical_set.rs', lines 65:0-81:1
     Visibility: public -/
-def canonical_set.union
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_set.merge_source arena left right ranks symbols limits
-    canonical_set.MergeMode.Union
-
-/-- [rwlog_core::canonical_set::intersection]:
-    Source: 'src/canonical_set.rs', lines 191:0-208:1
-    Visibility: public -/
-def canonical_set.intersection
-  (arena : store.Store) (left : store.TermId) (right : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
-  := do
-  canonical_set.merge_source arena left right ranks symbols limits
-    canonical_set.MergeMode.Intersection
-
-/-- [rwlog_core::canonical_set::edit_rows]:
-    Source: 'src/canonical_set.rs', lines 216:0-236:1 -/
-def canonical_set.edit_rows
-  (arena : store.Store) (rows : Slice canonical_map.Entry) (key : store.TermId)
-  (ranks : Slice Std.U32) (limits : canonical_map.Limits) (fuel : Std.Usize)
-  (operation : canonical_set.Edit) :
-  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
-    canonical_map.Error) × store.Store × Std.Usize)
-  := do
-  match operation with
-  | canonical_set.Edit.Insert =>
-    let s ←
-      lift (Array.to_slice
-        (Array.make 1#usize [ ({ key, value := key } : canonical_map.Entry) ]))
-    canonical_map.merge_rows arena rows s ranks limits fuel
-  | canonical_set.Edit.Delete => canonical_map.delete_rows arena rows key fuel
-
-/-- [rwlog_core::canonical_set::edit]:
-    Source: 'src/canonical_set.rs', lines 239:0-254:1
-    Visibility: public -/
-def canonical_set.edit
+def canonical_set.contains
   (arena : store.Store) (term : store.TermId) (key : store.TermId)
   (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) (operation : canonical_set.Edit) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+  (limits : canonical_map.Limits) :
+  Result ((core.result.Result Bool canonical_map.Error) × store.Store)
   := do
   let r ← canonical_set.check arena ranks symbols limits
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -9961,57 +9939,281 @@ def canonical_set.edit
       match cf2 with
       | core.ops.control_flow.ControlFlow.Continue _ =>
         let s := alloc.vec.Vec.deref val
-        let (r3, arena3, fuel2) ←
-          canonical_set.edit_rows arena2 s key ranks limits fuel1 operation
+        let (r3, arena3, _) ←
+          canonical_map.lookup_rows arena2 s key ranks limits.depth fuel1
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let s1 := alloc.vec.Vec.deref val1
-          canonical_set.encode_rows arena3 s1 symbols fuel2
+          match val1 with
+          | none => ok (core.result.Result.Ok false, arena3)
+          | some _ => ok (core.result.Result.Ok true, arena3)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              store.TermId (core.convert.FromSame canonical_map.Error) residual
+              Bool (core.convert.FromSame canonical_map.Error) residual
           ok (r4, arena3)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r3 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            store.TermId (core.convert.FromSame canonical_map.Error) residual
+            Bool (core.convert.FromSame canonical_map.Error) residual
         ok (r3, arena2)
     | core.ops.control_flow.ControlFlow.Break residual =>
       let r2 ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-          store.TermId (core.convert.FromSame canonical_map.Error) residual
+          Bool (core.convert.FromSame canonical_map.Error) residual
       ok (r2, arena1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        store.TermId (core.convert.FromSame canonical_map.Error) residual
+        Bool (core.convert.FromSame canonical_map.Error) residual
     ok (r1, arena)
 
-/-- [rwlog_core::canonical_set::insert]:
-    Source: 'src/canonical_set.rs', lines 257:0-266:1
-    Visibility: public -/
-def canonical_set.insert
-  (arena : store.Store) (term : store.TermId) (key : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+/-- [rwlog_core::canonical_codec::execute_set]:
+    Source: 'src/canonical_codec.rs', lines 73:0-103:1 -/
+def canonical_codec.execute_set
+  (arena : store.Store) (ranks : Slice Std.U32) (limits : canonical_map.Limits)
+  (symbols : canonical_set.Symbols) (operation : canonical_codec.SetOperation)
+  :
+  Result ((core.result.Result canonical_codec.Answer canonical_map.Error) ×
+    store.Store)
   := do
-  canonical_set.edit arena term key ranks symbols limits
-    canonical_set.Edit.Insert
+  match operation with
+  | canonical_codec.SetOperation.Contains set key =>
+    let (r, arena1) ←
+      canonical_set.contains arena set key ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.SetMember val), arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r1, arena1)
+  | canonical_codec.SetOperation.Disjoint left right =>
+    let (r, arena1) ←
+      canonical_set.disjoint arena left right ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.SetsDisjoint val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r1, arena1)
+  | canonical_codec.SetOperation.Insert set key =>
+    let (result, arena1) ←
+      canonical_set.insert arena set key ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedSet val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.SetOperation.Delete set key =>
+    let (result, arena1) ←
+      canonical_set.delete arena set key ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedSet val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.SetOperation.Union left right =>
+    let (result, arena1) ←
+      canonical_set.union arena left right ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedSet val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
+  | canonical_codec.SetOperation.Intersection left right =>
+    let (result, arena1) ←
+      canonical_set.intersection arena left right ranks symbols limits
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch result
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (canonical_codec.Answer.EncodedSet val),
+        arena1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          canonical_codec.Answer (core.convert.FromSame canonical_map.Error)
+          residual
+      ok (r, arena1)
 
-/-- [rwlog_core::canonical_set::delete]:
-    Source: 'src/canonical_set.rs', lines 269:0-278:1
+/-- [rwlog_core::canonical_codec::execute]:
+    Source: 'src/canonical_codec.rs', lines 107:0-117:1
     Visibility: public -/
-def canonical_set.delete
-  (arena : store.Store) (term : store.TermId) (key : store.TermId)
-  (ranks : Slice Std.U32) (symbols : canonical_set.Symbols)
-  (limits : canonical_map.Limits) :
-  Result ((core.result.Result store.TermId canonical_map.Error) × store.Store)
+def canonical_codec.execute
+  (arena : store.Store) (ranks : Slice Std.U32) (limits : canonical_map.Limits)
+  (request : canonical_codec.Request) :
+  Result ((core.result.Result canonical_codec.Answer canonical_map.Error) ×
+    store.Store)
   := do
-  canonical_set.edit arena term key ranks symbols limits
-    canonical_set.Edit.Delete
+  match request with
+  | canonical_codec.Request.Map symbols operation =>
+    canonical_codec.execute_map arena ranks limits symbols operation
+  | canonical_codec.Request.Set symbols operation =>
+    canonical_codec.execute_set arena ranks limits symbols operation
+
+/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Symbols}::clone]:
+    Source: 'src/canonical_map.rs', lines 10:9-10:14
+    Visibility: public -/
+def canonical_map.Symbols.Insts.CoreCloneClone.clone
+  (self : canonical_map.Symbols) : Result canonical_map.Symbols := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Symbols}]
+    Source: 'src/canonical_map.rs', lines 10:9-10:14 -/
+@[reducible]
+def canonical_map.Symbols.Insts.CoreCloneClone : core.clone.Clone
+  canonical_map.Symbols := {
+  clone := canonical_map.Symbols.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Symbols}]
+    Source: 'src/canonical_map.rs', lines 10:16-10:20 -/
+@[reducible]
+def canonical_map.Symbols.Insts.CoreMarkerCopy : core.marker.Copy
+  canonical_map.Symbols := {
+  cloneInst := canonical_map.Symbols.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Limits}::clone]:
+    Source: 'src/canonical_map.rs', lines 17:9-17:14
+    Visibility: public -/
+def canonical_map.Limits.Insts.CoreCloneClone.clone
+  (self : canonical_map.Limits) : Result canonical_map.Limits := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Limits}]
+    Source: 'src/canonical_map.rs', lines 17:9-17:14 -/
+@[reducible]
+def canonical_map.Limits.Insts.CoreCloneClone : core.clone.Clone
+  canonical_map.Limits := {
+  clone := canonical_map.Limits.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Limits}]
+    Source: 'src/canonical_map.rs', lines 17:16-17:20 -/
+@[reducible]
+def canonical_map.Limits.Insts.CoreMarkerCopy : core.marker.Copy
+  canonical_map.Limits := {
+  cloneInst := canonical_map.Limits.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Entry}::clone]:
+    Source: 'src/canonical_map.rs', lines 31:9-31:14
+    Visibility: public -/
+def canonical_map.Entry.Insts.CoreCloneClone.clone
+  (self : canonical_map.Entry) : Result canonical_map.Entry := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::Entry}]
+    Source: 'src/canonical_map.rs', lines 31:9-31:14 -/
+@[reducible]
+def canonical_map.Entry.Insts.CoreCloneClone : core.clone.Clone
+  canonical_map.Entry := {
+  clone := canonical_map.Entry.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::Entry}]
+    Source: 'src/canonical_map.rs', lines 31:16-31:20 -/
+@[reducible]
+def canonical_map.Entry.Insts.CoreMarkerCopy : core.marker.Copy
+  canonical_map.Entry := {
+  cloneInst := canonical_map.Entry.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::canonical_map::decode]:
+    Source: 'src/canonical_map.rs', lines 219:0-229:1
+    Visibility: public -/
+def canonical_map.decode
+  (arena : store.Store) (term : store.TermId) (ranks : Slice Std.U32)
+  (symbols : canonical_map.Symbols) (limits : canonical_map.Limits) :
+  Result ((core.result.Result (alloc.vec.Vec canonical_map.Entry)
+    canonical_map.Error) × store.Store)
+  := do
+  let r ← canonical_map.check arena ranks symbols limits
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let (r1, arena1, _) ←
+      canonical_map.decode_rows arena term ranks symbols limits limits.ticks
+    ok (r1, arena1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (alloc.vec.Vec canonical_map.Entry) (core.convert.FromSame
+        canonical_map.Error) residual
+    ok (r1, arena)
+
+/-- [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::JoinedEntry}::clone]:
+    Source: 'src/canonical_map.rs', lines 510:9-510:14
+    Visibility: public -/
+def canonical_map.JoinedEntry.Insts.CoreCloneClone.clone
+  (self : canonical_map.JoinedEntry) : Result canonical_map.JoinedEntry := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::clone::Clone for rwlog_core::canonical_map::JoinedEntry}]
+    Source: 'src/canonical_map.rs', lines 510:9-510:14 -/
+@[reducible]
+def canonical_map.JoinedEntry.Insts.CoreCloneClone : core.clone.Clone
+  canonical_map.JoinedEntry := {
+  clone := canonical_map.JoinedEntry.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::canonical_map::{impl core::marker::Copy for rwlog_core::canonical_map::JoinedEntry}]
+    Source: 'src/canonical_map.rs', lines 510:16-510:20 -/
+@[reducible]
+def canonical_map.JoinedEntry.Insts.CoreMarkerCopy : core.marker.Copy
+  canonical_map.JoinedEntry := {
+  cloneInst := canonical_map.JoinedEntry.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::canonical_set::{impl core::clone::Clone for rwlog_core::canonical_set::Symbols}::clone]:
+    Source: 'src/canonical_set.rs', lines 11:9-11:14
+    Visibility: public -/
+def canonical_set.Symbols.Insts.CoreCloneClone.clone
+  (self : canonical_set.Symbols) : Result canonical_set.Symbols := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::canonical_set::{impl core::clone::Clone for rwlog_core::canonical_set::Symbols}]
+    Source: 'src/canonical_set.rs', lines 11:9-11:14 -/
+@[reducible]
+def canonical_set.Symbols.Insts.CoreCloneClone : core.clone.Clone
+  canonical_set.Symbols := {
+  clone := canonical_set.Symbols.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::canonical_set::{impl core::marker::Copy for rwlog_core::canonical_set::Symbols}]
+    Source: 'src/canonical_set.rs', lines 11:16-11:20 -/
+@[reducible]
+def canonical_set.Symbols.Insts.CoreMarkerCopy : core.marker.Copy
+  canonical_set.Symbols := {
+  cloneInst := canonical_set.Symbols.Insts.CoreCloneClone
+}
 
 /-- [rwlog_core::closure_compile::linear_body]:
     Source: 'src/closure_compile.rs', lines 5:0-25:1 -/
@@ -10724,7 +10926,7 @@ def eval.run_memoized
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate]:
-    Source: 'src/eval.rs', lines 273:4-288:5
+    Source: 'src/eval.rs', lines 288:4-303:5
     Visibility: public -/
 def eval.Unfolding.evaluate
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr) :
@@ -10736,7 +10938,7 @@ def eval.Unfolding.evaluate
   ok ((answers, closed), { self with arena, memo })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_certified]:
-    Source: 'src/eval.rs', lines 774:4-785:5
+    Source: 'src/eval.rs', lines 789:4-800:5
     Visibility: public -/
 def eval.Unfolding.evaluate_certified
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr)
@@ -11053,7 +11255,7 @@ def epoch_complete.round
   ok (p, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_epoch]:
-    Source: 'src/eval.rs', lines 762:4-766:5
+    Source: 'src/eval.rs', lines 777:4-781:5
     Visibility: public -/
 def eval.Unfolding.evaluate_epoch
   (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr) :
@@ -11064,7 +11266,7 @@ def eval.Unfolding.evaluate_epoch
   ok (round, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_pinned]:
-    Source: 'src/search.rs', lines 197:4-206:5
+    Source: 'src/search.rs', lines 208:4-217:5
     Visibility: public -/
 def search.Search.advance_pinned
   (self : search.Search) : Result search.SearchStep := do
@@ -11293,7 +11495,7 @@ def finite_plan.try_close
       | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_finite_plan]:
-    Source: 'src/eval.rs', lines 706:4-714:5 -/
+    Source: 'src/eval.rs', lines 721:4-729:5 -/
 def eval.Unfolding.try_finite_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -11304,7 +11506,7 @@ def eval.Unfolding.try_finite_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_planned]:
-    Source: 'src/search.rs', lines 210:4-222:5
+    Source: 'src/search.rs', lines 221:4-233:5
     Visibility: public -/
 def search.Search.advance_planned
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -11489,7 +11691,7 @@ def word_plan.try_empty
     | eval.Expr.Call _ => ok (word_plan.Decision.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_plan]:
-    Source: 'src/eval.rs', lines 296:4-310:5 -/
+    Source: 'src/eval.rs', lines 311:4-325:5 -/
 def eval.Unfolding.try_word_plan
   (self : eval.Unfolding) (query : eval.Expr) (symbols : word_plan.WordSymbols)
   (pair_capacity : Std.Usize) :
@@ -11501,7 +11703,7 @@ def eval.Unfolding.try_word_plan
   ok (result, { self with arena := s1 })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_word]:
-    Source: 'src/search.rs', lines 324:4-338:5
+    Source: 'src/search.rs', lines 335:4-349:5
     Visibility: public -/
 def search.Search.advance_word
   (self : search.Search) (symbols : word_plan.WordSymbols)
@@ -12204,7 +12406,7 @@ def word_preimage_plan.try_empty
   | eval.Expr.Call _ => ok (word_preimage_plan.Decision.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_preimage_plan]:
-    Source: 'src/eval.rs', lines 665:4-684:5 -/
+    Source: 'src/eval.rs', lines 680:4-699:5 -/
 def eval.Unfolding.try_preimage_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (config : word_preimage_plan.Config) :
@@ -12216,7 +12418,7 @@ def eval.Unfolding.try_preimage_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_preimage]:
-    Source: 'src/search.rs', lines 291:4-320:5
+    Source: 'src/search.rs', lines 302:4-331:5
     Visibility: public -/
 def search.Search.advance_preimage
   (self : search.Search) (config : word_preimage_plan.Config) :
@@ -12507,7 +12709,7 @@ def finite_plan.try_triangle
   | eval.Expr.Call _ => ok (finite_plan.PlanResult.Unsupported, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_triangle_plan]:
-    Source: 'src/eval.rs', lines 728:4-736:5 -/
+    Source: 'src/eval.rs', lines 743:4-751:5 -/
 def eval.Unfolding.try_triangle_plan
   (self : eval.Unfolding) (query : eval.Expr) (pair_capacity : Std.Usize) :
   Result (finite_plan.PlanResult × eval.Unfolding)
@@ -12517,7 +12719,7 @@ def eval.Unfolding.try_triangle_plan
   ok (result, { self with arena })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_triangle]:
-    Source: 'src/search.rs', lines 251:4-263:5
+    Source: 'src/search.rs', lines 262:4-274:5
     Visibility: public -/
 def search.Search.advance_triangle
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -13139,7 +13341,7 @@ def optimization_plan.try_empty
           config.pair_capacity
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_optimized_empty]:
-    Source: 'src/eval.rs', lines 549:4-559:5 -/
+    Source: 'src/eval.rs', lines 564:4-574:5 -/
 def eval.Unfolding.try_optimized_empty
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration) (config : optimization_plan.Config)
@@ -13152,7 +13354,7 @@ def eval.Unfolding.try_optimized_empty
   ok (empty, { self with arena := s1 })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_optimized]:
-    Source: 'src/search.rs', lines 386:4-401:5
+    Source: 'src/search.rs', lines 397:4-412:5
     Visibility: public -/
 def search.Search.advance_optimized
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -15046,7 +15248,7 @@ def demand_scc.try_close
         demand_scc.traverse definitions fuel walk
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::check_demand_scc]:
-    Source: 'src/eval.rs', lines 569:4-576:5 -/
+    Source: 'src/eval.rs', lines 584:4-591:5 -/
 def eval.Unfolding.check_demand_scc
   (self : eval.Unfolding) (query : eval.Expr) (capacity : Std.Usize)
   (fuel : Std.Usize) :
@@ -15229,7 +15431,7 @@ def demand_alias.try_close
         Std.Usize)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::check_demand_alias]:
-    Source: 'src/eval.rs', lines 562:4-566:5 -/
+    Source: 'src/eval.rs', lines 577:4-581:5 -/
 def eval.Unfolding.check_demand_alias
   (self : eval.Unfolding) (query : eval.Expr) (capacity : Std.Usize)
   (fuel : Std.Usize) :
@@ -15245,7 +15447,7 @@ def eval.Unfolding.check_demand_alias
   | demand_alias.Outcome.WorkLimit => ok false
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::attempt_initial_plan]:
-    Source: 'src/eval.rs', lines 479:4-528:5 -/
+    Source: 'src/eval.rs', lines 494:4-543:5 -/
 def eval.Unfolding.attempt_initial_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration)
@@ -15312,7 +15514,7 @@ def eval.Unfolding.attempt_initial_plan
       ok (false, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]: loop body 0:
-    Source: 'src/eval.rs', lines 537:8-546:5 -/
+    Source: 'src/eval.rs', lines 552:8-561:5 -/
 @[rust_loop_body]
 def eval.Unfolding.run_initial_plans_loop.body
   (query : eval.Expr) (sorts : Slice sort_decision.Declaration)
@@ -15334,7 +15536,7 @@ def eval.Unfolding.run_initial_plans_loop.body
   else ok (done (false, attempted, self))
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]: loop 0:
-    Source: 'src/eval.rs', lines 537:8-546:5 -/
+    Source: 'src/eval.rs', lines 552:8-561:5 -/
 @[rust_loop]
 def eval.Unfolding.run_initial_plans_loop
   (self : eval.Unfolding) (query : eval.Expr)
@@ -15348,7 +15550,7 @@ def eval.Unfolding.run_initial_plans_loop
     (self, attempted)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::run_initial_plans]:
-    Source: 'src/eval.rs', lines 530:4-546:5 -/
+    Source: 'src/eval.rs', lines 545:4-561:5 -/
 @[reducible]
 def eval.Unfolding.run_initial_plans
   (self : eval.Unfolding) (query : eval.Expr)
@@ -15359,7 +15561,7 @@ def eval.Unfolding.run_initial_plans
   eval.Unfolding.run_initial_plans_loop self query sorts plans 0#usize
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_with_plans]:
-    Source: 'src/search.rs', lines 446:4-463:5
+    Source: 'src/search.rs', lines 457:4-474:5
     Visibility: public -/
 def search.Search.advance_with_plans
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -15386,7 +15588,7 @@ def search.Search.advance_with_plans
       ok (event, attempted)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_alias]:
-    Source: 'src/search.rs', lines 406:4-420:5
+    Source: 'src/search.rs', lines 417:4-431:5
     Visibility: public -/
 def search.Search.advance_alias
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -15493,7 +15695,7 @@ def competing_search.run_lane
       ok (competing_search.Turn.DepthLimit side depth answers unfolding cs)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::new_checked]:
-    Source: 'src/search.rs', lines 155:4-162:5
+    Source: 'src/search.rs', lines 166:4-173:5
     Visibility: public -/
 def search.Search.new_checked
   (unfolding : eval.Unfolding) (query : eval.Expr) :
@@ -15618,7 +15820,7 @@ def store.Store.fork (self : store.Store) : Result store.Store := do
   ok { self with nodes := v, slots := v1, trie := v2 }
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::new]:
-    Source: 'src/eval.rs', lines 231:4-237:5
+    Source: 'src/eval.rs', lines 246:4-252:5
     Visibility: public -/
 def eval.Unfolding.new
   (arena : store.Store) (definitions : alloc.vec.Vec eval.Expr) :
@@ -15651,7 +15853,7 @@ def eval.copy_expr (expr : eval.Expr) : Result eval.Expr := do
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::fork_source]: loop body 0:
-    Source: 'src/eval.rs', lines 242:8-244:9 -/
+    Source: 'src/eval.rs', lines 257:8-259:9 -/
 @[rust_loop_body]
 def eval.Unfolding.fork_source_loop.body
   (self : eval.Unfolding) (definitions : alloc.vec.Vec eval.Expr) :
@@ -15672,7 +15874,7 @@ def eval.Unfolding.fork_source_loop.body
   else ok (done (self.arena, definitions))
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::fork_source]: loop 0:
-    Source: 'src/eval.rs', lines 242:8-244:9 -/
+    Source: 'src/eval.rs', lines 257:8-259:9 -/
 @[rust_loop]
 def eval.Unfolding.fork_source_loop
   (self : eval.Unfolding) (definitions : alloc.vec.Vec eval.Expr) :
@@ -15684,7 +15886,7 @@ def eval.Unfolding.fork_source_loop
     definitions
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::fork_source]:
-    Source: 'src/eval.rs', lines 240:4-246:5 -/
+    Source: 'src/eval.rs', lines 255:4-261:5 -/
 def eval.Unfolding.fork_source
   (self : eval.Unfolding) : Result eval.Unfolding := do
   let (s, definitions) ←
@@ -15693,7 +15895,7 @@ def eval.Unfolding.fork_source
   eval.Unfolding.new s1 definitions
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_source]:
-    Source: 'src/search.rs', lines 134:4-136:5 -/
+    Source: 'src/search.rs', lines 145:4-147:5 -/
 def search.Search.fork_source
   (self : search.Search) : Result search.Search := do
   let u ← eval.Unfolding.fork_source self.unfolding
@@ -15723,7 +15925,7 @@ def competing_search.CompetingSearch.start
     ok (competing_search.Init.Invalid unfolding1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::fork_linearized]:
-    Source: 'src/eval.rs', lines 248:4-252:5 -/
+    Source: 'src/eval.rs', lines 263:4-267:5 -/
 def eval.Unfolding.fork_linearized
   (self : eval.Unfolding) (index : Std.Usize) :
   Result (Bool × eval.Unfolding)
@@ -15733,7 +15935,7 @@ def eval.Unfolding.fork_linearized
   ok (changed, { fork with definitions := v })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_linearized]:
-    Source: 'src/search.rs', lines 138:4-141:5 -/
+    Source: 'src/search.rs', lines 149:4-152:5 -/
 def search.Search.fork_linearized
   (self : search.Search) (index : Std.Usize) :
   Result (Bool × search.Search)
@@ -16041,7 +16243,7 @@ def union_factor.factor
       ok (union_factor.Report.WorkLimit cap, arena1, definitions)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::fork_factored]:
-    Source: 'src/eval.rs', lines 254:4-269:5 -/
+    Source: 'src/eval.rs', lines 269:4-284:5 -/
 def eval.Unfolding.fork_factored
   (self : eval.Unfolding) (index : Std.Usize)
   (direction : union_factor.Direction) (node_cap : Std.Usize) :
@@ -16053,7 +16255,7 @@ def eval.Unfolding.fork_factored
   ok (report, { fork with definitions := v, arena := s })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::fork_factored]:
-    Source: 'src/search.rs', lines 143:4-151:5 -/
+    Source: 'src/search.rs', lines 154:4-162:5 -/
 def search.Search.fork_factored
   (self : search.Search) (index : Std.Usize)
   (direction : union_factor.Direction) (node_cap : Std.Usize) :
@@ -16143,13 +16345,13 @@ def competing_search.CompetingSearch.tick
       ok { selection_checks, turn := t }
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::copy_answer_arena]:
-    Source: 'src/eval.rs', lines 851:4-853:5 -/
+    Source: 'src/eval.rs', lines 885:4-887:5 -/
 def eval.Unfolding.copy_answer_arena
   (self : eval.Unfolding) : Result store.Store := do
   store.Store.fork self.arena
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::copy_answer_arena]:
-    Source: 'src/search.rs', lines 129:4-131:5 -/
+    Source: 'src/search.rs', lines 140:4-142:5 -/
 def search.Search.copy_answer_arena
   (self : search.Search) : Result store.Store := do
   eval.Unfolding.copy_answer_arena self.unfolding
@@ -17033,7 +17235,7 @@ def context_index.View.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [rwlog_core::context_index::MAX_RECORDS]
-    Source: 'src/context_index.rs', lines 47:0-47:53 -/
+    Source: 'src/context_index.rs', lines 47:0-47:64 -/
 @[global_simps, irreducible]
 def context_index.MAX_RECORDS : Result Std.Usize := do
   let i ← lift (IScalar.hcast .Usize core.num.Isize.MAX)
@@ -17475,6 +17677,367 @@ def context_prefix.match_prefix
             compared := 0#usize,
             visited := 0#usize
           }
+
+/-- [rwlog_core::context_source::{impl core::clone::Clone for rwlog_core::context_source::Refusal}::clone]:
+    Source: 'src/context_source.rs', lines 13:9-13:14
+    Visibility: public -/
+def context_source.Refusal.Insts.CoreCloneClone.clone
+  (self : context_source.Refusal) : Result context_source.Refusal := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::context_source::{impl core::clone::Clone for rwlog_core::context_source::Refusal}]
+    Source: 'src/context_source.rs', lines 13:9-13:14 -/
+@[reducible]
+def context_source.Refusal.Insts.CoreCloneClone : core.clone.Clone
+  context_source.Refusal := {
+  clone := context_source.Refusal.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::context_source::{impl core::marker::Copy for rwlog_core::context_source::Refusal}]
+    Source: 'src/context_source.rs', lines 13:16-13:20 -/
+@[reducible]
+def context_source.Refusal.Insts.CoreMarkerCopy : core.marker.Copy
+  context_source.Refusal := {
+  cloneInst := context_source.Refusal.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::context_source::span_rule]:
+    Source: 'src/context_source.rs', lines 43:0-65:1 -/
+def context_source.span_rule
+  (arena : store.Store) (value : span.Span) :
+  Result ((Option context_grammar.Rule) × store.Store)
+  := do
+  let (o, arena1) ← store.Store.inspect arena value.c
+  match o with
+  | none => ok (none, arena1)
+  | some n =>
+    match n with
+    | store.Node.V0 => ok (none, arena1)
+    | store.Node.VL _ => ok (none, arena1)
+    | store.Node.VR _ => ok (none, arena1)
+    | store.Node.Sym _ => ok (none, arena1)
+    | store.Node.App _ _ => ok (none, arena1)
+    | store.Node.Nil =>
+      let (o1, arena2) ← store.Store.inspect arena1 value.l
+      match o1 with
+      | none => ok (none, arena2)
+      | some n1 =>
+        match n1 with
+        | store.Node.V0 =>
+          let (o2, arena3) ← store.Store.inspect arena2 value.r
+          match o2 with
+          | none => ok (none, arena3)
+          | some n2 =>
+            match n2 with
+            | store.Node.V0 => ok (some context_grammar.Rule.Hole, arena3)
+            | store.Node.VL _ => ok (none, arena3)
+            | store.Node.VR _ => ok (none, arena3)
+            | store.Node.Sym _ => ok (none, arena3)
+            | store.Node.App head tail =>
+              let (o3, arena4) ← store.Store.inspect arena3 head
+              match o3 with
+              | none => ok (none, arena4)
+              | some n3 =>
+                match n3 with
+                | store.Node.V0 => ok (none, arena4)
+                | store.Node.VL _ => ok (none, arena4)
+                | store.Node.VR _ => ok (none, arena4)
+                | store.Node.Sym symbol =>
+                  let (o4, arena5) ← store.Store.inspect arena4 tail
+                  match o4 with
+                  | none => ok (none, arena5)
+                  | some n4 =>
+                    match n4 with
+                    | store.Node.V0 =>
+                      let symbols ←
+                        alloc.vec.Vec.push (alloc.vec.Vec.new Std.U32) symbol
+                      ok (some (context_grammar.Rule.Literal 0#u64 symbols),
+                        arena5)
+                    | store.Node.VL _ => ok (none, arena5)
+                    | store.Node.VR _ => ok (none, arena5)
+                    | store.Node.Sym _ => ok (none, arena5)
+                    | store.Node.App _ _ => ok (none, arena5)
+                    | store.Node.Nil => ok (none, arena5)
+                | store.Node.App _ _ => ok (none, arena4)
+                | store.Node.Nil => ok (none, arena4)
+            | store.Node.Nil => ok (none, arena3)
+        | store.Node.VL _ => ok (none, arena2)
+        | store.Node.VR _ => ok (none, arena2)
+        | store.Node.Sym _ => ok (none, arena2)
+        | store.Node.App _ _ => ok (none, arena2)
+        | store.Node.Nil => ok (none, arena2)
+
+/-- [rwlog_core::context_source::source_row]:
+    Source: 'src/context_source.rs', lines 67:0-79:1 -/
+def context_source.source_row
+  (arena : store.Store) (definition : eval.Expr) :
+  Result ((Option context_grammar.Rule) × store.Store)
+  := do
+  match definition with
+  | eval.Expr.Zero => ok (none, arena)
+  | eval.Expr.Span span => context_source.span_rule arena span
+  | eval.Expr.Or _ _ => ok (none, arena)
+  | eval.Expr.Seq inner outer =>
+    match inner with
+    | eval.Expr.Zero => ok (none, arena)
+    | eval.Expr.Span _ => ok (none, arena)
+    | eval.Expr.Or _ _ => ok (none, arena)
+    | eval.Expr.Seq _ _ => ok (none, arena)
+    | eval.Expr.And _ _ => ok (none, arena)
+    | eval.Expr.Conv _ => ok (none, arena)
+    | eval.Expr.Call left =>
+      match outer with
+      | eval.Expr.Zero => ok (none, arena)
+      | eval.Expr.Span _ => ok (none, arena)
+      | eval.Expr.Or _ _ => ok (none, arena)
+      | eval.Expr.Seq _ _ => ok (none, arena)
+      | eval.Expr.And _ _ => ok (none, arena)
+      | eval.Expr.Conv _ => ok (none, arena)
+      | eval.Expr.Call right =>
+        ok (some (context_grammar.Rule.Join right left), arena)
+  | eval.Expr.And _ _ => ok (none, arena)
+  | eval.Expr.Conv _ => ok (none, arena)
+  | eval.Expr.Call _ => ok (none, arena)
+
+/-- [rwlog_core::context_source::read_rows]: loop body 0:
+    Source: 'src/context_source.rs', lines 84:4-92:1 -/
+@[rust_loop_body]
+def context_source.read_rows_loop.body
+  (definitions : Slice eval.Expr) (arena : store.Store)
+  (rows : alloc.vec.Vec context_grammar.Rule) (index : Std.Usize) :
+  Result (ControlFlow (store.Store × (alloc.vec.Vec context_grammar.Rule) ×
+    Std.Usize) ((Option (alloc.vec.Vec context_grammar.Rule)) × store.Store))
+  := do
+  let i := Slice.len definitions
+  if index < i
+  then
+    let e ← Slice.index_usize definitions index
+    let (o, arena1) ← context_source.source_row arena e
+    match o with
+    | none => ok (done (none, arena1))
+    | some row =>
+      let rows1 ← alloc.vec.Vec.push rows row
+      let index1 ← index + 1#usize
+      ok (cont (arena1, rows1, index1))
+  else ok (done (some rows, arena))
+
+/-- [rwlog_core::context_source::read_rows]: loop 0:
+    Source: 'src/context_source.rs', lines 84:4-92:1 -/
+@[rust_loop]
+def context_source.read_rows_loop
+  (arena : store.Store) (definitions : Slice eval.Expr)
+  (rows : alloc.vec.Vec context_grammar.Rule) (index : Std.Usize) :
+  Result ((Option (alloc.vec.Vec context_grammar.Rule)) × store.Store)
+  := do
+  loop
+    (fun (arena1, rows1, index1) => context_source.read_rows_loop.body
+      definitions arena1 rows1 index1)
+    (arena, rows, index)
+
+/-- [rwlog_core::context_source::read_rows]:
+    Source: 'src/context_source.rs', lines 81:0-92:1 -/
+@[reducible]
+def context_source.read_rows
+  (arena : store.Store) (definitions : Slice eval.Expr) :
+  Result ((Option (alloc.vec.Vec context_grammar.Rule)) × store.Store)
+  := do
+  context_source.read_rows_loop arena definitions (alloc.vec.Vec.new
+    context_grammar.Rule) 0#usize
+
+/-- [rwlog_core::context_source::open]:
+    Source: 'src/context_source.rs', lines 94:0-110:1 -/
+def context_source.open
+  (index : context_index.Index) (left : Std.Usize) (right : Std.Usize) :
+  Result context_source.Outcome
+  := do
+  let r ←
+    context_index.span index left (context_grammar.Leaf.Variable
+      { scope := 0#usize, slot := 0#u32 })
+  match r with
+  | core.result.Result.Ok a =>
+    let r1 ←
+      context_index.span index right (context_grammar.Leaf.Variable
+        { scope := 0#usize, slot := 0#u32 })
+    match r1 with
+    | core.result.Result.Ok b =>
+      let o ← context_compare.start index a b
+      match o with
+      | context_compare.Opening.Ready comparison =>
+        ok (context_source.Outcome.Pending { comparison, result := a })
+      | context_compare.Opening.Different _ => ok context_source.Outcome.Empty
+      | context_compare.Opening.InvalidView _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported)
+    | core.result.Result.Err _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported)
+  | core.result.Result.Err _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported)
+
+/-- [rwlog_core::context_source::prepare]:
+    Source: 'src/context_source.rs', lines 115:0-142:1
+    Visibility: public -/
+def context_source.prepare
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (record_limit : Std.Usize) :
+  Result (context_source.Outcome × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+  | eval.Expr.Span _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+  | eval.Expr.Or _ _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+  | eval.Expr.Seq _ _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+  | eval.Expr.And left right =>
+    match left with
+    | eval.Expr.Zero =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.Span _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.Or _ _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.Seq _ _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.And _ _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.Conv _ =>
+      ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+        arena)
+    | eval.Expr.Call left1 =>
+      match right with
+      | eval.Expr.Zero =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.Span _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.Or _ _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.Seq _ _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.And _ _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.Conv _ =>
+        ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+          arena)
+      | eval.Expr.Call right1 =>
+        let i := Slice.len definitions
+        if left1 >= i
+        then
+          ok (context_source.Outcome.Refused
+            context_source.Refusal.Unsupported, arena)
+        else
+          let i1 := Slice.len definitions
+          if right1 >= i1
+          then
+            ok (context_source.Outcome.Refused
+              context_source.Refusal.Unsupported, arena)
+          else
+            let i2 ← context_index.MAX_RECORDS
+            if record_limit > i2
+            then
+              ok (context_source.Outcome.Refused
+                context_source.Refusal.RecordLimit, arena)
+            else
+              let i3 := Slice.len definitions
+              if i3 > record_limit
+              then
+                ok (context_source.Outcome.Refused
+                  context_source.Refusal.RecordLimit, arena)
+              else
+                let (o, arena1) ← context_source.read_rows arena definitions
+                match o with
+                | none =>
+                  ok (context_source.Outcome.Refused
+                    context_source.Refusal.Unsupported, arena1)
+                | some rows =>
+                  let r ← context_index.compile rows record_limit
+                  match r with
+                  | core.result.Result.Ok index =>
+                    let o1 ← context_source.open index left1 right1
+                    ok (o1, arena1)
+                  | core.result.Result.Err ce =>
+                    match ce with
+                    | context_index.CompileError.RecordLimit =>
+                      ok (context_source.Outcome.Refused
+                        context_source.Refusal.RecordLimit, arena1)
+                    | context_index.CompileError.InvalidReference =>
+                      ok (context_source.Outcome.Refused
+                        context_source.Refusal.Unsupported, arena1)
+                    | context_index.CompileError.LengthOverflow =>
+                      ok (context_source.Outcome.Refused
+                        context_source.Refusal.LengthOverflow, arena1)
+  | eval.Expr.Conv _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+  | eval.Expr.Call _ =>
+    ok (context_source.Outcome.Refused context_source.Refusal.Unsupported,
+      arena)
+
+/-- [rwlog_core::context_source::advance]:
+    Source: 'src/context_source.rs', lines 145:0-163:1
+    Visibility: public -/
+def context_source.advance
+  (job : context_source.Continuation) (allowance : Std.Usize) :
+  Result context_source.Report
+  := do
+  let report ← context_compare.advance job.comparison allowance
+  match report.decision with
+  | context_compare.Decision.Pending comparison =>
+    ok
+      {
+        outcome := (context_source.Outcome.Pending { job with comparison }),
+        steps := report.steps
+      }
+  | context_compare.Decision.Equal index =>
+    ok
+      {
+        outcome := (context_source.Outcome.Graph { index, view := job.result }),
+        steps := report.steps
+      }
+  | context_compare.Decision.Different _ =>
+    ok { outcome := context_source.Outcome.Empty, steps := report.steps }
+  | context_compare.Decision.InvalidState _ =>
+    ok
+      {
+        outcome :=
+          (context_source.Outcome.Refused context_source.Refusal.Unsupported),
+        steps := report.steps
+      }
+
+/-- [rwlog_core::context_source::run]:
+    Source: 'src/context_source.rs', lines 165:0-176:1
+    Visibility: public -/
+def context_source.run
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (record_limit : Std.Usize) (allowance : Std.Usize) :
+  Result (context_source.Report × store.Store)
+  := do
+  let (o, arena1) ←
+    context_source.prepare arena definitions query record_limit
+  match o with
+  | context_source.Outcome.Refused _ =>
+    ok ({ outcome := o, steps := 0#usize }, arena1)
+  | context_source.Outcome.Pending job =>
+    let r ← context_source.advance job allowance
+    ok (r, arena1)
+  | context_source.Outcome.Empty =>
+    ok ({ outcome := context_source.Outcome.Empty, steps := 0#usize }, arena1)
+  | context_source.Outcome.Graph _ =>
+    ok ({ outcome := o, steps := 0#usize }, arena1)
 
 /-- [rwlog_core::converse_schedule::read_answers]:
     Source: 'src/converse_schedule.rs', lines 40:0-55:1 -/
@@ -18545,8 +19108,19 @@ def eval.memoized_round
     eval.run_memoized arena definitions depth query eval.Memo.Empty
   ok ((answers, closed), arena1)
 
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::observe_context]:
+    Source: 'src/eval.rs', lines 231:4-244:5 -/
+def eval.Unfolding.observe_context
+  (self : eval.Unfolding) (query : eval.Expr) (record_limit : Std.Usize)
+  (allowance : Std.Usize) :
+  Result (context_source.Report × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let (r, s1) ← context_source.run self.arena s query record_limit allowance
+  ok (r, { self with arena := s1 })
+
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::capture_failure_source]:
-    Source: 'src/eval.rs', lines 449:4-457:5 -/
+    Source: 'src/eval.rs', lines 464:4-472:5 -/
 def eval.Unfolding.capture_failure_source
   (self : eval.Unfolding) (query : eval.Expr) (fuel : Std.Usize)
   (capacity : Std.Usize) :
@@ -18754,7 +19328,7 @@ def source_failures.compare
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::compare_failure_query]:
-    Source: 'src/eval.rs', lines 459:4-467:5 -/
+    Source: 'src/eval.rs', lines 474:4-482:5 -/
 def eval.Unfolding.compare_failure_query
   (self : eval.Unfolding) (original : eval.Expr) (request : eval.Expr)
   (fuel : Std.Usize) :
@@ -18765,7 +19339,7 @@ def eval.Unfolding.compare_failure_query
   ok (comparison, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_failure_empty]:
-    Source: 'src/eval.rs', lines 469:4-477:5 -/
+    Source: 'src/eval.rs', lines 484:4-492:5 -/
 def eval.Unfolding.try_failure_empty
   (self : eval.Unfolding) (query : eval.Expr) (fuel : Std.Usize)
   (entry_capacity : Std.Usize) :
@@ -18776,7 +19350,7 @@ def eval.Unfolding.try_failure_empty
   ok (checked, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_root_boundary]:
-    Source: 'src/eval.rs', lines 579:4-586:5 -/
+    Source: 'src/eval.rs', lines 594:4-601:5 -/
 def eval.Unfolding.try_root_boundary
   (self : eval.Unfolding) (query : eval.Expr) (fuel : Std.Usize) :
   Result (Bool × eval.Unfolding)
@@ -18785,7 +19359,7 @@ def eval.Unfolding.try_root_boundary
   ok (rejected, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_plan]:
-    Source: 'src/eval.rs', lines 589:4-606:5 -/
+    Source: 'src/eval.rs', lines 604:4-621:5 -/
 def eval.Unfolding.try_boolean_plan
   (self : eval.Unfolding) (query : eval.Expr)
   (sorts : Slice sort_decision.Declaration) (symbols : finite_source.Symbols)
@@ -18798,7 +19372,7 @@ def eval.Unfolding.try_boolean_plan
   ok (result, { self with arena := s })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_boolean_union]:
-    Source: 'src/eval.rs', lines 609:4-624:5 -/
+    Source: 'src/eval.rs', lines 624:4-639:5 -/
 def eval.Unfolding.try_boolean_union
   (self : eval.Unfolding) (query : eval.Expr) (symbols : finite_source.Symbols)
   (inputs : Std.Usize) (gate_capacity : Std.Usize) :
@@ -18837,7 +19411,7 @@ def word_pair_source.try_empty
     ok (word_pair_source.Attempt.ProductLimit, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::try_word_pair]:
-    Source: 'src/eval.rs', lines 626:4-644:5 -/
+    Source: 'src/eval.rs', lines 641:4-659:5 -/
 def eval.Unfolding.try_word_pair
   (self : eval.Unfolding) (query : eval.Expr) (states : Slice Std.Usize)
   (symbols : word_plan.WordSymbols) (row_capacity : Std.Usize)
@@ -18921,7 +19495,7 @@ def parallel_source.recognize
       | eval.Expr.Call _ => ok (none, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::recognize_parallel]:
-    Source: 'src/eval.rs', lines 686:4-693:5 -/
+    Source: 'src/eval.rs', lines 701:4-708:5 -/
 def eval.Unfolding.recognize_parallel
   (self : eval.Unfolding) (query : eval.Expr) :
   Result ((Option parallel_source.Graph) × eval.Unfolding)
@@ -18942,7 +19516,7 @@ def parallel_source.render
   ok (a, arena1)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::render_parallel]:
-    Source: 'src/eval.rs', lines 695:4-703:5 -/
+    Source: 'src/eval.rs', lines 710:4-718:5 -/
 def eval.Unfolding.render_parallel
   (self : eval.Unfolding) (facts : Slice (Std.Usize × Std.Usize))
   (vertices : Slice store.TermId) :
@@ -18952,7 +19526,7 @@ def eval.Unfolding.render_parallel
   ok (answers, { self with arena })
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::inspect]:
-    Source: 'src/eval.rs', lines 769:4-771:5
+    Source: 'src/eval.rs', lines 784:4-786:5
     Visibility: public -/
 def eval.Unfolding.inspect
   (self : eval.Unfolding) (term : store.TermId) :
@@ -19117,7 +19691,7 @@ def graded.graded_answers
 partial_fixpoint
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate_graded]:
-    Source: 'src/eval.rs', lines 788:4-807:5
+    Source: 'src/eval.rs', lines 803:4-822:5
     Visibility: public -/
 def eval.Unfolding.evaluate_graded
   (self : eval.Unfolding) (budget : Std.Usize) (query : eval.Expr) :
@@ -19370,7 +19944,7 @@ def synthesis_point.build
   else ok (core.result.Result.Err synthesis_point.Error.CapacityLimit, arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::prepare_synthesis_point]:
-    Source: 'src/eval.rs', lines 810:4-828:5 -/
+    Source: 'src/eval.rs', lines 825:4-843:5 -/
 def eval.Unfolding.prepare_synthesis_point
   (self : eval.Unfolding) (request : synthesis_point.Request)
   (environment : Slice Std.U128) (symbols : synthesis_point.Symbols)
@@ -19779,7 +20353,7 @@ def synthesis_witness.read
     ok (core.result.Result.Err (synthesis_witness.Error.Read error), arena)
 
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::prepare_synthesis_witness]:
-    Source: 'src/eval.rs', lines 831:4-844:5 -/
+    Source: 'src/eval.rs', lines 846:4-859:5 -/
 def eval.Unfolding.prepare_synthesis_witness
   (self : eval.Unfolding) (index : synthesis_index.Index)
   (selection : synthesis_witness.Selection)
@@ -19791,14 +20365,35 @@ def eval.Unfolding.prepare_synthesis_witness
     synthesis_witness.read self.arena index selection symbols allowance
   ok (witness, { self with arena := s })
 
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::execute_codec]:
+    Source: 'src/eval.rs', lines 863:4-874:5
+    Visibility: public -/
+def eval.Unfolding.execute_codec
+  (self : eval.Unfolding) (ranks : Slice Std.U32)
+  (limits : canonical_map.Limits) (request : canonical_codec.Request) :
+  Result ((core.result.Result canonical_codec.Answer canonical_map.Error) ×
+    eval.Unfolding)
+  := do
+  let (result, s) ← canonical_codec.execute self.arena ranks limits request
+  ok (result, { self with arena := s })
+
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
-    Source: 'src/eval.rs', lines 847:4-849:5
+    Source: 'src/eval.rs', lines 877:4-879:5
     Visibility: public -/
 def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
   store.Store.impl.ticks self.arena
 
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::same_query]:
+    Source: 'src/eval.rs', lines 881:4-883:5 -/
+def eval.Unfolding.same_query
+  (self : eval.Unfolding) (left : eval.Expr) (right : eval.Expr) :
+  Result (Bool × eval.Unfolding)
+  := do
+  let (b, s) ← revision_reuse.same_expr self.arena left right
+  ok (b, { self with arena := s })
+
 /-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
-    Source: 'src/eval.rs', lines 856:4-858:5
+    Source: 'src/eval.rs', lines 890:4-892:5
     Visibility: public -/
 def eval.Unfolding.into_arena
   (self : eval.Unfolding) : Result store.Store := do
@@ -19826,6 +20421,253 @@ def failure_capture.Decline.Insts.CoreMarkerCopy : core.marker.Copy
   failure_capture.Decline := {
   cloneInst := failure_capture.Decline.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::failure_conflict::support]:
+    Source: 'src/failure_conflict.rs', lines 82:0-88:1 -/
+def failure_conflict.support
+  (event : failure_conflict.Event) (atom : Std.U32) (level : Std.Usize) :
+  Result failure_conflict.Support
+  := do
+  ok { level, label := event.label, atom }
+
+/-- [rwlog_core::failure_conflict::visit]:
+    Source: 'src/failure_conflict.rs', lines 90:0-119:1 -/
+def failure_conflict.visit
+  (active : failure_conflict.Active) (event : failure_conflict.Event)
+  (level : Std.Usize) :
+  Result (Option failure_conflict.Active)
+  := do
+  match event.action with
+  | failure_conflict.Action.PinInput atom =>
+    let b := core.option.Option.is_some active.input
+    if b
+    then ok none
+    else
+      let s ← failure_conflict.support event atom level
+      ok (some { active with input := (some s) })
+  | failure_conflict.Action.PinOutput atom =>
+    let b := core.option.Option.is_some active.output
+    if b
+    then ok none
+    else
+      let s ← failure_conflict.support event atom level
+      ok (some { active with output := (some s) })
+  | failure_conflict.Action.ReleaseInput =>
+    let b := core.option.Option.is_none active.input
+    if b
+    then ok none
+    else ok (some { active with input := none })
+  | failure_conflict.Action.ReleaseOutput =>
+    let b := core.option.Option.is_none active.output
+    if b
+    then ok none
+    else ok (some { active with output := none })
+  | failure_conflict.Action.Other => ok (some active)
+
+/-- [rwlog_core::failure_conflict::replay]: loop body 0:
+    Source: 'src/failure_conflict.rs', lines 127:4-150:1 -/
+@[rust_loop_body]
+def failure_conflict.replay_loop.body
+  (trail : Slice failure_conflict.Event) (fuel : Std.Usize)
+  (active : failure_conflict.Active) (examined : Std.Usize) :
+  Result (ControlFlow (failure_conflict.Active × Std.Usize)
+    (failure_conflict.Replay × Std.Usize))
+  := do
+  let i := Slice.len trail
+  if examined < i
+  then
+    if examined = fuel
+    then ok (done (failure_conflict.Replay.WorkLimit, examined))
+    else
+      let event ← Slice.index_usize trail examined
+      let examined1 ← examined + 1#usize
+      let o ← failure_conflict.visit active event examined1
+      match o with
+      | none =>
+        ok (done (failure_conflict.Replay.Invalid event.label, examined1))
+      | some next => ok (cont (next, examined1))
+  else ok (done (failure_conflict.Replay.Complete active, examined))
+
+/-- [rwlog_core::failure_conflict::replay]: loop 0:
+    Source: 'src/failure_conflict.rs', lines 127:4-150:1 -/
+@[rust_loop]
+def failure_conflict.replay_loop
+  (trail : Slice failure_conflict.Event) (fuel : Std.Usize)
+  (active : failure_conflict.Active) (examined : Std.Usize) :
+  Result (failure_conflict.Replay × Std.Usize)
+  := do
+  loop
+    (fun (active1, examined1) => failure_conflict.replay_loop.body trail fuel
+      active1 examined1)
+    (active, examined)
+
+/-- [rwlog_core::failure_conflict::replay]:
+    Source: 'src/failure_conflict.rs', lines 121:0-150:1 -/
+def failure_conflict.replay
+  (trail : Slice failure_conflict.Event) (fuel : Std.Usize) :
+  Result failure_conflict.Traversal
+  := do
+  let (r, i) ←
+    failure_conflict.replay_loop trail fuel { input := none, output := none }
+      0#usize
+  ok { replay := r, examined := i }
+
+/-- [rwlog_core::failure_conflict::resolve]:
+    Source: 'src/failure_conflict.rs', lines 158:0-170:1 -/
+def failure_conflict.resolve
+  (key : Option Std.U32) (active : Option failure_conflict.Support) :
+  Result failure_conflict.Premise
+  := do
+  match key with
+  | none => ok (failure_conflict.Premise.Satisfied none)
+  | some atom =>
+    match active with
+    | none => ok failure_conflict.Premise.Missing
+    | some decision =>
+      if decision.atom = atom
+      then ok (failure_conflict.Premise.Satisfied active)
+      else ok failure_conflict.Premise.Different
+
+/-- [rwlog_core::failure_conflict::level]:
+    Source: 'src/failure_conflict.rs', lines 172:0-177:1 -/
+def failure_conflict.level
+  (support : Option failure_conflict.Support) : Result Std.Usize := do
+  match support with
+  | none => ok 0#usize
+  | some decision => ok decision.level
+
+/-- [rwlog_core::failure_conflict::jump_level]:
+    Source: 'src/failure_conflict.rs', lines 179:0-185:1 -/
+def failure_conflict.jump_level
+  (input : Option failure_conflict.Support)
+  (output : Option failure_conflict.Support) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  let left ← failure_conflict.level input
+  let right ← failure_conflict.level output
+  let latest ← if left < right
+                 then ok right
+                 else ok left
+  if latest = 0#usize
+  then ok (latest, 0#usize)
+  else let target ← latest - 1#usize
+       ok (latest, target)
+
+/-- [rwlog_core::failure_conflict::explain]:
+    Source: 'src/failure_conflict.rs', lines 187:0-213:1 -/
+def failure_conflict.explain
+  (entry : failure_session.Evidence) (active : failure_conflict.Active)
+  (slot : Std.Usize) (grade : Std.Usize) :
+  Result failure_conflict.Outcome
+  := do
+  let required_input ← Array.index_usize entry.mask 0#usize
+  let required_output ← Array.index_usize entry.mask 1#usize
+  let p ← failure_conflict.resolve required_input active.input
+  match p with
+  | failure_conflict.Premise.Satisfied support =>
+    let p1 ← failure_conflict.resolve required_output active.output
+    match p1 with
+    | failure_conflict.Premise.Satisfied support1 =>
+      let (latest, target) ← failure_conflict.jump_level support support1
+      ok (failure_conflict.Outcome.Conflict
+        {
+          slot,
+          grade,
+          premises := entry.mask,
+          input := support,
+          output := support1,
+          latest,
+          target
+        })
+    | failure_conflict.Premise.Missing =>
+      ok (failure_conflict.Outcome.Refused
+        (failure_conflict.Refusal.MissingPremise
+        failure_conflict.Coordinate.Output))
+    | failure_conflict.Premise.Different =>
+      ok (failure_conflict.Outcome.Refused
+        (failure_conflict.Refusal.DifferentPremise
+        failure_conflict.Coordinate.Output))
+  | failure_conflict.Premise.Missing =>
+    ok (failure_conflict.Outcome.Refused
+      (failure_conflict.Refusal.MissingPremise
+      failure_conflict.Coordinate.Input))
+  | failure_conflict.Premise.Different =>
+    ok (failure_conflict.Outcome.Refused
+      (failure_conflict.Refusal.DifferentPremise
+      failure_conflict.Coordinate.Input))
+
+/-- [rwlog_core::failure_conflict::immediate]:
+    Source: 'src/failure_conflict.rs', lines 215:0-221:1 -/
+def failure_conflict.immediate
+  (reason : failure_conflict.Refusal) (charged : Std.Usize) :
+  Result failure_conflict.Report
+  := do
+  ok
+    {
+      outcome := (failure_conflict.Outcome.Refused reason),
+      examined := 0#usize,
+      charged
+    }
+
+/-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::clause_at]:
+    Source: 'src/failure_store.rs', lines 155:4-161:5 -/
+def failure_store.FailureStore.clause_at
+  (self : failure_store.FailureStore) (slot : Std.Usize) :
+  Result (Option failure_session.Evidence)
+  := do
+  let i := alloc.vec.Vec.len self.lemmas
+  if slot < i
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        failure_session.Evidence) self.lemmas slot
+    ok (some e)
+  else ok none
+
+/-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::clause_at]:
+    Source: 'src/source_failures.rs', lines 161:4-163:5 -/
+def source_failures.SourceFailures.clause_at
+  (self : source_failures.SourceFailures) (slot : Std.Usize) :
+  Result (Option failure_session.Evidence)
+  := do
+  failure_store.FailureStore.clause_at self.lemmas slot
+
+/-- [rwlog_core::failure_conflict::analyze]:
+    Source: 'src/failure_conflict.rs', lines 227:0-257:1
+    Visibility: public -/
+def failure_conflict.analyze
+  (source : source_failures.SourceFailures) (slot : Std.Usize)
+  (grade : Std.Usize) (trail : Slice failure_conflict.Event) (fuel : Std.Usize)
+  :
+  Result failure_conflict.Report
+  := do
+  if fuel = 0#usize
+  then failure_conflict.immediate failure_conflict.Refusal.WorkLimit 0#usize
+  else
+    let o ← source_failures.SourceFailures.clause_at source slot
+    match o with
+    | none =>
+      failure_conflict.immediate failure_conflict.Refusal.UnknownLemma 1#usize
+    | some entry =>
+      if grade > entry.grade
+      then
+        failure_conflict.immediate failure_conflict.Refusal.GradeBeyondLemma
+          1#usize
+      else
+        let i ← fuel - 1#usize
+        let traversal ← failure_conflict.replay trail i
+        let outcome ←
+          match traversal.replay with
+          | failure_conflict.Replay.Complete active =>
+            failure_conflict.explain entry active slot grade
+          | failure_conflict.Replay.Invalid label =>
+            ok (failure_conflict.Outcome.Refused
+              (failure_conflict.Refusal.InvalidTrail traversal.examined label))
+          | failure_conflict.Replay.WorkLimit =>
+            ok (failure_conflict.Outcome.Refused
+              failure_conflict.Refusal.WorkLimit)
+        let i1 ← 1#usize + traversal.examined
+        ok { outcome, examined := traversal.examined, charged := i1 }
 
 /-- [rwlog_core::failure_replay::{impl core::clone::Clone for rwlog_core::failure_replay::Reason}::clone]:
     Source: 'src/failure_replay.rs', lines 21:9-21:14
@@ -20650,15 +21492,23 @@ def failure_store.FailureStore.new
         capacity
       })
 
+/-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::watch_evidence]:
+    Source: 'src/failure_store.rs', lines 121:4-123:5 -/
+def failure_store.FailureStore.watch_evidence
+  (self : failure_store.FailureStore) :
+  Result (Slice failure_session.Evidence)
+  := do
+  ok (alloc.vec.Vec.deref self.lemmas)
+
 /-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::snapshot]:
-    Source: 'src/failure_store.rs', lines 122:4-124:5
+    Source: 'src/failure_store.rs', lines 126:4-128:5
     Visibility: public -/
 def failure_store.FailureStore.snapshot
   (self : failure_store.FailureStore) : Result failure_replay.Snapshot := do
   failure_capture.Captured.snapshot self.captured
 
 /-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::probe]:
-    Source: 'src/failure_store.rs', lines 129:4-149:5
+    Source: 'src/failure_store.rs', lines 133:4-153:5
     Visibility: public -/
 def failure_store.FailureStore.probe
   (self : failure_store.FailureStore) (request : failure_session.Scope)
@@ -20727,7 +21577,7 @@ def failure_store.FailureStore.probe
         }
 
 /-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::install]:
-    Source: 'src/failure_store.rs', lines 151:4-160:5 -/
+    Source: 'src/failure_store.rs', lines 163:4-172:5 -/
 def failure_store.FailureStore.install
   (self : failure_store.FailureStore) (slot : Std.Usize)
   (entry : failure_session.Evidence) (charged : Std.Usize) :
@@ -20748,7 +21598,7 @@ def failure_store.FailureStore.install
       { self with lemmas := v })
 
 /-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::learn_at]:
-    Source: 'src/failure_store.rs', lines 165:4-222:5
+    Source: 'src/failure_store.rs', lines 177:4-234:5
     Visibility: public -/
 def failure_store.FailureStore.learn_at
   (self : failure_store.FailureStore) (request : failure_session.Scope)
@@ -20793,7 +21643,7 @@ def failure_store.FailureStore.learn_at
   | failure_store.Setup.Declined update => ok (update, self)
 
 /-- [rwlog_core::failure_store::{rwlog_core::failure_store::FailureStore}::try_weaken_at]:
-    Source: 'src/failure_store.rs', lines 226:4-278:5
+    Source: 'src/failure_store.rs', lines 238:4-290:5
     Visibility: public -/
 def failure_store.FailureStore.try_weaken_at
   (self : failure_store.FailureStore) (request : failure_session.Scope)
@@ -20830,6 +21680,301 @@ def failure_store.FailureStore.try_weaken_at
       | failure_session.Change.Declined status =>
         ok ({ status := (failure_store.Edit.Declined status), charged }, self)
   | failure_store.Setup.Declined update => ok (update, self)
+
+/-- [rwlog_core::failure_watch::empty_atoms]: loop body 0:
+    Source: 'src/failure_watch.rs', lines 56:4-61:5 -/
+@[rust_loop_body]
+def failure_watch.empty_atoms_loop.body
+  (width : Std.Usize) (atoms : alloc.vec.Vec failure_watch.Occurrences) :
+  Result (ControlFlow (alloc.vec.Vec failure_watch.Occurrences) (alloc.vec.Vec
+    failure_watch.Occurrences))
+  := do
+  let i := alloc.vec.Vec.len atoms
+  if i < width
+  then
+    let atoms1 ←
+      alloc.vec.Vec.push atoms
+        ({
+           input := (alloc.vec.Vec.new Std.Usize),
+           output := (alloc.vec.Vec.new Std.Usize)
+         } : failure_watch.Occurrences)
+    ok (cont atoms1)
+  else ok (done atoms)
+
+/-- [rwlog_core::failure_watch::empty_atoms]: loop 0:
+    Source: 'src/failure_watch.rs', lines 56:4-61:5 -/
+@[rust_loop]
+def failure_watch.empty_atoms_loop
+  (width : Std.Usize) (atoms : alloc.vec.Vec failure_watch.Occurrences) :
+  Result (alloc.vec.Vec failure_watch.Occurrences)
+  := do
+  loop
+    (fun atoms1 => failure_watch.empty_atoms_loop.body width atoms1)
+    atoms
+
+/-- [rwlog_core::failure_watch::empty_atoms]:
+    Source: 'src/failure_watch.rs', lines 54:0-63:1 -/
+@[reducible]
+def failure_watch.empty_atoms
+  (width : Std.Usize) : Result (alloc.vec.Vec failure_watch.Occurrences) := do
+  failure_watch.empty_atoms_loop width (alloc.vec.Vec.new
+    failure_watch.Occurrences)
+
+/-- [rwlog_core::failure_watch::add_occurrence]:
+    Source: 'src/failure_watch.rs', lines 65:0-81:1 -/
+def failure_watch.add_occurrence
+  (atoms : alloc.vec.Vec failure_watch.Occurrences)
+  (coordinate : failure_watch.Coordinate) (key : Option Std.U32)
+  (slot : Std.Usize) :
+  Result (alloc.vec.Vec failure_watch.Occurrences)
+  := do
+  match key with
+  | none => ok atoms
+  | some atom =>
+    let index ← lift (UScalar.cast .Usize atom)
+    let i := alloc.vec.Vec.len atoms
+    if index < i
+    then
+      match coordinate with
+      | failure_watch.Coordinate.Input =>
+        let (o, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            failure_watch.Occurrences) atoms index
+        let v ← alloc.vec.Vec.push o.input slot
+        ok (index_mut_back { o with input := v })
+      | failure_watch.Coordinate.Output =>
+        let (o, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            failure_watch.Occurrences) atoms index
+        let v ← alloc.vec.Vec.push o.output slot
+        ok (index_mut_back { o with output := v })
+    else ok atoms
+
+/-- [rwlog_core::failure_watch::index_entries]: loop body 0:
+    Source: 'src/failure_watch.rs', lines 85:4-90:5 -/
+@[rust_loop_body]
+def failure_watch.index_entries_loop.body
+  (evidence : Slice failure_session.Evidence)
+  (atoms : alloc.vec.Vec failure_watch.Occurrences) (slot : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec failure_watch.Occurrences) × Std.Usize)
+    (alloc.vec.Vec failure_watch.Occurrences))
+  := do
+  let i := Slice.len evidence
+  if slot < i
+  then
+    let e ← Slice.index_usize evidence slot
+    let input ← Array.index_usize e.mask 0#usize
+    let output ← Array.index_usize e.mask 1#usize
+    let atoms1 ←
+      failure_watch.add_occurrence atoms failure_watch.Coordinate.Input input
+        slot
+    let atoms2 ←
+      failure_watch.add_occurrence atoms1 failure_watch.Coordinate.Output
+        output slot
+    let slot1 ← slot + 1#usize
+    ok (cont (atoms2, slot1))
+  else ok (done atoms)
+
+/-- [rwlog_core::failure_watch::index_entries]: loop 0:
+    Source: 'src/failure_watch.rs', lines 85:4-90:5 -/
+@[rust_loop]
+def failure_watch.index_entries_loop
+  (atoms : alloc.vec.Vec failure_watch.Occurrences)
+  (evidence : Slice failure_session.Evidence) (slot : Std.Usize) :
+  Result (alloc.vec.Vec failure_watch.Occurrences)
+  := do
+  loop
+    (fun (atoms1, slot1) => failure_watch.index_entries_loop.body evidence
+      atoms1 slot1)
+    (atoms, slot)
+
+/-- [rwlog_core::failure_watch::index_entries]:
+    Source: 'src/failure_watch.rs', lines 83:0-92:1 -/
+@[reducible]
+def failure_watch.index_entries
+  (atoms : alloc.vec.Vec failure_watch.Occurrences)
+  (evidence : Slice failure_session.Evidence) :
+  Result (alloc.vec.Vec failure_watch.Occurrences)
+  := do
+  failure_watch.index_entries_loop atoms evidence 0#usize
+
+/-- [rwlog_core::failure_watch::premise_holds]:
+    Source: 'src/failure_watch.rs', lines 94:0-102:1 -/
+def failure_watch.premise_holds
+  (pinned : Option Std.U32) (premise : Option Std.U32) : Result Bool := do
+  match premise with
+  | none => ok true
+  | some expected =>
+    match pinned with
+    | none => ok false
+    | some actual => ok (actual = expected)
+
+/-- [rwlog_core::failure_watch::fits]:
+    Source: 'src/failure_watch.rs', lines 104:0-108:1 -/
+def failure_watch.fits
+  (entry : failure_session.Evidence)
+  (narrowed : Array (Option Std.U32) 2#usize) (grade : Std.Usize) :
+  Result Bool
+  := do
+  let input ← Array.index_usize narrowed 0#usize
+  let output ← Array.index_usize narrowed 1#usize
+  let need_input ← Array.index_usize entry.mask 0#usize
+  let need_output ← Array.index_usize entry.mask 1#usize
+  if grade <= entry.grade
+  then
+    let b ← failure_watch.premise_holds input need_input
+    if b
+    then failure_watch.premise_holds output need_output
+    else ok false
+  else ok false
+
+/-- [rwlog_core::failure_watch::check_slots]: loop body 0:
+    Source: 'src/failure_watch.rs', lines 118:4-129:1 -/
+@[rust_loop_body]
+def failure_watch.check_slots_loop.body
+  (evidence : Slice failure_session.Evidence) (occurrences : Slice Std.Usize)
+  (narrowed : Array (Option Std.U32) 2#usize) (grade : Std.Usize)
+  (fuel : Std.Usize) (examined : Std.Usize) :
+  Result (ControlFlow Std.Usize (failure_watch.Wake × Std.Usize))
+  := do
+  let i := Slice.len occurrences
+  if examined < i
+  then
+    if examined = fuel
+    then ok (done (failure_watch.Wake.WorkLimit, examined))
+    else
+      let slot ← Slice.index_usize occurrences examined
+      let examined1 ← examined + 1#usize
+      let e ← Slice.index_usize evidence slot
+      let b ← failure_watch.fits e narrowed grade
+      if b
+      then ok (done (failure_watch.Wake.Conflict slot narrowed, examined1))
+      else ok (cont examined1)
+  else ok (done (failure_watch.Wake.Quiet narrowed, examined))
+
+/-- [rwlog_core::failure_watch::check_slots]: loop 0:
+    Source: 'src/failure_watch.rs', lines 118:4-129:1 -/
+@[rust_loop]
+def failure_watch.check_slots_loop
+  (evidence : Slice failure_session.Evidence) (occurrences : Slice Std.Usize)
+  (narrowed : Array (Option Std.U32) 2#usize) (grade : Std.Usize)
+  (fuel : Std.Usize) (examined : Std.Usize) :
+  Result (failure_watch.Wake × Std.Usize)
+  := do
+  loop
+    (fun examined1 => failure_watch.check_slots_loop.body evidence occurrences
+      narrowed grade fuel examined1)
+    examined
+
+/-- [rwlog_core::failure_watch::check_slots]:
+    Source: 'src/failure_watch.rs', lines 110:0-129:1 -/
+@[reducible]
+def failure_watch.check_slots
+  (evidence : Slice failure_session.Evidence) (occurrences : Slice Std.Usize)
+  (narrowed : Array (Option Std.U32) 2#usize) (grade : Std.Usize)
+  (fuel : Std.Usize) :
+  Result (failure_watch.Wake × Std.Usize)
+  := do
+  failure_watch.check_slots_loop evidence occurrences narrowed grade fuel
+    0#usize
+
+/-- [rwlog_core::failure_watch::immediate]:
+    Source: 'src/failure_watch.rs', lines 131:0-137:1 -/
+def failure_watch.immediate
+  (wake : failure_watch.Wake) (charged : Std.Usize) :
+  Result failure_watch.Observation
+  := do
+  ok { wake, examined := 0#usize, charged }
+
+/-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::watch_evidence]:
+    Source: 'src/source_failures.rs', lines 141:4-143:5 -/
+def source_failures.SourceFailures.watch_evidence
+  (self : source_failures.SourceFailures) :
+  Result (Slice failure_session.Evidence)
+  := do
+  failure_store.FailureStore.watch_evidence self.lemmas
+
+/-- [rwlog_core::failure_watch::{rwlog_core::failure_watch::Watches<'source>}::build]:
+    Source: 'src/failure_watch.rs', lines 142:4-158:5
+    Visibility: public -/
+def failure_watch.Watches.build
+  (source : source_failures.SourceFailures) (atoms : Std.Usize)
+  (fuel : Std.Usize) :
+  Result failure_watch.Build
+  := do
+  let i ← producer_streams.MAX_SLOTS
+  if atoms > i
+  then ok failure_watch.Build.CapacityLimit
+  else
+    let entries ← source_failures.SourceFailures.watch_evidence source
+    if fuel < atoms
+    then ok failure_watch.Build.WorkLimit
+    else
+      let i1 ← fuel - atoms
+      let i2 ← i1 / 3#usize
+      let i3 := Slice.len entries
+      if i2 < i3
+      then ok failure_watch.Build.WorkLimit
+      else
+        let v ← failure_watch.empty_atoms atoms
+        let buckets ← failure_watch.index_entries v entries
+        let i4 := Slice.len entries
+        let i5 ← 3#usize * i4
+        let i6 ← atoms + i5
+        ok (failure_watch.Build.Ready { source, atoms := buckets } i6)
+
+/-- [rwlog_core::failure_watch::{rwlog_core::failure_watch::Watches<'source>}::narrow]:
+    Source: 'src/failure_watch.rs', lines 163:4-209:5
+    Visibility: public -/
+def failure_watch.Watches.narrow
+  (self : failure_watch.Watches) (previous : Array (Option Std.U32) 2#usize)
+  (grade : Std.Usize) (coordinate : failure_watch.Coordinate) (atom : Std.U32)
+  (fuel : Std.Usize) :
+  Result failure_watch.Observation
+  := do
+  if fuel = 0#usize
+  then failure_watch.immediate failure_watch.Wake.WorkLimit 0#usize
+  else
+    let index ← lift (UScalar.cast .Usize atom)
+    let i := alloc.vec.Vec.len self.atoms
+    if index >= i
+    then failure_watch.immediate failure_watch.Wake.OutsideIndex 1#usize
+    else
+      let input ← Array.index_usize previous 0#usize
+      let output ← Array.index_usize previous 1#usize
+      match coordinate with
+      | failure_watch.Coordinate.Input =>
+        let b := core.option.Option.is_some input
+        if b
+        then failure_watch.immediate failure_watch.Wake.AlreadyPinned 1#usize
+        else
+          let o ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              failure_watch.Occurrences) self.atoms index
+          let s ← source_failures.SourceFailures.watch_evidence self.source
+          let s1 := alloc.vec.Vec.deref o.input
+          let i1 ← fuel - 1#usize
+          let (wake, examined) ←
+            failure_watch.check_slots s s1
+              (Array.make 2#usize [ some atom, output ]) grade i1
+          let i2 ← 1#usize + examined
+          ok { wake, examined, charged := i2 }
+      | failure_watch.Coordinate.Output =>
+        let b := core.option.Option.is_some output
+        if b
+        then failure_watch.immediate failure_watch.Wake.AlreadyPinned 1#usize
+        else
+          let o ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              failure_watch.Occurrences) self.atoms index
+          let s ← source_failures.SourceFailures.watch_evidence self.source
+          let s1 := alloc.vec.Vec.deref o.output
+          let i1 ← fuel - 1#usize
+          let (wake, examined) ←
+            failure_watch.check_slots s s1
+              (Array.make 2#usize [ input, some atom ]) grade i1
+          let i2 ← 1#usize + examined
+          ok { wake, examined, charged := i2 }
 
 /-- [rwlog_core::finite_factors::{impl core::clone::Clone for rwlog_core::finite_factors::BoolDomain}::clone]:
     Source: 'src/finite_factors.rs', lines 5:9-5:14
@@ -21264,6 +22409,314 @@ def finite_source.Declined.Insts.CoreMarkerCopy : core.marker.Copy
   finite_source.Declined := {
   cloneInst := finite_source.Declined.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::functional_source::variables]:
+    Source: 'src/functional_source.rs', lines 21:0-56:1 -/
+def functional_source.variables
+  (arena : store.Store) (term : store.TermId) (fuel : Std.Usize) :
+  Result ((Option (functional_source.Usage × Std.Usize)) × store.Store)
+  := do
+  if fuel = 0#usize
+  then ok (none, arena)
+  else
+    let remaining ← fuel - 1#usize
+    let (n, arena1) ← store.Store.read arena term
+    match n with
+    | store.Node.V0 =>
+      ok (some ({ root := true, other := false }, remaining), arena1)
+    | store.Node.VL _ =>
+      ok (some ({ root := false, other := true }, remaining), arena1)
+    | store.Node.VR _ =>
+      ok (some ({ root := false, other := true }, remaining), arena1)
+    | store.Node.Sym _ =>
+      ok (some ({ root := false, other := false }, remaining), arena1)
+    | store.Node.App left right =>
+      let (o, arena2) ← functional_source.variables arena1 left remaining
+      match o with
+      | none => ok (none, arena2)
+      | some p =>
+        let (a, remaining1) := p
+        let (o1, arena3) ←
+          functional_source.variables arena2 right remaining1
+        match o1 with
+        | none => ok (none, arena3)
+        | some p1 =>
+          let (b, remaining2) := p1
+          let (b1, b2) ← if a.root
+                           then ok (b, true)
+                           else ok (b, b.root)
+          if a.other
+          then ok (some ({ root := b2, other := true }, remaining2), arena3)
+          else ok (some ({ b1 with root := b2 }, remaining2), arena3)
+    | store.Node.Nil =>
+      ok (some ({ root := false, other := false }, remaining), arena1)
+partial_fixpoint
+
+/-- [rwlog_core::functional_source::definition]:
+    Source: 'src/functional_source.rs', lines 58:0-66:1 -/
+def functional_source.definition
+  (definitions : Slice eval.Expr) («name» : Std.Usize) :
+  Result (Option span.Span)
+  := do
+  let i := Slice.len definitions
+  if «name» >= i
+  then ok none
+  else
+    let e ← Slice.index_usize definitions «name»
+    match e with
+    | eval.Expr.Zero => ok none
+    | eval.Expr.Span span => ok (some span)
+    | eval.Expr.Or _ _ => ok none
+    | eval.Expr.Seq _ _ => ok none
+    | eval.Expr.And _ _ => ok none
+    | eval.Expr.Conv _ => ok none
+    | eval.Expr.Call _ => ok none
+
+/-- [rwlog_core::functional_source::top_shape]:
+    Source: 'src/functional_source.rs', lines 68:0-76:1 -/
+def functional_source.top_shape
+  (arena : store.Store) (span : span.Span) : Result (Bool × store.Store) := do
+  let (n, arena1) ← store.Store.read arena span.c
+  let b ←
+    match n with
+    | store.Node.V0 => ok false
+    | store.Node.VL _ => ok false
+    | store.Node.VR _ => ok false
+    | store.Node.Sym _ => ok false
+    | store.Node.App _ _ => ok false
+    | store.Node.Nil => ok true
+  if b
+  then
+    let (n1, arena2) ← store.Store.read arena1 span.l
+    let b1 ←
+      match n1 with
+      | store.Node.V0 => ok true
+      | store.Node.VL _ => ok false
+      | store.Node.VR _ => ok false
+      | store.Node.Sym _ => ok false
+      | store.Node.App _ _ => ok false
+      | store.Node.Nil => ok false
+    if b1
+    then
+      let (n2, arena3) ← store.Store.read arena2 span.r
+      match n2 with
+      | store.Node.V0 => ok (false, arena3)
+      | store.Node.VL _ => ok (false, arena3)
+      | store.Node.VR parent =>
+        let (n3, arena4) ← store.Store.read arena3 parent
+        match n3 with
+        | store.Node.V0 => ok (true, arena4)
+        | store.Node.VL _ => ok (false, arena4)
+        | store.Node.VR _ => ok (false, arena4)
+        | store.Node.Sym _ => ok (false, arena4)
+        | store.Node.App _ _ => ok (false, arena4)
+        | store.Node.Nil => ok (false, arena4)
+      | store.Node.Sym _ => ok (false, arena3)
+      | store.Node.App _ _ => ok (false, arena3)
+      | store.Node.Nil => ok (false, arena3)
+    else ok (false, arena2)
+  else ok (false, arena1)
+
+/-- [rwlog_core::functional_source::covered]:
+    Source: 'src/functional_source.rs', lines 78:0-89:1 -/
+def functional_source.covered
+  (arena : store.Store) (function : span.Span) (guard : span.Span) :
+  Result (Bool × store.Store)
+  := do
+  let (b, arena1) ← store.Store.same arena guard.l guard.r
+  if b
+  then
+    let (n, arena2) ← store.Store.read arena1 guard.c
+    let b1 ←
+      match n with
+      | store.Node.V0 => ok false
+      | store.Node.VL _ => ok false
+      | store.Node.VR _ => ok false
+      | store.Node.Sym _ => ok false
+      | store.Node.App _ _ => ok false
+      | store.Node.Nil => ok true
+    if b1
+    then
+      let (n1, arena3) ← store.Store.read arena2 function.c
+      let b2 ←
+        match n1 with
+        | store.Node.V0 => ok false
+        | store.Node.VL _ => ok false
+        | store.Node.VR _ => ok false
+        | store.Node.Sym _ => ok false
+        | store.Node.App _ _ => ok false
+        | store.Node.Nil => ok true
+      if b2
+      then
+        let (n2, arena4) ← store.Store.read arena3 function.l
+        match n2 with
+        | store.Node.V0 => ok (true, arena4)
+        | store.Node.VL _ => ok (true, arena4)
+        | store.Node.VR _ => ok (true, arena4)
+        | store.Node.Sym _ => store.Store.same arena4 function.l guard.l
+        | store.Node.App _ _ => store.Store.same arena4 function.l guard.l
+        | store.Node.Nil => store.Store.same arena4 function.l guard.l
+      else ok (false, arena3)
+    else ok (false, arena2)
+  else ok (false, arena1)
+
+/-- [rwlog_core::store::{rwlog_core::store::Store}::root]:
+    Source: 'src/store.rs', lines 139:4-141:5
+    Visibility: public -/
+def store.Store.root (self : store.Store) : Result store.TermId := do
+  ok 0#usize
+
+/-- [rwlog_core::functional_source::diagonal_image]:
+    Source: 'src/functional_source.rs', lines 91:0-110:1 -/
+def functional_source.diagonal_image
+  (arena : store.Store) («name» : Std.Usize) :
+  Result (eval.Expr × store.Store)
+  := do
+  let root ← store.Store.root arena
+  let (other, arena1) ← store.Store.alloc arena (store.Node.VR root)
+  let (nil, arena2) ← store.Store.alloc arena1 store.Node.Nil
+  ok (eval.Expr.And (eval.Expr.Seq (eval.Expr.Conv (eval.Expr.Call «name»))
+    (eval.Expr.Span { l := root, r := other, c := nil })) (eval.Expr.Span
+    { l := root, r := root, c := nil }), arena2)
+
+/-- [rwlog_core::functional_source::fuse]:
+    Source: 'src/functional_source.rs', lines 112:0-141:1 -/
+def functional_source.fuse
+  (arena : store.Store) (definitions : Slice eval.Expr) (inverse : eval.Expr)
+  (direct : eval.Expr) (scan_limit : Std.Usize) :
+  Result (functional_source.Rewrite × store.Store)
+  := do
+  match inverse with
+  | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Conv inverted =>
+    match inverted with
+    | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Call left =>
+      match direct with
+      | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Call right =>
+        let b ←
+          core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqUsize left right
+        if b
+        then ok (functional_source.Rewrite.Unchanged, arena)
+        else
+          let o ← functional_source.definition definitions left
+          match o with
+          | none => ok (functional_source.Rewrite.Unchanged, arena)
+          | some span =>
+            let (o1, arena1) ←
+              functional_source.variables arena span.l scan_limit
+            match o1 with
+            | none => ok (functional_source.Rewrite.WorkLimit, arena1)
+            | some p =>
+              let (input, remaining) := p
+              let (o2, arena2) ←
+                functional_source.variables arena1 span.r remaining
+              match o2 with
+              | none => ok (functional_source.Rewrite.WorkLimit, arena2)
+              | some p1 =>
+                let (output, _) := p1
+                if output.other
+                then ok (functional_source.Rewrite.Unchanged, arena2)
+                else
+                  if output.root
+                  then
+                    if input.root
+                    then
+                      let (e, arena3) ←
+                        functional_source.diagonal_image arena2 left
+                      ok (functional_source.Rewrite.Fused e, arena3)
+                    else ok (functional_source.Rewrite.Unchanged, arena2)
+                  else
+                    let (e, arena3) ←
+                      functional_source.diagonal_image arena2 left
+                    ok (functional_source.Rewrite.Fused e, arena3)
+  | eval.Expr.Call _ => ok (functional_source.Rewrite.Unchanged, arena)
+
+/-- [rwlog_core::functional_source::erase]:
+    Source: 'src/functional_source.rs', lines 143:0-157:1 -/
+def functional_source.erase
+  (arena : store.Store) (definitions : Slice eval.Expr) (guard : eval.Expr)
+  (test : eval.Expr) :
+  Result (functional_source.Rewrite × store.Store)
+  := do
+  match guard with
+  | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Span guard1 =>
+    match test with
+    | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Seq first second =>
+      match first with
+      | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+      | eval.Expr.Call «name» =>
+        match second with
+        | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+        | eval.Expr.Span top =>
+          let o ← functional_source.definition definitions «name»
+          match o with
+          | none => ok (functional_source.Rewrite.Unchanged, arena)
+          | some span =>
+            let (b, arena1) ← functional_source.top_shape arena top
+            if b
+            then
+              let (b1, arena2) ← functional_source.covered arena1 span guard1
+              if b1
+              then ok (functional_source.Rewrite.Erased guard, arena2)
+              else ok (functional_source.Rewrite.Unchanged, arena2)
+            else ok (functional_source.Rewrite.Unchanged, arena1)
+        | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+        | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+        | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+        | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+        | eval.Expr.Call _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+    | eval.Expr.Call _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Seq _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.And _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Call _ => ok (functional_source.Rewrite.Unchanged, arena)
+
+/-- [rwlog_core::functional_source::rewrite]:
+    Source: 'src/functional_source.rs', lines 161:0-172:1
+    Visibility: public -/
+def functional_source.rewrite
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (scan_limit : Std.Usize) :
+  Result (functional_source.Rewrite × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Span _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Or _ _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Seq left right =>
+    functional_source.fuse arena definitions left right scan_limit
+  | eval.Expr.And guard test =>
+    functional_source.erase arena definitions guard test
+  | eval.Expr.Conv _ => ok (functional_source.Rewrite.Unchanged, arena)
+  | eval.Expr.Call _ => ok (functional_source.Rewrite.Unchanged, arena)
 
 /-- [rwlog_core::grade_buckets::lower]:
     Source: 'src/grade_buckets.rs', lines 26:0-39:1 -/
@@ -22495,6 +23948,293 @@ def graded_memo.GradedUnfolding.ticks
 def graded_memo.GradedUnfolding.into_arena
   (self : graded_memo.GradedUnfolding) : Result store.Store := do
   ok self.arena
+
+/-- [rwlog_core::guarded_closure::attempt]:
+    Source: 'src/guarded_closure.rs', lines 29:0-44:1 -/
+def guarded_closure.attempt
+  (vertices : Std.Usize) (guard : Slice Bool) (left : (Std.Usize × Std.Usize))
+  (right : (Std.Usize × Std.Usize)) (seen : Slice Bool)
+  (queue : alloc.vec.Vec (Std.Usize × Std.Usize)) :
+  Result ((Slice Bool) × (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let (i, i1) := left
+  let (i2, i3) := right
+  if i1 = i2
+  then
+    let i4 ← i * vertices
+    let slot ← i4 + i3
+    let b ← Slice.index_usize guard slot
+    if b
+    then finite_closure.publish vertices (i, i3) seen queue
+    else ok (seen, queue)
+  else ok (seen, queue)
+
+/-- [rwlog_core::guarded_closure::initialize]:
+    Source: 'src/guarded_closure.rs', lines 46:0-61:1 -/
+def guarded_closure.initialize
+  (vertices : Std.Usize) (slots : Std.Usize)
+  (seeds : Slice (Std.Usize × Std.Usize))
+  (guards : Slice (Std.Usize × Std.Usize)) :
+  Result guarded_closure.Table
+  := do
+  let guard ← finite_closure.empty_membership slots
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut guard)
+  let (s1, _) ←
+    finite_closure.publish_seeds vertices guards s (alloc.vec.Vec.new
+      (Std.Usize × Std.Usize))
+  let queue := alloc.vec.Vec.with_capacity (Std.Usize × Std.Usize) slots
+  let (s2, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut guard)
+  let (s3, queue1) ← finite_closure.publish_seeds vertices seeds s2 queue
+  let guard1 := deref_mut_back s1
+  let seen := deref_mut_back1 s3
+  ok
+    {
+      vertices,
+      guard := guard1,
+      seen,
+      queue := queue1,
+      pivot := 0#usize,
+      partner := 0#usize
+    }
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::start]:
+    Source: 'src/guarded_closure.rs', lines 64:4-76:5
+    Visibility: public -/
+def guarded_closure.Table.start
+  (vertices : Std.Usize) (seeds : Slice (Std.Usize × Std.Usize))
+  (guards : Slice (Std.Usize × Std.Usize)) (pair_capacity : Std.Usize) :
+  Result guarded_closure.Start
+  := do
+  let b ← finite_closure.fits_capacity vertices pair_capacity
+  if b
+  then
+    let slots ← vertices * vertices
+    let i ← finite_closure.MAX_PAIR_SLOTS
+    if slots > i
+    then ok guarded_closure.Start.CapacityLimit
+    else
+      let b1 ← finite_closure.valid_facts seeds vertices
+      if b1
+      then
+        let b2 ← finite_closure.valid_facts guards vertices
+        if b2
+        then
+          let t ← guarded_closure.initialize vertices slots seeds guards
+          ok (guarded_closure.Start.Ready t)
+        else ok guarded_closure.Start.InvalidVertex
+      else ok guarded_closure.Start.InvalidVertex
+  else ok guarded_closure.Start.CapacityLimit
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::process_cell]:
+    Source: 'src/guarded_closure.rs', lines 78:4-104:5 -/
+def guarded_closure.Table.process_cell
+  (self : guarded_closure.Table) : Result guarded_closure.Table := do
+  let pivot ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+      Std.Usize)) self.queue self.pivot
+  let partner ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+      Std.Usize)) self.queue self.partner
+  let s := alloc.vec.Vec.deref self.guard
+  let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut self.seen)
+  let (s2, v) ←
+    guarded_closure.attempt self.vertices s pivot partner s1 self.queue
+  if self.pivot = self.partner
+  then
+    let i ← self.pivot + 1#usize
+    let v1 := deref_mut_back s2
+    ok { self with seen := v1, queue := v, pivot := i, partner := 0#usize }
+  else
+    let s3 := alloc.vec.Vec.deref self.guard
+    let v1 := deref_mut_back s2
+    let (s4, deref_mut_back1) ← lift (alloc.vec.Vec.deref_mut v1)
+    let (s5, v2) ←
+      guarded_closure.attempt self.vertices s3 partner pivot s4 v
+    let i ← self.partner + 1#usize
+    let v3 := deref_mut_back1 s5
+    ok { self with seen := v3, queue := v2, partner := i }
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::advance]: loop body 0:
+    Source: 'src/guarded_closure.rs', lines 110:8-113:9
+    Visibility: public -/
+@[rust_loop_body]
+def guarded_closure.Table.advance_loop.body
+  (limit : Std.Usize) (self : guarded_closure.Table) (cells : Std.Usize) :
+  Result (ControlFlow (guarded_closure.Table × Std.Usize)
+    (guarded_closure.Table × Std.Usize))
+  := do
+  if cells < limit
+  then
+    let i := alloc.vec.Vec.len self.queue
+    if self.pivot < i
+    then
+      let self1 ← guarded_closure.Table.process_cell self
+      let cells1 ← cells + 1#usize
+      ok (cont (self1, cells1))
+    else ok (done (self, cells))
+  else ok (done (self, cells))
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::advance]: loop 0:
+    Source: 'src/guarded_closure.rs', lines 110:8-113:9
+    Visibility: public -/
+@[rust_loop]
+def guarded_closure.Table.advance_loop
+  (self : guarded_closure.Table) (limit : Std.Usize) (cells : Std.Usize) :
+  Result (guarded_closure.Table × Std.Usize)
+  := do
+  loop
+    (fun (self1, cells1) => guarded_closure.Table.advance_loop.body limit self1
+      cells1)
+    (self, cells)
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::advance]:
+    Source: 'src/guarded_closure.rs', lines 108:4-120:5
+    Visibility: public -/
+def guarded_closure.Table.advance
+  (self : guarded_closure.Table) (limit : Std.Usize) :
+  Result guarded_closure.Progress
+  := do
+  let (self1, cells) ← guarded_closure.Table.advance_loop self limit 0#usize
+  let i := alloc.vec.Vec.len self1.queue
+  ok { table := self1, cells, complete := (self1.pivot = i) }
+
+/-- [rwlog_core::guarded_closure::{rwlog_core::guarded_closure::Table}::published]:
+    Source: 'src/guarded_closure.rs', lines 122:4-124:5
+    Visibility: public -/
+def guarded_closure.Table.published
+  (self : guarded_closure.Table) :
+  Result (Slice (Std.Usize × Std.Usize))
+  := do
+  ok (alloc.vec.Vec.deref self.queue)
+
+/-- [rwlog_core::guarded_source::prepare]:
+    Source: 'src/guarded_source.rs', lines 33:0-82:1
+    Visibility: public -/
+def guarded_source.prepare
+  (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+  (pair_capacity : Std.Usize) :
+  Result guarded_source.Prepare
+  := do
+  match query with
+  | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.Span _ => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.Or _ _ => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.Seq _ _ => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.And _ _ => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.Conv _ => ok (guarded_source.Prepare.Unsupported arena)
+  | eval.Expr.Call key =>
+    let i := Slice.len definitions
+    if key >= i
+    then ok (guarded_source.Prepare.Unsupported arena)
+    else
+      let e ← Slice.index_usize definitions key
+      match e with
+      | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.Span _ => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.Or seed step =>
+        match step with
+        | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.Span _ => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.Or _ _ => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.Seq _ _ => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.And composition guard =>
+          match composition with
+          | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+          | eval.Expr.Span _ => ok (guarded_source.Prepare.Unsupported arena)
+          | eval.Expr.Or _ _ => ok (guarded_source.Prepare.Unsupported arena)
+          | eval.Expr.Seq left right =>
+            match left with
+            | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.Span _ => ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.Or _ _ => ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.Seq _ _ =>
+              ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.And _ _ =>
+              ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.Conv _ => ok (guarded_source.Prepare.Unsupported arena)
+            | eval.Expr.Call left_key =>
+              match right with
+              | eval.Expr.Zero => ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.Span _ =>
+                ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.Or _ _ =>
+                ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.Seq _ _ =>
+                ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.And _ _ =>
+                ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.Conv _ =>
+                ok (guarded_source.Prepare.Unsupported arena)
+              | eval.Expr.Call right_key =>
+                if left_key != key
+                then ok (guarded_source.Prepare.Unsupported arena)
+                else
+                  if right_key != key
+                  then ok (guarded_source.Prepare.Unsupported arena)
+                  else
+                    let arena1 ← store.Store.clear arena store.Tbl.A
+                    let (b, arena2, vertices, seeds) ←
+                      finite_plan.read_facts arena1 (alloc.vec.Vec.new
+                        store.TermId) (alloc.vec.Vec.new (Std.Usize ×
+                        Std.Usize)) seed
+                    if b
+                    then
+                      let (b1, arena3, vertices1, guards) ←
+                        finite_plan.read_facts arena2 vertices
+                          (alloc.vec.Vec.new (Std.Usize × Std.Usize)) guard
+                      if b1
+                      then
+                        let i1 := alloc.vec.Vec.len vertices1
+                        let s := alloc.vec.Vec.deref seeds
+                        let s1 := alloc.vec.Vec.deref guards
+                        let s2 ←
+                          guarded_closure.Table.start i1 s s1 pair_capacity
+                        match s2 with
+                        | guarded_closure.Start.Ready table =>
+                          ok (guarded_source.Prepare.Ready
+                            { table, vertices := vertices1, arena := arena3 })
+                        | guarded_closure.Start.InvalidVertex =>
+                          ok (guarded_source.Prepare.Unsupported arena3)
+                        | guarded_closure.Start.CapacityLimit =>
+                          ok (guarded_source.Prepare.CapacityLimit arena3)
+                      else ok (guarded_source.Prepare.Unsupported arena3)
+                    else ok (guarded_source.Prepare.Unsupported arena2)
+          | eval.Expr.And _ _ => ok (guarded_source.Prepare.Unsupported arena)
+          | eval.Expr.Conv _ => ok (guarded_source.Prepare.Unsupported arena)
+          | eval.Expr.Call _ => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.Conv _ => ok (guarded_source.Prepare.Unsupported arena)
+        | eval.Expr.Call _ => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.Seq _ _ => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.And _ _ => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.Conv _ => ok (guarded_source.Prepare.Unsupported arena)
+      | eval.Expr.Call _ => ok (guarded_source.Prepare.Unsupported arena)
+
+/-- [rwlog_core::guarded_source::{rwlog_core::guarded_source::Cursor}::advance]:
+    Source: 'src/guarded_source.rs', lines 85:4-107:5
+    Visibility: public -/
+def guarded_source.Cursor.advance
+  (self : guarded_source.Cursor) (limit : Std.Usize) :
+  Result guarded_source.Observation
+  := do
+  let progress ← guarded_closure.Table.advance self.table limit
+  if progress.complete
+  then
+    let (nil, arena) ← store.Store.alloc self.arena store.Node.Nil
+    let s ← guarded_closure.Table.published progress.table
+    let s1 := alloc.vec.Vec.deref self.vertices
+    let answers ← finite_plan.make_answers s s1 nil
+    ok
+      {
+        report := (guarded_source.Report.Complete answers arena),
+        cells := progress.cells
+      }
+  else
+    ok
+      {
+        report :=
+          (guarded_source.Report.Pending { self with table := progress.table }),
+        cells := progress.cells
+      }
 
 /-- [rwlog_core::macro_tree::MAX_CELLS]
     Source: 'src/macro_tree.rs', lines 5:0-5:81 -/
@@ -27109,6 +28849,128 @@ def scheduled_snapshot.observe
         }
 partial_fixpoint
 
+/-- [rwlog_core::search::migration::compare]:
+    Source: 'src/search/migration.rs', lines 42:0-55:1 -/
+def search.migration.compare
+  (unfolding : eval.Unfolding) (left : eval.Expr) (right : eval.Expr)
+  (node_cap : Std.Usize) :
+  Result (search.migration.Migration × eval.Unfolding)
+  := do
+  let o ← union_factor.count_nodes left node_cap
+  match o with
+  | none => ok (search.migration.Migration.WorkLimit, unfolding)
+  | some left_count =>
+    let i ← node_cap - left_count
+    let o1 ← union_factor.count_nodes right i
+    match o1 with
+    | none => ok (search.migration.Migration.WorkLimit, unfolding)
+    | some right_count =>
+      let checked ← left_count + right_count
+      let (b, unfolding1) ← eval.Unfolding.same_query unfolding left right
+      if b
+      then ok (search.migration.Migration.Merged checked, unfolding1)
+      else ok (search.migration.Migration.Distinct checked, unfolding1)
+
+/-- [rwlog_core::search::migration::rewrite]:
+    Source: 'src/search/migration.rs', lines 57:0-85:1 -/
+def search.migration.rewrite
+  (cursor : search.Search) (node_cap : Std.Usize) :
+  Result (search.migration.Migration × search.Search)
+  := do
+  match cursor.query with
+  | eval.Expr.Zero => ok (search.migration.Migration.Unsupported, cursor)
+  | eval.Expr.Span _ => ok (search.migration.Migration.Unsupported, cursor)
+  | eval.Expr.Or left right =>
+    let (outcome, unfolding) ←
+      search.migration.compare cursor.unfolding left right node_cap
+    let b ←
+      match outcome with
+      | search.migration.Migration.Merged _ => ok true
+      | search.migration.Migration.Distinct _ => ok false
+      | search.migration.Migration.WorkLimit => ok false
+      | search.migration.Migration.Unsupported => ok false
+    if b
+    then ok (outcome, { cursor with unfolding, query := left })
+    else ok (outcome, { cursor with unfolding })
+  | eval.Expr.Seq _ _ => ok (search.migration.Migration.Unsupported, cursor)
+  | eval.Expr.And _ _ => ok (search.migration.Migration.Unsupported, cursor)
+  | eval.Expr.Conv _ => ok (search.migration.Migration.Unsupported, cursor)
+  | eval.Expr.Call _ => ok (search.migration.Migration.Unsupported, cursor)
+
+/-- [rwlog_core::search::migration::{rwlog_core::search::migration::Subscriber}::new]:
+    Source: 'src/search/migration.rs', lines 89:4-94:5
+    Visibility: public -/
+def search.migration.Subscriber.new
+  (cursor : search.Search) : Result search.migration.Subscriber := do
+  ok { cursor, pending := none }
+
+/-- [rwlog_core::search::migration::{rwlog_core::search::migration::Subscriber}::migrate]:
+    Source: 'src/search/migration.rs', lines 98:4-102:5
+    Visibility: public -/
+def search.migration.Subscriber.migrate
+  (self : search.migration.Subscriber) (node_cap : Std.Usize) :
+  Result (search.migration.Migration × search.migration.Subscriber)
+  := do
+  let (result, cursor) ← search.migration.rewrite self.cursor node_cap
+  ok (result, { self with cursor })
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
+    Source: 'src/search.rs', lines 196:4-205:5
+    Visibility: public -/
+def search.Search.advance
+  (self : search.Search) : Result search.SearchStep := do
+  let s := alloc.vec.Vec.deref self.flags
+  let ((answers, closed), unfolding) ←
+    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
+  search.finish_round unfolding self.query self.depth self.flags answers closed
+
+/-- [rwlog_core::search::migration::{rwlog_core::search::migration::Subscriber}::service]:
+    Source: 'src/search/migration.rs', lines 105:4-141:5
+    Visibility: public -/
+def search.migration.Subscriber.service
+  (self : search.migration.Subscriber) : Result search.migration.Service := do
+  match self.pending with
+  | none =>
+    let ss ← search.Search.advance self.cursor
+    match ss with
+    | search.SearchStep.Emitted depth answers next =>
+      ok (search.migration.Service.Open
+        { cursor := next, pending := (some { depth, answers }) })
+    | search.SearchStep.Complete depth answers unfolding =>
+      ok (search.migration.Service.Complete depth answers unfolding)
+    | search.SearchStep.DepthLimit depth answers unfolding =>
+      ok (search.migration.Service.DepthLimit depth answers unfolding)
+  | some _ => ok (search.migration.Service.Backpressure self)
+
+/-- [rwlog_core::search::migration::{rwlog_core::search::migration::Subscriber}::take]:
+    Source: 'src/search/migration.rs', lines 144:4-153:5
+    Visibility: public -/
+def search.migration.Subscriber.take
+  (self : search.migration.Subscriber) :
+  Result ((Option search.migration.Packet) × search.migration.Subscriber)
+  := do
+  ok (self.pending, { self with pending := none })
+
+/-- [rwlog_core::search::{rwlog_core::search::Search}::inspect]:
+    Source: 'src/search.rs', lines 556:4-558:5
+    Visibility: public -/
+def search.Search.inspect
+  (self : search.Search) (term : store.TermId) :
+  Result ((Option store.Node) × search.Search)
+  := do
+  let (o, u) ← eval.Unfolding.inspect self.unfolding term
+  ok (o, { self with unfolding := u })
+
+/-- [rwlog_core::search::migration::{rwlog_core::search::migration::Subscriber}::inspect]:
+    Source: 'src/search/migration.rs', lines 156:4-158:5
+    Visibility: public -/
+def search.migration.Subscriber.inspect
+  (self : search.migration.Subscriber) (handle : store.TermId) :
+  Result ((Option store.Node) × search.migration.Subscriber)
+  := do
+  let (o, s) ← search.Search.inspect self.cursor handle
+  ok (o, { self with cursor := s })
+
 /-- [rwlog_core::search::{impl core::clone::Clone for rwlog_core::search::BooleanConfig}::clone]:
     Source: 'src/search.rs', lines 28:9-28:14
     Visibility: public -/
@@ -27132,8 +28994,20 @@ def search.BooleanConfig.Insts.CoreMarkerCopy : core.marker.Copy
   cloneInst := search.BooleanConfig.Insts.CoreCloneClone
 }
 
+/-- [rwlog_core::search::{rwlog_core::search::Search}::observe_context]:
+    Source: 'src/search.rs', lines 121:4-128:5
+    Visibility: public -/
+def search.Search.observe_context
+  (self : search.Search) (record_limit : Std.Usize) (allowance : Std.Usize) :
+  Result (context_source.Report × search.Search)
+  := do
+  let (r, u) ←
+    eval.Unfolding.observe_context self.unfolding self.query record_limit
+      allowance
+  ok (r, { self with unfolding := u })
+
 /-- [rwlog_core::search::{rwlog_core::search::Search}::capture_failure_source]:
-    Source: 'src/search.rs', lines 164:4-172:5 -/
+    Source: 'src/search.rs', lines 175:4-183:5 -/
 def search.Search.capture_failure_source
   (self : search.Search) (fuel : Std.Usize) (capacity : Std.Usize) :
   Result (failure_capture.CaptureReport × search.Search)
@@ -27144,7 +29018,7 @@ def search.Search.capture_failure_source
   ok (report, { self with unfolding })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::compare_failure_query]:
-    Source: 'src/search.rs', lines 174:4-182:5 -/
+    Source: 'src/search.rs', lines 185:4-193:5 -/
 def search.Search.compare_failure_query
   (self : search.Search) (request : eval.Expr) (fuel : Std.Usize) :
   Result (source_failures.Compared × search.Search)
@@ -27153,18 +29027,8 @@ def search.Search.compare_failure_query
     eval.Unfolding.compare_failure_query self.unfolding self.query request fuel
   ok (comparison, { self with unfolding })
 
-/-- [rwlog_core::search::{rwlog_core::search::Search}::advance]:
-    Source: 'src/search.rs', lines 185:4-194:5
-    Visibility: public -/
-def search.Search.advance
-  (self : search.Search) : Result search.SearchStep := do
-  let s := alloc.vec.Vec.deref self.flags
-  let ((answers, closed), unfolding) ←
-    eval.Unfolding.evaluate_certified self.unfolding self.depth self.query s
-  search.finish_round unfolding self.query self.depth self.flags answers closed
-
 /-- [rwlog_core::search::{rwlog_core::search::Search}::observe_nonlinear]:
-    Source: 'src/search.rs', lines 226:4-247:5
+    Source: 'src/search.rs', lines 237:4-258:5
     Visibility: public -/
 def search.Search.observe_nonlinear
   (self : search.Search) (pair_capacity : Std.Usize) :
@@ -27188,7 +29052,7 @@ def search.Search.observe_nonlinear
   else ok (search.NonlinearObservation.InvalidSource { self with unfolding })
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_indexed_triangle]:
-    Source: 'src/search.rs', lines 267:4-287:5
+    Source: 'src/search.rs', lines 278:4-298:5
     Visibility: public -/
 def search.Search.advance_indexed_triangle
   (self : search.Search) (pair_capacity : Std.Usize)
@@ -27211,7 +29075,7 @@ def search.Search.advance_indexed_triangle
       search.Search.advance_triangle { self with unfolding } pair_capacity
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_root]:
-    Source: 'src/search.rs', lines 342:4-358:5
+    Source: 'src/search.rs', lines 353:4-369:5
     Visibility: public -/
 def search.Search.advance_root
   (self : search.Search) (fuel : Std.Usize) (symbols : word_plan.WordSymbols)
@@ -27231,7 +29095,7 @@ def search.Search.advance_root
       search.Search.advance_word { self with unfolding } symbols pair_capacity
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_boolean]:
-    Source: 'src/search.rs', lines 362:4-382:5
+    Source: 'src/search.rs', lines 373:4-393:5
     Visibility: public -/
 def search.Search.advance_boolean
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -27256,7 +29120,7 @@ def search.Search.advance_boolean
       search.Search.advance_pinned { self with unfolding }
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::observe_seedless]:
-    Source: 'src/search.rs', lines 424:4-441:5
+    Source: 'src/search.rs', lines 435:4-452:5
     Visibility: public -/
 def search.Search.observe_seedless
   (self : search.Search) (capacity : Std.Usize) (fuel : Std.Usize) :
@@ -27274,7 +29138,7 @@ def search.Search.observe_seedless
     ok (search.SeedlessObservation.CapacityLimit self, report.inspected)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_failure_replay]:
-    Source: 'src/search.rs', lines 467:4-485:5
+    Source: 'src/search.rs', lines 478:4-496:5
     Visibility: public -/
 def search.Search.advance_failure_replay
   (self : search.Search) (sorts : Slice sort_decision.Declaration)
@@ -27302,7 +29166,7 @@ def search.Search.advance_failure_replay
       ok (event, checked.charged)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_boolean_union]:
-    Source: 'src/search.rs', lines 489:4-512:5
+    Source: 'src/search.rs', lines 500:4-523:5
     Visibility: public -/
 def search.Search.advance_boolean_union
   (self : search.Search) (config : search.BooleanConfig) :
@@ -27333,7 +29197,7 @@ def search.Search.advance_boolean_union
       ok (event, work)
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_word_pair]:
-    Source: 'src/search.rs', lines 516:4-542:5
+    Source: 'src/search.rs', lines 527:4-553:5
     Visibility: public -/
 def search.Search.advance_word_pair
   (self : search.Search) (states : Slice Std.Usize)
@@ -27370,18 +29234,8 @@ def search.Search.advance_word_pair
       let event ← search.Search.advance_pinned { self with unfolding }
       ok (event, attempt1)
 
-/-- [rwlog_core::search::{rwlog_core::search::Search}::inspect]:
-    Source: 'src/search.rs', lines 545:4-547:5
-    Visibility: public -/
-def search.Search.inspect
-  (self : search.Search) (term : store.TermId) :
-  Result ((Option store.Node) × search.Search)
-  := do
-  let (o, u) ← eval.Unfolding.inspect self.unfolding term
-  ok (o, { self with unfolding := u })
-
 /-- [rwlog_core::search::{rwlog_core::search::Search}::advance_certified]:
-    Source: 'src/search.rs', lines 551:4-560:5
+    Source: 'src/search.rs', lines 562:4-571:5
     Visibility: public -/
 def search.Search.advance_certified
   (self : search.Search) (supplied : Slice Bool) :
@@ -27393,7 +29247,7 @@ def search.Search.advance_certified
   search.finish_round unfolding self.query self.depth self.flags answers closed
 
 /-- [rwlog_core::search::{rwlog_core::search::Search}::into_unfolding]:
-    Source: 'src/search.rs', lines 563:4-565:5
+    Source: 'src/search.rs', lines 574:4-576:5
     Visibility: public -/
 def search.Search.into_unfolding
   (self : search.Search) : Result eval.Unfolding := do
@@ -31809,14 +33663,14 @@ def source_failures.SourceFailures.start_checked
     ok (source_failures.CheckedStart.Invalid unfolding1)
 
 /-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::into_search]:
-    Source: 'src/source_failures.rs', lines 141:4-143:5
+    Source: 'src/source_failures.rs', lines 145:4-147:5
     Visibility: public -/
 def source_failures.SourceFailures.into_search
   (self : source_failures.SourceFailures) : Result search.Search := do
   ok self.cursor
 
 /-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::learn_at]:
-    Source: 'src/source_failures.rs', lines 145:4-155:5
+    Source: 'src/source_failures.rs', lines 149:4-159:5
     Visibility: public -/
 def source_failures.SourceFailures.learn_at
   (self : source_failures.SourceFailures) (slot : Std.Usize)
@@ -31830,7 +33684,7 @@ def source_failures.SourceFailures.learn_at
   ok (update, { self with lemmas })
 
 /-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::try_weaken_at]:
-    Source: 'src/source_failures.rs', lines 157:4-166:5
+    Source: 'src/source_failures.rs', lines 165:4-174:5
     Visibility: public -/
 def source_failures.SourceFailures.try_weaken_at
   (self : source_failures.SourceFailures) (slot : Std.Usize)
@@ -31843,7 +33697,7 @@ def source_failures.SourceFailures.try_weaken_at
   ok (update, { self with lemmas })
 
 /-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::probe]:
-    Source: 'src/source_failures.rs', lines 170:4-172:5
+    Source: 'src/source_failures.rs', lines 178:4-180:5
     Visibility: public -/
 def source_failures.SourceFailures.probe
   (self : source_failures.SourceFailures)
@@ -31855,7 +33709,7 @@ def source_failures.SourceFailures.probe
   failure_store.FailureStore.probe self.lemmas s mask grade fuel
 
 /-- [rwlog_core::source_failures::{rwlog_core::source_failures::SourceFailures}::probe_query]:
-    Source: 'src/source_failures.rs', lines 177:4-194:5
+    Source: 'src/source_failures.rs', lines 185:4-202:5
     Visibility: public -/
 def source_failures.SourceFailures.probe_query
   (self : source_failures.SourceFailures) (query : eval.Expr)
@@ -31978,12 +33832,6 @@ def store.Store.Insts.CoreDefaultDefault : core.default.Default store.Store
   := {
   default := store.Store.Insts.CoreDefaultDefault.default
 }
-
-/-- [rwlog_core::store::{rwlog_core::store::Store}::root]:
-    Source: 'src/store.rs', lines 139:4-141:5
-    Visibility: public -/
-def store.Store.root (self : store.Store) : Result store.TermId := do
-  ok 0#usize
 
 /-- [rwlog_core::store::{rwlog_core::store::Store}::word_eq]:
     Source: 'src/store.rs', lines 165:4-168:5
@@ -35294,6 +37142,681 @@ def tree_cardinality.productive_origins
     tree_cardinality.productive_origins_loop machine.symbols machine.default
       machine.application machine.accepting states symbol_limit
       (alloc.vec.Vec.new tree_cardinality.Production) pair_limit 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::position]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 30:4-37:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.position_loop.body
+  (states : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len states
+  if index < i
+  then
+    let i1 ← Slice.index_usize states index
+    if i1 = target
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done index)
+
+/-- [rwlog_core::tree_cardinality_synth::position]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 30:4-37:1 -/
+@[rust_loop]
+def tree_cardinality_synth.position_loop
+  (states : Slice Std.Usize) (target : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => tree_cardinality_synth.position_loop.body states target
+      index1)
+    index
+
+/-- [rwlog_core::tree_cardinality_synth::position]:
+    Source: 'src/tree_cardinality_synth.rs', lines 28:0-37:1 -/
+@[reducible]
+def tree_cardinality_synth.position
+  (states : Slice Std.Usize) (target : Std.Usize) : Result Std.Usize := do
+  tree_cardinality_synth.position_loop states target 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::empty]:
+    Source: 'src/tree_cardinality_synth.rs', lines 39:0-47:1 -/
+def tree_cardinality_synth.empty : Result tree_cardinality.StateWitness := do
+  ok
+    {
+      grade := tree_cardinality.Grade.Empty,
+      origin := tree_cardinality.Production.Other,
+      reach_rank := 0#usize,
+      finite_rank := 0#usize,
+      evidence := tree_cardinality.Evidence.None
+    }
+
+/-- [rwlog_core::tree_cardinality_synth::copy_row]:
+    Source: 'src/tree_cardinality_synth.rs', lines 49:0-57:1 -/
+def tree_cardinality_synth.copy_row
+  (row : tree_cardinality.StateWitness) :
+  Result tree_cardinality.StateWitness
+  := do
+  ok row
+
+/-- [rwlog_core::tree_cardinality_synth::initial]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 62:4-77:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.initial_loop.body
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) (rows : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (alloc.vec.Vec tree_cardinality.StateWitness))
+  := do
+  if state < width
+  then
+    let rank ← tree_cardinality_synth.position states state
+    let i := Slice.len origins
+    let row ←
+      if rank < i
+      then
+        do
+        let p ← Slice.index_usize origins rank
+        ok
+          ({
+             grade := tree_cardinality.Grade.Infinite,
+             origin := p,
+             reach_rank := rank,
+             finite_rank := 0#usize,
+             evidence := tree_cardinality.Evidence.None
+           } : tree_cardinality.StateWitness)
+      else tree_cardinality_synth.empty
+    let rows1 ← alloc.vec.Vec.push rows row
+    let state1 ← state + 1#usize
+    ok (cont (rows1, state1))
+  else ok (done rows)
+
+/-- [rwlog_core::tree_cardinality_synth::initial]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 62:4-77:5 -/
+@[rust_loop]
+def tree_cardinality_synth.initial_loop
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) (rows : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (alloc.vec.Vec tree_cardinality.StateWitness)
+  := do
+  loop
+    (fun (rows1, state1) => tree_cardinality_synth.initial_loop.body states
+      origins width rows1 state1)
+    (rows, state)
+
+/-- [rwlog_core::tree_cardinality_synth::initial]:
+    Source: 'src/tree_cardinality_synth.rs', lines 59:0-79:1 -/
+@[reducible]
+def tree_cardinality_synth.initial
+  (states : Slice Std.Usize) (origins : Slice tree_cardinality.Production)
+  (width : Std.Usize) :
+  Result (alloc.vec.Vec tree_cardinality.StateWitness)
+  := do
+  tree_cardinality_synth.initial_loop states origins width (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::another_symbol]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 83:4-91:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.another_symbol_loop.body
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize tree_cardinality.Evidence)
+  := do
+  let i1 := Slice.len symbols
+  if i < i1
+  then
+    let sr ← Slice.index_usize symbols i
+    if sr.destination = state
+    then
+      let b ←
+        tree_cardinality.same origin (tree_cardinality.Production.Tracked i)
+      if b
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else
+        ok (done (tree_cardinality.Evidence.Distinct
+          (tree_cardinality.Production.Tracked i)))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done tree_cardinality.Evidence.None)
+
+/-- [rwlog_core::tree_cardinality_synth::another_symbol]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 83:4-91:1 -/
+@[rust_loop]
+def tree_cardinality_synth.another_symbol_loop
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) (i : Std.Usize) :
+  Result tree_cardinality.Evidence
+  := do
+  loop
+    (fun i1 => tree_cardinality_synth.another_symbol_loop.body symbols state
+      origin i1)
+    i
+
+/-- [rwlog_core::tree_cardinality_synth::another_symbol]:
+    Source: 'src/tree_cardinality_synth.rs', lines 81:0-91:1 -/
+@[reducible]
+def tree_cardinality_synth.another_symbol
+  (symbols : Slice tree_automata.SymbolRow) (state : Std.Usize)
+  (origin : tree_cardinality.Production) :
+  Result tree_cardinality.Evidence
+  := do
+  tree_cardinality_synth.another_symbol_loop symbols state origin 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::evidence_grade]:
+    Source: 'src/tree_cardinality_synth.rs', lines 93:0-98:1 -/
+def tree_cardinality_synth.evidence_grade
+  (evidence : tree_cardinality.Evidence) : Result tree_cardinality.Grade := do
+  match evidence with
+  | tree_cardinality.Evidence.None => ok tree_cardinality.Grade.One
+  | tree_cardinality.Evidence.Distinct _ =>
+    ok tree_cardinality.Grade.FiniteMany
+  | tree_cardinality.Evidence.Branch _ _ =>
+    ok tree_cardinality.Grade.FiniteMany
+
+/-- [rwlog_core::tree_cardinality_synth::many]:
+    Source: 'src/tree_cardinality_synth.rs', lines 100:0-105:1 -/
+def tree_cardinality_synth.many
+  (grade : tree_cardinality.Grade) : Result Bool := do
+  match grade with
+  | tree_cardinality.Grade.Empty => ok false
+  | tree_cardinality.Grade.One => ok false
+  | tree_cardinality.Grade.FiniteMany => ok true
+  | tree_cardinality.Grade.Infinite => ok false
+
+/-- [rwlog_core::tree_cardinality_synth::max_rank]:
+    Source: 'src/tree_cardinality_synth.rs', lines 107:0-113:1 -/
+def tree_cardinality_synth.max_rank
+  (left : Std.Usize) (right : Std.Usize) : Result Std.Usize := do
+  if left > right
+  then ok left
+  else ok right
+
+/-- [rwlog_core::tree_cardinality_synth::promote]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 126:4-158:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.promote_loop.body
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (origin : tree_cardinality.Production)
+  (width : Std.Usize) (evidence : tree_cardinality.Evidence) (rank : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (tree_cardinality.Evidence × Std.Usize × Std.Usize)
+    (Option tree_cardinality_synth.Finite))
+  := do
+  let i1 := Slice.len applications
+  if i < i1
+  then
+    let i2 ← Slice.index_usize applications i
+    if i2 = state
+    then
+      let left ← i / width
+      let right ← i % width
+      let a ← Slice.index_usize rows left
+      let b ← Slice.index_usize rows right
+      let b1 ← tree_cardinality.productive a.grade
+      if b1
+      then
+        let b2 ← tree_cardinality.productive b.grade
+        if b2
+        then
+          let b3 ← tree_cardinality.infinite a.grade
+          if b3
+          then ok (done none)
+          else
+            let b4 ← tree_cardinality.infinite b.grade
+            if b4
+            then ok (done none)
+            else
+              let largest ←
+                tree_cardinality_synth.max_rank a.finite_rank b.finite_rank
+              let next_rank ←
+                if largest = core.num.Usize.MAX
+                then ok largest
+                else largest + 1#usize
+              let rank1 ← tree_cardinality_synth.max_rank rank next_rank
+              let b5 ←
+                tree_cardinality.same origin
+                  (tree_cardinality.Production.Application left right)
+              let evidence1 ←
+                if b5
+                then
+                  do
+                  let b6 ←
+                    match evidence with
+                    | tree_cardinality.Evidence.None => ok true
+                    | tree_cardinality.Evidence.Distinct _ => ok false
+                    | tree_cardinality.Evidence.Branch _ _ => ok false
+                  if b6
+                  then
+                    let b7 ← tree_cardinality_synth.many a.grade
+                    if b7
+                    then ok (tree_cardinality.Evidence.Branch left right)
+                    else
+                      let b8 ← tree_cardinality_synth.many b.grade
+                      if b8
+                      then ok (tree_cardinality.Evidence.Branch left right)
+                      else ok evidence
+                  else ok evidence
+                else
+                  ok (tree_cardinality.Evidence.Distinct
+                    (tree_cardinality.Production.Application left right))
+              let i3 ← i + 1#usize
+              ok (cont (evidence1, rank1, i3))
+        else let i3 ← i + 1#usize
+             ok (cont (evidence, rank, i3))
+      else let i3 ← i + 1#usize
+           ok (cont (evidence, rank, i3))
+    else let i3 ← i + 1#usize
+         ok (cont (evidence, rank, i3))
+  else
+    let g ← tree_cardinality_synth.evidence_grade evidence
+    ok (done (some { grade := g, rank, evidence }))
+
+/-- [rwlog_core::tree_cardinality_synth::promote]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 126:4-158:1 -/
+@[rust_loop]
+def tree_cardinality_synth.promote_loop
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (origin : tree_cardinality.Production)
+  (evidence : tree_cardinality.Evidence) (rank : Std.Usize) (i : Std.Usize)
+  (width : Std.Usize) :
+  Result (Option tree_cardinality_synth.Finite)
+  := do
+  loop
+    (fun (evidence1, rank1, i1) => tree_cardinality_synth.promote_loop.body
+      applications rows state origin width evidence1 rank1 i1)
+    (evidence, rank, i)
+
+/-- [rwlog_core::tree_cardinality_synth::promote]:
+    Source: 'src/tree_cardinality_synth.rs', lines 115:0-158:1 -/
+def tree_cardinality_synth.promote
+  (symbols : Slice tree_automata.SymbolRow) (applications : Slice Std.Usize)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (origin : tree_cardinality.Production) :
+  Result (Option tree_cardinality_synth.Finite)
+  := do
+  let evidence ← tree_cardinality_synth.another_symbol symbols state origin
+  let width := Slice.len rows
+  tree_cardinality_synth.promote_loop applications rows state origin evidence
+    0#usize 0#usize width
+
+/-- [rwlog_core::tree_cardinality_synth::sweep_row]:
+    Source: 'src/tree_cardinality_synth.rs', lines 160:0-182:1 -/
+def tree_cardinality_synth.sweep_row
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (row : tree_cardinality.StateWitness) :
+  Result (tree_cardinality.StateWitness × Bool)
+  := do
+  let (symbols, default, applications, _) ← tree_automata.parts machine
+  if state != default
+  then
+    let b ← tree_cardinality.infinite row.grade
+    if b
+    then
+      let o ←
+        tree_cardinality_synth.promote symbols applications rows state
+          row.origin
+      match o with
+      | none => let sw ← tree_cardinality_synth.copy_row row
+                ok (sw, false)
+      | some finite =>
+        ok
+          ({
+             row
+               with
+               grade := finite.grade,
+               finite_rank := finite.rank,
+               evidence := finite.evidence
+           }, true)
+    else let sw ← tree_cardinality_synth.copy_row row
+         ok (sw, false)
+  else let sw ← tree_cardinality_synth.copy_row row
+       ok (sw, false)
+
+/-- [rwlog_core::tree_cardinality_synth::sweep]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 188:4-193:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.sweep_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (changed : Bool) (next : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (ControlFlow (Bool × (alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool))
+  := do
+  let i1 := Slice.len rows
+  if state < i1
+  then
+    let sw ← Slice.index_usize rows state
+    let (row, promoted) ←
+      tree_cardinality_synth.sweep_row
+        { symbols := s, default := i, application := s1, accepting := s2 } rows
+        state sw
+    let changed1 ← if changed
+                     then ok true
+                     else ok promoted
+    let next1 ← alloc.vec.Vec.push next row
+    let state1 ← state + 1#usize
+    ok (cont (changed1, next1, state1))
+  else ok (done (next, changed))
+
+/-- [rwlog_core::tree_cardinality_synth::sweep]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 188:4-193:5 -/
+@[rust_loop]
+def tree_cardinality_synth.sweep_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (changed : Bool) (next : alloc.vec.Vec tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool)
+  := do
+  loop
+    (fun (changed1, next1, state1) => tree_cardinality_synth.sweep_loop.body s
+      i s1 s2 rows changed1 next1 state1)
+    (changed, next, state)
+
+/-- [rwlog_core::tree_cardinality_synth::sweep]:
+    Source: 'src/tree_cardinality_synth.rs', lines 184:0-195:1 -/
+@[reducible]
+def tree_cardinality_synth.sweep
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) :
+  Result ((alloc.vec.Vec tree_cardinality.StateWitness) × Bool)
+  := do
+  tree_cardinality_synth.sweep_loop machine.symbols machine.default
+    machine.application machine.accepting rows false (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::infinite_branch]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 204:4-219:1 -/
+@[rust_loop_body]
+def tree_cardinality_synth.infinite_branch_loop.body
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (width : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option tree_cardinality.Evidence))
+  := do
+  let i1 := Slice.len applications
+  if i < i1
+  then
+    let i2 ← Slice.index_usize applications i
+    if i2 = state
+    then
+      let left ← i / width
+      let right ← i % width
+      let sw ← Slice.index_usize rows left
+      let sw1 ← Slice.index_usize rows right
+      let b ← tree_cardinality.infinite sw.grade
+      if b
+      then
+        let b1 ← tree_cardinality.productive sw1.grade
+        if b1
+        then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+        else
+          let b2 ← tree_cardinality.infinite sw1.grade
+          if b2
+          then
+            let b3 ← tree_cardinality.productive sw.grade
+            if b3
+            then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+            else let i3 ← i + 1#usize
+                 ok (cont i3)
+          else let i3 ← i + 1#usize
+               ok (cont i3)
+      else
+        let b1 ← tree_cardinality.infinite sw1.grade
+        if b1
+        then
+          let b2 ← tree_cardinality.productive sw.grade
+          if b2
+          then ok (done (some (tree_cardinality.Evidence.Branch left right)))
+          else let i3 ← i + 1#usize
+               ok (cont i3)
+        else let i3 ← i + 1#usize
+             ok (cont i3)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done none)
+
+/-- [rwlog_core::tree_cardinality_synth::infinite_branch]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 204:4-219:1 -/
+@[rust_loop]
+def tree_cardinality_synth.infinite_branch_loop
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) (width : Std.Usize) (i : Std.Usize) :
+  Result (Option tree_cardinality.Evidence)
+  := do
+  loop
+    (fun i1 => tree_cardinality_synth.infinite_branch_loop.body applications
+      rows state width i1)
+    i
+
+/-- [rwlog_core::tree_cardinality_synth::infinite_branch]:
+    Source: 'src/tree_cardinality_synth.rs', lines 197:0-219:1 -/
+def tree_cardinality_synth.infinite_branch
+  (applications : Slice Std.Usize) (rows : Slice tree_cardinality.StateWitness)
+  (state : Std.Usize) :
+  Result (Option tree_cardinality.Evidence)
+  := do
+  let width := Slice.len rows
+  tree_cardinality_synth.infinite_branch_loop applications rows state width
+    0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::finish_row]:
+    Source: 'src/tree_cardinality_synth.rs', lines 221:0-242:1 -/
+def tree_cardinality_synth.finish_row
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) (state : Std.Usize)
+  (row : tree_cardinality.StateWitness) :
+  Result (core.result.Result tree_cardinality.StateWitness
+    tree_cardinality_synth.Failure)
+  := do
+  let (_, default, applications, _) ← tree_automata.parts machine
+  if state != default
+  then
+    let b ← tree_cardinality.infinite row.grade
+    if b
+    then
+      let o ← tree_cardinality_synth.infinite_branch applications rows state
+      match o with
+      | none =>
+        ok (core.result.Result.Err
+          tree_cardinality_synth.Failure.MissingInfiniteBranch)
+      | some evidence => ok (core.result.Result.Ok { row with evidence })
+    else
+      let sw ← tree_cardinality_synth.copy_row row
+      ok (core.result.Result.Ok sw)
+  else
+    let sw ← tree_cardinality_synth.copy_row row
+    ok (core.result.Result.Ok sw)
+
+/-- [rwlog_core::tree_cardinality_synth::finish]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 247:4-257:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.finish_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (result : alloc.vec.Vec tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (core.result.Result (alloc.vec.Vec
+    tree_cardinality.StateWitness) tree_cardinality_synth.Failure))
+  := do
+  let i1 := Slice.len rows
+  if state < i1
+  then
+    let sw ← Slice.index_usize rows state
+    let r ←
+      tree_cardinality_synth.finish_row
+        { symbols := s, default := i, application := s1, accepting := s2 } rows
+        state sw
+    match r with
+    | core.result.Result.Ok row =>
+      let result1 ← alloc.vec.Vec.push result row
+      let state1 ← state + 1#usize
+      ok (cont (result1, state1))
+    | core.result.Result.Err reason =>
+      ok (done (core.result.Result.Err reason))
+  else ok (done (core.result.Result.Ok result))
+
+/-- [rwlog_core::tree_cardinality_synth::finish]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 247:4-257:5 -/
+@[rust_loop]
+def tree_cardinality_synth.finish_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (rows : Slice tree_cardinality.StateWitness)
+  (result : alloc.vec.Vec tree_cardinality.StateWitness) (state : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  loop
+    (fun (result1, state1) => tree_cardinality_synth.finish_loop.body s i s1 s2
+      rows result1 state1)
+    (result, state)
+
+/-- [rwlog_core::tree_cardinality_synth::finish]:
+    Source: 'src/tree_cardinality_synth.rs', lines 244:0-258:1 -/
+@[reducible]
+def tree_cardinality_synth.finish
+  (machine : tree_automata.Machine)
+  (rows : Slice tree_cardinality.StateWitness) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  tree_cardinality_synth.finish_loop machine.symbols machine.default
+    machine.application machine.accepting rows (alloc.vec.Vec.new
+    tree_cardinality.StateWitness) 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::generate]: loop body 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 267:4-277:5 -/
+@[rust_loop_body]
+def tree_cardinality_synth.generate_loop.body
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (sweeps : Std.Usize)
+  (rows : alloc.vec.Vec tree_cardinality.StateWitness) (used : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec tree_cardinality.StateWitness) ×
+    Std.Usize) (core.result.Result (alloc.vec.Vec
+    tree_cardinality.StateWitness) tree_cardinality_synth.Failure))
+  := do
+  if used >= sweeps
+  then
+    ok (done (core.result.Result.Err tree_cardinality_synth.Failure.Capacity))
+  else
+    let s3 := alloc.vec.Vec.deref rows
+    let (next, changed) ←
+      tree_cardinality_synth.sweep
+        { symbols := s, default := i, application := s1, accepting := s2 } s3
+    if changed
+    then let used1 ← used + 1#usize
+         ok (cont (next, used1))
+    else
+      let s4 := alloc.vec.Vec.deref next
+      let r ←
+        tree_cardinality_synth.finish
+          { symbols := s, default := i, application := s1, accepting := s2 } s4
+      ok (done r)
+
+/-- [rwlog_core::tree_cardinality_synth::generate]: loop 0:
+    Source: 'src/tree_cardinality_synth.rs', lines 267:4-277:5 -/
+@[rust_loop]
+def tree_cardinality_synth.generate_loop
+  (s : Slice tree_automata.SymbolRow) (i : Std.Usize) (s1 : Slice Std.Usize)
+  (s2 : Slice Bool) (sweeps : Std.Usize)
+  (rows : alloc.vec.Vec tree_cardinality.StateWitness) (used : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  loop
+    (fun (rows1, used1) => tree_cardinality_synth.generate_loop.body s i s1 s2
+      sweeps rows1 used1)
+    (rows, used)
+
+/-- [rwlog_core::tree_cardinality_synth::generate]:
+    Source: 'src/tree_cardinality_synth.rs', lines 260:0-278:1 -/
+@[reducible]
+def tree_cardinality_synth.generate
+  (machine : tree_automata.Machine)
+  (origins : alloc.vec.Vec tree_cardinality.StateWitness) (sweeps : Std.Usize)
+  :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  tree_cardinality_synth.generate_loop machine.symbols machine.default
+    machine.application machine.accepting sweeps origins 0#usize
+
+/-- [rwlog_core::tree_cardinality_synth::synthesize]:
+    Source: 'src/tree_cardinality_synth.rs', lines 282:0-310:1
+    Visibility: public -/
+def tree_cardinality_synth.synthesize
+  (machine : tree_automata.Machine) (states : Slice Std.Usize)
+  (origins : Slice tree_cardinality.Production)
+  (limits : tree_cardinality_synth.Limits) :
+  Result (core.result.Result (alloc.vec.Vec tree_cardinality.StateWitness)
+    tree_cardinality_synth.Failure)
+  := do
+  let (symbols, _, applications, accepting) ← tree_automata.parts machine
+  let i := Slice.len states
+  let i1 := Slice.len origins
+  if i != i1
+  then ok (core.result.Result.Err tree_cardinality_synth.Failure.Frontier)
+  else
+    let i2 := Slice.len states
+    let i3 := Slice.len accepting
+    if i2 > i3
+    then ok (core.result.Result.Err tree_cardinality_synth.Failure.Frontier)
+    else
+      let i4 := Slice.len accepting
+      if i4 > limits.verify.states
+      then ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+      else
+        let i5 := Slice.len symbols
+        if i5 > limits.verify.symbols
+        then
+          ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+        else
+          let i6 := Slice.len applications
+          if i6 > limits.verify.pairs
+          then
+            ok (core.result.Result.Err tree_cardinality_synth.Failure.Capacity)
+          else
+            let i7 := Slice.len accepting
+            let v ← tree_cardinality_synth.initial states origins i7
+            let r ← tree_cardinality_synth.generate machine v limits.sweeps
+            match r with
+            | core.result.Result.Ok rows =>
+              let s := alloc.vec.Vec.deref rows
+              let r1 ← tree_cardinality.check machine s limits.verify
+              match r1 with
+              | core.result.Result.Ok _ => ok r
+              | core.result.Result.Err reason =>
+                ok (core.result.Result.Err
+                  (tree_cardinality_synth.Failure.Rejected reason))
+            | core.result.Result.Err _ => ok r
+
+/-- [rwlog_core::tree_cardinality_synth::synthesize_classify]:
+    Source: 'src/tree_cardinality_synth.rs', lines 313:0-329:1
+    Visibility: public -/
+def tree_cardinality_synth.synthesize_classify
+  (machine : tree_automata.Machine) (states : Slice Std.Usize)
+  (origins : Slice tree_cardinality.Production)
+  (limits : tree_cardinality_synth.Limits) :
+  Result (core.result.Result tree_cardinality.Grade
+    tree_cardinality_synth.Failure)
+  := do
+  let (_, _, _, accepting) ← tree_automata.parts machine
+  let r ← tree_cardinality_synth.synthesize machine states origins limits
+  match r with
+  | core.result.Result.Ok rows =>
+    let s := alloc.vec.Vec.deref rows
+    let r1 ← tree_cardinality.classify { rows := s } accepting
+    match r1 with
+    | core.result.Result.Ok grade => ok (core.result.Result.Ok grade)
+    | core.result.Result.Err reason =>
+      ok (core.result.Result.Err (tree_cardinality_synth.Failure.Rejected
+        reason))
+  | core.result.Result.Err reason => ok (core.result.Result.Err reason)
 
 /-- [rwlog_core::unary_context::{impl core::clone::Clone for rwlog_core::unary_context::Context}::clone]:
     Source: 'src/unary_context.rs', lines 6:9-6:14

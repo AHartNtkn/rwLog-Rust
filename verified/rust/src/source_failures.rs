@@ -138,6 +138,10 @@ impl SourceFailures {
         }
     }
 
+    pub(crate) fn watch_evidence(&self) -> &[crate::failure_session::Evidence] {
+        self.lemmas.watch_evidence()
+    }
+
     pub fn into_search(self) -> Search {
         self.cursor
     }
@@ -152,6 +156,10 @@ impl SourceFailures {
         let Self { cursor, lemmas } = self;
         let (update, lemmas) = lemmas.learn_at(local_scope(), slot, mask, grade, fuel);
         (update, Self { cursor, lemmas })
+    }
+
+    pub(crate) fn clause_at(&self, slot: usize) -> Option<&crate::failure_session::Evidence> {
+        self.lemmas.clause_at(slot)
     }
 
     pub fn try_weaken_at(

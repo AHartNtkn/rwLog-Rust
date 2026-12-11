@@ -925,3 +925,12 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MsoTree.UnaryExpansion.compile_tree_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.UnaryExpansion.compile_tree_source
+
+/-- info: 'RwLog.Optimized.ContextSource.Compiled.pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ContextSource.Compiled.pairs
+
+/-- info: 'RwLog.Optimized.ContextSource.graph_meet_different' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.ContextSource.graph_meet_different
+
+/-- info: 'RwLog.Optimized.GuardedClosure.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.GuardedClosure.source_exact

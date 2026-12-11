@@ -204,6 +204,15 @@ context comparisons with a separate frontier budget. A carried-parameter
 separator session reuses one finite cache across ground parameters, and
 `canonical_map::join` renders paired values at shared source map keys.
 
+`SearchMigration` checks duplicate operands in a running union and retains the
+pending packet and next source depth. `failure_watch` verifies scoped indexed
+conflict propagation on a narrowed demand. `failure_conflict` checks the latest
+active premises of an admitted exclusion in a finite labeled decision trail.
+`canonical_codec` routes typed
+operations in one checked source snapshot. `context_source` recognizes finite
+unary source expression graphs directly, and `tree_cardinality_synth`
+generates and checks cardinality evidence for a validated transition table.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

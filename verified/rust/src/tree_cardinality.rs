@@ -80,7 +80,7 @@ pub(crate) fn infinite(grade: Grade) -> bool {
     }
 }
 
-fn same(left: Production, right: Production) -> bool {
+pub(crate) fn same(left: Production, right: Production) -> bool {
     match (left, right) {
         (Production::Tracked(a), Production::Tracked(b)) => a == b,
         (Production::Other, Production::Other) => true,

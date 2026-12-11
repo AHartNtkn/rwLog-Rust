@@ -44,7 +44,7 @@ pub struct Probe {
     pub visited: usize,
 }
 
-const MAX_RECORDS: usize = isize::MAX as usize / 128;
+pub(crate) const MAX_RECORDS: usize = isize::MAX as usize / 128;
 
 fn row_length(row: &Rule, prior: &[u64]) -> Result<u64, CompileError> {
     match row {
