@@ -62,3 +62,22 @@ info: 'RwLog.Optimized.WordAutomata.compileBinaryIntersectionEmpty_spec' depends
  Quot.sound]
 -/
 #guard_msgs in #print axioms RwLog.Optimized.WordAutomata.compileBinaryIntersectionEmpty_spec
+
+/-- info: 'RwLog.Optimized.AnswerFamily.meetChecked_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.AnswerFamily.meetChecked_exact
+
+/-- info: 'RwLog.Optimized.Dependency.checkReuse_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Dependency.checkReuse_sound
+
+/--
+info: 'RwLog.Optimized.GradeFrontier.Frontier.advanceWith_successful' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.GradeFrontier.Frontier.advanceWith_successful
+
+/-- info: 'RwLog.Optimized.Portfolio.selectionWork_le' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Portfolio.selectionWork_le
+
+/-- info: 'RwLog.Optimized.Portfolio.runPrivate_eq_steps' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Portfolio.runPrivate_eq_steps

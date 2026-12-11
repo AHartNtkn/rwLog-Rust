@@ -15,3 +15,7 @@ import RwLog.Optimized.Validation
 import RwLog.Optimized.EpochTrace
 import RwLog.Optimized.EpochSymbolic
 import RwLog.Optimized.WordAutomata
+import RwLog.Optimized.AnswerFamily
+import RwLog.Optimized.Dependency
+import RwLog.Optimized.GradeFrontier
+import RwLog.Optimized.Portfolio

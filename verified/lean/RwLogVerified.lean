@@ -14,3 +14,6 @@ import RwLogVerified.SearchInspect
 import RwLogVerified.GradedMemo
 import RwLogVerified.FiniteClosure
 import RwLogVerified.FinitePlanHelpers
+import RwLogVerified.SearchPlanned
+import RwLogVerified.Portfolio
+import RwLogVerified.WordAutomata

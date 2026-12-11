@@ -1,6 +1,10 @@
 //! A resumable driver for depth-bounded symbolic rounds.
 
-use crate::{eval::{append, Answers, Expr, Unfolding}, store::{Node, TermId}};
+use crate::{
+    eval::{append, Answers, Expr, Unfolding},
+    finite_plan::PlanResult,
+    store::{Node, TermId},
+};
 
 /// One immutable query and the unfolding cache of its program snapshot.
 pub struct Search {
@@ -102,6 +106,22 @@ impl Search {
         finish_round(unfolding, query, depth, flags, report, closed)
     }
 
+    /// Try finite closure at depth zero with `pair_capacity` fact slots.
+    /// Unsupported queries and capacity limits fall back to the pinned search.
+    pub fn advance_planned(self, pair_capacity: usize) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_pinned();
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (result, unfolding) = unfolding.try_finite_plan(&query, pair_capacity);
+        match result {
+            PlanResult::Complete(answers) => finish_round(unfolding, query, depth, flags, answers, true),
+            PlanResult::Unsupported | PlanResult::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_pinned()
+            }
+        }
+    }
+
     /// Read a term from this continuation's arena, including emitted spans.
     pub fn inspect(&mut self, term: TermId) -> Option<Node> {
         self.unfolding.inspect(term)
@@ -133,6 +153,68 @@ mod tests {
         span::Span,
         store::{Node, Store},
     };
+
+    fn ground_cycle() -> (Search, TermId, TermId) {
+        let mut arena = Store::new();
+        let x = arena.alloc(Node::Sym(0));
+        let y = arena.alloc(Node::Sym(1));
+        let nil = arena.alloc(Node::Nil);
+        let ground = |l, r| Expr::Span(Span { l, r, c: nil });
+        let edge = Expr::Or(Box::new(ground(x, y)), Box::new(ground(y, x)));
+        let recurrence = Expr::Seq(Box::new(Expr::Call(0)), Box::new(edge));
+        let definitions = vec![Expr::Or(Box::new(ground(x, x)), Box::new(recurrence))];
+        (Search::new(Unfolding::new(arena, definitions), Expr::Call(0)), x, y)
+    }
+
+    #[test]
+    fn finite_plan_completes_a_cycle_while_unfolding_stays_open() {
+        let (mut naive, _, _) = ground_cycle();
+        let (mut pinned, _, _) = ground_cycle();
+        for depth in 0..4 {
+            let SearchStep::Emitted { depth: naive_depth, next, .. } = naive.advance() else {
+                panic!("the recursive unfolding should stay open");
+            };
+            assert_eq!(naive_depth, depth);
+            naive = next;
+            let SearchStep::Emitted { depth: pinned_depth, next, .. } = pinned.advance_pinned() else {
+                panic!("the pinned round still contains a recursive product");
+            };
+            assert_eq!(pinned_depth, depth);
+            pinned = next;
+        }
+
+        let (planned, x, y) = ground_cycle();
+        let SearchStep::Complete {
+            depth: 0,
+            answers: Answers::Cons(first, rest),
+            unfolding,
+        } = planned.advance_planned(4) else {
+            panic!("the finite plan should close at depth zero");
+        };
+        let Answers::Cons(second, end) = *rest else {
+            panic!("the other vertex is reachable");
+        };
+        assert!(matches!(*end, Answers::Nil));
+        let mut arena = unfolding.into_arena();
+        assert!(arena.same(first.l, x) && arena.same(first.r, x));
+        assert!(arena.same(second.l, x) && arena.same(second.r, y));
+    }
+
+    #[test]
+    fn an_insufficient_plan_capacity_leaves_the_pinned_continuation() {
+        let (planned, _, _) = ground_cycle();
+        let SearchStep::Emitted {
+            depth: 0,
+            answers: Answers::Nil,
+            next,
+        } = planned.advance_planned(3) else {
+            panic!("the capacity limit should leave an open pinned round");
+        };
+        assert!(matches!(
+            next.advance_planned(4),
+            SearchStep::Emitted { depth: 1, answers: Answers::Cons(..), .. }
+        ));
+    }
 
     #[test]
     fn starts_at_zero_and_resumes_until_the_exact_final_round() {

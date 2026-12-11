@@ -246,6 +246,17 @@ impl Unfolding {
         crate::productivity_infer::infer(&self.definitions)
     }
 
+    /// Try finite closure while retaining the definition table and memo.
+    pub(crate) fn try_finite_plan(
+        self,
+        query: &Expr,
+        pair_capacity: usize,
+    ) -> (crate::finite_plan::PlanResult, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::finite_plan::try_close(&mut arena, &definitions, query, pair_capacity);
+        (result, Self { definitions, arena, memo })
+    }
+
     /// Evaluate one fused normalization round of the pinned reference.
     pub fn evaluate_epoch(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
         let Self { definitions, mut arena, memo } = self;

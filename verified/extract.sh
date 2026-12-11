@@ -44,6 +44,13 @@ llbc="$temp/rwlog_core.llbc"
 (cd "$here/rust" && charon cargo --preset=aeneas --dest-file "$llbc" -- --locked --lib)
 aeneas -backend lean "$llbc" -dest "$temp/lean" -split-files -no-progress-bar
 
+# Aeneas can leave blanks at a wrapped application. Keep generated sources
+# stable for the repository's whitespace checks.
+for generated in "$temp/lean"/*.lean; do
+  sed 's/[[:blank:]]*$//' "$generated" > "$generated.clean"
+  mv "$generated.clean" "$generated"
+done
+
 if [[ "$check" == 1 ]]; then
   diff -ru "$out" "$temp/lean"
 else

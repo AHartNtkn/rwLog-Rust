@@ -103,3 +103,22 @@ info: 'RwLogVerified.startPinnedSearch_preserves_reference_completion' depends o
 
 /-- info: 'RwLogVerified.FinitePlan.make_answers_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.FinitePlan.make_answers_spec
+
+/-- info: 'RwLogVerified.FinitePlan.try_close_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.FinitePlan.try_close_spec
+
+/-- info: 'RwLogVerified.startPlannedSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.startPlannedSearch_spec
+
+/--
+info: 'RwLogVerified.startPlannedSearch_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.startPlannedSearch_preserves_reference_completion
+
+/-- info: 'RwLogVerified.portfolio_reserved_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.portfolio_reserved_spec
+
+/-- info: 'RwLogVerified.WordAutomata.accepts_word_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordAutomata.accepts_word_spec
