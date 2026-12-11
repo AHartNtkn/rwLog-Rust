@@ -36,7 +36,7 @@ pub enum CheckError {
     Capacity,
 }
 
-fn symbol_position(symbols: &[SymbolRow], code: u32) -> usize {
+pub(crate) fn symbol_position(symbols: &[SymbolRow], code: u32) -> usize {
     let mut index = 0;
     while index < symbols.len() {
         if symbols[index].symbol == code {
@@ -51,7 +51,7 @@ fn case_matches(case: &Case, code: u32, arity: usize) -> bool {
     case.constructor == code && case.children.len() == arity
 }
 
-fn case_position(cases: &[Case], code: u32, arity: usize) -> usize {
+pub(crate) fn case_position(cases: &[Case], code: u32, arity: usize) -> usize {
     let mut index = 0;
     while index < cases.len() {
         if case_matches(&cases[index], code, arity) {
@@ -85,11 +85,11 @@ pub(crate) fn arity_bound(cases: &[Case], symbols: &[SymbolRow], limit: usize) -
     Some(largest)
 }
 
-fn bit(passed: &[bool], width: usize, state: usize, case: usize) -> bool {
+pub(crate) fn bit(passed: &[bool], width: usize, state: usize, case: usize) -> bool {
     passed[state * width + case]
 }
 
-fn root_code(symbols: &[SymbolRow], root: usize) -> Option<u32> {
+pub(crate) fn root_code(symbols: &[SymbolRow], root: usize) -> Option<u32> {
     if root < symbols.len() {
         Some(symbols[root].symbol)
     } else {

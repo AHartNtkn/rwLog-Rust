@@ -73,15 +73,15 @@ theorem sorted_keys (set : KeySet) : (keys set).Pairwise (fun a b => compareGrou
 
 def mirroredRows (members : List GTerm) : List Pair := members.map fun key => (key, key)
 
-/-- The mirrored payloads are used only to reuse the existing lookup. -/
+/-- Mirroring the keys lets set operations reuse the sorted map row routines. -/
 def lookupModel (set : KeySet) : Map GTerm GTerm :=
   ⟨mirroredRows (keys set), (sorted_keys set).map _ fun _ _ h => h⟩
 
-private def sourceMembers : List GTerm → GTerm
+def sourceMembers : List GTerm → GTerm
   | [] => .sym "nil"
   | key :: tail => binary "cons" key (sourceMembers tail)
 
-private theorem sourceMembers_codec (set : KeySet) : sourceMembers (keys set) = setCodec.encode set := by
+theorem sourceMembers_codec (set : KeySet) : sourceMembers (keys set) = setCodec.encode set := by
   change sourceMembers (set.rows.map Prod.fst) = Codec.ground.member.list.encode set.rows
   induction set.rows with
   | nil => rfl

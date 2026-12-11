@@ -13,7 +13,10 @@ use crate::{
     store::TermId,
     word_automata::{CapacityError, SourceObservation},
     word_grammar::{Compilation, Report},
-    word_pair_source::{Compilation as WordPairCompilation, Report as WordPairReport},
+    word_pair_source::{
+        Compilation as WordPairCompilation, IntersectionResult, IntersectionWork,
+        Report as WordPairReport,
+    },
     word_plan::WordSymbols,
 };
 
@@ -23,6 +26,56 @@ pub enum Family {
     Recurrence(Summary),
     BooleanProduct(Product),
     WordPairs(WordPairReport),
+}
+
+/// Result of an intersection between regular families. Both inputs remain usable.
+pub enum RegularIntersection {
+    Exact(WordPairReport, IntersectionWork),
+    Unsupported,
+    IncompatibleAlphabets,
+    Limited(CapacityError),
+}
+
+fn intersect_pairs(
+    left: &WordPairReport,
+    right: &WordPairReport,
+    capacity: usize,
+) -> RegularIntersection {
+    match left.intersect_ref(right, capacity) {
+        IntersectionResult::Exact(report, work) => RegularIntersection::Exact(report, work),
+        IntersectionResult::IncompatibleAlphabets => RegularIntersection::IncompatibleAlphabets,
+        IntersectionResult::Limited(error) => RegularIntersection::Limited(error),
+    }
+}
+
+fn intersect_word(
+    left: &WordPairReport,
+    right: &Report,
+    capacity: usize,
+) -> RegularIntersection {
+    match WordPairReport::from_words(right, capacity) {
+        Ok(right) => intersect_pairs(left, &right, capacity),
+        Err(error) => RegularIntersection::Limited(error),
+    }
+}
+
+impl Family {
+    /// Intersect either format of binary-word answers using reachable automaton
+    /// products. Capacity bounds each conversion and each endpoint product.
+    pub fn intersect_regular(&self, right: &Self, capacity: usize) -> RegularIntersection {
+        match (self, right) {
+            (Self::WordPairs(left), Self::WordPairs(right)) => intersect_pairs(left, right, capacity),
+            (Self::WordPairs(left), Self::Words(right))
+            | (Self::Words(right), Self::WordPairs(left)) => intersect_word(left, right, capacity),
+            (Self::Words(left), Self::Words(right)) => {
+                match WordPairReport::from_words(left, capacity) {
+                    Ok(left) => intersect_word(&left, right, capacity),
+                    Err(error) => RegularIntersection::Limited(error),
+                }
+            }
+            _ => RegularIntersection::Unsupported,
+        }
+    }
 }
 
 /// An exact final emission and the arena for its original source handles.
@@ -308,6 +361,7 @@ fn start_word_pair_checked(
 pub struct GroundPlans {
     pub indexed_triangle: Option<TriangleConfig>,
     pub nonlinear_pairs: Option<usize>,
+    pub separator_path: Option<crate::separator_source::Limits>,
 }
 
 pub struct TriangleConfig {
@@ -339,8 +393,24 @@ fn try_ground(
         }
         unfolding = next;
     }
-    if let Some(capacity) = ground.nonlinear_pairs {
+    try_ground_tail(unfolding, query, ground.nonlinear_pairs, ground.separator_path)
+}
+
+fn try_ground_tail(
+    mut unfolding: Unfolding,
+    query: &Expr,
+    nonlinear_pairs: Option<usize>,
+    separator_path: Option<crate::separator_source::Limits>,
+) -> (Option<Answers>, Unfolding) {
+    if let Some(capacity) = nonlinear_pairs {
         let (outcome, next) = unfolding.try_nonlinear_plan(query, capacity);
+        if let crate::finite_plan::PlanResult::Complete(answers) = outcome {
+            return (Some(answers), next);
+        }
+        unfolding = next;
+    }
+    if let Some(limits) = separator_path {
+        let (outcome, next) = unfolding.try_separator_plan(query, &limits);
         if let crate::finite_plan::PlanResult::Complete(answers) = outcome {
             return (Some(answers), next);
         }
@@ -523,6 +593,58 @@ mod tests {
         }
     }
 
+    fn ground_path_input() -> (Unfolding, Expr) {
+        let mut arena = Store::new();
+        let start = arena.alloc(Node::Sym(0));
+        let middle = arena.alloc(Node::Sym(1));
+        let end = arena.alloc(Node::Sym(2));
+        let nil = arena.alloc(Node::Nil);
+        let first = Expr::Span(Span { l: start, r: middle, c: nil });
+        let last = Expr::Span(Span { l: middle, r: end, c: nil });
+        let query = Expr::Seq(Box::new(first), Box::new(last));
+        (Unfolding::new(arena, vec![]), query)
+    }
+
+    fn ground_path_config(cells: usize) -> GroundPlans {
+        GroundPlans {
+            indexed_triangle: Some(TriangleConfig { pair_capacity: 9, record_capacity: 9 }),
+            nonlinear_pairs: Some(9),
+            separator_path: Some(crate::separator_source::Limits {
+                factors: 2,
+                facts_per_factor: 1,
+                cells,
+            }),
+        }
+    }
+
+    #[test]
+    fn shared_startup_publishes_the_ground_path_after_the_earlier_plans_decline() {
+        let (unfolding, query) = ground_path_input();
+        let result = start_query(unfolding, query, ground_path_config(27), plans_without_symbolic(), None);
+        let QueryStart::Ground { answers: Answers::Cons(span, tail), mut unfolding } = result else {
+            panic!("the checked path should publish its projected endpoint pair");
+        };
+        assert!(matches!(*tail, Answers::Nil));
+        assert!(matches!(unfolding.inspect(span.l), Some(Node::Sym(0))));
+        assert!(matches!(unfolding.inspect(span.r), Some(Node::Sym(2))));
+    }
+
+    #[test]
+    fn shared_startup_keeps_the_original_query_when_the_path_hits_its_cell_cap() {
+        let (unfolding, query) = ground_path_input();
+        let result = start_query(unfolding, query, ground_path_config(26), plans_without_symbolic(), None);
+        let QueryStart::Pending(cursor) = result else {
+            panic!("a declined path should return the original checked search at depth zero");
+        };
+        let SearchStep::Complete {
+            depth: 0, answers: Answers::Cons(span, _), mut unfolding,
+        } = cursor.advance_pinned() else {
+            panic!("the pinned search should complete the retained ground composition");
+        };
+        assert!(matches!(unfolding.inspect(span.l), Some(Node::Sym(0))));
+        assert!(matches!(unfolding.inspect(span.r), Some(Node::Sym(2))));
+    }
+
     #[test]
     fn shared_startup_publishes_a_complete_nonlinear_ground_report() {
         let result = start_query(
@@ -534,6 +656,7 @@ mod tests {
                     record_capacity: 0,
                 }),
                 nonlinear_pairs: Some(9),
+                separator_path: None,
             },
             plans_without_symbolic(),
             None,
@@ -563,6 +686,7 @@ mod tests {
             GroundPlans {
                 indexed_triangle: None,
                 nonlinear_pairs: Some(8),
+                separator_path: None,
             },
             plans_without_symbolic(),
             None,
@@ -641,6 +765,45 @@ mod tests {
             let (Family::WordPairs(_), _) = complete.into_parts() else {
                 panic!("the typed startup owns the symbolic word-pair report");
             };
+        }
+    }
+
+    #[test]
+    fn intersects_both_word_formats_without_losing_the_input_reports() {
+        for linked in [false, true] {
+            let (unfolding, query, nil, one) = binary_pair(linked);
+            let Start::Complete(mut pairs) = start_word_pair(unfolding, query, word_pair_plan(1))
+            else {
+                panic!("expected a complete word-pair family");
+            };
+            let (unfolding, query, _) = single_state();
+            let Start::Complete(words) = start(unfolding, query, Some(word_plan(1))) else {
+                panic!("expected a complete word family");
+            };
+            assert!(matches!(
+                pairs.family().intersect_regular(words.family(), 1),
+                RegularIntersection::Limited(CapacityError::IndexLimit)
+            ));
+            assert_eq!(pairs.contains_word_pair(one, one), Some(true));
+            assert_eq!(words.accepts_word(&[true]), Some(true));
+
+            let RegularIntersection::Exact(forward, work) =
+                pairs.family().intersect_regular(words.family(), 2)
+            else {
+                panic!("the endpoint products fit the bound");
+            };
+            let RegularIntersection::Exact(reverse, _) =
+                words.family().intersect_regular(pairs.family(), 2)
+            else {
+                panic!("the mixed operation supports either order");
+            };
+            assert_eq!(work.left_visits, 2);
+            assert_eq!(work.right_visits, 1);
+            for report in [forward, reverse] {
+                assert!(pairs.unfolding.contains_word_pair(&report, nil, nil));
+                assert_eq!(pairs.unfolding.contains_word_pair(&report, nil, one), !linked);
+                assert!(!pairs.unfolding.contains_word_pair(&report, one, one));
+            }
         }
     }
 

@@ -37,7 +37,7 @@ theorem RankedAt.extend {nm : Option Nat → Sym} {ranks : Slice U32} {s t : sto
   rw [← he]
   exact h.appendNodes extra
 
-private theorem allocate_symbol (nm : Option Nat → Sym) (ranks : Slice U32) (s : store.Store)
+theorem allocate_symbol (nm : Option Nat → Sym) (ranks : Slice U32) (s : store.Store)
     (symbol : U32) (tag : Sym) (hinv : Inv s) (hroom : Room s 1)
     (hname : nm (some symbol.val) = tag) (hcover : symbol.val < ranks.val.length) :
     store.Store.alloc s (.Sym symbol) ⦃ id t =>
@@ -46,7 +46,7 @@ private theorem allocate_symbol (nm : Option Nat → Sym) (ranks : Slice U32) (s
   step with hs as ⟨id, t, ht, hticks, _, extra, hnodes, hnode⟩
   exact ⟨⟨ht, ⟨extra, hnodes.symm⟩, hticks⟩, hname ▸ RankedAt.sym hnode hcover⟩
 
-private theorem allocate_application (nm : Option Nat → Sym) (ranks : Slice U32) (s : store.Store)
+theorem allocate_application (nm : Option Nat → Sym) (ranks : Slice U32) (s : store.Store)
     (a b : store.TermId) (u v : GTerm) (hinv : Inv s) (hroom : Room s 1)
     (ha : RankedAt nm ranks s.nodes.val a.val u) (hb : RankedAt nm ranks s.nodes.val b.val v) :
     store.Store.alloc s (.App a b) ⦃ id t =>
@@ -56,7 +56,7 @@ private theorem allocate_application (nm : Option Nat → Sym) (ranks : Slice U3
   have hgr : Growth s t 1 := ⟨ht, ⟨extra, hnodes.symm⟩, hticks⟩
   exact ⟨hgr, .app hnode (ha.extend hgr) (hb.extend hgr)⟩
 
-private theorem RowsAt.extend {nm : Option Nat → Sym} {ranks : Slice U32} {s t : store.Store}
+theorem RowsAt.extend {nm : Option Nat → Sym} {ranks : Slice U32} {s t : store.Store}
     {rows : List canonical_map.Entry} {pairs : List Pair} {ticks : Nat}
     (h : RowsAt nm ranks s.nodes.val rows pairs) (hg : Growth s t ticks) :
     RowsAt nm ranks t.nodes.val rows pairs := by

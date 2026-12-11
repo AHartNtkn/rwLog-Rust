@@ -58,7 +58,7 @@ theorem name_position_spec (sorts : Slice Decl) (key : U32) :
   unfold sort_mutual_automata.name_position
   exact name_position_loop_spec sorts key 0#usize (by simp) (by simp)
 
-private theorem source_lookup (hnm : Function.Injective nm) {sorts : List Decl} {key : U32} {pos : Usize}
+theorem source_lookup (hnm : Function.Injective nm) {sorts : List Decl} {key : U32} {pos : Usize}
     (h : FirstAt sorts (fun row => row.name = key) pos) :
     (sorts.map (decodeDeclaration nm)).lookup (symbol nm key) =
       (sorts[pos.val]?).map (fun row => (decodeDeclaration nm row).2) := by
@@ -196,6 +196,16 @@ private theorem member_lengths {sorts : List Decl} {candidate : Candidate} {limi
   exact h.memberLength
 
 
+
+def ColumnsLayout (sorts : List Decl) (candidate : Candidate) : Prop :=
+  ∀ i (hi : i < sorts.length), ∃ column, candidate.columns.val[i]? = some column ∧
+    column.passed.val.length = candidate.shapes.val.length * sorts[i].cases.val.length
+
+theorem columns_layout {sorts : List Decl} {candidate : Candidate} {limit largest : Nat}
+    (h : ColumnsAt sorts candidate limit largest sorts.length) : ColumnsLayout sorts candidate := by
+  intro i hi
+  obtain ⟨column, hc, hcol⟩ := h i hi hi
+  exact ⟨column, hc, hcol.length⟩
 
 def BitsAt (sorts : List Decl) (columns : List Column) (cases : List Case) (passed : List Bool)
     (arity left right result checked : Nat) : Prop :=
@@ -352,9 +362,9 @@ private theorem next_arity_spec (previous overflow : Usize) :
     exact (WP.spec_ok _).mpr (Nat.min_eq_right hge).symm
 
 private theorem check_transition_loop_spec (sorts : Slice Decl) (candidate : Candidate)
-    (left right result arity index : Usize) {limit largest : Nat}
+    (left right result arity index : Usize)
     (hwidth : candidate.columns.val.length = sorts.val.length)
-    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+    (hcols : ColumnsLayout sorts.val candidate)
     (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
     (hl : left.val < candidate.shapes.val.length) (hr : right.val < candidate.shapes.val.length)
     (ho : result.val < candidate.shapes.val.length) (hi : index.val ≤ sorts.val.length)
@@ -374,7 +384,7 @@ private theorem check_transition_loop_spec (sorts : Slice Decl) (candidate : Can
       have hcol : index.val < candidate.columns.val.length := hwidth.symm ▸ hidx
       step with Slice.index_usize_spec sorts index hidx as ⟨decl, hd⟩
       step with Slice.index_usize_spec candidate.columns index hcol as ⟨column, hc⟩
-      obtain ⟨checkedCol, hcheckedCol, hchecked⟩ := hcols index.val hidx hidx
+      obtain ⟨checkedCol, hcheckedCol, hchecked⟩ := hcols index.val hidx
       have hentry := (List.getElem?_eq_getElem hcol).trans (congrArg some hc.symm)
       rw [hentry] at hcheckedCol
       obtain rfl := Option.some.inj hcheckedCol
@@ -383,7 +393,7 @@ private theorem check_transition_loop_spec (sorts : Slice Decl) (candidate : Can
       have hPassed : column.passed.deref.val = column.passed.val := by simp [Vec.deref]
       have hlen : column.passed.deref.val.length = candidate.shapes.val.length * decl.cases.deref.val.length := by
         rw [hCases, hPassed]
-        exact hchecked.length
+        exact hchecked
       step with check_bits_spec sorts candidate.columns decl.cases.deref column.passed.deref arity left right
         result hwidth hmembers hlen hl hr ho as ⟨accept, ha⟩
       split
@@ -404,9 +414,9 @@ private theorem check_transition_loop_spec (sorts : Slice Decl) (candidate : Can
       exact (WP.spec_ok _).mpr (fun _ => he ▸ hp)
   · exact ⟨hi, hp⟩
 
-theorem check_transition_spec (sorts : Slice Decl) (candidate : Candidate) (overflow left right result : Usize)
-    {limit largest : Nat} (hwidth : candidate.columns.val.length = sorts.val.length)
-    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+theorem check_transition_layout_spec (sorts : Slice Decl) (candidate : Candidate) (overflow left right result : Usize)
+    (hwidth : candidate.columns.val.length = sorts.val.length)
+    (hcols : ColumnsLayout sorts.val candidate)
     (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
     (hl : left.val < candidate.shapes.val.length) (hr : right.val < candidate.shapes.val.length)
     (ho : result.val < candidate.shapes.val.length) :
@@ -431,9 +441,9 @@ theorem check_transition_spec (sorts : Slice Decl) (candidate : Candidate) (over
         hbits ht⟩
 
 private theorem check_pairs_loop_spec (sorts : Slice Decl) (candidate : Candidate)
-    (overflow pair : Usize) {limit largest : Nat}
+    (overflow pair : Usize)
     (hwidth : candidate.columns.val.length = sorts.val.length)
-    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+    (hcols : ColumnsLayout sorts.val candidate)
     (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
     (hshape : candidate.applications.val.length = candidate.shapes.val.length * candidate.shapes.val.length)
     (hbound : ∀ result ∈ candidate.applications.val, result.val < candidate.shapes.val.length)
@@ -466,7 +476,7 @@ private theorem check_pairs_loop_spec (sorts : Slice Decl) (candidate : Candidat
         exact Nat.mod_lt _ hpos
       step with Slice.index_usize_spec candidate.applications pair hidx as ⟨result, hresult⟩
       have hresultMem : result ∈ candidate.applications.val := by rw [hresult]; exact List.getElem_mem _
-      step with check_transition_spec sorts candidate overflow left right result
+      step with check_transition_layout_spec sorts candidate overflow left right result
         hwidth hcols hmembers hl hr (hbound result hresultMem) as ⟨checked, hchecked⟩
       split
       · rename_i hok
@@ -485,9 +495,9 @@ private theorem check_pairs_loop_spec (sorts : Slice Decl) (candidate : Candidat
       exact (WP.spec_ok _).mpr (fun _ => he ▸ hp)
   · exact ⟨hi, hp⟩
 
-theorem check_pairs_spec (sorts : Slice Decl) (candidate : Candidate) (overflow : Usize)
-    {limit largest : Nat} (hwidth : candidate.columns.val.length = sorts.val.length)
-    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+theorem check_pairs_layout_spec (sorts : Slice Decl) (candidate : Candidate) (overflow : Usize)
+    (hwidth : candidate.columns.val.length = sorts.val.length)
+    (hcols : ColumnsLayout sorts.val candidate)
     (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
     (hshape : candidate.applications.val.length = candidate.shapes.val.length * candidate.shapes.val.length)
     (hbound : ∀ result ∈ candidate.applications.val, result.val < candidate.shapes.val.length) :
@@ -496,6 +506,27 @@ theorem check_pairs_spec (sorts : Slice Decl) (candidate : Candidate) (overflow 
   unfold sort_mutual_automata.check_pairs
   exact check_pairs_loop_spec sorts candidate overflow 0#usize hwidth hcols hmembers hshape hbound
     (by simp) (by simp [PairsAt])
+
+theorem check_transition_spec (sorts : Slice Decl) (candidate : Candidate) (overflow left right result : Usize)
+    {limit largest : Nat} (hwidth : candidate.columns.val.length = sorts.val.length)
+    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+    (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
+    (hl : left.val < candidate.shapes.val.length) (hr : right.val < candidate.shapes.val.length)
+    (ho : result.val < candidate.shapes.val.length) :
+    sort_mutual_automata.check_transition sorts candidate.columns candidate.shapes overflow left right result ⦃ checked =>
+      checked = true → TransitionAt sorts.val candidate overflow.val left.val right.val result.val ⦄ :=
+  check_transition_layout_spec sorts candidate overflow left right result hwidth (columns_layout hcols)
+    hmembers hl hr ho
+
+theorem check_pairs_spec (sorts : Slice Decl) (candidate : Candidate) (overflow : Usize)
+    {limit largest : Nat} (hwidth : candidate.columns.val.length = sorts.val.length)
+    (hcols : ColumnsAt sorts.val candidate limit largest sorts.val.length)
+    (hmembers : MemberLengths candidate.columns.val candidate.shapes.val.length)
+    (hshape : candidate.applications.val.length = candidate.shapes.val.length * candidate.shapes.val.length)
+    (hbound : ∀ result ∈ candidate.applications.val, result.val < candidate.shapes.val.length) :
+    sort_mutual_automata.check_pairs sorts candidate.columns candidate.shapes candidate.applications overflow
+      ⦃ checked => checked = true → PairsAt sorts.val candidate overflow.val candidate.applications.val.length ⦄ :=
+  check_pairs_layout_spec sorts candidate overflow hwidth (columns_layout hcols) hmembers hshape hbound
 
 def SelectedAt (selected : Option (Slice Bool)) (state : Nat) : Prop :=
   (selected.bind fun member => member.val[state]?) = some true
@@ -551,7 +582,7 @@ theorem check_query_spec (accepting : Slice Bool) (selected : Option (Slice Bool
   unfold sort_mutual_automata.check_query
   exact check_query_loop_spec accepting selected 0#usize hlen (by simp) (by simp)
 
-private theorem selected_correct (cols : List Column) (index state : Nat) :
+theorem selected_correct (cols : List Column) (index state : Nat) :
     SelectedAt ((cols[index]?).map fun c => c.member.deref) state ↔ ColumnFlag cols index state := by
   cases he : cols[index]? <;> simp [SelectedAt, ColumnFlag, he, Vec.deref]
 
@@ -870,7 +901,7 @@ private theorem decoded_member_at {sorts : Sorts} {key : Name} {d : SortDef} {te
   · rintro ⟨req, hc, ha⟩
     exact .case hlookup (groundSpine_eq term) hc ha
 
-private theorem case_found (decl : Decl) {head : Sym} {arity : Nat}
+theorem case_found (decl : Decl) {head : Sym} {arity : Nat}
     {requirements : List (Option Name)}
     (h : (decodeDeclaration nm decl).2.caseOf head arity = some requirements) :
     ∃ row ∈ decl.cases.val, symbol nm row.constructor = head ∧ row.children.val.length = arity := by
@@ -885,7 +916,7 @@ private theorem case_found (decl : Decl) {head : Sym} {arity : Nat}
       decide (c.1 = head ∧ c.2.length = arity)) hm
     exact ⟨row, hrow, by simpa [decodeCase] using of_decide_eq_true hf⟩
 
-private theorem case_overflow (decl : Decl) {largest : Nat}
+theorem case_overflow (decl : Decl) {largest : Nat}
     (hbound : ∀ row ∈ decl.cases.val, row.children.val.length ≤ largest)
     (head : Sym) (n : Nat) :
     (decodeDeclaration nm decl).2.caseOf head (min n (largest + 1)) =
@@ -1012,7 +1043,7 @@ theorem admits_exact (hnm : Function.Injective nm) (sorts : Slice Decl) (candida
       | rest hlook _ _ _ _ _ => rw [hl] at hlook; cases hlook
 
 
-private theorem find_symbol_row {rows : List SymbolRow} {row : SymbolRow}
+theorem find_symbol_row {rows : List SymbolRow} {row : SymbolRow}
     (distinct : (rows.map tree_automata.SymbolRow.symbol).Nodup) (hm : row ∈ rows) :
     (rows.find? fun entry => entry.symbol == row.symbol) = some row := by
   induction rows with
@@ -1026,8 +1057,8 @@ private theorem find_symbol_row {rows : List SymbolRow} {row : SymbolRow}
         fun he => hhead (he.symm ▸ List.mem_map.mpr ⟨row, ht, rfl⟩)
       simp [List.find?, beq_eq_false_iff_ne.mpr hne, ih htail ht]
 
-private theorem encoded_atom (sorts : List Decl) (candidate : Candidate) {limit largest : Nat}
-    (hne : 0 < sorts.length) (hcols : ColumnsAt sorts candidate limit largest sorts.length)
+theorem encoded_atom (sorts : List Decl) (candidate : Candidate) {largest : Nat}
+    (hne : 0 < sorts.length) (hwidth : candidate.columns.val.length = sorts.length)
     (head : Sym) (state root : Nat)
     (hroot : ((candidate.symbols.val[root]?).map tree_automata.SymbolRow.symbol).map (symbol nm) =
       (if head ∈ knownHeads nm candidate then some head else none))
@@ -1035,8 +1066,9 @@ private theorem encoded_atom (sorts : List Decl) (candidate : Candidate) {limit 
        candidate.columns.val[i]? = some col →
        SortAutomataNative.AtomAt candidate.shapes.val col.passed.val sorts[i].cases.val.length state root) :
     Encoded nm sorts candidate (largest + 1) state (.sym head) := by
-  obtain ⟨first, hfirst, _⟩ := hcols 0 hne hne
-  obtain ⟨shape, hshape, hr, ha, _⟩ := hatoms 0 hne first hfirst
+  have h0 : 0 < candidate.columns.val.length := hwidth.symm ▸ hne
+  obtain ⟨shape, hshape, hr, ha, _⟩ :=
+    hatoms 0 hne candidate.columns.val[0] (List.getElem?_eq_getElem h0)
   refine ⟨shape, hshape, ?_, ?_, ?_⟩
   · rw [hr]
     change ((candidate.symbols.val[root]?).map tree_automata.SymbolRow.symbol).map (symbol nm) =
@@ -1047,49 +1079,59 @@ private theorem encoded_atom (sorts : List Decl) (candidate : Candidate) {limit 
     obtain ⟨_, _, _, _, hf⟩ := hatoms i hi col hcol
     exact ⟨fun _ => by simp [groundSpine, PrefixOK], fun _ => hf j hj⟩
 
-private theorem encoded_symbol (hnm : Function.Injective nm) (sorts : List Decl) (candidate : Candidate)
-    {query : U32} {limit largest : Nat} (h : TableChecks sorts candidate query limit largest) (head : Sym) :
+theorem encoded_symbol_of_atoms (hnm : Function.Injective nm) (sorts : List Decl) (candidate : Candidate)
+    {largest : Nat} (hv : TreeAutomataNative.Valid (TableOf candidate)) (hne : 0 < sorts.length)
+    (hwidth : candidate.columns.val.length = sorts.length)
+    (hatoms : ∀ i (hi : i < sorts.length) col, candidate.columns.val[i]? = some col →
+      AtomsAt sorts[i].cases.val candidate.symbols.val candidate.shapes.val col.passed.val candidate.default)
+    (head : Sym) :
     Encoded nm sorts candidate (largest + 1)
-      ((TreeAutomataNative.model nm (TableOf candidate) h.valid).symbol head).val (.sym head) := by
-  let machine := TreeAutomataNative.model nm (TableOf candidate) h.valid
+      ((TreeAutomataNative.model nm (TableOf candidate) hv).symbol head).val (.sym head) := by
+  let machine := TreeAutomataNative.model nm (TableOf candidate) hv
   change Encoded nm sorts candidate (largest + 1) (machine.symbol head).val (.sym head)
   by_cases hp : head ∈ knownHeads nm candidate
   · obtain ⟨row, hrow, hcode⟩ := List.mem_map.mp (List.mem_toFinset.mp hp)
     obtain ⟨i, hi, hrowi⟩ := List.getElem_of_mem hrow
-    have hv : (machine.symbol head).val = row.destination.val := by
+    have hstate : (machine.symbol head).val = row.destination.val := by
       rw [← hcode]
-      change ((TreeAutomataNative.model nm (TableOf candidate) h.valid).symbol (nm (some row.symbol.val))).val =
+      change ((TreeAutomataNative.model nm (TableOf candidate) hv).symbol (nm (some row.symbol.val))).val =
         row.destination.val
-      rw [← TreeAutomataNative.symbol_model hnm (TableOf candidate) h.valid row.symbol]
+      rw [← TreeAutomataNative.symbol_model hnm (TableOf candidate) hv row.symbol]
       have hd : (candidate.symbols.val.map tree_automata.SymbolRow.symbol).Nodup :=
-        h.valid.symbols.distinct
+        hv.symbols.distinct
       simp only [TreeAutomataNative.lookupSymbol, TableOf, find_symbol_row hd hrow]
       rfl
-    rw [hv]
-    refine encoded_atom sorts candidate h.nonempty h.columns head row.destination.val i ?_ ?_
+    rw [hstate]
+    refine encoded_atom sorts candidate hne hwidth head row.destination.val i ?_ ?_
     · rw [ite_eq_left hp, List.getElem?_eq_getElem hi, hrowi]
       exact congrArg some hcode
     · intro d hd col hcol
-      obtain ⟨column, hc, ha⟩ := h.columns d hd hd
-      rw [hcol] at hc
-      obtain rfl := Option.some.inj hc
-      have hatom := ha.atoms.tracked i hi
+      have hatom := (hatoms d hd col hcol).tracked i hi
       rw [hrowi] at hatom
       exact hatom
   · have hp' : head ∉ machine.tracked := hp
     rw [machine.symbol_untracked hp']
     change Encoded nm sorts candidate (largest + 1) candidate.default.val (.sym head)
-    refine encoded_atom sorts candidate h.nonempty h.columns head candidate.default.val
+    refine encoded_atom sorts candidate hne hwidth head candidate.default.val
       candidate.symbols.val.length ?_ ?_
     · rw [ite_eq_right hp, List.getElem?_eq_none (Nat.le_refl _)]
       rfl
     · intro d hd col hcol
-      obtain ⟨column, hc, ha⟩ := h.columns d hd hd
-      rw [hcol] at hc
-      obtain rfl := Option.some.inj hc
-      exact ha.atoms.other
+      exact (hatoms d hd col hcol).other
 
-private theorem bounded_succ (i bound : Nat) :
+
+private theorem encoded_symbol (hnm : Function.Injective nm) (sorts : List Decl) (candidate : Candidate)
+    {query : U32} {limit largest : Nat} (h : TableChecks sorts candidate query limit largest) (head : Sym) :
+    Encoded nm sorts candidate (largest + 1)
+      ((TreeAutomataNative.model nm (TableOf candidate) h.valid).symbol head).val (.sym head) := by
+  refine encoded_symbol_of_atoms hnm sorts candidate h.valid h.nonempty h.columnsWidth ?_ head
+  intro i hi col hc
+  obtain ⟨column, hcol, hchecked⟩ := h.columns i hi hi
+  rw [hc] at hcol
+  obtain rfl := Option.some.inj hcol
+  exact hchecked.atoms
+
+theorem bounded_succ (i bound : Nat) :
     min (min i bound + 1) bound = min (i + 1) bound := by
   by_cases hi : i ≤ bound
   · rw [Nat.min_eq_left hi]
@@ -1097,19 +1139,17 @@ private theorem bounded_succ (i bound : Nat) :
     have h2 : bound ≤ i + 1 := by omega
     rw [Nat.min_eq_right h1, Nat.min_eq_right (Nat.le_succ _), Nat.min_eq_right h2]
 
-private theorem clipped_argument {requirements : List (Option Name)} {bound i : Nat}
+theorem clipped_argument {requirements : List (Option Name)} {bound i : Nat}
     (hlen : requirements.length ≤ bound) :
     requirements[min i (bound + 1)]? = requirements[i]? := by
   by_cases hi : i ≤ bound + 1
   · rw [Nat.min_eq_left hi]
   · rw [Nat.min_eq_right (by omega), List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
 
-private theorem requires_exact (hnm : Function.Injective nm) (sorts : Slice Decl) (candidate : Candidate)
-    {query : U32} {limit largest state : Nat} (h : TableChecks sorts.val candidate query limit largest)
-    (term : GTerm) (hs : state < candidate.shapes.val.length)
-    (henc : Encoded nm sorts.val candidate (largest + 1) state term) (row : Case) (argument : Nat) :
-    Requires sorts.val candidate.columns.val row argument state ↔
-      ArgumentOK (decoded nm sorts.val) (decodeCase nm row).2 argument term := by
+theorem requires_exact_of (sorts : List Decl) (columns : List Column) {state : Nat} (term : GTerm)
+    (hread : ∀ key, Admits sorts columns key state ↔ (decoded nm sorts).Mem (symbol nm key) term)
+    (row : Case) (argument : Nat) :
+    Requires sorts columns row argument state ↔ ArgumentOK (decoded nm sorts) (decodeCase nm row).2 argument term := by
   unfold Requires ArgumentOK
   simp only [decodeCase, List.getElem?_map]
   cases hh : row.children.val[argument]? with
@@ -1119,30 +1159,47 @@ private theorem requires_exact (hnm : Function.Injective nm) (sorts : Slice Decl
     | none => simp
     | some key =>
       simp only [Option.map_some, Option.some.injEq, forall_eq']
-      exact admits_exact hnm sorts candidate h.columnsWidth h.columns key term hs henc
+      exact hread key
 
-private theorem encoded_application (hnm : Function.Injective nm) (sorts : Slice Decl) (candidate : Candidate)
-    {query : U32} {limit largest : Nat} (h : TableChecks sorts.val candidate query limit largest)
-    (left right : TreeAutomataNative.State (TableOf candidate)) (l r : GTerm)
-    (hl : Encoded nm sorts.val candidate (largest + 1) left.val l)
-    (hr : Encoded nm sorts.val candidate (largest + 1) right.val r) :
-    Encoded nm sorts.val candidate (largest + 1)
-      (TreeAutomataNative.applicationAt (TableOf candidate) h.valid left right).val (.app l r) := by
+
+theorem application_pair_index (candidate : Candidate) (hv : TreeAutomataNative.Valid (TableOf candidate))
+    (hwidth : candidate.shapes.val.length = candidate.accepting.val.length)
+    (left right : TreeAutomataNative.State (TableOf candidate)) :
+    ∃ (index : Nat) (hi : index < candidate.applications.val.length),
+      index / candidate.shapes.val.length = left.val ∧ index % candidate.shapes.val.length = right.val ∧
+        candidate.applications.val[index].val = (TreeAutomataNative.applicationAt (TableOf candidate) hv left right).val := by
   let count := candidate.accepting.val.length
   let index := left.val * count + right.val
   have hi : index < candidate.applications.val.length :=
-    TreeAutomataNative.application_index_lt (TableOf candidate) h.valid left right
+    TreeAutomataNative.application_index_lt (TableOf candidate) hv left right
   have hrbound : right.val < count := right.isLt
   have hn : 0 < count := Nat.zero_lt_of_lt hrbound
   have hdiv : index / count = left.val := by
     change (left.val * count + right.val) / count = left.val
     rw [Nat.mul_comm left.val count, Nat.mul_add_div hn, Nat.div_eq_of_lt hrbound, Nat.add_zero]
   have hmod : index % count = right.val := Nat.mul_add_mod_of_lt hrbound
-  obtain ⟨output, houtput, ht⟩ := h.pairs index hi
-  rw [h.width, hdiv, hmod] at ht
-  have hout : (TreeAutomataNative.applicationAt (TableOf candidate) h.valid left right).val = output.val := by
+  refine ⟨index, hi, ?_, ?_, rfl⟩
+  · rw [hwidth]
+    exact hdiv
+  · rw [hwidth]
+    exact hmod
+
+theorem encoded_application_of (sorts : List Decl) (candidate : Candidate)
+    {largest : Nat} (hv : TreeAutomataNative.Valid (TableOf candidate))
+    (hwidth : candidate.shapes.val.length = candidate.accepting.val.length)
+    (hpairs : PairsAt sorts candidate (largest + 1) candidate.applications.val.length)
+    (hArity : ∀ decl ∈ sorts, ∀ row ∈ decl.cases.val, row.children.val.length ≤ largest)
+    (left right : TreeAutomataNative.State (TableOf candidate)) (l r : GTerm)
+    (hl : Encoded nm sorts candidate (largest + 1) left.val l)
+    (hread : ∀ key, Admits sorts candidate.columns.val key right.val ↔ (decoded nm sorts).Mem (symbol nm key) r) :
+    Encoded nm sorts candidate (largest + 1)
+      (TreeAutomataNative.applicationAt (TableOf candidate) hv left right).val (.app l r) := by
+  obtain ⟨index, hi, hdiv, hmod, hactual⟩ := application_pair_index candidate hv hwidth left right
+  obtain ⟨output, houtput, ht⟩ := hpairs index hi
+  rw [hdiv, hmod] at ht
+  have hout : (TreeAutomataNative.applicationAt (TableOf candidate) hv left right).val = output.val := by
     rw [List.getElem?_eq_getElem hi] at houtput
-    exact congrArg UScalar.val (Option.some.inj houtput)
+    exact hactual.symm.trans (congrArg UScalar.val (Option.some.inj houtput))
   rw [hout]
   obtain ⟨old, updated, hold, hupdated, hsRoot, hsArity, hbits⟩ := ht
   obtain ⟨leftShape, hshape, hroot, harity, hleftBits⟩ := hl
@@ -1156,16 +1213,12 @@ private theorem encoded_application (hnm : Function.Injective nm) (sorts : Slice
   · rw [hsArity, harity, bounded_succ]
     simp only [groundSpine, List.length_append, List.length_singleton]
   · intro d hd col hcol i hi
-    obtain ⟨column, he, hchecks⟩ := h.columns d hd hd
-    rw [hcol] at he
-    obtain rfl := Option.some.inj he
     obtain ⟨other, he, htc⟩ := hbits d hd hd
     rw [hcol] at he
     obtain rfl := Option.some.inj he
-    have hm := (hchecks.coverage _ (List.getElem_mem hi)).1
-    have hs : right.val < candidate.shapes.val.length := h.width.symm ▸ hrbound
-    have harg := requires_exact hnm sorts candidate h r hs hr (sorts.val[d].cases.val[i]'hi) leftShape.arity.val
-    have hlen : (decodeCase nm sorts.val[d].cases.val[i]).2.length ≤ largest := by
+    have hm := hArity sorts[d] (List.getElem_mem hd) _ (List.getElem_mem hi)
+    have harg := requires_exact_of sorts candidate.columns.val r hread (sorts[d].cases.val[i]'hi) leftShape.arity.val
+    have hlen : (decodeCase nm sorts[d].cases.val[i]).2.length ≤ largest := by
       simpa [decodeCase] using hm
     have he := clipped_argument (i := (groundSpine l).2.length) hlen
     rw [← harity] at he
@@ -1173,6 +1226,22 @@ private theorem encoded_application (hnm : Function.Injective nm) (sorts : Slice
     rw [he] at harg
     have hh := (htc i hi hi).trans (and_congr (hleftBits d hd col hcol i hi) harg)
     exact hh.trans (prefix_append _ _ _ _).symm
+
+
+private theorem encoded_application (hnm : Function.Injective nm) (sorts : Slice Decl) (candidate : Candidate)
+    {query : U32} {limit largest : Nat} (h : TableChecks sorts.val candidate query limit largest)
+    (left right : TreeAutomataNative.State (TableOf candidate)) (l r : GTerm)
+    (hl : Encoded nm sorts.val candidate (largest + 1) left.val l)
+    (hr : Encoded nm sorts.val candidate (largest + 1) right.val r) :
+    Encoded nm sorts.val candidate (largest + 1)
+      (TreeAutomataNative.applicationAt (TableOf candidate) h.valid left right).val (.app l r) := by
+  refine encoded_application_of sorts.val candidate h.valid h.width h.pairs ?_ left right l r hl
+    (fun key => admits_exact hnm sorts candidate h.columnsWidth h.columns key r (h.width.symm ▸ right.isLt) hr)
+  intro decl hdecl row hrow
+  obtain ⟨index, hi, he⟩ := List.getElem_of_mem hdecl
+  obtain ⟨column, _, hcol⟩ := h.columns index hi hi
+  rw [he] at hcol
+  exact (hcol.coverage row hrow).1
 
 theorem encoded_run (hnm : Function.Injective nm) (sorts : Slice Decl) (candidate : Candidate)
     {query : U32} {limit largest : Nat} (h : TableChecks sorts.val candidate query limit largest)

@@ -136,6 +136,16 @@ impl Search {
         (changed, Self::new(source, crate::eval::copy_expr(&self.query)))
     }
 
+    pub(crate) fn fork_factored(
+        &self,
+        index: usize,
+        direction: crate::union_factor::Direction,
+        node_cap: usize,
+    ) -> (crate::union_factor::Report, Self) {
+        let (report, source) = self.unfolding.fork_factored(index, direction, node_cap);
+        (report, Self::new(source, crate::eval::copy_expr(&self.query)))
+    }
+
     /// Start a search only for structurally valid source definitions and query.
     /// The source sort condition is checked independently.
     pub fn new_checked(unfolding: Unfolding, query: Expr) -> SearchInit {

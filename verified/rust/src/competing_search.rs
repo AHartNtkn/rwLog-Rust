@@ -5,6 +5,7 @@ use crate::{
     portfolio,
     required_schedule::Policy,
     search::{Search, SearchInit, SearchStep},
+    union_factor::{Direction, Report},
 };
 
 #[derive(Clone, Copy)]
@@ -33,6 +34,22 @@ pub enum LinearizedInit {
     /// `changed` reports whether the alternative compiled the selected definition.
     Ready {
         changed: bool,
+        cursor: CompetingSearch,
+    },
+    Invalid(Unfolding),
+}
+
+/// Parameters of an optional factoring attempt on the alternative source.
+pub struct FactorConfig {
+    pub definition: usize,
+    pub direction: Direction,
+    pub node_cap: usize,
+}
+
+pub enum FactoredInit {
+    /// The report distinguishes an applied rewrite from an unchanged fallback.
+    Ready {
+        report: Report,
         cursor: CompetingSearch,
     },
     Invalid(Unfolding),
@@ -198,6 +215,38 @@ impl CompetingSearch {
         }
     }
 
+    /// Check the original source, then factor only the alternative's
+    /// independent definition table. A declined attempt still starts both lanes.
+    pub fn start_factored(
+        unfolding: Unfolding,
+        query: Expr,
+        required: Policy,
+        alternative: Policy,
+        config: FactorConfig,
+    ) -> FactoredInit {
+        let cursor = match Search::new_checked(unfolding, query) {
+            SearchInit::Ready(cursor) => cursor,
+            SearchInit::Invalid(unfolding) => return FactoredInit::Invalid(unfolding),
+        };
+        let (report, other) =
+            cursor.fork_factored(config.definition, config.direction, config.node_cap);
+        FactoredInit::Ready {
+            report,
+            cursor: place(
+                Side::Required,
+                Some(Lane {
+                    search: cursor,
+                    policy: required,
+                }),
+                Some(Lane {
+                    search: other,
+                    policy: alternative,
+                }),
+                0,
+            ),
+        }
+    }
+
     fn exhausted(&self) -> bool {
         self.required.is_none() && self.alternative.is_none()
     }
@@ -357,6 +406,88 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn start_factored(node_cap: usize) -> FactoredInit {
+        let mut arena = Store::new();
+        let start = arena.alloc(Node::Sym(0));
+        let shared = arena.alloc(Node::Sym(1));
+        let end_a = arena.alloc(Node::Sym(2));
+        let end_b = arena.alloc(Node::Sym(3));
+        let nil = arena.alloc(Node::Nil);
+        let edge = |l, r| Expr::Span(Span { l, r, c: nil });
+        let row = |name| Expr::Seq(Box::new(Expr::Call(1)), Box::new(Expr::Call(name)));
+        let definitions = vec![
+            Expr::Or(Box::new(row(2)), Box::new(row(3))),
+            edge(start, shared),
+            edge(shared, end_a),
+            edge(shared, end_b),
+        ];
+        CompetingSearch::start_factored(
+            Unfolding::new(arena, definitions),
+            Expr::Call(0),
+            Policy::Planned(0),
+            Policy::Planned(0),
+            FactorConfig {
+                definition: 0,
+                direction: Direction::Prefix,
+                node_cap,
+            },
+        )
+    }
+
+    #[test]
+    fn a_factored_alternative_publishes_the_source_pairs_alongside_the_required_lane() {
+        for cap in [0, 7] {
+            let FactoredInit::Ready { report, mut cursor } = start_factored(cap) else {
+                panic!("the original source must be valid");
+            };
+            assert!(matches!(
+                (cap, report),
+                (0, Report::WorkLimit(0)) | (7, Report::Changed(7))
+            ));
+            let mut completed = [false; 2];
+            for slot in 0..8 {
+                let advice = if slot % 4 == 3 {
+                    Side::Alternative
+                } else {
+                    Side::Required
+                };
+                match cursor.tick(advice).turn {
+                    Turn::Emitted { next, .. } | Turn::Idle { next, .. } => cursor = next,
+                    Turn::Complete {
+                        side,
+                        mut answers,
+                        mut unfolding,
+                        remaining,
+                        ..
+                    } => {
+                        let mut pairs = Vec::new();
+                        while let Answers::Cons(answer, rest) = answers {
+                            let (Some(Node::Sym(l)), Some(Node::Sym(r)), Some(Node::Nil)) = (
+                                unfolding.inspect(answer.l),
+                                unfolding.inspect(answer.r),
+                                unfolding.inspect(answer.c),
+                            ) else {
+                                panic!("the final answer must refer to retained ground terms");
+                            };
+                            pairs.push((l, r));
+                            answers = *rest;
+                        }
+                        pairs.sort_unstable();
+                        assert_eq!(pairs, vec![(0, 2), (0, 3)]);
+                        completed[match side {
+                            Side::Required => 0,
+                            Side::Alternative => 1,
+                        }] = true;
+                        cursor = remaining;
+                    }
+                    Turn::Exhausted(_) => break,
+                    _ => panic!("the finite ground source should complete"),
+                }
+            }
+            assert_eq!(completed, [true, true]);
+        }
     }
 
     #[test]

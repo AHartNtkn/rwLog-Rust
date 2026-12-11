@@ -295,17 +295,37 @@ theorem materialize_reached_spec (queue : Vec Pair) (hqueue : Complete left righ
             hlen.trans (WordPair.complete_card left right hl hr queue hqueue)⟩
           simpa only [WordAutomataIntersection.left, Vec.deref, Slice.from_val] using hlen
 
+/-- Materialized rows preserve the language and fit the reached-pair cap. -/
+theorem materialize_bounded_spec (capacity : Usize) :
+    word_pair_source.materialize left right capacity ⦃ result =>
+      match result with
+      | .Ok out => MaterializedAt left right hl hr out ∧ out.rows.val.length ≤ capacity.val
+      | .Err _ => True ⦄ := by
+  unfold word_pair_source.materialize
+  step with WordAutomataProduct.intersection_reachable_bounded_spec left right hl hr capacity
+    as ⟨result, hqueue⟩
+  cases result with
+  | Err error => simp [core.result.Result.Insts.CoreOpsTry.branch, WordAutomataIndex.residual_same]
+  | Ok queue =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    refine WP.spec_mono (materialize_reached_spec left right hl hr queue hqueue.1) ?_
+    intro result h
+    cases result with
+    | Err _ => exact h
+    | Ok out =>
+      refine ⟨h, ?_⟩
+      rw [h.rows_count, ← WordPair.complete_card left right hl hr queue hqueue.1]
+      exact hqueue.2
+
 theorem materialize_spec (capacity : Usize) :
     word_pair_source.materialize left right capacity ⦃ result =>
       match result with
       | .Ok out => MaterializedAt left right hl hr out
       | .Err _ => True ⦄ := by
-  unfold word_pair_source.materialize
-  step with WordAutomataProduct.intersection_reachable_spec left right hl hr capacity as ⟨result, hqueue⟩
-  cases result with
-  | Err error => simp [core.result.Result.Insts.CoreOpsTry.branch, WordAutomataIndex.residual_same]
-  | Ok queue =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    exact materialize_reached_spec left right hl hr queue hqueue
+  refine WP.spec_mono (materialize_bounded_spec left right hl hr capacity) ?_
+  intro output h
+  cases output with
+  | Ok out => exact h.1
+  | Err error => exact h
 
 end RwLogVerified.WordPairRows

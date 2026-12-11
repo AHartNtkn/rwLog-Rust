@@ -88,7 +88,7 @@ private theorem dense_entry_name {defs : Slice eval.Expr} {P : Program}
     List.getElem?_range hb] at he
   simpa using he
 
-private theorem dense_replace {definitions : Vec eval.Expr} {P : Program}
+theorem dense_replace {definitions : Vec eval.Expr} {P : Program}
     (h : DenseProgramAt nm names arena definitions.slice P)
     (index : Usize) (newExpr : eval.Expr) (newBody : Rel)
     (hn : ExprAt nm names arena newExpr newBody) :

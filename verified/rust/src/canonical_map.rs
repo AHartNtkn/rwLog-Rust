@@ -263,7 +263,7 @@ pub fn lookup(
     lookup_rows(arena, &rows, query, ranks, limits.depth, &mut fuel)
 }
 
-fn merge_rows(
+pub(crate) fn merge_rows(
     arena: &mut Store,
     left: &[Entry],
     right: &[Entry],
@@ -311,7 +311,7 @@ fn merge_rows(
     Ok(rows)
 }
 
-fn intersect_rows(
+pub(crate) fn intersect_rows(
     arena: &mut Store,
     left: &[Entry],
     right: &[Entry],

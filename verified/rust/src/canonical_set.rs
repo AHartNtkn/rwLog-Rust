@@ -2,8 +2,8 @@
 
 use crate::{
     canonical_map::{
-        check_limits, compare, ground, inspect, lookup_rows, operand, rank, Entry, Error, Limits,
-        Order,
+        self, check_limits, compare, ground, inspect, lookup_rows, operand, rank, Entry, Error,
+        Limits, Order,
     },
     store::{Node, Store, TermId},
 };
@@ -116,6 +116,97 @@ pub fn disjoint(
     disjoint_rows(arena, &left, &right, ranks, limits.depth, &mut fuel)
 }
 
+fn encode_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    symbols: Symbols,
+    fuel: usize,
+) -> Result<TermId, Error> {
+    if fuel < 2 || rows.len() > (fuel - 2) / 2 {
+        return Err(Error::CapacityLimit);
+    }
+    let cons = arena.alloc(Node::Sym(symbols.cons));
+    let mut result = arena.alloc(Node::Sym(symbols.nil));
+    let mut remaining = rows.len();
+    while remaining != 0 {
+        remaining -= 1;
+        let prefix = arena.alloc(Node::App(cons, rows[remaining].key));
+        result = arena.alloc(Node::App(prefix, result));
+    }
+    Ok(result)
+}
+
+enum MergeMode {
+    Union,
+    Intersection,
+}
+
+fn merge_rows(
+    arena: &mut Store,
+    left: &[Entry],
+    right: &[Entry],
+    ranks: &[u32],
+    limits: Limits,
+    fuel: &mut usize,
+    mode: MergeMode,
+) -> Result<Vec<Entry>, Error> {
+    match mode {
+        MergeMode::Union => canonical_map::merge_rows(arena, left, right, ranks, limits, fuel),
+        MergeMode::Intersection => {
+            canonical_map::intersect_rows(arena, left, right, ranks, limits, fuel)
+        }
+    }
+}
+
+fn merge_source(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+    mode: MergeMode,
+) -> Result<TermId, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let left = decode_rows(arena, left, ranks, symbols, limits, &mut fuel)?;
+    let right = decode_rows(arena, right, ranks, symbols, limits, &mut fuel)?;
+    let rows = merge_rows(arena, &left, &right, ranks, limits, &mut fuel, mode)?;
+    encode_rows(arena, &rows, symbols, fuel)
+}
+
+/// Encode the sorted union of two checked ground sets.
+pub fn union(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    merge_source(arena, left, right, ranks, symbols, limits, MergeMode::Union)
+}
+
+/// Encode the sorted keys shared by two checked ground sets.
+pub fn intersection(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    merge_source(
+        arena,
+        left,
+        right,
+        ranks,
+        symbols,
+        limits,
+        MergeMode::Intersection,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +274,53 @@ mod tests {
             contains(&mut arena, source, nil, &ranks, symbols, LIMITS),
             Ok(true)
         );
+    }
+
+    #[test]
+    fn set_union_and_intersection_encode_members_without_map_payloads() {
+        let mut arena = Store::new();
+        let a = arena.alloc(Node::Sym(2));
+        let b = arena.alloc(Node::Sym(0));
+        let nested = arena.alloc(Node::App(a, b));
+        let left = set(&mut arena, &[a, nested]);
+        let right = set(&mut arena, &[b, nested]);
+        let only_b = set(&mut arena, &[b]);
+        let merged = union(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = set(&mut arena, &[a, b, nested]);
+        assert!(arena.same(merged, expected));
+        let common = intersection(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = set(&mut arena, &[nested]);
+        assert!(arena.same(common, expected));
+        let disjoint = intersection(&mut arena, left, only_b, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let empty = set(&mut arena, &[]);
+        assert!(arena.same(disjoint, empty));
+        assert!(contains(&mut arena, merged, nested, &RANKS, SYMBOLS, LIMITS).unwrap());
+        assert!(!contains(&mut arena, common, a, &RANKS, SYMBOLS, LIMITS).unwrap());
+
+        let small = Limits { rows: 2, ..LIMITS };
+        assert!(matches!(
+            union(&mut arena, left, right, &RANKS, SYMBOLS, small),
+            Err(Error::CapacityLimit)
+        ));
+        assert!(contains(&mut arena, left, a, &RANKS, SYMBOLS, LIMITS).unwrap());
+        assert!(contains(&mut arena, right, b, &RANKS, SYMBOLS, LIMITS).unwrap());
+    }
+
+    #[test]
+    fn encoder_checks_its_exact_fuel_before_allocating() {
+        let mut arena = Store::new();
+        let a = arena.alloc(Node::Sym(2));
+        let rows = [Entry { key: a, value: a }];
+        let before = arena.ticks();
+        assert!(matches!(
+            encode_rows(&mut arena, &rows, SYMBOLS, 3),
+            Err(Error::CapacityLimit)
+        ));
+        assert_eq!(arena.ticks(), before);
+        let encoded = encode_rows(&mut arena, &rows, SYMBOLS, 4).unwrap();
+        assert_eq!(arena.ticks(), before + 4);
+        let expected = set(&mut arena, &[a]);
+        assert!(arena.same(encoded, expected));
     }
 
     #[test]

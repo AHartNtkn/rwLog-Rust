@@ -122,13 +122,13 @@ private theorem compose_exact (P : Program) (m : word_pair.Mode) (l r : Rel)
       decide_eq_true_eq]
     tauto
 
-private theorem views_spec (report : word_grammar.Report) : word_grammar.Report.views report ⦃ a l r =>
+theorem views_spec (report : word_grammar.Report) : word_grammar.Report.views report ⦃ a l r =>
     a = report.alphabet ∧ l = left report.language ∧ r = right report.language ⦄ := by
   unfold word_grammar.Report.views word_automata.Intersection.first_dfa word_automata.Intersection.second_dfa
     word_automata.Intersection.view
   simp
 
-private theorem materialized_endpoint (P : Program) (q : Rel) (input : word_grammar.Report)
+theorem materialized_endpoint (P : Program) (q : Rel) (input : word_grammar.Report)
     (hi : WordGrammarNative.ExactAt nm P q input) (out : word_automata.Intersection)
     (ho : WordPairRows.MaterializedAt (left input.language) (right input.language)
       hi.checked.left_valid hi.checked.right_valid out) :

@@ -1,6 +1,7 @@
 import RwLogVerified.AnswerEntry
 import RwLogVerified.SearchIndexedTriangle
 import RwLogVerified.SearchNonlinear
+import RwLogVerified.SeparatorSource
 
 /-!
 # One checked entry for ground and symbolic source plans
@@ -44,8 +45,18 @@ def nonlinearBudget (arena : store.Store) (P : Program) (q : Rel) (capacity : Op
   | none => 0
   | some _ => NonlinearClosure.closeBudget arena P q
 
+def separatorBudget (arena : store.Store) (q : Rel) (limits : Option separator_source.Limits) : Nat :=
+  match limits with
+  | none => 0
+  | some _ => SeparatorSource.budget arena q
+
+private def groundTailBudget (arena : store.Store) (P : Program) (q : Rel)
+    (nonlinear : Option Usize) (separator : Option separator_source.Limits) : Nat :=
+  nonlinearBudget arena P q nonlinear + separatorBudget arena q separator
+
 def groundBudget (arena : store.Store) (P : Program) (q : Rel) (ground : answer.GroundPlans) : Nat :=
-  triangleBudget arena q ground.indexed_triangle + nonlinearBudget arena P q ground.nonlinear_pairs
+  triangleBudget arena q ground.indexed_triangle +
+    groundTailBudget arena P q ground.nonlinear_pairs ground.separator_path
 
 def budget (arena : store.Store) (P : Program) (q : Rel) (ground : answer.GroundPlans)
     (symbolic : answer.Plans) (wordPair : Option answer.WordPairConfig) : Nat :=
@@ -111,61 +122,115 @@ private def GroundPost (nm : Option Nat → Sym) (names : Nat → Name) (P : Pro
     | none => next.arena.nodes.val = initial.arena.nodes.val
     | some answers => rustAnswerPairs nm next.arena P.sorts.interp answers = P.pairs q
 
-private def finishNonlinear (initial : eval.Unfolding) (query : eval.Expr) (capacity : Option Usize) :
-    Result (Option eval.Answers × eval.Unfolding) := do
-  match capacity with
+private theorem GroundPost.prepend {P : Program} {q : Rel} {query : eval.Expr}
+    {initial next final : eval.Unfolding} {prior later : Nat} {result : Option eval.Answers}
+    (before : Prefix nm names P q query initial next prior)
+    (hnodes : next.arena.nodes.val = initial.arena.nodes.val)
+    (after : GroundPost nm names P q query next later result final) :
+    GroundPost nm names P q query initial (prior + later) result final := by
+  refine ⟨before.trans after.1, ?_⟩
+  cases result with
+  | none => exact after.2.trans hnodes
+  | some _ => exact after.2
+
+private theorem separatorBudget_unchanged (q : Rel) (limits : Option separator_source.Limits)
+    {before after : store.Store} (hn : after.nodes.val = before.nodes.val) :
+    separatorBudget after q limits = separatorBudget before q limits := by
+  cases limits with
+  | none => rfl
+  | some _ => simp only [separatorBudget, SeparatorSource.budget, hn]
+
+private theorem groundTailBudget_unchanged (P : Program) (q : Rel)
+    (capacity : Option Usize) (limits : Option separator_source.Limits)
+    {before after : store.Store} (hn : after.nodes.val = before.nodes.val) :
+    groundTailBudget after P q capacity limits = groundTailBudget before P q capacity limits := by
+  have he : nonlinearBudget after P q capacity = nonlinearBudget before P q capacity := by
+    cases capacity with
+    | none => rfl
+    | some _ => exact SearchNonlinear.budget_unchanged P q hn
+  simp only [groundTailBudget, he, separatorBudget_unchanged q limits hn]
+
+/-- A path attempt reuses the checked program and its cache. The source
+reader and renderer account for the only work in the term arena. -/
+theorem unfolding_try_separator_plan_spec (hnm : Function.Injective nm) (initial : eval.Unfolding)
+    (P : Program) (q : Rel) (query : eval.Expr) (limits : separator_source.Limits)
+    (hs : UnfoldingAt nm names P initial) (hq : ExprAt nm names initial.arena query q)
+    (hr : Room initial.arena (SeparatorSource.budget initial.arena q)) :
+    initial.try_separator_plan query limits ⦃ result next =>
+      Prefix nm names P q query initial next (SeparatorSource.budget initial.arena q) ∧
+        match result with
+        | .Complete answers => rustAnswerPairs nm next.arena P.sorts.interp answers = P.pairs q
+        | .Unsupported | .CapacityLimit => next.arena.nodes.val = initial.arena.nodes.val ⦄ := by
+  unfold eval.Unfolding.try_separator_plan
+  step with SeparatorSource.try_path_spec hnm initial.arena P q query limits hs.arena hq hr
+    as ⟨result, arena, hresult⟩
+  obtain ⟨hi, he, ht, ha⟩ := hresult
+  exact ⟨⟨⟨hi, hs.definitions.extends he, hs.memo.extends he⟩, hq.extends he, rfl, rfl, he, ht⟩, ha⟩
+
+private def finishSeparator (initial : eval.Unfolding) (query : eval.Expr)
+    (limits : Option separator_source.Limits) : Result (Option eval.Answers × eval.Unfolding) := do
+  match limits with
   | none => ok (none, initial)
-  | some capacity =>
-    let (outcome, next) ← initial.try_nonlinear_plan query capacity
+  | some limits =>
+    let (outcome, next) ← initial.try_separator_plan query limits
     match outcome with
     | .Complete answers => ok (some answers, next)
     | .Unsupported => ok (none, next)
     | .CapacityLimit => ok (none, next)
 
-private theorem finishNonlinear_spec (hnm : Function.Injective nm)
+private theorem finishSeparator_spec (hnm : Function.Injective nm)
     (initial : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
-    (capacity : Option Usize) (hs : UnfoldingAt nm names P initial)
+    (limits : Option separator_source.Limits) (hs : UnfoldingAt nm names P initial)
     (hq : ExprAt nm names initial.arena query q)
-    (hr : Room initial.arena (nonlinearBudget initial.arena P q capacity)) :
-    finishNonlinear initial query capacity ⦃ out next =>
-      GroundPost nm names P q query initial (nonlinearBudget initial.arena P q capacity) out next ⦄ := by
+    (hr : Room initial.arena (separatorBudget initial.arena q limits)) :
+    finishSeparator initial query limits ⦃ out next =>
+      GroundPost nm names P q query initial (separatorBudget initial.arena q limits) out next ⦄ := by
+  cases limits with
+  | none =>
+    rw [finishSeparator, WP.spec_ok]
+    exact ⟨⟨hs, hq, rfl, rfl, Extends.refl _, by simp [separatorBudget]⟩, rfl⟩
+  | some limits =>
+    unfold finishSeparator
+    simp only
+    step with unfolding_try_separator_plan_spec hnm initial P q query limits hs hq hr
+      as ⟨result, next, hkeep, hresult⟩
+    cases result <;> rw [WP.spec_ok] <;> exact ⟨hkeep, hresult⟩
+
+private theorem try_ground_tail_spec (hnm : Function.Injective nm)
+    (initial : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
+    (capacity : Option Usize) (limits : Option separator_source.Limits)
+    (hs : UnfoldingAt nm names P initial) (hq : ExprAt nm names initial.arena query q)
+    (hr : Room initial.arena (groundTailBudget initial.arena P q capacity limits)) :
+    answer.try_ground_tail initial query capacity limits ⦃ out next =>
+      GroundPost nm names P q query initial (groundTailBudget initial.arena P q capacity limits) out next ⦄ := by
   cases capacity with
   | none =>
-    rw [finishNonlinear, WP.spec_ok]
-    exact ⟨⟨hs, hq, rfl, rfl, Extends.refl _, by simp [nonlinearBudget]⟩, rfl⟩
+    change finishSeparator initial query limits ⦃ _ ⦄
+    simpa only [groundTailBudget, nonlinearBudget, Nat.zero_add] using
+      finishSeparator_spec hnm initial P q query limits hs hq
+        (by simpa only [groundTailBudget, nonlinearBudget, Nat.zero_add] using hr)
   | some limit =>
-    unfold finishNonlinear
-    simp only
-    step with SearchNonlinear.unfolding_try_nonlinear_plan_spec hnm initial P q query limit hs hq hr
-      as ⟨result, next, hu, hd, hm, he, ht, hresult⟩
-    have hkeep : Prefix nm names P q query initial next (nonlinearBudget initial.arena P q (some limit)) :=
-      ⟨hu, hq.extends he, hd, hm, he, ht⟩
-    cases result <;> rw [WP.spec_ok]
-    · exact ⟨hkeep, hresult⟩
-    · exact ⟨hkeep, hresult⟩
-    · exact ⟨hkeep, hresult⟩
-
-private theorem finish_after_triangle_spec (hnm : Function.Injective nm)
-    (initial next : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
-    (capacity : Option Usize) (prior : Nat) (hkeep : Prefix nm names P q query initial next prior)
-    (hnodes : next.arena.nodes.val = initial.arena.nodes.val)
-    (hr : Room initial.arena (prior + nonlinearBudget initial.arena P q capacity)) :
-    finishNonlinear next query capacity ⦃ out final =>
-      GroundPost nm names P q query initial (prior + nonlinearBudget initial.arena P q capacity) out final ⦄ := by
-  have hinv : nonlinearBudget next.arena P q capacity = nonlinearBudget initial.arena P q capacity := by
-    cases capacity with
-    | none => rfl
-    | some _ => exact SearchNonlinear.budget_unchanged P q hnodes
-  have hroom : Room next.arena (nonlinearBudget next.arena P q capacity) := by
-    rw [hinv]
-    simpa only [Nat.add_sub_cancel_left] using hr.next hkeep.ticks (Nat.le_add_right _ _)
-  refine WP.spec_mono
-    (finishNonlinear_spec hnm next P q query capacity hkeep.unfolding hkeep.query hroom) ?_
-  rintro ⟨out, final⟩ ⟨hnext, hexact⟩
-  refine ⟨by simpa only [hinv] using hkeep.trans hnext, ?_⟩
-  cases out with
-  | none => exact hexact.trans hnodes
-  | some _ => exact hexact
+    unfold answer.try_ground_tail
+    dsimp only
+    let cost := nonlinearBudget initial.arena P q (some limit)
+    have hall : Room initial.arena (cost + separatorBudget initial.arena q limits) := hr
+    step with SearchNonlinear.unfolding_try_nonlinear_plan_spec hnm initial P q query limit hs hq
+      (hall.mono (Nat.le_add_right _ _)) as ⟨result, next, hu, hd, hm, he, ht, hresult⟩
+    have hkeep : Prefix nm names P q query initial next cost := ⟨hu, hq.extends he, hd, hm, he, ht⟩
+    have hf (hnodes : next.arena.nodes.val = initial.arena.nodes.val) :
+        finishSeparator next query limits ⦃ out final =>
+          GroundPost nm names P q query initial (cost + separatorBudget initial.arena q limits) out final ⦄ := by
+      have hinv := separatorBudget_unchanged q limits hnodes
+      have hroom : Room next.arena (separatorBudget next.arena q limits) := by
+        rw [hinv]
+        simpa only [Nat.add_sub_cancel_left] using hall.next hkeep.ticks (Nat.le_add_right _ _)
+      refine WP.spec_mono
+        (finishSeparator_spec hnm next P q query limits hkeep.unfolding hkeep.query hroom) ?_
+      rintro ⟨out, final⟩ hpost
+      simpa only [hinv, WP.uncurry'_pair] using GroundPost.prepend hkeep hnodes hpost
+    cases result with
+    | Complete answers => exact (WP.spec_ok _).mpr ⟨hkeep.mono (Nat.le_add_right _ _), hresult⟩
+    | Unsupported | CapacityLimit => exact hf hresult
 
 private theorem try_ground_spec (hnm : Function.Injective nm)
     (initial : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
@@ -173,30 +238,37 @@ private theorem try_ground_spec (hnm : Function.Injective nm)
     (hq : ExprAt nm names initial.arena query q) (hr : Room initial.arena (groundBudget initial.arena P q ground)) :
     answer.try_ground initial query ground ⦃ out next =>
       GroundPost nm names P q query initial (groundBudget initial.arena P q ground) out next ⦄ := by
-  rcases ground with ⟨triangle, nonlinear⟩
+  rcases ground with ⟨triangle, nonlinear, separator⟩
   cases triangle with
   | none =>
-    change finishNonlinear initial query nonlinear ⦃ _ ⦄
+    change answer.try_ground_tail initial query nonlinear separator ⦃ _ ⦄
     simpa only [groundBudget, triangleBudget, Nat.zero_add] using
-      finishNonlinear_spec hnm initial P q query nonlinear hs hq
+      try_ground_tail_spec hnm initial P q query nonlinear separator hs hq
         (by simpa only [groundBudget, triangleBudget, Nat.zero_add] using hr)
   | some config =>
     unfold answer.try_ground
     dsimp only
-    have hall : Room initial.arena (FinitePlan.triangleBudget initial.arena q +
-        nonlinearBudget initial.arena P q nonlinear) := hr
+    let cost := FinitePlan.triangleBudget initial.arena q
+    have hall : Room initial.arena (cost + groundTailBudget initial.arena P q nonlinear separator) := hr
     step with SearchIndexedTriangle.unfolding_try_indexed_triangle_spec hnm initial P q query
       config.pair_capacity config.record_capacity hs hq (hall.mono (Nat.le_add_right _ _))
       as ⟨result, next, hu, hd, hm, he, ht, hexact⟩
-    have hkeep : Prefix nm names P q query initial next (FinitePlan.triangleBudget initial.arena q) :=
-      ⟨hu, hq.extends he, hd, hm, he, ht⟩
+    have hkeep : Prefix nm names P q query initial next cost := ⟨hu, hq.extends he, hd, hm, he, ht⟩
+    have hf (hnodes : next.arena.nodes.val = initial.arena.nodes.val) :
+        answer.try_ground_tail next query nonlinear separator ⦃ out final =>
+          GroundPost nm names P q query initial (cost + groundTailBudget initial.arena P q nonlinear separator) out final ⦄ := by
+      have hinv := groundTailBudget_unchanged P q nonlinear separator hnodes
+      have hroom : Room next.arena (groundTailBudget next.arena P q nonlinear separator) := by
+        rw [hinv]
+        simpa only [Nat.add_sub_cancel_left] using hall.next hkeep.ticks (Nat.le_add_right _ _)
+      refine WP.spec_mono
+        (try_ground_tail_spec hnm next P q query nonlinear separator hkeep.unfolding hkeep.query hroom) ?_
+      rintro ⟨out, final⟩ hpost
+      simpa only [hinv, WP.uncurry'_pair] using GroundPost.prepend hkeep hnodes hpost
     cases result with
     | Complete answers _ _ _ _ =>
-      rw [WP.spec_ok]
-      exact ⟨hkeep.mono (Nat.le_add_right _ _), hexact⟩
-    | Unsupported | CapacityLimit =>
-      change finishNonlinear next query nonlinear ⦃ _ ⦄
-      exact finish_after_triangle_spec hnm initial next P q query nonlinear _ hkeep hexact hall
+      exact (WP.spec_ok _).mpr ⟨hkeep.mono (Nat.le_add_right _ _), hexact⟩
+    | Unsupported | CapacityLimit => exact hf hexact
 
 private theorem same_groundBudget (P : Program) (q : Rel) (ground : answer.GroundPlans)
     {before after : store.Store} (hnodes : after.nodes.val = before.nodes.val) :
@@ -209,12 +281,8 @@ private theorem same_groundBudget (P : Program) (q : Rel) (ground : answer.Groun
       simp only [triangleBudget]
       cases q <;> try rfl
       case and left right => cases left <;> simp [FinitePlan.triangleBudget, hnodes]
-  have hnonlinear : nonlinearBudget after P q ground.nonlinear_pairs =
-      nonlinearBudget before P q ground.nonlinear_pairs := by
-    cases hconfig : ground.nonlinear_pairs with
-    | none => rfl
-    | some _ => exact SearchNonlinear.budget_unchanged P q hnodes
-  simp only [groundBudget, htriangle, hnonlinear]
+  simp only [groundBudget, htriangle,
+    groundTailBudget_unchanged P q ground.nonlinear_pairs ground.separator_path hnodes]
 
 /-- Exact publication, one source validation, and a retained optimized
 cursor when the selected complete plans decline. -/

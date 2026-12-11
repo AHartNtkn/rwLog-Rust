@@ -106,7 +106,7 @@ fn same_sorts(left: &[Declaration], right: &[Declaration]) -> bool {
     true
 }
 
-fn same_expr(arena: &mut Store, left: &Expr, right: &Expr) -> bool {
+pub(crate) fn same_expr(arena: &mut Store, left: &Expr, right: &Expr) -> bool {
     match (left, right) {
         (Expr::Zero, Expr::Zero) => true,
         (Expr::Span(a), Expr::Span(b)) => {

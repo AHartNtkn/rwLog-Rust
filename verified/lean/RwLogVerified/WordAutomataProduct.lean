@@ -142,7 +142,7 @@ private theorem saturate_loop_spec (budget : Usize) (index : Index) (queue : Vec
     word_automata.intersection_reachable_loop left.rows left.start right.rows right.start
       budget index queue cursor ⦃ out failure =>
       match failure with
-      | none => Complete left right hl hr out
+      | none => Complete left right hl hr out ∧ out.val.length ≤ budget.val
       | some _ => True ⦄ := by
   unfold word_automata.intersection_reachable_loop
   apply loop.spec_decr_nat (fun state : Cursor => budget.val - state.2.2.val)
@@ -194,15 +194,15 @@ private theorem saturate_loop_spec (budget : Usize) (index : Index) (queue : Vec
       have hbound := current.cursor_bound
       have hdone : cursor.val = queue.val.length := by scalar_tac
       rw [WP.spec_ok]
-      exact completed left right hl hr budget index queue cursor current hdone
+      exact ⟨completed left right hl hr budget index queue cursor current hdone, current.work.pair_limit⟩
   · exact h
 
 /-- Reachability completes with the exact finite carrier or a resource
 error. Both outcomes terminate for a validated transition table. -/
-theorem intersection_reachable_spec (budget : Usize) :
+theorem intersection_reachable_bounded_spec (budget : Usize) :
     word_automata.intersection_reachable left right budget ⦃ res =>
       match res with
-      | .Ok queue => Complete left right hl hr queue
+      | .Ok queue => Complete left right hl hr queue ∧ queue.val.length ≤ budget.val
       | .Err _ => True ⦄ := by
   unfold word_automata.intersection_reachable
   have hleft := hl.1
@@ -241,6 +241,18 @@ theorem intersection_reachable_spec (budget : Usize) :
     step with saturate_loop_spec left right hl hr budget visited queue 0#usize hs
       as ⟨out, failure, hpost⟩
     cases failure <;> exact (WP.spec_ok _).mpr hpost
+
+/-- The reachability certificate without its numerical capacity projection. -/
+theorem intersection_reachable_spec (budget : Usize) :
+    word_automata.intersection_reachable left right budget ⦃ res =>
+      match res with
+      | .Ok queue => Complete left right hl hr queue
+      | .Err _ => True ⦄ := by
+  refine WP.spec_mono (intersection_reachable_bounded_spec left right hl hr budget) ?_
+  intro output h
+  cases output with
+  | Ok queue => exact h.1
+  | Err error => exact h
 
 theorem complete_rejected_iff (queue : Vec Pair) (h : Complete left right hl hr queue) :
     (∀ pair ∈ queue.val, ¬JointlyAccepting left right pair) ↔

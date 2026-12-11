@@ -34,7 +34,7 @@ pub enum Outcome {
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-enum PointResult {
+pub(crate) enum PointResult {
     Found,
     Absent,
     Pending,
@@ -60,7 +60,7 @@ fn witness(session: &mut Unfolding, answers: &Answers, remaining: usize) -> bool
     }
 }
 
-fn check_point(
+pub(crate) fn check_point(
     session: Unfolding,
     query: &Expr,
     depth: usize,

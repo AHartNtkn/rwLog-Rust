@@ -45,7 +45,7 @@ fn name_position(sorts: &[Declaration], name: u32) -> usize {
     index
 }
 
-fn member_column<'a>(
+pub(crate) fn member_column<'a>(
     sorts: &[Declaration],
     columns: &'a [DeclarationColumn],
     name: u32,
@@ -187,7 +187,7 @@ fn check_transition(
     true
 }
 
-fn check_pairs(
+pub(crate) fn check_pairs(
     sorts: &[Declaration],
     columns: &[DeclarationColumn],
     shapes: &[Shape],
@@ -213,7 +213,7 @@ fn check_pairs(
     true
 }
 
-fn check_query(accepting: &[bool], selected: Option<&[bool]>) -> bool {
+pub(crate) fn check_query(accepting: &[bool], selected: Option<&[bool]>) -> bool {
     let mut state = 0;
     while state < accepting.len() {
         let expected = match selected {

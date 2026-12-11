@@ -168,6 +168,14 @@ converse startup shares a canonical cursor under opposite answer views.
 The synthesis witness bridge materializes an ordinal from a checked
 provenance grammar for source point evaluation.
 
+`Family::intersect_regular` combines unary and paired word reports, with
+explicit capacity and alphabet outcomes. `word_pair_union` retains the
+equality link on each clause. `synthesis_batch` checks a bounded ordinal
+prefix and can resume the selected candidate at a pending source point.
+The default-aware sort certificate checks the ordered source declarations,
+and `CompetingSearch::start_factored` serves the checked factored copy
+alongside the original pinned source.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

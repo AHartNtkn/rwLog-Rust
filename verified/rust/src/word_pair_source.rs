@@ -171,6 +171,12 @@ pub enum ReportIntersection {
     Limited(Report, Report, CapacityError),
 }
 
+pub(crate) enum IntersectionResult {
+    Exact(Report, IntersectionWork),
+    IncompatibleAlphabets,
+    Limited(CapacityError),
+}
+
 fn intersection_mode(left: Mode, right: Mode) -> Mode {
     match (left, right) {
         (Mode::Independent, Mode::Independent) => Mode::Independent,
@@ -189,19 +195,58 @@ fn intersect_tables(
 }
 
 impl Report {
+    /// Normalize a word answer to the same relation with two endpoint languages.
+    pub fn from_words(words: &word_grammar::Report, capacity: usize) -> Result<Self, CapacityError> {
+        if capacity < 2 {
+            return Err(CapacityError::IndexLimit);
+        }
+        let (alphabet, first, second) = words.views();
+        let right = materialize(first, second, capacity)?;
+        let mut rows = Vec::new();
+        rows.push(Row {
+            zero: 1,
+            one: 1,
+            accepting: true,
+        });
+        rows.push(Row {
+            zero: 1,
+            one: 1,
+            accepting: false,
+        });
+        match validate_intersection(rows, 0, 0) {
+            Some(left) => Ok(Self {
+                mode: Mode::Independent,
+                alphabet,
+                left,
+                right,
+            }),
+            None => Err(CapacityError::IndexLimit),
+        }
+    }
+
     /// Intersect corresponding endpoint languages and require equality if either input does.
     /// Each endpoint product uses the same capacity bound.
     pub fn intersect(self, right: Self, capacity: usize) -> ReportIntersection {
-        if !same_alphabet(self.alphabet, right.alphabet) {
-            return ReportIntersection::IncompatibleAlphabets(self, right);
+        match self.intersect_ref(&right, capacity) {
+            IntersectionResult::Exact(report, work) => ReportIntersection::Exact(report, work),
+            IntersectionResult::IncompatibleAlphabets => {
+                ReportIntersection::IncompatibleAlphabets(self, right)
+            }
+            IntersectionResult::Limited(error) => ReportIntersection::Limited(self, right, error),
         }
-        match intersect_tables(&self, &right, capacity) {
+    }
+
+    pub(crate) fn intersect_ref(&self, right: &Self, capacity: usize) -> IntersectionResult {
+        if !same_alphabet(self.alphabet, right.alphabet) {
+            return IntersectionResult::IncompatibleAlphabets;
+        }
+        match intersect_tables(self, right, capacity) {
             Ok((first, second)) => {
                 let work = IntersectionWork {
                     left_visits: state_count(first.first_dfa()),
                     right_visits: state_count(second.first_dfa()),
                 };
-                ReportIntersection::Exact(
+                IntersectionResult::Exact(
                     Self {
                         mode: intersection_mode(self.mode, right.mode),
                         alphabet: self.alphabet,
@@ -211,7 +256,7 @@ impl Report {
                     work,
                 )
             }
-            Err(error) => ReportIntersection::Limited(self, right, error),
+            Err(error) => IntersectionResult::Limited(error),
         }
     }
 }

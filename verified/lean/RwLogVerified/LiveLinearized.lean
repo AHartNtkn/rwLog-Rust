@@ -88,7 +88,7 @@ private theorem config_symbols_transport {P compiled : Program} {config : requir
   | none => simp [OptimizationPlan.BooleanAt]
   | some boolean => simpa only [OptimizationPlan.BooleanAt, he, hsorts] using hb
 
-private theorem policy_symbols_transport {P compiled : Program} (hsorts : compiled.sorts = P.sorts)
+theorem policy_symbols_transport {P compiled : Program} (hsorts : compiled.sorts = P.sorts)
     (selected : required_schedule.Policy) (h : PolicySymbolsAt nm P selected) :
     PolicySymbolsAt nm compiled selected := by
   cases selected with

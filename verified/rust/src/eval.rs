@@ -249,6 +249,23 @@ impl Unfolding {
         (changed, fork)
     }
 
+    pub(crate) fn fork_factored(
+        &self,
+        index: usize,
+        direction: crate::union_factor::Direction,
+        node_cap: usize,
+    ) -> (crate::union_factor::Report, Self) {
+        let mut fork = self.fork_source();
+        let report = crate::union_factor::factor(
+            &mut fork.arena,
+            &mut fork.definitions,
+            index,
+            direction,
+            node_cap,
+        );
+        (report, fork)
+    }
+
     /// Evaluate a demand and return the updated snapshot for later depths or
     /// queries using the same definitions and arena.
     pub fn evaluate(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
@@ -672,6 +689,17 @@ impl Unfolding {
     ) -> (crate::prefix_triangle::Outcome, Self) {
         let Self { definitions, mut arena, memo } = self;
         let result = crate::prefix_triangle::try_join(&mut arena, query, pair_capacity, record_capacity);
+        (result, Self { definitions, arena, memo })
+    }
+
+    /// Try a finite source path while keeping the definitions and unfolding memo.
+    pub(crate) fn try_separator_plan(
+        self,
+        query: &Expr,
+        limits: &crate::separator_source::Limits,
+    ) -> (crate::finite_plan::PlanResult, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let result = crate::separator_source::try_path(&mut arena, query, limits);
         (result, Self { definitions, arena, memo })
     }
 

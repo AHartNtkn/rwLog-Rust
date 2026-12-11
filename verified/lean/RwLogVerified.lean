@@ -111,3 +111,11 @@ import RwLogVerified.IntegratedEntry
 import RwLogVerified.CanonicalSet.Query
 import RwLogVerified.CanonicalFacing
 import RwLogVerified.SynthesisWitness
+import RwLogVerified.CanonicalSet.Merge
+import RwLogVerified.SeparatorSource
+import RwLogVerified.UnionFactor
+import RwLogVerified.SynthesisBatch
+import RwLogVerified.SortRegularAutomata
+import RwLogVerified.LiveFactored
+import RwLogVerified.RegularFamily
+import RwLogVerified.WordPairUnion
