@@ -6,7 +6,7 @@ mod readback;
 mod slots;
 mod solve;
 
-use rwlog_graph::Arena;
+use rwlog_graph::{Arena, GroundKey};
 use rwlog_term::{
     checks_interned, hop as term_hop, locals, read, take_solved_bindings, Bindings, Equation, Head,
     Hop, Node, Status, TermId, Unification, View,
@@ -619,6 +619,11 @@ impl AnswerJob {
 }
 
 impl Answer {
+    pub fn ground_restriction(key: GroundKey) -> Result<Self, AnswerError> {
+        let (first, second) = key.cells();
+        assemble::restriction::<CheckedReserve>(first, second)
+    }
+
     fn unit() -> Self {
         Self {
             width: 0,

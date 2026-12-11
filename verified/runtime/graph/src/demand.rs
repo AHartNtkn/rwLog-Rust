@@ -22,8 +22,13 @@ impl GroundKey {
         self.first.is_none()
     }
 
+    pub fn cells(self) -> (Option<Binding>, Option<Binding>) {
+        (self.first, self.second)
+    }
+
     pub fn bindings(self) -> impl Iterator<Item = Binding> {
-        [self.first, self.second].into_iter().flatten()
+        let (first, second) = self.cells();
+        [first, second].into_iter().flatten()
     }
 
     fn get(self, slot: usize) -> Option<TermId> {

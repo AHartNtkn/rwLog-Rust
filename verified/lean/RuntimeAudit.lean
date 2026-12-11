@@ -404,3 +404,12 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.ScopeAssembly.ready_map' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ScopeAssembly.ready_map
+
+/-- info: 'RwLogVerified.RuntimeKeyRestriction.restriction_for_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKeyRestriction.restriction_for_key
+
+/-- info: 'RwLogVerified.RuntimeKeyRestriction.ready_restricted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKeyRestriction.ready_restricted
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Filter.step_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.step_row_spec

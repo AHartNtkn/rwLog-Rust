@@ -15,6 +15,21 @@ pub(crate) fn push<T, Space: Reserve>(items: &mut Vec<T>, item: T) -> Result<(),
     Ok(())
 }
 
+/// A demand restriction shares the two ground handles from its key.
+pub(crate) fn restriction<Space: Reserve>(
+    first: Option<columns::Column>,
+    second: Option<columns::Column>,
+) -> Result<Answer, AnswerError> {
+    let mut row = Answer::unit();
+    if let Some(binding) = first {
+        push::<_, Space>(&mut row.columns, binding)?;
+    }
+    if let Some(binding) = second {
+        push::<_, Space>(&mut row.columns, binding)?;
+    }
+    Ok(row)
+}
+
 pub(crate) trait OrderedLocals {
     fn next_local(&mut self) -> Option<(usize, usize)>;
 }

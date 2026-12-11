@@ -1,3 +1,4 @@
+import RwLogAnswers.Model
 import RwLogVerified.Runtime.Guard
 
 /-! The live row scan preserves the denotation of its retained prefix. It
@@ -240,5 +241,43 @@ theorem step_span_spec {P Error : Type} (native : filter.GuardPoll P Error) (sou
         rw [← decoded]
         exact fun constraint present => satisfies constraint present
       · exact False.elim
+
+/-- The executable filter preserves the full symbolic row, including all
+public columns and shared local witnesses. -/
+theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (source : Sorts)
+    (termAt : Usize → Pat) (probe : Probe native source termAt) (original : List Usize)
+    (cursor : filter.Cursor) (guards : Slice Usize) (p : P)
+    (scan : ScanAt source termAt original cursor guards.val)
+    (active : ProbeAt probe p cursor guards.val)
+    (columns : List RwLogAnswers.Column) :
+    filter.step native cursor guards p ⦃ out =>
+      match out.1 with
+      | .Ok (.Done kept) => ∀ external,
+        (⟨columns, (out.2.2.1.val.take kept.val).map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
+          (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
+      | .Ok .Refuted => ∀ external, ¬ (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
+      | _ => ResultAt probe original out ⦄ := by
+  refine WP.spec_mono (step_exact native source termAt probe original cursor guards p scan active) ?_
+  rintro ⟨outcome, next, remaining, state⟩ checked
+  cases outcome with
+  | Err => exact checked
+  | Ok result =>
+    cases result with
+    | Pending => exact checked
+    | Done kept =>
+      intro external
+      have meaning (witness : RwLogAnswers.Assignment) :
+          RwLogAnswers.ConstraintsAt source ((remaining.val.take kept.val).map termAt) witness ↔
+          RwLogAnswers.ConstraintsAt source (original.map termAt) witness :=
+        (holds_mapped source termAt witness _).symm.trans
+          ((checked witness).trans (holds_mapped source termAt witness original))
+      constructor
+      · rintro ⟨witness, values, valid⟩
+        exact ⟨witness, values, (meaning witness).mp valid⟩
+      · rintro ⟨witness, values, valid⟩
+        exact ⟨witness, values, (meaning witness).mpr valid⟩
+    | Refuted =>
+      rintro external ⟨witness, _, valid⟩
+      exact checked witness ((holds_mapped source termAt witness original).mpr valid)
 
 end RwLogVerified.Runtime.Sorts.Filter

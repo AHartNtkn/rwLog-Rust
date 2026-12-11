@@ -42,7 +42,7 @@ def activation.read_slots
   else ok none
 
 /-- [rwlog_graph::demand::contains_slot]: loop body 0:
-    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
+    Source: 'graph/src/demand.rs', lines 249:4-256:1 -/
 @[rust_loop_body]
 def demand.contains_slot_loop.body
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
@@ -59,7 +59,7 @@ def demand.contains_slot_loop.body
   else ok (done false)
 
 /-- [rwlog_graph::demand::contains_slot]: loop 0:
-    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
+    Source: 'graph/src/demand.rs', lines 249:4-256:1 -/
 @[rust_loop]
 def demand.contains_slot_loop
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
@@ -71,7 +71,7 @@ def demand.contains_slot_loop
     index
 
 /-- [rwlog_graph::demand::contains_slot]:
-    Source: 'graph/src/demand.rs', lines 242:0-251:1 -/
+    Source: 'graph/src/demand.rs', lines 247:0-256:1 -/
 @[reducible]
 def demand.contains_slot
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize) :
@@ -80,7 +80,7 @@ def demand.contains_slot
   demand.contains_slot_loop slots count slot 0#usize
 
 /-- [rwlog_graph::demand::keep_fact]:
-    Source: 'graph/src/demand.rs', lines 253:0-267:1 -/
+    Source: 'graph/src/demand.rs', lines 258:0-272:1 -/
 def demand.keep_fact
   (slots : demand.Slots) (cell : Option (Std.Usize × Std.Usize)) :
   Result (Option (Std.Usize × Std.Usize))
@@ -101,7 +101,7 @@ def demand.keep_fact
     | demand.Slots.Unknown => ok cell
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::compact]:
-    Source: 'graph/src/demand.rs', lines 50:4-58:5 -/
+    Source: 'graph/src/demand.rs', lines 55:4-63:5 -/
 def demand.GroundKey.compact
   (first : Option (Std.Usize × Std.Usize))
   (second : Option (Std.Usize × Std.Usize)) :
@@ -112,7 +112,7 @@ def demand.GroundKey.compact
   | some _ => ok { first, second }
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::filter_facts]:
-    Source: 'graph/src/demand.rs', lines 237:4-239:5 -/
+    Source: 'graph/src/demand.rs', lines 242:4-244:5 -/
 def demand.Slots.filter_facts
   (self : demand.Slots) (key : demand.GroundKey) :
   Result demand.GroundKey
@@ -122,13 +122,13 @@ def demand.Slots.filter_facts
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
-    Source: 'graph/src/demand.rs', lines 43:4-48:5 -/
+    Source: 'graph/src/demand.rs', lines 48:4-53:5 -/
 def demand.GroundKey.one
   (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
   ok { first := (some (slot, term)), second := none }
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
-    Source: 'graph/src/demand.rs', lines 29:4-41:5 -/
+    Source: 'graph/src/demand.rs', lines 34:4-46:5 -/
 def demand.GroundKey.get
   (self : demand.GroundKey) (slot : Std.Usize) :
   Result (Option Std.Usize)
@@ -156,7 +156,7 @@ def demand.GroundKey.get
         else ok none
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
-    Source: 'graph/src/demand.rs', lines 60:4-79:5 -/
+    Source: 'graph/src/demand.rs', lines 65:4-84:5 -/
 def demand.GroundKey.add
   (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
   Result (Option demand.GroundKey)
@@ -184,7 +184,7 @@ def demand.GroundKey.add
                       else ok none
 
 /-- [rwlog_graph::demand::narrow]:
-    Source: 'graph/src/demand.rs', lines 121:0-126:1
+    Source: 'graph/src/demand.rs', lines 126:0-131:1
     Visibility: public -/
 def demand.narrow
   (key : demand.GroundKey) (facts : demand.GroundKey) :
@@ -293,7 +293,7 @@ def plan.activation_from
   plan.permits_activation o key
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
-    Source: 'graph/src/demand.rs', lines 111:4-116:5 -/
+    Source: 'graph/src/demand.rs', lines 116:4-121:5 -/
 def demand.GroundKey.at_port
   (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -304,7 +304,7 @@ def demand.GroundKey.at_port
   | some term => ok (some (port, term))
 
 /-- [rwlog_graph::demand::into_call]:
-    Source: 'graph/src/demand.rs', lines 152:0-154:1
+    Source: 'graph/src/demand.rs', lines 157:0-159:1
     Visibility: public -/
 def demand.into_call
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
@@ -315,7 +315,7 @@ def demand.into_call
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shifted]:
-    Source: 'graph/src/demand.rs', lines 91:4-99:5 -/
+    Source: 'graph/src/demand.rs', lines 96:4-104:5 -/
 def demand.GroundKey.shifted
   (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
   Result (Option (Option (Std.Usize × Std.Usize)))
@@ -330,7 +330,7 @@ def demand.GroundKey.shifted
     | some outer => ok (some (some (outer, term)))
 
 /-- [rwlog_graph::demand::into_hidden_body]:
-    Source: 'graph/src/demand.rs', lines 133:0-141:1
+    Source: 'graph/src/demand.rs', lines 138:0-146:1
     Visibility: public -/
 def demand.into_hidden_body
   (key : demand.GroundKey) (count : Std.Usize) :
@@ -1447,7 +1447,7 @@ def constructors.read_instruction
   Slice.index_usize instructions index
 
 /-- [rwlog_graph::demand::out_of_call]:
-    Source: 'graph/src/demand.rs', lines 156:0-163:1 -/
+    Source: 'graph/src/demand.rs', lines 161:0-168:1 -/
 def demand.out_of_call
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -1457,7 +1457,7 @@ def demand.out_of_call
   demand.GroundKey.add { first, second := none } o
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::unshifted]:
-    Source: 'graph/src/demand.rs', lines 101:4-109:5 -/
+    Source: 'graph/src/demand.rs', lines 106:4-114:5 -/
 def demand.GroundKey.unshifted
   (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -1472,7 +1472,7 @@ def demand.GroundKey.unshifted
     | some outer => ok (some (outer, term))
 
 /-- [rwlog_graph::demand::out_of_hidden_body]:
-    Source: 'graph/src/demand.rs', lines 144:0-149:1 -/
+    Source: 'graph/src/demand.rs', lines 149:0-154:1 -/
 def demand.out_of_hidden_body
   (key : demand.GroundKey) (count : Std.Usize) : Result demand.GroundKey := do
   let o ← demand.GroundKey.unshifted key.first count
@@ -1480,7 +1480,7 @@ def demand.out_of_hidden_body
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shared_at]:
-    Source: 'graph/src/demand.rs', lines 81:4-89:5 -/
+    Source: 'graph/src/demand.rs', lines 86:4-94:5 -/
 def demand.GroundKey.shared_at
   (self : demand.GroundKey) (cell : Option (Std.Usize × Std.Usize)) :
   Result (Option (Std.Usize × Std.Usize))
@@ -1497,7 +1497,7 @@ def demand.GroundKey.shared_at
                        else ok none
 
 /-- [rwlog_graph::demand::common]:
-    Source: 'graph/src/demand.rs', lines 128:0-130:1 -/
+    Source: 'graph/src/demand.rs', lines 133:0-135:1 -/
 def demand.common
   (key : demand.GroundKey) (other : demand.GroundKey) :
   Result demand.GroundKey
@@ -1695,21 +1695,31 @@ def constructors.empty_indexed
   let v ← constructors.empty_from_heads s instructions
   ok (v, catalog1)
 
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
+    Source: 'graph/src/demand.rs', lines 25:4-27:5
+    Visibility: public -/
+def demand.GroundKey.cells
+  (self : demand.GroundKey) :
+  Result ((Option (Std.Usize × Std.Usize)) × (Option (Std.Usize ×
+    Std.Usize)))
+  := do
+  ok (self.first, self.second)
+
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::EMPTY]
-    Source: 'graph/src/demand.rs', lines 173:4-176:6 -/
+    Source: 'graph/src/demand.rs', lines 178:4-181:6 -/
 @[global_simps, irreducible]
 def demand.Slots.EMPTY : demand.Slots :=
   let a := Array.repeat 3#usize 0#usize
   demand.Slots.Known a 0#usize
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::one]:
-    Source: 'graph/src/demand.rs', lines 178:4-183:5 -/
+    Source: 'graph/src/demand.rs', lines 183:4-188:5 -/
 def demand.Slots.one (slot : Std.Usize) : Result demand.Slots := do
   ok (demand.Slots.Known (Array.make 3#usize [ slot, 0#usize, 0#usize ])
     1#usize)
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::is_ground]:
-    Source: 'graph/src/demand.rs', lines 185:4-187:5 -/
+    Source: 'graph/src/demand.rs', lines 190:4-192:5 -/
 def demand.Slots.is_ground (self : demand.Slots) : Result Bool := do
   match self with
   | demand.Slots.Known _ i => match i.val with
@@ -1718,7 +1728,7 @@ def demand.Slots.is_ground (self : demand.Slots) : Result Bool := do
   | demand.Slots.Unknown => ok false
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]: loop body 0:
-    Source: 'graph/src/demand.rs', lines 205:8-217:5 -/
+    Source: 'graph/src/demand.rs', lines 210:8-222:5 -/
 @[rust_loop_body]
 def demand.Slots.union_loop.body
   (added : Array Std.Usize 3#usize) (used : Std.Usize)
@@ -1746,7 +1756,7 @@ def demand.Slots.union_loop.body
   else ok (done (demand.Slots.Known slots count))
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]: loop 0:
-    Source: 'graph/src/demand.rs', lines 205:8-217:5 -/
+    Source: 'graph/src/demand.rs', lines 210:8-222:5 -/
 @[rust_loop]
 def demand.Slots.union_loop
   (slots : Array Std.Usize 3#usize) (count : Std.Usize)
@@ -1759,7 +1769,7 @@ def demand.Slots.union_loop
     (slots, count, index)
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]:
-    Source: 'graph/src/demand.rs', lines 189:4-217:5 -/
+    Source: 'graph/src/demand.rs', lines 194:4-222:5 -/
 def demand.Slots.union
   (self : demand.Slots) (other : demand.Slots) : Result demand.Slots := do
   match self with

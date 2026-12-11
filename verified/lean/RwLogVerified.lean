@@ -15,6 +15,7 @@ import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.Runtime.Guard
 import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
+import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey

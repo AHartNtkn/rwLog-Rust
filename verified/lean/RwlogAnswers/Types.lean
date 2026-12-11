@@ -43,8 +43,17 @@ inductive AnswerError where
 | Malformed : AnswerError
 | Capacity : AnswerError
 
+/-- [rwlog_answers::Answer]
+    Source: 'answers/src/lib.rs', lines 23:0-29:1
+    Visibility: public -/
+structure Answer where
+  width : Std.Usize
+  visible_width : Std.Usize
+  columns : alloc.vec.Vec (Std.Usize × Std.Usize)
+  constraints : alloc.vec.Vec Std.Usize
+
 /-- Trait declaration: [rwlog_answers::assemble::OrderedLocals]
-    Source: 'answers/src/assemble.rs', lines 18:0-20:1 -/
+    Source: 'answers/src/assemble.rs', lines 33:0-35:1 -/
 structure assemble.OrderedLocals (Self : Type _) where
   next_local : Self → Result ((Option (Std.Usize × Std.Usize)) × Self)
 
@@ -60,15 +69,6 @@ structure Draft where
   width : Std.Usize
   terms : Terms
   equations : alloc.vec.Vec (rwlog_term.view.View × rwlog_term.view.View)
-
-/-- [rwlog_answers::Answer]
-    Source: 'answers/src/lib.rs', lines 23:0-29:1
-    Visibility: public -/
-structure Answer where
-  width : Std.Usize
-  visible_width : Std.Usize
-  columns : alloc.vec.Vec (Std.Usize × Std.Usize)
-  constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_answers::columns::JoinAction]
     Source: 'answers/src/columns.rs', lines 48:0-55:1 -/
@@ -99,14 +99,14 @@ inductive columns.Merge where
 | End : columns.Merge
 
 /-- [rwlog_answers::assemble::PortMap]
-    Source: 'answers/src/assemble.rs', lines 99:0-102:1 -/
+    Source: 'answers/src/assemble.rs', lines 114:0-117:1 -/
 @[discriminant isize]
 inductive assemble.PortMap where
 | Hide : Std.Usize → assemble.PortMap
 | Transport : Std.Usize → Std.Usize → assemble.PortMap
 
 /-- [rwlog_answers::assemble::MapPosition]
-    Source: 'answers/src/assemble.rs', lines 104:0-107:1 -/
+    Source: 'answers/src/assemble.rs', lines 119:0-122:1 -/
 structure assemble.MapPosition where
   column : Std.Usize
   constraint : Std.Usize

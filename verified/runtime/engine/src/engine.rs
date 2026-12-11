@@ -474,7 +474,8 @@ impl ComponentGraph for Engine {
 
 impl ActivationSink<Registration, EngineError> for Engine {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
-        self.start_reduction(target, Self::key_answer(key))
+        let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
+        self.start_reduction(target, restriction)
     }
 
     fn equation(&mut self, target: usize, left: TermId, right: TermId) -> Result<(), EngineError> {
@@ -998,9 +999,11 @@ impl Engine {
                 if let Some(row) = output {
                     if enforce_key {
                         let key = self.tables[node].demand.key;
+                        let restriction =
+                            Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
                         self.start_kernel(
                             node,
-                            AnswerJob::start_join(Arc::new(row), Arc::new(Self::key_answer(key))),
+                            AnswerJob::start_join(Arc::new(row), Arc::new(restriction)),
                         )?;
                     } else {
                         self.start_reduction(node, row)?;
@@ -1043,15 +1046,6 @@ impl Engine {
                 }
                 Ok(StepEffect::ReductionReady { candidate })
             }
-        }
-    }
-
-    fn key_answer(key: GroundKey) -> Answer {
-        Answer {
-            width: 0,
-            visible_width: 0,
-            columns: key.bindings().collect(),
-            constraints: Vec::new(),
         }
     }
 

@@ -108,7 +108,7 @@ inductive plan.Instruction where
 | Hide : Std.Usize → Std.Usize → plan.Instruction
 
 /-- [rwlog_graph::demand::Slots]
-    Source: 'graph/src/demand.rs', lines 167:0-170:1 -/
+    Source: 'graph/src/demand.rs', lines 172:0-175:1 -/
 @[discriminant isize]
 inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
