@@ -8,8 +8,8 @@ mod solve;
 
 use rwlog_graph::Arena;
 use rwlog_term::{
-    checks_interned, hop as term_hop, read, take_solved_bindings, Bindings, Equation, Head, Hop,
-    Node, Status, TermId, Unification, View,
+    checks_interned, hop as term_hop, locals, read, take_solved_bindings, Bindings, Equation, Head,
+    Hop, Node, Status, TermId, Unification, View,
 };
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -328,13 +328,45 @@ enum TemplateStage {
     Columns,
 }
 
+#[derive(Default)]
+struct TemplateSlots {
+    seen: HashSet<TermId>,
+    ordered: BinaryHeap<Reverse<(usize, TermId)>>,
+}
+
+impl assemble::OrderedLocals for TemplateSlots {
+    fn next_local(&mut self) -> Option<(usize, usize)> {
+        self.ordered.pop().map(|Reverse(local)| local)
+    }
+}
+
+impl locals::LocalCollector for TemplateSlots {
+    fn visit(&mut self, id: TermId) -> Option<bool> {
+        mark(&mut self.seen, id).ok()
+    }
+
+    fn variable(&mut self, slot: usize, id: TermId) -> bool {
+        if self.ordered.try_reserve(1).is_err() {
+            return false;
+        }
+        self.ordered.push(Reverse((slot, id)));
+        true
+    }
+
+    fn pop(frontier: &mut Vec<TermId>) -> Option<TermId> {
+        frontier.pop()
+    }
+
+    fn reserve_children(frontier: &mut Vec<TermId>) -> bool {
+        frontier.try_reserve(2).is_ok()
+    }
+}
+
 struct Template {
     primitive: Primitive,
     stage: TemplateStage,
     pending: Vec<TermId>,
-    seen: HashSet<TermId>,
-    seen_slots: HashSet<usize>,
-    slots: BinaryHeap<Reverse<usize>>,
+    slots: TemplateSlots,
     draft: Draft,
 }
 
@@ -344,49 +376,23 @@ impl Template {
             primitive,
             stage: TemplateStage::Scan,
             pending,
-            seen: HashSet::new(),
-            seen_slots: HashSet::new(),
-            slots: BinaryHeap::new(),
+            slots: TemplateSlots::default(),
             draft: Draft::default(),
         }
     }
 
-    fn scan(&mut self, term: TermId, arena: &Arena) -> Result<(), AnswerError> {
-        if !mark(&mut self.seen, term)? {
-            return Ok(());
-        }
-        match arena_node(arena, term)? {
-            Node::Var(slot) => {
-                if mark(&mut self.seen_slots, slot)? {
-                    self.slots
-                        .try_reserve(1)
-                        .map_err(|_| AnswerError::Capacity)?;
-                    self.slots.push(Reverse(slot));
-                }
-            }
-            Node::Sym(_) => {}
-            Node::App(left, right) => {
-                push(&mut self.pending, right)?;
-                push(&mut self.pending, left)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn step(mut self, arena: &mut Arena) -> Result<Phase, AnswerError> {
+    fn step(mut self, arena: &Arena) -> Result<Phase, AnswerError> {
         match self.stage {
             TemplateStage::Scan => {
-                if let Some(term) = self.pending.pop() {
-                    self.scan(term, arena)?;
-                } else {
-                    self.stage = TemplateStage::Columns;
+                match locals::step(arena.nodes(), &mut self.pending, &mut self.slots) {
+                    locals::LocalScan::Pending => {}
+                    locals::LocalScan::Done => self.stage = TemplateStage::Columns,
+                    locals::LocalScan::Invalid => return Err(AnswerError::Malformed),
+                    locals::LocalScan::Capacity => return Err(AnswerError::Capacity),
                 }
             }
             TemplateStage::Columns => {
-                if let Some(Reverse(slot)) = self.slots.pop() {
-                    let variable = arena.intern(Node::Var(slot));
-                    push(&mut self.draft.terms.columns, (slot, at(variable, 0)))?;
-                } else {
+                if assemble::emit_local::<CheckedReserve, _>(&mut self.draft, &mut self.slots)? {
                     match self.primitive {
                         Primitive::Domain(term) => {
                             assemble::domain::<CheckedReserve>(&mut self.draft, term)?;

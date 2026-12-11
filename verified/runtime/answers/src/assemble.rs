@@ -15,6 +15,22 @@ pub(crate) fn push<T, Space: Reserve>(items: &mut Vec<T>, item: T) -> Result<(),
     Ok(())
 }
 
+pub(crate) trait OrderedLocals {
+    fn next_local(&mut self) -> Option<(usize, usize)>;
+}
+
+/// Emit one original variable handle in public coordinate order.
+pub(crate) fn emit_local<Space: Reserve, Locals: OrderedLocals>(
+    draft: &mut Draft,
+    locals: &mut Locals,
+) -> Result<bool, AnswerError> {
+    let Some((slot, term)) = locals.next_local() else {
+        return Ok(true);
+    };
+    push::<_, Space>(&mut draft.terms.columns, (slot, at(term, 0)))?;
+    Ok(false)
+}
+
 pub(crate) fn equation<Space: Reserve>(
     draft: &mut Draft,
     left: usize,

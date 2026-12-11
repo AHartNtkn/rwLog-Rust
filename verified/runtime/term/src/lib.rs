@@ -2,6 +2,7 @@
 
 pub mod ground;
 pub mod guard_head;
+pub mod locals;
 mod unify;
 mod view;
 

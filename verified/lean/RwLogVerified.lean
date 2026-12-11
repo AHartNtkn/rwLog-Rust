@@ -27,6 +27,7 @@ import RwLogVerified.Runtime.Sorts.Grouping
 import RwLogVerified.Runtime.Sorts.Projection
 import RwLogVerified.Runtime.Sorts.PreparedProjection
 import RwLogVerified.Runtime.Term.GuardHead
+import RwLogVerified.Runtime.Term.Locals
 import RwLogVerified.Runtime.Term.Unification
 import RwLogVerified.SourceValidation
 import RwLogAnswers.JobMatched

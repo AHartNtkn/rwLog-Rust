@@ -36,7 +36,7 @@ def ShapeAt (nodes : Slice Node) (symbol : Nat → Sym) (width : Nat) (constrain
   | .OverApplied => ∃ f a b c, constraint = .app (.app (.app f a) b) c
   | .Invalid => False
 
-private theorem describe {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {id : Usize} {term : Pat}
+theorem describe {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {id : Usize} {term : Pat}
     (loaded : TermIdAt nodes symbol width id term) :
     ∃ node, nodes.val[id.val]? = some node ∧
       match node with

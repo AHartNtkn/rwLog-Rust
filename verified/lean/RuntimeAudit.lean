@@ -389,3 +389,12 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.PrimitiveDraft.domain_draft_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.domain_draft_exact
+
+/-- info: 'RwLogVerified.Runtime.Term.Locals.step_covers_slots' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.Locals.step_covers_slots
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.drained_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.drained_covers
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.Drained.ordered' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.Drained.ordered

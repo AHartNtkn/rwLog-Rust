@@ -145,6 +145,57 @@ def guard_head.step
         else ok guard_head.GuardShape.Invalid
       else ok guard_head.GuardShape.Invalid
 
+/-- [rwlog_term::locals::step]:
+    Source: 'term/src/locals.rs', lines 19:0-49:1
+    Visibility: public -/
+def locals.step
+  {Slots : Type _} (LocalCollectorInst : locals.LocalCollector Slots)
+  (nodes : Slice view.Node) (frontier : alloc.vec.Vec Std.Usize)
+  (collector : Slots) :
+  Result (locals.LocalScan × (alloc.vec.Vec Std.Usize) × Slots)
+  := do
+  let (o, frontier1) ← LocalCollectorInst.pop frontier
+  match o with
+  | none => ok (locals.LocalScan.Done, frontier1, collector)
+  | some id =>
+    let (o1, collector1) ← LocalCollectorInst.visit collector id
+    match o1 with
+    | none => ok (locals.LocalScan.Capacity, frontier1, collector1)
+    | some b =>
+      if b
+      then
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            view.Node) nodes id
+        match o2 with
+        | none => ok (locals.LocalScan.Invalid, frontier1, collector1)
+        | some n =>
+          match n with
+          | view.Node.Var slot =>
+            let (b1, collector2) ←
+              LocalCollectorInst.«variable» collector1 slot id
+            if b1
+            then ok (locals.LocalScan.Pending, frontier1, collector2)
+            else ok (locals.LocalScan.Capacity, frontier1, collector2)
+          | view.Node.Sym _ =>
+            ok (locals.LocalScan.Pending, frontier1, collector1)
+          | view.Node.App left right =>
+            if left < id
+            then
+              if right < id
+              then
+                let (b1, frontier2) ←
+                  LocalCollectorInst.reserve_children frontier1
+                if b1
+                then
+                  let frontier3 ← alloc.vec.Vec.push frontier2 right
+                  let frontier4 ← alloc.vec.Vec.push frontier3 left
+                  ok (locals.LocalScan.Pending, frontier4, collector1)
+                else ok (locals.LocalScan.Capacity, frontier2, collector1)
+              else ok (locals.LocalScan.Invalid, frontier1, collector1)
+            else ok (locals.LocalScan.Invalid, frontier1, collector1)
+      else ok (locals.LocalScan.Pending, frontier1, collector1)
+
 /-- [rwlog_term::unify::take_last]:
     Source: 'term/src/unify.rs', lines 7:0-16:1 -/
 def unify.take_last

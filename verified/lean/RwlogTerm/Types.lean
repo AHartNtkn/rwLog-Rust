@@ -88,6 +88,27 @@ inductive guard_head.GuardShape where
 | OverApplied : guard_head.GuardShape
 | Invalid : guard_head.GuardShape
 
+/-- Trait declaration: [rwlog_term::locals::LocalCollector]
+    Source: 'term/src/locals.rs', lines 5:0-10:1
+    Visibility: public -/
+structure locals.LocalCollector (Self : Type _) where
+  visit : Self → Std.Usize → Result ((Option Bool) × Self)
+  «variable» : Self → Std.Usize → Std.Usize → Result (Bool × Self)
+  pop : alloc.vec.Vec Std.Usize → Result ((Option Std.Usize) ×
+    (alloc.vec.Vec Std.Usize))
+  reserve_children : alloc.vec.Vec Std.Usize → Result (Bool × (alloc.vec.Vec
+    Std.Usize))
+
+/-- [rwlog_term::locals::LocalScan]
+    Source: 'term/src/locals.rs', lines 12:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive locals.LocalScan where
+| Pending : locals.LocalScan
+| Done : locals.LocalScan
+| Invalid : locals.LocalScan
+| Capacity : locals.LocalScan
+
 /-- [rwlog_term::unify::Status]
     Source: 'term/src/unify.rs', lines 19:0-24:1
     Visibility: public -/

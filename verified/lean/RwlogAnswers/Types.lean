@@ -43,6 +43,11 @@ inductive AnswerError where
 | Malformed : AnswerError
 | Capacity : AnswerError
 
+/-- Trait declaration: [rwlog_answers::assemble::OrderedLocals]
+    Source: 'answers/src/assemble.rs', lines 18:0-20:1 -/
+structure assemble.OrderedLocals (Self : Type _) where
+  next_local : Self → Result ((Option (Std.Usize × Std.Usize)) × Self)
+
 /-- [rwlog_answers::Terms]
     Source: 'answers/src/lib.rs', lines 228:0-231:1 -/
 structure Terms where

@@ -45,8 +45,35 @@ def «at»
   (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
   ok { term, offset }
 
+/-- [rwlog_answers::assemble::emit_local]:
+    Source: 'answers/src/assemble.rs', lines 23:0-32:1 -/
+def assemble.emit_local
+  {Space : Type _} {Locals : Type _} (ReserveInst : assemble.Reserve Space)
+  (OrderedLocalsInst : assemble.OrderedLocals Locals) (draft : Draft)
+  (locals : Locals) :
+  Result ((core.result.Result Bool AnswerError) × Draft × Locals)
+  := do
+  let (o, locals1) ← OrderedLocalsInst.next_local locals
+  match o with
+  | none => ok (core.result.Result.Ok true, draft, locals1)
+  | some p =>
+    let (slot, term) := p
+    let v ← «at» term 0#usize
+    let (r, v1) ← assemble.push ReserveInst draft.terms.columns (slot, v)
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok false,
+        { draft with terms := { draft.terms with columns := v1 } }, locals1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Bool (core.convert.FromSame AnswerError) residual
+      ok (r1, { draft with terms := { draft.terms with columns := v1 } },
+        locals1)
+
 /-- [rwlog_answers::assemble::equation]:
-    Source: 'answers/src/assemble.rs', lines 18:0-33:1 -/
+    Source: 'answers/src/assemble.rs', lines 34:0-49:1 -/
 def assemble.equation
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (left : Std.Usize) (right : Std.Usize) (left_width : Option Std.Usize)
@@ -80,7 +107,7 @@ def assemble.equation
     ok (r1, draft)
 
 /-- [rwlog_answers::assemble::domain]:
-    Source: 'answers/src/assemble.rs', lines 35:0-40:1 -/
+    Source: 'answers/src/assemble.rs', lines 51:0-56:1 -/
 def assemble.domain
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
   (condition : Std.Usize) :
@@ -176,7 +203,7 @@ def columns.select_join
         { position with left_constraint := i })
 
 /-- [rwlog_answers::assemble::join]:
-    Source: 'answers/src/assemble.rs', lines 44:0-80:1 -/
+    Source: 'answers/src/assemble.rs', lines 60:0-96:1 -/
 def assemble.join
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (left : Answer)
   (right : Answer) (position : columns.JoinPosition) (draft : Draft) :
