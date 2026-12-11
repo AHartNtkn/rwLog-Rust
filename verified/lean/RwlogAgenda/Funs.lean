@@ -258,8 +258,144 @@ def candidates.append_index
     else let bucket1 ← alloc.vec.Vec.push bucket row
          ok (true, bucket1)
 
+/-- [rwlog_agenda::queue::schedule]:
+    Source: 'agenda/src/queue.rs', lines 34:0-47:1
+    Visibility: public -/
+def queue.schedule
+  {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
+  (queue.Ticketed T)) (storage : Storage) (allocated : Std.U64) (work : T) :
+  Result ((Option Std.U64) × Storage)
+  := do
+  let o ← lift (U64.checked_add allocated 1#u64)
+  match o with
+  | none => ok (none, storage)
+  | some _ =>
+    let storage1 ←
+      FifoStorageTicketedInst.append storage ({ ticket := allocated, work } :
+        queue.Ticketed T)
+    ok (o, storage1)
+
+/-- [rwlog_agenda::resume_prefix]:
+    Source: 'agenda/src/lib.rs', lines 67:0-77:1
+    Visibility: public -/
+def resume_prefix
+  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
+  if next >= limit
+  then ok none
+  else
+    let after ← next + 1#usize
+    if after < limit
+    then ok (some after)
+    else ok none
+
+/-- [rwlog_agenda::delivery::wake_reader]:
+    Source: 'agenda/src/delivery.rs', lines 143:0-165:1
+    Visibility: public -/
+def delivery.wake_reader
+  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
+  (rows : Std.Usize) (next : Std.Usize) (limit : Std.Usize) :
+  Result ((core.result.Result delivery.Woken delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)))
+  := do
+  if next >= limit
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+  else
+    let i := alloc.vec.Vec.len readers
+    if limit > i
+    then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
+    else
+      let successor ← resume_prefix next limit
+      let (reader, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          (delivery.Reader Route)) readers next
+      if reader.queued
+      then
+        let readers1 := index_mut_back reader
+        ok (core.result.Result.Ok { armed := false, successor }, readers1)
+      else
+        if reader.next >= rows
+        then
+          let readers1 := index_mut_back reader
+          ok (core.result.Result.Ok { armed := false, successor }, readers1)
+        else
+          let readers1 := index_mut_back { reader with queued := true }
+          ok (core.result.Result.Ok { armed := true, successor }, readers1)
+
+/-- [rwlog_agenda::delivery::service_wake]:
+    Source: 'agenda/src/delivery.rs', lines 18:0-37:1
+    Visibility: public -/
+def delivery.service_wake
+  {Route : Type _} {Work : Type _} {Queue : Type _} (WakeWorkInst :
+  delivery.WakeWork Work) (queueFifoQueueTicketedInst : queue.Fifo Queue
+  (queue.Ticketed Work)) (readers : alloc.vec.Vec (delivery.Reader Route))
+  (rows : Std.Usize) (source : Std.Usize) (next : Std.Usize)
+  (limit : Std.Usize) (pending : Queue) (ticket : Std.U64) :
+  Result ((core.result.Result delivery.Woken delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)) × Queue × Std.U64)
+  := do
+  let (r, readers1) ← delivery.wake_reader readers rows next limit
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val.armed
+    then
+      let t ← WakeWorkInst.consume source next
+      let (o, pending1) ←
+        queue.schedule queueFifoQueueTicketedInst pending ticket t
+      let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        match val.successor with
+        | none => ok (core.result.Result.Ok val, readers1, pending1, val1)
+        | some after =>
+          let t1 ← WakeWorkInst.wake source after limit
+          let (o1, pending2) ←
+            queue.schedule queueFifoQueueTicketedInst pending1 val1 t1
+          let r2 ←
+            core.option.Option.ok_or o1 delivery.DeliveryError.Capacity
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            ok (core.result.Result.Ok val, readers1, pending2, val2)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                delivery.Woken (core.convert.FromSame delivery.DeliveryError)
+                residual
+            ok (r3, readers1, pending2, val1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            delivery.Woken (core.convert.FromSame delivery.DeliveryError)
+            residual
+        ok (r2, readers1, pending1, ticket)
+    else
+      match val.successor with
+      | none => ok (core.result.Result.Ok val, readers1, pending, ticket)
+      | some after =>
+        let t ← WakeWorkInst.wake source after limit
+        let (o, pending1) ←
+          queue.schedule queueFifoQueueTicketedInst pending ticket t
+        let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok val, readers1, pending1, val1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              delivery.Woken (core.convert.FromSame delivery.DeliveryError)
+              residual
+          ok (r2, readers1, pending1, ticket)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        delivery.Woken (core.convert.FromSame delivery.DeliveryError) residual
+    ok (r1, readers1, pending, ticket)
+
 /-- [rwlog_agenda::delivery::register]:
-    Source: 'agenda/src/delivery.rs', lines 26:0-50:1
+    Source: 'agenda/src/delivery.rs', lines 54:0-78:1
     Visibility: public -/
 def delivery.register
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -284,7 +420,7 @@ def delivery.register
         { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
 
 /-- [rwlog_agenda::delivery::commit_publication]:
-    Source: 'agenda/src/delivery.rs', lines 66:0-105:1
+    Source: 'agenda/src/delivery.rs', lines 94:0-133:1
     Visibility: public -/
 def delivery.commit_publication
   {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
@@ -323,52 +459,6 @@ def delivery.commit_publication
           publication := delivery.Publication.Duplicate
         }, rows, leaf)
 
-/-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 67:0-77:1
-    Visibility: public -/
-def resume_prefix
-  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
-  if next >= limit
-  then ok none
-  else
-    let after ← next + 1#usize
-    if after < limit
-    then ok (some after)
-    else ok none
-
-/-- [rwlog_agenda::delivery::wake_reader]:
-    Source: 'agenda/src/delivery.rs', lines 115:0-137:1
-    Visibility: public -/
-def delivery.wake_reader
-  {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
-  (rows : Std.Usize) (next : Std.Usize) (limit : Std.Usize) :
-  Result ((core.result.Result delivery.Woken delivery.DeliveryError) ×
-    (alloc.vec.Vec (delivery.Reader Route)))
-  := do
-  if next >= limit
-  then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
-  else
-    let i := alloc.vec.Vec.len readers
-    if limit > i
-    then ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers)
-    else
-      let successor ← resume_prefix next limit
-      let (reader, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-          (delivery.Reader Route)) readers next
-      if reader.queued
-      then
-        let readers1 := index_mut_back reader
-        ok (core.result.Result.Ok { armed := false, successor }, readers1)
-      else
-        if reader.next >= rows
-        then
-          let readers1 := index_mut_back reader
-          ok (core.result.Result.Ok { armed := false, successor }, readers1)
-        else
-          let readers1 := index_mut_back { reader with queued := true }
-          ok (core.result.Result.Ok { armed := true, successor }, readers1)
-
 /-- [rwlog_agenda::consume_cursor]:
     Source: 'agenda/src/lib.rs', lines 18:0-28:1
     Visibility: public -/
@@ -381,7 +471,7 @@ def consume_cursor
     ok (some { row := next, next := after, more := (after < length) })
 
 /-- [rwlog_agenda::delivery::consume_reader]:
-    Source: 'agenda/src/delivery.rs', lines 146:0-168:1
+    Source: 'agenda/src/delivery.rs', lines 174:0-196:1
     Visibility: public -/
 def delivery.consume_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -555,23 +645,6 @@ def publication.next_cell
         (publication.PublishPhase.Constraint i2))
     else ok (publication.KeyStep.Skip publication.PublishPhase.Finish)
   | publication.PublishPhase.Finish => ok publication.KeyStep.Finish
-
-/-- [rwlog_agenda::queue::schedule]:
-    Source: 'agenda/src/queue.rs', lines 34:0-47:1
-    Visibility: public -/
-def queue.schedule
-  {T : Type _} {Storage : Type _} (FifoStorageTicketedInst : queue.Fifo Storage
-  (queue.Ticketed T)) (storage : Storage) (allocated : Std.U64) (work : T) :
-  Result ((Option Std.U64) × Storage)
-  := do
-  let o ← lift (U64.checked_add allocated 1#u64)
-  match o with
-  | none => ok (none, storage)
-  | some _ =>
-    let storage1 ←
-      FifoStorageTicketedInst.append storage ({ ticket := allocated, work } :
-        queue.Ticketed T)
-    ok (o, storage1)
 
 /-- [rwlog_agenda::queue::dispatch]:
     Source: 'agenda/src/queue.rs', lines 50:0-65:1

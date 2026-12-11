@@ -5,7 +5,8 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::delivery::{
-    consume_reader, register, wake_reader, DeliveryError, Publication as Published, Reader,
+    consume_reader, register, service_wake, DeliveryError, Publication as Published, Reader,
+    WakeWork,
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
@@ -257,6 +258,20 @@ enum Work {
     },
     Reduce(Reduction),
     Join(JoinWork),
+}
+
+impl WakeWork for Work {
+    fn consume(source: usize, reader: usize) -> Self {
+        Self::Agenda(TaskTag::Consume { source, reader })
+    }
+
+    fn wake(source: usize, next: usize, limit: usize) -> Self {
+        Self::Agenda(TaskTag::Wake {
+            source,
+            next,
+            limit,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -791,20 +806,15 @@ impl Engine {
             .tables
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
-        let outcome = wake_reader(&mut table.readers, table.rows.len(), next, limit)?;
-        if outcome.armed {
-            self.enqueue(TaskTag::Consume {
-                source,
-                reader: next,
-            })?;
-        }
-        if let Some(after) = outcome.successor {
-            self.enqueue(TaskTag::Wake {
-                source,
-                next: after,
-                limit,
-            })?;
-        }
+        let outcome = service_wake(
+            &mut table.readers,
+            table.rows.len(),
+            source,
+            next,
+            limit,
+            &mut self.pending,
+            &mut self.next_ticket,
+        )?;
         Ok(StepEffect::Woke {
             armed: outcome.armed,
         })

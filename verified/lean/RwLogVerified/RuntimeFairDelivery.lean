@@ -1,0 +1,316 @@
+import RwLogVerified.RuntimeDeliveryInvariant
+import RwLog.Runtime.ScopedFairService
+
+/-! The native queue and reader receipts justify fair service of one
+registered producer/reader pair across the full runtime agenda. -/
+
+namespace RwLogVerified.RuntimeDeliveryInvariant
+
+open Aeneas Aeneas.Std Result alloc.vec rwlog_agenda
+open RwLog.Runtime DeliveryInvariant SchedulerInvariant
+open RuntimeDelivery
+
+private def cursorView {Route : Type} (reader : Reader Route) : Cursor :=
+  ⟨reader.next.val, reader.queued⟩
+
+private theorem raw_cursor {Route : Type} (rows source : Nat) (readers : Vec (Reader Route))
+    (pending : List GlobalJob) (index : Nat) (seen : Cursor)
+    (observed : (snapshot rows readers.val source pending).readers index = some seen) :
+    ∃ raw, readers.val[index]? = some raw ∧ cursorView raw = seen := by
+  change readers.val[index]?.map cursorView = some seen at observed
+  cases read : readers.val[index]? with
+  | none => simp [read] at observed
+  | some raw => exact ⟨raw, rfl, by simpa [read] using observed⟩
+
+private theorem snapshot_cursor {Route : Type} (rows source : Nat) (readers : Vec (Reader Route))
+    (pending : List GlobalJob) (index : Nat) (raw : Reader Route) (read : readers.val[index]? = some raw) :
+    (snapshot rows readers.val source pending).readers index = some (cursorView raw) := by
+  change readers.val[index]?.map cursorView = some (cursorView raw)
+  simp [read]
+
+private def wakes (source next limit : Nat) (record : delivery.Woken) : List GlobalJob :=
+  (if record.armed then [some (source, .consume next)] else []) ++
+  (record.successor.toList.map fun after => some (source, .wake after.val limit))
+
+structure WakeWorkAt {Work : Type} (construct : delivery.WakeWork Work)
+    (project : Work → GlobalJob) : Prop where
+  consume : ∀ source reader, construct.consume source reader ⦃ work =>
+    project work = some (source.val, .consume reader.val) ⦄
+  wake : ∀ source next limit, construct.wake source next limit ⦃ work =>
+    project work = some (source.val, .wake next.val limit.val) ⦄
+
+def WakeServiceAt {Route Work Queue : Type} (readers : Vec (Reader Route)) (rows source next limit : Usize)
+    (view : Queue → List (queue.Ticketed Work)) (project : Work → GlobalJob) (pending : Queue)
+    (out : Fallible delivery.Woken delivery.DeliveryError × Vec (Reader Route) × Queue × U64) : Prop :=
+  match out.1 with
+  | .Err _ => True
+  | .Ok record => WakeAt readers rows next limit (.Ok record, out.2.1) ∧
+      (view out.2.2.1).map (fun entry => project entry.work) =
+      (view pending).map (fun entry => project entry.work) ++ wakes source.val next.val limit.val record
+
+/-- The live wake changes the reader and appends exactly its reader and
+scanner successors in the order used by the FIFO service proof. -/
+theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.WakeWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (readers : Vec (Reader Route)) (rows source next limit : Usize) (pending : Queue) (ticket : U64) :
+    delivery.service_wake construct queueLaw readers rows source next limit pending ticket ⦃ out =>
+      WakeServiceAt readers rows source next limit view project pending out ⦄ := by
+  unfold delivery.service_wake
+  step with wake_reader_spec readers rows next limit as ⟨outcome, installed, receipt⟩
+  cases outcome with
+  | Err _ =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+  | Ok record =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    split
+    · rename_i armed
+      step with constructs.consume source next as ⟨consume, consumeTag⟩
+      step with schedule_projection_spec queueLaw view law project pending ticket consume as ⟨t1, q1, scheduled⟩
+      cases t1 with
+      | none =>
+        simp [core.option.Option.ok_or,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+      | some issued =>
+        simp only [core.option.Option.ok_or, Std.bind_ok]
+        split
+        · rename_i done
+          rw [WP.spec_ok]
+          exact ⟨receipt, by simpa [wakes, armed, done, consumeTag] using scheduled⟩
+        · rename_i after more
+          step with constructs.wake source after limit as ⟨wake, wakeTag⟩
+          step with schedule_projection_spec queueLaw view law project q1 issued wake as ⟨t2, q2, scanner⟩
+          cases t2 with
+          | none =>
+            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+          | some resumed =>
+            simp only [Std.bind_ok, WP.spec_ok]
+            refine ⟨receipt, ?_⟩
+            simpa [scheduled, wakes, armed, more, consumeTag, wakeTag, List.append_assoc] using scanner
+    · rename_i idle
+      split
+      · rename_i done
+        simp [WakeServiceAt, WP.spec_ok, wakes, idle, done, receipt]
+      · rename_i after more
+        step with constructs.wake source after limit as ⟨wake, wakeTag⟩
+        step with schedule_projection_spec queueLaw view law project pending ticket wake as ⟨t1, q1, scanner⟩
+        cases t1 with
+        | none =>
+          simp [core.option.Option.ok_or,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, WP.spec_ok]
+        | some resumed =>
+          simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
+          exact ⟨receipt, by simpa [wakes, idle, more, wakeTag] using scanner⟩
+
+theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.WakeWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (readers : Vec (Reader Route)) (rows source next limit : Usize) (pending : Queue) (ticket : U64)
+    (healthy : Healthy (snapshot rows.val readers.val source.val
+      (some (source.val, .wake next.val limit.val) :: (view pending).map (fun entry => project entry.work)))) :
+    delivery.service_wake construct queueLaw readers rows source next limit pending ticket ⦃ out =>
+      ∀ record, out.1 = .Ok record →
+        Healthy (snapshot rows.val out.2.1.val source.val
+          ((view out.2.2.1).map (fun entry => project entry.work))) ⦄ := by
+  apply WP.spec_mono (service_wake_spec construct project constructs queueLaw view law readers rows source next limit pending ticket)
+  rintro ⟨outcome, after, queued, issued⟩ checked record produced
+  change outcome = .Ok record at produced
+  subst outcome
+  obtain ⟨receipt, successors⟩ := checked
+  change (view queued).map (fun entry => project entry.work) =
+    (view pending).map (fun entry => project entry.work) ++ wakes source.val next.val limit.val record at successors
+  change Healthy (snapshot rows.val after.val source.val ((view queued).map (fun entry => project entry.work)))
+  rw [successors]
+  exact woke_healthy source.val rows next limit readers after _ record receipt healthy
+
+/-- The concrete adapter observations left by successful live operations.
+The receipts are the postconditions of extracted calls. Only the snapshot
+and storage projection laws cross the native storage boundary. -/
+structure NativeReaderRun {Route Row : Type} (source : Nat) (index : Usize)
+    (readers : Nat → Vec (Reader Route)) (rows : Nat → Vec Row)
+    (pending : Nat → List GlobalJob) (offered : Nat → Option GlobalJob) : Prop where
+  fifo : Continues pending offered
+  healthy : ∀ clock, Healthy (snapshot (rows clock).val.length (readers clock).val source (pending clock))
+  row_append : ∀ clock, ∃ added, (rows (clock + 1)).val = (rows clock).val ++ added
+  consume : ∀ clock, offered clock = some (some (source, .consume index.val)) →
+    ∃ debt receipt, ConsumeAt (readers clock) (rows clock).len index debt (.Ok receipt, readers (clock + 1))
+  frame : ∀ clock, offered clock ≠ some (some (source, .consume index.val)) →
+    ∀ old, (readers clock).val[index.val]? = some old →
+      ∃ after, (readers (clock + 1)).val[index.val]? = some after ∧ after.next = old.next ∧ after.route = old.route
+  wake : ∀ clock next limit, offered clock = some (some (source, .wake next limit)) →
+    ∃ low high : Usize, ∃ receipt tail,
+      low.val = next ∧ high.val = limit ∧
+      pending clock = some (source, .wake next limit) :: tail ∧
+      WakeAt (readers clock) (rows clock).len low high (.Ok receipt, readers (clock + 1)) ∧
+      pending (clock + 1) = tail ++ wakes source next limit receipt
+
+variable {Route Row : Type} {source : Nat} {index : Usize}
+variable {readers : Nat → Vec (Reader Route)} {rows : Nat → Vec Row}
+variable {pending : Nat → List GlobalJob} {offered : Nat → Option GlobalJob}
+
+private theorem wake_arms {clock next limit : Nat} {receipt : delivery.Woken} {tail : List GlobalJob}
+    {low high : Usize} (lo : low.val = next)
+    (native : WakeAt (readers clock) (rows clock).len low high (.Ok receipt, readers (clock + 1)))
+    (before : pending clock = some (source, .wake next limit) :: tail)
+    (after : pending (clock + 1) = tail ++ wakes source next limit receipt)
+    (healthy : Healthy (snapshot (rows clock).val.length (readers clock).val source (pending clock)))
+    (cursor : Cursor)
+    (located : (snapshot (rows clock).val.length (readers clock).val source (pending clock)).readers next = some cursor)
+    (unread : cursor.next < (rows clock).val.length) :
+    some (source, .consume next) ∈ pending (clock + 1) := by
+  obtain ⟨_, _, ⟨old, stored, armed, _⟩, _⟩ := native
+  rw [lo] at stored
+  have exactView := snapshot_cursor (rows clock).val.length source (readers clock) (pending clock)
+    next old stored
+  have equal := Option.some.inj (exactView.symm.trans located)
+  subst cursor
+  have remaining : old.next.val < (rows clock).val.length := unread
+  cases queued : old.queued
+  · have fires : receipt.armed = true := by simpa [queued, remaining] using armed
+    rw [after]
+    exact List.mem_append.mpr (Or.inr (by simp [wakes, fires]))
+  · have waiting := (healthy next (cursorView old) exactView).2.1 queued
+    change some (source, .consume next) ∈ pending clock at waiting
+    rw [before, List.mem_cons] at waiting
+    rw [after]
+    exact List.mem_append.mpr (Or.inl (waiting.resolve_left (by intro e; cases e)))
+
+/-- A successful wake and consume on the native cursor suffice for the
+pure reader-service obligations. Unrelated work never removes that reader. -/
+theorem NativeReaderRun.toReaderTrace
+    (run : NativeReaderRun source index readers rows pending offered) :
+    ReaderTrace source index.val
+      (fun clock => snapshot (rows clock).val.length (readers clock).val source (pending clock))
+      pending offered := by
+  refine ⟨run.fifo, run.healthy, fun _ => rfl, ?_, ?_, ?_, ?_⟩
+  · intro clock
+    obtain ⟨added, rowsEq⟩ := run.row_append clock
+    change (rows clock).val.length ≤ (rows (clock + 1)).val.length
+    rw [rowsEq, List.length_append]
+    omega
+  · intro clock old stored
+    obtain ⟨raw, rawAt, rfl⟩ := raw_cursor _ _ _ _ _ _ stored
+    by_cases consumes : offered clock = some (some (source, .consume index.val))
+    · obtain ⟨debt, receipt, native⟩ := run.consume clock consumes
+      obtain ⟨_, previous, atPrevious, _, _, _, advanced, _, changed⟩ := native
+      have same := Option.some.inj (atPrevious.symm.trans rawAt)
+      subst previous
+      let next := { raw with next := receipt.position.next, queued := receipt.position.more }
+      have nextAt : (readers (clock + 1)).val[index.val]? = some next := by
+        rw [changed, List.getElem?_set_self (List.getElem?_eq_some_iff.mp rawAt).1]
+      exact ⟨cursorView next, snapshot_cursor _ _ _ _ _ next nextAt, fun _ => advanced, fun never => (never consumes).elim⟩
+    · obtain ⟨next, nextAt, same, _⟩ := run.frame clock consumes raw rawAt
+      exact ⟨cursorView next, snapshot_cursor _ _ _ _ _ next nextAt, fun e => (consumes e).elim,
+        fun _ => congrArg UScalar.val same⟩
+  · intro clock next limit observed suffix
+    obtain ⟨lo, hi, receipt, tail, low, high, _, native, after⟩ := run.wake clock next limit observed
+    have later := native.2.2.2
+    cases choice : receipt.successor with
+    | none =>
+      rw [choice, low, high] at later
+      omega
+    | some resumed =>
+      rw [choice, low, high] at later
+      rw [after]
+      exact List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inr (by simp [choice, later.1]))))
+  · intro clock limit old observed present unread
+    obtain ⟨lo, hi, receipt, tail, low, high, before, native, after⟩ :=
+      run.wake clock index.val limit observed
+    exact wake_arms low native before after (run.healthy clock) old present unread
+
+private theorem grow_row {source : Nat} {index : Usize}
+    (run : NativeReaderRun source index readers rows pending offered) {clock delta slot : Nat}
+    {payload : Row} (visible : (rows clock).val[slot]? = some payload) :
+    (rows (clock + delta)).val[slot]? = some payload := by
+  induction delta with
+  | zero => exact visible
+  | succ delta ih =>
+    obtain ⟨added, exactRows⟩ := run.row_append (clock + delta)
+    simp only [Nat.add_assoc] at exactRows
+    rw [exactRows, List.getElem?_append_left (List.getElem?_eq_some_iff.mp ih).1]
+    exact ih
+
+private theorem preserves_route (run : NativeReaderRun source index readers rows pending offered)
+    {clock delta : Nat} {initial : Reader Route} (registered : (readers clock).val[index.val]? = some initial) :
+    ∃ current, (readers (clock + delta)).val[index.val]? = some current ∧ current.route = initial.route := by
+  induction delta with
+  | zero => exact ⟨initial, registered, rfl⟩
+  | succ delta ih =>
+    obtain ⟨previous, before, same⟩ := ih
+    by_cases consumes : offered (clock + delta) = some (some (source, .consume index.val))
+    · obtain ⟨_, receipt, native⟩ := run.consume (clock + delta) consumes
+      obtain ⟨_, actual, old, _, _, _, _, _, changed⟩ := native
+      have equal := Option.some.inj (old.symm.trans before)
+      subst actual
+      let current := {previous with next := receipt.position.next, queued := receipt.position.more}
+      refine ⟨current, ?_, same⟩
+      change (readers ((clock + delta) + 1)).val[index.val]? = some current
+      rw [changed, List.getElem?_set_self (List.getElem?_eq_some_iff.mp before).1]
+    · obtain ⟨current, atNow, _, exactRoute⟩ := run.frame (clock + delta) consumes previous before
+      exact ⟨current, atNow, exactRoute.trans same⟩
+
+/-- Actual indexed consume selects exactly the retained row and the
+registered route, after finite continued native service. -/
+theorem NativeReaderRun.retained_payload_is_serviced
+    (run : NativeReaderRun source index readers rows pending offered)
+    {clock slot : Nat} {payload : Row} {initial : Reader Route}
+    (registered : (readers clock).val[index.val]? = some initial)
+    (visible : (rows clock).val[slot]? = some payload)
+    (unread : initial.next.val ≤ slot) :
+    ∃ (event : Nat) (receipt : delivery.Consumed) (route : Route), clock ≤ event ∧
+      offered event = some (some (source, .consume index.val)) ∧
+      receipt.position.row.val = slot ∧
+      (rows event).val[receipt.position.row.val]? = some payload ∧
+      (readers event).val[index.val]?.map delivery.Reader.route = some route ∧
+      (readers (event + 1)).val[index.val]?.map delivery.Reader.route = some route ∧ route = initial.route ∧
+      ∃ debt, ConsumeAt (readers event) (rows event).len index debt (.Ok receipt, readers (event + 1)) := by
+  have trace := run.toReaderTrace
+  have atStart := snapshot_cursor (rows clock).val.length source (readers clock) (pending clock)
+    index.val initial registered
+  obtain ⟨event, prior, after, stored, exactSlot, consumes⟩ :=
+    trace.retained_row_serviced atStart unread (List.getElem?_eq_some_iff.mp visible).1
+  obtain ⟨debt, receipt, native⟩ := run.consume event consumes
+  have raw := native
+  obtain ⟨_, old, atOld, _, _, rowEq, _, _, _⟩ := raw
+  have decoded := snapshot_cursor (rows event).val.length source (readers event) (pending event)
+    index.val old atOld
+  have equal := Option.some.inj (decoded.symm.trans stored)
+  subst prior
+  have indexEq : receipt.position.row.val = slot := (congrArg UScalar.val rowEq).trans exactSlot
+  have available := grow_row run (delta := event - clock) visible
+  rw [Nat.add_sub_of_le after] at available
+  obtain ⟨nativeRow, route, _, before, afterRoute⟩ :=
+    consumed_payload (readers event) (readers (event + 1)) (rows event) index debt receipt native
+  obtain ⟨current, currentAt, originalRoute⟩ := preserves_route run (delta := event - clock) registered
+  rw [Nat.add_sub_of_le after] at currentAt
+  rw [currentAt] at before
+  have kept : route = initial.route := (Option.some.inj before).symm.trans originalRoute
+  exact ⟨event, receipt, route, after, consumes, indexEq, indexEq.symm ▸ available,
+    by simpa [currentAt] using (congrArg some (Option.some.inj before)), afterRoute, kept, debt, native⟩
+
+/-- A whole prefix has a common service horizon, even if the producer
+publishes more rows during that interval. -/
+theorem NativeReaderRun.retained_prefix_is_serviced
+    (run : NativeReaderRun source index readers rows pending offered)
+    {clock limit : Nat} {initial : Reader Route}
+    (registered : (readers clock).val[index.val]? = some initial)
+    (retained : limit ≤ (rows clock).val.length) :
+    ∃ later current, clock ≤ later ∧
+      (readers later).val[index.val]? = some current ∧ current.route = initial.route ∧
+      limit ≤ current.next.val := by
+  have starting := snapshot_cursor (rows clock).val.length source (readers clock) (pending clock)
+    index.val initial registered
+  obtain ⟨later, view, after, readView, drained⟩ := run.toReaderTrace.prefix_drains starting retained
+  obtain ⟨current, readCurrent, decoded⟩ :=
+    raw_cursor (rows later).val.length source (readers later) (pending later) index.val view readView
+  obtain ⟨framed, sameReader, sameRoute⟩ := preserves_route run (delta := later - clock) registered
+  rw [Nat.add_sub_of_le after] at sameReader
+  have same : framed = current := Option.some.inj (sameReader.symm.trans readCurrent)
+  subst framed
+  rw [← decoded] at drained
+  exact ⟨later, current, after, readCurrent, sameRoute, drained⟩
+
+end RwLogVerified.RuntimeDeliveryInvariant

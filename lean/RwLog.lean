@@ -7,4 +7,5 @@ import RwLog.Optimized.SortDecision
 import RwLog.Runtime.ConstructorSummary
 import RwLog.Runtime.JoinIndex
 import RwLog.Runtime.ScopedEngineCorrect
+import RwLog.Runtime.ScopedFairService
 import RwLog.Runtime.ScopedPublication

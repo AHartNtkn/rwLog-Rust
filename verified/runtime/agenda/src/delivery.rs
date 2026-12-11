@@ -1,11 +1,39 @@
 //! Local mutations for the scheduler's retained rows and reader prefixes.
 
+use crate::queue::{schedule, Fifo, Ticketed};
 use crate::{consume_cursor, resume_prefix, CursorStep, Outstanding};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeliveryError {
     Invalid,
     Capacity,
+}
+
+pub trait WakeWork: Sized {
+    fn consume(source: usize, reader: usize) -> Self;
+    fn wake(source: usize, next: usize, limit: usize) -> Self;
+}
+
+/// Apply one wake and schedule the reader and scanner successors in FIFO order.
+pub fn service_wake<Route, Work: WakeWork, Queue: Fifo<Ticketed<Work>>>(
+    readers: &mut Vec<Reader<Route>>,
+    rows: usize,
+    source: usize,
+    next: usize,
+    limit: usize,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Result<Woken, DeliveryError> {
+    let outcome = wake_reader(readers, rows, next, limit)?;
+    if outcome.armed {
+        *ticket = schedule(pending, *ticket, Work::consume(source, next))
+            .ok_or(DeliveryError::Capacity)?;
+    }
+    if let Some(after) = outcome.successor {
+        *ticket = schedule(pending, *ticket, Work::wake(source, after, limit))
+            .ok_or(DeliveryError::Capacity)?;
+    }
+    Ok(outcome)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

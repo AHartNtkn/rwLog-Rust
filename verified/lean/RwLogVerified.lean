@@ -8,6 +8,7 @@ import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeConstructorIndex
 import RwLogVerified.RuntimeConstructors
 import RwLogVerified.RuntimeDeliveryInvariant
+import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.Runtime.Guard
 import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
