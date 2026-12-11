@@ -69,3 +69,7 @@ import RwLog.Optimized.TreeAutomata
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.EquivalencePartition
 import RwLog.Optimized.SortAutomata
+import RwLog.Optimized.SortAutomataCertificate
+import RwLog.Optimized.TreeCardinality
+import RwLog.Optimized.SortWellFormed
+import RwLog.Optimized.NonlinearClosure

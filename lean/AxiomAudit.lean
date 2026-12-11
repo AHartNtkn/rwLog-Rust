@@ -556,3 +556,45 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.SortAutomata.Examples.unseeded_cycle_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.Examples.unseeded_cycle_empty
+
+/-- info: 'RwLog.Optimized.SortAutomata.checkDense_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.checkDense_exact
+
+/-- info: 'RwLog.Optimized.SortAutomata.checkDense_empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.checkDense_empty_iff
+
+/-- info: 'RwLog.Optimized.SortAutomata.tryWellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.tryWellFormed_spec
+
+/-- info: 'RwLog.Optimized.SortAutomata.tryWellFormed_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortAutomata.tryWellFormed_accepts
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Cardinality.isInfinite_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Cardinality.isInfinite_iff
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Cardinality.hasTwo_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Cardinality.hasTwo_iff
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Cardinality.admissible_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Cardinality.admissible_iff
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.source_exact
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.candidates_disjoint_later' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.candidates_disjoint_later
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.RunAt.attempts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.RunAt.attempts
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.RunAt.resume_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.RunAt.resume_sound
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.tryRun_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.tryRun_spec
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.tryRun_complete' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.tryRun_complete
+
+/-- info: 'RwLog.Optimized.NonlinearClosure.recognize_exact' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.NonlinearClosure.recognize_exact
