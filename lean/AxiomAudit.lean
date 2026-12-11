@@ -493,3 +493,27 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.PrefixJoin.prefixCount_bound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.prefixCount_bound
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Automaton.mem_reachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Automaton.mem_reachable
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Automaton.isEmpty_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Automaton.isEmpty_iff
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Automaton.includedIn_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Automaton.includedIn_iff
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Automaton.saturation_applicationAttempts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Automaton.saturation_applicationAttempts
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Automaton.inverse_accepts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Automaton.inverse_accepts
+
+/-- info: 'RwLog.Optimized.TreeAutomata.DenseRows.check_accepts_iff' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.DenseRows.check_accepts_iff
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Examples.parity_intersection_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Examples.parity_intersection_empty
+
+/-- info: 'RwLog.Optimized.TreeAutomata.Examples.parity_pair_attempts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.Examples.parity_pair_attempts
