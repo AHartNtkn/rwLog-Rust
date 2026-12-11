@@ -469,3 +469,27 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.SynthesisIndex.advance_done' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SynthesisIndex.advance_done
+
+/-- info: 'RwLog.Optimized.DemandAlias.Path.cycle_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandAlias.Path.cycle_empty
+
+/-- info: 'RwLog.Optimized.DemandAlias.Path.zero_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.DemandAlias.Path.zero_empty
+
+/-- info: 'RwLog.Optimized.SingleGuard.empty_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SingleGuard.empty_exact
+
+/-- info: 'RwLog.Optimized.PrefixJoin.level_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.level_exact
+
+/-- info: 'RwLog.Optimized.PrefixJoin.level_nodup' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.level_nodup
+
+/-- info: 'RwLog.Optimized.PrefixJoin.replay_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.replay_exact
+
+/-- info: 'RwLog.Optimized.PrefixJoin.finish_exact' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.finish_exact
+
+/-- info: 'RwLog.Optimized.PrefixJoin.prefixCount_bound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.PrefixJoin.prefixCount_bound

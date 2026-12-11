@@ -426,9 +426,34 @@ private theorem merge_spec (mode : Mode) (left right : List (Entry Key Value))
           · cases mode <;> simp [emit, choose, ih.lookup, he]
 termination_by left.length + right.length
 
+/-- Ordered row merge underlying the right-biased map union. -/
+def unionRows (left right : List (Entry Key Value)) : List (Entry Key Value) :=
+  mergeRows .union left right
+
+omit [DecidableEq Key] in
+@[simp] theorem unionRows_nil_left (right : List (Entry Key Value)) :
+    unionRows [] right = right := by simp [unionRows, mergeRows]
+
+omit [DecidableEq Key] in
+@[simp] theorem unionRows_nil_right (left : List (Entry Key Value)) :
+    unionRows left [] = left := by cases left <;> simp [unionRows, mergeRows]
+
+omit [DecidableEq Key] in
+theorem unionRows_cons (a b : Entry Key Value) (left right : List (Entry Key Value)) :
+    unionRows (a :: left) (b :: right) =
+      match KeyOrder.compare a.1 b.1 with
+      | .lt => a :: unionRows left (b :: right)
+      | .eq => b :: unionRows left right
+      | .gt => b :: unionRows (a :: left) right := by
+  rw [unionRows, mergeRows]
+  cases KeyOrder.compare a.1 b.1 <;> rfl
+
 /-- Retain every key. When both maps have a key, use the right value. -/
 def union (left right : Map Key Value) : Map Key Value :=
-  ⟨mergeRows .union left.rows right.rows, (merge_spec .union _ _ left.sorted right.sorted).sorted⟩
+  ⟨unionRows left.rows right.rows, (merge_spec .union _ _ left.sorted right.sorted).sorted⟩
+
+theorem rows_union (left right : Map Key Value) :
+    (left.union right).rows = unionRows left.rows right.rows := rfl
 
 /-- Retain the shared keys and take their values from the right map. -/
 def intersection (left right : Map Key Value) : Map Key Value :=

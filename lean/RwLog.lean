@@ -62,3 +62,6 @@ import RwLog.Optimized.DemandSccSource
 import RwLog.Optimized.RecurrenceBounds
 import RwLog.Optimized.MirroredSchedule
 import RwLog.Optimized.SynthesisIndex
+import RwLog.Optimized.DemandAlias
+import RwLog.Optimized.SingleGuard
+import RwLog.Optimized.PrefixJoin
