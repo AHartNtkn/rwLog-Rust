@@ -212,6 +212,34 @@ fn a_bound_endpoint_closes_without_searching_the_unrelated_infinite_branch() {
 }
 
 #[test]
+fn incompatible_constructor_heads_close_before_opening_an_infinite_tail() {
+    let x = SourceTerm::Var(0);
+    let grow = "grow";
+    let program = SourceProgram {
+        defs: vec![(
+            grow.into(),
+            union(
+                pair("seed", "z"),
+                seq(call(grow), span(x.clone(), app("step", x.clone()))),
+            ),
+        )],
+        ..SourceProgram::default()
+    };
+    let other_arity = SourceTerm::App(Box::new(app("f", x.clone())), Box::new(x.clone()));
+    for incompatible in [app("g", x.clone()), other_arity] {
+        let goal = seq(
+            span(x.clone(), app("f", x.clone())),
+            seq(span(incompatible, x.clone()), call(grow)),
+        );
+        let mut query = start(program.clone(), goal, Default::default()).unwrap();
+        let step = query.advance(1);
+        assert_eq!(step.status, EngineStatus::Complete);
+        assert!(step.emitted.is_empty());
+        assert!(query.answers().is_empty());
+    }
+}
+
+#[test]
 fn inhabited_hidden_sort_guard_does_not_keep_a_recursive_table_open() {
     let reach = call("reach");
     let identity = Expr::Span(Span {

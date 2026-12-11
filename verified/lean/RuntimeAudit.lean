@@ -72,6 +72,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeMetadata.source_metadata_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMetadata.source_metadata_spec
 
+/-- info: 'RwLogVerified.RuntimeConstructors.empty_from_heads_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConstructors.empty_from_heads_spec
+
+/-- info: 'RwLogVerified.RuntimeConstructors.refutes_empty_demand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConstructors.refutes_empty_demand
+
 /-- info: 'RwLogVerified.RuntimeDelivery.commit_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDelivery.commit_publication_spec
 

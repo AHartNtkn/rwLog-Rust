@@ -30,12 +30,45 @@ inductive rwlog_term.view.Node where
 | Sym : Std.Usize → rwlog_term.view.Node
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
+/-- [rwlog_graph::constructors::Constructor]
+    Source: 'graph/src/constructors.rs', lines 11:0-14:1 -/
+structure constructors.Constructor where
+  symbol : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_graph::constructors::PatternHead]
+    Source: 'graph/src/constructors.rs', lines 17:0-21:1 -/
+@[discriminant isize]
+inductive constructors.PatternHead where
+| Variable : Std.Usize → constructors.PatternHead
+| Rigid : Std.Usize → constructors.PatternHead
+| Unknown : constructors.PatternHead
+
 /-- [rwlog_graph::demand::GroundKey]
     Source: 'graph/src/demand.rs', lines 10:0-13:1
     Visibility: public -/
 structure demand.GroundKey where
   first : Option (Std.Usize × Std.Usize)
   second : Option (Std.Usize × Std.Usize)
+
+/-- [rwlog_graph::constructors::Bounds]
+    Source: 'graph/src/constructors.rs', lines 26:0-26:25 -/
+@[reducible]
+def constructors.Bounds := demand.GroundKey
+
+/-- [rwlog_graph::plan::Instruction]
+    Source: 'graph/src/plan.rs', lines 11:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive plan.Instruction where
+| Empty : plan.Instruction
+| Unit : plan.Instruction
+| Equation : Std.Usize → Std.Usize → plan.Instruction
+| Domain : Std.Usize → plan.Instruction
+| Call : Std.Usize → Std.Usize → Std.Usize → plan.Instruction
+| Choice : Std.Usize → Std.Usize → plan.Instruction
+| Both : Std.Usize → Std.Usize → plan.Instruction
+| Hide : Std.Usize → Std.Usize → plan.Instruction
 
 /-- [rwlog_graph::demand::Slots]
     Source: 'graph/src/demand.rs', lines 167:0-170:1 -/
@@ -67,20 +100,6 @@ structure driver.PlanAdapter (Self : Type _) where
   insert_definition : Self → String → Std.Usize → Result Self
   note_span : Self → Std.Usize → Std.Usize → Std.Usize → Result Self
   note_join : Self → Std.Usize → Std.Usize → Result Self
-
-/-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 11:0-33:1
-    Visibility: public -/
-@[discriminant isize]
-inductive plan.Instruction where
-| Empty : plan.Instruction
-| Unit : plan.Instruction
-| Equation : Std.Usize → Std.Usize → plan.Instruction
-| Domain : Std.Usize → plan.Instruction
-| Call : Std.Usize → Std.Usize → Std.Usize → plan.Instruction
-| Choice : Std.Usize → Std.Usize → plan.Instruction
-| Both : Std.Usize → Std.Usize → plan.Instruction
-| Hide : Std.Usize → Std.Usize → plan.Instruction
 
 /-- [rwlog_graph::lowering::CallFixup]
     Source: 'graph/src/lowering.rs', lines 113:0-116:1 -/

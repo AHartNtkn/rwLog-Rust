@@ -97,7 +97,8 @@ for kernel in "${kernels[@]}"; do
     graph) extract graph RwlogGraph driver::compile_program lowering::emit lowering::schedule_expr lowering::patch_call \
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
-      plan::source_metadata plan::activation_from plan::pair_from source_structure::check ;;
+      plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
+      constructors::rigid_constructor constructors::empty_from_heads constructors::refutes ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \

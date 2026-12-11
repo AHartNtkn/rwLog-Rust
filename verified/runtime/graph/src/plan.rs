@@ -49,6 +49,7 @@ pub struct Plan {
     pub sorts: Vec<(SymbolId, SortDef)>,
     join_slots: HashMap<usize, usize>,
     mandatory: Vec<Option<GroundKey>>,
+    constructor_empty: Vec<bool>,
     slots: Vec<Slots>,
 }
 
@@ -64,6 +65,9 @@ impl Plan {
     }
 
     pub fn can_activate(&self, node: usize, key: GroundKey) -> bool {
+        if crate::constructors::refutes(&self.constructor_empty, self.nodes.len(), node) {
+            return false;
+        }
         activation_from(self.nodes.len(), &self.mandatory, node, key)
     }
 
@@ -111,6 +115,7 @@ impl Plan {
         let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
         let (nodes, root) = compile_program(&mut compiler, &mut definitions, query);
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
+        let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);
         let slots = node_slots(&nodes, &term_slots, &compiler.span_ports);
         Self {
             nodes,
@@ -119,6 +124,7 @@ impl Plan {
             sorts,
             join_slots: compiler.join_slots,
             mandatory,
+            constructor_empty,
             slots,
         }
     }

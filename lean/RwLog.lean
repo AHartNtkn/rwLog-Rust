@@ -4,5 +4,6 @@ import RwLog.SpanLayer.Dual
 import RwLog.SpanLayer.Sorts
 import RwLog.Optimized.EpochSymbolic
 import RwLog.Optimized.SortDecision
+import RwLog.Runtime.ConstructorSummary
 import RwLog.Runtime.JoinIndex
 import RwLog.Runtime.ScopedEngineCorrect

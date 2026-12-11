@@ -1,6 +1,7 @@
 //! Shared scoped graph and term storage for the rwLog runtime.
 
 mod arena;
+mod constructors;
 pub mod demand;
 mod driver;
 mod lowering;
