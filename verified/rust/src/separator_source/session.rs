@@ -186,6 +186,8 @@ impl Session {
     }
 }
 
+pub mod parameter;
+
 #[cfg(test)]
 mod tests {
     use super::*;

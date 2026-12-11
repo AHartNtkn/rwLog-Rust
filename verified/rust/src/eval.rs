@@ -5,6 +5,8 @@ use crate::{
     store::Store,
 };
 
+pub mod productive;
+
 pub enum Expr {
     Zero,
     Span(Span),
@@ -442,6 +444,26 @@ impl Unfolding {
             coordinate_capacity,
         );
         (report, self)
+    }
+
+    pub(crate) fn capture_failure_source(
+        mut self,
+        query: &Expr,
+        fuel: usize,
+        capacity: usize,
+    ) -> (crate::failure_capture::CaptureReport, Self) {
+        let report = crate::failure_capture::capture(&mut self.arena, query, fuel, capacity);
+        (report, self)
+    }
+
+    pub(crate) fn compare_failure_query(
+        mut self,
+        original: &Expr,
+        request: &Expr,
+        fuel: usize,
+    ) -> (crate::source_failures::Compared, Self) {
+        let comparison = crate::source_failures::compare(&mut self.arena, original, request, fuel);
+        (comparison, self)
     }
 
     pub(crate) fn try_failure_empty(

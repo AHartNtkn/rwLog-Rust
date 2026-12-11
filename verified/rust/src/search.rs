@@ -161,6 +161,26 @@ impl Search {
         }
     }
 
+    pub(crate) fn capture_failure_source(
+        self,
+        fuel: usize,
+        capacity: usize,
+    ) -> (crate::failure_capture::CaptureReport, Self) {
+        let Self { unfolding, query, depth, flags } = self;
+        let (report, unfolding) = unfolding.capture_failure_source(&query, fuel, capacity);
+        (report, Self { unfolding, query, depth, flags })
+    }
+
+    pub(crate) fn compare_failure_query(
+        self,
+        request: &Expr,
+        fuel: usize,
+    ) -> (crate::source_failures::Compared, Self) {
+        let Self { unfolding, query, depth, flags } = self;
+        let (comparison, unfolding) = unfolding.compare_failure_query(&query, request, fuel);
+        (comparison, Self { unfolding, query, depth, flags })
+    }
+
     /// Try the inferred productivity certificate, then evaluate if needed.
     pub fn advance(self) -> SearchStep {
         let Self {

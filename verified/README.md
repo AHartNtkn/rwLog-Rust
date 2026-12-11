@@ -197,6 +197,13 @@ under faithful encodings, and `MacroTree.decide_source_spec` relates it to an
 explicitly certified source graph. `sort_regular_automata::discover` computes
 the exact reachable states of a checked ordered sort table.
 
+`answer::start_query_with_productive` selects a checked finite union-and-call
+query or returns its original search cursor. `source_failures` binds reusable
+grade exclusions to one actual source query. `context_compare` resumes indexed
+context comparisons with a separate frontier budget. A carried-parameter
+separator session reuses one finite cache across ground parameters, and
+`canonical_map::join` renders paired values at shared source map keys.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

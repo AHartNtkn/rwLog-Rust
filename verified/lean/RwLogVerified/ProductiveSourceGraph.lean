@@ -217,11 +217,27 @@ private theorem WalkInv.afterScan {nm : Option Nat → Sym} {names : List Name} 
   rw [hDiff, Nat.add_mul]
   omega
 
-theorem scan_reachable_loop_spec {nm : Option Nat → Sym} {names : List Name} {P : Program}
+/-- The source scanner only reads occupied definition slots. -/
+def ReadProgramAt (nm : Option Nat → Sym) (names : List Name) (arena : store.Store)
+    (defs : Slice eval.Expr) (P : Program) : Prop :=
+  ∀ i expr, defs.val[i]? = some expr → ExprAt nm (nameAt names) arena expr (P.body (nameAt names i))
+
+theorem ReadProgramAt.of_total {nm : Option Nat → Sym} {names : List Name} {arena : store.Store}
+    {defs : Slice eval.Expr} {P : Program} (h : ProgramAt nm (nameAt names) arena defs P) :
+    ReadProgramAt nm names arena defs P := by
+  intro i expr he
+  simpa only [he] using h i
+
+theorem ReadProgramAt.extends {nm : Option Nat → Sym} {names : List Name} {arena out : store.Store}
+    {defs : Slice eval.Expr} {P : Program} (h : ReadProgramAt nm names arena defs P)
+    (he : Extends arena out) : ReadProgramAt nm names out defs P :=
+  fun i expr hget => (h i expr hget).extends he
+
+theorem scan_reachable_loop_bounded_spec {nm : Option Nat → Sym} {names : List Name} {P : Program}
     {root : Key names.length} {defs : Slice eval.Expr} {fuel index : Usize} {s : store.Store}
     {reader : productive_source.Reader} {terms : List GTerm} {ground : List GroundPair}
     (hNm : Function.Injective nm) (hNames : names.Nodup) (hSize : defs.val.length = names.length)
-    (hP : ProgramAt nm (nameAt names) s defs P)
+    (hP : ReadProgramAt nm names s defs P)
     (hFuel : reader.inspected.val ≤ fuel.val) (hRoom : Room s (remaining s fuel reader))
     (hWalk : WalkAt nm P names root s reader terms ground index.val) :
     productive_source.scan_reachable_loop s defs reader fuel index ⦃
@@ -240,8 +256,8 @@ theorem scan_reachable_loop_spec {nm : Option Nat → Sym} {names : List Name} {
       have hk' : key.val < defs.val.length := hSize.symm ▸ hk
       step with Slice.index_usize_spec defs key hk' as ⟨expr, hExpr⟩
       have hExt : Extends s arena := ⟨[], by simpa using hInv.nodes⟩
-      have hExprAt := (hP.extends hExt) key.val
-      simp only [List.getElem?_eq_getElem hk', ← hExpr] at hExprAt
+      have hExprAt := (hP.extends hExt) key.val expr
+        (by rw [List.getElem?_eq_getElem hk', ← hExpr])
       step with scan_spec hNm hNames hk hExprAt hCurrent.readerAt hInv.fuelBound hInv.room
         as ⟨status, newArena, after, hScan⟩
       obtain ⟨nodes, spent⟩ := hInv.afterScan hScan
@@ -273,6 +289,17 @@ theorem scan_reachable_loop_spec {nm : Option Nat → Sym} {names : List Name} {
       exact ⟨hInv.nodes, hInv.spent, hInv.room, hInv.count, hInv.fuelBound,
         ⟨terms', ground', hCurrent.readerAt, he ▸ hCurrent⟩⟩
   · exact ⟨rfl, by simp, hRoom, le_rfl, hFuel, ⟨terms, ground, hWalk⟩⟩
+
+theorem scan_reachable_loop_spec {nm : Option Nat → Sym} {names : List Name} {P : Program}
+    {root : Key names.length} {defs : Slice eval.Expr} {fuel index : Usize} {s : store.Store}
+    {reader : productive_source.Reader} {terms : List GTerm} {ground : List GroundPair}
+    (hNm : Function.Injective nm) (hNames : names.Nodup) (hSize : defs.val.length = names.length)
+    (hP : ProgramAt nm (nameAt names) s defs P)
+    (hFuel : reader.inspected.val ≤ fuel.val) (hRoom : Room s (remaining s fuel reader))
+    (hWalk : WalkAt nm P names root s reader terms ground index.val) :
+    productive_source.scan_reachable_loop s defs reader fuel index ⦃
+      WalkReport nm names P root fuel s reader ⦄ :=
+  scan_reachable_loop_bounded_spec hNm hNames hSize (.of_total hP) hFuel hRoom hWalk
 
 private def nativeConsumers {size : Nat} (root : Key size) (edges : List Fact) (key : Key size) :
     Finset (Key size) :=
@@ -434,10 +461,10 @@ structure PreparedAt (nm : Option Nat → Sym) (P : Program) (names : List Name)
           arena.ticks.val ≤ initial.ticks.val + prepareBudget initial limits ∧
           ∃ pairs, ¬ ProductiveDemand.Capacity names.length pairs limits.definitions.val limits.pairs.val
 
-theorem prepare_spec {nm : Option Nat → Sym} {names : List Name} {P : Program} {q : Rel}
+theorem prepare_bounded_spec {nm : Option Nat → Sym} {names : List Name} {P : Program} {q : Rel}
     (arena : store.Store) (defs : Slice eval.Expr) (query : eval.Expr) (limits : productive_source.Limits)
     (hNm : Function.Injective nm) (hNames : names.Nodup) (hSize : defs.val.length = names.length)
-    (hI : Inv arena) (hP : ProgramAt nm (nameAt names) arena defs P)
+    (hI : Inv arena) (hP : ReadProgramAt nm names arena defs P)
     (hQuery : ExprAt nm (nameAt names) arena query q) (hr : Room arena (prepareBudget arena limits + 1)) :
     productive_source.prepare arena defs query limits ⦃ PreparedAt nm P names q arena limits ⦄ := by
   cases hQuery
@@ -490,7 +517,7 @@ theorem prepare_spec {nm : Option Nat → Sym} {names : List Name} {P : Program}
           simp [prepareBudget] at hr ⊢
           omega
         unfold productive_source.scan_reachable
-        step with scan_reachable_loop_spec (root := root) (index := 0#usize) hNm hNames hSize (hP.extends ⟨[], by simpa using hNodes⟩)
+        step with scan_reachable_loop_bounded_spec (root := root) (index := 0#usize) hNm hNames hSize (hP.extends ⟨[], by simpa using hNodes⟩)
           (by simp [hCount]) hr' hWalk as ⟨status, finalStore, after, hScan⟩
         have hSpent : finalStore.ticks.val ≤ arena.ticks.val + prepareBudget arena limits := by
           have hMono := Nat.mul_le_mul_right (3 + 10 * arena.nodes.val.length)
@@ -538,5 +565,13 @@ theorem prepare_spec {nm : Option Nat → Sym} {names : List Name} {P : Program}
                 omega
             · intro key
               exact (retained_active P names root after key).symm.trans (result.reachable_exact hNames key)
+
+theorem prepare_spec {nm : Option Nat → Sym} {names : List Name} {P : Program} {q : Rel}
+    (arena : store.Store) (defs : Slice eval.Expr) (query : eval.Expr) (limits : productive_source.Limits)
+    (hNm : Function.Injective nm) (hNames : names.Nodup) (hSize : defs.val.length = names.length)
+    (hI : Inv arena) (hP : ProgramAt nm (nameAt names) arena defs P)
+    (hQuery : ExprAt nm (nameAt names) arena query q) (hr : Room arena (prepareBudget arena limits + 1)) :
+    productive_source.prepare arena defs query limits ⦃ PreparedAt nm P names q arena limits ⦄ :=
+  prepare_bounded_spec arena defs query limits hNm hNames hSize hI (.of_total hP) hQuery hr
 
 end RwLogVerified.ProductiveSource

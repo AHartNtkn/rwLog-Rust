@@ -227,7 +227,7 @@ structure span.Span where
   c : store.TermId
 
 /-- [rwlog_core::eval::Answers]
-    Source: 'src/eval.rs', lines 30:0-33:1
+    Source: 'src/eval.rs', lines 32:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive eval.Answers where
@@ -235,7 +235,7 @@ inductive eval.Answers where
 | Cons : span.Span → eval.Answers → eval.Answers
 
 /-- [rwlog_core::eval::Memo]
-    Source: 'src/eval.rs', lines 132:0-135:1 -/
+    Source: 'src/eval.rs', lines 134:0-137:1 -/
 @[discriminant isize]
 inductive eval.Memo where
 | Empty : eval.Memo
@@ -248,7 +248,7 @@ inductive eval.Memo where
   eval.Memo
 
 /-- [rwlog_core::eval::Expr]
-    Source: 'src/eval.rs', lines 8:0-16:1
+    Source: 'src/eval.rs', lines 10:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive eval.Expr where
@@ -261,7 +261,7 @@ inductive eval.Expr where
 | Call : Std.Usize → eval.Expr
 
 /-- [rwlog_core::eval::Unfolding]
-    Source: 'src/eval.rs', lines 222:0-226:1
+    Source: 'src/eval.rs', lines 224:0-228:1
     Visibility: public -/
 structure eval.Unfolding where
   definitions : alloc.vec.Vec eval.Expr
@@ -695,6 +695,115 @@ inductive finite_closure.Completion where
 | InvalidVertex : finite_closure.Completion
 | InsufficientCapacity : finite_closure.Completion
 
+/-- [rwlog_core::productive_demand::Table]
+    Source: 'src/productive_demand.rs', lines 16:0-23:1
+    Visibility: public -/
+structure productive_demand.Table where
+  consumers : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  pair_count : Std.Usize
+  seen : alloc.vec.Vec Bool
+  queue : alloc.vec.Vec (Std.Usize × Std.Usize)
+  fact_at : Std.Usize
+  consumer_at : Std.Usize
+
+/-- [rwlog_core::productive_source::Captured]
+    Source: 'src/productive_source.rs', lines 126:0-134:1
+    Visibility: public -/
+structure productive_source.Captured where
+  arena : store.Store
+  root : Std.Usize
+  keys : alloc.vec.Vec Std.Usize
+  vertices : alloc.vec.Vec store.TermId
+  pairs : alloc.vec.Vec (Std.Usize × Std.Usize)
+  table : productive_demand.Table
+  inspected : Std.Usize
+
+/-- [rwlog_core::eval::productive::Cursor]
+    Source: 'src/eval/productive.rs', lines 22:0-27:1
+    Visibility: public -/
+structure eval.productive.Cursor where
+  captured : productive_source.Captured
+  definitions : alloc.vec.Vec eval.Expr
+  memo : eval.Memo
+  query : eval.Expr
+
+/-- [rwlog_core::eval::productive::Refusal]
+    Source: 'src/eval/productive.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.productive.Refusal where
+| Unsupported : eval.productive.Refusal
+| CapacityLimit : eval.productive.Refusal
+| WorkLimit : eval.productive.Refusal
+
+/-- [rwlog_core::answer::ProductiveQueryStart]
+    Source: 'src/answer.rs', lines 463:0-466:1
+    Visibility: public -/
+@[discriminant isize]
+inductive answer.ProductiveQueryStart where
+| Productive : eval.productive.Cursor → answer.ProductiveQueryStart
+| Fallback :
+  answer.QueryStart →
+  Option eval.productive.Refusal →
+  answer.ProductiveQueryStart
+
+/-- [rwlog_core::productive_source::Limits]
+    Source: 'src/productive_source.rs', lines 12:0-16:1
+    Visibility: public -/
+structure productive_source.Limits where
+  definitions : Std.Usize
+  pairs : Std.Usize
+  body_nodes : Std.Usize
+
+/-- [rwlog_core::productive_source::Reader]
+    Source: 'src/productive_source.rs', lines 36:0-44:1 -/
+structure productive_source.Reader where
+  keys : alloc.vec.Vec Std.Usize
+  seen : alloc.vec.Vec Bool
+  reverse_edges : alloc.vec.Vec (Std.Usize × Std.Usize)
+  seeds : alloc.vec.Vec (Std.Usize × Std.Usize)
+  vertices : alloc.vec.Vec store.TermId
+  pairs : alloc.vec.Vec (Std.Usize × Std.Usize)
+  inspected : Std.Usize
+
+/-- [rwlog_core::productive_source::Scan]
+    Source: 'src/productive_source.rs', lines 46:0-50:1 -/
+@[discriminant isize]
+inductive productive_source.Scan where
+| Ready : productive_source.Scan
+| Unsupported : productive_source.Scan
+| WorkLimit : productive_source.Scan
+
+/-- [rwlog_core::productive_source::Prepare]
+    Source: 'src/productive_source.rs', lines 18:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive productive_source.Prepare where
+| Ready : productive_source.Captured → productive_source.Prepare
+| Unsupported : store.Store → productive_source.Prepare
+| CapacityLimit : store.Store → productive_source.Prepare
+| WorkLimit : store.Store → productive_source.Prepare
+
+/-- [rwlog_core::productive_demand::Start]
+    Source: 'src/productive_demand.rs', lines 8:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive productive_demand.Start where
+| Ready : productive_demand.Table → productive_demand.Start
+| InvalidKey : productive_demand.Start
+| CapacityLimit : productive_demand.Start
+
+/-- [rwlog_core::eval::productive::Admission]
+    Source: 'src/eval/productive.rs', lines 16:0-19:1 -/
+@[discriminant isize]
+inductive eval.productive.Admission where
+| Ready : eval.productive.Cursor → eval.productive.Admission
+| Declined :
+  eval.productive.Refusal →
+  eval.Unfolding →
+  eval.Expr →
+  eval.productive.Admission
+
 /-- [rwlog_core::word_pair_union_source::Limits]
     Source: 'src/word_pair_union_source.rs', lines 11:0-16:1
     Visibility: public -/
@@ -705,7 +814,7 @@ structure word_pair_union_source.Limits where
   pairs : Std.Usize
 
 /-- [rwlog_core::answer::WordPairUnionConfig]
-    Source: 'src/answer.rs', lines 463:0-467:1
+    Source: 'src/answer.rs', lines 499:0-503:1
     Visibility: public -/
 structure answer.WordPairUnionConfig where
   states : Slice Std.Usize
@@ -727,7 +836,7 @@ structure word_pair_union.Report where
   clause_capacity : Std.Usize
 
 /-- [rwlog_core::answer::WordPairUnionComplete]
-    Source: 'src/answer.rs', lines 470:0-474:1
+    Source: 'src/answer.rs', lines 506:0-510:1
     Visibility: public -/
 structure answer.WordPairUnionComplete where
   report : word_pair_union.Report
@@ -746,7 +855,7 @@ inductive word_pair_union_source.Refusal where
 | ProductLimit : word_pair_union_source.Refusal
 
 /-- [rwlog_core::answer::WordPairUnionStart]
-    Source: 'src/answer.rs', lines 504:0-507:1
+    Source: 'src/answer.rs', lines 540:0-543:1
     Visibility: public -/
 @[discriminant isize]
 inductive answer.WordPairUnionStart where
@@ -885,6 +994,13 @@ inductive canonical_map.Order where
 inductive canonical_map.MergeMode where
 | Union : canonical_map.MergeMode
 | Intersection : canonical_map.MergeMode
+
+/-- [rwlog_core::canonical_map::JoinedEntry]
+    Source: 'src/canonical_map.rs', lines 511:0-515:1 -/
+structure canonical_map.JoinedEntry where
+  key : store.TermId
+  left : store.TermId
+  right : store.TermId
 
 /-- [rwlog_core::canonical_set::Symbols]
     Source: 'src/canonical_set.rs', lines 12:0-15:1
@@ -1205,7 +1321,7 @@ inductive span.Act where
 | Elim : store.TermId → store.TermId → span.Act
 
 /-- [rwlog_core::eval::Operation]
-    Source: 'src/eval.rs', lines 57:0-60:1 -/
+    Source: 'src/eval.rs', lines 59:0-62:1 -/
 @[discriminant isize]
 inductive eval.Operation where
 | Compose : eval.Operation
@@ -1617,32 +1733,13 @@ inductive union_factor.Attempt where
 | Unsupported : Std.Usize → union_factor.Attempt
 | WorkLimit : union_factor.Attempt
 
-/-- [rwlog_core::context_grammar::Window]
-    Source: 'src/context_grammar.rs', lines 10:0-13:1
+/-- [rwlog_core::context_index::Segment]
+    Source: 'src/context_index.rs', lines 18:0-22:1
     Visibility: public -/
-structure context_grammar.Window where
-  phase : Std.U64
+structure context_index.Segment where
+  root : Std.Usize
+  start : Std.U64
   length : Std.U64
-
-/-- [rwlog_core::context_grammar::Rule]
-    Source: 'src/context_grammar.rs', lines 15:0-19:1
-    Visibility: public -/
-@[discriminant isize]
-inductive context_grammar.Rule where
-| Hole : context_grammar.Rule
-| Literal : Std.U64 → alloc.vec.Vec Std.U32 → context_grammar.Rule
-| Join : Std.Usize → Std.Usize → context_grammar.Rule
-
-/-- [rwlog_core::context_grammar::LowerError]
-    Source: 'src/context_grammar.rs', lines 21:0-27:1
-    Visibility: public -/
-@[discriminant isize]
-inductive context_grammar.LowerError where
-| EmptyPeriod : context_grammar.LowerError
-| RecordLimit : context_grammar.LowerError
-| InvalidReference : context_grammar.LowerError
-| NonPeriodic : context_grammar.LowerError
-| LengthOverflow : context_grammar.LowerError
 
 /-- [rwlog_core::term_view::ScopedVar]
     Source: 'src/term_view.rs', lines 17:0-20:1
@@ -1658,6 +1755,107 @@ structure term_view.ScopedVar where
 inductive context_grammar.Leaf where
 | Atom : Std.U32 → context_grammar.Leaf
 | Variable : term_view.ScopedVar → context_grammar.Leaf
+
+/-- [rwlog_core::context_index::View]
+    Source: 'src/context_index.rs', lines 25:0-28:1
+    Visibility: public -/
+structure context_index.View where
+  path : context_index.Segment
+  leaf : context_grammar.Leaf
+
+/-- [rwlog_core::context_grammar::Rule]
+    Source: 'src/context_grammar.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.Rule where
+| Hole : context_grammar.Rule
+| Literal : Std.U64 → alloc.vec.Vec Std.U32 → context_grammar.Rule
+| Join : Std.Usize → Std.Usize → context_grammar.Rule
+
+/-- [rwlog_core::context_index::Index]
+    Source: 'src/context_index.rs', lines 5:0-8:1
+    Visibility: public -/
+structure context_index.Index where
+  rules : alloc.vec.Vec context_grammar.Rule
+  lengths : alloc.vec.Vec Std.U64
+
+/-- [rwlog_core::context_compare::State]
+    Source: 'src/context_compare.rs', lines 8:0-14:1
+    Visibility: public -/
+structure context_compare.State where
+  index : context_index.Index
+  left : context_index.View
+  right : context_index.View
+  left_front : context_index.Segment
+  right_front : context_index.Segment
+
+/-- [rwlog_core::context_compare::Opening]
+    Source: 'src/context_compare.rs', lines 16:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_compare.Opening where
+| Ready : context_compare.State → context_compare.Opening
+| Different : context_index.Index → context_compare.Opening
+| InvalidView : context_index.Index → context_compare.Opening
+
+/-- [rwlog_core::context_compare::Decision]
+    Source: 'src/context_compare.rs', lines 22:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_compare.Decision where
+| Pending : context_compare.State → context_compare.Decision
+| Equal : context_index.Index → context_compare.Decision
+| Different : context_index.Index → context_compare.Decision
+| InvalidState : context_index.Index → context_compare.Decision
+
+/-- [rwlog_core::context_compare::Report]
+    Source: 'src/context_compare.rs', lines 29:0-32:1
+    Visibility: public -/
+structure context_compare.Report where
+  decision : context_compare.Decision
+  steps : Std.Usize
+
+/-- [rwlog_core::context_compare::Front]
+    Source: 'src/context_compare.rs', lines 34:0-38:1 -/
+@[discriminant isize]
+inductive context_compare.Front where
+| Symbol : Std.U32 → context_compare.Front
+| Branch : context_index.Segment → context_compare.Front
+| Empty : context_compare.Front
+
+/-- [rwlog_core::context_index::Split]
+    Source: 'src/context_index.rs', lines 37:0-40:1
+    Visibility: public -/
+structure context_index.Split where
+  «prefix» : context_index.Segment
+  suffix : context_index.View
+
+/-- [rwlog_core::context_index::NavigationError]
+    Source: 'src/context_index.rs', lines 31:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_index.NavigationError where
+| InvalidView : context_index.NavigationError
+| OutsideView : context_index.NavigationError
+| VisitLimit : context_index.NavigationError
+
+/-- [rwlog_core::context_grammar::Window]
+    Source: 'src/context_grammar.rs', lines 10:0-13:1
+    Visibility: public -/
+structure context_grammar.Window where
+  phase : Std.U64
+  length : Std.U64
+
+/-- [rwlog_core::context_grammar::LowerError]
+    Source: 'src/context_grammar.rs', lines 21:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive context_grammar.LowerError where
+| EmptyPeriod : context_grammar.LowerError
+| RecordLimit : context_grammar.LowerError
+| InvalidReference : context_grammar.LowerError
+| NonPeriodic : context_grammar.LowerError
+| LengthOverflow : context_grammar.LowerError
 
 /-- [rwlog_core::context_grammar::View]
     Source: 'src/context_grammar.rs', lines 36:0-39:1
@@ -1701,13 +1899,6 @@ inductive context_grammar.Residual where
 | ComparisonLimit : context_grammar.Residual
 | EmptyPeriod : context_grammar.Residual
 
-/-- [rwlog_core::context_index::Index]
-    Source: 'src/context_index.rs', lines 5:0-8:1
-    Visibility: public -/
-structure context_index.Index where
-  rules : alloc.vec.Vec context_grammar.Rule
-  lengths : alloc.vec.Vec Std.U64
-
 /-- [rwlog_core::context_index::CompileError]
     Source: 'src/context_index.rs', lines 11:0-15:1
     Visibility: public -/
@@ -1716,37 +1907,6 @@ inductive context_index.CompileError where
 | RecordLimit : context_index.CompileError
 | InvalidReference : context_index.CompileError
 | LengthOverflow : context_index.CompileError
-
-/-- [rwlog_core::context_index::Segment]
-    Source: 'src/context_index.rs', lines 18:0-22:1
-    Visibility: public -/
-structure context_index.Segment where
-  root : Std.Usize
-  start : Std.U64
-  length : Std.U64
-
-/-- [rwlog_core::context_index::View]
-    Source: 'src/context_index.rs', lines 25:0-28:1
-    Visibility: public -/
-structure context_index.View where
-  path : context_index.Segment
-  leaf : context_grammar.Leaf
-
-/-- [rwlog_core::context_index::NavigationError]
-    Source: 'src/context_index.rs', lines 31:0-35:1
-    Visibility: public -/
-@[discriminant isize]
-inductive context_index.NavigationError where
-| InvalidView : context_index.NavigationError
-| OutsideView : context_index.NavigationError
-| VisitLimit : context_index.NavigationError
-
-/-- [rwlog_core::context_index::Split]
-    Source: 'src/context_index.rs', lines 37:0-40:1
-    Visibility: public -/
-structure context_index.Split where
-  «prefix» : context_index.Segment
-  suffix : context_index.View
 
 /-- [rwlog_core::context_index::Probe]
     Source: 'src/context_index.rs', lines 42:0-45:1
@@ -2079,6 +2239,53 @@ inductive equivalence_partition.Members where
 | Complete : alloc.vec.Vec Std.Usize → equivalence_partition.Members
 | InvalidVertex : equivalence_partition.Members
 | WorkLimit : equivalence_partition.Members
+
+/-- [rwlog_core::eval::productive::Step]
+    Source: 'src/eval/productive.rs', lines 30:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive eval.productive.Step where
+| Pending : eval.productive.Cursor → eval.productive.Step
+| Complete : eval.Answers → eval.Unfolding → eval.productive.Step
+
+/-- [rwlog_core::eval::productive::Observation]
+    Source: 'src/eval/productive.rs', lines 38:0-42:1
+    Visibility: public -/
+structure eval.productive.Observation where
+  step : eval.productive.Step
+  edge_visits : Std.Usize
+  facts_processed : Std.Usize
+
+/-- [rwlog_core::productive_source::Report]
+    Source: 'src/productive_source.rs', lines 25:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive productive_source.Report where
+| Pending : productive_source.Captured → productive_source.Report
+| Complete : eval.Answers → store.Store → productive_source.Report
+
+/-- [rwlog_core::productive_source::Observation]
+    Source: 'src/productive_source.rs', lines 30:0-34:1
+    Visibility: public -/
+structure productive_source.Observation where
+  report : productive_source.Report
+  edge_visits : Std.Usize
+  facts_processed : Std.Usize
+
+/-- [rwlog_core::productive_demand::Progress]
+    Source: 'src/productive_demand.rs', lines 25:0-30:1
+    Visibility: public -/
+structure productive_demand.Progress where
+  table : productive_demand.Table
+  edge_visits : Std.Usize
+  facts_processed : Std.Usize
+  complete : Bool
+
+/-- [rwlog_core::source_failures::Compared]
+    Source: 'src/source_failures.rs', lines 21:0-24:1 -/
+structure source_failures.Compared where
+  equal : Option Bool
+  remaining : Std.Usize
 
 /-- [rwlog_core::word_pair_source::Attempt]
     Source: 'src/word_pair_source.rs', lines 24:0-30:1
@@ -2911,100 +3118,6 @@ structure producer_streams.Store where
   stream_capacity : Std.Usize
   reader_capacity : Std.Usize
 
-/-- [rwlog_core::productive_demand::Table]
-    Source: 'src/productive_demand.rs', lines 16:0-23:1
-    Visibility: public -/
-structure productive_demand.Table where
-  consumers : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
-  pair_count : Std.Usize
-  seen : alloc.vec.Vec Bool
-  queue : alloc.vec.Vec (Std.Usize × Std.Usize)
-  fact_at : Std.Usize
-  consumer_at : Std.Usize
-
-/-- [rwlog_core::productive_demand::Start]
-    Source: 'src/productive_demand.rs', lines 8:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive productive_demand.Start where
-| Ready : productive_demand.Table → productive_demand.Start
-| InvalidKey : productive_demand.Start
-| CapacityLimit : productive_demand.Start
-
-/-- [rwlog_core::productive_demand::Progress]
-    Source: 'src/productive_demand.rs', lines 25:0-30:1
-    Visibility: public -/
-structure productive_demand.Progress where
-  table : productive_demand.Table
-  edge_visits : Std.Usize
-  facts_processed : Std.Usize
-  complete : Bool
-
-/-- [rwlog_core::productive_source::Limits]
-    Source: 'src/productive_source.rs', lines 12:0-16:1
-    Visibility: public -/
-structure productive_source.Limits where
-  definitions : Std.Usize
-  pairs : Std.Usize
-  body_nodes : Std.Usize
-
-/-- [rwlog_core::productive_source::Captured]
-    Source: 'src/productive_source.rs', lines 126:0-134:1
-    Visibility: public -/
-structure productive_source.Captured where
-  arena : store.Store
-  root : Std.Usize
-  keys : alloc.vec.Vec Std.Usize
-  vertices : alloc.vec.Vec store.TermId
-  pairs : alloc.vec.Vec (Std.Usize × Std.Usize)
-  table : productive_demand.Table
-  inspected : Std.Usize
-
-/-- [rwlog_core::productive_source::Prepare]
-    Source: 'src/productive_source.rs', lines 18:0-23:1
-    Visibility: public -/
-@[discriminant isize]
-inductive productive_source.Prepare where
-| Ready : productive_source.Captured → productive_source.Prepare
-| Unsupported : store.Store → productive_source.Prepare
-| CapacityLimit : store.Store → productive_source.Prepare
-| WorkLimit : store.Store → productive_source.Prepare
-
-/-- [rwlog_core::productive_source::Report]
-    Source: 'src/productive_source.rs', lines 25:0-28:1
-    Visibility: public -/
-@[discriminant isize]
-inductive productive_source.Report where
-| Pending : productive_source.Captured → productive_source.Report
-| Complete : eval.Answers → store.Store → productive_source.Report
-
-/-- [rwlog_core::productive_source::Observation]
-    Source: 'src/productive_source.rs', lines 30:0-34:1
-    Visibility: public -/
-structure productive_source.Observation where
-  report : productive_source.Report
-  edge_visits : Std.Usize
-  facts_processed : Std.Usize
-
-/-- [rwlog_core::productive_source::Reader]
-    Source: 'src/productive_source.rs', lines 36:0-44:1 -/
-structure productive_source.Reader where
-  keys : alloc.vec.Vec Std.Usize
-  seen : alloc.vec.Vec Bool
-  reverse_edges : alloc.vec.Vec (Std.Usize × Std.Usize)
-  seeds : alloc.vec.Vec (Std.Usize × Std.Usize)
-  vertices : alloc.vec.Vec store.TermId
-  pairs : alloc.vec.Vec (Std.Usize × Std.Usize)
-  inspected : Std.Usize
-
-/-- [rwlog_core::productive_source::Scan]
-    Source: 'src/productive_source.rs', lines 46:0-50:1 -/
-@[discriminant isize]
-inductive productive_source.Scan where
-| Ready : productive_source.Scan
-| Unsupported : productive_source.Scan
-| WorkLimit : productive_source.Scan
-
 /-- [rwlog_core::revision_closure::Limits]
     Source: 'src/revision_closure.rs', lines 6:0-9:1
     Visibility: public -/
@@ -3264,6 +3377,68 @@ inductive separator_path.Lookup where
 | Pending : separator_path.Lookup
 | Known : Bool → separator_path.Lookup
 
+/-- [rwlog_core::separator_source::session::parameter::Cache]
+    Source: 'src/separator_source/session/parameter.rs', lines 13:0-17:1
+    Visibility: public -/
+structure separator_source.session.parameter.Cache where
+  arena : store.Store
+  carrier : alloc.vec.Vec store.TermId
+  facts : alloc.vec.Vec (Std.Usize × Std.Usize)
+
+/-- [rwlog_core::separator_source::session::parameter::Start]
+    Source: 'src/separator_source/session/parameter.rs', lines 19:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_source.session.parameter.Start where
+| Ready :
+  separator_source.session.parameter.Cache →
+  separator_source.session.parameter.Start
+| Unsupported : store.Store → separator_source.session.parameter.Start
+| CapacityLimit : store.Store → separator_source.session.parameter.Start
+
+/-- [rwlog_core::separator_source::session::parameter::Endpoint]
+    Source: 'src/separator_source/session/parameter.rs', lines 26:0-29:1
+    Visibility: public -/
+structure separator_source.session.parameter.Endpoint where
+  live : store.TermId
+  parameter : store.TermId
+
+/-- [rwlog_core::separator_source::session::parameter::Pair]
+    Source: 'src/separator_source/session/parameter.rs', lines 31:0-34:1
+    Visibility: public -/
+structure separator_source.session.parameter.Pair where
+  left : separator_source.session.parameter.Endpoint
+  right : separator_source.session.parameter.Endpoint
+
+/-- [rwlog_core::separator_source::session::parameter::Observation]
+    Source: 'src/separator_source/session/parameter.rs', lines 36:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_source.session.parameter.Observation where
+| Complete :
+  alloc.vec.Vec separator_source.session.parameter.Pair →
+  separator_source.session.parameter.Observation
+| InvalidParameter : separator_source.session.parameter.Observation
+| CapacityLimit : separator_source.session.parameter.Observation
+
+/-- [rwlog_core::separator_source::session::Session]
+    Source: 'src/separator_source/session.rs', lines 15:0-20:1
+    Visibility: public -/
+structure separator_source.session.Session where
+  arena : store.Store
+  vertices : alloc.vec.Vec store.TermId
+  path : separator_path.Path
+  suffix : Std.Usize
+
+/-- [rwlog_core::separator_source::session::Start]
+    Source: 'src/separator_source/session.rs', lines 22:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_source.session.Start where
+| Ready : separator_source.session.Session → separator_source.session.Start
+| Unsupported : store.Store → separator_source.session.Start
+| CapacityLimit : store.Store → separator_source.session.Start
+
 /-- [rwlog_core::separator_source::session::source_demand::DemandLimits]
     Source: 'src/separator_source/session/source_demand.rs', lines 12:0-15:1
     Visibility: public -/
@@ -3302,24 +3477,6 @@ inductive separator_source.session.Projection where
   separator_source.session.Projection
 | InvalidBoundary : separator_source.session.Projection
 | WorkLimit : separator_source.session.Projection
-
-/-- [rwlog_core::separator_source::session::Session]
-    Source: 'src/separator_source/session.rs', lines 15:0-20:1
-    Visibility: public -/
-structure separator_source.session.Session where
-  arena : store.Store
-  vertices : alloc.vec.Vec store.TermId
-  path : separator_path.Path
-  suffix : Std.Usize
-
-/-- [rwlog_core::separator_source::session::Start]
-    Source: 'src/separator_source/session.rs', lines 22:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive separator_source.session.Start where
-| Ready : separator_source.session.Session → separator_source.session.Start
-| Unsupported : store.Store → separator_source.session.Start
-| CapacityLimit : store.Store → separator_source.session.Start
 
 /-- [rwlog_core::separator_source::session::Pin]
     Source: 'src/separator_source/session.rs', lines 35:0-39:1
@@ -3562,6 +3719,56 @@ structure tree_cardinality.Limits where
   states : Std.Usize
   symbols : Std.Usize
   pairs : Std.Usize
+
+/-- [rwlog_core::source_failures::SourceFailures]
+    Source: 'src/source_failures.rs', lines 66:0-69:1
+    Visibility: public -/
+structure source_failures.SourceFailures where
+  cursor : search.Search
+  lemmas : failure_store.FailureStore
+
+/-- [rwlog_core::source_failures::Outcome]
+    Source: 'src/source_failures.rs', lines 71:0-75:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source_failures.Outcome where
+| Ready : source_failures.SourceFailures → source_failures.Outcome
+| CaptureDeclined :
+  failure_capture.Decline →
+  search.Search →
+  source_failures.Outcome
+| LemmaCapacity : search.Search → source_failures.Outcome
+
+/-- [rwlog_core::source_failures::Start]
+    Source: 'src/source_failures.rs', lines 77:0-80:1
+    Visibility: public -/
+structure source_failures.Start where
+  outcome : source_failures.Outcome
+  charged : Std.Usize
+
+/-- [rwlog_core::source_failures::CheckedStart]
+    Source: 'src/source_failures.rs', lines 82:0-85:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source_failures.CheckedStart where
+| Ready : source_failures.Start → source_failures.CheckedStart
+| Invalid : eval.Unfolding → source_failures.CheckedStart
+
+/-- [rwlog_core::source_failures::QueryOutcome]
+    Source: 'src/source_failures.rs', lines 87:0-91:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source_failures.QueryOutcome where
+| Checked : failure_store.Probe → source_failures.QueryOutcome
+| DifferentQuery : source_failures.QueryOutcome
+| ComparisonLimit : source_failures.QueryOutcome
+
+/-- [rwlog_core::source_failures::QueryProbe]
+    Source: 'src/source_failures.rs', lines 93:0-97:1
+    Visibility: public -/
+structure source_failures.QueryProbe where
+  outcome : source_failures.QueryOutcome
+  compared : Std.Usize
 
 /-- [rwlog_core::subterm_avoidance::Failure]
     Source: 'src/subterm_avoidance.rs', lines 9:0-13:1
@@ -4045,6 +4252,14 @@ inductive tree_automata.Emptiness where
 | Exact : Bool → Std.Usize → Std.Usize → tree_automata.Emptiness
 | SeedLimit : tree_automata.Emptiness
 | PairLimit : tree_automata.Emptiness
+
+/-- [rwlog_core::tree_cardinality::OriginBatchFailure]
+    Source: 'src/tree_cardinality.rs', lines 389:0-392:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree_cardinality.OriginBatchFailure where
+| Missing : Std.Usize → tree_cardinality.OriginBatchFailure
+| Check : tree_cardinality.Failure → tree_cardinality.OriginBatchFailure
 
 /-- [rwlog_core::uniform_match::Binding]
     Source: 'src/uniform_match.rs', lines 10:0-13:1

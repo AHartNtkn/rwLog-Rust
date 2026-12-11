@@ -507,6 +507,102 @@ pub fn delete(
     edit_source(arena, term, key, None, ranks, symbols, limits)
 }
 
+#[derive(Clone, Copy)]
+struct JoinedEntry {
+    key: TermId,
+    left: TermId,
+    right: TermId,
+}
+
+fn join_rows(
+    arena: &mut Store,
+    left: &[Entry],
+    right: &[Entry],
+    ranks: &[u32],
+    depth: usize,
+    match_capacity: usize,
+    fuel: &mut usize,
+) -> Result<Vec<JoinedEntry>, Error> {
+    let mut rows = Vec::new();
+    let mut l = 0;
+    let mut r = 0;
+    while l < left.len() && r < right.len() {
+        let a = left[l];
+        let b = right[r];
+        match compare(arena, a.key, b.key, ranks, depth, fuel)? {
+            Order::Less => l += 1,
+            Order::Greater => r += 1,
+            Order::Equal => {
+                if rows.len() == match_capacity {
+                    return Err(Error::CapacityLimit);
+                }
+                rows.push(JoinedEntry {
+                    key: a.key,
+                    left: a.value,
+                    right: b.value,
+                });
+                l += 1;
+                r += 1;
+            }
+        }
+    }
+    Ok(rows)
+}
+
+fn pair_values(arena: &mut Store, joined: &[JoinedEntry], pair: TermId) -> Vec<Entry> {
+    let mut rows = Vec::new();
+    while rows.len() < joined.len() {
+        let row = joined[rows.len()];
+        let prefix = arena.alloc(Node::App(pair, row.left));
+        let value = arena.alloc(Node::App(prefix, row.right));
+        rows.push(Entry { key: row.key, value });
+    }
+    rows
+}
+
+fn encode_joined_rows(
+    arena: &mut Store,
+    joined: &[JoinedEntry],
+    symbols: Symbols,
+    fuel: usize,
+) -> Result<TermId, Error> {
+    // Reserve the pair symbol, pair payloads, and the entire canonical map encoding.
+    if fuel < 4 || joined.len() > (fuel - 4) / 6 {
+        return Err(Error::CapacityLimit);
+    }
+    let pair = arena.alloc(Node::Sym(symbols.pair));
+    let rows = pair_values(arena, joined, pair);
+    encode_rows(arena, &rows, symbols, fuel - 1 - 2 * joined.len())
+}
+
+/// Join two canonical source maps by key, preserving left and right values in
+/// that order inside each output pair. Check both input codecs and reserve
+/// all output fuel before interning any new term records.
+pub fn join(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+    match_capacity: usize,
+) -> Result<TermId, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let left = decode_rows(arena, left, ranks, symbols, limits, &mut fuel)?;
+    let right = decode_rows(arena, right, ranks, symbols, limits, &mut fuel)?;
+    let joined = join_rows(
+        arena,
+        &left,
+        &right,
+        ranks,
+        limits.depth,
+        match_capacity,
+        &mut fuel,
+    )?;
+    encode_joined_rows(arena, &joined, symbols, fuel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,6 +687,84 @@ mod tests {
         let empty = intersection(&mut arena, left, other, &RANKS, SYMBOLS, LIMITS).unwrap();
         let nil = node(&mut arena, SYMBOLS.nil);
         assert!(arena.same(empty, nil));
+    }
+
+    #[test]
+    fn source_join_keeps_both_payloads_only_at_shared_keys() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let extra = node(&mut arena, 6);
+        let payload = node(&mut arena, 4);
+        let nested = app(&mut arena, b, a);
+        let left = source_map(&mut arena, &[(a, payload), (b, a), (nested, payload)]);
+        let right = source_map(&mut arena, &[(b, extra), (extra, a), (nested, b)]);
+        let output = join(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS, 2).unwrap();
+
+        let pair = node(&mut arena, SYMBOLS.pair);
+        let first = app(&mut arena, pair, a);
+        let first = app(&mut arena, first, extra);
+        let second = app(&mut arena, pair, payload);
+        let second = app(&mut arena, second, b);
+        let expected = source_map(&mut arena, &[(b, first), (nested, second)]);
+        assert!(arena.same(output, expected));
+        let rows = decode(&mut arena, output, &RANKS, SYMBOLS, LIMITS).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(arena.same(rows[0].key, b));
+        assert!(arena.same(rows[0].value, first));
+        assert!(arena.same(rows[1].key, nested));
+        assert!(arena.same(rows[1].value, second));
+
+        let disjoint = source_map(&mut arena, &[(extra, payload)]);
+        let empty = join(&mut arena, left, disjoint, &RANKS, SYMBOLS, LIMITS, 0).unwrap();
+        let nil = node(&mut arena, SYMBOLS.nil);
+        assert!(arena.same(empty, nil));
+        assert!(matches!(
+            join(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS, 1),
+            Err(Error::CapacityLimit)
+        ));
+        let malformed = source_map(&mut arena, &[(b, a), (a, b)]);
+        assert!(matches!(
+            join(&mut arena, malformed, disjoint, &RANKS, SYMBOLS, LIMITS, 2),
+            Err(Error::Malformed)
+        ));
+    }
+
+    #[test]
+    fn source_join_checks_complete_output_fuel_before_any_term_writes() {
+        let fixture = || {
+            let mut arena = Store::new();
+            let key = node(&mut arena, 3);
+            let old = node(&mut arena, 4);
+            let new = node(&mut arena, 1);
+            let left = source_map(&mut arena, &[(key, old)]);
+            let right = source_map(&mut arena, &[(key, new)]);
+            (arena, left, right)
+        };
+
+        let (mut complete, left, right) = fixture();
+        let before = complete.ticks();
+        join(&mut complete, left, right, &RANKS, SYMBOLS, LIMITS, 1).unwrap();
+        let spent = (complete.ticks() - before) as usize;
+
+        let marker = Node::Sym(42);
+        let (mut untouched, _, _) = fixture();
+        let expected_marker = untouched.alloc(marker);
+        let (mut arena, left, right) = fixture();
+        let before = arena.ticks();
+        let short = Limits { ticks: spent - 1, ..LIMITS };
+        assert!(matches!(
+            join(&mut arena, left, right, &RANKS, SYMBOLS, short, 1),
+            Err(Error::CapacityLimit)
+        ));
+        assert_eq!(arena.ticks() - before, (spent - 10) as u64);
+        let actual_marker = arena.alloc(marker);
+        assert!(arena.same(actual_marker, expected_marker));
+
+        let exact = Limits { ticks: spent, ..LIMITS };
+        let before = arena.ticks();
+        join(&mut arena, left, right, &RANKS, SYMBOLS, exact, 1).unwrap();
+        assert_eq!(arena.ticks() - before, spent as u64);
     }
 
     #[test]

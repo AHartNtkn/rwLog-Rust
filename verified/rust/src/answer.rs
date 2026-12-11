@@ -459,6 +459,42 @@ fn start_query_checked(
     }
 }
 
+/// An admitted productive cursor or the selected checked fallback result.
+pub enum ProductiveQueryStart {
+    Productive(crate::eval::productive::Cursor),
+    Fallback(QueryStart, Option<crate::eval::productive::Refusal>),
+}
+
+/// Validate once, try productive capture when configured, and keep the same
+/// query and unfolding for the remaining plans if capture declines.
+pub fn start_query_with_productive(
+    unfolding: Unfolding,
+    query: Expr,
+    ground: GroundPlans,
+    symbolic: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+    productive: Option<crate::productive_source::Limits>,
+) -> ProductiveQueryStart {
+    use crate::eval::productive::{admit, Admission};
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return ProductiveQueryStart::Fallback(QueryStart::Invalid(unfolding), None);
+    }
+    let Some(limits) = productive else {
+        return ProductiveQueryStart::Fallback(
+            start_query_checked(unfolding, query, ground, symbolic, word_pair),
+            None,
+        );
+    };
+    match admit(unfolding, query, limits) {
+        Admission::Ready(cursor) => ProductiveQueryStart::Productive(cursor),
+        Admission::Declined(reason, unfolding, query) => ProductiveQueryStart::Fallback(
+            start_query_checked(unfolding, query, ground, symbolic, word_pair),
+            Some(reason),
+        ),
+    }
+}
+
 /// Grammar inputs and work limits for the opt-in union plan.
 pub struct WordPairUnionConfig<'a> {
     pub states: &'a [usize],
@@ -613,6 +649,105 @@ mod tests {
         store::{Node, Store},
         word_plan::WordSymbols,
     };
+
+    fn start_only_productive(
+        unfolding: Unfolding,
+        query: Expr,
+        productive: Option<crate::productive_source::Limits>,
+    ) -> ProductiveQueryStart {
+        start_query_with_productive(
+            unfolding,
+            query,
+            GroundPlans {
+                indexed_triangle: None,
+                separator_path: None,
+                nonlinear_pairs: None,
+            },
+            Plans {
+                product: None,
+                recurrence: None,
+                word: None,
+            },
+            None,
+            productive,
+        )
+    }
+
+    #[test]
+    fn productive_query_reports_exact_answers_after_a_bounded_pause() {
+        use crate::eval::productive::Step;
+        let mut arena = Store::new();
+        let left = arena.alloc(Node::Sym(70));
+        let right = arena.alloc(Node::Sym(71));
+        let constraints = arena.alloc(Node::Nil);
+        let fact = Expr::Span(Span {
+            l: left,
+            r: right,
+            c: constraints,
+        });
+        let unfolding = Unfolding::new(
+            arena,
+            vec![
+                Expr::Call(1),
+                Expr::Or(Box::new(Expr::Call(0)), Box::new(fact)),
+            ],
+        );
+        let ProductiveQueryStart::Productive(cursor) = start_only_productive(
+            unfolding,
+            Expr::Call(0),
+            Some(crate::productive_source::Limits {
+                definitions: 2,
+                pairs: 2,
+                body_nodes: 4,
+            }),
+        ) else {
+            panic!("the finite cycle should be admitted");
+        };
+        assert_eq!(cursor.keys(), [0, 1]);
+        assert_eq!(cursor.body_nodes(), 4);
+        let first = cursor.advance(1);
+        assert_eq!(first.edge_visits, 1);
+        let Step::Pending(cursor) = first.step else {
+            panic!("the second delivery still needs fuel");
+        };
+        let last = cursor.advance(1);
+        assert_eq!(last.edge_visits, 1);
+        let Step::Complete { answers, unfolding } = last.step else {
+            panic!("the second delivery completes the table");
+        };
+        let Answers::Cons(span, tail) = answers else {
+            panic!("the propagated pair is missing");
+        };
+        assert!(matches!(*tail, Answers::Nil));
+        let mut arena = unfolding.into_arena();
+        assert!(matches!(arena.inspect(span.l), Some(Node::Sym(70))));
+        assert!(matches!(arena.inspect(span.r), Some(Node::Sym(71))));
+    }
+
+    #[test]
+    fn productive_admission_preserves_the_pinned_fallback_and_invalidity() {
+        use crate::eval::productive::Refusal;
+        let limits = || crate::productive_source::Limits {
+            definitions: 1,
+            pairs: 1,
+            body_nodes: 0,
+        };
+        let valid = Unfolding::new(Store::new(), vec![Expr::Zero]);
+        let ProductiveQueryStart::Fallback(QueryStart::Pending(search), Some(Refusal::WorkLimit)) =
+            start_only_productive(valid, Expr::Call(0), Some(limits()))
+        else {
+            panic!("the reached definition needs one body visit");
+        };
+        assert!(matches!(
+            search.advance_pinned(),
+            SearchStep::Emitted { depth: 0, .. } | SearchStep::Complete { depth: 0, .. }
+        ));
+        let invalid = Unfolding::new(Store::new(), vec![Expr::Zero]);
+        assert!(matches!(
+            start_only_productive(invalid, Expr::Call(1), Some(limits())),
+            ProductiveQueryStart::Fallback(QueryStart::Invalid(_), None)
+        ));
+    }
 
     const SYMBOLS: WordSymbols = WordSymbols {
         nil: 10,

@@ -106,7 +106,7 @@ fn symbol_state(rows: &[SymbolRow], default: usize, symbol: u32) -> usize {
     default
 }
 
-fn application_state(rows: &[usize], states: usize, left: usize, right: usize) -> usize {
+pub(crate) fn application_state(rows: &[usize], states: usize, left: usize, right: usize) -> usize {
     rows[left * states + right]
 }
 

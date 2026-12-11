@@ -139,3 +139,15 @@ import RwLogVerified.CanonicalSet.Edit
 import RwLogVerified.MacroTree.NativeRefinement
 
 import RwLogVerified.SortReachable
+
+import RwLogVerified.SourceFailures
+
+import RwLogVerified.SeparatorParameter
+
+import RwLogVerified.ProductiveOrigins
+
+import RwLogVerified.ContextCompare
+
+import RwLogVerified.CanonicalMap.Join
+
+import RwLogVerified.ProductiveEntry

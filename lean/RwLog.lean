@@ -85,3 +85,5 @@ import RwLog.Optimized.SortCardinalityPairs
 import RwLog.Optimized.SortWellFormed
 import RwLog.Optimized.RegularSorts
 import RwLog.Optimized.NonlinearClosure
+
+import RwLog.Optimized.CanonicalMapJoin

@@ -823,3 +823,15 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MsoTree.Interpretation.sameDomain_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.sameDomain_exact
+
+/-- info: 'RwLog.Optimized.CanonicalMapJoin.joinRows_project' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.CanonicalMapJoin.joinRows_project
+
+/-- info: 'RwLog.Optimized.CanonicalMapJoin.joinRows_length' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.CanonicalMapJoin.joinRows_length
+
+/-- info: 'RwLog.Optimized.CanonicalMapJoin.lookup_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.CanonicalMapJoin.lookup_join
+
+/-- info: 'RwLog.Optimized.CanonicalMapJoin.source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.CanonicalMapJoin.source_exact

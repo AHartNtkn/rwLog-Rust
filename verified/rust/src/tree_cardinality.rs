@@ -314,9 +314,162 @@ pub fn classify(checked: Checked<'_>, accepting: &[bool]) -> Result<Grade, Failu
     Ok(grade)
 }
 
+fn symbol_origin(symbols: &[SymbolRow], target: usize) -> Option<Production> {
+    let mut index = 0;
+    while index < symbols.len() {
+        if symbols[index].destination == target {
+            return Some(Production::Tracked(index));
+        }
+        index += 1;
+    }
+    None
+}
+
+fn earlier_pair(
+    applications: &[usize],
+    width: usize,
+    states: &[usize],
+    target: usize,
+    rank: usize,
+    pairs: usize,
+) -> Result<Option<Production>, Failure> {
+    let mut index = 0;
+    while index < pairs {
+        let left = states[index / rank];
+        let right = states[index % rank];
+        if left >= width || right >= width {
+            return Err(Failure::Invalid);
+        }
+        if tree_automata::application_state(applications, width, left, right) == target {
+            return Ok(Some(Production::Application(left, right)));
+        }
+        index += 1;
+    }
+    Ok(None)
+}
+
+/// Reconstruct one ranked origin using a prefix of the discovered states.
+/// A successful application origin uses strictly earlier left and right
+/// states. Returning no origin does not certify lack of productive terms;
+/// it records that the supplied prefix has no suitable producer.
+pub fn productive_origin(
+    machine: Machine<'_>,
+    states: &[usize],
+    rank: usize,
+    symbol_limit: usize,
+    pair_limit: usize,
+) -> Result<Option<Production>, Failure> {
+    let (symbols, default, applications, accepting) = tree_automata::parts(machine);
+    if rank >= states.len() {
+        return Err(Failure::Invalid);
+    }
+    let target = states[rank];
+    let width = accepting.len();
+    if target >= width {
+        return Err(Failure::Invalid);
+    }
+    if target == default {
+        return Ok(Some(Production::Other));
+    }
+    if symbols.len() > symbol_limit {
+        return Err(Failure::Capacity);
+    }
+    if let Some(origin) = symbol_origin(symbols, target) {
+        return Ok(Some(origin));
+    }
+    if rank == 0 {
+        return Ok(None);
+    }
+    if pair_limit / rank < rank {
+        return Err(Failure::Capacity);
+    }
+    earlier_pair(applications, width, states, target, rank, rank * rank)
+}
+
+pub enum OriginBatchFailure {
+    Missing(usize),
+    Check(Failure),
+}
+
+/// Construct an origin for every state in discovery order. The total
+/// ordered-pair allowance is divided equally among the origin searches.
+pub fn productive_origins(
+    machine: Machine<'_>,
+    states: &[usize],
+    symbol_limit: usize,
+    pair_allowance: usize,
+) -> Result<Vec<Production>, OriginBatchFailure> {
+    let mut origins = Vec::new();
+    if states.is_empty() {
+        return Ok(origins);
+    }
+    let pair_limit = pair_allowance / states.len();
+    let mut rank = 0;
+    loop {
+        if rank < states.len() {
+            match productive_origin(machine, states, rank, symbol_limit, pair_limit) {
+                Ok(Some(production)) => origins.push(production),
+                Ok(None) => break Err(OriginBatchFailure::Missing(rank)),
+                Err(reason) => break Err(OriginBatchFailure::Check(reason)),
+            }
+            rank += 1;
+        } else {
+            break Ok(origins);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconstructs_an_origin_only_with_earlier_productive_children() {
+        let tracked = [SymbolRow {
+            symbol: 42,
+            destination: 1,
+        }];
+        let mut applications = [0; 16];
+        applications[4] = 2;
+        let table = tree_automata::validate(&tracked, 0, &applications, &[false; 4], 1, 4).unwrap();
+        assert!(matches!(
+            productive_origin(table, &[0, 1, 2], 0, 0, 0),
+            Ok(Some(Production::Other))
+        ));
+        assert!(matches!(
+            productive_origin(table, &[0, 1, 2], 1, 1, 0),
+            Ok(Some(Production::Tracked(0)))
+        ));
+        assert!(matches!(
+            productive_origin(table, &[0, 1, 2], 2, 1, 4),
+            Ok(Some(Production::Application(1, 0)))
+        ));
+        assert!(matches!(
+            productive_origin(table, &[0, 1, 2], 2, 1, 3),
+            Err(Failure::Capacity)
+        ));
+        assert!(matches!(
+            productive_origin(table, &[0, 2, 1], 1, 1, 4),
+            Ok(None)
+        ));
+        let origins = productive_origins(table, &[0, 1, 2], 1, 12).ok().unwrap();
+        assert!(matches!(
+            origins.as_slice(),
+            [
+                Production::Other,
+                Production::Tracked(0),
+                Production::Application(1, 0)
+            ]
+        ));
+        assert!(matches!(
+            productive_origins(table, &[0, 1, 2], 1, 11),
+            Err(OriginBatchFailure::Check(Failure::Capacity))
+        ));
+        assert!(matches!(
+            productive_origins(table, &[0, 2, 1], 1, 12),
+            Err(OriginBatchFailure::Missing(1))
+        ));
+    }
 
     #[test]
     fn checks_open_and_pumping_infinity_and_finite_ambiguity() {

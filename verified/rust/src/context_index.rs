@@ -3,8 +3,8 @@
 use crate::context_grammar::{Head, Leaf, Rule};
 
 pub struct Index {
-    rules: Vec<Rule>,
-    lengths: Vec<u64>,
+    pub(crate) rules: Vec<Rule>,
+    pub(crate) lengths: Vec<u64>,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -96,7 +96,7 @@ pub fn span(index: &Index, root: usize, leaf: Leaf) -> Result<View, NavigationEr
     })
 }
 
-fn valid(index: &Index, path: Segment) -> bool {
+pub(crate) fn valid(index: &Index, path: Segment) -> bool {
     if path.root >= index.lengths.len() {
         return false;
     }
