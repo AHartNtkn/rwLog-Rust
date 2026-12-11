@@ -28,6 +28,12 @@ def requiredNodes : source.Expr → Nat
   | .Seq a b => requiredNodes a + requiredNodes b + 2
   | .Conv a => requiredNodes a
 
+def arenaNeeded : source.Expr → Nat
+  | .Span span => spanArena span
+  | .Or a b | .And a b | .Seq a b => arenaNeeded a + arenaNeeded b
+  | .Conv a => arenaNeeded a
+  | .Zero | .Call _ => 0
+
 def work : source.Expr → Nat
   | .Zero | .Span _ | .Call _ => 1
   | .Or a b | .And a b => work a + work b + 2
@@ -51,6 +57,10 @@ def termsFit : source.Expr → Prop
 def jobNodes : Job → Nat
   | .Visit expression _ _ => requiredNodes expression
   | .Choice | .Both _ | .Hide => 1
+
+def jobArena : Job → Nat
+  | .Visit expression _ _ => arenaNeeded expression
+  | .Choice | .Both _ | .Hide => 0
 
 def jobWork : Job → Nat
   | .Visit expression _ _ => work expression
@@ -82,6 +92,9 @@ private theorem job_work_positive (job : Job) : 0 < jobWork job := by
 
 private abbrev sumWork (jobs : List Job) : Nat := (jobs.map jobWork).sum
 private abbrev sumNodes (jobs : List Job) : Nat := (jobs.map jobNodes).sum
+private abbrev sumArena (jobs : List Job) : Nat := (jobs.map jobArena).sum
+
+private theorem sum_arena_cons (j : Job) (js : List Job) : sumArena (j :: js) = jobArena j + sumArena js := rfl
 
 private theorem sum_work_cons (j : Job) (js : List Job) : sumWork (j :: js) = jobWork j + sumWork js := rfl
 private theorem sum_nodes_cons (j : Job) (js : List Job) : sumNodes (j :: js) = jobNodes j + sumNodes js := rfl
@@ -255,16 +268,17 @@ private theorem pop_operands_spec (stack : Stack Usize) (left right : Usize) (ta
 
 private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : Roots → S → Prop)
     (rep : S → Usize → Pat → Prop) (scope : Roots → source.Span → S → List Usize → Prop)
-    (correct : CorrectAdapter adapter valid rep scope) (roots : Roots)
+    (footprint : S → Nat) (correct : CorrectAdapter adapter valid rep scope footprint) (roots : Roots)
     (jobs : Stack Job) (state : S) (tape : Tape) (results : Stack Usize)
     (todo : List Job) (ids : List Usize) (graphs : List Graph) (target : Graph)
     (jobsAt : StackAt jobs todo) (resultAt : StackAt results ids) (stateAt : valid roots state) (tapeAt : TapeAt tape)
     (recorded : List.Forall₂ (OpenAt rep state tape) ids graphs) (finish : Finishes todo graphs target)
     (scopes : JobsFit todo) (workBound nodeBound : Nat)
     (workCap : workBound + 4 ≤ Usize.max) (nodeCap : nodeBound ≤ Usize.max)
-    (fits : sumWork todo + ids.length ≤ workBound) (size : tape.nodes.val.length + sumNodes todo = nodeBound) :
+    (fits : sumWork todo + ids.length ≤ workBound) (size : tape.nodes.val.length + sumNodes todo = nodeBound)
+    (arenaRoom : footprint state + sumArena todo ≤ Usize.max) :
     driver.compile_expression_loop adapter jobs state tape results ⦃ out =>
-      ∃ address, StackAt out.2.2 [address] ∧ valid roots out.1 ∧ Preserves rep state out.1 ∧
+      ∃ address, StackAt out.2.2 [address] ∧ valid roots out.1 ∧ Preserves rep state out.1 ∧ footprint out.1 ≤ footprint state + sumArena todo ∧
         TapeAt out.2.1 ∧ TapeExtends tape out.2.1 ∧ out.2.1.nodes.val.length = nodeBound ∧
         OpenAt rep out.1 out.2.1 address target ⦄ := by
   let Inv : Stack Job × S × Tape × Stack Usize → Prop := fun (jobs, sink, current, results) =>
@@ -272,12 +286,13 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
       Preserves rep state sink ∧ TapeAt current ∧ TapeExtends tape current ∧
       List.Forall₂ (OpenAt rep sink current) ids graphs ∧ Finishes remaining graphs target ∧
       JobsFit remaining ∧ sumWork remaining + ids.length ≤ workBound ∧
-      current.nodes.val.length + sumNodes remaining = nodeBound
+      current.nodes.val.length + sumNodes remaining = nodeBound ∧
+      footprint sink + sumArena remaining ≤ footprint state + sumArena todo
   unfold driver.compile_expression_loop
   apply loop.spec_decr_nat (fun st : Stack Job × S × Tape × Stack Usize => stackWork st.1) Inv
   · rintro ⟨currentJobs, currentSink, currentTape, currentResults⟩ inv
     obtain ⟨pending, produced, decoded, pendingAt, producedAt, validSink, arena, validTape, tapeExt,
-      producedRoots, toFinish, scopesAt, workRoom, tapeSize⟩ := inv
+      producedRoots, toFinish, scopesAt, workRoom, tapeSize, available⟩ := inv
     unfold driver.compile_expression_loop.body
     dsimp only
     cases pending with
@@ -290,12 +305,13 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
         obtain ⟨address, leftovers, finalRoot, nilProof, rfl⟩ := List.forall₂_cons_right_iff.mp producedRoots
         have noLeftovers : leftovers = [] := List.forall₂_nil_right_iff.mp nilProof
         subst leftovers
-        exact (WP.spec_ok _).mpr ⟨address, producedAt, validSink, arena, validTape, tapeExt,
+        exact (WP.spec_ok _).mpr ⟨address, producedAt, validSink, arena, by simpa [sumArena] using available, validTape, tapeExt,
           by simpa [sumNodes] using tapeSize, finalRoot⟩
     | cons head tail =>
       have workBefore := stack_work_eq pendingAt
       rw [sum_work_cons] at workBefore workRoom
       rw [sum_nodes_cons] at tapeSize
+      rw [sum_arena_cons] at available
       obtain ⟨headScope, tailScopes⟩ := (jobs_fit_cons head tail).mp scopesAt
       have tailCount := stack_count_le_work tail
       have headCost := job_work_positive head
@@ -324,8 +340,9 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             simp only [jobWork, work] at workRoom workBefore
             simp only [jobNodes, requiredNodes, Nat.zero_add] at tapeSize
+            simp only [jobArena, arenaNeeded, Nat.zero_add] at available
             refine ⟨⟨tail, lowering.EMPTY :: produced, _, suffixAt, nextResultsAt, validSink, arena,
-              validTape, tapeExt, .cons readZero producedRoots, restProof, tailScopes, ?_, tapeSize⟩, ?_⟩
+              validTape, tapeExt, .cons readZero producedRoots, restProof, tailScopes, ?_, tapeSize, available⟩, ?_⟩
             · simp only [List.length_cons]; omega
             · omega
         | Span raw =>
@@ -337,10 +354,11 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             simp only [visit]
             obtain ⟨workL, workR, workC⟩ := termsScope
             simp only [jobNodes, requiredNodes] at tapeSize
+            simp only [jobArena, arenaNeeded] at available
             simp only [slotDemand] at leftScope rightScope
-            step with compile_span_spec adapter valid rep scope correct roots currentSink currentTape.nodes
-              raw left right validSink workL workR workC (by omega) (by omega) (by omega)
-              as ⟨root, nextSink, nextNodes, validNext, preserve, prefixNodes, lengthNodes, meaning⟩
+            step with compile_span_spec adapter valid rep scope footprint correct roots currentSink currentTape.nodes
+              raw left right validSink workL workR workC (by omega) (by omega) (by omega) (by omega)
+              as ⟨root, nextSink, nextNodes, validNext, preserve, used, prefixNodes, lengthNodes, meaning⟩
             step with stack_push_spec currentResults root produced producedAt pushRoom as ⟨nextResults, nextResultsAt⟩
             let nextTape : Tape := ⟨nextNodes, currentTape.calls⟩
             have tapeStep : TapeExtends currentTape nextTape := ⟨prefixNodes, ⟨[], by simp [nextTape]⟩⟩
@@ -348,11 +366,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             simp only [jobWork, work] at workRoom workBefore
             refine ⟨⟨tail, root :: produced, _, suffixAt, nextResultsAt, validNext, arena.trans preserve,
               validTape.extend_nodes nextNodes prefixNodes, tapeExt.trans tapeStep, .cons ?_ ?_, restProof,
-              tailScopes, ?_, ?_⟩, ?_⟩
+              tailScopes, ?_, ?_, ?_⟩, ?_⟩
             · exact fun term d => meaning term d currentTape.calls.val
             · exact List.Forall₂.imp (fun _ _ read => read.extend preserve tapeStep) producedRoots
             · simp only [List.length_cons]; omega
             · change nextNodes.val.length + sumNodes tail = nodeBound; omega
+            · omega
             · omega
         | Call decl =>
           cases toFinish with
@@ -363,6 +382,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             simp only [visit]
             simp only [jobNodes, requiredNodes] at tapeSize
             simp only [jobWork, work] at workRoom workBefore
+            simp only [jobArena, arenaNeeded] at available
             step with emit_spec currentTape.nodes (.Call lowering.EMPTY left right) (by omega)
               as ⟨root, grown, emitted, appended⟩
             have callsRoom : currentTape.calls.val.length < Usize.max := by
@@ -377,11 +397,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have grew : grown.val.length = currentTape.nodes.val.length + 1 := by simp [appended]
             have m := stack_work_eq suffixAt
             refine ⟨⟨tail, root :: produced, _, suffixAt, nextResultsAt, validSink, arena,
-              nextAt, tapeExt.trans tapeStep, .cons ?_ ?_, restProof, tailScopes, ?_, ?_⟩, ?_⟩
+              nextAt, tapeExt.trans tapeStep, .cons ?_ ?_, restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
             · exact fun term _ => openCall term
             · exact List.Forall₂.imp (fun _ _ read => read.extend (Preserves.refl rep currentSink) tapeStep) producedRoots
             · simp only [List.length_cons]; omega
             · change grown.val.length + sumNodes tail = nodeBound; omega
+            · omega
             · omega
         | Or a b =>
           cases toFinish with
@@ -399,10 +420,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
+            simp only [jobArena, arenaNeeded] at available
             refine (WP.spec_ok _).mpr ⟨⟨_, produced, decoded, suffixAt, producedAt, validSink, arena,
-              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_⟩, ?_⟩
+              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_, ?_⟩, ?_⟩
             · simp only [sum_work_cons, jobWork]; omega
             · simp only [sum_nodes_cons, jobNodes]; omega
+            · simp only [sum_arena_cons, jobArena]; omega
             · change stackWork suffix < stackWork currentJobs; omega
         | And a b =>
           cases toFinish with
@@ -420,10 +443,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
+            simp only [jobArena, arenaNeeded] at available
             refine (WP.spec_ok _).mpr ⟨⟨_, produced, decoded, suffixAt, producedAt, validSink, arena,
-              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_⟩, ?_⟩
+              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_, ?_⟩, ?_⟩
             · simp only [sum_work_cons, jobWork]; omega
             · simp only [sum_nodes_cons, jobNodes]; omega
+            · simp only [sum_arena_cons, jobArena]; omega
             · change stackWork suffix < stackWork currentJobs; omega
         | Seq a b =>
           cases toFinish with
@@ -441,10 +466,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
+            simp only [jobArena, arenaNeeded] at available
             refine (WP.spec_ok _).mpr ⟨⟨_, produced, decoded, suffixAt, producedAt, validSink, arena,
-              validTape, tapeExt, producedRoots, restProof leftChild rightChild lChild rChild, nextScopes, ?_, ?_⟩, ?_⟩
+              validTape, tapeExt, producedRoots, restProof leftChild rightChild lChild rChild, nextScopes, ?_, ?_, ?_⟩, ?_⟩
             · simp only [sum_work_cons, jobWork]; omega
             · simp only [sum_nodes_cons, jobNodes]; omega
+            · simp only [sum_arena_cons, jobArena]; omega
             · change stackWork suffix < stackWork currentJobs; omega
         | Conv body =>
           cases toFinish with
@@ -459,10 +486,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
+            simp only [jobArena, arenaNeeded] at available
             refine (WP.spec_ok _).mpr ⟨⟨_, produced, decoded, suffixAt, producedAt, validSink, arena,
-              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_⟩, ?_⟩
+              validTape, tapeExt, producedRoots, restProof, nextScopes, ?_, ?_, ?_⟩, ?_⟩
             · simp only [sum_work_cons, jobWork]; omega
             · simp only [sum_nodes_cons, jobNodes]; omega
+            · simp only [sum_arena_cons, jobArena]; omega
             · change stackWork suffix < stackWork currentJobs; omega
       | Choice =>
         cases toFinish with
@@ -471,6 +500,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           obtain ⟨left, remaining, leftAt, previous, rfl⟩ := List.forall₂_cons_right_iff.mp rightRest
           simp only [jobWork, List.length_cons] at workBefore workRoom
           simp only [jobNodes] at tapeSize
+          simp only [jobArena, Nat.zero_add] at available
           step with pop_operands_spec currentResults left right remaining producedAt
             as ⟨leftCode, rightCode, tailResults, matchL, matchR, restAt⟩
           subst leftCode; subst rightCode
@@ -488,9 +518,10 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validSink, arena,
             validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
-            restProof, tailScopes, ?_, ?_⟩, ?_⟩
+            restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega
           · change grown.val.length + sumNodes tail = nodeBound; omega
+          · omega
           · omega
       | Both slot =>
         cases toFinish with
@@ -499,11 +530,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           obtain ⟨left, remaining, leftAt, previous, rfl⟩ := List.forall₂_cons_right_iff.mp rightRest
           simp only [jobWork, List.length_cons] at workBefore workRoom
           simp only [jobNodes] at tapeSize
+          simp only [jobArena, Nat.zero_add] at available
           step with pop_operands_spec currentResults left right remaining producedAt
             as ⟨leftCode, rightCode, tailResults, matchL, matchR, restAt⟩
           subst leftCode; subst rightCode
           step with emit_spec currentTape.nodes (.Both left right) (by omega) as ⟨root, grown, address, appended⟩
-          step with correct.note_join roots currentSink root slot validSink as ⟨nextSink, validNext, keep⟩
+          step with correct.note_join roots currentSink root slot validSink as ⟨nextSink, validNext, keep, keepsSize⟩
           step with stack_push_spec tailResults root remaining restAt (by omega) as ⟨nextResults, nextResultsAt⟩
           let nextTape : Tape := ⟨grown, currentTape.calls⟩
           have extra : currentTape.nodes.val <+: grown.val := ⟨_, appended.symm⟩
@@ -516,9 +548,10 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validNext, arena.trans keep,
             validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
-            restProof, tailScopes, ?_, ?_⟩, ?_⟩
+            restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega
           · change grown.val.length + sumNodes tail = nodeBound; omega
+          · omega
           · omega
       | Hide =>
         cases toFinish with
@@ -526,6 +559,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           obtain ⟨body, remaining, bodyAt, previous, rfl⟩ := List.forall₂_cons_right_iff.mp producedRoots
           simp only [jobWork, List.length_cons] at workBefore workRoom
           simp only [jobNodes] at tapeSize
+          simp only [jobArena, Nat.zero_add] at available
           step with stack_pop_spec currentResults (body :: remaining) producedAt as ⟨_, tailResults, poppedBody⟩
           obtain ⟨bodyRead, restAt⟩ := poppedBody
           simp only [bodyRead, core.option.Option.expect, Result.ofOption, Std.bind_ok]
@@ -542,22 +576,24 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           refine ⟨⟨tail, root :: remaining, _, tailJobsAt, nextResultsAt, validSink, arena,
             validTape.extend_nodes grown extra, tapeExt.trans tapeStep,
             .cons read (List.Forall₂.imp (fun _ _ earlier => earlier.extend keep tapeStep) previous),
-            restProof, tailScopes, ?_, ?_⟩, ?_⟩
+            restProof, tailScopes, ?_, ?_, ?_⟩, ?_⟩
           · simp only [List.length_cons]; omega
           · change grown.val.length + sumNodes tail = nodeBound; omega
           · omega
+          · omega
   · exact ⟨todo, ids, graphs, jobsAt, resultAt, stateAt, Preserves.refl rep state, tapeAt,
-      TapeExtends.refl tape, recorded, finish, scopes, fits, size⟩
+      TapeExtends.refl tape, recorded, finish, scopes, fits, size, Nat.le_refl _⟩
 
 /-- The live expression driver emits one open root for the full scopesAt source expression. -/
 theorem compile_expression_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : Roots → S → Prop)
     (rep : S → Usize → Pat → Prop) (scope : Roots → source.Span → S → List Usize → Prop)
-    (correct : CorrectAdapter adapter valid rep scope) (roots : Roots) (state : S) (tape : Tape)
+    (footprint : S → Nat) (correct : CorrectAdapter adapter valid rep scope footprint) (roots : Roots) (state : S) (tape : Tape)
     (query : source.Expr) (stateAt : valid roots state) (tapeAt : TapeAt tape)
     (terms : termsFit query) (slots : 1 + slotDemand query ≤ Usize.max)
-    (workCap : work query + 4 ≤ Usize.max) (nodesCap : tape.nodes.val.length + requiredNodes query ≤ Usize.max) :
+    (workCap : work query + 4 ≤ Usize.max) (nodesCap : tape.nodes.val.length + requiredNodes query ≤ Usize.max)
+    (arenaRoom : footprint state + arenaNeeded query ≤ Usize.max) :
     driver.compile_expression adapter state tape query ⦃ out =>
-      valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧ TapeAt out.2.2 ∧ TapeExtends tape out.2.2 ∧
+      valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧ footprint out.2.1 ≤ footprint state + arenaNeeded query ∧ TapeAt out.2.2 ∧ TapeExtends tape out.2.2 ∧
         out.2.2.nodes.val.length = tape.nodes.val.length + requiredNodes query ∧
         OpenAt rep out.2.1 out.2.2 out.1 (compileGraph (decodeExpr query)) ⦄ := by
   unfold driver.compile_expression
@@ -576,13 +612,16 @@ theorem compile_expression_spec {S : Type} (adapter : driver.PlanAdapter S) (val
   have enough : 0 < Usize.max := by omega
   step with stack_push_spec emptyJobs first [] emptyJobsAt enough as ⟨jobs, command⟩
   have finish : Finishes [first] [] (compileGraph (decodeExpr query)) := Finishes.visit query 0#usize 1#usize .done
-  step with expression_loop_spec adapter valid rep scope correct roots jobs state tape emptyRoots [first] [] []
+  step with expression_loop_spec adapter valid rep scope footprint correct roots jobs state tape emptyRoots [first] [] []
     (compileGraph (decodeExpr query)) command emptyRootsAt stateAt tapeAt .nil finish firstScope
     (work query) (tape.nodes.val.length + requiredNodes query) workCap nodesCap (by simp [first, sumWork, jobWork])
-    (by simp [first, sumNodes, jobNodes]) as ⟨nextSink, nextTape, resultStack, root, rootStackAt, nextValid,
-      preserve, finalTape, prefixTape, emitCount, openRoot⟩
+    (by simp [first, sumNodes, jobNodes]) (by simpa [first, sumArena, jobArena] using arenaRoom)
+    as ⟨nextSink, nextTape, resultStack, root, rootStackAt, nextValid,
+      preserve, allocation, finalTape, prefixTape, emitCount, openRoot⟩
   step with stack_pop_spec resultStack [root] rootStackAt as ⟨_, _, popped⟩
   obtain ⟨returned, _⟩ := popped
-  simp [returned, core.option.Option.expect, Std.bind_ok, nextValid, preserve, finalTape, prefixTape, emitCount, openRoot]
+  have arenaSize : footprint nextSink ≤ footprint state + arenaNeeded query := by
+    simpa [first, sumArena, jobArena] using allocation
+  simp [returned, core.option.Option.expect, Std.bind_ok, nextValid, preserve, arenaSize, finalTape, prefixTape, emitCount, openRoot]
 
 end RwLogVerified.GraphExprDriver

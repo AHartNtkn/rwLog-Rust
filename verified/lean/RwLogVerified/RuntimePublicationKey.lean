@@ -1,9 +1,12 @@
 import RwlogAgenda.Funs
+import RwLogVerified.RuntimeDelivery
+import Mathlib.Data.List.Nodup
 import Mathlib.Data.List.TakeDrop
 
 namespace RwLogVerified.RuntimePublicationKey
 
 open Aeneas Aeneas.Std Result rwlog_agenda publication
+open alloc.vec (Vec)
 
 structure RowKey where
   width : Usize
@@ -96,5 +99,44 @@ theorem visited_of_receipt {key : RowKey} {phase : PublishPhase} {visited : List
     change remaining key .Width = visited ++ remaining key next
     rw [previous, step.1]
   | Finish => simpa [step.1] using previous.symm
+
+def LeafAt {Row : Type} (keyOf : Row → List KeyCell) (rows : List Row)
+    (key : List KeyCell) : Option Usize → Prop
+  | none => key ∉ rows.map keyOf
+  | some index => (rows[index.val]?).map keyOf = some key
+
+/-- Given the leaf for the finished path, the native commit preserves
+uniqueness of structural keys. A duplicate selects an already retained
+row and a fresh key selects the row appended by this commit. -/
+theorem commit_key_spec {Row : Type} (keyOf : Row → List KeyCell) (rows : Vec Row)
+    (leaf : Option Usize) (readers : Usize) (row : Row) (debt : Outstanding)
+    (indexed : LeafAt keyOf rows.val (keyOf row) leaf) (unique : (rows.val.map keyOf).Nodup) :
+    delivery.commit_publication rows leaf readers row debt ⦃ out =>
+      (out.2.1.val.map keyOf).Nodup ∧ LeafAt keyOf out.2.1.val (keyOf row) out.2.2 ∧
+      ∀ commit, out.1 = .Ok commit → ∃ index, out.2.2 = some index ⦄ := by
+  apply WP.spec_mono (RuntimeDelivery.commit_publication_spec rows leaf readers row debt)
+  rintro ⟨result, after, nextLeaf⟩ receipt
+  cases result with
+  | Err error =>
+    obtain ⟨same, retained, _⟩ := receipt
+    exact ⟨same.symm ▸ unique, retained.symm ▸ same.symm ▸ indexed, by simp⟩
+  | Ok commit =>
+    obtain ⟨_, _, native⟩ := receipt
+    cases observed : commit.publication with
+    | Duplicate =>
+      rw [observed] at native
+      obtain ⟨present, _, same, retained⟩ := native
+      rcases leaf with _ | index
+      · simp at present
+      · exact ⟨same.symm ▸ unique, retained.symm ▸ same.symm ▸ indexed, fun _ _ => ⟨index, retained⟩⟩
+    | Appended index limit =>
+      rw [observed] at native
+      obtain ⟨empty, endIndex, _, _, appended, installed⟩ := native
+      have absent : keyOf row ∉ rows.val.map keyOf := by simpa [empty, LeafAt] using indexed
+      refine ⟨?_, ?_, fun _ _ => ⟨index, installed⟩⟩
+      · rw [appended, List.map_append, List.map_singleton, ← List.concat_eq_append]
+        exact (List.nodup_concat _ _).2 ⟨absent, unique⟩
+      · rw [installed, appended, LeafAt, endIndex, List.getElem?_append_right (Nat.le_refl _)]
+        simp
 
 end RwLogVerified.RuntimePublicationKey

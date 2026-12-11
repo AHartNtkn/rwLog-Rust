@@ -111,6 +111,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePublicationKey.next_cell_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.next_cell_spec
 
+/-- info: 'RwLogVerified.RuntimePublicationKey.commit_key_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.commit_key_spec
+
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.step_spec
 
@@ -125,6 +128,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphProgramDriver.compile_program_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphProgramDriver.compile_program_spec
+
+/-- info: 'RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphNativeAdapter.compile_with_storage_decoded_spec
 
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec

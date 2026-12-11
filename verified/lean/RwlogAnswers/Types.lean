@@ -49,12 +49,11 @@ inductive columns.JoinAction where
 | Done : columns.JoinAction
 
 /-- [rwlog_answers::AnswerError]
-    Source: 'answers/src/lib.rs', lines 31:0-35:1
+    Source: 'answers/src/lib.rs', lines 30:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive AnswerError where
 | Malformed : AnswerError
-| WorkLimit : AnswerError
 | Capacity : AnswerError
 
 /-- [rwlog_answers::readback::Alpha]

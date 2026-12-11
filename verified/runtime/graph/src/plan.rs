@@ -2,9 +2,8 @@ use std::collections::HashMap;
 
 use rwlog_term::{Node, TermId};
 
+use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
-use crate::driver::{compile_program, PlanAdapter};
-use crate::lowering::{DefinitionLookup, TermSink};
 use crate::sort_lowering::lower_sorts;
 use crate::{Arena, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
 
@@ -100,7 +99,9 @@ impl Plan {
         let interned_sorts = lower_sorts(&mut compiler.arena, &sorts);
         drop(sorts);
         let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
-        let (nodes, root) = compile_program(&mut compiler, &mut definitions, query);
+        let mut adapter = Adapter { store: compiler };
+        let (nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
+        let compiler = adapter.store;
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
         let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);
         let slots = node_slots(&nodes, &term_slots, &compiler.span_ports);
@@ -355,51 +356,40 @@ struct Compiler {
     span_ports: HashMap<usize, (usize, usize)>,
 }
 
-impl DefinitionLookup for Compiler {
-    fn definition(&self, relation: &String) -> Option<usize> {
-        self.definitions.get(relation).copied()
-    }
-}
-
-impl TermSink for Compiler {
-    fn variable(&mut self, index: usize) -> TermId {
-        let next = self.locals.len();
-        let slot = *self.locals.entry(index).or_insert(next);
-        self.arena.intern(Node::Var(slot))
-    }
-
-    fn symbol(&mut self, name: String) -> TermId {
-        let symbol = self.arena.intern_symbol(&name);
-        self.arena.intern(Node::Sym(symbol))
-    }
-
-    fn application(&mut self, function: TermId, argument: TermId) -> TermId {
-        self.arena.intern(Node::App(function, argument))
-    }
-}
-
-impl PlanAdapter for Compiler {
-    fn begin_span(&mut self) {
-        self.locals = HashMap::new();
-    }
-
-    fn local_count(&self) -> usize {
+impl Storage for Compiler {
+    fn local_size(&self) -> usize {
         self.locals.len()
     }
 
-    fn endpoint(&mut self, slot: usize) -> TermId {
-        self.arena.intern(Node::Var(slot))
+    fn local_entry(&mut self, key: usize, next: usize) -> usize {
+        *self.locals.entry(key).or_insert(next)
     }
 
-    fn insert_definition(&mut self, name: String, root: usize) {
-        self.definitions.entry(name).or_insert(root);
+    fn new_locals(&mut self) {
+        self.locals = HashMap::new();
     }
 
-    fn note_span(&mut self, root: usize, left: usize, right: usize) {
+    fn named_root(&self, relation: &String) -> Option<usize> {
+        self.definitions.get(relation).copied()
+    }
+
+    fn record_first(&mut self, relation: String, root: usize) {
+        self.definitions.entry(relation).or_insert(root);
+    }
+
+    fn intern_node(&mut self, node: Node) -> TermId {
+        self.arena.intern(node)
+    }
+
+    fn intern_name(&mut self, spelling: String) -> usize {
+        self.arena.intern_symbol(&spelling)
+    }
+
+    fn note_ports(&mut self, root: usize, left: usize, right: usize) {
         self.span_ports.insert(root, (left, right));
     }
 
-    fn note_join(&mut self, node: usize, slot: usize) {
+    fn note_boundary(&mut self, node: usize, slot: usize) {
         self.join_slots.insert(node, slot);
     }
 }

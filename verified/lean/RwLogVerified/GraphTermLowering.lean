@@ -124,40 +124,44 @@ private theorem finishes_visit (slot : Usize → Nat) (term : RawTerm)
 /-- The std-map boundary enters only through concrete variable, symbol and application
 operations. Every successful operation must retain all previous term interpretations. -/
 structure CorrectSink {S : Type} (sink : lowering.TermSink S) (valid : S → List Usize → Prop)
-    (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat) : Prop where
-  «variable» : ∀ st key rem, valid st (key :: rem) → sink.«variable» st key ⦃ out =>
+    (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat) (footprint : S → Nat) : Prop where
+  «variable» : ∀ st key rem, valid st (key :: rem) → footprint st < Usize.max → sink.«variable» st key ⦃ out =>
     valid out.2 rem ∧ encoded out.2 out.1 (.var (slot key)) ∧
-      ∀ id pattern, encoded st id pattern → encoded out.2 id pattern ⦄
-  symbol : ∀ st sym rem, valid st rem → sink.symbol st sym ⦃ out =>
+      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
+  symbol : ∀ st sym rem, valid st rem → footprint st < Usize.max → sink.symbol st sym ⦃ out =>
     valid out.2 rem ∧ encoded out.2 out.1 (.sym sym) ∧
-      ∀ id pattern, encoded st id pattern → encoded out.2 id pattern ⦄
-  application : ∀ st l r a b rem, valid st rem → encoded st l a → encoded st r b →
+      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
+  application : ∀ st l r a b rem, valid st rem → encoded st l a → encoded st r b → footprint st < Usize.max →
     sink.application st l r ⦃ out => valid out.2 rem ∧ encoded out.2 out.1 (.app a b) ∧
-      ∀ id pattern, encoded st id pattern → encoded out.2 id pattern ⦄
+      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
 
 private theorem work_cons (head : Job) (tail : List Job) :
     work (head :: tail) = jobWork head + work tail := rfl
 
 private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
     (valid : S → List Usize → Prop) (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat)
-    (correct : CorrectSink sink valid encoded slot) (target : Pat) (later : List Usize)
+    (footprint : S → Nat) (correct : CorrectSink sink valid encoded slot footprint) (target : Pat) (later : List Usize)
     (jobs : Stack Job) (state : S) (results : Stack Usize)
     (pending : List Job) (ids : List Usize) (terms : List Pat)
     (jobsAt : StackAt jobs pending) (resultsAt : StackAt results ids) (goodState : valid state (keys pending ++ later))
     (termsAt : List.Forall₂ (encoded state) ids terms) (remaining : Finishes slot pending terms target)
-    (room : work pending + ids.length ≤ Usize.max) :
+    (room : work pending + ids.length ≤ Usize.max)
+    (arenaRoom : footprint state + work pending ≤ Usize.max) :
     lowering.compile_term_loop sink jobs state results ⦃ out =>
       ∃ id, StackAt out.2 [id] ∧ valid out.1 later ∧ encoded out.1 id target ∧
-        (∀ id pat, encoded state id pat → encoded out.1 id pat) ⦄ := by
+        (∀ id pat, encoded state id pat → encoded out.1 id pat) ∧
+        footprint out.1 ≤ footprint state + work pending ⦄ := by
+  let originalPending := pending
   let Good : Stack Job × S × Stack Usize → Prop := fun (jobs, nextState, results) =>
     ∃ pending ids terms, StackAt jobs pending ∧ StackAt results ids ∧ valid nextState (keys pending ++ later) ∧
       List.Forall₂ (encoded nextState) ids terms ∧ Finishes slot pending terms target ∧
       work pending + ids.length ≤ Usize.max ∧
-      (∀ id pat, encoded state id pat → encoded nextState id pat)
+      (∀ id pat, encoded state id pat → encoded nextState id pat) ∧
+      footprint nextState + work pending ≤ footprint state + work originalPending
   unfold lowering.compile_term_loop
   apply loop.spec_decr_nat (fun (state : Stack Job × S × Stack Usize) => stackWork state.1) Good
   · rintro ⟨currentJobs, currentSink, currentResults⟩ invariant
-    obtain ⟨todo, produced, values, todoAt, producedAt, currentValid, recorded, finish, space, prior⟩ := invariant
+    obtain ⟨todo, produced, values, todoAt, producedAt, currentValid, recorded, finish, space, prior, capacity⟩ := invariant
     unfold lowering.compile_term_loop.body
     dsimp only
     cases todo with
@@ -170,10 +174,14 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
         obtain ⟨id, others, exactResult, remainder, rfl⟩ := List.forall₂_cons_right_iff.mp recorded
         have empty : others = [] := List.forall₂_nil_right_iff.mp remainder
         subst others
-        exact (WP.spec_ok _).mpr ⟨id, producedAt, by simpa [keys] using currentValid, exactResult, prior⟩
+        exact (WP.spec_ok _).mpr ⟨id, producedAt, by simpa [keys] using currentValid, exactResult, prior, by simpa [work, originalPending] using capacity⟩
     | cons job todo =>
       have measureBefore := stack_work_eq todoAt
-      rw [work_cons] at space measureBefore
+      rw [work_cons] at space measureBefore capacity
+      have available : footprint currentSink < Usize.max := by
+        have positive := job_work_positive job
+        dsimp only [originalPending] at capacity
+        omega
       step with stack_pop_spec currentJobs (job :: todo) todoAt as ⟨observed, nextJobs, popped⟩
       obtain ⟨head, more⟩ := popped
       simp only [head]
@@ -186,13 +194,14 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have pushRoom : produced.length < Usize.max := by simp [jobWork, sourceWork] at space; omega
             have varValid : valid currentSink (key :: (keys todo ++ later)) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
-            step with correct.«variable» currentSink key (keys todo ++ later) varValid as ⟨id, nextSink, validNext, exactValue, keep⟩
+            step with correct.«variable» currentSink key (keys todo ++ later) varValid available
+              as ⟨id, nextSink, validNext, exactValue, keep, growth⟩
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
-            simp only [jobWork, sourceWork] at space measureBefore
+            simp only [jobWork, sourceWork] at space measureBefore capacity
             refine ⟨⟨todo, id :: produced, _, more, resultAt, validNext,
               .cons exactValue (List.Forall₂.imp keep recorded), remaining,
-              by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h)⟩, ?_⟩
+              by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h), by omega⟩, ?_⟩
             omega
         | Sym sym =>
           cases finish with
@@ -200,13 +209,14 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have pushRoom : produced.length < Usize.max := by simp [jobWork, sourceWork] at space; omega
             have symValid : valid currentSink (keys todo ++ later) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
-            step with correct.symbol currentSink sym (keys todo ++ later) symValid as ⟨id, nextSink, validNext, exactValue, keep⟩
+            step with correct.symbol currentSink sym (keys todo ++ later) symValid available
+              as ⟨id, nextSink, validNext, exactValue, keep, growth⟩
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
-            simp only [jobWork, sourceWork] at space measureBefore
+            simp only [jobWork, sourceWork] at space measureBefore capacity
             refine ⟨⟨todo, id :: produced, _, more, resultAt, validNext,
               .cons exactValue (List.Forall₂.imp keep recorded), remaining,
-              by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h)⟩, ?_⟩
+              by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h), by omega⟩, ?_⟩
             omega
         | App a b =>
           cases finish with
@@ -214,7 +224,7 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have count := stack_count_le_work todo
             have leftWork := source_work_positive a
             have rightWork := source_work_positive b
-            simp only [jobWork, sourceWork] at space measureBefore
+            simp only [jobWork, sourceWork] at space measureBefore capacity
             step with stack_push_spec nextJobs .App todo more (by omega) as ⟨appJobs, hasApp⟩
             step with stack_push_spec appJobs (.Visit b) (.App :: todo) hasApp
               (by simp only [List.length_cons]; omega) as ⟨withRight, hasRight⟩
@@ -224,7 +234,8 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             simp only [work_cons, jobWork] at mnext
             have childValid : valid currentSink (keys (.Visit a :: .Visit b :: .App :: todo) ++ later) := by
               simpa [keys, jobKeys, sourceKeys, List.append_assoc] using currentValid
-            refine ⟨⟨_, produced, values, hasLeft, producedAt, childValid, recorded, remaining, ?_, prior⟩, ?_⟩
+            refine ⟨⟨_, produced, values, hasLeft, producedAt, childValid, recorded, remaining, ?_, prior, ?_⟩, ?_⟩
+            · simp only [work_cons, jobWork]; omega
             · simp only [work_cons, jobWork]; omega
             · omega
       | App =>
@@ -232,7 +243,7 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
         | @combine a b _ stack _ remaining =>
           obtain ⟨rightId, rightTail, rightExact, rightRecord, rfl⟩ := List.forall₂_cons_right_iff.mp recorded
           obtain ⟨leftId, idTail, leftExact, tailRecord, rfl⟩ := List.forall₂_cons_right_iff.mp rightRecord
-          simp only [jobWork, List.length_cons] at space measureBefore
+          simp only [jobWork, List.length_cons] at space measureBefore capacity
           step with stack_pop_spec currentResults (rightId :: leftId :: idTail) producedAt
             as ⟨rawRight, afterRight, poppedRight⟩
           obtain ⟨rightRead, hasLeft⟩ := poppedRight
@@ -243,25 +254,27 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
           simp only [leftRead, Std.bind_ok]
           have appValid : valid currentSink (keys todo ++ later) := by
             simpa [keys, jobKeys] using currentValid
-          step with correct.application currentSink leftId rightId a b (keys todo ++ later) appValid leftExact rightExact
-            as ⟨id, nextSink, validNext, exactValue, keep⟩
+          step with correct.application currentSink leftId rightId a b (keys todo ++ later) appValid leftExact rightExact available
+            as ⟨id, nextSink, validNext, exactValue, keep, growth⟩
           step with stack_push_spec afterLeft id idTail hasTail (by omega) as ⟨nextResults, resultAt⟩
           have mnext := stack_work_eq more
           refine ⟨⟨todo, id :: idTail, _, more, resultAt, validNext,
             .cons exactValue (List.Forall₂.imp keep tailRecord), remaining,
-            by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h)⟩, ?_⟩
+            by simp only [List.length_cons]; omega, fun i p h => keep i p (prior i p h), by omega⟩, ?_⟩
           omega
-  · exact ⟨pending, ids, terms, jobsAt, resultsAt, goodState, termsAt, remaining, room, fun _ _ h => h⟩
+  · exact ⟨pending, ids, terms, jobsAt, resultsAt, goodState, termsAt, remaining, room, fun _ _ h => h, Nat.le_refl _⟩
 
 /-- The extracted Rust traversal returns the scoped pattern without running out of stack space
 under the syntactic work bound. The interning operations are supplied through `CorrectSink`. -/
 theorem compile_term_spec {S : Type} (sink : lowering.TermSink S) (valid : S → List Usize → Prop)
-    (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat)
-    (correct : CorrectSink sink valid encoded slot) (state : S) (raw : RawTerm)
-    (later : List Usize) (good : valid state (sourceKeys raw ++ later)) (room : sourceWork raw ≤ Usize.max) :
+    (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat) (footprint : S → Nat)
+    (correct : CorrectSink sink valid encoded slot footprint) (state : S) (raw : RawTerm)
+    (later : List Usize) (good : valid state (sourceKeys raw ++ later)) (room : sourceWork raw ≤ Usize.max)
+    (arenaRoom : footprint state + sourceWork raw ≤ Usize.max) :
     lowering.compile_term sink state raw ⦃ out =>
       valid out.2 later ∧ encoded out.2 out.1 (sourcePattern slot raw) ∧
-      (∀ id pat, encoded state id pat → encoded out.2 id pat) ⦄ := by
+      (∀ id pat, encoded state id pat → encoded out.2 id pat) ∧
+      footprint out.2 ≤ footprint state + sourceWork raw ⦄ := by
   unfold lowering.compile_term
   let emptyJobs : Stack Job := ⟨Vec.new (Option Job), 0#usize⟩
   let emptyTerms : Stack Usize := ⟨Vec.new (Option Usize), 0#usize⟩
@@ -271,14 +284,15 @@ theorem compile_term_spec {S : Type} (sink : lowering.TermSink S) (valid : S →
     finishes_visit slot raw .done
   have capacity : 0 < Usize.max := (source_work_positive raw).trans_le room
   step with stack_push_spec emptyJobs (.Visit raw) [] initialJobs capacity as ⟨jobs, jobsAt⟩
-  step with compile_term_loop_spec sink valid encoded slot correct (sourcePattern slot raw)
+  step with compile_term_loop_spec sink valid encoded slot footprint correct (sourcePattern slot raw)
     later jobs state emptyTerms [.Visit raw] [] [] jobsAt initialTerms
     (by simpa [keys, jobKeys] using good) .nil initial
     (by simpa only [work, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, List.length_nil, Nat.add_zero, jobWork] using room)
-    as ⟨nextSink, results, id, resultAt, validNext, exactValue, preserved⟩
+    (by simpa [work, jobWork] using arenaRoom)
+    as ⟨nextSink, results, id, resultAt, validNext, exactValue, preserved, grows⟩
   step with stack_pop_spec results [id] resultAt as ⟨observed, _, popped⟩
   obtain ⟨isResult, _⟩ := popped
   simp [isResult, core.option.Option.expect, Std.bind_ok, validNext, exactValue]
-  exact preserved
+  exact ⟨preserved, by simpa [work, jobWork] using grows⟩
 
 end RwLogVerified.GraphTermLowering

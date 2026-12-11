@@ -25,12 +25,10 @@ pub struct Answer {
 }
 
 pub type AnswerFamily = Vec<Arc<Answer>>;
-pub type Outcome = Result<Option<Answer>, AnswerError>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnswerError {
     Malformed,
-    WorkLimit,
     Capacity,
 }
 
@@ -658,45 +656,16 @@ impl AnswerJob {
         };
         Ok(JobStep::Pending(Self { phase }))
     }
-
-    fn finish(mut self, arena: &mut Arena) -> Outcome {
-        loop {
-            match self.step(arena)? {
-                JobStep::Pending(next) => self = next,
-                JobStep::Ready(result) => return Ok(result),
-            }
-        }
-    }
 }
 
 impl Answer {
-    pub fn unit() -> Self {
+    fn unit() -> Self {
         Self {
             width: 0,
             visible_width: 0,
             columns: Vec::new(),
             constraints: Vec::new(),
         }
-    }
-
-    pub fn equation(left: TermId, right: TermId, arena: &mut Arena) -> Outcome {
-        AnswerJob::start_equation(left, right).finish(arena)
-    }
-
-    pub fn domain(term: TermId, arena: &mut Arena) -> Outcome {
-        AnswerJob::start_domain(term).finish(arena)
-    }
-
-    pub fn join(&self, right: &Self, arena: &mut Arena) -> Outcome {
-        AnswerJob::start_join(Arc::new(self.clone()), Arc::new(right.clone())).finish(arena)
-    }
-
-    pub fn hide_prefix(&self, count: usize, arena: &mut Arena) -> Outcome {
-        AnswerJob::start_hide_prefix(Arc::new(self.clone()), count).finish(arena)
-    }
-
-    pub fn transport(&self, left: usize, right: usize, arena: &mut Arena) -> Outcome {
-        AnswerJob::start_transport(Arc::new(self.clone()), left, right).finish(arena)
     }
 }
 
@@ -738,10 +707,10 @@ mod tests {
         let mut arena = Arena::new();
         let x = arena.intern(Node::Var(0));
         let y = arena.intern(Node::Var(4));
-        let left = Answer::equation(x, x, &mut arena).unwrap().unwrap();
+        let left = finished(AnswerJob::start_equation(x, x), &mut arena).unwrap();
         let sort = atom(&mut arena, "s");
         let condition = app(&mut arena, sort, y);
-        let right = Answer::domain(condition, &mut arena).unwrap().unwrap();
+        let right = finished(AnswerJob::start_domain(condition), &mut arena).unwrap();
         assert_eq!(left.width, 1);
         assert_eq!(right.width, 1);
         assert_eq!(left.columns[0].1, right.columns[0].1);
@@ -763,10 +732,10 @@ mod tests {
         let mut arena = Arena::new();
         let x = arena.intern(Node::Var(0));
         let y = arena.intern(Node::Var(1));
-        let alias = Answer::equation(x, y, &mut arena).unwrap().unwrap();
+        let alias = finished(AnswerJob::start_equation(x, y), &mut arena).unwrap();
         let f = atom(&mut arena, "f");
         let fy = app(&mut arena, f, y);
-        let wrapped = Answer::equation(x, fy, &mut arena).unwrap().unwrap();
+        let wrapped = finished(AnswerJob::start_equation(x, fy), &mut arena).unwrap();
         assert!(finished(
             AnswerJob::start_join(Arc::new(alias), Arc::new(wrapped)),
             &mut arena
@@ -779,11 +748,11 @@ mod tests {
         let mut arena = Arena::new();
         let x = arena.intern(Node::Var(0));
         let y = arena.intern(Node::Var(1));
-        let alias = Answer::equation(x, y, &mut arena).unwrap().unwrap();
+        let alias = finished(AnswerJob::start_equation(x, y), &mut arena).unwrap();
         let head = atom(&mut arena, "f");
         let argument = atom(&mut arena, "a");
         let value = app(&mut arena, head, argument);
-        let bound = Answer::equation(x, value, &mut arena).unwrap().unwrap();
+        let bound = finished(AnswerJob::start_equation(x, value), &mut arena).unwrap();
         let mut job = AnswerJob::start_join(Arc::new(alias), Arc::new(bound));
         let mut matching_visits = 0;
 
@@ -811,13 +780,21 @@ mod tests {
         let y = arena.intern(Node::Var(1));
         let s = atom(&mut arena, "s");
         let condition = app(&mut arena, s, x);
-        let left = Answer::equation(x, y, &mut arena).unwrap().unwrap();
-        let right = Answer::domain(condition, &mut arena).unwrap().unwrap();
-        let row = left.join(&right, &mut arena).unwrap().unwrap();
-        let shifted = row.hide_prefix(1, &mut arena).unwrap().unwrap();
+        let left = finished(AnswerJob::start_equation(x, y), &mut arena).unwrap();
+        let right = finished(AnswerJob::start_domain(condition), &mut arena).unwrap();
+        let row = finished(
+            AnswerJob::start_join(Arc::new(left), Arc::new(right)),
+            &mut arena,
+        )
+        .unwrap();
+        let shifted = finished(AnswerJob::start_hide_prefix(Arc::new(row), 1), &mut arena).unwrap();
         assert_eq!(shifted.columns, vec![(0, x)]);
         assert_eq!(shifted.constraints, vec![condition]);
-        let closed = shifted.hide_prefix(1, &mut arena).unwrap().unwrap();
+        let closed = finished(
+            AnswerJob::start_hide_prefix(Arc::new(shifted), 1),
+            &mut arena,
+        )
+        .unwrap();
         assert!(closed.columns.is_empty());
         assert_eq!(closed.constraints, vec![condition]);
         assert_eq!(closed.width, 1);
@@ -830,16 +807,30 @@ mod tests {
         let y = arena.intern(Node::Var(1));
         let a = atom(&mut arena, "a");
         let b = atom(&mut arena, "b");
-        let left = Answer::equation(x, a, &mut arena).unwrap().unwrap();
-        let right = Answer::equation(y, b, &mut arena).unwrap().unwrap();
-        let row = left.join(&right, &mut arena).unwrap().unwrap();
+        let left = finished(AnswerJob::start_equation(x, a), &mut arena).unwrap();
+        let right = finished(AnswerJob::start_equation(y, b), &mut arena).unwrap();
+        let right = Arc::new(right);
+        let row = Arc::new(
+            finished(
+                AnswerJob::start_join(Arc::new(left), Arc::clone(&right)),
+                &mut arena,
+            )
+            .unwrap(),
+        );
         assert_eq!(
-            row.transport(7, 2, &mut arena).unwrap().unwrap().columns,
+            finished(
+                AnswerJob::start_transport(Arc::clone(&row), 7, 2),
+                &mut arena
+            )
+            .unwrap()
+            .columns,
             vec![(2, b), (7, a)]
         );
-        assert!(row.transport(7, 7, &mut arena).unwrap().is_none());
+        assert!(finished(AnswerJob::start_transport(row, 7, 7), &mut arena).is_none());
         assert_eq!(
-            right.transport(7, 7, &mut arena).unwrap().unwrap().columns,
+            finished(AnswerJob::start_transport(right, 7, 7), &mut arena)
+                .unwrap()
+                .columns,
             vec![(7, b)]
         );
     }
@@ -857,10 +848,8 @@ mod tests {
             expected = app(&mut arena, expected, expected);
         }
         let condition = app(&mut arena, constructor, expression);
-        let answer = Answer::domain(condition, &mut arena).unwrap().unwrap();
-        let binding = Answer::equation(variable, value, &mut arena)
-            .unwrap()
-            .unwrap();
+        let answer = finished(AnswerJob::start_domain(condition), &mut arena).unwrap();
+        let binding = finished(AnswerJob::start_equation(variable, value), &mut arena).unwrap();
         let expected = app(&mut arena, constructor, expected);
         let mut job = AnswerJob::start_join(Arc::new(answer), Arc::new(binding));
         let mut read_visits = 0;

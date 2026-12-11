@@ -1,7 +1,7 @@
 import RwLogVerified.Runtime.Models
 import RwLogVerified.ArenaCanonical
 import RwLogVerified.ArenaSortInput
-import RwLogVerified.GraphProgramDriver
+import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeConstructorIndex

@@ -21,6 +21,740 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::DefinitionLookup for rwlog_graph::adapter::Adapter<S>}::definition]:
+    Source: 'graph/src/adapter.rs', lines 24:4-26:5 -/
+def adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (relation : String) :
+  Result (Option Std.Usize)
+  := do
+  StorageInst.named_root self.store relation
+
+/-- Trait implementation: [rwlog_graph::adapter::{impl rwlog_graph::lowering::DefinitionLookup for rwlog_graph::adapter::Adapter<S>}]
+    Source: 'graph/src/adapter.rs', lines 23:0-27:1 -/
+@[reducible]
+def adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup {S : Type _}
+  (StorageInst : adapter.Storage S) : lowering.DefinitionLookup
+  (adapter.Adapter S) := {
+  definition :=
+    adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition
+    StorageInst
+}
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}::application]:
+    Source: 'graph/src/adapter.rs', lines 41:4-43:5 -/
+def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.application
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × (adapter.Adapter S))
+  := do
+  let (i, t) ←
+    StorageInst.intern_node self.store (rwlog_term.view.Node.App left right)
+  ok (i, { store := t })
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}::symbol]:
+    Source: 'graph/src/adapter.rs', lines 36:4-39:5 -/
+def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.symbol
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (spelling : String) :
+  Result (Std.Usize × (adapter.Adapter S))
+  := do
+  let (code, t) ← StorageInst.intern_name self.store spelling
+  let (i, t1) ← StorageInst.intern_node t (rwlog_term.view.Node.Sym code)
+  ok (i, { store := t1 })
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}::variable]:
+    Source: 'graph/src/adapter.rs', lines 30:4-34:5 -/
+def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.variable
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (key : Std.Usize) :
+  Result (Std.Usize × (adapter.Adapter S))
+  := do
+  let next ← StorageInst.local_size self.store
+  let (slot, t) ← StorageInst.local_entry self.store key next
+  let (i, t1) ← StorageInst.intern_node t (rwlog_term.view.Node.Var slot)
+  ok (i, { store := t1 })
+
+/-- Trait implementation: [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}]
+    Source: 'graph/src/adapter.rs', lines 29:0-44:1 -/
+@[reducible]
+def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink {S : Type _} (StorageInst
+  : adapter.Storage S) : lowering.TermSink (adapter.Adapter S) := {
+  «variable» := adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.variable
+    StorageInst
+  symbol := adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.symbol
+    StorageInst
+  application := adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.application
+    StorageInst
+}
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::note_join]:
+    Source: 'graph/src/adapter.rs', lines 67:4-69:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_join
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (node : Std.Usize) (slot : Std.Usize) :
+  Result (adapter.Adapter S)
+  := do
+  let t ← StorageInst.note_boundary self.store node slot
+  ok { store := t }
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::note_span]:
+    Source: 'graph/src/adapter.rs', lines 63:4-65:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_span
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (root : Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result (adapter.Adapter S)
+  := do
+  let t ← StorageInst.note_ports self.store root left right
+  ok { store := t }
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::insert_definition]:
+    Source: 'graph/src/adapter.rs', lines 59:4-61:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.insert_definition
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (relation : String) (root : Std.Usize) :
+  Result (adapter.Adapter S)
+  := do
+  let t ← StorageInst.record_first self.store relation root
+  ok { store := t }
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::endpoint]:
+    Source: 'graph/src/adapter.rs', lines 55:4-57:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.endpoint
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S)
+  (slot : Std.Usize) :
+  Result (Std.Usize × (adapter.Adapter S))
+  := do
+  let (i, t) ←
+    StorageInst.intern_node self.store (rwlog_term.view.Node.Var slot)
+  ok (i, { store := t })
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::local_count]:
+    Source: 'graph/src/adapter.rs', lines 51:4-53:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.local_count
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S) :
+  Result Std.Usize
+  := do
+  StorageInst.local_size self.store
+
+/-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::begin_span]:
+    Source: 'graph/src/adapter.rs', lines 47:4-49:5 -/
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.begin_span
+  {S : Type _} (StorageInst : adapter.Storage S) (self : adapter.Adapter S) :
+  Result (adapter.Adapter S)
+  := do
+  let t ← StorageInst.new_locals self.store
+  ok { store := t }
+
+/-- Trait implementation: [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}]
+    Source: 'graph/src/adapter.rs', lines 46:0-70:1 -/
+@[reducible]
+def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter {S : Type _}
+  (StorageInst : adapter.Storage S) : driver.PlanAdapter (adapter.Adapter S)
+  := {
+  loweringTermSinkInst := adapter.Adapter.Insts.Rwlog_graphLoweringTermSink
+    StorageInst
+  loweringDefinitionLookupInst :=
+    adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup StorageInst
+  begin_span := adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.begin_span
+    StorageInst
+  local_count := adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.local_count
+    StorageInst
+  endpoint := adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.endpoint
+    StorageInst
+  insert_definition :=
+    adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.insert_definition
+    StorageInst
+  note_span := adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_span
+    StorageInst
+  note_join := adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_join
+    StorageInst
+}
+
+/-- [rwlog_graph::lowering::EMPTY]
+    Source: 'graph/src/lowering.rs', lines 5:0-5:34 -/
+@[global_simps, irreducible] def lowering.EMPTY : Std.Usize := 0#usize
+
+/-- [rwlog_graph::lowering::resolved_call]:
+    Source: 'graph/src/lowering.rs', lines 86:0-96:1 -/
+def lowering.resolved_call
+  (target : Option Std.Usize) (left : Std.Usize) (right : Std.Usize) :
+  Result plan.Instruction
+  := do
+  match target with
+  | none => ok (plan.Instruction.Call lowering.EMPTY left right)
+  | some address => ok (plan.Instruction.Call address left right)
+
+/-- [rwlog_graph::lowering::patch_call]:
+    Source: 'graph/src/lowering.rs', lines 98:0-111:1 -/
+def lowering.patch_call
+  (nodes : alloc.vec.Vec plan.Instruction) (index : Std.Usize)
+  (target : Option Std.Usize) :
+  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  := do
+  let (instruction, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+      plan.Instruction) nodes index
+  match instruction with
+  | plan.Instruction.Empty =>
+    let nodes1 := index_mut_back plan.Instruction.Empty
+    ok (false, nodes1)
+  | plan.Instruction.Unit =>
+    let nodes1 := index_mut_back plan.Instruction.Unit
+    ok (false, nodes1)
+  | plan.Instruction.Equation _ _ =>
+    let nodes1 := index_mut_back instruction
+    ok (false, nodes1)
+  | plan.Instruction.Domain _ =>
+    let nodes1 := index_mut_back instruction
+    ok (false, nodes1)
+  | plan.Instruction.Call _ left right =>
+    let instruction1 ← lowering.resolved_call target left right
+    let nodes1 := index_mut_back instruction1
+    ok (true, nodes1)
+  | plan.Instruction.Choice _ _ =>
+    let nodes1 := index_mut_back instruction
+    ok (false, nodes1)
+  | plan.Instruction.Both _ _ =>
+    let nodes1 := index_mut_back instruction
+    ok (false, nodes1)
+  | plan.Instruction.Hide _ _ =>
+    let nodes1 := index_mut_back instruction
+    ok (false, nodes1)
+
+/-- [rwlog_graph::lowering::patch_calls]: loop body 0:
+    Source: 'graph/src/lowering.rs', lines 128:4-136:1 -/
+@[rust_loop_body]
+def lowering.patch_calls_loop.body
+  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
+  (calls : Slice lowering.CallFixup) (definitions : D)
+  (nodes : alloc.vec.Vec plan.Instruction) (position : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize) (Bool ×
+    (alloc.vec.Vec plan.Instruction)))
+  := do
+  let i := Slice.len calls
+  if position < i
+  then
+    let call ← Slice.index_usize calls position
+    let o ← DefinitionLookupInst.definition definitions call.relation
+    let (b, nodes1) ← lowering.patch_call nodes call.index o
+    if b
+    then let position1 ← position + 1#usize
+         ok (cont (nodes1, position1))
+    else ok (done (false, nodes1))
+  else ok (done (true, nodes))
+
+/-- [rwlog_graph::lowering::patch_calls]: loop 0:
+    Source: 'graph/src/lowering.rs', lines 128:4-136:1 -/
+@[rust_loop]
+def lowering.patch_calls_loop
+  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
+  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
+  (definitions : D) (position : Std.Usize) :
+  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  := do
+  loop
+    (fun (nodes1, position1) => lowering.patch_calls_loop.body
+      DefinitionLookupInst calls definitions nodes1 position1)
+    (nodes, position)
+
+/-- [rwlog_graph::lowering::patch_calls]:
+    Source: 'graph/src/lowering.rs', lines 122:0-136:1 -/
+@[reducible]
+def lowering.patch_calls
+  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
+  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
+  (definitions : D) :
+  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  := do
+  lowering.patch_calls_loop DefinitionLookupInst nodes calls definitions
+    0#usize
+
+/-- [rwlog_graph::lowering::composition_slots]:
+    Source: 'graph/src/lowering.rs', lines 78:0-80:1 -/
+def lowering.composition_slots
+  (left : Std.Usize) (right : Std.Usize) :
+  Result ((Std.Usize × Std.Usize) × (Std.Usize × Std.Usize))
+  := do
+  let i ← left + 1#usize
+  let i1 ← right + 1#usize
+  ok ((i, 0#usize), (0#usize, i1))
+
+/-- [rwlog_graph::lowering::stack_push]:
+    Source: 'graph/src/lowering.rs', lines 30:0-37:1 -/
+def lowering.stack_push
+  {T : Type _} (stack : lowering.Stack T) (value : T) :
+  Result (lowering.Stack T)
+  := do
+  let i := alloc.vec.Vec.len stack.slots
+  let v ←
+    if stack.used = i
+    then alloc.vec.Vec.push stack.slots (some value)
+    else
+      do
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          T)) stack.slots stack.used
+      ok (index_mut_back (some value))
+  let i1 ← stack.used + 1#usize
+  ok { slots := v, used := i1 }
+
+/-- [rwlog_graph::lowering::schedule_expr]:
+    Source: 'graph/src/lowering.rs', lines 152:0-187:1 -/
+def lowering.schedule_expr
+  (jobs : lowering.Stack lowering.ExprJob) (expr : source.Expr)
+  (left : Std.Usize) (right : Std.Usize) :
+  Result (lowering.Visit × (lowering.Stack lowering.ExprJob))
+  := do
+  match expr with
+  | source.Expr.Zero => ok (lowering.Visit.Empty, jobs)
+  | source.Expr.Span span => ok (lowering.Visit.Span span, jobs)
+  | source.Expr.Or a b =>
+    let jobs1 ← lowering.stack_push jobs lowering.ExprJob.Choice
+    let jobs2 ←
+      lowering.stack_push jobs1 (lowering.ExprJob.Visit b left right)
+    let jobs3 ←
+      lowering.stack_push jobs2 (lowering.ExprJob.Visit a left right)
+    ok (lowering.Visit.Descend, jobs3)
+  | source.Expr.And a b =>
+    let jobs1 ← lowering.stack_push jobs (lowering.ExprJob.Both left)
+    let jobs2 ←
+      lowering.stack_push jobs1 (lowering.ExprJob.Visit b left right)
+    let jobs3 ←
+      lowering.stack_push jobs2 (lowering.ExprJob.Visit a left right)
+    ok (lowering.Visit.Descend, jobs3)
+  | source.Expr.Seq a b =>
+    let ((a_left, a_right), (b_left, b_right)) ←
+      lowering.composition_slots left right
+    let jobs1 ← lowering.stack_push jobs lowering.ExprJob.Hide
+    let jobs2 ← lowering.stack_push jobs1 (lowering.ExprJob.Both 0#usize)
+    let jobs3 ←
+      lowering.stack_push jobs2 (lowering.ExprJob.Visit b b_left b_right)
+    let jobs4 ←
+      lowering.stack_push jobs3 (lowering.ExprJob.Visit a a_left a_right)
+    ok (lowering.Visit.Descend, jobs4)
+  | source.Expr.Conv body =>
+    let jobs1 ←
+      lowering.stack_push jobs (lowering.ExprJob.Visit body right left)
+    ok (lowering.Visit.Descend, jobs1)
+  | source.Expr.Call «name» => ok (lowering.Visit.Call «name», jobs)
+
+/-- [rwlog_graph::lowering::stack_pop]:
+    Source: 'graph/src/lowering.rs', lines 39:0-45:1 -/
+def lowering.stack_pop
+  {T : Type _} (stack : lowering.Stack T) :
+  Result ((Option T) × (lowering.Stack T))
+  := do
+  if stack.used = 0#usize
+  then ok (none, stack)
+  else
+    let i ← stack.used - 1#usize
+    let (o, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        T)) stack.slots i
+    let (o1, o2) := core.mem.replace o none
+    let v := index_mut_back o2
+    ok (o1, { slots := v, used := i })
+
+/-- [rwlog_graph::lowering::emit]:
+    Source: 'graph/src/lowering.rs', lines 7:0-11:1 -/
+def lowering.emit
+  {T : Type _} (nodes : alloc.vec.Vec T) (instruction : T) :
+  Result (Std.Usize × (alloc.vec.Vec T))
+  := do
+  let index := alloc.vec.Vec.len nodes
+  let nodes1 ← alloc.vec.Vec.push nodes instruction
+  ok (index, nodes1)
+
+/-- [rwlog_graph::driver::pop_operands]:
+    Source: 'graph/src/driver.rs', lines 56:0-60:1 -/
+def driver.pop_operands
+  (results : lowering.Stack Std.Usize) :
+  Result ((Std.Usize × Std.Usize) × (lowering.Stack Std.Usize))
+  := do
+  let (o, results1) ← lowering.stack_pop results
+  let right ← core.option.Option.expect o (toStr "compiled right child")
+  let (o1, results2) ← lowering.stack_pop results1
+  let left ← core.option.Option.expect o1 (toStr "compiled left child")
+  ok ((left, right), results2)
+
+/-- [rwlog_graph::lowering::emit_span]: loop body 0:
+    Source: 'graph/src/lowering.rs', lines 200:4-210:5 -/
+@[rust_loop_body]
+def lowering.emit_span_loop.body
+  (constraints : Slice Std.Usize) (nodes : alloc.vec.Vec plan.Instruction)
+  (tail : Std.Usize) (remaining : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize ×
+    Std.Usize) ((alloc.vec.Vec plan.Instruction) × Std.Usize))
+  := do
+  if remaining > 0#usize
+  then
+    let remaining1 ← remaining - 1#usize
+    let i ← Slice.index_usize constraints remaining1
+    let (domain, nodes1) ← lowering.emit nodes (plan.Instruction.Domain i)
+    let (tail1, nodes2) ←
+      lowering.emit nodes1 (plan.Instruction.Both domain tail)
+    ok (cont (nodes2, tail1, remaining1))
+  else ok (done (nodes, tail))
+
+/-- [rwlog_graph::lowering::emit_span]: loop 0:
+    Source: 'graph/src/lowering.rs', lines 200:4-210:5 -/
+@[rust_loop]
+def lowering.emit_span_loop
+  (nodes : alloc.vec.Vec plan.Instruction) (constraints : Slice Std.Usize)
+  (tail : Std.Usize) (remaining : Std.Usize) :
+  Result ((alloc.vec.Vec plan.Instruction) × Std.Usize)
+  := do
+  loop
+    (fun (nodes1, tail1, remaining1) => lowering.emit_span_loop.body
+      constraints nodes1 tail1 remaining1)
+    (nodes, tail, remaining)
+
+/-- [rwlog_graph::lowering::emit_span]:
+    Source: 'graph/src/lowering.rs', lines 189:0-226:1 -/
+def lowering.emit_span
+  (nodes : alloc.vec.Vec plan.Instruction) (left : (Std.Usize × Std.Usize))
+  (right : (Std.Usize × Std.Usize)) (constraints : Slice Std.Usize)
+  (locals : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  := do
+  let (i, i1) := left
+  let (left1, nodes1) ← lowering.emit nodes (plan.Instruction.Equation i i1)
+  let (i2, i3) := right
+  let (right1, nodes2) ←
+    lowering.emit nodes1 (plan.Instruction.Equation i2 i3)
+  let (tail, nodes3) ← lowering.emit nodes2 plan.Instruction.Unit
+  let remaining := Slice.len constraints
+  let (nodes4, tail1) ←
+    lowering.emit_span_loop nodes3 constraints tail remaining
+  let (rest, nodes5) ←
+    lowering.emit nodes4 (plan.Instruction.Both right1 tail1)
+  let (body, nodes6) ←
+    lowering.emit nodes5 (plan.Instruction.Both left1 rest)
+  lowering.emit nodes6 (plan.Instruction.Hide locals body)
+
+/-- [rwlog_graph::lowering::span_slots]:
+    Source: 'graph/src/lowering.rs', lines 82:0-84:1 -/
+def lowering.span_slots
+  (left : Std.Usize) (right : Std.Usize) (locals : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  let i ← left + locals
+  let i1 ← right + locals
+  ok (i, i1)
+
+/-- [rwlog_graph::lowering::compile_term]: loop body 0:
+    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
+@[rust_loop_body]
+def lowering.compile_term_loop.body
+  {S : Type _} (TermSinkInst : lowering.TermSink S)
+  (jobs : lowering.Stack lowering.TermJob) (sink : S)
+  (results : lowering.Stack Std.Usize) :
+  Result (ControlFlow ((lowering.Stack lowering.TermJob) × S ×
+    (lowering.Stack Std.Usize)) (S × (lowering.Stack Std.Usize)))
+  := do
+  let (o, jobs1) ← lowering.stack_pop jobs
+  match o with
+  | none => ok (done (sink, results))
+  | some job =>
+    match job with
+    | lowering.TermJob.Visit st =>
+      match st with
+      | source.SourceTerm.Var index =>
+        let (i, sink1) ← TermSinkInst.«variable» sink index
+        let results1 ← lowering.stack_push results i
+        ok (cont (jobs1, sink1, results1))
+      | source.SourceTerm.Sym «name» =>
+        let (i, sink1) ← TermSinkInst.symbol sink «name»
+        let results1 ← lowering.stack_push results i
+        ok (cont (jobs1, sink1, results1))
+      | source.SourceTerm.App function argument =>
+        let jobs2 ← lowering.stack_push jobs1 lowering.TermJob.App
+        let jobs3 ←
+          lowering.stack_push jobs2 (lowering.TermJob.Visit argument)
+        let jobs4 ←
+          lowering.stack_push jobs3 (lowering.TermJob.Visit function)
+        ok (cont (jobs4, sink, results))
+    | lowering.TermJob.App =>
+      let (o1, results1) ← lowering.stack_pop results
+      let argument ← core.option.Option.expect o1 (toStr "compiled argument")
+      let (o2, results2) ← lowering.stack_pop results1
+      let function ← core.option.Option.expect o2 (toStr "compiled function")
+      let (i, sink1) ← TermSinkInst.application sink function argument
+      let results3 ← lowering.stack_push results2 i
+      ok (cont (jobs1, sink1, results3))
+
+/-- [rwlog_graph::lowering::compile_term]: loop 0:
+    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
+@[rust_loop]
+def lowering.compile_term_loop
+  {S : Type _} (TermSinkInst : lowering.TermSink S)
+  (jobs : lowering.Stack lowering.TermJob) (sink : S)
+  (results : lowering.Stack Std.Usize) :
+  Result (S × (lowering.Stack Std.Usize))
+  := do
+  loop
+    (fun (jobs1, sink1, results1) => lowering.compile_term_loop.body
+      TermSinkInst jobs1 sink1 results1)
+    (jobs, sink, results)
+
+/-- [rwlog_graph::lowering::compile_term]:
+    Source: 'graph/src/lowering.rs', lines 47:0-76:1 -/
+def lowering.compile_term
+  {S : Type _} (TermSinkInst : lowering.TermSink S) (sink : S)
+  (term : source.SourceTerm) :
+  Result (Std.Usize × S)
+  := do
+  let jobs ←
+    lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option lowering.TermJob)), used := 0#usize
+      } (lowering.TermJob.Visit term)
+  let (sink1, results) ←
+    lowering.compile_term_loop TermSinkInst jobs sink
+      { slots := (alloc.vec.Vec.new (Option Std.Usize)), used := 0#usize }
+  let (o, _) ← lowering.stack_pop results
+  let i ← core.option.Option.expect o (toStr "compiled term")
+  ok (i, sink1)
+
+/-- [rwlog_graph::driver::compile_span]: loop body 0:
+    Source: 'graph/src/driver.rs', lines 36:4-40:5 -/
+@[rust_loop_body]
+def driver.compile_span_loop.body
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (c : alloc.vec.Vec source.SourceTerm) (constraints : alloc.vec.Vec Std.Usize)
+  (position : Std.Usize) :
+  Result (ControlFlow (A × (alloc.vec.Vec source.SourceTerm) × (alloc.vec.Vec
+    Std.Usize) × Std.Usize) (A × (alloc.vec.Vec Std.Usize)))
+  := do
+  let i := alloc.vec.Vec.len c
+  if position < i
+  then
+    let (st, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        source.SourceTerm) c position
+    let (constraint, st1) :=
+      core.mem.replace st (source.SourceTerm.Var 0#usize)
+    let (i1, adapter1) ←
+      lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter
+        constraint
+    let constraints1 ← alloc.vec.Vec.push constraints i1
+    let position1 ← position + 1#usize
+    let c1 := index_mut_back st1
+    ok (cont (adapter1, c1, constraints1, position1))
+  else ok (done (adapter, constraints))
+
+/-- [rwlog_graph::driver::compile_span]: loop 0:
+    Source: 'graph/src/driver.rs', lines 36:4-40:5 -/
+@[rust_loop]
+def driver.compile_span_loop
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (c : alloc.vec.Vec source.SourceTerm) (constraints : alloc.vec.Vec Std.Usize)
+  (position : Std.Usize) :
+  Result (A × (alloc.vec.Vec Std.Usize))
+  := do
+  loop
+    (fun (adapter1, c1, constraints1, position1) =>
+      driver.compile_span_loop.body PlanAdapterInst adapter1 c1 constraints1
+      position1)
+    (adapter, c, constraints, position)
+
+/-- [rwlog_graph::driver::compile_span]:
+    Source: 'graph/src/driver.rs', lines 23:0-54:1 -/
+def driver.compile_span
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (nodes : alloc.vec.Vec plan.Instruction) (span : source.Span)
+  (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × A × (alloc.vec.Vec plan.Instruction))
+  := do
+  let adapter1 ← PlanAdapterInst.begin_span adapter
+  let (left_pattern, adapter2) ←
+    lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter1 span.l
+  let (right_pattern, adapter3) ←
+    lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter2 span.r
+  let (adapter4, constraints) ←
+    driver.compile_span_loop PlanAdapterInst adapter3 span.c (alloc.vec.Vec.new
+      Std.Usize) 0#usize
+  let count ← PlanAdapterInst.local_count adapter4
+  let (scoped_left, scoped_right) ← lowering.span_slots left right count
+  let (left_slot, adapter5) ← PlanAdapterInst.endpoint adapter4 scoped_left
+  let (right_slot, adapter6) ← PlanAdapterInst.endpoint adapter5 scoped_right
+  let s := alloc.vec.Vec.deref constraints
+  let (root, nodes1) ←
+    lowering.emit_span nodes (left_slot, left_pattern) (right_slot,
+      right_pattern) s count
+  let adapter7 ← PlanAdapterInst.note_span adapter6 root left right
+  ok (root, adapter7, nodes1)
+
+/-- [rwlog_graph::driver::compile_expression]: loop body 0:
+    Source: 'graph/src/driver.rs', lines 72:4-118:5 -/
+@[rust_loop_body]
+def driver.compile_expression_loop.body
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
+  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
+  (results : lowering.Stack Std.Usize) :
+  Result (ControlFlow ((lowering.Stack lowering.ExprJob) × A × driver.Tape ×
+    (lowering.Stack Std.Usize)) (A × driver.Tape × (lowering.Stack
+    Std.Usize)))
+  := do
+  let (o, jobs1) ← lowering.stack_pop jobs
+  match o with
+  | none => ok (done (adapter, tape, results))
+  | some job =>
+    match job with
+    | lowering.ExprJob.Visit expr left right =>
+      let (v, jobs2) ← lowering.schedule_expr jobs1 expr left right
+      match v with
+      | lowering.Visit.Empty =>
+        let results1 ← lowering.stack_push results lowering.EMPTY
+        ok (cont (jobs2, adapter, tape, results1))
+      | lowering.Visit.Span span =>
+        let (i, adapter1, v1) ←
+          driver.compile_span PlanAdapterInst adapter tape.nodes span left
+            right
+        let results1 ← lowering.stack_push results i
+        ok (cont (jobs2, adapter1, { tape with nodes := v1 }, results1))
+      | lowering.Visit.Call «name» =>
+        let (node, v1) ←
+          lowering.emit tape.nodes (plan.Instruction.Call lowering.EMPTY left
+            right)
+        let v2 ←
+          alloc.vec.Vec.push tape.calls
+            ({ index := node, relation := «name» } : lowering.CallFixup)
+        let results1 ← lowering.stack_push results node
+        ok (cont (jobs2, adapter, { nodes := v1, calls := v2 }, results1))
+      | lowering.Visit.Descend => ok (cont (jobs2, adapter, tape, results))
+    | lowering.ExprJob.Choice =>
+      let ((left, right), results1) ← driver.pop_operands results
+      let (root, v) ←
+        lowering.emit tape.nodes (plan.Instruction.Choice left right)
+      let results2 ← lowering.stack_push results1 root
+      ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
+    | lowering.ExprJob.Both slot =>
+      let ((left, right), results1) ← driver.pop_operands results
+      let (root, v) ←
+        lowering.emit tape.nodes (plan.Instruction.Both left right)
+      let adapter1 ← PlanAdapterInst.note_join adapter root slot
+      let results2 ← lowering.stack_push results1 root
+      ok (cont (jobs1, adapter1, { tape with nodes := v }, results2))
+    | lowering.ExprJob.Hide =>
+      let (o1, results1) ← lowering.stack_pop results
+      let body ← core.option.Option.expect o1 (toStr "compiled composition")
+      let (i, v) ←
+        lowering.emit tape.nodes (plan.Instruction.Hide 1#usize body)
+      let results2 ← lowering.stack_push results1 i
+      ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
+
+/-- [rwlog_graph::driver::compile_expression]: loop 0:
+    Source: 'graph/src/driver.rs', lines 72:4-118:5 -/
+@[rust_loop]
+def driver.compile_expression_loop
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
+  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
+  (results : lowering.Stack Std.Usize) :
+  Result (A × driver.Tape × (lowering.Stack Std.Usize))
+  := do
+  loop
+    (fun (jobs1, adapter1, tape1, results1) =>
+      driver.compile_expression_loop.body PlanAdapterInst jobs1 adapter1 tape1
+      results1)
+    (jobs, adapter, tape, results)
+
+/-- [rwlog_graph::driver::compile_expression]:
+    Source: 'graph/src/driver.rs', lines 62:0-120:1 -/
+def driver.compile_expression
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (tape : driver.Tape) (query : source.Expr) :
+  Result (Std.Usize × A × driver.Tape)
+  := do
+  let jobs ←
+    lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option lowering.ExprJob)), used := 0#usize
+      } (lowering.ExprJob.Visit query 0#usize 1#usize)
+  let (adapter1, tape1, results) ←
+    driver.compile_expression_loop PlanAdapterInst jobs adapter tape
+      { slots := (alloc.vec.Vec.new (Option Std.Usize)), used := 0#usize }
+  let (o, _) ← lowering.stack_pop results
+  let i ← core.option.Option.expect o (toStr "compiled expression")
+  ok (i, adapter1, tape1)
+
+/-- [rwlog_graph::driver::compile_program]: loop body 0:
+    Source: 'graph/src/driver.rs', lines 133:4-139:5 -/
+@[rust_loop_body]
+def driver.compile_program_loop.body
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (definitions : Slice (Option (String × source.Expr))) (tape : driver.Tape)
+  (position : Std.Usize) :
+  Result (ControlFlow (A × (Slice (Option (String × source.Expr))) ×
+    driver.Tape × Std.Usize) (A × (Slice (Option (String × source.Expr))) ×
+    driver.Tape))
+  := do
+  let i := Slice.len definitions
+  if position < i
+  then
+    let (o, index_mut_back) ← Slice.index_mut_usize definitions position
+    let (o1, o2) := core.mem.replace o none
+    let («name», body) ←
+      core.option.Option.expect o1 (toStr
+        "each source definition is taken once")
+    let (root, adapter1, tape1) ←
+      driver.compile_expression PlanAdapterInst adapter tape body
+    let adapter2 ← PlanAdapterInst.insert_definition adapter1 «name» root
+    let position1 ← position + 1#usize
+    let s := index_mut_back o2
+    ok (cont (adapter2, s, tape1, position1))
+  else ok (done (adapter, definitions, tape))
+
+/-- [rwlog_graph::driver::compile_program]: loop 0:
+    Source: 'graph/src/driver.rs', lines 133:4-139:5 -/
+@[rust_loop]
+def driver.compile_program_loop
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (definitions : Slice (Option (String × source.Expr))) (tape : driver.Tape)
+  (position : Std.Usize) :
+  Result (A × (Slice (Option (String × source.Expr))) × driver.Tape)
+  := do
+  loop
+    (fun (adapter1, definitions1, tape1, position1) =>
+      driver.compile_program_loop.body PlanAdapterInst adapter1 definitions1
+      tape1 position1)
+    (adapter, definitions, tape, position)
+
+/-- [rwlog_graph::driver::compile_program]:
+    Source: 'graph/src/driver.rs', lines 122:0-146:1 -/
+def driver.compile_program
+  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
+  (definitions : Slice (Option (String × source.Expr))) (query : source.Expr)
+  :
+  Result (((alloc.vec.Vec plan.Instruction) × Std.Usize) × A × (Slice
+    (Option (String × source.Expr))))
+  := do
+  let v ←
+    alloc.vec.Vec.push (alloc.vec.Vec.new plan.Instruction)
+      plan.Instruction.Empty
+  let (adapter1, definitions1, tape) ←
+    driver.compile_program_loop PlanAdapterInst adapter definitions
+      { nodes := v, calls := (alloc.vec.Vec.new lowering.CallFixup) } 0#usize
+  let (root, adapter2, tape1) ←
+    driver.compile_expression PlanAdapterInst adapter1 tape query
+  let s := alloc.vec.Vec.deref tape1.calls
+  let (b, v1) ←
+    lowering.patch_calls PlanAdapterInst.loweringDefinitionLookupInst
+      tape1.nodes s adapter2
+  massert b
+  ok ((v1, root), adapter2, definitions1)
+
+/-- [rwlog_graph::adapter::compile_with_storage]:
+    Source: 'graph/src/adapter.rs', lines 72:0-78:1 -/
+def adapter.compile_with_storage
+  {S : Type _} (StorageInst : adapter.Storage S) (context : adapter.Adapter S)
+  (definitions : Slice (Option (String × source.Expr))) (query : source.Expr)
+  :
+  Result (((alloc.vec.Vec plan.Instruction) × Std.Usize) × (adapter.Adapter
+    S) × (Slice (Option (String × source.Expr))))
+  := do
+  driver.compile_program (adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter
+    StorageInst) context definitions query
+
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::EMPTY]
     Source: 'graph/src/demand.rs', lines 16:4-19:6 -/
 @[global_simps, irreducible]
@@ -737,578 +1471,6 @@ def demand.Slots.filter_facts
   let o1 ← demand.keep_fact self key.second
   demand.GroundKey.compact o o1
 
-/-- [rwlog_graph::lowering::emit]:
-    Source: 'graph/src/lowering.rs', lines 7:0-11:1 -/
-def lowering.emit
-  {T : Type _} (nodes : alloc.vec.Vec T) (instruction : T) :
-  Result (Std.Usize × (alloc.vec.Vec T))
-  := do
-  let index := alloc.vec.Vec.len nodes
-  let nodes1 ← alloc.vec.Vec.push nodes instruction
-  ok (index, nodes1)
-
-/-- [rwlog_graph::lowering::emit_span]: loop body 0:
-    Source: 'graph/src/lowering.rs', lines 200:4-210:5 -/
-@[rust_loop_body]
-def lowering.emit_span_loop.body
-  (constraints : Slice Std.Usize) (nodes : alloc.vec.Vec plan.Instruction)
-  (tail : Std.Usize) (remaining : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize ×
-    Std.Usize) ((alloc.vec.Vec plan.Instruction) × Std.Usize))
-  := do
-  if remaining > 0#usize
-  then
-    let remaining1 ← remaining - 1#usize
-    let i ← Slice.index_usize constraints remaining1
-    let (domain, nodes1) ← lowering.emit nodes (plan.Instruction.Domain i)
-    let (tail1, nodes2) ←
-      lowering.emit nodes1 (plan.Instruction.Both domain tail)
-    ok (cont (nodes2, tail1, remaining1))
-  else ok (done (nodes, tail))
-
-/-- [rwlog_graph::lowering::emit_span]: loop 0:
-    Source: 'graph/src/lowering.rs', lines 200:4-210:5 -/
-@[rust_loop]
-def lowering.emit_span_loop
-  (nodes : alloc.vec.Vec plan.Instruction) (constraints : Slice Std.Usize)
-  (tail : Std.Usize) (remaining : Std.Usize) :
-  Result ((alloc.vec.Vec plan.Instruction) × Std.Usize)
-  := do
-  loop
-    (fun (nodes1, tail1, remaining1) => lowering.emit_span_loop.body
-      constraints nodes1 tail1 remaining1)
-    (nodes, tail, remaining)
-
-/-- [rwlog_graph::lowering::emit_span]:
-    Source: 'graph/src/lowering.rs', lines 189:0-226:1 -/
-def lowering.emit_span
-  (nodes : alloc.vec.Vec plan.Instruction) (left : (Std.Usize × Std.Usize))
-  (right : (Std.Usize × Std.Usize)) (constraints : Slice Std.Usize)
-  (locals : Std.Usize) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
-  := do
-  let (i, i1) := left
-  let (left1, nodes1) ← lowering.emit nodes (plan.Instruction.Equation i i1)
-  let (i2, i3) := right
-  let (right1, nodes2) ←
-    lowering.emit nodes1 (plan.Instruction.Equation i2 i3)
-  let (tail, nodes3) ← lowering.emit nodes2 plan.Instruction.Unit
-  let remaining := Slice.len constraints
-  let (nodes4, tail1) ←
-    lowering.emit_span_loop nodes3 constraints tail remaining
-  let (rest, nodes5) ←
-    lowering.emit nodes4 (plan.Instruction.Both right1 tail1)
-  let (body, nodes6) ←
-    lowering.emit nodes5 (plan.Instruction.Both left1 rest)
-  lowering.emit nodes6 (plan.Instruction.Hide locals body)
-
-/-- [rwlog_graph::lowering::span_slots]:
-    Source: 'graph/src/lowering.rs', lines 82:0-84:1 -/
-def lowering.span_slots
-  (left : Std.Usize) (right : Std.Usize) (locals : Std.Usize) :
-  Result (Std.Usize × Std.Usize)
-  := do
-  let i ← left + locals
-  let i1 ← right + locals
-  ok (i, i1)
-
-/-- [rwlog_graph::lowering::stack_pop]:
-    Source: 'graph/src/lowering.rs', lines 39:0-45:1 -/
-def lowering.stack_pop
-  {T : Type _} (stack : lowering.Stack T) :
-  Result ((Option T) × (lowering.Stack T))
-  := do
-  if stack.used = 0#usize
-  then ok (none, stack)
-  else
-    let i ← stack.used - 1#usize
-    let (o, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        T)) stack.slots i
-    let (o1, o2) := core.mem.replace o none
-    let v := index_mut_back o2
-    ok (o1, { slots := v, used := i })
-
-/-- [rwlog_graph::lowering::stack_push]:
-    Source: 'graph/src/lowering.rs', lines 30:0-37:1 -/
-def lowering.stack_push
-  {T : Type _} (stack : lowering.Stack T) (value : T) :
-  Result (lowering.Stack T)
-  := do
-  let i := alloc.vec.Vec.len stack.slots
-  let v ←
-    if stack.used = i
-    then alloc.vec.Vec.push stack.slots (some value)
-    else
-      do
-      let (_, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-          T)) stack.slots stack.used
-      ok (index_mut_back (some value))
-  let i1 ← stack.used + 1#usize
-  ok { slots := v, used := i1 }
-
-/-- [rwlog_graph::lowering::compile_term]: loop body 0:
-    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
-@[rust_loop_body]
-def lowering.compile_term_loop.body
-  {S : Type _} (TermSinkInst : lowering.TermSink S)
-  (jobs : lowering.Stack lowering.TermJob) (sink : S)
-  (results : lowering.Stack Std.Usize) :
-  Result (ControlFlow ((lowering.Stack lowering.TermJob) × S ×
-    (lowering.Stack Std.Usize)) (S × (lowering.Stack Std.Usize)))
-  := do
-  let (o, jobs1) ← lowering.stack_pop jobs
-  match o with
-  | none => ok (done (sink, results))
-  | some job =>
-    match job with
-    | lowering.TermJob.Visit st =>
-      match st with
-      | source.SourceTerm.Var index =>
-        let (i, sink1) ← TermSinkInst.«variable» sink index
-        let results1 ← lowering.stack_push results i
-        ok (cont (jobs1, sink1, results1))
-      | source.SourceTerm.Sym «name» =>
-        let (i, sink1) ← TermSinkInst.symbol sink «name»
-        let results1 ← lowering.stack_push results i
-        ok (cont (jobs1, sink1, results1))
-      | source.SourceTerm.App function argument =>
-        let jobs2 ← lowering.stack_push jobs1 lowering.TermJob.App
-        let jobs3 ←
-          lowering.stack_push jobs2 (lowering.TermJob.Visit argument)
-        let jobs4 ←
-          lowering.stack_push jobs3 (lowering.TermJob.Visit function)
-        ok (cont (jobs4, sink, results))
-    | lowering.TermJob.App =>
-      let (o1, results1) ← lowering.stack_pop results
-      let argument ← core.option.Option.expect o1 (toStr "compiled argument")
-      let (o2, results2) ← lowering.stack_pop results1
-      let function ← core.option.Option.expect o2 (toStr "compiled function")
-      let (i, sink1) ← TermSinkInst.application sink function argument
-      let results3 ← lowering.stack_push results2 i
-      ok (cont (jobs1, sink1, results3))
-
-/-- [rwlog_graph::lowering::compile_term]: loop 0:
-    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
-@[rust_loop]
-def lowering.compile_term_loop
-  {S : Type _} (TermSinkInst : lowering.TermSink S)
-  (jobs : lowering.Stack lowering.TermJob) (sink : S)
-  (results : lowering.Stack Std.Usize) :
-  Result (S × (lowering.Stack Std.Usize))
-  := do
-  loop
-    (fun (jobs1, sink1, results1) => lowering.compile_term_loop.body
-      TermSinkInst jobs1 sink1 results1)
-    (jobs, sink, results)
-
-/-- [rwlog_graph::lowering::compile_term]:
-    Source: 'graph/src/lowering.rs', lines 47:0-76:1 -/
-def lowering.compile_term
-  {S : Type _} (TermSinkInst : lowering.TermSink S) (sink : S)
-  (term : source.SourceTerm) :
-  Result (Std.Usize × S)
-  := do
-  let jobs ←
-    lowering.stack_push
-      { slots := (alloc.vec.Vec.new (Option lowering.TermJob)), used := 0#usize
-      } (lowering.TermJob.Visit term)
-  let (sink1, results) ←
-    lowering.compile_term_loop TermSinkInst jobs sink
-      { slots := (alloc.vec.Vec.new (Option Std.Usize)), used := 0#usize }
-  let (o, _) ← lowering.stack_pop results
-  let i ← core.option.Option.expect o (toStr "compiled term")
-  ok (i, sink1)
-
-/-- [rwlog_graph::driver::compile_span]: loop body 0:
-    Source: 'graph/src/driver.rs', lines 36:4-40:5 -/
-@[rust_loop_body]
-def driver.compile_span_loop.body
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (c : alloc.vec.Vec source.SourceTerm) (constraints : alloc.vec.Vec Std.Usize)
-  (position : Std.Usize) :
-  Result (ControlFlow (A × (alloc.vec.Vec source.SourceTerm) × (alloc.vec.Vec
-    Std.Usize) × Std.Usize) (A × (alloc.vec.Vec Std.Usize)))
-  := do
-  let i := alloc.vec.Vec.len c
-  if position < i
-  then
-    let (st, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        source.SourceTerm) c position
-    let (constraint, st1) :=
-      core.mem.replace st (source.SourceTerm.Var 0#usize)
-    let (i1, adapter1) ←
-      lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter
-        constraint
-    let constraints1 ← alloc.vec.Vec.push constraints i1
-    let position1 ← position + 1#usize
-    let c1 := index_mut_back st1
-    ok (cont (adapter1, c1, constraints1, position1))
-  else ok (done (adapter, constraints))
-
-/-- [rwlog_graph::driver::compile_span]: loop 0:
-    Source: 'graph/src/driver.rs', lines 36:4-40:5 -/
-@[rust_loop]
-def driver.compile_span_loop
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (c : alloc.vec.Vec source.SourceTerm) (constraints : alloc.vec.Vec Std.Usize)
-  (position : Std.Usize) :
-  Result (A × (alloc.vec.Vec Std.Usize))
-  := do
-  loop
-    (fun (adapter1, c1, constraints1, position1) =>
-      driver.compile_span_loop.body PlanAdapterInst adapter1 c1 constraints1
-      position1)
-    (adapter, c, constraints, position)
-
-/-- [rwlog_graph::driver::compile_span]:
-    Source: 'graph/src/driver.rs', lines 23:0-54:1 -/
-def driver.compile_span
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (nodes : alloc.vec.Vec plan.Instruction) (span : source.Span)
-  (left : Std.Usize) (right : Std.Usize) :
-  Result (Std.Usize × A × (alloc.vec.Vec plan.Instruction))
-  := do
-  let adapter1 ← PlanAdapterInst.begin_span adapter
-  let (left_pattern, adapter2) ←
-    lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter1 span.l
-  let (right_pattern, adapter3) ←
-    lowering.compile_term PlanAdapterInst.loweringTermSinkInst adapter2 span.r
-  let (adapter4, constraints) ←
-    driver.compile_span_loop PlanAdapterInst adapter3 span.c (alloc.vec.Vec.new
-      Std.Usize) 0#usize
-  let count ← PlanAdapterInst.local_count adapter4
-  let (scoped_left, scoped_right) ← lowering.span_slots left right count
-  let (left_slot, adapter5) ← PlanAdapterInst.endpoint adapter4 scoped_left
-  let (right_slot, adapter6) ← PlanAdapterInst.endpoint adapter5 scoped_right
-  let s := alloc.vec.Vec.deref constraints
-  let (root, nodes1) ←
-    lowering.emit_span nodes (left_slot, left_pattern) (right_slot,
-      right_pattern) s count
-  let adapter7 ← PlanAdapterInst.note_span adapter6 root left right
-  ok (root, adapter7, nodes1)
-
-/-- [rwlog_graph::driver::pop_operands]:
-    Source: 'graph/src/driver.rs', lines 56:0-60:1 -/
-def driver.pop_operands
-  (results : lowering.Stack Std.Usize) :
-  Result ((Std.Usize × Std.Usize) × (lowering.Stack Std.Usize))
-  := do
-  let (o, results1) ← lowering.stack_pop results
-  let right ← core.option.Option.expect o (toStr "compiled right child")
-  let (o1, results2) ← lowering.stack_pop results1
-  let left ← core.option.Option.expect o1 (toStr "compiled left child")
-  ok ((left, right), results2)
-
-/-- [rwlog_graph::lowering::composition_slots]:
-    Source: 'graph/src/lowering.rs', lines 78:0-80:1 -/
-def lowering.composition_slots
-  (left : Std.Usize) (right : Std.Usize) :
-  Result ((Std.Usize × Std.Usize) × (Std.Usize × Std.Usize))
-  := do
-  let i ← left + 1#usize
-  let i1 ← right + 1#usize
-  ok ((i, 0#usize), (0#usize, i1))
-
-/-- [rwlog_graph::lowering::schedule_expr]:
-    Source: 'graph/src/lowering.rs', lines 152:0-187:1 -/
-def lowering.schedule_expr
-  (jobs : lowering.Stack lowering.ExprJob) (expr : source.Expr)
-  (left : Std.Usize) (right : Std.Usize) :
-  Result (lowering.Visit × (lowering.Stack lowering.ExprJob))
-  := do
-  match expr with
-  | source.Expr.Zero => ok (lowering.Visit.Empty, jobs)
-  | source.Expr.Span span => ok (lowering.Visit.Span span, jobs)
-  | source.Expr.Or a b =>
-    let jobs1 ← lowering.stack_push jobs lowering.ExprJob.Choice
-    let jobs2 ←
-      lowering.stack_push jobs1 (lowering.ExprJob.Visit b left right)
-    let jobs3 ←
-      lowering.stack_push jobs2 (lowering.ExprJob.Visit a left right)
-    ok (lowering.Visit.Descend, jobs3)
-  | source.Expr.And a b =>
-    let jobs1 ← lowering.stack_push jobs (lowering.ExprJob.Both left)
-    let jobs2 ←
-      lowering.stack_push jobs1 (lowering.ExprJob.Visit b left right)
-    let jobs3 ←
-      lowering.stack_push jobs2 (lowering.ExprJob.Visit a left right)
-    ok (lowering.Visit.Descend, jobs3)
-  | source.Expr.Seq a b =>
-    let ((a_left, a_right), (b_left, b_right)) ←
-      lowering.composition_slots left right
-    let jobs1 ← lowering.stack_push jobs lowering.ExprJob.Hide
-    let jobs2 ← lowering.stack_push jobs1 (lowering.ExprJob.Both 0#usize)
-    let jobs3 ←
-      lowering.stack_push jobs2 (lowering.ExprJob.Visit b b_left b_right)
-    let jobs4 ←
-      lowering.stack_push jobs3 (lowering.ExprJob.Visit a a_left a_right)
-    ok (lowering.Visit.Descend, jobs4)
-  | source.Expr.Conv body =>
-    let jobs1 ←
-      lowering.stack_push jobs (lowering.ExprJob.Visit body right left)
-    ok (lowering.Visit.Descend, jobs1)
-  | source.Expr.Call «name» => ok (lowering.Visit.Call «name», jobs)
-
-/-- [rwlog_graph::lowering::EMPTY]
-    Source: 'graph/src/lowering.rs', lines 5:0-5:34 -/
-@[global_simps, irreducible] def lowering.EMPTY : Std.Usize := 0#usize
-
-/-- [rwlog_graph::driver::compile_expression]: loop body 0:
-    Source: 'graph/src/driver.rs', lines 72:4-118:5 -/
-@[rust_loop_body]
-def driver.compile_expression_loop.body
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
-  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
-  (results : lowering.Stack Std.Usize) :
-  Result (ControlFlow ((lowering.Stack lowering.ExprJob) × A × driver.Tape ×
-    (lowering.Stack Std.Usize)) (A × driver.Tape × (lowering.Stack
-    Std.Usize)))
-  := do
-  let (o, jobs1) ← lowering.stack_pop jobs
-  match o with
-  | none => ok (done (adapter, tape, results))
-  | some job =>
-    match job with
-    | lowering.ExprJob.Visit expr left right =>
-      let (v, jobs2) ← lowering.schedule_expr jobs1 expr left right
-      match v with
-      | lowering.Visit.Empty =>
-        let results1 ← lowering.stack_push results lowering.EMPTY
-        ok (cont (jobs2, adapter, tape, results1))
-      | lowering.Visit.Span span =>
-        let (i, adapter1, v1) ←
-          driver.compile_span PlanAdapterInst adapter tape.nodes span left
-            right
-        let results1 ← lowering.stack_push results i
-        ok (cont (jobs2, adapter1, { tape with nodes := v1 }, results1))
-      | lowering.Visit.Call «name» =>
-        let (node, v1) ←
-          lowering.emit tape.nodes (plan.Instruction.Call lowering.EMPTY left
-            right)
-        let v2 ←
-          alloc.vec.Vec.push tape.calls
-            ({ index := node, relation := «name» } : lowering.CallFixup)
-        let results1 ← lowering.stack_push results node
-        ok (cont (jobs2, adapter, { nodes := v1, calls := v2 }, results1))
-      | lowering.Visit.Descend => ok (cont (jobs2, adapter, tape, results))
-    | lowering.ExprJob.Choice =>
-      let ((left, right), results1) ← driver.pop_operands results
-      let (root, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Choice left right)
-      let results2 ← lowering.stack_push results1 root
-      ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
-    | lowering.ExprJob.Both slot =>
-      let ((left, right), results1) ← driver.pop_operands results
-      let (root, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Both left right)
-      let adapter1 ← PlanAdapterInst.note_join adapter root slot
-      let results2 ← lowering.stack_push results1 root
-      ok (cont (jobs1, adapter1, { tape with nodes := v }, results2))
-    | lowering.ExprJob.Hide =>
-      let (o1, results1) ← lowering.stack_pop results
-      let body ← core.option.Option.expect o1 (toStr "compiled composition")
-      let (i, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Hide 1#usize body)
-      let results2 ← lowering.stack_push results1 i
-      ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
-
-/-- [rwlog_graph::driver::compile_expression]: loop 0:
-    Source: 'graph/src/driver.rs', lines 72:4-118:5 -/
-@[rust_loop]
-def driver.compile_expression_loop
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
-  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
-  (results : lowering.Stack Std.Usize) :
-  Result (A × driver.Tape × (lowering.Stack Std.Usize))
-  := do
-  loop
-    (fun (jobs1, adapter1, tape1, results1) =>
-      driver.compile_expression_loop.body PlanAdapterInst jobs1 adapter1 tape1
-      results1)
-    (jobs, adapter, tape, results)
-
-/-- [rwlog_graph::driver::compile_expression]:
-    Source: 'graph/src/driver.rs', lines 62:0-120:1 -/
-def driver.compile_expression
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (tape : driver.Tape) (query : source.Expr) :
-  Result (Std.Usize × A × driver.Tape)
-  := do
-  let jobs ←
-    lowering.stack_push
-      { slots := (alloc.vec.Vec.new (Option lowering.ExprJob)), used := 0#usize
-      } (lowering.ExprJob.Visit query 0#usize 1#usize)
-  let (adapter1, tape1, results) ←
-    driver.compile_expression_loop PlanAdapterInst jobs adapter tape
-      { slots := (alloc.vec.Vec.new (Option Std.Usize)), used := 0#usize }
-  let (o, _) ← lowering.stack_pop results
-  let i ← core.option.Option.expect o (toStr "compiled expression")
-  ok (i, adapter1, tape1)
-
-/-- [rwlog_graph::lowering::resolved_call]:
-    Source: 'graph/src/lowering.rs', lines 86:0-96:1 -/
-def lowering.resolved_call
-  (target : Option Std.Usize) (left : Std.Usize) (right : Std.Usize) :
-  Result plan.Instruction
-  := do
-  match target with
-  | none => ok (plan.Instruction.Call lowering.EMPTY left right)
-  | some address => ok (plan.Instruction.Call address left right)
-
-/-- [rwlog_graph::lowering::patch_call]:
-    Source: 'graph/src/lowering.rs', lines 98:0-111:1 -/
-def lowering.patch_call
-  (nodes : alloc.vec.Vec plan.Instruction) (index : Std.Usize)
-  (target : Option Std.Usize) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
-  := do
-  let (instruction, index_mut_back) ←
-    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-      plan.Instruction) nodes index
-  match instruction with
-  | plan.Instruction.Empty =>
-    let nodes1 := index_mut_back plan.Instruction.Empty
-    ok (false, nodes1)
-  | plan.Instruction.Unit =>
-    let nodes1 := index_mut_back plan.Instruction.Unit
-    ok (false, nodes1)
-  | plan.Instruction.Equation _ _ =>
-    let nodes1 := index_mut_back instruction
-    ok (false, nodes1)
-  | plan.Instruction.Domain _ =>
-    let nodes1 := index_mut_back instruction
-    ok (false, nodes1)
-  | plan.Instruction.Call _ left right =>
-    let instruction1 ← lowering.resolved_call target left right
-    let nodes1 := index_mut_back instruction1
-    ok (true, nodes1)
-  | plan.Instruction.Choice _ _ =>
-    let nodes1 := index_mut_back instruction
-    ok (false, nodes1)
-  | plan.Instruction.Both _ _ =>
-    let nodes1 := index_mut_back instruction
-    ok (false, nodes1)
-  | plan.Instruction.Hide _ _ =>
-    let nodes1 := index_mut_back instruction
-    ok (false, nodes1)
-
-/-- [rwlog_graph::lowering::patch_calls]: loop body 0:
-    Source: 'graph/src/lowering.rs', lines 128:4-136:1 -/
-@[rust_loop_body]
-def lowering.patch_calls_loop.body
-  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
-  (calls : Slice lowering.CallFixup) (definitions : D)
-  (nodes : alloc.vec.Vec plan.Instruction) (position : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize) (Bool ×
-    (alloc.vec.Vec plan.Instruction)))
-  := do
-  let i := Slice.len calls
-  if position < i
-  then
-    let call ← Slice.index_usize calls position
-    let o ← DefinitionLookupInst.definition definitions call.relation
-    let (b, nodes1) ← lowering.patch_call nodes call.index o
-    if b
-    then let position1 ← position + 1#usize
-         ok (cont (nodes1, position1))
-    else ok (done (false, nodes1))
-  else ok (done (true, nodes))
-
-/-- [rwlog_graph::lowering::patch_calls]: loop 0:
-    Source: 'graph/src/lowering.rs', lines 128:4-136:1 -/
-@[rust_loop]
-def lowering.patch_calls_loop
-  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
-  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
-  (definitions : D) (position : Std.Usize) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
-  := do
-  loop
-    (fun (nodes1, position1) => lowering.patch_calls_loop.body
-      DefinitionLookupInst calls definitions nodes1 position1)
-    (nodes, position)
-
-/-- [rwlog_graph::lowering::patch_calls]:
-    Source: 'graph/src/lowering.rs', lines 122:0-136:1 -/
-@[reducible]
-def lowering.patch_calls
-  {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
-  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
-  (definitions : D) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
-  := do
-  lowering.patch_calls_loop DefinitionLookupInst nodes calls definitions
-    0#usize
-
-/-- [rwlog_graph::driver::compile_program]: loop body 0:
-    Source: 'graph/src/driver.rs', lines 133:4-139:5 -/
-@[rust_loop_body]
-def driver.compile_program_loop.body
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (definitions : Slice (Option (String × source.Expr))) (tape : driver.Tape)
-  (position : Std.Usize) :
-  Result (ControlFlow (A × (Slice (Option (String × source.Expr))) ×
-    driver.Tape × Std.Usize) (A × (Slice (Option (String × source.Expr))) ×
-    driver.Tape))
-  := do
-  let i := Slice.len definitions
-  if position < i
-  then
-    let (o, index_mut_back) ← Slice.index_mut_usize definitions position
-    let (o1, o2) := core.mem.replace o none
-    let («name», body) ←
-      core.option.Option.expect o1 (toStr
-        "each source definition is taken once")
-    let (root, adapter1, tape1) ←
-      driver.compile_expression PlanAdapterInst adapter tape body
-    let adapter2 ← PlanAdapterInst.insert_definition adapter1 «name» root
-    let position1 ← position + 1#usize
-    let s := index_mut_back o2
-    ok (cont (adapter2, s, tape1, position1))
-  else ok (done (adapter, definitions, tape))
-
-/-- [rwlog_graph::driver::compile_program]: loop 0:
-    Source: 'graph/src/driver.rs', lines 133:4-139:5 -/
-@[rust_loop]
-def driver.compile_program_loop
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (definitions : Slice (Option (String × source.Expr))) (tape : driver.Tape)
-  (position : Std.Usize) :
-  Result (A × (Slice (Option (String × source.Expr))) × driver.Tape)
-  := do
-  loop
-    (fun (adapter1, definitions1, tape1, position1) =>
-      driver.compile_program_loop.body PlanAdapterInst adapter1 definitions1
-      tape1 position1)
-    (adapter, definitions, tape, position)
-
-/-- [rwlog_graph::driver::compile_program]:
-    Source: 'graph/src/driver.rs', lines 122:0-146:1 -/
-def driver.compile_program
-  {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (definitions : Slice (Option (String × source.Expr))) (query : source.Expr)
-  :
-  Result (((alloc.vec.Vec plan.Instruction) × Std.Usize) × A × (Slice
-    (Option (String × source.Expr))))
-  := do
-  let v ←
-    alloc.vec.Vec.push (alloc.vec.Vec.new plan.Instruction)
-      plan.Instruction.Empty
-  let (adapter1, definitions1, tape) ←
-    driver.compile_program_loop PlanAdapterInst adapter definitions
-      { nodes := v, calls := (alloc.vec.Vec.new lowering.CallFixup) } 0#usize
-  let (root, adapter2, tape1) ←
-    driver.compile_expression PlanAdapterInst adapter1 tape query
-  let s := alloc.vec.Vec.deref tape1.calls
-  let (b, v1) ←
-    lowering.patch_calls PlanAdapterInst.loweringDefinitionLookupInst
-      tape1.nodes s adapter2
-  massert b
-  ok ((v1, root), adapter2, definitions1)
-
 /-- [rwlog_graph::interning::intern_node]:
     Source: 'graph/src/interning.rs', lines 10:0-27:1 -/
 def interning.intern_node
@@ -1354,7 +1516,7 @@ def interning.intern_name
   | some existing => ok (existing, names, index)
 
 /-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 270:0-272:1 -/
+    Source: 'graph/src/plan.rs', lines 271:0-273:1 -/
 def plan.read_summary
   (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -1362,7 +1524,7 @@ def plan.read_summary
   Slice.index_usize facts pc
 
 /-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 120:0-129:1 -/
+    Source: 'graph/src/plan.rs', lines 121:0-130:1 -/
 def plan.read_mandatory
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) :
@@ -1378,7 +1540,7 @@ def plan.read_mandatory
     else ok none
 
 /-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 131:0-136:1 -/
+    Source: 'graph/src/plan.rs', lines 132:0-137:1 -/
 def plan.permits_activation
   (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
   Result Bool
@@ -1390,7 +1552,7 @@ def plan.permits_activation
     ok (core.option.Option.is_some o)
 
 /-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 138:0-153:1 -/
+    Source: 'graph/src/plan.rs', lines 139:0-154:1 -/
 def plan.narrow_input
   (key : demand.GroundKey) (opposite : Option demand.GroundKey)
   (slots : Option demand.Slots) :
@@ -1406,7 +1568,7 @@ def plan.narrow_input
     demand.narrow key relevant
 
 /-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 155:0-168:1 -/
+    Source: 'graph/src/plan.rs', lines 156:0-169:1 -/
 def plan.narrow_pair
   (key : demand.GroundKey) (left : Option demand.GroundKey)
   (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
@@ -1423,7 +1585,7 @@ def plan.narrow_pair
     | some right1 => ok (some (left1, right1))
 
 /-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 170:0-172:1 -/
+    Source: 'graph/src/plan.rs', lines 171:0-173:1 -/
 def plan.activation_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) (key : demand.GroundKey) :
@@ -1433,7 +1595,7 @@ def plan.activation_from
   plan.permits_activation o key
 
 /-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 174:0-190:1 -/
+    Source: 'graph/src/plan.rs', lines 175:0-191:1 -/
 def plan.pair_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
@@ -1445,13 +1607,13 @@ def plan.pair_from
   plan.narrow_pair key o o1 left_slots right_slots
 
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 321:0-323:1 -/
+    Source: 'graph/src/plan.rs', lines 322:0-324:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 317:0-319:1 -/
+    Source: 'graph/src/plan.rs', lines 318:0-320:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -1459,7 +1621,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 305:4-313:5 -/
+    Source: 'graph/src/plan.rs', lines 306:4-314:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1488,7 +1650,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 305:4-313:5 -/
+    Source: 'graph/src/plan.rs', lines 306:4-314:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1500,7 +1662,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 302:0-315:1 -/
+    Source: 'graph/src/plan.rs', lines 303:0-316:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -1510,7 +1672,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 281:0-300:1 -/
+    Source: 'graph/src/plan.rs', lines 282:0-301:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -1575,7 +1737,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 274:0-279:1 -/
+    Source: 'graph/src/plan.rs', lines 275:0-280:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -1584,7 +1746,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 225:0-268:1 -/
+    Source: 'graph/src/plan.rs', lines 226:0-269:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -1642,7 +1804,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 217:4-221:5 -/
+    Source: 'graph/src/plan.rs', lines 218:4-222:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1665,7 +1827,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 217:4-221:5 -/
+    Source: 'graph/src/plan.rs', lines 218:4-222:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1680,7 +1842,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 209:0-223:1 -/
+    Source: 'graph/src/plan.rs', lines 210:0-224:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -1692,7 +1854,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 198:0-205:1 -/
+    Source: 'graph/src/plan.rs', lines 199:0-206:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -1703,7 +1865,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 192:0-196:1 -/
+    Source: 'graph/src/plan.rs', lines 193:0-197:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option

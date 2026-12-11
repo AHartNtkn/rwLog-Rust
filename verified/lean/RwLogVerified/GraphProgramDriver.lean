@@ -14,7 +14,10 @@ def decodeDefs (defs : RawDefs) : List (Name × Rel) := defs.map fun (decl, expr
 
 def decodeRoots (roots : Roots) : List (Name × Nat) := roots.map fun (decl, pc) => (decl, pc.val)
 
-def nodesOf (defs : RawDefs) : Nat := (defs.map fun row => requiredNodes row.2).sum
+def tally (cost : source.Expr → Nat) (defs : RawDefs) : Nat := (defs.map fun row => cost row.2).sum
+
+abbrev nodesOf : RawDefs → Nat := tally requiredNodes
+abbrev arenaOf : RawDefs → Nat := tally arenaNeeded
 
 def ExprFits (expr : source.Expr) : Prop := termsFit expr ∧ 1 + slotDemand expr ≤ Usize.max ∧ work expr + 4 ≤ Usize.max
 
@@ -56,26 +59,30 @@ private theorem lookup_decoded_roots (roots : Roots) (decl : Name) :
     obtain ⟨spelling, pc⟩ := head
     cases compare : decl == spelling <;> simp [decodeRoots, List.lookup_cons, compare, ← ih]
 
-private theorem take_nodes_le (defs : RawDefs) (position : Nat) : nodesOf (defs.take position) ≤ nodesOf defs := by
+private theorem take_tally_le (cost : source.Expr → Nat) (defs : RawDefs) (position : Nat) :
+    tally cost (defs.take position) ≤ tally cost defs := by
   calc
-    nodesOf (defs.take position) ≤ nodesOf (defs.take position) + nodesOf (defs.drop position) := Nat.le_add_right _ _
-    _ = nodesOf (defs.take position ++ defs.drop position) := by simp [nodesOf]
-    _ = nodesOf defs := congrArg nodesOf (List.take_append_drop position defs)
+    tally cost (defs.take position) ≤ tally cost (defs.take position) + tally cost (defs.drop position) := Nat.le_add_right _ _
+    _ = tally cost (defs.take position ++ defs.drop position) := by simp [tally]
+    _ = tally cost defs := congrArg (tally cost) (List.take_append_drop position defs)
 
-private theorem one_more_nodes (defs : RawDefs) (i : Nat) (inside : i < defs.length) :
-    nodesOf (defs.take (i + 1)) = nodesOf (defs.take i) + requiredNodes defs[i].2 := by
-  rw [List.take_succ_eq_append_getElem inside, nodesOf, List.map_append, List.sum_append]
-  simp [nodesOf]
+private theorem one_more_tally (cost : source.Expr → Nat) (defs : RawDefs) (i : Nat) (inside : i < defs.length) :
+    tally cost (defs.take (i + 1)) = tally cost (defs.take i) + cost defs[i].2 := by
+  rw [List.take_succ_eq_append_getElem inside, tally, List.map_append, List.sum_append]
+  simp [tally]
 
 private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
     (valid : Roots → S → Prop) (rep : S → Usize → Pat → Prop)
-    (scope : Roots → source.Span → S → List Usize → Prop) (correct : CorrectAdapter adapter valid rep scope)
+    (scope : Roots → source.Span → S → List Usize → Prop) (footprint : S → Nat)
+    (correct : CorrectAdapter adapter valid rep scope footprint)
     (state : S) (definitions : Slice (Option (Name × source.Expr))) (defs : RawDefs) (tape : Tape)
     (read : definitions.val = defs.map some) (validState : valid [] state) (validTape : TapeAt tape)
     (eachFits : ∀ pair ∈ defs, ExprFits pair.2)
-    (room : tape.nodes.val.length + nodesOf defs ≤ Usize.max) :
+    (room : tape.nodes.val.length + nodesOf defs ≤ Usize.max)
+    (arenaRoom : footprint state + arenaOf defs ≤ Usize.max) :
     driver.compile_program_loop adapter state definitions tape 0#usize ⦃ out =>
-      ∃ roots, valid roots out.1 ∧ Preserves rep state out.1 ∧ TapeAt out.2.2 ∧ TapeExtends tape out.2.2 ∧
+      ∃ roots, valid roots out.1 ∧ Preserves rep state out.1 ∧
+        footprint out.1 ≤ footprint state + arenaOf defs ∧ TapeAt out.2.2 ∧ TapeExtends tape out.2.2 ∧
         DefinitionRoots rep out.1 out.2.2 defs roots ∧
         out.2.2.nodes.val.length = tape.nodes.val.length + nodesOf defs ⦄ := by
   unfold driver.compile_program_loop
@@ -84,11 +91,12 @@ private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapt
       (∀ i, pos.val ≤ i → raw.val[i]? = (defs.map some)[i]?) ∧
       valid roots sink ∧ Preserves rep state sink ∧ TapeAt current ∧ TapeExtends tape current ∧
       DefinitionRoots rep sink current (defs.take pos.val) roots ∧
-      current.nodes.val.length = tape.nodes.val.length + nodesOf (defs.take pos.val)
+      current.nodes.val.length = tape.nodes.val.length + nodesOf (defs.take pos.val) ∧
+      footprint sink ≤ footprint state + arenaOf (defs.take pos.val)
   apply loop.spec_decr_nat (fun st : S × Slice (Option (Name × source.Expr)) × Tape × Usize =>
     defs.length - st.2.2.2.val) Inv
   · rintro ⟨sink, raw, current, position⟩ proof
-    obtain ⟨roots, within, len, untouched, dir, arena, safe, tapeExt, already, tapeLen⟩ := proof
+    obtain ⟨roots, within, len, untouched, dir, arena, safe, tapeExt, already, tapeLen, used⟩ := proof
     unfold driver.compile_program_loop.body
     dsimp only
     split
@@ -108,15 +116,20 @@ private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapt
         simpa only [unpacked] using recorded
       obtain ⟨terms, slots, budget⟩ := fit
       have nodeBudget : current.nodes.val.length + requiredNodes body ≤ Usize.max := by
-        have enough := take_nodes_le defs (position.val + 1)
-        rw [one_more_nodes defs position.val i] at enough
+        have enough := take_tally_le requiredNodes defs (position.val + 1)
+        rw [one_more_tally requiredNodes defs position.val i] at enough
         rw [exactlyAt] at enough
-        dsimp only at enough
+        change nodesOf (defs.take position.val) + requiredNodes body ≤ nodesOf defs at enough
         omega
-      step with compile_expression_spec adapter valid rep scope correct roots sink current body dir safe
-        terms slots budget nodeBudget as ⟨address, added, expanded, addedValid, addedKeeps, expandedAt, tapeStep,
+      have storageBudget : footprint sink + arenaNeeded body ≤ Usize.max := by
+        have enough := take_tally_le arenaNeeded defs (position.val + 1)
+        rw [one_more_tally arenaNeeded defs position.val i, exactlyAt] at enough
+        change arenaOf (defs.take position.val) + arenaNeeded body ≤ arenaOf defs at enough
+        omega
+      step with compile_expression_spec adapter valid rep scope footprint correct roots sink current body dir safe
+        terms slots budget nodeBudget storageBudget as ⟨address, added, expanded, addedValid, addedKeeps, addedSize, expandedAt, tapeStep,
           expandedCount, meaning⟩
-      step with correct.insert roots added decl address addedValid as ⟨nextSink, nextValid, insertKeeps⟩
+      step with correct.insert roots added decl address addedValid as ⟨nextSink, nextValid, insertKeeps, finalSize⟩
       step with Usize.add_spec (x := position) (y := 1#usize) (by scalar_tac) as ⟨next, cursor⟩
       have sameTape := TapeExtends.refl expanded
       have keep := addedKeeps.trans insertKeeps
@@ -126,20 +139,26 @@ private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapt
         rw [cursor, List.take_succ_eq_append_getElem i, exactlyAt]
         exact readRoots.snoc decl body address newBody
       refine ⟨⟨roots ++ [(decl, address)], by omega, ?_, ?_, nextValid, arena.trans keep,
-        expandedAt, tapeExt.trans tapeStep, written, ?_⟩, by omega⟩
+        expandedAt, tapeExt.trans tapeStep, written, ?_, ?_⟩, by omega⟩
       · simp [putSpec, Slice.set, len]
       · intro j future
         simp only [putSpec, Slice.set_val_eq]
         rw [List.getElem?_set_ne (by omega : position.val ≠ j)]
         exact untouched j (by omega)
-      · rw [expandedCount, tapeLen, cursor, one_more_nodes defs position.val i, exactlyAt]
-        simp only [Nat.add_assoc]
+      · rw [expandedCount, tapeLen, cursor]
+        simp only [nodesOf, one_more_tally requiredNodes defs position.val i, exactlyAt, Nat.add_assoc]
+      · rw [cursor]
+        have spend := one_more_tally arenaNeeded defs position.val i
+        rw [exactlyAt] at spend
+        change arenaOf (defs.take (position.val + 1)) = arenaOf (defs.take position.val) + arenaNeeded body at spend
+        rw [spend]
+        omega
     · have final : position.val = defs.length := by scalar_tac
-      exact (WP.spec_ok _).mpr ⟨roots, dir, arena, safe, tapeExt,
+      exact (WP.spec_ok _).mpr ⟨roots, dir, arena, by simpa only [final, List.take_length] using used, safe, tapeExt,
         by simpa only [final, List.take_length] using already,
         by simpa only [final, List.take_length] using tapeLen⟩
   · refine ⟨[], by simp, by simp [read], ?_, validState, Preserves.refl rep state, validTape,
-      TapeExtends.refl tape, .nil, by simp [nodesOf]⟩
+      TapeExtends.refl tape, .nil, by simp [tally], by simp [tally]⟩
     intro i _
     rw [read]
 
@@ -161,12 +180,14 @@ Its externally interpreted fields are the arena's term IDs, ordered source sorts
 adapter invariants for name and term lookups. Join and span metadata do not enter this denotation. -/
 theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : Roots → S → Prop)
     (rep : S → Usize → Pat → Prop) (scope : Roots → source.Span → S → List Usize → Prop)
-    (correct : CorrectAdapter adapter valid rep scope) (state : S) (definitions : Slice (Option (Name × source.Expr)))
+    (footprint : S → Nat) (correct : CorrectAdapter adapter valid rep scope footprint) (state : S) (definitions : Slice (Option (Name × source.Expr)))
     (defs : RawDefs) (query : source.Expr) (read : definitions.val = defs.map some) (validState : valid [] state)
     (definitionFits : ∀ pair ∈ defs, ExprFits pair.2) (queryFits : ExprFits query)
-    (room : 1 + nodesOf defs + requiredNodes query ≤ Usize.max) :
+    (room : 1 + nodesOf defs + requiredNodes query ≤ Usize.max)
+    (arenaRoom : footprint state + arenaOf defs + arenaNeeded query ≤ Usize.max) :
     driver.compile_program adapter state definitions query ⦃ out =>
       ∃ roots, valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧
+        footprint out.2.1 ≤ footprint state + arenaOf defs + arenaNeeded query ∧
         ∀ term, DecodesTerms rep out.2.1 term → ∀ sorts,
           (decodePlan out.1.1 out.1.2 roots term sorts).SourceAt ⟨decodeDefs defs, sorts⟩ (decodeExpr query) ⦄ := by
   obtain ⟨terms, slots, workQuery⟩ := queryFits
@@ -185,12 +206,12 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
         simp [tape, Vec.new] at inside
       · intro i j inside also same
         simp [tape, Vec.new] at inside
-  step with compile_program_loop_spec adapter valid rep scope correct state definitions defs tape
-    read validState initialAt definitionFits (by rw [initialCount]; omega)
-    as ⟨added, _, bodiesTape, roots, knownDirectory, afterDefs, bodiesTapeAt, _, rootsOpen, count⟩
-  step with compile_expression_spec adapter valid rep scope correct roots added bodiesTape query knownDirectory bodiesTapeAt
-    terms slots workQuery (by rw [count, initialCount]; exact room)
-    as ⟨address, final, complete, validFinal, afterQuery, completeAt, tapeStep, _, queryOpen⟩
+  step with compile_program_loop_spec adapter valid rep scope footprint correct state definitions defs tape
+    read validState initialAt definitionFits (by rw [initialCount]; omega) (by omega)
+    as ⟨added, _, bodiesTape, roots, knownDirectory, afterDefs, defsSize, bodiesTapeAt, _, rootsOpen, count⟩
+  step with compile_expression_spec adapter valid rep scope footprint correct roots added bodiesTape query knownDirectory bodiesTapeAt
+    terms slots workQuery (by rw [count, initialCount]; exact room) (by omega)
+    as ⟨address, final, complete, validFinal, afterQuery, querySize, completeAt, tapeStep, _, queryOpen⟩
   have bodyOpen := rootsOpen.extend afterQuery tapeStep
   have frame : complete.calls.deref.val = complete.calls.val := by simp [Vec.deref]
   have fixupRecords : FixupsAt complete.calls.deref.val complete.nodes.val := by rw [frame]; exact completeAt.fixups
@@ -199,7 +220,7 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
     as ⟨finished, patched, succeeds, patchedAt⟩
   rw [frame] at patchedAt
   step with massert_spec (finished = true) succeeds
-  refine ⟨roots, validFinal, afterDefs.trans afterQuery, ?_⟩
+  refine ⟨roots, validFinal, afterDefs.trans afterQuery, by omega, ?_⟩
   intro term known sorts
   have resolvedDirectory (decl : Name) :
       ((roots.lookup decl).getD 0#usize).val = ((decodeRoots roots).lookup decl).getD 0 := by

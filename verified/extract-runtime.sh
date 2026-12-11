@@ -97,7 +97,7 @@ for kernel in "${kernels[@]}"; do
   case "$kernel" in
     term) extract term RwlogTerm view::resolve unify::unify_with_memo view::checks_interned \
       unify::take_solved_bindings ;;
-    graph) extract graph RwlogGraph sort_lowering::lower_sorts driver::compile_program lowering::emit lowering::schedule_expr lowering::patch_call \
+    graph) extract graph RwlogGraph sort_lowering::lower_sorts driver::compile_program adapter::compile_with_storage lowering::emit lowering::schedule_expr lowering::patch_call \
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
