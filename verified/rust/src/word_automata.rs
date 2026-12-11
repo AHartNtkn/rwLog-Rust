@@ -311,6 +311,22 @@ pub fn intersection_reachable(
     }
 }
 
+/// Scan the reached product states for a jointly accepting row.
+pub(crate) fn scan_reachable(left: Dfa<'_>, right: Dfa<'_>, reached: Vec<ProductState>) -> bool {
+    let mut index = 0;
+    loop {
+        if index < reached.len() {
+            let state = reached[index];
+            if left.rows[state.0].accepting && right.rows[state.1].accepting {
+                break false;
+            }
+            index += 1;
+        } else {
+            break true;
+        }
+    }
+}
+
 /// Test for a jointly accepting reached pair. A capacity error leaves the
 /// result undecided.
 pub fn intersection_is_empty(
@@ -318,16 +334,8 @@ pub fn intersection_is_empty(
     right: Dfa<'_>,
     pair_capacity: usize,
 ) -> Result<bool, CapacityError> {
-    let reachable = intersection_reachable(left, right, pair_capacity)?;
-    let mut index = 0;
-    while index < reachable.len() {
-        let state = reachable[index];
-        if left.rows[state.0].accepting && right.rows[state.1].accepting {
-            return Ok(false);
-        }
-        index += 1;
-    }
-    Ok(true)
+    let reached = intersection_reachable(left, right, pair_capacity)?;
+    Ok(scan_reachable(left, right, reached))
 }
 
 /// Two starts in one validated row table. Membership follows both runs
@@ -358,6 +366,14 @@ impl Intersection {
             rows: &self.rows,
             start,
         }
+    }
+
+    pub(crate) fn first_dfa(&self) -> Dfa<'_> {
+        self.view(self.first)
+    }
+
+    pub(crate) fn second_dfa(&self) -> Dfa<'_> {
+        self.view(self.second)
     }
 
     pub fn accepts(&self, word: &[bool]) -> bool {

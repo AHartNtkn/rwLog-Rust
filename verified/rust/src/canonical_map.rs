@@ -1,0 +1,471 @@
+//! Checked source maps over ground arena terms.
+//!
+//! `ranks[handle]` describes the lexical order of the corresponding source
+//! symbol string in an immutable symbol table. The order can differ from the
+//! order in which handles were allocated. `Symbols` identifies the ordinary
+//! `nil`, `cons`, and `pair` constructors in the same table.
+
+use crate::store::{Node, Store, TermId};
+
+#[derive(Clone, Copy)]
+pub struct Symbols {
+    pub nil: u32,
+    pub cons: u32,
+    pub pair: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub rows: usize,
+    pub depth: usize,
+    pub ticks: usize,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub enum Error {
+    Malformed,
+    UnmappedSymbol,
+    CapacityLimit,
+}
+
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub key: TermId,
+    pub value: TermId,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+enum Order {
+    Less,
+    Equal,
+    Greater,
+}
+
+const WORD_BYTES: usize = usize::BITS as usize / 8;
+const MAX_ROWS: usize = isize::MAX as usize / (4 * WORD_BYTES);
+const MAX_DEPTH: usize = 128;
+const MAX_TICKS: u64 = ((usize::MAX - 100) / 40) as u64;
+
+fn rank(ranks: &[u32], symbol: u32) -> Result<u32, Error> {
+    let index = symbol as usize;
+    if index < ranks.len() {
+        Ok(ranks[index])
+    } else {
+        Err(Error::UnmappedSymbol)
+    }
+}
+
+fn check(arena: &Store, ranks: &[u32], symbols: Symbols, limits: Limits) -> Result<(), Error> {
+    let spent = arena.ticks();
+    if limits.rows > MAX_ROWS || limits.depth > MAX_DEPTH || spent > MAX_TICKS {
+        return Err(Error::CapacityLimit);
+    }
+    if limits.ticks as u64 > MAX_TICKS - spent {
+        return Err(Error::CapacityLimit);
+    }
+    if symbols.nil == symbols.cons || symbols.nil == symbols.pair || symbols.cons == symbols.pair {
+        return Err(Error::Malformed);
+    }
+    rank(ranks, symbols.nil)?;
+    rank(ranks, symbols.cons)?;
+    rank(ranks, symbols.pair)?;
+    Ok(())
+}
+
+fn inspect(arena: &mut Store, term: TermId, fuel: &mut usize) -> Result<Node, Error> {
+    if *fuel == 0 {
+        return Err(Error::CapacityLimit);
+    }
+    *fuel -= 1;
+    match arena.inspect(term) {
+        Some(node) => Ok(node),
+        None => Err(Error::Malformed),
+    }
+}
+
+fn ground(
+    arena: &mut Store,
+    term: TermId,
+    ranks: &[u32],
+    depth: usize,
+    fuel: &mut usize,
+) -> Result<(), Error> {
+    if depth == 0 {
+        return Err(Error::CapacityLimit);
+    }
+    match inspect(arena, term, fuel)? {
+        Node::Sym(symbol) => {
+            rank(ranks, symbol)?;
+            Ok(())
+        }
+        Node::App(head, tail) => {
+            ground(arena, head, ranks, depth - 1, fuel)?;
+            ground(arena, tail, ranks, depth - 1, fuel)
+        }
+        _ => Err(Error::Malformed),
+    }
+}
+
+fn compare_rank(left: u32, right: u32) -> Order {
+    if left < right {
+        Order::Less
+    } else if left == right {
+        Order::Equal
+    } else {
+        Order::Greater
+    }
+}
+
+fn compare(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    depth: usize,
+    fuel: &mut usize,
+) -> Result<Order, Error> {
+    if depth == 0 {
+        return Err(Error::CapacityLimit);
+    }
+    let left = inspect(arena, left, fuel)?;
+    let right = inspect(arena, right, fuel)?;
+    match (left, right) {
+        (Node::Sym(a), Node::Sym(b)) => Ok(compare_rank(rank(ranks, a)?, rank(ranks, b)?)),
+        (Node::Sym(_), Node::App(_, _)) => Ok(Order::Less),
+        (Node::App(_, _), Node::Sym(_)) => Ok(Order::Greater),
+        (Node::App(a, b), Node::App(c, d)) => match compare(arena, a, c, ranks, depth - 1, fuel)? {
+            Order::Equal => compare(arena, b, d, ranks, depth - 1, fuel),
+            other => Ok(other),
+        },
+        _ => Err(Error::Malformed),
+    }
+}
+
+fn operand(
+    arena: &mut Store,
+    prefix: TermId,
+    expected: u32,
+    fuel: &mut usize,
+) -> Result<TermId, Error> {
+    let Node::App(head, first) = inspect(arena, prefix, fuel)? else {
+        return Err(Error::Malformed);
+    };
+    match inspect(arena, head, fuel)? {
+        Node::Sym(found) if found == expected => Ok(first),
+        _ => Err(Error::Malformed),
+    }
+}
+
+fn decode_entry(
+    arena: &mut Store,
+    prefix: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    depth: usize,
+    fuel: &mut usize,
+) -> Result<Entry, Error> {
+    let pair = operand(arena, prefix, symbols.cons, fuel)?;
+    let Node::App(pair_prefix, value) = inspect(arena, pair, fuel)? else {
+        return Err(Error::Malformed);
+    };
+    let key = operand(arena, pair_prefix, symbols.pair, fuel)?;
+    ground(arena, key, ranks, depth, fuel)?;
+    ground(arena, value, ranks, depth, fuel)?;
+    Ok(Entry { key, value })
+}
+
+fn decode_rows(
+    arena: &mut Store,
+    mut term: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+    fuel: &mut usize,
+) -> Result<Vec<Entry>, Error> {
+    let mut rows = Vec::new();
+    let mut previous = None;
+    loop {
+        match inspect(arena, term, fuel)? {
+            Node::Sym(found) if found == symbols.nil => return Ok(rows),
+            Node::App(prefix, tail) => {
+                if rows.len() == limits.rows {
+                    return Err(Error::CapacityLimit);
+                }
+                let row = decode_entry(arena, prefix, ranks, symbols, limits.depth, fuel)?;
+                if let Some(last) = previous {
+                    if !matches!(
+                        compare(arena, last, row.key, ranks, limits.depth, fuel)?,
+                        Order::Less
+                    ) {
+                        return Err(Error::Malformed);
+                    }
+                }
+                rows.push(row);
+                previous = Some(row.key);
+                term = tail;
+            }
+            _ => return Err(Error::Malformed),
+        }
+    }
+}
+
+/// Check an ordinary source map. `ranks` maps symbol handles to their
+/// ranks in the immutable source symbol order.
+pub fn decode(
+    arena: &mut Store,
+    term: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<Vec<Entry>, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    decode_rows(arena, term, ranks, symbols, limits, &mut fuel)
+}
+
+fn lookup_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    query: TermId,
+    ranks: &[u32],
+    depth: usize,
+    fuel: &mut usize,
+) -> Result<Option<TermId>, Error> {
+    let mut index = 0;
+    while index < rows.len() {
+        let row = rows[index];
+        match compare(arena, query, row.key, ranks, depth, fuel)? {
+            Order::Less => return Ok(None),
+            Order::Equal => return Ok(Some(row.value)),
+            Order::Greater => index += 1,
+        }
+    }
+    Ok(None)
+}
+
+pub fn lookup(
+    arena: &mut Store,
+    term: TermId,
+    query: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<Option<TermId>, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let rows = decode_rows(arena, term, ranks, symbols, limits, &mut fuel)?;
+    ground(arena, query, ranks, limits.depth, &mut fuel)?;
+    lookup_rows(arena, &rows, query, ranks, limits.depth, &mut fuel)
+}
+
+fn merge_rows(
+    arena: &mut Store,
+    left: &[Entry],
+    right: &[Entry],
+    ranks: &[u32],
+    limits: Limits,
+    fuel: &mut usize,
+) -> Result<Vec<Entry>, Error> {
+    let mut rows = Vec::new();
+    let mut l = 0;
+    let mut r = 0;
+    while (l < left.len()) | (r < right.len()) {
+        if rows.len() == limits.rows {
+            return Err(Error::CapacityLimit);
+        }
+        let row = if l == left.len() {
+            let row = right[r];
+            r += 1;
+            row
+        } else if r == right.len() {
+            let row = left[l];
+            l += 1;
+            row
+        } else {
+            match compare(arena, left[l].key, right[r].key, ranks, limits.depth, fuel)? {
+                Order::Less => {
+                    let row = left[l];
+                    l += 1;
+                    row
+                }
+                Order::Equal => {
+                    let row = right[r];
+                    l += 1;
+                    r += 1;
+                    row
+                }
+                Order::Greater => {
+                    let row = right[r];
+                    r += 1;
+                    row
+                }
+            }
+        };
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn encode_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    symbols: Symbols,
+    fuel: usize,
+) -> Result<TermId, Error> {
+    if fuel < 3 || rows.len() > (fuel - 3) / 4 {
+        return Err(Error::CapacityLimit);
+    }
+    let cons = arena.alloc(Node::Sym(symbols.cons));
+    let pair = arena.alloc(Node::Sym(symbols.pair));
+    let mut result = arena.alloc(Node::Sym(symbols.nil));
+    let mut remaining = rows.len();
+    while remaining != 0 {
+        remaining -= 1;
+        let row = rows[remaining];
+        let pair_prefix = arena.alloc(Node::App(pair, row.key));
+        let entry = arena.alloc(Node::App(pair_prefix, row.value));
+        let cons_prefix = arena.alloc(Node::App(cons, entry));
+        result = arena.alloc(Node::App(cons_prefix, result));
+    }
+    Ok(result)
+}
+
+/// Take the right value at a shared key and encode the union in the arena.
+/// Check the complete output budget before interning any result node.
+pub fn union(
+    arena: &mut Store,
+    left: TermId,
+    right: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let left = decode_rows(arena, left, ranks, symbols, limits, &mut fuel)?;
+    let right = decode_rows(arena, right, ranks, symbols, limits, &mut fuel)?;
+    let rows = merge_rows(arena, &left, &right, ranks, limits, &mut fuel)?;
+    encode_rows(arena, &rows, symbols, fuel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYMBOLS: Symbols = Symbols {
+        nil: 2,
+        cons: 5,
+        pair: 0,
+    };
+    const LIMITS: Limits = Limits {
+        rows: 8,
+        depth: 20,
+        ticks: 1024,
+    };
+    const NAMES: [&str; 7] = ["pair", "b", "nil", "a", "value", "cons", "extra"];
+    const RANKS: [u32; 7] = [5, 1, 4, 0, 6, 2, 3];
+
+    fn node(arena: &mut Store, id: u32) -> TermId {
+        arena.alloc(Node::Sym(id))
+    }
+
+    fn app(arena: &mut Store, head: TermId, tail: TermId) -> TermId {
+        arena.alloc(Node::App(head, tail))
+    }
+
+    fn source_map(arena: &mut Store, rows: &[(TermId, TermId)]) -> TermId {
+        let nil = node(arena, SYMBOLS.nil);
+        let cons = node(arena, SYMBOLS.cons);
+        let pair = node(arena, SYMBOLS.pair);
+        let mut tail = nil;
+        for &(key, value) in rows.iter().rev() {
+            let pair_prefix = app(arena, pair, key);
+            let entry = app(arena, pair_prefix, value);
+            let cons_prefix = app(arena, cons, entry);
+            tail = app(arena, cons_prefix, tail);
+        }
+        tail
+    }
+
+    #[test]
+    fn source_union_uses_lexical_order_and_right_values() {
+        for (a, name_a) in NAMES.iter().enumerate() {
+            for (b, name_b) in NAMES.iter().enumerate() {
+                assert_eq!(RANKS[a].cmp(&RANKS[b]), name_a.cmp(name_b));
+            }
+        }
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let extra = node(&mut arena, 6);
+        let old = node(&mut arena, 4);
+        let nested = app(&mut arena, extra, b);
+        let overlap = app(&mut arena, a, nested);
+        let left = source_map(&mut arena, &[(a, old), (overlap, old)]);
+        let right = source_map(&mut arena, &[(b, nested), (overlap, nested)]);
+        let result = union(&mut arena, left, right, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = source_map(&mut arena, &[(a, old), (b, nested), (overlap, nested)]);
+        assert!(arena.same(result, expected));
+        let found = lookup(&mut arena, result, overlap, &RANKS, SYMBOLS, LIMITS)
+            .unwrap()
+            .unwrap();
+        assert!(arena.same(found, nested));
+        assert!(lookup(&mut arena, result, extra, &RANKS, SYMBOLS, LIMITS)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn rejects_duplicate_descending_and_nonground_source_data() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let root = arena.root();
+        let duplicate = source_map(&mut arena, &[(a, a), (a, b)]);
+        let descending = source_map(&mut arena, &[(b, a), (a, b)]);
+        let open = source_map(&mut arena, &[(a, root)]);
+        let invalid = arena.alloc(Node::Nil);
+        for term in [duplicate, descending, open, invalid] {
+            assert!(matches!(
+                decode(&mut arena, term, &RANKS, SYMBOLS, LIMITS),
+                Err(Error::Malformed)
+            ));
+        }
+    }
+
+    #[test]
+    fn reports_capacity_or_missing_order_without_publishing_a_union() {
+        let mut arena = Store::new();
+        let a = node(&mut arena, 3);
+        let b = node(&mut arena, 1);
+        let left = source_map(&mut arena, &[(a, a)]);
+        let right = source_map(&mut arena, &[(b, b)]);
+        assert!(matches!(
+            union(
+                &mut arena,
+                left,
+                right,
+                &RANKS,
+                SYMBOLS,
+                Limits { rows: 1, ..LIMITS }
+            ),
+            Err(Error::CapacityLimit)
+        ));
+        assert!(matches!(
+            decode(
+                &mut arena,
+                left,
+                &RANKS,
+                SYMBOLS,
+                Limits { ticks: 2, ..LIMITS }
+            ),
+            Err(Error::CapacityLimit)
+        ));
+        let missing = node(&mut arena, 42);
+        let term = source_map(&mut arena, &[(missing, a)]);
+        assert!(matches!(
+            decode(&mut arena, term, &RANKS, SYMBOLS, LIMITS),
+            Err(Error::UnmappedSymbol)
+        ));
+    }
+}

@@ -63,3 +63,11 @@ import RwLogVerified.FailureCapture
 import RwLogVerified.ScheduledSnapshotWork
 import RwLogVerified.SearchPreimage
 import RwLogVerified.SortExcept
+import RwLogVerified.CanonicalMap
+import RwLogVerified.DemandAlias
+import RwLogVerified.ParallelSource
+import RwLogVerified.SearchFailureReplay
+import RwLogVerified.SingleGuard
+import RwLogVerified.WordPairSource
+import RwLogVerified.ConverseSchedule
+import RwLogVerified.FailureSession

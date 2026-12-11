@@ -542,3 +542,81 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.RequiredSchedule.scheduledPreimage_advance_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RequiredSchedule.scheduledPreimage_advance_eq
+
+/-- info: 'RwLogVerified.CanonicalMap.compare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.compare_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.decode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.decode_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.lookup_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.lookup_spec
+
+/-- info: 'RwLogVerified.CanonicalMap.union_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.union_spec
+
+/-- info: 'RwLogVerified.ConverseSchedule.canonical_coupling' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ConverseSchedule.canonical_coupling
+
+/-- info: 'RwLogVerified.ConverseSchedule.paired_readout_cost' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ConverseSchedule.paired_readout_cost
+
+/-- info: 'RwLogVerified.ConverseSchedule.self_converse_union_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ConverseSchedule.self_converse_union_exact
+
+/-- info: 'RwLogVerified.ConverseSchedule.source_observation_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ConverseSchedule.source_observation_spec
+
+/-- info: 'RwLogVerified.ConverseSchedule.preserves_pinned_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ConverseSchedule.preserves_pinned_completion
+
+/-- info: 'RwLogVerified.DemandAlias.try_close_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DemandAlias.try_close_spec
+
+/-- info: 'RwLogVerified.FailureSession.session_learn_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureSession.session_learn_spec
+
+/-- info: 'RwLogVerified.FailureSession.session_weaken_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureSession.session_weaken_spec
+
+/-- info: 'RwLogVerified.FailureSession.session_probe_source_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureSession.session_probe_source_empty_spec
+
+/-- info: 'RwLogVerified.ParallelSource.source_start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelSource.source_start_spec
+
+/-- info: 'RwLogVerified.ParallelSource.resume_pinned_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelSource.resume_pinned_spec
+
+/-- info: 'RwLogVerified.ParallelSource.Interleaving.finish_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelSource.Interleaving.finish_exact
+
+/-- info: 'RwLogVerified.ParallelSource.Interleaving.work_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ParallelSource.Interleaving.work_bound
+
+/-- info: 'RwLogVerified.SearchFailureReplay.advance_failure_replay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchFailureReplay.advance_failure_replay_spec
+
+/-- info: 'RwLogVerified.SearchFailureReplay.advance_failure_replay_declined' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SearchFailureReplay.advance_failure_replay_declined
+
+/-- info: 'RwLogVerified.SingleGuard.try_decide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SingleGuard.try_decide_spec
+
+/-- info: 'RwLogVerified.WordPair.contains_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPair.contains_source_spec
+
+/-- info: 'RwLogVerified.WordPair.CheckAt.empty_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPair.CheckAt.empty_iff
+
+/-- info: 'RwLogVerified.WordPairRows.materialize_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairRows.materialize_spec
+
+/-- info: 'RwLogVerified.WordPairSource.try_report_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairSource.try_report_spec
+
+/-- info: 'RwLogVerified.WordPairSource.check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairSource.check_spec
+
+/-- info: 'RwLogVerified.WordPreimagePlan.try_empty_multi_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPreimagePlan.try_empty_multi_spec

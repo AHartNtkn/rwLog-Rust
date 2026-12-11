@@ -393,7 +393,7 @@ private theorem report_source (P : Program) (states : List Usize) (report : word
 /-- Conservative native row bound, allowing room for geometric growth. -/
 def maxRows : Nat := core.num.Isize.MAX.val.toNat / System.Platform.numBits
 
-private theorem max_rows_spec : word_grammar.MAX_ROWS ⦃ limit => limit.val = maxRows ⦄ := by
+theorem max_rows_spec : word_grammar.MAX_ROWS ⦃ limit => limit.val = maxRows ⦄ := by
   unfold word_grammar.MAX_ROWS
   have hs : 0 ≤ core.num.Isize.MAX.val ∧ core.num.Isize.MAX.val ≤ UScalar.max .Usize := by
     rcases System.Platform.numBits_eq with h | h <;>

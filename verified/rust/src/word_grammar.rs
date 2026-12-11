@@ -20,9 +20,9 @@ pub enum Decision {
 
 // A row contains two indices and one accepting bit. The conservative
 // bound leaves headroom for the vector's geometric growth.
-const MAX_ROWS: usize = isize::MAX as usize / usize::BITS as usize;
+pub(crate) const MAX_ROWS: usize = isize::MAX as usize / usize::BITS as usize;
 
-fn position(states: &[usize], id: usize) -> usize {
+pub(crate) fn position(states: &[usize], id: usize) -> usize {
     let mut index = 0;
     while index < states.len() {
         if states[index] == id {
@@ -33,7 +33,7 @@ fn position(states: &[usize], id: usize) -> usize {
     index
 }
 
-fn valid_states(states: &[usize], definitions: usize) -> bool {
+pub(crate) fn valid_states(states: &[usize], definitions: usize) -> bool {
     let mut index = 0;
     while index < states.len() {
         let id = states[index];
@@ -149,6 +149,10 @@ pub struct Report {
 }
 
 impl Report {
+    pub(crate) fn views(&self) -> (Alphabet, crate::word_automata::Dfa<'_>, crate::word_automata::Dfa<'_>) {
+        (self.alphabet, self.language.first_dfa(), self.language.second_dfa())
+    }
+
     pub fn accepts_word(&self, word: &[bool]) -> bool {
         self.language.accepts(word)
     }

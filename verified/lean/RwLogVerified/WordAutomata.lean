@@ -211,14 +211,14 @@ private theorem scan_loop_spec (left right : RustDfa) (pairs : Vec Pair) (index 
     (hbounded : ∀ pair ∈ pairs.val, InBounds left right pair)
     (hi : index.val ≤ pairs.val.length)
     (hprefix : ∀ pair ∈ pairs.val.take index.val, ¬JointlyAccepting left right pair) :
-    word_automata.intersection_is_empty_loop left.rows right.rows pairs index ⦃ empty =>
+    word_automata.scan_reachable_loop left.rows right.rows pairs index ⦃ empty =>
       empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ := by
-  unfold word_automata.intersection_is_empty_loop
+  unfold word_automata.scan_reachable_loop
   apply loop.spec_decr_nat (fun index : Usize => pairs.val.length - index.val)
     (fun index => index.val ≤ pairs.val.length ∧
       ∀ pair ∈ pairs.val.take index.val, ¬JointlyAccepting left right pair)
   · intro cursor ⟨hcursor, hp⟩
-    unfold word_automata.intersection_is_empty_loop.body
+    unfold word_automata.scan_reachable_loop.body
     dsimp only
     split
     · rename_i hlt
@@ -265,8 +265,9 @@ private theorem scan_loop_spec (left right : RustDfa) (pairs : Vec Pair) (index 
 /-- The final scan is a total test of joint accepting rows in its carrier. -/
 theorem scan_spec (left right : RustDfa) (pairs : Vec Pair)
     (hbounded : ∀ pair ∈ pairs.val, InBounds left right pair) :
-    word_automata.intersection_is_empty_loop left.rows right.rows pairs 0#usize ⦃ empty =>
-      empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ :=
-  scan_loop_spec left right pairs 0#usize hbounded (by simp) (by simp)
+    word_automata.scan_reachable left right pairs ⦃ empty =>
+      empty = true ↔ ∀ pair ∈ pairs.val, ¬JointlyAccepting left right pair ⦄ := by
+  unfold word_automata.scan_reachable
+  exact scan_loop_spec left right pairs 0#usize hbounded (by simp) (by simp)
 
 end RwLogVerified.WordAutomata

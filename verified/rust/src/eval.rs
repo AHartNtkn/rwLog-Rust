@@ -338,6 +338,16 @@ impl Unfolding {
         (report, self)
     }
 
+    pub(crate) fn try_failure_empty(
+        mut self,
+        query: &Expr,
+        fuel: usize,
+        entry_capacity: usize,
+    ) -> (crate::failure_search::Check, Self) {
+        let checked = crate::failure_search::try_empty(&mut self.arena, query, fuel, entry_capacity);
+        (checked, self)
+    }
+
     /// Test the enabled empty-result plans on the retained query snapshot.
     pub(crate) fn try_optimized_empty(
         mut self,
@@ -437,6 +447,25 @@ impl Unfolding {
                 memo,
             },
         )
+    }
+
+    pub(crate) fn recognize_parallel(
+        self,
+        query: &Expr,
+    ) -> (Option<crate::parallel_source::Graph>, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let graph = crate::parallel_source::recognize(&mut arena, &definitions, query);
+        (graph, Self { definitions, arena, memo })
+    }
+
+    pub(crate) fn render_parallel(
+        self,
+        facts: &[crate::finite_closure::Fact],
+        vertices: &[crate::store::TermId],
+    ) -> (Answers, Self) {
+        let Self { definitions, mut arena, memo } = self;
+        let answers = crate::parallel_source::render(&mut arena, facts, vertices);
+        (answers, Self { definitions, arena, memo })
     }
 
     /// Try finite closure while retaining the definition table and memo.

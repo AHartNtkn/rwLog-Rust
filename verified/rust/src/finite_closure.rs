@@ -13,7 +13,7 @@ pub enum Completion {
 // more than isize::MAX bytes of elements.
 const MAX_PAIR_SLOTS: usize = isize::MAX as usize / (usize::BITS as usize / 4);
 
-fn fits_capacity(vertices: usize, pair_capacity: usize) -> bool {
+pub(crate) fn fits_capacity(vertices: usize, pair_capacity: usize) -> bool {
     vertices == 0 || vertices <= pair_capacity / vertices
 }
 
@@ -127,7 +127,7 @@ pub fn saturate(
     Completion::Complete(saturate_rows(vertices, &rows, seeds, slots))
 }
 
-fn mark_closing_facts(vertices: usize, facts: &[Fact], seen: &mut [bool]) {
+pub(crate) fn mark_closing_facts(vertices: usize, facts: &[Fact], seen: &mut [bool]) {
     let mut index = 0;
     while index < facts.len() {
         let (x, z) = facts[index];

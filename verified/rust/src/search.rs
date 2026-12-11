@@ -281,6 +281,28 @@ impl Search {
         }
     }
 
+    /// Try a checked atomic-join refutation at depth zero. The returned work
+    /// counts source capture and replay against one optional allowance.
+    pub fn advance_failure_replay(
+        self,
+        sorts: &[Declaration],
+        config: crate::optimization_plan::Config<'_>,
+        fuel: usize,
+        entry_capacity: usize,
+    ) -> (SearchStep, usize) {
+        if self.depth != 0 {
+            return (self.advance_optimized(sorts, config), 0);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (checked, unfolding) = unfolding.try_failure_empty(&query, fuel, entry_capacity);
+        let event = if checked.empty {
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            Self { unfolding, query, depth, flags }.advance_optimized(sorts, config)
+        };
+        (event, checked.charged)
+    }
+
     /// Try the checked Boolean union plan at depth zero and report its
     /// gate and solver work. Only a refutation can finish the query early.
     pub fn advance_boolean_union(
@@ -339,6 +361,61 @@ mod tests {
         span::Span,
         store::{Node, Store},
     };
+
+    #[test]
+    fn replay_search_pays_capture_and_probe_before_closing() {
+        fn state(middle: u32) -> Search {
+            let mut arena = Store::new();
+            let left = arena.alloc(Node::Sym(0));
+            let key = arena.alloc(Node::Sym(1));
+            let right = arena.alloc(Node::Sym(2));
+            let other = arena.alloc(Node::Sym(middle));
+            let c = arena.alloc(Node::Nil);
+            let query = Expr::Seq(
+                Box::new(Expr::Span(Span { l: left, r: key, c })),
+                Box::new(Expr::Span(Span { l: other, r: right, c })),
+            );
+            Search::new(Unfolding::new(arena, Vec::new()), query)
+        }
+
+        let config = crate::optimization_plan::Config {
+            root_fuel: 0,
+            pair_capacity: 0,
+            boolean: None,
+            word: None,
+        };
+        let (empty, spent) = state(3).advance_failure_replay(&[], config, 14, 2);
+        assert!(matches!(empty, SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }));
+        assert_eq!(spent, 14);
+
+        let (_, spent) = state(3).advance_failure_replay(&[], config, 14, 1);
+        assert_eq!(spent, 3);
+        let (_, spent) = state(3).advance_failure_replay(&[], config, 13, 2);
+        assert_eq!(spent, 6);
+
+        let (covered, spent) = state(1).advance_failure_replay(&[], config, 14, 2);
+        assert_eq!(spent, 14);
+        match covered {
+            SearchStep::Complete { answers: Answers::Cons(_, _), .. } => {}
+            SearchStep::Emitted { next, .. } => {
+                let (_, spent) = next.advance_failure_replay(&[], config, 14, 2);
+                assert_eq!(spent, 0);
+            }
+            _ => panic!("replay witness must fall back to the source search"),
+        }
+
+        let mut continued = state(1);
+        continued.depth = 1;
+        let (_, spent) = continued.advance_failure_replay(&[], config, 14, 2);
+        assert_eq!(spent, 0);
+
+        let Search { unfolding, query, .. } = state(1);
+        let Expr::Seq(left, _) = query else {
+            unreachable!("the fixture starts at a join");
+        };
+        let (_, spent) = Search::new(unfolding, *left).advance_failure_replay(&[], config, 14, 2);
+        assert_eq!(spent, 1);
+    }
 
     #[test]
     fn checked_initialization_distinguishes_invalid_and_empty_queries() {

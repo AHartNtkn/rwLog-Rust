@@ -63,6 +63,16 @@ pub struct Exclusion<'a> {
     certificate: &'a [ProofEntry],
 }
 
+// Used only to borrow the certificate of a session that already checked it.
+pub(crate) fn borrow_checked<'a>(
+    snapshot: Snapshot<'a>,
+    mask: &'a [Option<u32>],
+    grade: usize,
+    certificate: &'a [ProofEntry],
+) -> Exclusion<'a> {
+    Exclusion { snapshot, mask, grade, certificate }
+}
+
 pub enum Status<'a> {
     Rejected(Exclusion<'a>),
     Invalid,
@@ -524,6 +534,10 @@ impl<'a> Evaluation<'a> {
             status,
             charged: scan.charged,
         }
+    }
+
+    pub(crate) fn into_checked(self) -> Vec<ProofEntry> {
+        self.checked
     }
 
     /// Exhaustion makes the complete certificate available for reuse.

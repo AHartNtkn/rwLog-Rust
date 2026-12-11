@@ -3,12 +3,11 @@ import RwLogVerified.WordGrammarNative
 import RwLogVerified.RootBoundary
 
 /-!
-# Native checked source recognition for one-state transducers
+# Native checked source recognition for ordered transducers
 
-The native plan consumes only an exact ordered transformation body and
-an exact ordered word grammar. The source query composes the transformation
-with the converse of the grammar, retaining nil as the result of each
-accepted preimage member.
+The native plan checks the selected transformation bodies and the ordered
+word grammar. The source query composes the transformation with the converse
+of the grammar, retaining nil as the result of each accepted preimage member.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
@@ -238,20 +237,25 @@ private theorem matches_edge_spec (arena : store.Store) (clause : eval.Expr) (in
                 · exact (WP.spec_ok _).mpr ⟨h1.mono (by unfold edgeBudget; omega), by simp⟩
               · exact (WP.spec_ok _).mpr (unsupported _)
 
-private def canonicalBody (targetName : Name) (row : word_transducer.Row) : Rel :=
+def canonicalBodyAt (zeroName oneName : Name) (row : word_transducer.Row) : Rel :=
   .or (terminalClause (row.finish.map Vec.val))
-    (.or (edgeClause false row.zero.output.val targetName) (edgeClause true row.one.output.val targetName))
+    (.or (edgeClause false row.zero.output.val zeroName) (edgeClause true row.one.output.val oneName))
 
-private theorem matches_body_spec (arena : store.Store) (expr : eval.Expr)
-    (start : Usize) (row : word_transducer.Row) (symbols : word_plan.WordSymbols) (body : Rel)
+private def canonicalBody (targetName : Name) (row : word_transducer.Row) : Rel :=
+  canonicalBodyAt targetName targetName row
+
+theorem matches_body_at_spec (arena : store.Store) (expr : eval.Expr)
+    (zeroTarget oneTarget : Usize) (row : word_transducer.Row)
+    (symbols : word_plan.WordSymbols) (body : Rel)
     (hi : Inv arena) (hs : SymbolsAt nm symbols) (he : ExprAt nm names arena expr body)
     (hr : Room arena (bodyBudget row)) :
-    word_preimage_plan.matches_body arena expr start row symbols ⦃ result next =>
-      Reads arena next (bodyBudget row) ∧ (result = true → body = canonicalBody (names start.val) row) ⦄ := by
+    word_preimage_plan.matches_body_at arena expr zeroTarget oneTarget row symbols ⦃ result next =>
+      Reads arena next (bodyBudget row) ∧
+        (result = true → body = canonicalBodyAt (names zeroTarget.val) (names oneTarget.val) row) ⦄ := by
   have unsupported (source : Rel) : Reads arena arena (bodyBudget row) ∧
-      ((false : Bool) = true → source = canonicalBody (names start.val) row) :=
+      ((false : Bool) = true → source = canonicalBodyAt (names zeroTarget.val) (names oneTarget.val) row) :=
     ⟨Reads.refl _ hi _, by simp⟩
-  unfold word_preimage_plan.matches_body
+  unfold word_preimage_plan.matches_body_at
   cases he <;> try exact (WP.spec_ok _).mpr (unsupported _)
   case or hterm hrest =>
     cases hrest <;> try exact (WP.spec_ok _).mpr (unsupported _)
@@ -264,9 +268,9 @@ private theorem matches_body_spec (arena : store.Store) (expr : eval.Expr)
           h1.room (hr.mono (by unfold bodyBudget; omega))
         have hzeroBits : row.zero.output.deref.val = row.zero.output.val := by simp [Vec.deref]
         have hroomZ : Room a1 (edgeBudget row.zero.output.deref.val) := by rw [hzeroBits]; exact hroom1
-        have readZero := matches_edge_spec a1 _ false row.zero.output.deref start symbols _ h1.inv hs
+        have readZero := matches_edge_spec a1 _ false row.zero.output.deref zeroTarget symbols _ h1.inv hs
           (hzero.extends h1.extends) hroomZ
-        change WP.spec (word_preimage_plan.matches_edge a1 _ symbols.zero row.zero.output.deref start symbols)
+        change WP.spec (word_preimage_plan.matches_edge a1 _ symbols.zero row.zero.output.deref zeroTarget symbols)
           _ at readZero
         step with readZero as ⟨okZero, a2, h2, hzero'⟩
         rw [hzeroBits] at h2 hzero'
@@ -276,9 +280,9 @@ private theorem matches_body_spec (arena : store.Store) (expr : eval.Expr)
           have hroom2 : Room a2 (edgeBudget row.one.output.val) := h12.room hr
           have honeBits : row.one.output.deref.val = row.one.output.val := by simp [Vec.deref]
           have hroomO : Room a2 (edgeBudget row.one.output.deref.val) := by rw [honeBits]; exact hroom2
-          have readOne := matches_edge_spec a2 _ true row.one.output.deref start symbols _ h2.inv hs
+          have readOne := matches_edge_spec a2 _ true row.one.output.deref oneTarget symbols _ h2.inv hs
             (hone.extends h12.extends) hroomO
-          change WP.spec (word_preimage_plan.matches_edge a2 _ symbols.one row.one.output.deref start symbols)
+          change WP.spec (word_preimage_plan.matches_edge a2 _ symbols.one row.one.output.deref oneTarget symbols)
             _ at readOne
           refine WP.spec_mono readOne ?_
           rintro ⟨result, after⟩ ⟨h3, hone'⟩
@@ -328,7 +332,7 @@ private theorem canonical_binding (product : WordTransducerNative.Product)
     rw [hget]
   change P.body transform = _
   rw [hbody]
-  simp only [canonicalBody, Machine.body, hf, hz, ho, labels]
+  simp only [canonicalBody, canonicalBodyAt, Machine.body, hf, hz, ho, labels]
   rfl
 
 private theorem query_empty_iff {S T : Type} (P : Program) (transform filter : Name)
@@ -358,6 +362,57 @@ private theorem query_empty_iff {S T : Type} (P : Program) (transform filter : N
 def Decides (P : Program) (q : Rel) : word_preimage_plan.Decision → Prop
   | .DecidedEmpty empty => empty = true ↔ P.pairs q = ∅
   | .Unsupported | .RowLimit | .Capacity _ | .WorkLimit => True
+
+/-- A selected start name and native row table agree with the source
+independently of the output automaton used for a particular restriction. -/
+def SourceAt (P : Program) (transform : Name) (rows : Slice word_transducer.Row) (start : Usize) : Prop :=
+  ∀ (output : WordAutomata.RustDfa) (hv : WordTransducerNative.Valid ⟨rows, start, output⟩),
+    ∃ labels : WordTransducerNative.SourceState ⟨rows, start, output⟩ ↪ Name,
+      labels (WordTransducerNative.sourceModel ⟨rows, start, output⟩ hv).start = transform ∧
+        WordTransducer.check P (WordTransducerNative.sourceModel ⟨rows, start, output⟩ hv) labels = true
+
+private theorem finish_preimage_spec (arena : store.Store) (definitions : Slice eval.Expr)
+    (P : Program) (transform filter start : Usize) (config : word_preimage_plan.Config)
+    (outputLimit : Usize) (hi : Inv arena)
+    (hp : ProgramAt nm names arena definitions P) (hnames : Function.Injective names)
+    (hs : SymbolsAt nm config.symbols) (hr : Room arena (13 * config.output_states.val.length))
+    (hsource : SourceAt P (names transform.val) config.transducer_rows start) :
+    word_preimage_plan.finish_preimage arena definitions start filter config outputLimit ⦃ result next =>
+      Reads arena next (13 * config.output_states.val.length) ∧
+        Decides P (queryShape (names transform.val) (names filter.val)) result ⦄ := by
+  unfold word_preimage_plan.finish_preimage
+  step with WordGrammarNative.try_dfa_spec arena definitions P filter config.output_states config.symbols
+    outputLimit hnames hi hp hs hr as ⟨scanned, next, hread, hdfa⟩
+  cases scanned with
+  | Unsupported | StateLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+  | Exact outputStart rows =>
+    step with WordTransducerNative.compile_spec start config.transducer_rows outputStart rows.deref
+      config.row_limit as ⟨compiled, hcompiled⟩
+    cases compiled with
+    | InvalidTransducer | InvalidOutput | RowLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+    | Complete product =>
+      obtain ⟨_, hrows, hstart, houtput, hv⟩ := hcompiled
+      have hproduct : product = ⟨config.transducer_rows, start, ⟨rows.deref, outputStart⟩⟩ := by
+        cases product
+        simp only [word_transducer.Preimage.mk.injEq]
+        exact ⟨hrows, hstart, houtput⟩
+      subst product
+      obtain ⟨labels, hlabel, hcheck⟩ := hsource _ hv
+      let machine := WordTransducerNative.sourceModel _ hv
+      let output := WordTransducerNative.outputModel _ hv
+      have htransSem : P.pairs (.call (names transform.val)) = machine.language machine.start := by
+        rw [← hlabel]
+        exact machine.pairs_body labels labels.injective P P.sorts.interp
+          (WordTransducer.check_correct.mp hcheck) machine.start
+      have hfilterSem : P.pairs (.call (names filter.val)) = language output output.start :=
+        hdfa.exact
+      have heq := query_empty_iff P (names transform.val) (names filter.val) machine output
+        htransSem hfilterSem
+      step with WordTransducerNative.is_empty_preimage_spec _ hv config.pair_limit config.emitted_limit
+        as ⟨decision, hdecision⟩
+      cases decision with
+      | Capacity _ | WorkLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
+      | Decided _ _ _ => exact (WP.spec_ok _).mpr ⟨hread, hdecision.1.trans heq.symm⟩
 
 private theorem run_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
     (transform filter : Usize) (config : word_preimage_plan.Config)
@@ -397,51 +452,21 @@ private theorem run_spec (arena : store.Store) (definitions : Slice eval.Expr) (
         have hrepr := hp transform.val
         rw [List.getElem?_eq_getElem hb, ← hbody] at hrepr
         have hroomFirst : Room arena (bodyBudget row) := hr.mono (by rw [hbudget]; omega)
-        step with matches_body_spec arena body transform row config.symbols _ hi hs hrepr hroomFirst
+        step with matches_body_at_spec arena body transform transform row config.symbols _ hi hs hrepr hroomFirst
           as ⟨recognizes, a1, h1, hbody'⟩
         split
         · rename_i hgood
           have hcanonical := hbody' hgood
           step with Usize.sub_spec (x := config.row_limit) (y := 1#usize) (by scalar_tac)
-            as ⟨outputLimit, ho⟩
+            as ⟨outputLimit, _⟩
           have hroomNext : Room a1 (13 * config.output_states.val.length) := h1.room (hbudget ▸ hr)
-          step with WordGrammarNative.try_dfa_spec a1 definitions P filter config.output_states config.symbols
-            outputLimit hnames h1.inv (hp.extends h1.extends) hs hroomNext
-            as ⟨scanned, a2, h2, hdfa⟩
-          have hread : Reads arena a2 (planBudget config) := by
-            rw [hbudget]
-            exact h1.trans h2
-          cases scanned with
-          | Unsupported | StateLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-          | Exact start rows =>
-            step with WordTransducerNative.compile_spec 0#usize config.transducer_rows start rows.deref
-              config.row_limit as ⟨compiled, hcompiled⟩
-            cases compiled with
-            | InvalidTransducer | InvalidOutput | RowLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-            | Complete product =>
-              obtain ⟨_, hrows, hstart, houtput, hv⟩ := hcompiled
-              have hproduct : product = ⟨config.transducer_rows, 0#usize, ⟨rows.deref, start⟩⟩ := by
-                cases product
-                simp only [word_transducer.Preimage.mk.injEq]
-                exact ⟨hrows, hstart, houtput⟩
-              subst product
-              obtain ⟨labels, hlabel, hcheck⟩ := canonical_binding _ hv P (names transform.val)
-                row hlen hrow' hcanonical
-              let machine := WordTransducerNative.sourceModel _ hv
-              let output := WordTransducerNative.outputModel _ hv
-              have htransSem : P.pairs (.call (names transform.val)) = machine.language machine.start := by
-                rw [← hlabel]
-                exact machine.pairs_body labels labels.injective P P.sorts.interp
-                  (WordTransducer.check_correct.mp hcheck) machine.start
-              have hfilterSem : P.pairs (.call (names filter.val)) = language output output.start :=
-                hdfa.exact
-              have heq := query_empty_iff P (names transform.val) (names filter.val) machine output
-                htransSem hfilterSem
-              step with WordTransducerNative.is_empty_preimage_spec _ hv config.pair_limit config.emitted_limit
-                as ⟨decision, hdecision⟩
-              cases decision with
-              | Capacity _ | WorkLimit => exact (WP.spec_ok _).mpr ⟨hread, trivial⟩
-              | Decided _ _ _ => exact (WP.spec_ok _).mpr ⟨hread, hdecision.1.trans heq.symm⟩
+          have hsource : SourceAt P (names transform.val) config.transducer_rows 0#usize := by
+            intro output hv
+            exact canonical_binding _ hv P (names transform.val) row hlen hrow' hcanonical
+          refine WP.spec_mono (finish_preimage_spec a1 definitions P transform filter 0#usize config
+            outputLimit h1.inv (hp.extends h1.extends) hnames hs hroomNext hsource) ?_
+          rintro ⟨result, next⟩ ⟨h2, hdecision⟩
+          exact ⟨by rw [hbudget]; exact h1.trans h2, hdecision⟩
         · exact (WP.spec_ok _).mpr ⟨h1.mono (by rw [hbudget]; omega), trivial⟩
 
 /-- Every completed native emptiness result is exact for the original
@@ -464,5 +489,220 @@ theorem try_empty_spec (arena : store.Store) (definitions : Slice eval.Expr) (P 
         cases hfilter <;> try exact (WP.spec_ok _).mpr ⟨Reads.refl _ hi _, trivial⟩
         case call filter =>
           exact run_spec arena definitions P transform filter config hi hp hnames hs hr
+
+def rowsBudget (rows : List word_transducer.Row) : Nat :=
+  (rows.map bodyBudget).sum
+
+private theorem rowsBudget_take_le (rows : List word_transducer.Row) (count : Nat) :
+    rowsBudget (rows.take count) ≤ rowsBudget rows := by
+  calc
+    _ ≤ rowsBudget (rows.take count ++ rows.drop count) := by
+      simp only [rowsBudget, List.map_append, List.sum_append]
+      exact Nat.le_add_right _ _
+    _ = _ := by rw [List.take_append_drop]
+
+private theorem rowsBudget_take_succ {rows : List word_transducer.Row} {i : Nat}
+    (hi : i < rows.length) :
+    rowsBudget (rows.take (i + 1)) = rowsBudget (rows.take i) + bodyBudget rows[i] := by
+  rw [List.take_succ_eq_append_getElem hi]
+  simp only [rowsBudget, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, Nat.add_zero]
+
+structure RowAt (names : Nat → Name) (states : List Usize)
+    (body : Rel) (row : word_transducer.Row) : Prop where
+  zero : row.zero.next.val < states.length
+  one : row.one.next.val < states.length
+  source : body = canonicalBodyAt
+    (names (states[row.zero.next.val]'zero).val) (names (states[row.one.next.val]'one).val) row
+
+/-- The checked native rows describe an exact prefix of the selected
+definitions. Every edge names the definition at its hinted dense index. -/
+def RowsAt (names : Nat → Name) (P : Program) (states : List Usize)
+    (rows : List word_transducer.Row) (count : Nat) : Prop :=
+  ∀ i (hr : i < rows.length) (hs : i < states.length), i < count →
+    RowAt names states (P.body (names states[i].val)) rows[i]
+
+private theorem matches_rows_loop_spec (arena current : store.Store) (definitions : Slice eval.Expr)
+    (P : Program) (states : Slice Usize) (rows : Slice word_transducer.Row)
+    (symbols : word_plan.WordSymbols) (index : Usize)
+    (hP : ProgramAt nm names arena definitions P) (hs : SymbolsAt nm symbols)
+    (hc : WordGrammarNative.Candidates states.val definitions.val.length)
+    (hlen : rows.val.length = states.val.length)
+    (hr : Room arena (rowsBudget rows.val)) (hindex : index.val ≤ rows.val.length)
+    (hread : Reads arena current (rowsBudget (rows.val.take index.val)))
+    (hrows : RowsAt names P states.val rows.val index.val) :
+    word_preimage_plan.matches_rows_loop current definitions states rows symbols index ⦃ result next =>
+      Reads arena next (rowsBudget rows.val) ∧
+        (result = true → RowsAt names P states.val rows.val rows.val.length) ⦄ := by
+  unfold word_preimage_plan.matches_rows_loop
+  apply loop.spec_decr_nat (fun state : store.Store × Usize => rows.val.length - state.2.val)
+    (fun state => state.2.val ≤ rows.val.length ∧
+      Reads arena state.1 (rowsBudget (rows.val.take state.2.val)) ∧
+      RowsAt names P states.val rows.val state.2.val)
+  · rintro ⟨current, index⟩ ⟨hindex, hread, hrows⟩
+    unfold word_preimage_plan.matches_rows_loop.body
+    dsimp only at hindex hread hrows ⊢
+    have failed : Reads arena current (rowsBudget rows.val) ∧
+        ((false : Bool) = true → RowsAt names P states.val rows.val rows.val.length) :=
+      ⟨hread.mono (rowsBudget_take_le _ _), by simp⟩
+    split
+    · have hrowIndex : index.val < rows.val.length := by scalar_tac
+      have hstateIndex : index.val < states.val.length := hlen ▸ hrowIndex
+      step with Slice.index_usize_spec states index hstateIndex as ⟨id, hid⟩
+      step with Slice.index_usize_spec rows index hrowIndex as ⟨row, hrow⟩
+      split
+      · exact (WP.spec_ok _).mpr failed
+      · have hz : row.zero.next.val < states.val.length := by scalar_tac
+        split
+        · exact (WP.spec_ok _).mpr failed
+        · have ho : row.one.next.val < states.val.length := by scalar_tac
+          have hidBound : id.val < definitions.val.length := by
+            apply hc.bounds id
+            rw [hid]
+            exact List.getElem_mem _
+          step with Slice.index_usize_spec definitions id hidBound as ⟨expr, he⟩
+          step with Slice.index_usize_spec states row.zero.next hz as ⟨zeroTarget, hzero⟩
+          step with Slice.index_usize_spec states row.one.next ho as ⟨oneTarget, hone⟩
+          have hrepr := hP.extends hread.extends id.val
+          rw [List.getElem?_eq_getElem hidBound, ← he] at hrepr
+          have hbudget : rowsBudget (rows.val.take index.val) + bodyBudget row =
+              rowsBudget (rows.val.take (index.val + 1)) := by
+            rw [rowsBudget_take_succ hrowIndex, hrow]
+          have hbudgetLe : rowsBudget (rows.val.take index.val) + bodyBudget row ≤ rowsBudget rows.val := by
+            rw [hbudget]
+            exact rowsBudget_take_le _ _
+          have hroom : Room current (bodyBudget row) := hread.room (hr.mono hbudgetLe)
+          step with matches_body_at_spec current expr zeroTarget oneTarget row symbols _ hread.inv hs
+            hrepr hroom as ⟨recognized, next, hscan, hbody⟩
+          have hreadNext := hread.trans hscan
+          split
+          · rename_i hmatched
+            have hrowAt : RowAt names states.val (P.body (names id.val)) row := by
+              exact ⟨hz, ho, by simpa only [hzero, hone] using hbody hmatched⟩
+            step with Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac) as ⟨after, hafter⟩
+            have hn : after.val = index.val + 1 := by scalar_tac
+            refine ⟨by omega, ?_, ?_, by omega⟩
+            · rwa [hn, ← hbudget]
+            · intro i hir his hi
+              by_cases heq : i = index.val
+              · subst i
+                simpa only [hid, hrow] using hrowAt
+              · exact hrows i hir his (by omega)
+          · exact (WP.spec_ok _).mpr ⟨hreadNext.mono hbudgetLe, by simp⟩
+    · rw [WP.spec_ok]
+      have he : index.val = rows.val.length := by scalar_tac
+      exact ⟨hread.mono (rowsBudget_take_le _ _), fun _ => he ▸ hrows⟩
+  · exact ⟨hindex, hread, hrows⟩
+
+/-- The extracted scan checks every supplied transition and final suffix
+while reading only the selected source definitions. -/
+theorem matches_rows_spec (arena : store.Store) (definitions : Slice eval.Expr)
+    (P : Program) (states : Slice Usize) (rows : Slice word_transducer.Row)
+    (symbols : word_plan.WordSymbols) (hi : Inv arena)
+    (hP : ProgramAt nm names arena definitions P) (hs : SymbolsAt nm symbols)
+    (hc : WordGrammarNative.Candidates states.val definitions.val.length)
+    (hlen : rows.val.length = states.val.length)
+    (hr : Room arena (rowsBudget rows.val)) :
+    word_preimage_plan.matches_rows arena definitions states rows symbols ⦃ result next =>
+      Reads arena next (rowsBudget rows.val) ∧
+        (result = true → RowsAt names P states.val rows.val rows.val.length) ⦄ := by
+  unfold word_preimage_plan.matches_rows
+  apply matches_rows_loop_spec arena arena definitions P states rows symbols 0#usize hP hs hc hlen hr
+    (by simp) (Reads.refl _ hi _)
+  intro i _ _ h
+  simp at h
+
+theorem rows_sourceAt (P : Program) (states : List Usize) (rows : Slice word_transducer.Row)
+    (raw start : Usize) (hlen : rows.val.length = states.length)
+    (hrows : RowsAt names P states rows.val rows.val.length)
+    (hunique : states.Nodup) (hnames : Function.Injective names)
+    (hpos : WordGrammarNative.PositionAt states raw start) :
+    SourceAt P (names raw.val) rows start := by
+  intro output hv
+  let labels : WordTransducerNative.SourceState ⟨rows, start, output⟩ ↪ Name :=
+    ⟨fun state => names (states[state.val]'(hlen ▸ state.isLt)).val, by
+      intro a b hab
+      apply Fin.ext
+      have he := hnames hab
+      have he' : states[a.val]'(hlen ▸ a.isLt) = states[b.val]'(hlen ▸ b.isLt) :=
+        UScalar.eq_of_val_eq he
+      exact hunique.eq_of_getElem_eq _ _ he'⟩
+  refine ⟨labels, ?_, WordTransducer.check_correct.mpr ?_⟩
+  · change names (states[start.val]'(hlen ▸ hv.1.1)).val = names raw.val
+    rw [hpos.found (hlen ▸ hv.1.1)]
+  · intro state
+    have hrow := hrows state.val state.isLt (hlen ▸ state.isLt) state.isLt
+    change P.body (names (states[state.val]'(hlen ▸ state.isLt)).val) =
+      (WordTransducerNative.sourceModel ⟨rows, start, output⟩ hv).body labels state
+    rw [hrow.source]
+    rfl
+
+def multiPlanBudget (multi : word_preimage_plan.MultiConfig) : Nat :=
+  rowsBudget multi.config.transducer_rows.val + 13 * multi.config.output_states.val.length
+
+private theorem run_multi_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+    (transform filter : Usize) (multi : word_preimage_plan.MultiConfig)
+    (hi : Inv arena) (hp : ProgramAt nm names arena definitions P) (hnames : Function.Injective names)
+    (hs : SymbolsAt nm multi.config.symbols) (hr : Room arena (multiPlanBudget multi)) :
+    word_preimage_plan.run_multi arena definitions transform filter multi ⦃ result next =>
+      Reads arena next (multiPlanBudget multi) ∧
+        Decides P (queryShape (names transform.val) (names filter.val)) result ⦄ := by
+  have refused (decision : word_preimage_plan.Decision)
+      (h : Decides P (queryShape (names transform.val) (names filter.val)) decision) :
+      Reads arena arena (multiPlanBudget multi) ∧
+        Decides P (queryShape (names transform.val) (names filter.val)) decision :=
+    ⟨Reads.refl _ hi _, h⟩
+  unfold word_preimage_plan.run_multi
+  dsimp only
+  split
+  · exact (WP.spec_ok _).mpr (refused _ trivial)
+  · rename_i hlimit
+    split
+    · exact (WP.spec_ok _).mpr (refused _ trivial)
+    · have hlen : multi.config.transducer_rows.val.length = multi.transform_states.val.length := by scalar_tac
+      step with WordGrammarNative.valid_states_spec multi.transform_states definitions.len as ⟨valid, hc⟩
+      split
+      · rename_i hvalid
+        have hstates := hc hvalid
+        step with WordGrammarNative.position_spec multi.transform_states transform as ⟨start, hpos⟩
+        split
+        · exact (WP.spec_ok _).mpr (refused _ trivial)
+        · have hrRows : Room arena (rowsBudget multi.config.transducer_rows.val) :=
+            hr.mono (Nat.le_add_right _ _)
+          step with matches_rows_spec arena definitions P multi.transform_states multi.config.transducer_rows
+            multi.config.symbols hi hp hs hstates hlen hrRows as ⟨matched, scanned, hscan, hrows⟩
+          split
+          · rename_i hmatched
+            step with Usize.sub_spec (x := multi.config.row_limit) (y := multi.transform_states.len)
+              (by scalar_tac) as ⟨outputLimit, _⟩
+            have hroomNext : Room scanned (13 * multi.config.output_states.val.length) := hscan.room hr
+            have hsource := rows_sourceAt P multi.transform_states.val multi.config.transducer_rows
+              transform start hlen (hrows hmatched) hstates.unique hnames hpos
+            refine WP.spec_mono (finish_preimage_spec scanned definitions P transform filter start multi.config
+              outputLimit hscan.inv (hp.extends hscan.extends) hnames hs hroomNext hsource) ?_
+            rintro ⟨decision, next⟩ ⟨hread, hdecision⟩
+            exact ⟨hscan.trans hread, hdecision⟩
+          · exact (WP.spec_ok _).mpr ⟨hscan.mono (Nat.le_add_right _ _), trivial⟩
+      · exact (WP.spec_ok _).mpr (refused _ trivial)
+
+/-- Every decided result refers to the actual program query. The supplied
+rows and state IDs are accepted only after their source bodies are checked. -/
+theorem try_empty_multi_spec (arena : store.Store) (definitions : Slice eval.Expr) (P : Program)
+    (expr : eval.Expr) (q : Rel) (multi : word_preimage_plan.MultiConfig)
+    (hi : Inv arena) (hp : ProgramAt nm names arena definitions P) (hnames : Function.Injective names)
+    (hq : ExprAt nm names arena expr q) (hs : SymbolsAt nm multi.config.symbols)
+    (hr : Room arena (multiPlanBudget multi)) :
+    word_preimage_plan.try_empty_multi arena definitions expr multi ⦃ result next =>
+      Reads arena next (multiPlanBudget multi) ∧ Decides P q result ⦄ := by
+  unfold word_preimage_plan.try_empty_multi
+  cases hq <;> try exact (WP.spec_ok _).mpr ⟨Reads.refl _ hi _, trivial⟩
+  case seq htransform hinverse =>
+    cases htransform <;> try exact (WP.spec_ok _).mpr ⟨Reads.refl _ hi _, trivial⟩
+    case call transform =>
+      cases hinverse <;> try exact (WP.spec_ok _).mpr ⟨Reads.refl _ hi _, trivial⟩
+      case conv hfilter =>
+        cases hfilter <;> try exact (WP.spec_ok _).mpr ⟨Reads.refl _ hi _, trivial⟩
+        case call filter =>
+          exact run_multi_spec arena definitions P transform filter multi hi hp hnames hs hr
 
 end RwLogVerified.WordPreimagePlan

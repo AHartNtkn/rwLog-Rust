@@ -242,6 +242,43 @@ theorem compile_grade_complete (P : Program) (q : Rel) (id : Nat) {snapshot : Sn
   ext point
   rw [levelPairs_of_fixed_grade P q grade point (fun _ _ hd => branches_grade hd ha), and_iff_right hg]
 
+private theorem branches_observe (hkeys : ∀ name key, encode name = some key → label key = name)
+    (P : Program) (q : Rel) {alts : List (Alternative 2 V)} (h : branches encode q = some alts) :
+    P.pairs q ⊆ Set.range (observe label) := by
+  induction q generalizing alts with
+  | zero => exact Set.empty_subset _
+  | or a b ihL ihR =>
+    simp only [branches, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨_, hl, _, hr, rfl⟩ := h
+    exact Set.union_subset (ihL hl) (ihR hr)
+  | seq a b _ _ =>
+    simp only [branches, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨left, hl, right, hr, rfl⟩ := h
+    intro point hp
+    change point ∈ (P.pairs a).comp (P.pairs b) at hp
+    rw [show P.pairs a = rowPairs (left.map (decodePair label)) from
+      FiniteJoinPlan.readRows_denote (factor_exact hkeys hl) _ _,
+      show P.pairs b = rowPairs (right.map (decodePair label)) from
+      FiniteJoinPlan.readRows_denote (factor_exact hkeys hr) _ _] at hp
+    obtain ⟨middle, hleft, hright⟩ := hp
+    obtain ⟨⟨x, _⟩, _, hx⟩ := List.mem_map.mp hleft
+    obtain ⟨⟨_, y⟩, _, hy⟩ := List.mem_map.mp hright
+    refine ⟨fun i => if i = 0 then x else y, ?_⟩
+    change (Term.sym (label x), Term.sym (label y)) = point
+    have houtL : Term.sym (label x) = point.1 := congrArg Prod.fst hx
+    have houtR : Term.sym (label y) = point.2 := congrArg Prod.snd hy
+    exact Prod.ext houtL houtR
+  | span | and | conv | call => contradiction
+
+/-- Every answer of the checked fragment has both public coordinates in the
+same alphabet used by the captured table. -/
+theorem compile_observe (hkeys : ∀ name key, encode name = some key → label key = name)
+    (P : Program) (q : Rel) (id : Nat) {snapshot : Snapshot 2 V}
+    (h : compile encode id q = some snapshot) : P.pairs q ⊆ Set.range (observe label) := by
+  unfold compile at h
+  obtain ⟨_, ha, _⟩ := Option.map_eq_some_iff.mp h
+  exact branches_observe hkeys P q ha
+
 section Example
 
 private def exampleCode (name : Sym) : Option Bool :=

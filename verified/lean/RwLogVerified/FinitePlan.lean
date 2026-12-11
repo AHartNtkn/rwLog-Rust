@@ -20,14 +20,14 @@ open RwLogVerified.FiniteClosure (Fact Within decodeFact)
 
 variable {nm : Option Nat → Sym} {names : Nat → Name}
 
-private def decode (terms : List GTerm) (index : Usize) : GTerm :=
+def decode (terms : List GTerm) (index : Usize) : GTerm :=
   terms[index.val]?.getD (.sym "")
 
 private theorem decode_at {terms : List GTerm} {i : Usize} {t : GTerm}
     (h : terms[i.val]? = some t) : decode terms i = t := by
   simp [decode, h]
 
-private theorem decode_injective {nodes : List store.Node} {handles : List store.TermId}
+theorem decode_injective {nodes : List store.Node} {handles : List store.TermId}
     {terms : List GTerm} (h : VerticesAt nm nodes handles terms)
     (i j : Usize) (hi : i.val < handles.length) (hj : j.val < handles.length)
     (he : decode terms i = decode terms j) : i = j := by
@@ -60,7 +60,7 @@ private theorem groundSpan_pairs (M : Interp) (facts : List GroundPair) :
   · intro hp
     exact ⟨answerSpan p, ⟨p, hp, rfl⟩, (groundSpan_mem M p p).mpr rfl⟩
 
-private theorem facts_decode {terms : List GTerm} {facts : List Fact} {pairs : List GroundPair}
+theorem facts_decode {terms : List GTerm} {facts : List Fact} {pairs : List GroundPair}
     (h : FactsAt terms facts pairs) : facts.map (decodeFact (decode terms)) = pairs := by
   induction h with
   | nil => rfl
@@ -69,7 +69,7 @@ private theorem facts_decode {terms : List GTerm} {facts : List Fact} {pairs : L
       Prod.ext (decode_at hf.1) (decode_at hf.2)
     rw [List.map_cons, he, ih]
 
-private theorem make_answers_pairs (arena : store.Store) (vertices : Slice store.TermId)
+theorem make_answers_pairs (arena : store.Store) (vertices : Slice store.TermId)
     (facts : Slice Fact) (nil : Usize) (terms : List GTerm) (M : Interp)
     (hvertices : VerticesAt nm arena.nodes.val vertices.val terms)
     (hnil : arena.nodes.val[nil.val]? = some .Nil)
@@ -224,7 +224,7 @@ private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store
         refine ⟨hi', (Extends.of_eq hn3).trans ⟨more, hn⟩, by omega, ?_⟩
         exact hanswers.trans (by simpa [Vec.deref] using hcall.symm)
 
-private theorem usize_ne_spec (left right : Usize) :
+theorem usize_ne_spec (left right : Usize) :
     core.cmp.impls.PartialEqShared.ne core.cmp.PartialEqUsize left right ⦃ b =>
       b = decide (left ≠ right) ⦄ := by
   change WP.spec (ok (decide (left ≠ right))) _

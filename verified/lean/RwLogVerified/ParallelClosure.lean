@@ -1285,7 +1285,7 @@ private theorem valid_rules_spec (rules : Slice Rule) (workers : Usize) :
       simpa [WP.spec_ok, RulesAt] using hprev
   · simp
 
-private theorem max_slots_spec :
+theorem max_slots_spec :
     parallel_closure.MAX_SLOTS ⦃ limit => limit.val = RwLogVerified.ProducerStreams.maxSlots ⦄ := by
   simpa only [parallel_closure.MAX_SLOTS, parallel_closure.WORD_BYTES,
     producer_streams.MAX_SLOTS, producer_streams.WORD_BYTES]

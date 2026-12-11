@@ -242,7 +242,7 @@ theorem intersection_reachable_spec (budget : Usize) :
       as ⟨out, failure, hpost⟩
     cases failure <;> exact (WP.spec_ok _).mpr hpost
 
-private theorem complete_rejected_iff (queue : Vec Pair) (h : Complete left right hl hr queue) :
+theorem complete_rejected_iff (queue : Vec Pair) (h : Complete left right hl hr queue) :
     (∀ pair ∈ queue.val, ¬JointlyAccepting left right pair) ↔
       ∀ word, (product left right hl hr).accepts word = false := by
   let a := product left right hl hr

@@ -64,7 +64,7 @@ pub struct Coordinator {
 
 // Every coordinator slot uses fewer than sixteen address-sized words.
 const WORD_BYTES: usize = usize::BITS as usize / 8;
-const MAX_SLOTS: usize = isize::MAX as usize / (16 * WORD_BYTES);
+pub(crate) const MAX_SLOTS: usize = isize::MAX as usize / (16 * WORD_BYTES);
 
 fn bounded(targets: &[Fact], facts: usize) -> bool {
     let mut index = 0;

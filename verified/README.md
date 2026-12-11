@@ -74,6 +74,9 @@ failure explanations against finite join snapshots and source budgets.
 `try_weaken` charges replay before re-evaluating with the remaining fuel.
 `failure_capture::capture` checks a source join and builds the finite snapshot
 from its actual Rust arena under explicit read and entry limits.
+`Search::advance_failure_replay` uses the bounded check before optimized
+search. `failure_session` retains checked evidence for compatible requests
+on the same captured source.
 
 `word_transducer` checks deterministic binary word transducer tables and
 regular output restrictions. It uses lazy membership and sparse preimage
@@ -81,6 +84,8 @@ emptiness with separate pair and emitted-bit limits. Lean connects these
 observations to canonical source bodies under the checked encoding.
 `word_preimage_plan::try_empty` checks the actual source composition and
 recognizes the one-state transform with a selected ordered output grammar.
+The multi-state entry checks each source body and cross-state transition
+in the ordered transform table.
 `Search::advance_preimage` connects a checked empty result to search completion
 and preserves the pinned step on nonempty and declined observations. The
 protected scheduler runs that same step through an owned `Policy::Preimage`.
@@ -94,6 +99,20 @@ accounts for delayed delivery in finite unary closure under explicit worker
 events, including a bound on events and adjacency scans.
 `scheduled_snapshot` operates one bounded join action in spare scheduler slots
 while preserving the protected trace and the captured input prefixes.
+`converse_schedule` presents independent opposite views of that retained
+canonical schedule.
+
+`parallel_source` starts the event-driven closure path from the supported
+finite ground recursive queries and renders the exact source report when
+delivery and expansion are complete. `demand_alias` recognizes exact empty
+alias demands by their zero exits or cyclic components. `single_guard`
+recognizes an exact empty or singleton diagonal under the supported sort
+and atom disequality checks.
+
+`word_pair_source` verifies the source compilation of linked and independent
+regular word pairs. `canonical_map` checks canonical source rows, looks up
+arbitrary ground keys, and renders right-biased unions. The Lean map
+boundary checks the interpretation of the symbol ranks.
 
 Run the recursive counting example and tests from the repository root.
 

@@ -1,4 +1,4 @@
-//! Check the source syntax of a one-state word transducer and its filter.
+//! Check the source syntax of ordered word transducers and their filters.
 
 use crate::{
     eval::Expr,
@@ -10,8 +10,8 @@ use crate::{
     word_transducer::{self, Compilation, Emptiness, Row},
 };
 
-/// The provided transducer row is a hint. Both emitted words and the
-/// terminal suffix are checked against the source before trusting it.
+/// The transducer rows are hints. Both emitted words and terminal suffixes
+/// are checked against the source before trusting them.
 #[derive(Clone, Copy)]
 pub struct Config<'a> {
     pub symbols: WordSymbols,
@@ -20,6 +20,13 @@ pub struct Config<'a> {
     pub row_limit: usize,
     pub pair_limit: usize,
     pub emitted_limit: usize,
+}
+
+/// The source definition IDs in the order of the hinted dense transducer rows.
+#[derive(Clone, Copy)]
+pub struct MultiConfig<'a> {
+    pub transform_states: &'a [usize],
+    pub config: Config<'a>,
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
@@ -113,10 +120,11 @@ fn matches_edge(
         && matches_emit(arena, *emit, output, symbols)
 }
 
-fn matches_body(
+fn matches_body_at(
     arena: &mut Store,
     body: &Expr,
-    start: usize,
+    zero_target: usize,
+    one_target: usize,
     row: &Row,
     symbols: WordSymbols,
 ) -> bool {
@@ -127,8 +135,8 @@ fn matches_body(
         return false;
     };
     matches_terminal(arena, terminal, &row.finish, symbols)
-        && matches_edge(arena, zero, symbols.zero, &row.zero.output, start, symbols)
-        && matches_edge(arena, one, symbols.one, &row.one.output, start, symbols)
+        && matches_edge(arena, zero, symbols.zero, &row.zero.output, zero_target, symbols)
+        && matches_edge(arena, one, symbols.one, &row.one.output, one_target, symbols)
 }
 
 fn run(
@@ -144,9 +152,10 @@ fn run(
     if config.transducer_rows.len() != 1 || transform >= definitions.len() {
         return Decision::Unsupported;
     }
-    if !matches_body(
+    if !matches_body_at(
         arena,
         &definitions[transform],
+        transform,
         transform,
         &config.transducer_rows[0],
         config.symbols,
@@ -154,27 +163,42 @@ fn run(
         return Decision::Unsupported;
     }
 
+    finish_preimage(arena, definitions, 0, filter, config, config.row_limit - 1)
+}
+
+fn finish_preimage(
+    arena: &mut Store,
+    definitions: &[Expr],
+    transform_start: usize,
+    filter: usize,
+    config: Config<'_>,
+    output_limit: usize,
+) -> Decision {
     let (start, output) = match word_grammar::try_dfa(
         arena,
         definitions,
         filter,
         config.output_states,
         config.symbols,
-        config.row_limit - 1,
+        output_limit,
     ) {
         DfaCompilation::Exact { start, rows } => (start, rows),
         DfaCompilation::Unsupported => return Decision::Unsupported,
         DfaCompilation::StateLimit => return Decision::RowLimit,
     };
-    let product =
-        match word_transducer::compile(0, config.transducer_rows, start, &output, config.row_limit)
-        {
-            Compilation::Complete(product) => product,
-            Compilation::RowLimit => return Decision::RowLimit,
-            Compilation::InvalidTransducer | Compilation::InvalidOutput => {
-                return Decision::Unsupported
-            }
-        };
+    let product = match word_transducer::compile(
+        transform_start,
+        config.transducer_rows,
+        start,
+        &output,
+        config.row_limit,
+    ) {
+        Compilation::Complete(product) => product,
+        Compilation::RowLimit => return Decision::RowLimit,
+        Compilation::InvalidTransducer | Compilation::InvalidOutput => {
+            return Decision::Unsupported
+        }
+    };
     match product.is_empty(config.pair_limit, config.emitted_limit) {
         Emptiness::Decided { empty, .. } => Decision::DecidedEmpty(empty),
         Emptiness::Capacity(error) => Decision::Capacity(error),
@@ -203,6 +227,85 @@ pub fn try_empty(
         return Decision::Unsupported;
     };
     run(arena, definitions, *transform, *filter, config)
+}
+
+fn matches_rows(
+    arena: &mut Store,
+    definitions: &[Expr],
+    states: &[usize],
+    rows: &[Row],
+    symbols: WordSymbols,
+) -> bool {
+    let mut index = 0;
+    while index < rows.len() {
+        let id = states[index];
+        let row = &rows[index];
+        if row.zero.next >= states.len() || row.one.next >= states.len() {
+            return false;
+        }
+        if !matches_body_at(
+            arena,
+            &definitions[id],
+            states[row.zero.next],
+            states[row.one.next],
+            row,
+            symbols,
+        ) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+fn run_multi(
+    arena: &mut Store,
+    definitions: &[Expr],
+    transform: usize,
+    filter: usize,
+    multi: MultiConfig<'_>,
+) -> Decision {
+    let states = multi.transform_states;
+    let config = multi.config;
+    let count = states.len();
+    if count >= config.row_limit {
+        return Decision::RowLimit;
+    }
+    if count != config.transducer_rows.len()
+        || !word_grammar::valid_states(states, definitions.len())
+    {
+        return Decision::Unsupported;
+    }
+    let start = word_grammar::position(states, transform);
+    if start == count || !matches_rows(arena, definitions, states, config.transducer_rows, config.symbols)
+    {
+        return Decision::Unsupported;
+    }
+    finish_preimage(arena, definitions, start, filter, config, config.row_limit - count)
+}
+
+/// Try the canonical preimage query with ordered source definition IDs.
+/// The transform and output grammar share the row limit. Every selected
+/// transform row is checked, including each edge target and terminal suffix.
+pub fn try_empty_multi(
+    arena: &mut Store,
+    definitions: &[Expr],
+    query: &Expr,
+    config: MultiConfig<'_>,
+) -> Decision {
+    let Expr::Seq(transform, inverse) = query else {
+        return Decision::Unsupported;
+    };
+    let Expr::Call(transform) = &**transform else {
+        return Decision::Unsupported;
+    };
+    let Expr::Conv(filter) = &**inverse else {
+        return Decision::Unsupported;
+    };
+    let Expr::Call(filter) = &**filter else {
+        return Decision::Unsupported;
+    };
+    run_multi(arena, definitions, *transform, *filter, config)
 }
 
 #[cfg(test)]
@@ -235,10 +338,10 @@ mod tests {
         })
     }
 
-    fn transform_edge(arena: &mut Store, bit: bool, output: &[bool]) -> Expr {
+    fn transform_edge_at(arena: &mut Store, bit: bool, output: &[bool], target: usize) -> Expr {
         let var = arena.root();
         let unpack = Expr::Conv(Box::new(emit(arena, var, &[bit])));
-        let tail = Expr::Seq(Box::new(Expr::Call(0)), Box::new(emit(arena, var, output)));
+        let tail = Expr::Seq(Box::new(Expr::Call(target)), Box::new(emit(arena, var, output)));
         Expr::Seq(Box::new(unpack), Box::new(tail))
     }
 
@@ -263,8 +366,8 @@ mod tests {
         let mut arena = Store::new();
         let literal_nil = arena.alloc(Node::Sym(SYMBOLS.nil));
         let seed = emit(&mut arena, literal_nil, &[]);
-        let zero = transform_edge(&mut arena, false, zero_output);
-        let one = transform_edge(&mut arena, true, &[false]);
+        let zero = transform_edge_at(&mut arena, false, zero_output, 0);
+        let one = transform_edge_at(&mut arena, true, &[false], 0);
         let transform = Expr::Or(
             Box::new(emit(&mut arena, literal_nil, &[])),
             Box::new(Expr::Or(Box::new(zero), Box::new(one))),
@@ -455,6 +558,90 @@ mod tests {
             search.tick(),
             Slot::Complete { depth: 0, answers: Answers::Nil, .. }
         ));
+    }
+
+    #[test]
+    fn checks_cross_state_targets_and_terminal_output() {
+        let (mut arena, [_, even, odd], query) = fixture(&[]);
+        let initial_zero = transform_edge_at(&mut arena, false, &[], 3);
+        let initial_one = transform_edge_at(&mut arena, true, &[], 0);
+        let terminal_zero = transform_edge_at(&mut arena, false, &[], 3);
+        let terminal_one = transform_edge_at(&mut arena, true, &[], 3);
+        let literal_nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let suffix = emit(&mut arena, literal_nil, &[true]);
+        let initial = Expr::Or(
+            Box::new(Expr::Zero),
+            Box::new(Expr::Or(Box::new(initial_zero), Box::new(initial_one))),
+        );
+        let terminal = Expr::Or(
+            Box::new(suffix),
+            Box::new(Expr::Or(Box::new(terminal_zero), Box::new(terminal_one))),
+        );
+        let mut definitions = [initial, even, odd, terminal];
+        let edge = |next| Edge { next, output: vec![] };
+        let mut rows = [
+            Row {
+                zero: edge(0),
+                one: edge(0),
+                finish: Some(vec![true]),
+            },
+            Row {
+                zero: edge(0),
+                one: edge(1),
+                finish: None,
+            },
+        ];
+        fn config(rows: &[Row]) -> MultiConfig<'_> {
+            MultiConfig {
+                transform_states: &[3, 0],
+                config: Config {
+                    symbols: SYMBOLS,
+                    transducer_rows: rows,
+                    output_states: &[2, 1],
+                    row_limit: 4,
+                    pair_limit: 2,
+                    emitted_limit: 5,
+                },
+            }
+        }
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, config(&rows)),
+            Decision::DecidedEmpty(false)
+        );
+        let mut refused = config(&rows);
+        refused.config.pair_limit = 1;
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, refused),
+            Decision::Capacity(CapacityError::PairLimit)
+        );
+        let mut refused = config(&rows);
+        refused.config.row_limit = 3;
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, refused),
+            Decision::RowLimit
+        );
+        rows[1].zero.next = 1;
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, config(&rows)),
+            Decision::Unsupported
+        );
+        rows[1].zero.next = 0;
+        rows[0].finish = Some(vec![false]);
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, config(&rows)),
+            Decision::Unsupported
+        );
+
+        let Expr::Or(terminal, _) = &mut definitions[3] else {
+            unreachable!("the fixture's terminal is the first alternative");
+        };
+        **terminal = emit(&mut arena, literal_nil, &[false]);
+        let mut even_output = config(&rows);
+        even_output.config.emitted_limit = 7;
+        assert_eq!(
+            try_empty_multi(&mut arena, &definitions, &query, even_output),
+            Decision::DecidedEmpty(true)
+        );
     }
 
     #[test]

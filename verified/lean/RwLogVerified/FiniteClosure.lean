@@ -65,22 +65,22 @@ theorem map_reach_iff {vertices : Nat} {seeds edges : List Fact}
       have hd := congrArg Prod.snd hdecode
       exact ⟨(a, d), .step hreach hcd, Prod.ext ha hd⟩
 
-private def slot (vertices : Nat) (p : Fact) : Nat :=
+def slot (vertices : Nat) (p : Fact) : Nat :=
   p.1.val * vertices + p.2.val
 
-private theorem slot_bound {vertices : Nat} {p : Fact} (h : Within vertices p) :
+theorem slot_bound {vertices : Nat} {p : Fact} (h : Within vertices p) :
     slot vertices p < vertices * vertices := by
   calc
     slot vertices p < p.1.val * vertices + vertices := Nat.add_lt_add_left h.2 _
     _ = (p.1.val + 1) * vertices := by simp [Nat.add_mul]
     _ ≤ vertices * vertices := Nat.mul_le_mul_right _ (Nat.succ_le_of_lt h.1)
 
-private theorem slot_div {vertices : Nat} {p : Fact} (h : Within vertices p) :
+theorem slot_div {vertices : Nat} {p : Fact} (h : Within vertices p) :
     slot vertices p / vertices = p.1.val := by
   rw [slot, Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.zero_lt_of_lt h.2),
     Nat.div_eq_of_lt h.2, Nat.zero_add]
 
-private theorem slot_inj {vertices : Nat} {p q : Fact}
+theorem slot_inj {vertices : Nat} {p q : Fact}
     (hp : Within vertices p) (hq : Within vertices q)
     (he : slot vertices p = slot vertices q) : p = q := by
   have h := congrArg (· / vertices) he
@@ -149,7 +149,7 @@ theorem valid_facts_spec (facts : Slice Fact) (vertices : Usize) :
   unfold finite_closure.valid_facts
   exact valid_facts_loop_spec facts vertices 0#usize (by simp) (by simp)
 
-private theorem fits_capacity_spec (vertices budget : Usize) :
+theorem fits_capacity_spec (vertices budget : Usize) :
     finite_closure.fits_capacity vertices budget ⦃ result =>
       result = true ↔ vertices.val * vertices.val ≤ budget.val ⦄ := by
   unfold finite_closure.fits_capacity
@@ -230,7 +230,7 @@ private theorem empty_membership_loop_spec (slots : Usize) (seen : Vec Bool)
       exact List.eq_replicate_of_mem hempty
   · exact ⟨hbound, hempty⟩
 
-private theorem empty_membership_spec (slots : Usize) :
+theorem empty_membership_spec (slots : Usize) :
     finite_closure.empty_membership slots ⦃ out => out.val = List.replicate slots.val false ⦄ := by
   unfold finite_closure.empty_membership
   exact empty_membership_loop_spec slots (Vec.new Bool) (by simp) (by simp)
@@ -238,7 +238,7 @@ private theorem empty_membership_spec (slots : Usize) :
 def rowAt (rows : List (Vec Usize)) (i : Nat) : List Usize :=
   (rows[i]?.map Vec.val).getD []
 
-private theorem rowAt_get {rows : List (Vec Usize)} {i : Nat} (hi : i < rows.length) :
+theorem rowAt_get {rows : List (Vec Usize)} {i : Nat} (hi : i < rows.length) :
     rowAt rows i = rows[i].val := by
   simp only [rowAt, List.getElem?_eq_getElem hi, Option.map_some, Option.getD_some]
 
@@ -331,7 +331,7 @@ theorem adjacency_spec (vertices : Usize) (edges : Slice Fact)
   exact adjacency_loop_spec vertices.val edges hvalid rows 0#usize (by simp)
     (empty_rows_at hrows)
 
-private def bit (seen : List Bool) (i : Nat) : Bool := seen[i]?.getD false
+def bit (seen : List Bool) (i : Nat) : Bool := seen[i]?.getD false
 
 private theorem bit_get {seen : List Bool} {i : Nat} (hi : i < seen.length) :
     bit seen i = seen[i] := by
@@ -771,7 +771,7 @@ theorem saturate_call_spec (vertices : Usize) (seeds edges : Slice Fact) (budget
   | InvalidVertex | InsufficientCapacity => trivial
 
 
-private structure MarksAt (vertices : Nat) (facts : List Fact) (seen : List Bool) : Prop where
+structure MarksAt (vertices : Nat) (facts : List Fact) (seen : List Bool) : Prop where
   size : seen.length = vertices * vertices
   lookup : ∀ p, Within vertices p → (bit seen (slot vertices p) = true ↔ p ∈ facts)
 
@@ -833,7 +833,7 @@ private theorem mark_closing_facts_loop_spec (vertices : Usize) (facts : Slice F
       simpa only [he, List.take_length] using hmarks
   · exact ⟨hbound, hmarks⟩
 
-private theorem mark_closing_facts_spec (vertices : Usize) (facts : Slice Fact)
+theorem mark_closing_facts_spec (vertices : Usize) (facts : Slice Fact)
     (hvalid : ∀ p ∈ facts.val, Within vertices.val p) (seen : Slice Bool)
     (hseen : seen.val = List.replicate (vertices.val * vertices.val) false) :
     finite_closure.mark_closing_facts vertices facts seen ⦃ out =>

@@ -38,7 +38,7 @@ fn vertex(arena: &mut Store, vertices: &mut Vec<TermId>, term: TermId) -> usize 
     index
 }
 
-fn read_facts(
+pub(crate) fn read_facts(
     arena: &mut Store,
     vertices: &mut Vec<TermId>,
     facts: &mut Vec<Fact>,
@@ -65,7 +65,7 @@ fn read_facts(
     }
 }
 
-fn make_answers(facts: &[Fact], vertices: &[TermId], nil: TermId) -> Answers {
+pub(crate) fn make_answers(facts: &[Fact], vertices: &[TermId], nil: TermId) -> Answers {
     let mut index = facts.len();
     let mut answers = Answers::Nil;
     while index != 0 {
