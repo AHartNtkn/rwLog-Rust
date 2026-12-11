@@ -56,40 +56,20 @@ theorem follow_link {nodes : Slice Node} {bindings : Slice (Option View)}
     RootPath nodes bindings original (hops + 1) next :=
   .next path (native_link step)
 
-/-- The normalized free variable uses either its retained dense code or
-the first free code issued by the actual native lookup decision. -/
-inductive AlphaWrite (allocated : List Nat) (sourceSlot : Nat) :
-    readback.Alpha → List Nat → Usize → Prop where
-  | retained (slot : Usize) : AlphaWrite allocated sourceSlot (.Retained slot) allocated slot
-  | fresh (slot : Usize) :
-    AlphaWrite allocated sourceSlot (.Fresh slot) (allocated ++ [sourceSlot]) slot
-
-theorem AlphaWrite.issued {allocated after : List Nat} {sourceSlot : Nat} {previous : Option Usize}
-    {assigned dense : Usize} {choice : readback.Alpha}
-    (count : assigned.val = allocated.length) (lookup : PreviousAt allocated sourceSlot previous)
-    (step : readback.alpha previous assigned = .ok choice) (update : AlphaWrite allocated sourceSlot choice after dense) :
-    after[dense.val]? = some sourceSlot := by
-  have observed := alpha_allocates allocated sourceSlot previous assigned count lookup
-  rw [step] at observed
-  have known := (WP.spec_ok _).mp observed
-  cases update with
-  | retained _ => exact known
-  | fresh _ => exact known.2.2.2
-
-theorem finish_variable {before after : Slice Node} {bindings : Slice (Option View)}
-    {allocated newCodes : List Nat} {original cursor : View} {hops : Nat}
-    {slot dense result assigned : Usize} {previous : Option Usize} {choice : readback.Alpha}
+theorem finish_variable {Index : Type} (native : readback.AlphaIndex Index) (codes : Index → List Nat)
+    (law : AlphaIndexAt native codes) {initial current : Index} (unique : (codes initial).Nodup)
+    {before after : Slice Node} {bindings : Slice (Option View)}
+    {original cursor : View} {hops : Nat} {slot dense result : Usize}
     (path : RootPath before bindings original hops cursor)
     (step : view.hop before bindings cursor = .ok (.Ok (.Ready (.Var slot))))
-    (count : assigned.val = allocated.length) (lookup : PreviousAt allocated slot.val previous)
-    (alphaDecision : readback.alpha previous assigned = .ok choice)
-    (update : AlphaWrite allocated slot.val choice newCodes dense)
+    (issued : readback.local_slot native initial slot = .ok (.Ok dense, current))
     (extension : PrefixAt before after)
     (interned : view.checks_interned after result (.Var dense) = .ok true) :
-    Reifies after bindings newCodes original result :=
-  finish_cached (RootPath.stable extension path)
-    (.var (Readiness_stable extension (native_ready step))
-      (update.issued count lookup alphaDecision) (native_stored interned))
+    Reifies after bindings (codes current) original result := by
+  have assigned := local_slot_spec native codes law initial slot unique
+  rw [issued, WP.spec_ok] at assigned
+  exact finish_cached (RootPath.stable extension path)
+    (.var (Readiness_stable extension (native_ready step)) assigned.1 (native_stored interned))
 
 theorem finish_symbol {nodes : Slice Node} {bindings : Slice (Option View)} {allocated : List Nat}
     {original cursor : View} {hops : Nat} {code : Usize}

@@ -461,3 +461,9 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.ReadbackFlow.Receipt.preserves_origins' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.Receipt.preserves_origins
+
+/-- info: 'RwLogAnswers.local_slot_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.local_slot_spec
+
+/-- info: 'RwLogAnswers.finish_variable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.finish_variable

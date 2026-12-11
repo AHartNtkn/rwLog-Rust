@@ -65,4 +65,42 @@ theorem fresh_extends (allocated : List Nat) (sourceSlot : Nat) (slot : Usize)
   · rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp seen).1]
     exact seen
 
+
+structure AlphaIndexAt {Index : Type} (native : readback.AlphaIndex Index) (codes : Index → List Nat) : Prop where
+  lookup : ∀ names source, native.«name» names source ⦃ found => PreviousAt (codes names) source.val found ⦄
+  allocated : ∀ names, native.allocated names ⦃ count => count.val = (codes names).length ⦄
+  record : ∀ names source localSlot, source.val ∉ codes names → localSlot.val = (codes names).length →
+    native.record names source localSlot ⦃ (result, next) =>
+      result = .Ok () → codes next = codes names ++ [source.val] ⦄
+
+/-- The indexed native dictionary extends only when a source coordinate is
+first encountered. The output is an exact dense slot for that coordinate. -/
+theorem local_slot_spec {Index : Type} (native : readback.AlphaIndex Index) (codes : Index → List Nat)
+    (law : AlphaIndexAt native codes) (before : Index) (source : Usize) (unique : (codes before).Nodup) :
+    readback.local_slot native before source ⦃ (result, after) =>
+      match result with
+      | .Err _ => True
+      | .Ok slot => (codes after)[slot.val]? = some source.val ∧ (codes after).Nodup ∧
+        (codes after = codes before ∨ codes after = codes before ++ [source.val]) ⦄ := by
+  unfold readback.local_slot
+  step with law.lookup before source as ⟨previous, lookup⟩
+  step with law.allocated before as ⟨assigned, width⟩
+  step with alpha_allocates (codes before) source.val previous assigned width lookup as ⟨chosen, issued⟩
+  cases chosen with
+  | Invalid => exact False.elim issued
+  | Retained slot => exact (WP.spec_ok _).mpr ⟨issued, unique, .inl rfl⟩
+  | Fresh slot =>
+    step with law.record before source slot issued.2.2.1 issued.2.1 as ⟨result, after, inserted⟩
+    cases result with
+    | Err _ =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok p =>
+      cases p
+      have extended := inserted rfl
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, WP.spec_ok]
+      refine ⟨?_, ?_, .inr extended⟩
+      · simpa [extended] using issued.2.2.2
+      · simpa [extended] using (fresh_extends (codes before) source.val slot unique issued).1
+
 end RwLogAnswers

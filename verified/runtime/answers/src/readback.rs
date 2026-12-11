@@ -18,6 +18,26 @@ pub(crate) fn alpha(previous: Option<usize>, assigned: usize) -> Alpha {
 use crate::AnswerError;
 use rwlog_term::{Head, Hop, View};
 
+pub(crate) trait AlphaIndex {
+    fn name(&self, source: usize) -> Option<usize>;
+    fn allocated(&self) -> usize;
+    fn record(&mut self, source: usize, local: usize) -> Result<(), AnswerError>;
+}
+
+pub(crate) fn local_slot<Index: AlphaIndex>(
+    names: &mut Index,
+    source: usize,
+) -> Result<usize, AnswerError> {
+    match alpha(names.name(source), names.allocated()) {
+        Alpha::Retained(existing) => Ok(existing),
+        Alpha::Fresh(local) => {
+            names.record(source, local)?;
+            Ok(local)
+        }
+        Alpha::Invalid => Err(AnswerError::Malformed),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Frame<K> {
     Enter(K),

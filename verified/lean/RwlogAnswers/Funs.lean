@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 612:4-619:5 -/
+    Source: 'answers/src/lib.rs', lines 618:4-625:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -678,8 +678,35 @@ def readback.alpha
     then ok (readback.Alpha.Retained slot)
     else ok readback.Alpha.Invalid
 
+/-- [rwlog_answers::readback::local_slot]:
+    Source: 'answers/src/readback.rs', lines 27:0-39:1 -/
+def readback.local_slot
+  {Index : Type _} (AlphaIndexInst : readback.AlphaIndex Index) (names : Index)
+  (source : Std.Usize) :
+  Result ((core.result.Result Std.Usize AnswerError) × Index)
+  := do
+  let o ← AlphaIndexInst.«name» names source
+  let i ← AlphaIndexInst.allocated names
+  let a ← readback.alpha o i
+  match a with
+  | readback.Alpha.Retained existing =>
+    ok (core.result.Result.Ok existing, names)
+  | readback.Alpha.Fresh «local» =>
+    let (r, names1) ← AlphaIndexInst.record names source «local»
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok «local», names1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Std.Usize (core.convert.FromSame AnswerError) residual
+      ok (r1, names1)
+  | readback.Alpha.Invalid =>
+    ok (core.result.Result.Err AnswerError.Malformed, names)
+
 /-- [rwlog_answers::readback::{impl core::clone::Clone for rwlog_answers::readback::Frame<K>}::clone]:
-    Source: 'answers/src/readback.rs', lines 21:9-21:14
+    Source: 'answers/src/readback.rs', lines 41:9-41:14
     Visibility: public -/
 def readback.Frame.Insts.CoreCloneClone.clone
   {K : Type _} (corecloneCloneInst : core.clone.Clone K)
@@ -702,7 +729,7 @@ def readback.Frame.Insts.CoreCloneClone.clone
     ok (readback.Frame.Exit t t1 t2 t3)
 
 /-- Trait implementation: [rwlog_answers::readback::{impl core::clone::Clone for rwlog_answers::readback::Frame<K>}]
-    Source: 'answers/src/readback.rs', lines 21:9-21:14 -/
+    Source: 'answers/src/readback.rs', lines 41:9-41:14 -/
 @[reducible]
 def readback.Frame.Insts.CoreCloneClone {K : Type _} (corecloneCloneInst :
   core.clone.Clone K) : core.clone.Clone (readback.Frame K) := {
@@ -710,7 +737,7 @@ def readback.Frame.Insts.CoreCloneClone {K : Type _} (corecloneCloneInst :
 }
 
 /-- [rwlog_answers::readback::root_from_hop]:
-    Source: 'answers/src/readback.rs', lines 43:0-50:1 -/
+    Source: 'answers/src/readback.rs', lines 63:0-70:1 -/
 def readback.root_from_hop
   (hop : rwlog_term.view.Hop) :
   Result (readback.Root rwlog_term.view.View)
@@ -725,7 +752,7 @@ def readback.root_from_hop
   | rwlog_term.view.Hop.Link next => ok (readback.Root.Link next)
 
 /-- [rwlog_answers::readback::save]:
-    Source: 'answers/src/readback.rs', lines 69:0-79:1 -/
+    Source: 'answers/src/readback.rs', lines 89:0-99:1 -/
 def readback.save
   {Store : Type _} (ReadStoreStoreViewInst : readback.ReadStore Store
   rwlog_term.view.View) (store : Store) (original : rwlog_term.view.View)
@@ -760,7 +787,7 @@ def readback.save
     else ReadStoreStoreViewInst.remember store original term
 
 /-- [rwlog_answers::readback::take_last]:
-    Source: 'answers/src/readback.rs', lines 81:0-89:1 -/
+    Source: 'answers/src/readback.rs', lines 101:0-109:1 -/
 def readback.take_last
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
   (stack : alloc.vec.Vec (readback.Frame K)) :
@@ -781,7 +808,7 @@ def readback.take_last
     ok (some item, stack1)
 
 /-- [rwlog_answers::readback::process_active]:
-    Source: 'answers/src/readback.rs', lines 91:0-148:1 -/
+    Source: 'answers/src/readback.rs', lines 111:0-168:1 -/
 def readback.process_active
   {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
   (ReadStoreInst : readback.ReadStore S K)
@@ -943,7 +970,7 @@ def readback.process_active
     ok (r1, pending1, store)
 
 /-- [rwlog_answers::readback::service]:
-    Source: 'answers/src/readback.rs', lines 152:0-169:1 -/
+    Source: 'answers/src/readback.rs', lines 172:0-189:1 -/
 def readback.service
   {K : Type _} {S : Type _} (coremarkerCopyInst : core.marker.Copy K)
   (ReadStoreInst : readback.ReadStore S K)
@@ -1023,7 +1050,7 @@ def readback.service
       ok (r1, pending1, store1)
 
 /-- [rwlog_answers::readback::next_root]:
-    Source: 'answers/src/readback.rs', lines 207:0-233:1 -/
+    Source: 'answers/src/readback.rs', lines 227:0-253:1 -/
 def readback.next_root
   {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
   (columns : Slice (Std.Usize × K)) (constraints : Slice K)
@@ -1059,7 +1086,7 @@ def readback.next_root
       })
 
 /-- [rwlog_answers::readback::service_row]:
-    Source: 'answers/src/readback.rs', lines 237:0-255:1 -/
+    Source: 'answers/src/readback.rs', lines 257:0-275:1 -/
 def readback.service_row
   {K : Type _} {Row : Type _} {S : Type _} (coremarkerCopyInst :
   core.marker.Copy K) (RowSinkInst : readback.RowSink S K Row) (sink : S)

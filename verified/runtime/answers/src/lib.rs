@@ -100,20 +100,26 @@ fn intern_checked(arena: &mut Arena, requested: Node) -> Result<TermId, AnswerEr
     }
 }
 
+impl readback::AlphaIndex for HashMap<usize, usize> {
+    fn name(&self, source: usize) -> Option<usize> {
+        self.get(&source).copied()
+    }
+
+    fn allocated(&self) -> usize {
+        self.len()
+    }
+
+    fn record(&mut self, source: usize, local: usize) -> Result<(), AnswerError> {
+        insert(self, source, local)
+    }
+}
+
 fn reify_variable(
     variables: &mut HashMap<usize, usize>,
     variable: usize,
     arena: &mut Arena,
 ) -> Result<TermId, AnswerError> {
-    let previous = variables.get(&variable).copied();
-    let local = match readback::alpha(previous, variables.len()) {
-        readback::Alpha::Retained(slot) => slot,
-        readback::Alpha::Fresh(slot) => {
-            insert(variables, variable, slot)?;
-            slot
-        }
-        readback::Alpha::Invalid => return Err(AnswerError::Malformed),
-    };
+    let local = readback::local_slot(variables, variable)?;
     intern_checked(arena, Node::Var(local))
 }
 
