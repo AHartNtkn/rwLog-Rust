@@ -615,6 +615,14 @@ impl Answer {
         assemble::restriction::<CheckedReserve>(first, second)
     }
 
+    /// Install the retained guards after existential projection. The caller
+    /// supplies guards confined to the visible scope.
+    pub fn project_visible(mut self, retained: Vec<TermId>) -> Self {
+        self.width = self.visible_width;
+        self.constraints = retained;
+        self
+    }
+
     fn unit() -> Self {
         Self {
             width: 0,

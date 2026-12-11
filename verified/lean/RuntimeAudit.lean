@@ -42,6 +42,9 @@ import RwLogVerified
 /-- info: 'RwLogAnswers.RowReadback.service_row_prefix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_prefix_spec
 
+/-- info: 'RwLogAnswers.RowReadback.service_row_scope' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_scope
+
 /-- info: 'RwLogAnswers.RowReadback.service_row_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_exact
 
@@ -443,6 +446,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRowArena.finished_readback' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.finished_readback
+
+/-- info: 'RwLogVerified.RuntimeRowArena.visible_columns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.visible_columns
+
+/-- info: 'RwLogVerified.RuntimeRowArena.project_visible' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.project_visible
 
 /-- info: 'RwLogAnswers.OutputWrite.write_constraint_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.OutputWrite.write_constraint_spec

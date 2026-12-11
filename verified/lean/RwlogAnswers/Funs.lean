@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 618:4-625:5 -/
+    Source: 'answers/src/lib.rs', lines 626:4-633:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -664,6 +664,13 @@ def columns.covers_ground
   if b
   then columns.contains_ground items second
   else ok false
+
+/-- [rwlog_answers::{rwlog_answers::Answer}::project_visible]:
+    Source: 'answers/src/lib.rs', lines 620:4-624:5
+    Visibility: public -/
+def Answer.project_visible
+  (self : Answer) (retained : alloc.vec.Vec Std.Usize) : Result Answer := do
+  ok { self with width := self.visible_width, constraints := retained }
 
 /-- [rwlog_answers::readback::alpha]:
     Source: 'answers/src/readback.rs', lines 10:0-16:1 -/

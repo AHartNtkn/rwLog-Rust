@@ -756,8 +756,9 @@ theorem step_mixed_exact {I D : Type} (storage : grouping.GroupIndex I) (view : 
       ∀ slot ∈ (termAt term).vars, slot < visible.val) :
     projection.step storage recognize before decoder constraints width visible members states ⦃ out =>
       match out.1 with
-      | .Ok .Projected => ∀ external,
-        (⟨columns, out.2.kept.val.map termAt⟩ : Row).Valid sorts external ↔
+      | .Ok .Projected =>
+        (∀ term ∈ out.2.kept.val, term ∈ constraints.val ∧ ∀ slot ∈ (termAt term).vars, slot < visible.val) ∧
+        ∀ external, (⟨columns, out.2.kept.val.map termAt⟩ : Row).Valid sorts external ↔
           (⟨columns, constraints.val.map termAt⟩ : Row).Valid sorts external
       | .Ok .Empty => ∀ external,
         ¬(⟨columns, constraints.val.map termAt⟩ : Row).Valid sorts external
@@ -771,13 +772,22 @@ theorem step_mixed_exact {I D : Type} (storage : grouping.GroupIndex I) (view : 
     cases result with
     | Pending | KeepOriginal => exact checked
     | Projected =>
-      intro external
       obtain ⟨complete, kept, enough⟩ := checked
-      change (⟨columns, after.kept.val.map termAt⟩ : Row).Valid sorts external ↔
-        (⟨columns, constraints.val.map termAt⟩ : Row).Valid sorts external
-      rw [kept]
-      exact mixed_projected_exact sorts sortName decode confined constraints.val visible.val termAt columns external
-        columnVars sound visibleOnly complete enough
+      change (∀ term ∈ after.kept.val, _) ∧ _
+      rw [show after.kept.val = _ from kept]
+      constructor
+      · intro term present
+        obtain ⟨input, visibleGuard⟩ := List.mem_filter.mp present
+        refine ⟨input, ?_⟩
+        cases decoded : decode term with
+        | none => exact visibleOnly term input (by simpa [keepTerm, decoded] using visibleGuard)
+        | some data =>
+          obtain ⟨slot, sortColumn⟩ := data
+          have within : slot.val < visible.val := by simpa [keepTerm, decoded] using visibleGuard
+          simpa [sound term input slot sortColumn decoded, SortProjection.term, Term.vars] using within
+      · intro external
+        exact mixed_projected_exact sorts sortName decode confined constraints.val visible.val termAt columns external
+          columnVars sound visibleOnly complete enough
     | Empty =>
       rintro external ⟨witness, columnValues, guards⟩
       have refuted : ∀ external,

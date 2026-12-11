@@ -117,9 +117,12 @@ impl Check {
             FilterStep::Refuted => Ok(ReductionStep::Ready(None)),
             FilterStep::Done(kept) => {
                 self.row.constraints.truncate(kept);
-                if self.row.constraints.is_empty() || self.row.width == self.row.visible_width {
-                    self.row.width = self.row.visible_width;
+                if self.row.width == self.row.visible_width {
                     Ok(ReductionStep::Ready(Some(self.row)))
+                } else if self.row.constraints.is_empty() {
+                    Ok(ReductionStep::Ready(Some(
+                        self.row.project_visible(Vec::new()),
+                    )))
                 } else {
                     Ok(ReductionStep::Pending(RowReduction {
                         phase: Phase::Project(Project::new(self.row)),
@@ -161,11 +164,9 @@ impl Project {
                 phase: Phase::Project(self),
             })),
             ProjectStep::KeepOriginal => Ok(ReductionStep::Ready(Some(self.row))),
-            ProjectStep::Projected => {
-                self.row.width = self.row.visible_width;
-                self.row.constraints = self.projection.kept;
-                Ok(ReductionStep::Ready(Some(self.row)))
-            }
+            ProjectStep::Projected => Ok(ReductionStep::Ready(Some(
+                self.row.project_visible(self.projection.kept),
+            ))),
             ProjectStep::Empty => Ok(ReductionStep::Ready(None)),
         }
     }

@@ -82,6 +82,19 @@ theorem TermAt.variables_lt {nodes : Slice Node} {symbol : Nat → Sym} {width :
     · exact first slot left
     · exact second slot right
 
+/-- A view can be read in any scope containing all of its decoded slots. -/
+theorem TermAt.in_scope {nodes : Slice Node} {symbol : Nat → Sym} {width target : Nat}
+    {view : View} {pattern : Pat} (decoded : TermAt nodes symbol width view pattern)
+    (fits : ∀ slot ∈ pattern.vars, slot < target) : TermAt nodes symbol target view pattern := by
+  induction decoded with
+  | var root =>
+    obtain ⟨raw, present, offset, _⟩ := root
+    exact .var ⟨raw, present, offset, fits _ (by simp [Term.vars])⟩
+  | sym root => exact .sym root
+  | app root _ _ left right =>
+    exact .app root (left fun slot present => fits slot (List.mem_append_left _ present))
+      (right fun slot present => fits slot (List.mem_append_right _ present))
+
 /-- Moving a view between local scopes adds its offset to each slot. The
 same arena handles and child order are retained throughout the term. -/
 theorem TermAt.relocate {nodes : Slice Node} {symbol : Nat → Sym} {width wide : Nat}

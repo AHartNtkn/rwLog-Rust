@@ -92,6 +92,7 @@ structure OutputFields (State Index : Type) where
   install : State → NativeAnswer → Index → State
   installedAnswer : ∀ state row index, answer (install state row index) = row
   installedIndex : ∀ state row index, seen (install state row index) = index
+  installedAllocation : ∀ state row index, allocated (install state row index) = allocated state
 
 def Indexed {State Index : Type} (fields : OutputFields State Index) (entries : Index → Set Usize)
     (state : State) : Prop :=
@@ -120,6 +121,7 @@ theorem sink_at {State Index Space K : Type} (fields : OutputFields State Index)
     (reified : State → K → Usize → Prop)
     (reify : ∀ state root, native.reify state root ⦃ (result, next) =>
       IfOk result fun value => fields.answer next = fields.answer state ∧ fields.seen next = fields.seen state ∧
+        (fields.allocated state).val ≤ (fields.allocated next).val ∧
         ∀ handle, value = some handle → reified next root handle ⦄) :
     SinkAt native (nativeRecorded ∘ fields.answer) (fun state => (fields.allocated state).val)
       reified (fun row => (nativeRecorded row, row.width.val)) (Indexed fields entries) := by
@@ -130,8 +132,8 @@ theorem sink_at {State Index Space K : Type} (fields : OutputFields State Index)
     cases out with
     | Err => trivial
     | Ok result =>
-      obtain ⟨sameRow, sameIndex, returned⟩ := checked
-      refine ⟨?_, congrArg nativeRecorded sameRow, returned⟩
+      obtain ⟨sameRow, sameIndex, grows, returned⟩ := checked
+      refine ⟨?_, congrArg nativeRecorded sameRow, grows, returned⟩
       simpa only [Indexed, sameRow, sameIndex] using live
   · intro state slot handle live
     rw [uses.column]
@@ -141,7 +143,7 @@ theorem sink_at {State Index Space K : Type} (fields : OutputFields State Index)
     | Err => trivial
     | Ok result =>
       obtain ⟨wrote, _⟩ := checked
-      refine ⟨?_, ?_⟩
+      refine ⟨?_, congrArg UScalar.val (fields.installedAllocation ..), ?_⟩
       · have same : answer.constraints.val = (fields.answer state).constraints.val := wrote.2.1
         intro term
         simpa only [fields.installedAnswer, fields.installedIndex, same] using live term
@@ -154,7 +156,7 @@ theorem sink_at {State Index Space K : Type} (fields : OutputFields State Index)
     | Err => trivial
     | Ok result =>
       obtain ⟨wrote, _, lives⟩ := checked
-      refine ⟨?_, ?_⟩
+      refine ⟨?_, congrArg UScalar.val (fields.installedAllocation ..), ?_⟩
       · simpa only [Indexed, fields.installedAnswer, fields.installedIndex] using lives
       · simpa only [Function.comp_apply, fields.installedAnswer, WriteAt] using wrote
   · intro state _

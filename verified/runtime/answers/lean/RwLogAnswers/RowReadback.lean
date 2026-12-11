@@ -105,12 +105,14 @@ structure SinkAt {K S Row : Type} (native : readback.RowSink S K Row) (recorded 
     (width : S → Nat) (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
     (live : S → Prop) : Prop where
   reify : ∀ state root, live state → native.reify state root ⦃ (result, next) =>
-    IfOk result fun value => live next ∧ recorded next = recorded state ∧
+    IfOk result fun value => live next ∧ recorded next = recorded state ∧ width state ≤ width next ∧
       ∀ term, value = some term → reified next root term ⦄
   column : ∀ state slot term, live state → native.column state slot term ⦃ (result, next) =>
-    IfOk result fun _ => live next ∧ WriteAt (.Column slot) term (width state) (recorded state) (recorded next) ⦄
+    IfOk result fun _ => live next ∧ width next = width state ∧
+      WriteAt (.Column slot) term (width state) (recorded state) (recorded next) ⦄
   constraint : ∀ state term, live state → native.constraint state term ⦃ (result, next) =>
-    IfOk result fun _ => live next ∧ WriteAt .Constraint term (width state) (recorded state) (recorded next) ⦄
+    IfOk result fun _ => live next ∧ width next = width state ∧
+      WriteAt .Constraint term (width state) (recorded state) (recorded next) ⦄
   finish : ∀ state, live state → native.finish state ⦃ out => payload out.1 = (recorded state, width state) ⦄
 
 def ServiceAt {K S Row : Type} (recorded : S → Recorded) (width : S → Nat)
@@ -121,11 +123,12 @@ def ServiceAt {K S Row : Type} (recorded : S → Recorded) (width : S → Nat)
   | .Err _ => out.2.2 = cursor
   | .Ok (some row) => ReadAt columns constraints cursor none ∧
       out.2.2 = cursor ∧ payload row = (recorded sink, width sink)
-  | .Ok none =>
+  | .Ok none => width sink ≤ width out.2.1 ∧ (
     (out.2.2 = cursor ∧ recorded out.2.1 = recorded sink) ∨
       ∃ item value resolved, ReadAt columns constraints cursor (some item) ∧ out.2.2 = item.after ∧
         reified resolved item.root value ∧ recorded resolved = recorded sink ∧
-        WriteAt item.destination value (width resolved) (recorded sink) (recorded out.2.1)
+        width resolved = width out.2.1 ∧
+        WriteAt item.destination value (width resolved) (recorded sink) (recorded out.2.1))
 
 /-- The extracted row driver reads its exact next root, writes its decoded
 handle at the selected destination, and retains its cursor across a pause.
@@ -151,10 +154,10 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
     | Ok memo =>
-      obtain ⟨active, framed, reads⟩ := h
+      obtain ⟨active, framed, grows, reads⟩ := h
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       cases memo with
-      | none => exact (WP.spec_ok _).mpr ⟨Or.inl ⟨rfl, framed⟩, fun _ => active⟩
+      | none => exact (WP.spec_ok _).mpr ⟨⟨grows, Or.inl ⟨rfl, framed⟩⟩, fun _ => active⟩
       | some term =>
         have relates := reads term rfl
         cases dest : item.destination with
@@ -165,8 +168,10 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
             simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
-            refine ⟨Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩, fun _ => committed.1⟩
-            simpa only [dest, ← framed] using committed.2
+            refine ⟨⟨committed.2.1.symm ▸ grows,
+              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_⟩⟩,
+              fun _ => committed.1⟩
+            simpa only [dest, ← framed] using committed.2.2
         | Column slot =>
           step with laws.column resolved slot term active as ⟨outcome, updated, committed⟩
           cases outcome with
@@ -174,8 +179,10 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
             simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, ServiceAt, WP.spec_ok]
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
-            refine ⟨Or.inr ⟨item, term, resolved, read, rfl, relates, framed, ?_⟩, fun _ => committed.1⟩
-            simpa only [dest, ← framed] using committed.2
+            refine ⟨⟨committed.2.1.symm ▸ grows,
+              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_⟩⟩,
+              fun _ => committed.1⟩
+            simpa only [dest, ← framed] using committed.2.2
 
 /-- Row output contains the readback of the consumed prefixes. Columns
 preserve order and slot identity. Constraints may reuse a retained handle. -/
@@ -283,7 +290,7 @@ theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
     cases result with
     | none =>
       refine ⟨?_, unfinished rfl⟩
-      rcases h with ⟨same, frame⟩ | ⟨item, value, resolved, selected, advanced, decoded, _, written⟩
+      rcases h.2 with ⟨same, frame⟩ | ⟨item, value, resolved, selected, advanced, decoded, _, _, written⟩
       · change after = cursor at same
         change recorded updated = recorded sink at frame
         simpa only [same, frame] using previous
@@ -296,6 +303,67 @@ theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
 
 open RwLog
 open RwLogVerified.Runtime.Term (Node View Model TermAt)
+
+def ColumnsScoped (nodes : Slice Node) (symbols : Nat → Sym) (row : Recorded) : Prop :=
+  ∀ slot handle, (slot, handle) ∈ row.columns →
+    ∃ term, TermAt nodes symbols row.visibleWidth (atZero handle) term
+
+/-- The last column write records a scope covering every visible column.
+Later guard roots may allocate private slots but leave this scope intact. -/
+theorem service_row_scope {K S Row : Type} (copy : core.marker.Copy K)
+    (native : readback.RowSink S K Row) (recorded : S → Recorded) (width : S → Nat)
+    (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
+    (live : S → Prop) (laws : SinkAt native recorded width reified payload live)
+    (columns : Slice (Usize × K)) (constraints : Slice K) (sink : S) (cursor : RowCursor)
+    (valid : live sink) (nodes : Slice Node) (symbols : Nat → Sym)
+    (readTerm : ∀ state root handle, reified state root handle →
+      ∃ term, TermAt nodes symbols (width state) (atZero handle) term)
+    (covered : ColumnsScoped nodes symbols (recorded sink))
+    (fits : (recorded sink).visibleWidth ≤ width sink) :
+    readback.service_row copy native sink columns constraints cursor ⦃ out =>
+      match out.1 with
+      | .Err _ => True
+      | .Ok none => ColumnsScoped nodes symbols (recorded out.2.1) ∧
+          (recorded out.2.1).visibleWidth ≤ width out.2.1
+      | .Ok (some row) => ColumnsScoped nodes symbols (payload row).1 ∧
+          (payload row).1.visibleWidth ≤ (payload row).2 ⦄ := by
+  refine WP.spec_mono (service_row_spec copy native recorded width reified payload live laws
+    columns constraints sink cursor valid) ?_
+  rintro ⟨result, updated, after⟩ ⟨h, _⟩
+  cases result with
+  | Err => trivial
+  | Ok ready =>
+    cases ready with
+    | none =>
+      obtain ⟨growth, frame | ⟨item, value, resolved, _, _, decoded, _, finalWidth, written⟩⟩ := h
+      · have same : recorded updated = recorded sink := frame.2
+        exact ⟨same.symm ▸ covered, by simpa only [same] using fits.trans growth⟩
+      · change width resolved = width updated at finalWidth
+        cases dest : item.destination with
+        | Constraint =>
+          rw [dest] at written
+          obtain ⟨sameColumns, sameWidth, _⟩ := written
+          refine ⟨?_, (sameWidth.trans_le fits).trans growth⟩
+          intro slot handle present
+          rw [sameWidth]
+          exact covered slot handle (sameColumns ▸ present)
+        | Column selected =>
+          rw [dest] at written
+          obtain ⟨appended, _, visible⟩ := written
+          refine ⟨?_, by rw [visible, finalWidth]⟩
+          intro slot handle present
+          rw [appended, List.mem_append, List.mem_singleton] at present
+          rw [visible]
+          rcases present with previous | new
+          · obtain ⟨term, stored⟩ := covered slot handle previous
+            exact ⟨term, stored.in_scope fun index used =>
+              (stored.variables_lt index used).trans_le (fits.trans (finalWidth.symm ▸ growth))⟩
+          · have same : handle = value := congrArg Prod.snd new
+            rw [same]
+            exact readTerm resolved item.root value decoded
+    | some row =>
+      obtain ⟨_, _, copied⟩ := h
+      simpa only [copied] using And.intro covered fits
 
 def decodeRow (term : Usize → Pat) (row : Recorded) : Row :=
   ⟨row.columns.map (fun (slot, handle) => (slot.val, term handle)), row.constraints.map term⟩

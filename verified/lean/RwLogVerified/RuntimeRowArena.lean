@@ -11,6 +11,7 @@ open Aeneas Aeneas.Std RwLog
 open Runtime.Term (Node View TermAt term_unique)
 open RwLogAnswers.JoinAssembly (NativeView NativeAnswer InputsAt)
 open RwLogAnswers.ScopeAssembly (inputRow localView)
+open RwLogAnswers.RowReadback (ColumnsScoped nativeRecorded)
 
 def InRow (row : NativeAnswer) (term : Usize) : Prop :=
   (∃ slot, (slot, term) ∈ row.columns.val) ∨ term ∈ row.constraints.val
@@ -57,6 +58,59 @@ theorem Captured.decode_stable {prior next : Slice Node} {names : Nat → Sym} {
     rintro ⟨slot, term⟩ member
     exact congrArg (fun pattern => (slot.val, pattern)) (preserves term (.inl ⟨slot, member⟩))
   · exact List.map_congr_left (fun term member => preserves term (.inr member))
+
+private theorem decode_visible_column {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
+    (covered : ColumnsScoped nodes names (nativeRecorded row))
+    (fits : row.visible_width.val ≤ row.width.val) {slot handle : Usize}
+    (present : (slot, handle) ∈ row.columns.val) :
+    TermAt nodes names row.visible_width.val (viewOf (localView handle))
+      (decode nodes names row.width.val (localView handle)) := by
+  obtain ⟨term, read⟩ := covered slot handle present
+  have widened : TermAt nodes names row.width.val (viewOf (localView handle)) term :=
+    read.in_scope fun index used => (read.variables_lt index used).trans_le fits
+  rw [decode_eq widened]
+  exact read
+
+theorem visible_columns {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
+    (covered : ColumnsScoped nodes names (nativeRecorded row)) (fits : row.visible_width.val ≤ row.width.val) :
+    ∀ column ∈ (inputRow row (decode nodes names row.width.val)).columns,
+      ∀ slot ∈ column.2.vars, slot < row.visible_width.val := by
+  intro column present
+  obtain ⟨⟨slot, handle⟩, stored, rfl⟩ := List.mem_map.mp present
+  exact (decode_visible_column covered fits stored).variables_lt
+
+/-- The live scope update moves the retained guard buffer. Its column
+handles and each retained guard have the same reading in the smaller scope. -/
+theorem project_visible {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
+    (covered : ColumnsScoped nodes names (nativeRecorded row)) (fits : row.visible_width.val ≤ row.width.val)
+    (captured : Captured nodes names row) (guards : alloc.vec.Vec Usize)
+    (confined : ∀ handle ∈ guards.val, handle ∈ row.constraints.val ∧
+      ∀ slot ∈ (decode nodes names row.width.val (localView handle)).vars, slot < row.visible_width.val) :
+    rwlog_answers.Answer.project_visible row guards ⦃ result =>
+      Captured nodes names result ∧ result.width = row.visible_width ∧
+      inputRow result (decode nodes names result.width.val) =
+        ⟨(inputRow row (decode nodes names row.width.val)).columns,
+          guards.val.map (fun handle => decode nodes names row.width.val (localView handle))⟩ ⦄ := by
+  rw [rwlog_answers.Answer.project_visible, WP.spec_ok]
+  have guardAt (handle : Usize) (member : handle ∈ guards.val) :
+      TermAt nodes names row.visible_width.val (viewOf (localView handle))
+        (decode nodes names row.width.val (localView handle)) := by
+    obtain ⟨input, supported⟩ := confined handle member
+    obtain ⟨term, read⟩ := captured handle (.inr input)
+    have same := decode_eq (view := localView handle) read
+    rw [same] at supported ⊢
+    exact read.in_scope supported
+  refine ⟨?_, rfl, ?_⟩
+  · intro handle present
+    rcases present with ⟨slot, means⟩ | guard
+    · exact ⟨_, decode_visible_column covered fits means⟩
+    · exact ⟨_, guardAt handle guard⟩
+  · unfold inputRow
+    apply congrArg₂ RwLogAnswers.Row.mk
+    · apply List.map_congr_left
+      rintro ⟨slot, handle⟩ member
+      exact congrArg (fun term => (slot.val, term)) (decode_eq (decode_visible_column covered fits member))
+    · exact List.map_congr_left (fun handle member => decode_eq (guardAt handle member))
 
 theorem Captured.supported {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
     (captured : Captured nodes names row) (width : Nat) (fits : row.width.val ≤ width)
