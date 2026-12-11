@@ -11,7 +11,7 @@ use rwlog_term::{
     checks_interned, hop as term_hop, locals, read, take_solved_bindings, Bindings, Equation, Head,
     Hop, Node, Status, TermId, Unification, View,
 };
-use std::cmp::{Ordering, Reverse};
+use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -427,8 +427,7 @@ enum Selection {
         column: usize,
         constraint: usize,
     },
-    Hide(usize),
-    Transport(usize, usize),
+    Map(assemble::PortMap),
 }
 
 struct Select {
@@ -452,20 +451,6 @@ impl Select {
                 ..Draft::default()
             },
         }
-    }
-
-    fn copy_constraint(
-        terms: &[TermId],
-        index: &mut usize,
-        offset: usize,
-        out: &mut Vec<View>,
-    ) -> Result<bool, AnswerError> {
-        let Some(&term) = terms.get(*index) else {
-            return Ok(false);
-        };
-        push(out, at(term, offset))?;
-        *index += 1;
-        Ok(true)
     }
 
     fn step(mut self) -> Result<Phase, AnswerError> {
@@ -498,51 +483,23 @@ impl Select {
                 };
                 return Ok(Phase::Select(self));
             }
-            Selection::Hide(count) => {
-                if let Some(&(slot, term)) = self.row.columns.get(self.column) {
-                    if let Some(kept) = columns::hide(slot, count) {
-                        push(&mut self.draft.terms.columns, (kept, at(term, 0)))?;
-                    }
-                    self.column += 1;
-                    return Ok(Phase::Select(self));
+            Selection::Map(route) => {
+                let mut position = assemble::MapPosition {
+                    column: self.column,
+                    constraint: self.constraint,
+                };
+                if assemble::map::<CheckedReserve>(
+                    &self.row,
+                    route,
+                    &mut position,
+                    &mut self.draft,
+                )? {
+                    return Ok(self.draft.next());
                 }
+                self.column = position.column;
+                self.constraint = position.constraint;
+                Ok(Phase::Select(self))
             }
-            Selection::Transport(left, right) => {
-                if let Some(&(slot, term)) = self.row.columns.get(self.column) {
-                    if let Some(destination) = columns::transport(slot, left, right) {
-                        let row = &mut self.draft.terms.columns;
-                        if let Some(&(previous, view)) = row.last() {
-                            match destination.cmp(&previous) {
-                                Ordering::Equal => {
-                                    push(&mut self.draft.equations, (view, at(term, 0)))?
-                                }
-                                Ordering::Less => {
-                                    if row.len() != 1 {
-                                        return Err(AnswerError::Malformed);
-                                    }
-                                    push(row, (destination, at(term, 0)))?;
-                                    row.swap(0, 1);
-                                }
-                                Ordering::Greater => push(row, (destination, at(term, 0)))?,
-                            }
-                        } else {
-                            push(row, (destination, at(term, 0)))?;
-                        }
-                    }
-                    self.column += 1;
-                    return Ok(Phase::Select(self));
-                }
-            }
-        }
-        if Self::copy_constraint(
-            &self.row.constraints,
-            &mut self.constraint,
-            0,
-            &mut self.draft.terms.constraints,
-        )? {
-            Ok(Phase::Select(self))
-        } else {
-            Ok(self.draft.next())
         }
     }
 }
@@ -630,13 +587,19 @@ impl AnswerJob {
 
     pub fn start_hide_prefix(row: Arc<Answer>, count: usize) -> Self {
         Self {
-            phase: Phase::Select(Select::new(row, Selection::Hide(count))),
+            phase: Phase::Select(Select::new(
+                row,
+                Selection::Map(assemble::PortMap::Hide(count)),
+            )),
         }
     }
 
     pub fn start_transport(row: Arc<Answer>, left: usize, right: usize) -> Self {
         Self {
-            phase: Phase::Select(Select::new(row, Selection::Transport(left, right))),
+            phase: Phase::Select(Select::new(
+                row,
+                Selection::Map(assemble::PortMap::Transport(left, right)),
+            )),
         }
     }
 

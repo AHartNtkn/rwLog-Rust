@@ -98,6 +98,19 @@ inductive columns.Merge where
 | Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
 | End : columns.Merge
 
+/-- [rwlog_answers::assemble::PortMap]
+    Source: 'answers/src/assemble.rs', lines 99:0-102:1 -/
+@[discriminant isize]
+inductive assemble.PortMap where
+| Hide : Std.Usize → assemble.PortMap
+| Transport : Std.Usize → Std.Usize → assemble.PortMap
+
+/-- [rwlog_answers::assemble::MapPosition]
+    Source: 'answers/src/assemble.rs', lines 104:0-107:1 -/
+structure assemble.MapPosition where
+  column : Std.Usize
+  constraint : Std.Usize
+
 /-- [rwlog_answers::readback::Alpha]
     Source: 'answers/src/readback.rs', lines 4:0-8:1 -/
 @[discriminant isize]

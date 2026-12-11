@@ -1,4 +1,4 @@
-//! Append one selected pair of scoped columns or one retained constraint.
+//! Assemble scoped drafts one column or retained constraint at a time.
 
 use crate::columns::{self, JoinAction, JoinPosition};
 use crate::{at, Answer, AnswerError, Draft};
@@ -93,4 +93,70 @@ pub(crate) fn join<Space: Reserve>(
         JoinAction::Done => return Ok(true),
     }
     Ok(false)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PortMap {
+    Hide(usize),
+    Transport(usize, usize),
+}
+
+pub(crate) struct MapPosition {
+    pub(crate) column: usize,
+    pub(crate) constraint: usize,
+}
+
+fn transport_column<Space: Reserve>(
+    draft: &mut Draft,
+    destination: usize,
+    term: usize,
+) -> Result<(), AnswerError> {
+    let columns = &mut draft.terms.columns;
+    let input = at(term, 0);
+    if columns.len() > 1 {
+        return Err(AnswerError::Malformed);
+    }
+    if let Some(previous) = columns::read_at(columns, 0) {
+        if destination == previous.0 {
+            return push::<_, Space>(&mut draft.equations, (previous.1, input));
+        }
+        if destination < previous.0 {
+            push::<_, Space>(columns, (destination, input))?;
+            columns.swap(0, 1);
+            return Ok(());
+        }
+    }
+    push::<_, Space>(columns, (destination, input))
+}
+
+/// Change the exposed columns while keeping their original local scope
+/// and carrying all constraints into the output draft.
+pub(crate) fn map<Space: Reserve>(
+    row: &Answer,
+    route: PortMap,
+    position: &mut MapPosition,
+    draft: &mut Draft,
+) -> Result<bool, AnswerError> {
+    if let Some((slot, term)) = columns::read_at(&row.columns, position.column) {
+        match route {
+            PortMap::Hide(count) => {
+                if let Some(kept) = columns::hide(slot, count) {
+                    push::<_, Space>(&mut draft.terms.columns, (kept, at(term, 0)))?;
+                }
+            }
+            PortMap::Transport(left, right) => {
+                if let Some(kept) = columns::transport(slot, left, right) {
+                    transport_column::<Space>(draft, kept, term)?;
+                }
+            }
+        }
+        position.column += 1;
+        return Ok(false);
+    }
+    if let Some(condition) = columns::read_at(&row.constraints, position.constraint) {
+        push::<_, Space>(&mut draft.terms.constraints, at(condition, 0))?;
+        position.constraint += 1;
+        return Ok(false);
+    }
+    Ok(true)
 }

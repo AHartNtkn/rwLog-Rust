@@ -357,11 +357,55 @@ def assemble.join
         Bool (core.convert.FromSame AnswerError) residual
     ok (r1, position, draft)
 
-/-- [rwlog_answers::columns::hide]:
-    Source: 'answers/src/columns.rs', lines 29:0-31:1 -/
-def columns.hide
-  (slot : Std.Usize) (count : Std.Usize) : Result (Option Std.Usize) := do
-  ok (Usize.checked_sub slot count)
+/-- [rwlog_answers::assemble::transport_column]:
+    Source: 'answers/src/assemble.rs', lines 109:0-130:1 -/
+def assemble.transport_column
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
+  (destination : Std.Usize) (term : Std.Usize) :
+  Result ((core.result.Result Unit AnswerError) × Draft)
+  := do
+  let input ← «at» term 0#usize
+  let i := alloc.vec.Vec.len draft.terms.columns
+  if i > 1#usize
+  then ok (core.result.Result.Err AnswerError.Malformed, draft)
+  else
+    let s := alloc.vec.Vec.deref draft.terms.columns
+    let o ←
+      columns.read_at (BuiltinCopy (Std.Usize × rwlog_term.view.View)) s
+        0#usize
+    match o with
+    | none =>
+      let (r, columns) ←
+        assemble.push ReserveInst draft.terms.columns (destination, input)
+      ok (r, { draft with terms := { draft.terms with columns } })
+    | some previous =>
+      let (i1, v) := previous
+      if destination = i1
+      then
+        let (r, v1) ← assemble.push ReserveInst draft.equations (v, input)
+        ok (r, { draft with equations := v1 })
+      else
+        if destination < i1
+        then
+          let (r, columns) ←
+            assemble.push ReserveInst draft.terms.columns (destination, input)
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let (s1, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut columns)
+            let s2 ← core.slice.Slice.swap s1 0#usize 1#usize
+            let columns1 := deref_mut_back s2
+            ok (core.result.Result.Ok (),
+              { draft with terms := { draft.terms with columns := columns1 } })
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r1 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame AnswerError) residual
+            ok (r1, { draft with terms := { draft.terms with columns } })
+        else
+          let (r, columns) ←
+            assemble.push ReserveInst draft.terms.columns (destination, input)
+          ok (r, { draft with terms := { draft.terms with columns } })
 
 /-- [rwlog_answers::columns::transport]:
     Source: 'answers/src/columns.rs', lines 33:0-39:1 -/
@@ -373,6 +417,90 @@ def columns.transport
   | 0 => ok (some left)
   | 1 => ok (some right)
   | _ => ok none
+
+/-- [rwlog_answers::columns::hide]:
+    Source: 'answers/src/columns.rs', lines 29:0-31:1 -/
+def columns.hide
+  (slot : Std.Usize) (count : Std.Usize) : Result (Option Std.Usize) := do
+  ok (Usize.checked_sub slot count)
+
+/-- [rwlog_answers::assemble::map]:
+    Source: 'answers/src/assemble.rs', lines 134:0-162:1 -/
+def assemble.map
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (row : Answer)
+  (route : assemble.PortMap) (position : assemble.MapPosition) (draft : Draft)
+  :
+  Result ((core.result.Result Bool AnswerError) × assemble.MapPosition ×
+    Draft)
+  := do
+  let s := alloc.vec.Vec.deref row.columns
+  let o ←
+    columns.read_at (BuiltinCopy (Std.Usize × Std.Usize)) s position.column
+  match o with
+  | none =>
+    let s1 := alloc.vec.Vec.deref row.constraints
+    let o1 ← columns.read_at core.marker.CopyUsize s1 position.constraint
+    match o1 with
+    | none => ok (core.result.Result.Ok true, position, draft)
+    | some condition =>
+      let v ← «at» condition 0#usize
+      let (r, v1) ← assemble.push ReserveInst draft.terms.constraints v
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let i ← position.constraint + 1#usize
+        ok (core.result.Result.Ok false, { position with constraint := i },
+          { draft with terms := { draft.terms with constraints := v1 } })
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame AnswerError) residual
+        ok (r1, position,
+          { draft with terms := { draft.terms with constraints := v1 } })
+  | some p =>
+    let (slot, term) := p
+    match route with
+    | assemble.PortMap.Hide count =>
+      let o1 ← columns.hide slot count
+      match o1 with
+      | none =>
+        let i ← position.column + 1#usize
+        ok (core.result.Result.Ok false, { position with column := i }, draft)
+      | some kept =>
+        let v ← «at» term 0#usize
+        let (r, v1) ← assemble.push ReserveInst draft.terms.columns (kept, v)
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let i ← position.column + 1#usize
+          ok (core.result.Result.Ok false, { position with column := i },
+            { draft with terms := { draft.terms with columns := v1 } })
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Bool (core.convert.FromSame AnswerError) residual
+          ok (r1, position,
+            { draft with terms := { draft.terms with columns := v1 } })
+    | assemble.PortMap.Transport left right =>
+      let o1 ← columns.transport slot left right
+      match o1 with
+      | none =>
+        let i ← position.column + 1#usize
+        ok (core.result.Result.Ok false, { position with column := i }, draft)
+      | some kept =>
+        let (r, draft1) ←
+          assemble.transport_column ReserveInst draft kept term
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          let i ← position.column + 1#usize
+          ok (core.result.Result.Ok false, { position with column := i },
+            draft1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Bool (core.convert.FromSame AnswerError) residual
+          ok (r1, position, draft1)
 
 /-- [rwlog_answers::readback::alpha]:
     Source: 'answers/src/readback.rs', lines 10:0-16:1 -/

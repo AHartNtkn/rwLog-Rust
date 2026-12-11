@@ -398,3 +398,9 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.PrimitiveDraft.Drained.ordered' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.Drained.ordered
+
+/-- info: 'RwLogAnswers.ScopeAssembly.map_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ScopeAssembly.map_spec
+
+/-- info: 'RwLogAnswers.ScopeAssembly.ready_map' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ScopeAssembly.ready_map

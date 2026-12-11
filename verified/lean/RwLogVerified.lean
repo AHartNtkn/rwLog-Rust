@@ -39,4 +39,5 @@ import RwLogAnswers.OccursPulse
 import RwLogAnswers.PrimitiveDraft
 import RwLogAnswers.ReadbackTermination
 import RwLogAnswers.RowReadback
+import RwLogAnswers.ScopeAssembly
 import RwLogAnswers.SolveFlow

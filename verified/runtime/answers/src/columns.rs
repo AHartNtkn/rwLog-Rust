@@ -54,7 +54,7 @@ pub(crate) enum JoinAction {
     Done,
 }
 
-fn read_at<T: Copy>(items: &[T], index: usize) -> Option<T> {
+pub(crate) fn read_at<T: Copy>(items: &[T], index: usize) -> Option<T> {
     if index < items.len() {
         Some(items[index])
     } else {
