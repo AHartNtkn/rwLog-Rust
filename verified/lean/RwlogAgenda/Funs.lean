@@ -338,6 +338,20 @@ def completion.can_close
       else ok false
   else ok false
 
+/-- [rwlog_agenda::completion::component_input_ready]:
+    Source: 'agenda/src/completion.rs', lines 40:0-42:1
+    Visibility: public -/
+def completion.component_input_ready
+  (closed : Bool) (row_work : Std.Usize) (cursor : Std.Usize)
+  (rows : Std.Usize) :
+  Result Bool
+  := do
+  if cursor = rows
+  then if closed
+       then ok true
+       else ok (row_work = 0#usize)
+  else ok false
+
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
     Source: 'agenda/src/lib.rs', lines 91:4-98:5
     Visibility: public -/
@@ -398,7 +412,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::query_lifecycle]:
-    Source: 'agenda/src/completion.rs', lines 39:0-51:1
+    Source: 'agenda/src/completion.rs', lines 45:0-57:1
     Visibility: public -/
 def completion.query_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -415,6 +429,130 @@ def completion.query_lifecycle
   | Lifecycle.Complete => ok Lifecycle.Complete
   | Lifecycle.Failed => ok Lifecycle.Failed
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::completion::begin_component]:
+    Source: 'agenda/src/completion.rs', lines 91:0-113:1
+    Visibility: public -/
+def completion.begin_component
+  {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
+  (graph : Graph) (root : Std.Usize) (stamp : Std.U64) :
+  Result ((core.result.Result completion.ComponentProbe
+    completion.ComponentError) × Graph)
+  := do
+  let (b, next) ← ComponentGraphInst.reserve (alloc.vec.Vec.new Std.Usize)
+  if b
+  then
+    let (r, graph1) ← ComponentGraphInst.stamp graph root stamp
+    match r with
+    | core.result.Result.Ok b1 =>
+      if b1
+      then
+        let next1 ← alloc.vec.Vec.push next root
+        ok (core.result.Result.Ok
+          { root, stamp, next := next1, dirty := false }, graph1)
+      else
+        ok (core.result.Result.Err completion.ComponentError.Invalid, graph1)
+    | core.result.Result.Err error => ok (core.result.Result.Err error, graph1)
+  else ok (core.result.Result.Err completion.ComponentError.Capacity, graph)
+
+/-- [rwlog_agenda::completion::note_row_work]:
+    Source: 'agenda/src/completion.rs', lines 115:0-119:1
+    Visibility: public -/
+def completion.note_row_work
+  (probe : completion.ComponentProbe) (marked : Std.U64) :
+  Result completion.ComponentProbe
+  := do
+  if marked = probe.stamp
+  then ok { probe with dirty := true }
+  else ok probe
+
+/-- [rwlog_agenda::completion::discover]:
+    Source: 'agenda/src/completion.rs', lines 121:0-140:1 -/
+def completion.discover
+  {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
+  (graph : Graph) (probe : completion.ComponentProbe)
+  (dependency : Option Std.Usize) :
+  Result ((core.result.Result Unit completion.ComponentError) × Graph ×
+    completion.ComponentProbe)
+  := do
+  match dependency with
+  | none => ok (core.result.Result.Ok (), graph, probe)
+  | some source =>
+    let (r, graph1) ← ComponentGraphInst.stamp graph source probe.stamp
+    match r with
+    | core.result.Result.Ok b =>
+      if b
+      then
+        let i := alloc.vec.Vec.len probe.next
+        if i = core.num.Usize.MAX
+        then
+          ok (core.result.Result.Err completion.ComponentError.Capacity,
+            graph1, probe)
+        else
+          let (b1, v) ← ComponentGraphInst.reserve probe.next
+          if b1
+          then
+            let v1 ← alloc.vec.Vec.push v source
+            ok (core.result.Result.Ok (), graph1, { probe with next := v1 })
+          else
+            ok (core.result.Result.Err completion.ComponentError.Capacity,
+              graph1, { probe with next := v })
+      else ok (core.result.Result.Ok (), graph1, probe)
+    | core.result.Result.Err error =>
+      ok (core.result.Result.Err error, graph1, probe)
+
+/-- [rwlog_agenda::completion::service_component]:
+    Source: 'agenda/src/completion.rs', lines 144:0-170:1
+    Visibility: public -/
+def completion.service_component
+  {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
+  (graph : Graph) (probe : completion.ComponentProbe) :
+  Result ((core.result.Result completion.ProbeResult completion.ComponentError)
+    × Graph × completion.ComponentProbe)
+  := do
+  if probe.dirty
+  then
+    ok (core.result.Result.Ok (completion.ProbeResult.Retry probe.root), graph,
+      probe)
+  else
+    let (o, v) ← ComponentGraphInst.pop probe.next
+    match o with
+    | none =>
+      ok (core.result.Result.Err completion.ComponentError.Invalid, graph,
+        { probe with next := v })
+    | some node =>
+      let r ← ComponentGraphInst.quiet_dependencies graph node
+      match r with
+      | core.result.Result.Ok o1 =>
+        match o1 with
+        | none =>
+          ok (core.result.Result.Ok (completion.ProbeResult.Busy probe.root),
+            graph, { probe with next := v })
+        | some dependencies =>
+          let (left, right) := dependencies
+          let (r1, graph1, probe1) ←
+            completion.discover ComponentGraphInst graph
+              { probe with next := v } left
+          match r1 with
+          | core.result.Result.Ok _ =>
+            let (r2, graph2, probe2) ←
+              completion.discover ComponentGraphInst graph1 probe1 right
+            match r2 with
+            | core.result.Result.Ok _ =>
+              let b ← alloc.vec.Vec.is_empty probe2.next
+              if b
+              then
+                ok (core.result.Result.Ok (completion.ProbeResult.Sealed
+                  probe2.root), graph2, probe2)
+              else
+                ok (core.result.Result.Ok completion.ProbeResult.Pending,
+                  graph2, probe2)
+            | core.result.Result.Err error =>
+              ok (core.result.Result.Err error, graph2, probe2)
+          | core.result.Result.Err error =>
+            ok (core.result.Result.Err error, graph1, probe1)
+      | core.result.Result.Err error =>
+        ok (core.result.Result.Err error, graph, { probe with next := v })
 
 /-- [rwlog_agenda::consume_cursor]:
     Source: 'agenda/src/lib.rs', lines 19:0-29:1

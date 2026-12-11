@@ -107,7 +107,8 @@ for kernel in "${kernels[@]}"; do
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::offer queue::pulse checked_lifecycle \
-      completion::input_progress completion::can_close completion::query_lifecycle \
+      completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready \
+      completion::begin_component completion::service_component completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::publish_leaf \
       registry::demand \

@@ -4,7 +4,11 @@ use crate::join_index::{Candidates, HeadIndex, HeadKey, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
-use rwlog_agenda::completion::{can_close, input_progress, query_lifecycle, InputProgress};
+use rwlog_agenda::completion::{
+    begin_component, can_close, component_input_ready, input_progress, note_row_work,
+    query_lifecycle, service_component, ComponentError, ComponentGraph, ComponentProbe,
+    InputProgress, ProbeResult,
+};
 use rwlog_agenda::delivery::{
     consume_payload, register_active, service_wake, DeliveryError, DeliveryWork,
     Publication as Published, Reader,
@@ -35,6 +39,15 @@ impl From<DeliveryError> for EngineError {
         match error {
             DeliveryError::Invalid => Self::InvalidTask,
             DeliveryError::Capacity => Self::Capacity,
+        }
+    }
+}
+
+impl From<ComponentError> for EngineError {
+    fn from(error: ComponentError) -> Self {
+        match error {
+            ComponentError::Invalid => Self::InvalidTask,
+            ComponentError::Capacity => Self::Capacity,
         }
     }
 }
@@ -126,6 +139,23 @@ enum Inputs {
     Join([Input; 2]),
 }
 
+impl Inputs {
+    fn readers(self) -> [Option<Input>; 2] {
+        match self {
+            Self::Independent => [None, None],
+            Self::Forward(inputs) => inputs,
+            Self::Join([left, right]) => [Some(left), Some(right)],
+        }
+    }
+}
+
+struct ReaderFrontier {
+    closed: bool,
+    row_work: usize,
+    cursor: usize,
+    rows: usize,
+}
+
 /// Exact parameters of a popped agenda entry. A publication entry retains
 /// the same immutable candidate as the actual dispatch.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -164,6 +194,10 @@ pub(crate) enum TaskTag {
         next: usize,
         limit: usize,
     },
+    StartClosure {
+        node: usize,
+    },
+    ResumeClosure,
     #[cfg(test)]
     Join {
         target: usize,
@@ -197,6 +231,7 @@ pub(crate) enum StepEffect {
         armed: bool,
     },
     NotifiedClose,
+    CheckedClosure,
     Consumed {
         row: RowId,
         reader: usize,
@@ -230,6 +265,8 @@ struct Table {
     inputs: Inputs,
     row_work: usize,
     closed: bool,
+    closure_requested: bool,
+    closure_mark: u64,
     rows: AnswerFamily,
     index: RowIndex,
     readers: Vec<Reader<Consumer>>,
@@ -246,6 +283,8 @@ impl Table {
             inputs: Inputs::Independent,
             row_work: 0,
             closed: false,
+            closure_requested: false,
+            closure_mark: 0,
             rows: Vec::new(),
             index: RowIndex::default(),
             readers: Vec::new(),
@@ -370,6 +409,7 @@ pub struct Engine {
     table_ids: HashMap<Demand, usize>,
     tables: Vec<Table>,
     pending: VecDeque<Ticketed<Work>>,
+    closure_probe: Option<ComponentProbe>,
     first_ticket: u64,
     next_ticket: u64,
     outstanding: Outstanding,
@@ -421,6 +461,42 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
     }
 }
 
+impl ComponentGraph for Engine {
+    fn quiet_dependencies(
+        &self,
+        node: usize,
+    ) -> Result<Option<(Option<usize>, Option<usize>)>, ComponentError> {
+        let table = self.tables.get(node).ok_or(ComponentError::Invalid)?;
+        if table.closed {
+            Ok(Some((None, None)))
+        } else if table.row_work != 0 {
+            Ok(None)
+        } else {
+            self.quiet_sources(table.inputs)
+                .map(|sources| sources.map(|[first, second]| (first, second)))
+                .map_err(|_| ComponentError::Invalid)
+        }
+    }
+
+    fn stamp(&mut self, node: usize, stamp: u64) -> Result<bool, ComponentError> {
+        let table = self.tables.get_mut(node).ok_or(ComponentError::Invalid)?;
+        if table.closure_mark == stamp {
+            Ok(false)
+        } else {
+            table.closure_mark = stamp;
+            Ok(true)
+        }
+    }
+
+    fn reserve(work: &mut Vec<usize>) -> bool {
+        work.try_reserve(1).is_ok()
+    }
+
+    fn pop(work: &mut Vec<usize>) -> Option<usize> {
+        work.pop()
+    }
+}
+
 impl Engine {
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
         let root = plan.root;
@@ -431,6 +507,7 @@ impl Engine {
             table_ids: HashMap::new(),
             tables: Vec::new(),
             pending: VecDeque::new(),
+            closure_probe: None,
             first_ticket: 0,
             next_ticket: 0,
             outstanding: Outstanding::default(),
@@ -537,43 +614,72 @@ impl Engine {
         self.next_ticket =
             schedule(&mut self.pending, self.next_ticket, work).ok_or(EngineError::Capacity)?;
         if let Some((node, owed)) = producer {
-            self.tables[node].row_work = owed;
+            let table = &mut self.tables[node];
+            table.row_work = owed;
+            if let Some(probe) = &mut self.closure_probe {
+                note_row_work(probe, table.closure_mark);
+            }
         }
         Ok(())
+    }
+
+    fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, EngineError> {
+        let table = self
+            .tables
+            .get(input.source)
+            .ok_or(EngineError::InvalidTask)?;
+        let reader = table
+            .readers
+            .get(input.reader)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(ReaderFrontier {
+            closed: table.closed,
+            row_work: table.row_work,
+            cursor: reader.next,
+            rows: table.rows.len(),
+        })
     }
 
     fn read_progress(&self, input: Option<Input>) -> Result<InputProgress, EngineError> {
         let Some(input) = input else {
             return Ok(InputProgress::Drained);
         };
-        let table = self
-            .tables
-            .get(input.source)
-            .ok_or(EngineError::InvalidTask)?;
-        let cursor = table
-            .readers
-            .get(input.reader)
-            .ok_or(EngineError::InvalidTask)?;
-        Ok(input_progress(table.closed, cursor.next, table.rows.len()))
+        let frontier = self.reader_frontier(input)?;
+        Ok(input_progress(
+            frontier.closed,
+            frontier.cursor,
+            frontier.rows,
+        ))
     }
 
-    fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
-        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-        if table.closed || table.row_work != 0 {
-            return Ok(());
+    fn quiet_sources(&self, inputs: Inputs) -> Result<Option<[Option<usize>; 2]>, EngineError> {
+        let mut open = [None; 2];
+        for (source, input) in open.iter_mut().zip(inputs.readers()) {
+            if let Some(input) = input {
+                let frontier = self.reader_frontier(input)?;
+                if !component_input_ready(
+                    frontier.closed,
+                    frontier.row_work,
+                    frontier.cursor,
+                    frontier.rows,
+                ) {
+                    return Ok(None);
+                }
+                if !frontier.closed {
+                    *source = Some(input.source);
+                }
+            }
         }
-        let (join, left, right) = match table.inputs {
-            Inputs::Independent => (false, None, None),
-            Inputs::Forward([left, right]) => (false, left, right),
-            Inputs::Join([left, right]) => (true, Some(left), Some(right)),
-        };
-        let left = self.read_progress(left)?;
-        let right = self.read_progress(right)?;
-        if !can_close(table.row_work, join, left, right) {
+        Ok(Some(open))
+    }
+
+    fn seal_table(&mut self, node: usize) -> Result<(), EngineError> {
+        let table = &mut self.tables[node];
+        if table.closed {
             return Ok(());
         }
         let limit = table.readers.len();
-        self.tables[node].closed = true;
+        table.closed = true;
         if limit != 0 {
             self.enqueue(TaskTag::CloseReaders {
                 source: node,
@@ -582,6 +688,61 @@ impl Engine {
             })?;
         }
         Ok(())
+    }
+
+    fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
+        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
+        if table.closed || table.row_work != 0 {
+            return Ok(());
+        }
+        let [left, right] = table.inputs.readers();
+        let join = matches!(table.inputs, Inputs::Join(_));
+        let left = self.read_progress(left)?;
+        let right = self.read_progress(right)?;
+        if can_close(table.row_work, join, left, right) {
+            return self.seal_table(node);
+        }
+        if !table.closure_requested && self.quiet_sources(table.inputs)?.is_some() {
+            self.enqueue(TaskTag::StartClosure { node })?;
+            self.tables[node].closure_requested = true;
+        }
+        Ok(())
+    }
+
+    fn start_closure(&mut self, node: usize) -> Result<StepEffect, EngineError> {
+        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
+        if table.closed || table.row_work != 0 {
+            self.tables[node].closure_requested = false;
+        } else if self.closure_probe.is_some() {
+            self.enqueue(TaskTag::StartClosure { node })?;
+        } else {
+            // The ticket just consumed supplies a fresh stamp for the entire walk.
+            // Tables remember their last stamp without needing a clearing pass.
+            let stamp = self.first_ticket;
+            self.closure_probe = Some(begin_component(self, node, stamp)?);
+            return self.resume_closure();
+        }
+        Ok(StepEffect::CheckedClosure)
+    }
+
+    fn resume_closure(&mut self) -> Result<StepEffect, EngineError> {
+        let mut probe = self.closure_probe.take().ok_or(EngineError::InvalidTask)?;
+        match service_component(self, &mut probe)? {
+            ProbeResult::Pending => {
+                self.enqueue(TaskTag::ResumeClosure)?;
+                self.closure_probe = Some(probe);
+            }
+            ProbeResult::Retry(root) => {
+                self.tables[root].closure_requested = false;
+                self.try_close(root)?;
+            }
+            ProbeResult::Busy(root) => self.tables[root].closure_requested = false,
+            ProbeResult::Sealed(root) => {
+                self.tables[root].closure_requested = false;
+                self.seal_table(root)?;
+            }
+        }
+        Ok(StepEffect::CheckedClosure)
     }
 
     /// Each notice rechecks one registered consumer at the closed frontier.
@@ -1172,6 +1333,8 @@ impl Engine {
                     next,
                     limit,
                 } => self.close_readers(source, next, limit),
+                TaskTag::StartClosure { node } => self.start_closure(node),
+                TaskTag::ResumeClosure => self.resume_closure(),
                 #[cfg(test)]
                 TaskTag::Publish { .. }
                 | TaskTag::Kernel { .. }

@@ -122,6 +122,47 @@ structure Outstanding where
   reductions : Std.Usize
   publications : Std.Usize
 
+/-- [rwlog_agenda::completion::ComponentError]
+    Source: 'agenda/src/completion.rs', lines 59:0-62:1
+    Visibility: public -/
+@[discriminant isize]
+inductive completion.ComponentError where
+| Invalid : completion.ComponentError
+| Capacity : completion.ComponentError
+
+/-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
+    Source: 'agenda/src/completion.rs', lines 66:0-74:1
+    Visibility: public -/
+structure completion.ComponentGraph (Self : Type _) where
+  quiet_dependencies : Self → Std.Usize → Result (core.result.Result
+    (Option ((Option Std.Usize) × (Option Std.Usize)))
+    completion.ComponentError)
+  stamp : Self → Std.Usize → Std.U64 → Result ((core.result.Result Bool
+    completion.ComponentError) × Self)
+  reserve : alloc.vec.Vec Std.Usize → Result (Bool × (alloc.vec.Vec
+    Std.Usize))
+  pop : alloc.vec.Vec Std.Usize → Result ((Option Std.Usize) ×
+    (alloc.vec.Vec Std.Usize))
+
+/-- [rwlog_agenda::completion::ComponentProbe]
+    Source: 'agenda/src/completion.rs', lines 76:0-81:1
+    Visibility: public -/
+structure completion.ComponentProbe where
+  root : Std.Usize
+  stamp : Std.U64
+  next : alloc.vec.Vec Std.Usize
+  dirty : Bool
+
+/-- [rwlog_agenda::completion::ProbeResult]
+    Source: 'agenda/src/completion.rs', lines 83:0-88:1
+    Visibility: public -/
+@[discriminant isize]
+inductive completion.ProbeResult where
+| Pending : completion.ProbeResult
+| Retry : Std.Usize → completion.ProbeResult
+| Busy : Std.Usize → completion.ProbeResult
+| Sealed : Std.Usize → completion.ProbeResult
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 7:0-10:1
     Visibility: public -/

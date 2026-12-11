@@ -129,6 +129,24 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.service_of_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_of_pulse
 
+/-- info: 'RwLogVerified.RuntimeComponent.input_ready_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.input_ready_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.begin_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.begin_component_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.service_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.service_component_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.Visited.ledger' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.Visited.ledger
+
+/-- info: 'RwLogVerified.RuntimeComponent.watched_work_invalidates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.watched_work_invalidates
+
+/-- info: 'RwLog.Runtime.ScopedEngineCorrect.component_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.component_exact
+
 /-- info: 'RwLogVerified.RuntimeCompletion.input_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.input_progress_spec
 

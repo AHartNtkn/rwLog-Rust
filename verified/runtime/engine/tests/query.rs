@@ -241,6 +241,31 @@ fn a_nested_join_closes_when_one_operand_finishes_empty() {
 }
 
 #[test]
+fn an_unseeded_recursive_operand_closes_while_its_sibling_keeps_growing() {
+    let x = SourceTerm::Var(0);
+    let grow = union(
+        pair("seed", "zero"),
+        seq(call("grow"), span(x.clone(), app("s", x))),
+    );
+    let program = SourceProgram {
+        defs: vec![
+            ("grow".into(), grow),
+            ("cycle_a".into(), call("cycle_b")),
+            ("cycle_b".into(), call("cycle_a")),
+        ],
+        ..SourceProgram::default()
+    };
+    let goal = Expr::And(
+        Box::new(Expr::Conv(Box::new(call("cycle_a")))),
+        Box::new(call("grow")),
+    );
+
+    let mut query = start(program, goal, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert!(query.answers().is_empty());
+}
+
+#[test]
 fn incompatible_constructor_heads_close_before_opening_an_infinite_tail() {
     let x = SourceTerm::Var(0);
     let grow = "grow";
