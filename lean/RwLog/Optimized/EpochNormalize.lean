@@ -633,6 +633,46 @@ private theorem mkAnd_calls {p q r : List Rel} (h : mkAnd p q = some r) :
   · cases h
     rfl
 
+/-- A ground witness survives a product join, with its store and the call occurrences of both factors. -/
+theorem joinSeq_witness (ρ : Name → GRel) {p q : List Rel} {x : GTerm × GTerm × GStore}
+    (witness : x ∈ (denote ρ (toRel p)).comp (denote ρ (toRel q))) :
+    ∃ r, joinSeq p q = some r ∧ x ∈ denote ρ (toRel r) ∧
+      (toRel r).calls = (toRel p).calls ++ (toRel q).calls := by
+  unfold joinSeq
+  split
+  · rename_i a b tail last
+    have shape : p = p.dropLast ++ [.span a] := (List.dropLast_append_getLast? _ last).symm
+    have associated : x ∈ (denote ρ (toRel p.dropLast)).comp ((a.den.comp b.den).comp (denote ρ (toRel tail))) := by
+      rw [show denote ρ (toRel p) = (denote ρ (toRel p.dropLast)).comp a.den by
+        conv_lhs => rw [shape]
+        exact denote_toRel_snoc ρ _ _, denote_toRel_cons] at witness
+      simpa only [denote, GRel.comp_assoc] using witness
+    have nonempty := GRel.comp_nonempty_left (GRel.comp_nonempty_right (show _ from ⟨x, associated⟩))
+    obtain ⟨c, fused, den⟩ := compose_isSome nonempty
+    refine ⟨p.dropLast ++ .span c :: tail, by simp [fused], ?_, joinSeq_calls ?_⟩
+    · rw [denote_toRel_append, denote_toRel_cons]
+      simpa only [denote, den] using associated
+    · unfold joinSeq
+      simp [last, fused]
+  · refine ⟨_, rfl, ?_, ?_⟩
+    · rwa [denote_toRel_append]
+    · simp [toRel_calls]
+
+/-- A ground witness survives a product meet, with its store and the call occurrences of both factors. -/
+theorem mkAnd_witness (ρ : Name → GRel) {p q : List Rel} {x : GTerm × GTerm × GStore}
+    (witness : x ∈ (denote ρ (toRel p)).meet (denote ρ (toRel q))) :
+    ∃ r, mkAnd p q = some r ∧ x ∈ denote ρ (toRel r) ∧
+      (toRel r).calls = (toRel p).calls ++ (toRel q).calls := by
+  unfold mkAnd
+  split
+  · rename_i a b
+    change x ∈ a.den.meet b.den at witness
+    obtain ⟨c, fused, den⟩ := meet_isSome ⟨x, witness⟩
+    refine ⟨[.span c], by simp [fused], ?_, rfl⟩
+    change x ∈ c.den
+    rwa [den]
+  · exact ⟨[.and (toRel p) (toRel q)], rfl, witness, rfl⟩
+
 private theorem eq_single_span_of_joinSeq {p q r : List Rel}
     (h : joinSeq p q = some r)
     (left : (toRel p).calls = [] → ∃ a, p = [.span a])

@@ -44,3 +44,9 @@ import RwLog
 
 /-- info: 'RwLog.Runtime.OpenCalls.exact_of_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.OpenCalls.exact_of_empty
+
+/-- info: 'RwLog.Runtime.OpenCalls.reference_final_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.OpenCalls.reference_final_refutes
+
+/-- info: 'RwLog.Runtime.OpenCalls.reference_final_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.OpenCalls.reference_final_exact
