@@ -1797,8 +1797,59 @@ def interning.intern_node
     ok (handle, nodes1, index1)
   | some existing => ok (existing, nodes, index)
 
+/-- [rwlog_graph::interning::scope_width]:
+    Source: 'graph/src/interning.rs', lines 29:0-40:1 -/
+def interning.scope_width
+  (widths : Slice (Option Std.Usize)) (node : rwlog_term.view.Node) :
+  Result (Option Std.Usize)
+  := do
+  match node with
+  | rwlog_term.view.Node.Var slot => ok (Usize.checked_add slot 1#usize)
+  | rwlog_term.view.Node.Sym _ => ok (some 0#usize)
+  | rwlog_term.view.Node.App left right =>
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) widths left
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+        Std.Usize)) widths right
+    match o with
+    | none => ok none
+    | some o2 =>
+      match o1 with
+      | none => ok none
+      | some o3 =>
+        match o2 with
+        | none => ok none
+        | some left1 =>
+          match o3 with
+          | none => ok none
+          | some right1 => if left1 < right1
+                           then ok o3
+                           else ok o2
+
+/-- [rwlog_graph::interning::intern_scoped]:
+    Source: 'graph/src/interning.rs', lines 42:0-55:1 -/
+def interning.intern_scoped
+  {I : Type _} (NodeIndexInst : interning.NodeIndex I)
+  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
+  (widths : alloc.vec.Vec (Option Std.Usize)) (node : rwlog_term.view.Node) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I ×
+    (alloc.vec.Vec (Option Std.Usize)))
+  := do
+  let previous := alloc.vec.Vec.len nodes
+  let (id, nodes1, index1) ←
+    interning.intern_node NodeIndexInst nodes index node
+  if id = previous
+  then
+    let s := alloc.vec.Vec.deref widths
+    let width ← interning.scope_width s node
+    let widths1 ← alloc.vec.Vec.push widths width
+    ok (id, nodes1, index1, widths1)
+  else ok (id, nodes1, index1, widths)
+
 /-- [rwlog_graph::interning::intern_name]:
-    Source: 'graph/src/interning.rs', lines 36:0-48:1 -/
+    Source: 'graph/src/interning.rs', lines 64:0-76:1 -/
 def interning.intern_name
   {K : Type _} {I : Type _} (SymbolIndexInst : interning.SymbolIndex I K)
   (names : alloc.vec.Vec K) (index : I) (spelling : Str) :

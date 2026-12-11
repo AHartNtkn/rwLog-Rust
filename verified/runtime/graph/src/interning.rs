@@ -26,6 +26,34 @@ pub(crate) fn intern_node<I: NodeIndex>(
     handle
 }
 
+fn scope_width(widths: &[Option<usize>], node: Node) -> Option<usize> {
+    match node {
+        Node::Var(slot) => slot.checked_add(1),
+        Node::Sym(_) => Some(0),
+        Node::App(left, right) => match (widths.get(left), widths.get(right)) {
+            (Some(&Some(left)), Some(&Some(right))) => {
+                Some(if left < right { right } else { left })
+            }
+            _ => None,
+        },
+    }
+}
+
+pub(crate) fn intern_scoped<I: NodeIndex>(
+    nodes: &mut Vec<Node>,
+    index: &mut I,
+    widths: &mut Vec<Option<usize>>,
+    node: Node,
+) -> TermId {
+    let previous = nodes.len();
+    let id = intern_node(nodes, index, node);
+    if id == previous {
+        let width = scope_width(widths, node);
+        widths.push(width);
+    }
+    id
+}
+
 pub(crate) trait SymbolIndex<K> {
     fn find_symbol(&self, name: &str) -> Option<usize>;
     fn allocate_symbol(name: &str) -> K;

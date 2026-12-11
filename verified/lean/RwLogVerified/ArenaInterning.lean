@@ -164,7 +164,8 @@ theorem intern_node_spec {S : Type} (ops : interning.NodeIndex S)
     interning.intern_node ops nodes state node ⦃ out =>
       IndexAt id out.2.1.val (lookup out.2.2) ∧ Ranked out.2.1.val ∧
         out.2.1.val[out.1.val]? = some node ∧ nodes.val <+: out.2.1.val ∧
-        out.2.1.val.length = nodes.val.length + (if (lookup state node).isSome then 0 else 1) ⦄ := by
+        out.2.1.val.length = nodes.val.length + (if (lookup state node).isSome then 0 else 1) ∧
+        out.2.1.val = if out.1.val = nodes.val.length then nodes.val ++ [node] else nodes.val ⦄ := by
   unfold interning.intern_node
   step with exactOps.read state node as ⟨found, same⟩
   cases seen : found with
@@ -172,7 +173,8 @@ theorem intern_node_spec {S : Type} (ops : interning.NodeIndex S)
     have read := (known node id).mp (same.symm.trans seen)
     have stored : nodes.val[id.val]? = some node := by simpa using read
     rw [← same, seen]
-    exact (WP.spec_ok _).mpr ⟨known, ranked, stored, ⟨[], by simp⟩, by simp⟩
+    have before := (List.getElem?_eq_some_iff.mp stored).1
+    exact (WP.spec_ok _).mpr ⟨known, ranked, stored, ⟨[], by simp⟩, by simp, by simp [Nat.ne_of_lt before]⟩
   | none =>
     have missing := same.symm.trans seen
     apply WP.spec_bind (checks_children_spec nodes node children)
@@ -186,9 +188,130 @@ theorem intern_node_spec {S : Type} (ops : interning.NodeIndex S)
     have stored : nextNodes.val[handle.val]? = some node := by
       have hit := (indexed node handle).mp written.1
       simpa using hit
-    refine ⟨indexed, ?_, stored, ⟨_, appended.symm⟩, by simp [appended, missing]⟩
+    refine ⟨indexed, ?_, stored, ⟨_, appended.symm⟩, by simp [appended, missing], by simp [idAt, appended]⟩
     rw [appended]
     exact ranked.append node children
+
+def widthOf (widths : List (Option Usize)) : Node → Option Nat
+  | .Var slot => if slot.val < Usize.max then some (slot.val + 1) else none
+  | .Sym _ => some 0
+  | .App left right => do
+    let lhs ← widths[left.val]?.join
+    let rhs ← widths[right.val]?.join
+    some (max lhs.val rhs.val)
+
+private theorem slice_read (widths : Slice (Option Usize)) (id : Usize) :
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option Usize)) widths id =
+      ok (widths.val[id.val]?) := rfl
+
+theorem scope_width_spec (widths : Slice (Option Usize)) (node : Node) :
+    interning.scope_width widths node ⦃ out => out.map UScalar.val = widthOf widths.val node ⦄ := by
+  cases node with
+  | Var slot =>
+    unfold interning.scope_width
+    rw [WP.spec_ok]
+    have add := Usize.checked_add_bv_spec slot 1#usize
+    cases result : slot.checked_add 1#usize with
+    | none =>
+      rw [result] at add
+      have overflow : ¬slot.val < Usize.max := by scalar_tac
+      simp [widthOf, overflow]
+    | some bound =>
+      rw [result] at add
+      have fits : slot.val < Usize.max := by scalar_tac
+      have oneMore : bound.val = slot.val + 1 := by scalar_tac
+      simp [widthOf, fits, oneMore]
+  | Sym _ => exact (WP.spec_ok _).mpr rfl
+  | App left right =>
+    simp only [interning.scope_width, slice_read, Std.bind_ok]
+    cases lhs : widths.val[left.val]? with
+    | none => simp [widthOf, lhs, WP.spec_ok]
+    | some lhsValue =>
+      cases rhs : widths.val[right.val]? with
+      | none => cases lhsValue <;> simp [widthOf, lhs, rhs, WP.spec_ok]
+      | some rhsValue =>
+        cases lhsValue <;> cases rhsValue <;> try simp [widthOf, lhs, rhs, WP.spec_ok]
+        rename_i x y
+        by_cases smaller : x.val < y.val
+        · have lt : x.val ≤ y.val := by scalar_tac
+          simp [smaller, max_eq_right lt, WP.spec_ok]
+        · have ge : y.val ≤ x.val := by scalar_tac
+          simp [smaller, max_eq_left ge, WP.spec_ok]
+
+structure WidthIndex (nodes : List Node) (widths : List (Option Usize)) : Prop where
+  aligned : widths.length = nodes.length
+  exact : ∀ (id : Nat) node, nodes[id]? = some node →
+    widths[id]?.join.map UScalar.val = widthOf widths node
+
+private theorem width_of_append {widths : List (Option Usize)} {node : Node}
+    (children : ChildrenBefore node widths.length) (bound : Option Usize) :
+    widthOf (widths ++ [bound]) node = widthOf widths node := by
+  cases node with
+  | Var _ | Sym _ => rfl
+  | App left right =>
+    obtain ⟨first, last⟩ := children
+    simp only [widthOf, List.getElem?_append_left first, List.getElem?_append_left last]
+
+theorem WidthIndex.append {nodes : List Node} {widths : List (Option Usize)}
+    (known : WidthIndex nodes widths) (ranked : Ranked nodes) (node : Node)
+    (children : ChildrenBefore node nodes.length) (bound : Option Usize)
+    (exactWidth : bound.map UScalar.val = widthOf widths node) :
+    WidthIndex (nodes ++ [node]) (widths ++ [bound]) := by
+  refine ⟨by simp [known.aligned], ?_⟩
+  intro position read found
+  rw [optional_append nodes node] at found
+  rw [optional_append widths bound, known.aligned]
+  by_cases endpoint : position = nodes.length
+  · simp only [endpoint, ite_true] at found ⊢
+    obtain rfl := Option.some.inj found
+    rw [width_of_append (known.aligned.symm ▸ children)]
+    exact exactWidth
+  · simp only [endpoint, ite_false] at found ⊢
+    have older := ranked position read found
+    have inBounds := (List.getElem?_eq_some_iff.mp found).1
+    have ready : ChildrenBefore read widths.length := by
+      rw [known.aligned]
+      cases read with
+      | Var _ | Sym _ => trivial
+      | App _ _ =>
+        exact ⟨Nat.lt_trans older.1 inBounds, Nat.lt_trans older.2 inBounds⟩
+    rw [width_of_append ready, known.exact position read found]
+
+/-- Interning publishes the scope width under the same handle as the term.
+A cache hit keeps the entire scope-width index. -/
+theorem intern_scoped_spec {S : Type} (ops : interning.NodeIndex S)
+    (lookup : S → Node → Option Usize) (exactOps : ExactNodeIndex ops lookup)
+    (state : S) (nodes : Vec Node) (widths : Vec (Option Usize)) (node : Node)
+    (known : IndexAt id nodes.val (lookup state)) (widthAt : WidthIndex nodes.val widths.val)
+    (ranked : Ranked nodes.val) (children : ChildrenBefore node nodes.val.length)
+    (room : lookup state node = none → nodes.val.length < Usize.max) :
+    interning.intern_scoped ops nodes state widths node ⦃ (code, stored, index, updated) =>
+      IndexAt id stored.val (lookup index) ∧ Ranked stored.val ∧
+        stored.val[code.val]? = some node ∧ nodes.val <+: stored.val ∧
+        stored.val.length = nodes.val.length + (if (lookup state node).isSome then 0 else 1) ∧
+        WidthIndex stored.val updated.val ⦄ := by
+  unfold interning.intern_scoped
+  step with intern_node_spec ops lookup exactOps state nodes node known ranked children room
+    as ⟨code, stored, index, indexed, ordered, atCode, oldPrefix, lengthEq, contents⟩
+  split
+  · rename_i issued
+    have atEnd : code.val = nodes.val.length := by simpa [Vec.len_val] using congrArg UScalar.val issued
+    rw [ite_eq_left atEnd] at contents
+    have capacity := stored.property
+    have space : widths.val.length < Usize.max := by
+      rw [widthAt.aligned]
+      rw [contents, List.length_append, List.length_singleton] at capacity
+      omega
+    step with scope_width_spec widths.deref node as ⟨bound, exactWidth⟩
+    step with Vec.push_spec widths bound space as ⟨updated, written⟩
+    refine ⟨indexed, ordered, atCode, oldPrefix, lengthEq, ?_⟩
+    rw [contents, written]
+    exact widthAt.append ranked node children bound (by simpa [Vec.deref] using exactWidth)
+  · rename_i existing
+    have notEnd : code.val ≠ nodes.val.length := fun same =>
+      existing (UScalar.val_eq_imp _ _ (by simpa [Vec.len_val] using same))
+    rw [ite_eq_right notEnd] at contents
+    exact (WP.spec_ok _).mpr ⟨indexed, ordered, atCode, oldPrefix, lengthEq, by rw [contents]; exact widthAt⟩
 
 /-- Decode an issued symbol using the final symbol table, which may include later appends. -/
 theorem symbol_of_prefix {K : Type} (decode : K → Sym) {before after : List K} (ext : before <+: after)

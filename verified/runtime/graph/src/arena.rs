@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rwlog_term::{Node, TermId};
 
-use crate::interning::{intern_name, intern_node, NodeIndex, SymbolIndex};
+use crate::interning::{intern_name, intern_scoped, NodeIndex, SymbolIndex};
 use crate::sort_lowering::SymbolSink;
 
 pub type SymbolId = usize;
@@ -13,6 +13,7 @@ pub type SymbolId = usize;
 #[derive(Debug, Default)]
 pub struct Arena {
     nodes: Vec<Node>,
+    widths: Vec<Option<usize>>,
     ids: HashMap<Node, TermId>,
     symbols: Vec<Arc<str>>,
     symbol_ids: HashMap<Arc<str>, SymbolId>,
@@ -57,7 +58,12 @@ impl Arena {
 
     /// Intern a syntactic term. An application uses already allocated child handles.
     pub fn intern(&mut self, node: Node) -> TermId {
-        intern_node(&mut self.nodes, &mut self.ids, node)
+        intern_scoped(&mut self.nodes, &mut self.ids, &mut self.widths, node)
+    }
+
+    /// The least dense binding width that can address every slot in this term.
+    pub fn scope_width(&self, term: TermId) -> Option<usize> {
+        self.widths.get(term).copied().flatten()
     }
 
     pub fn intern_symbol(&mut self, name: &str) -> SymbolId {

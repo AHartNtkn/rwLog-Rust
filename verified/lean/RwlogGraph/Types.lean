@@ -286,7 +286,7 @@ structure interning.NodeIndex (Self : Type _) where
   record_node : Self → rwlog_term.view.Node → Std.Usize → Result Self
 
 /-- Trait declaration: [rwlog_graph::interning::SymbolIndex]
-    Source: 'graph/src/interning.rs', lines 29:0-34:1 -/
+    Source: 'graph/src/interning.rs', lines 57:0-62:1 -/
 structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   find_symbol : Self → Str → Result (Option Std.Usize)
   allocate_symbol : Str → Result K

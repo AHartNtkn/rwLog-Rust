@@ -362,3 +362,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeProducer.accounted_close_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.accounted_close_exact
+
+/-- info: 'RwLogVerified.ArenaInterning.intern_scoped_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ArenaInterning.intern_scoped_spec
+
+/-- info: 'RwLogVerified.GraphArenaStorage.width_covers_pattern' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphArenaStorage.width_covers_pattern

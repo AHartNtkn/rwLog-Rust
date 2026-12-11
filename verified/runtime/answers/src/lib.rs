@@ -203,10 +203,6 @@ impl Reifier {
         }
     }
 
-    fn variable(&mut self, variable: usize, arena: &mut Arena) -> Result<TermId, AnswerError> {
-        reify_variable(&mut self.variables, variable, arena)
-    }
-
     fn step(&mut self, root: View, arena: &mut Arena) -> Result<Option<TermId>, AnswerError> {
         let mut store = ArenaReadStore {
             scope: &self.scope,
@@ -317,8 +313,6 @@ enum Primitive {
 enum TemplateStage {
     Scan,
     Columns,
-    Left,
-    Right(TermId),
 }
 
 struct Template {
@@ -328,7 +322,6 @@ struct Template {
     seen: HashSet<TermId>,
     seen_slots: HashSet<usize>,
     slots: BinaryHeap<Reverse<usize>>,
-    copy: Reifier,
     draft: Draft,
 }
 
@@ -341,7 +334,6 @@ impl Template {
             seen: HashSet::new(),
             seen_slots: HashSet::new(),
             slots: BinaryHeap::new(),
-            copy: Reifier::new(Scope::Template),
             draft: Draft::default(),
         }
     }
@@ -379,10 +371,7 @@ impl Template {
             }
             TemplateStage::Columns => {
                 if let Some(Reverse(slot)) = self.slots.pop() {
-                    let variable = match self.primitive {
-                        Primitive::Equation(..) => self.copy.variable(slot, arena)?,
-                        Primitive::Domain(_) => arena.intern(Node::Var(slot)),
-                    };
+                    let variable = arena.intern(Node::Var(slot));
                     push(&mut self.draft.terms.columns, (slot, at(variable, 0)))?;
                 } else {
                     match self.primitive {
@@ -393,26 +382,18 @@ impl Template {
                                 self.draft.terms,
                             )));
                         }
-                        Primitive::Equation(..) => self.stage = TemplateStage::Left,
+                        Primitive::Equation(left, right) => {
+                            // Lowering has already assigned local slots. Match the
+                            // original DAG directly in its recorded scope.
+                            let left_width =
+                                arena.scope_width(left).ok_or(AnswerError::Malformed)?;
+                            let right_width =
+                                arena.scope_width(right).ok_or(AnswerError::Malformed)?;
+                            self.draft.width = left_width.max(right_width);
+                            push(&mut self.draft.equations, (at(left, 0), at(right, 0)))?;
+                            return Ok(self.draft.next());
+                        }
                     }
-                }
-            }
-            TemplateStage::Left => {
-                let Primitive::Equation(left, _) = self.primitive else {
-                    return Err(AnswerError::Malformed);
-                };
-                if let Some(term) = self.copy.step(at(left, 0), arena)? {
-                    self.stage = TemplateStage::Right(term);
-                }
-            }
-            TemplateStage::Right(left) => {
-                let Primitive::Equation(_, right) = self.primitive else {
-                    return Err(AnswerError::Malformed);
-                };
-                if let Some(term) = self.copy.step(at(right, 0), arena)? {
-                    self.draft.width = self.copy.variables.len();
-                    push(&mut self.draft.equations, (at(left, 0), at(term, 0)))?;
-                    return Ok(self.draft.next());
                 }
             }
         }
@@ -693,13 +674,18 @@ mod tests {
     }
 
     #[test]
-    fn sparse_public_slots_are_compacted_and_bindings_read_back_as_shared_ids() {
+    fn an_equation_binds_in_its_compiled_scope_without_copying_its_template() {
         let mut arena = Arena::new();
-        let high = arena.intern(Node::Var(usize::MAX));
-        let value = atom(&mut arena, "a");
-        let answer = finished(AnswerJob::start_equation(high, value), &mut arena).unwrap();
+        let variable = arena.intern(Node::Var(19));
+        let f = atom(&mut arena, "f");
+        let a = atom(&mut arena, "a");
+        let left = app(&mut arena, f, variable);
+        let right = app(&mut arena, f, a);
+        let descriptors = arena.nodes().len();
+        let answer = finished(AnswerJob::start_equation(left, right), &mut arena).unwrap();
+        assert_eq!(arena.nodes().len(), descriptors);
         assert_eq!(answer.width, 0);
-        assert_eq!(answer.columns, vec![(usize::MAX, value)]);
+        assert_eq!(answer.columns, vec![(19, a)]);
     }
 
     #[test]
