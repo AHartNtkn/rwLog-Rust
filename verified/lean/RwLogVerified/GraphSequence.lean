@@ -1,4 +1,5 @@
 import RwLogVerified.GraphExprDriver
+import RwLog.Runtime.Inference
 
 /-! Composition grouping preserves the order of witnesses in the source
 chain. The Rust compiler chooses its association before graph lowering. -/
@@ -651,21 +652,44 @@ private theorem same_lookup {before after : List (Name × Rel)}
     · have different : ¬(callee == nextName) := by simpa only [← nameAgrees] using same
       simpa [List.lookup_cons, same, different] using prior
 
+def DefinitionsAgree (before after : Program) : Prop := List.Forall₂ (fun first next : Name × Rel =>
+  first.1 = next.1 ∧ ∀ M env, denoteAt M env first.2 = denoteAt M env next.2) before.defs after.defs
+
+private theorem grouped_step {before after : Program} (definitions : DefinitionsAgree before after)
+    (M : Interp) : before.stepAt M = after.stepAt M := by
+  apply DFunLike.ext
+  intro env
+  funext callee
+  exact same_lookup definitions callee M env
+
 /-- Grouping every definition preserves first-match lookup and the least
 fixed point in the original sort interpretation. -/
 theorem grouped_program_pairs {before after : Program} {source grouped : Rel}
-    (sorts : before.sorts = after.sorts)
-    (definitions : List.Forall₂ (fun first next : Name × Rel =>
-      first.1 = next.1 ∧ ∀ M env, denoteAt M env first.2 = denoteAt M env next.2) before.defs after.defs)
+    (sorts : before.sorts = after.sorts) (definitions : DefinitionsAgree before after)
     (query : ∀ M env, denoteAt M env source = denoteAt M env grouped) :
     before.pairs source = after.pairs grouped := by
-  have step : before.stepAt before.sorts.interp = after.stepAt before.sorts.interp := by
-    apply DFunLike.ext
-    intro env
-    funext callee
-    exact same_lookup definitions callee before.sorts.interp env
   unfold ProgramOf.pairs ProgramOf.semAt ProgramOf.meaningAt
-  rw [step, ← sorts]
+  rw [grouped_step definitions, ← sorts]
   exact query _ _
+
+open RwLog.Runtime
+
+theorem grouped_callStage {before after : Program} (definitions : DefinitionsAgree before after)
+    (M : Interp) (depth : Nat) : Inference.callStage before M depth = Inference.callStage after M depth := by
+  induction depth with
+  | zero => rfl
+  | succ depth prior => rw [Inference.callStage, Inference.callStage, grouped_step definitions, prior]
+
+/-- A finite observation covering a stage of the grouped graph also covers
+the entire corresponding source stage, including symbolic spans. -/
+theorem grouped_stage_coverage {before after : Program} {source grouped : Rel} {observed : Nat → PRel}
+    (sorts : before.sorts = after.sorts) (definitions : DefinitionsAgree before after)
+    (query : ∀ M env, denoteAt M env source = denoteAt M env grouped)
+    (covered : Inference.CoversStages after grouped observed) : Inference.CoversStages before source observed := by
+  intro depth
+  obtain ⟨fuel, coverage⟩ := covered depth
+  refine ⟨fuel, ?_⟩
+  rw [Optimized.compileGraph_paired, grouped_callStage definitions, query, sorts]
+  simpa only [Optimized.compileGraph_paired] using coverage
 
 end RwLogVerified.GraphSequence

@@ -183,6 +183,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeCompletion.query_lifecycle_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.query_lifecycle_spec
 
+/-- info: 'RwLogVerified.RuntimeCompletion.query_completion_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.query_completion_exact
+
 /-- info: 'RwLog.Runtime.ScopedEngineCorrect.empty_both_of_closed_operand' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.empty_both_of_closed_operand
 
@@ -257,6 +260,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphSequence.grouped_program_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.grouped_program_pairs
+
+/-- info: 'RwLogVerified.GraphSequence.grouped_stage_coverage' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphSequence.grouped_stage_coverage
 
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
@@ -446,6 +452,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.observe_published' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_published
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.published_source_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.published_source_step
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.observe_arena_stable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_arena_stable

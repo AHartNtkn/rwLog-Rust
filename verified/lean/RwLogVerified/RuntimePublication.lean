@@ -253,12 +253,12 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     (retained : ∀ σ, ObservesRows decode rows.val σ ↔ before target σ)
     (reduced : ∀ σ, decode candidate σ ↔ operation σ)
     (receipt : ∀ σ, operation σ → Publication plan M before target σ)
-    (supported : SnapshotSupported (plan := plan) (M := M) before) (other : Nat)
+    (other : Nat)
     (healthy : Healthy (snapshot rows.val.length readers.val source.val
       ((view pending).map (fun entry => project entry.work))))
     (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
     publication.publish_leaf construct queueLaw leaves path rows readers.len candidate debt source pending ticket ⦃ out =>
-      SnapshotSupported (plan := plan) (M := M) (Updated before target out.2.2.1.val decode) ∧
+      PublicationStep plan M before (Updated before target out.2.2.1.val decode) ∧
       ∀ published, out.1 = .Ok published →
         RowsIndexed edges keyOf out.2.1.val out.2.2.1.val ∧
         out.2.2.2.1.deliveries.val = owed out.2.2.1.val.length readers.val + other ∧
@@ -272,7 +272,7 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     readers candidate debt source pending ticket inside other healthy exactBefore
   refine WP.spec_mono (WP.spec_and service readersSafe) ?_
   rintro ⟨result, installed, finalRows, updated, queued, issued⟩ ⟨run, preserved⟩
-  refine ⟨publication_step_preserves supported ?_, ?_⟩
+  constructor
   · intro demand σ seen
     rcases seen with ⟨rfl, row, member, meaning⟩ | ⟨_, prior⟩
     · have present : row ∈ finalRows.val := member

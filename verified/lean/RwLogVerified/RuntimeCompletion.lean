@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeAgenda
+import RwLog.Runtime.ScopedEngineCorrect
 
 /-! Local table completion uses the closed input frontier and the table's
 own row-producing obligations. A sealed empty input refutes a conjunction. -/
@@ -118,5 +119,20 @@ theorem query_lifecycle_spec (queued : Bool) (count : Outstanding) (failed : Boo
   unfold completion.query_lifecycle
   step with RuntimeAgenda.checked_lifecycle_spec queued count failed first next as ⟨status, complete, pending, failure⟩
   cases status <;> cases closedRoot <;> simp_all [WP.spec_ok]
+
+open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
+/-- A public completion observes the entire sealed relation. The proof uses
+table denotation, so the physical form of retained answers is immaterial. -/
+theorem query_completion_exact {P : Program} {query : Rel} {plan : DecodedPlan}
+    (compiled : plan.SourceAt P query) (observed : Demand → Assignment → Prop)
+    {active : Demand → Prop} (rootActive : active ⟨plan.root, []⟩)
+    (sound : Supported plan plan.sorts.interp (fun _ => observed))
+    (queued : Bool) (count : Outstanding) (failed : Bool) (first next : U64) (closedRoot : Bool)
+    (settled : closedRoot = true → Progress plan plan.sorts.interp active (fun _ => observed)) :
+    completion.query_lifecycle queued count failed first next closedRoot ⦃ status =>
+      status = .Complete → rootReport plan (fun _ => observed) 0 = P.pairs query ⦄ := by
+  refine WP.spec_mono (query_lifecycle_spec queued count failed first next closedRoot) ?_
+  intro status ⟨complete, _, _⟩ finished
+  exact completed_report_exact compiled observed sound (settled (complete.mp finished).1) rootActive
 
 end RwLogVerified.RuntimeCompletion

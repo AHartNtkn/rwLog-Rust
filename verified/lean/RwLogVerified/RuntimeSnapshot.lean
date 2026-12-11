@@ -192,6 +192,17 @@ theorem observe_published {sorts : Sorts} {names : Nat → Sym} {identify : Usiz
         exact distinct same.symm
       exact ⟨place, retained, (List.getElem?_set_ne (Ne.symm elsewhere)).trans read, same, found⟩
 
+theorem published_source_step {plan : DecodedPlan} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : Slice Node} {tables : List TableRead} {id : Nat} {table : TableRead} {new : List NativeAnswer}
+    (stored : tables[id]? = some table) (owns : Owns identify tables id (demandOf identify table))
+    (checked : PublicationStep plan plan.sorts.interp (Observes plan.sorts names identify arena tables)
+      (Updated (Observes plan.sorts names identify arena tables) (demandOf identify table) new
+        (meaning plan.sorts arena names))) :
+    PublicationStep plan plan.sorts.interp (Observes plan.sorts names identify arena tables)
+      (Observes plan.sorts names identify arena (tables.set id { table with rows := new })) := by
+  intro target σ found
+  exact checked target σ ((observe_published stored owns new target σ).mp found)
+
 theorem meaning_stable {sorts : Sorts} {names : Nat → Sym}
     {prior later : Slice Node} (extension : RwLogAnswers.PrefixAt prior later)
     {row : NativeAnswer} (captured : Captured prior names row) (σ : Assignment) :
@@ -235,9 +246,12 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
     (readRoot : ∀ state, valid state → ∀ σ,
       ObservesRows (meaning plan.sorts (arena state) names) (rows state) σ ↔
         Observes plan.sorts names identify (arena state) (tables state) ⟨plan.root, []⟩ σ)
-    (supported : ∀ state, valid state → SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-      (Observes plan.sorts names identify (arena state) (tables state)))
-    (state : State) (work : Usize) (initial : valid state) :
+    (publication : ∀ before after, offered before after → PublicationStep plan plan.sorts.interp
+      (Observes plan.sorts names identify (arena before) (tables before))
+      (Observes plan.sorts names identify (arena after) (tables after)))
+    (state : State) (work : Usize) (initial : valid state)
+    (initialSupport : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
+      (Observes plan.sorts names identify (arena state) (tables state))) :
     rwlog_agenda.advance.advance service state work ⦃ (report, final) =>
       let emitted := ((rows final).take report.end.val).drop report.first.val
       rows final = rows state ++ emitted ∧
@@ -271,9 +285,17 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
           (meaning_stable extension (captured state initial row prior) σ).mp validRow⟩
       · exact ⟨σ, left, right, row, List.mem_append.mpr (.inr fresh), validRow⟩
   · rintro pair ⟨σ, left, right, observed⟩
+    have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
+        (sound : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
+          (Observes plan.sorts names identify (arena prior) (tables prior))) :
+        SnapshotSupported (plan := plan) (M := plan.sorts.interp)
+          (Observes plan.sorts names identify (arena later) (tables later)) := by
+      induction path with
+      | zero => exact sound
+      | snoc _ pulse previous => exact publication_step_preserves (previous sound) (publication _ _ pulse)
     have sound : Supported plan plan.sorts.interp
         (fun _ => Observes plan.sorts names identify (arena final) (tables final)) :=
-      fun _ => supported final healthy
+      fun _ => after_run run initialSupport
     exact root_report_sound compiled sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
 
 end RwLogVerified.RuntimeSnapshot
