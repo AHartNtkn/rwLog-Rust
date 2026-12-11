@@ -79,6 +79,34 @@ inductive guard.HiddenGroupStep where
 | Empty : guard.HiddenGroupStep
 | Invalid : guard.HiddenGroupStep
 
+/-- Trait declaration: [rwlog_sorts::projection::UnaryGuard]
+    Source: 'sorts/src/projection.rs', lines 6:0-8:1
+    Visibility: public -/
+structure projection.UnaryGuard (Self : Type _) where
+  decode : Self → Std.Usize → Result (Option (Std.Usize × Std.Usize))
+
+/-- [rwlog_sorts::projection::Projection]
+    Source: 'sorts/src/projection.rs', lines 10:0-18:1
+    Visibility: public -/
+structure projection.Projection (Index : Type _) where
+  next : Std.Usize
+  groups : alloc.vec.Vec grouping.Group
+  index : Index
+  kept : alloc.vec.Vec Std.Usize
+  group : Std.Usize
+  state : Std.Usize
+  guard : Std.Usize
+
+/-- [rwlog_sorts::projection::ProjectStep]
+    Source: 'sorts/src/projection.rs', lines 20:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive projection.ProjectStep where
+| Pending : projection.ProjectStep
+| KeepOriginal : projection.ProjectStep
+| Projected : projection.ProjectStep
+| Empty : projection.ProjectStep
+
 /-- [rwlog_sorts::sort_automata::Shape]
     Source: 'sorts/src/sort_automata.rs', lines 9:0-13:1
     Visibility: public -/

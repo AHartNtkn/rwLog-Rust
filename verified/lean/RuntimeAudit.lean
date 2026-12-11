@@ -162,6 +162,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.finished_exact' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.finished_exact
 
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.begin_running' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.begin_running
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_correct
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.projected_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.projected_exact
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.empty_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.empty_refutes
+
 /-- info: 'RwLogVerified.Runtime.Sorts.Grouping.record_indexed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Grouping.record_indexed_spec
 

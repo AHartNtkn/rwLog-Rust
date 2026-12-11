@@ -2,6 +2,7 @@
 
 pub mod grouping;
 pub mod guard;
+pub mod projection;
 
 pub mod sort_automata;
 pub mod sort_decision;

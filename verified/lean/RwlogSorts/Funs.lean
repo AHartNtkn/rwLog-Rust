@@ -234,6 +234,107 @@ def guard.hidden_group_step
             let i ← state + 1#usize
             ok (guard.HiddenGroupStep.Continue i 0#usize)
 
+/-- [rwlog_sorts::projection::begin]:
+    Source: 'sorts/src/projection.rs', lines 27:0-37:1
+    Visibility: public -/
+def projection.begin
+  {Index : Type _} (index : Index) : Result (projection.Projection Index) := do
+  ok
+    {
+      next := 0#usize,
+      groups := (alloc.vec.Vec.new grouping.Group),
+      index,
+      kept := (alloc.vec.Vec.new Std.Usize),
+      group := 0#usize,
+      state := 0#usize,
+      guard := 0#usize
+    }
+
+/-- [rwlog_sorts::projection::step]:
+    Source: 'sorts/src/projection.rs', lines 40:0-93:1
+    Visibility: public -/
+def projection.step
+  {Index : Type _} {Decoder : Type _} (groupingGroupIndexInst :
+  grouping.GroupIndex Index) (UnaryGuardInst : projection.UnaryGuard Decoder)
+  (project : projection.Projection Index) (decoder : Decoder)
+  (constraints : Slice Std.Usize) (width : Std.Usize) (visible : Std.Usize)
+  (members : Slice (alloc.vec.Vec Bool)) (states : Std.Usize) :
+  Result ((core.result.Result projection.ProjectStep grouping.GroupingError) ×
+    (projection.Projection Index))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      constraints project.next
+  match o with
+  | none =>
+    let s := alloc.vec.Vec.deref project.groups
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        grouping.Group) s project.group
+    match o1 with
+    | none =>
+      ok (core.result.Result.Ok projection.ProjectStep.Projected, project)
+    | some group =>
+      let s1 := alloc.vec.Vec.deref group.columns
+      let hgs ←
+        guard.hidden_group_step members s1 states project.state project.guard
+      match hgs with
+      | guard.HiddenGroupStep.Continue next_state next_test =>
+        ok (core.result.Result.Ok projection.ProjectStep.Pending,
+          { project with state := next_state, guard := next_test })
+      | guard.HiddenGroupStep.Witness =>
+        let i ← project.group + 1#usize
+        ok (core.result.Result.Ok projection.ProjectStep.Pending,
+          { project with group := i, state := 0#usize, guard := 0#usize })
+      | guard.HiddenGroupStep.Empty =>
+        ok (core.result.Result.Ok projection.ProjectStep.Empty, project)
+      | guard.HiddenGroupStep.Invalid =>
+        ok (core.result.Result.Err grouping.GroupingError.Invalid, project)
+  | some term =>
+    let o1 ← UnaryGuardInst.decode decoder term
+    match o1 with
+    | none =>
+      ok (core.result.Result.Ok projection.ProjectStep.KeepOriginal, project)
+    | some p =>
+      let (slot, column) := p
+      if slot >= width
+      then ok (core.result.Result.Err grouping.GroupingError.Invalid, project)
+      else
+        if slot < visible
+        then
+          let i := alloc.vec.Vec.len project.kept
+          if i = core.num.Usize.MAX
+          then
+            ok (core.result.Result.Err grouping.GroupingError.Capacity,
+              project)
+          else
+            let (b, v) ← groupingGroupIndexInst.reserve_column project.kept
+            if b
+            then
+              let v1 ← alloc.vec.Vec.push v term
+              let i1 ← project.next + 1#usize
+              ok (core.result.Result.Ok projection.ProjectStep.Pending,
+                { project with next := i1, kept := v1 })
+            else
+              ok (core.result.Result.Err grouping.GroupingError.Capacity,
+                { project with kept := v })
+        else
+          let (r, v, t) ←
+            grouping.record groupingGroupIndexInst project.groups project.index
+              slot column
+          let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+          match cf with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let i ← project.next + 1#usize
+            ok (core.result.Result.Ok projection.ProjectStep.Pending,
+              { project with next := i, groups := v, index := t })
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r1 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                projection.ProjectStep (core.convert.FromSame
+                grouping.GroupingError) residual
+            ok (r1, { project with groups := v, index := t })
+
 /-- [rwlog_sorts::sort_automata::symbol_position]: loop body 0:
     Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/
 @[rust_loop_body]

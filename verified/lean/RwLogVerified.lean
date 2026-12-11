@@ -18,6 +18,7 @@ import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.Runtime.Sorts.CardinalityGenerate
 import RwLogVerified.Runtime.Sorts.Grouping
+import RwLogVerified.Runtime.Sorts.Projection
 import RwLogVerified.Runtime.Term.Unification
 import RwLogVerified.SourceValidation
 import RwLogAnswers.JobMatched

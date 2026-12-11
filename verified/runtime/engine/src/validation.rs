@@ -374,13 +374,8 @@ impl PreparedSorts {
             .and_then(|code| self.names.get(&code).copied())
     }
 
-    pub(crate) fn hidden_group_step(
-        &self,
-        columns: &[usize],
-        state: usize,
-        guard: usize,
-    ) -> guard::HiddenGroupStep {
-        guard::hidden_group_step(&self.members, columns, self.width, state, guard)
+    pub(crate) fn membership_table(&self) -> (&[Vec<bool>], usize) {
+        (&self.members, self.width)
     }
 
     fn apply_state(&self, left: usize, right: usize) -> usize {

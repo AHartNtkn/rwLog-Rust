@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
-use rwlog_sorts::grouping::{record, Group, GroupingError};
-use rwlog_sorts::guard::HiddenGroupStep;
+use rwlog_sorts::grouping::GroupingError;
+use rwlog_sorts::projection::{self, ProjectStep, Projection, UnaryGuard};
 use rwlog_term::{unary_local, TermId};
 
 use crate::validation::{ConstraintError, ConstraintJob, ConstraintStep, PreparedSorts};
@@ -32,13 +32,19 @@ struct Check {
 
 struct Project {
     row: Answer,
-    next: usize,
-    groups: Vec<Group>,
-    by_slot: HashMap<usize, usize>,
-    kept: Vec<TermId>,
-    group: usize,
-    state: usize,
-    guard: usize,
+    projection: Projection<HashMap<usize, usize>>,
+}
+
+struct GuardDecoder<'a> {
+    sorts: &'a PreparedSorts,
+    arena: &'a Arena,
+}
+
+impl UnaryGuard for GuardDecoder<'_> {
+    fn decode(&self, term: TermId) -> Option<(usize, usize)> {
+        let (name, slot) = unary_local(self.arena.nodes(), term)?;
+        Some((slot, self.sorts.sort_column(name)?))
+    }
 }
 
 fn push<T>(items: &mut Vec<T>, item: T) -> Result<(), ConstraintError> {
@@ -107,19 +113,8 @@ impl Project {
     fn new(row: Answer) -> Self {
         Self {
             row,
-            next: 0,
-            groups: Vec::new(),
-            by_slot: HashMap::new(),
-            kept: Vec::new(),
-            group: 0,
-            state: 0,
-            guard: 0,
+            projection: projection::begin(HashMap::new()),
         }
-    }
-
-    fn unary_guard(sorts: &PreparedSorts, arena: &Arena, term: TermId) -> Option<(usize, usize)> {
-        let (name, slot) = unary_local(arena.nodes(), term)?;
-        Some((slot, sorts.sort_column(name)?))
     }
 
     fn step(
@@ -127,45 +122,30 @@ impl Project {
         sorts: &PreparedSorts,
         arena: &Arena,
     ) -> Result<ReductionStep, ConstraintError> {
-        if let Some(&term) = self.row.constraints.get(self.next) {
-            let Some((slot, column)) = Self::unary_guard(sorts, arena, term) else {
-                return Ok(ReductionStep::Ready(Some(self.row)));
-            };
-            if slot >= self.row.width {
-                return Err(ConstraintError::Malformed);
+        let (members, states) = sorts.membership_table();
+        match projection::step(
+            &mut self.projection,
+            &GuardDecoder { sorts, arena },
+            &self.row.constraints,
+            self.row.width,
+            self.row.visible_width,
+            members,
+            states,
+        )
+        .map_err(|error| match error {
+            GroupingError::Invalid => ConstraintError::Malformed,
+            GroupingError::Capacity => ConstraintError::Capacity,
+        })? {
+            ProjectStep::Pending => Ok(ReductionStep::Pending(RowReduction {
+                phase: Phase::Project(self),
+            })),
+            ProjectStep::KeepOriginal => Ok(ReductionStep::Ready(Some(self.row))),
+            ProjectStep::Projected => {
+                self.row.width = self.row.visible_width;
+                self.row.constraints = self.projection.kept;
+                Ok(ReductionStep::Ready(Some(self.row)))
             }
-            if slot < self.row.visible_width {
-                push(&mut self.kept, term)?;
-            } else {
-                record(&mut self.groups, &mut self.by_slot, slot, column).map_err(|error| {
-                    match error {
-                        GroupingError::Invalid => ConstraintError::Malformed,
-                        GroupingError::Capacity => ConstraintError::Capacity,
-                    }
-                })?;
-            }
-            self.next += 1;
-        } else if let Some(group) = self.groups.get(self.group) {
-            match sorts.hidden_group_step(&group.columns, self.state, self.guard) {
-                HiddenGroupStep::Continue { state, guard } => {
-                    self.state = state;
-                    self.guard = guard;
-                }
-                HiddenGroupStep::Witness => {
-                    self.guard = 0;
-                    self.state = 0;
-                    self.group += 1;
-                }
-                HiddenGroupStep::Empty => return Ok(ReductionStep::Ready(None)),
-                HiddenGroupStep::Invalid => return Err(ConstraintError::Malformed),
-            }
-        } else {
-            self.row.width = self.row.visible_width;
-            self.row.constraints = self.kept;
-            return Ok(ReductionStep::Ready(Some(self.row)));
+            ProjectStep::Empty => Ok(ReductionStep::Ready(None)),
         }
-        Ok(ReductionStep::Pending(RowReduction {
-            phase: Phase::Project(self),
-        }))
     }
 }
