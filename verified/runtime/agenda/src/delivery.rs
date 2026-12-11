@@ -9,7 +9,7 @@ pub enum DeliveryError {
     Capacity,
 }
 
-pub trait WakeWork: Sized {
+pub trait DeliveryWork: Sized {
     fn consume(source: usize, reader: usize) -> Self;
     fn wake(source: usize, next: usize, limit: usize) -> Self;
 }
@@ -36,7 +36,7 @@ pub fn consume_payload<Route: Copy, Row: Clone>(
 }
 
 /// Apply one wake and schedule the reader and scanner successors in FIFO order.
-pub fn service_wake<Route, Work: WakeWork, Queue: Fifo<Ticketed<Work>>>(
+pub fn service_wake<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     readers: &mut Vec<Reader<Route>>,
     rows: usize,
     source: usize,
@@ -69,6 +69,25 @@ pub struct Registered {
     pub reader: usize,
     pub queued: bool,
     pub debt: usize,
+}
+
+/// Register a route and immediately schedule its retained prefix when present.
+pub fn register_active<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
+    readers: &mut Vec<Reader<Route>>,
+    retained: usize,
+    source: usize,
+    route: Route,
+    debt: &mut usize,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Result<Registered, DeliveryError> {
+    let registered = register(readers, retained, route, *debt)?;
+    *debt = registered.debt;
+    if registered.queued {
+        *ticket = schedule(pending, *ticket, Work::consume(source, registered.reader))
+            .ok_or(DeliveryError::Capacity)?;
+    }
+    Ok(registered)
 }
 
 /// Append a reader and reserve its entire retained prefix.

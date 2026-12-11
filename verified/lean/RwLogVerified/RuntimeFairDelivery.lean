@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeDeliveryInvariant
+import RwLogVerified.RuntimePublicationKey
 import RwLog.Runtime.ScopedFairService
 
 /-! The native queue and reader receipts justify fair service of one
@@ -32,7 +33,7 @@ private def wakes (source next limit : Nat) (record : delivery.Woken) : List Glo
   (if record.armed then [some (source, .consume next)] else []) ++
   (record.successor.toList.map fun after => some (source, .wake after.val limit))
 
-structure WakeWorkAt {Work : Type} (construct : delivery.WakeWork Work)
+structure WakeWorkAt {Work : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) : Prop where
   consume : ∀ source reader, construct.consume source reader ⦃ work =>
     project work = some (source.val, .consume reader.val) ⦄
@@ -50,7 +51,7 @@ def WakeServiceAt {Route Work Queue : Type} (readers : Vec (Reader Route)) (rows
 
 /-- The live wake changes the reader and appends exactly its reader and
 scanner successors in the order used by the FIFO service proof. -/
-theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.WakeWork Work)
+theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt queueLaw view)
@@ -104,7 +105,7 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.WakeWo
           simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
           exact ⟨receipt, by simpa [wakes, idle, more, wakeTag] using scanner⟩
 
-theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.WakeWork Work)
+theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt queueLaw view)
@@ -125,6 +126,197 @@ theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.Wak
   change Healthy (snapshot rows.val after.val source.val ((view queued).map (fun entry => project entry.work)))
   rw [successors]
   exact woke_healthy source.val rows next limit readers after _ record receipt healthy
+
+def RegistrationServiceAt {Route Work Queue : Type} (before : Vec (Reader Route)) (retained source : Usize)
+    (route : Route) (debt : Usize) (view : Queue → List (queue.Ticketed Work))
+    (project : Work → GlobalJob) (pending : Queue)
+    (out : Fallible delivery.Registered delivery.DeliveryError × Vec (Reader Route) × Usize × Queue × U64) : Prop :=
+  match out.1 with
+  | .Err _ => True
+  | .Ok record =>
+    RegisterAt before retained route debt (.Ok record, out.2.1) ∧ out.2.2.1 = record.debt ∧
+    (view out.2.2.2.1).map (fun entry => project entry.work) =
+      (view pending).map (fun entry => project entry.work) ++
+        if record.queued then [some (source.val, .consume record.reader.val)] else []
+
+/-- Native registration retains the source prefix and schedules exactly
+one catch-up task whenever that prefix contains any rows. -/
+theorem register_active_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
+    (pending : Queue) (ticket : U64) :
+    delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
+      RegistrationServiceAt readers retained source route debt view project pending out ⦄ := by
+  unfold delivery.register_active
+  step with register_spec readers retained route debt as ⟨outcome, installed, native⟩
+  cases outcome with
+  | Err _ =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, RegistrationServiceAt, WP.spec_ok]
+  | Ok record =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    split
+    · rename_i armed
+      step with constructs.consume source record.reader as ⟨consume, tag⟩
+      step with schedule_projection_spec queueLaw view law project pending ticket consume as ⟨issued, queued, scheduled⟩
+      cases issued with
+      | none =>
+        simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          RegistrationServiceAt, WP.spec_ok]
+      | some after =>
+        simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
+        exact ⟨native, rfl, by simpa [armed, tag] using scheduled⟩
+    · rename_i idle
+      simp [RegistrationServiceAt, WP.spec_ok, idle, native]
+
+/-- Successful registration preserves reader coverage and updates the
+delivery count by exactly the unread prefix of the new cursor. -/
+theorem register_active_healthy {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
+    (pending : Queue) (ticket : U64) (other : Nat)
+    (healthy : Healthy (snapshot retained.val readers.val source.val
+      ((view pending).map (fun entry => project entry.work))))
+    (exactBefore : debt.val = owed retained.val readers.val + other) :
+    delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
+      ∀ record, out.1 = .Ok record →
+        out.2.2.1.val = owed retained.val out.2.1.val + other ∧
+        Healthy (snapshot retained.val out.2.1.val source.val
+          ((view out.2.2.2.1).map (fun entry => project entry.work))) ⦄ := by
+  apply WP.spec_mono
+    (register_active_spec construct project constructs queueLaw view law readers retained source route debt pending ticket)
+  rintro ⟨outcome, installed, updated, queued, issued⟩ checked record produced
+  change outcome = .Ok record at produced
+  subst outcome
+  obtain ⟨receipt, changed, scheduled⟩ := checked
+  change updated = record.debt at changed
+  change (view queued).map (fun entry => project entry.work) =
+    (view pending).map (fun entry => project entry.work) ++
+      if record.queued then [some (source.val, .consume record.reader.val)] else [] at scheduled
+  change updated.val = owed retained.val installed.val + other ∧
+    Healthy (snapshot retained.val installed.val source.val ((view queued).map (fun entry => project entry.work)))
+  rw [changed, scheduled]
+  exact ⟨registration_debt readers installed retained route debt record other receipt exactBefore,
+    registered_healthy source.val retained readers installed _ route debt record receipt healthy⟩
+
+def publicationWake (source : Nat) : delivery.Publication → List GlobalJob
+  | .Duplicate => []
+  | .Appended _ readers => if 0 < readers.val then [some (source, .wake 0 readers.val)] else []
+
+def PublicationServiceAt {Row Work Queue : Type} (leaves : Vec (Option Usize))
+    (path : Usize) (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) (source : Usize)
+    (view : Queue → List (queue.Ticketed Work)) (project : Work → GlobalJob) (pending : Queue)
+    (out : Fallible delivery.Publication delivery.DeliveryError × Vec (Option Usize) × Vec Row ×
+      Outstanding × Queue × U64) : Prop :=
+  (out.2.2.1.val = rows.val ∨ out.2.2.1.val = rows.val ++ [row]) ∧
+  ∀ published, out.1 = .Ok published →
+    ∃ (before after : Option Usize) (record : delivery.Committed), leaves.val[path.val]? = some before ∧
+      out.2.1.val = leaves.val.set path.val after ∧
+      PublicationAt rows before readers row debt (.Ok record, out.2.2.1, after) ∧
+      record.publication = published ∧ out.2.2.2.1 = record.updated ∧
+      (view out.2.2.2.2.1).map (fun entry => project entry.work) =
+        (view pending).map (fun entry => project entry.work) ++ publicationWake source.val published
+
+/-- The production publication step commits a row and schedules a wake
+over exactly the readers present at the commit. Duplicate keys keep the
+retained prefix and create no wake work. -/
+theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view) (leaves : Vec (Option Usize)) (path : Usize)
+    (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) (source : Usize)
+    (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) :
+    publication.publish_leaf construct queueLaw leaves path rows readers row debt source pending ticket ⦃ out =>
+      PublicationServiceAt leaves path rows readers row debt source view project pending out ⦄ := by
+  unfold publication.publish_leaf
+  step with RuntimePublicationKey.commit_leaf_spec leaves path rows readers row debt inside as
+    ⟨outcome, installed, retained, before, after, oldAt, written, committed⟩
+  cases outcome with
+  | Err error =>
+    have rowsEq : retained.val = rows.val := committed.1
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      PublicationServiceAt, rowsEq, WP.spec_ok]
+  | Ok record =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    have shape := committed.2.2
+    cases event : record.publication with
+    | Duplicate =>
+      rw [event] at shape
+      have rowsEq : retained.val = rows.val := shape.2.2.1
+      rw [WP.spec_ok]
+      refine ⟨Or.inl rowsEq, ?_⟩
+      intro tag returned
+      have duplicate : tag = .Duplicate := by cases returned; rfl
+      subst tag
+      exact ⟨before, after, record, oldAt, written, committed, event, rfl, by simp [publicationWake]⟩
+    | Appended index limit =>
+      rw [event] at shape
+      have rowsEq : retained.val = rows.val ++ [row] := shape.2.2.2.2.1
+      simp only
+      split
+      · rename_i nonempty
+        have positive : 0 < limit.val := by scalar_tac
+        step with constructs.wake source 0#usize limit as ⟨wake, tag⟩
+        step with schedule_projection_spec queueLaw view law project pending ticket wake as ⟨issued, queued, scheduled⟩
+        cases issued with
+        | none =>
+          simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            PublicationServiceAt, rowsEq, WP.spec_ok]
+        | some next =>
+          simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
+          refine ⟨Or.inr rowsEq, fun published available => ?_⟩
+          have actual : record.publication = published := by cases available; exact event
+          refine ⟨before, after, record, oldAt, written, committed, actual, rfl, ?_⟩
+          simpa [← actual, event, publicationWake, positive, tag] using scheduled
+      · rename_i noReaders
+        have empty : ¬ 0 < limit.val := by scalar_tac
+        rw [WP.spec_ok]
+        refine ⟨Or.inr rowsEq, fun published available => ?_⟩
+        have actual : record.publication = published := by cases available; exact event
+        exact ⟨before, after, record, oldAt, written, committed, actual, rfl,
+          by simp [← actual, event, publicationWake, empty]⟩
+
+/-- A successful live publication preserves reader coverage and the
+exact delivery count, including when its structural key was already retained. -/
+theorem publish_leaf_healthy {Route Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view) (leaves : Vec (Option Usize)) (path : Usize)
+    (rows : Vec Row) (readers : Vec (Reader Route)) (row : Row) (debt : Outstanding) (source : Usize)
+    (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) (other : Nat)
+    (healthy : Healthy (snapshot rows.val.length readers.val source.val
+      ((view pending).map (fun entry => project entry.work))))
+    (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
+    publication.publish_leaf construct queueLaw leaves path rows readers.len row debt source pending ticket ⦃ out =>
+      ∀ published, out.1 = .Ok published →
+        out.2.2.2.1.deliveries.val = owed out.2.2.1.val.length readers.val + other ∧
+        Healthy (snapshot out.2.2.1.val.length readers.val source.val
+          ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ⦄ := by
+  apply WP.spec_mono
+    (publish_leaf_service_spec construct project constructs queueLaw view law leaves path rows readers.len row debt
+      source pending ticket inside)
+  rintro ⟨outcome, installed, retained, updated, queued, issued⟩ checked published produced
+  obtain ⟨before, after, record, _, _, receipt, event, changed, scheduled⟩ := checked.2 published produced
+  change updated = record.updated at changed
+  change (view queued).map (fun entry => project entry.work) =
+    (view pending).map (fun entry => project entry.work) ++ publicationWake source.val published at scheduled
+  change record.publication = published at event
+  change updated.deliveries.val = owed retained.val.length readers.val + other ∧
+    Healthy (snapshot retained.val.length readers.val source.val ((view queued).map (fun entry => project entry.work)))
+  rw [changed, scheduled]
+  cases published with
+  | Duplicate =>
+    obtain ⟨sameDebt, sameRows, _⟩ := duplicate_debt rows retained before after readers.len row debt record receipt event
+    simpa only [sameDebt, sameRows, publicationWake, List.append_nil] using And.intro exactBefore healthy
+  | Appended index limit =>
+    exact ⟨publication_debt source.val readers rows retained before after row debt _ record index limit
+      receipt event healthy other exactBefore, published_healthy source.val readers rows retained before after
+      row debt _ record index limit receipt event healthy⟩
 
 /-- The concrete adapter observations left by successful live operations.
 The receipts are the postconditions of extracted calls. Only the snapshot

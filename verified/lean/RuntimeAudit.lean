@@ -180,6 +180,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.completed_readers_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.completed_readers_spec
 
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.register_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.register_active_spec
+
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.register_active_healthy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.register_active_healthy
+
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_service_spec
+
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_healthy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_healthy
+
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.service_wake_healthy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.service_wake_healthy
 

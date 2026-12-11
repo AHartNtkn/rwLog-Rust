@@ -1,6 +1,7 @@
 //! Cursor through a row's structural publication key.
 
-use crate::delivery::{commit_publication, Committed, DeliveryError};
+use crate::delivery::{commit_publication, Committed, DeliveryError, DeliveryWork, Publication};
+use crate::queue::{schedule, Fifo, Ticketed};
 use crate::Outstanding;
 use std::collections::HashMap;
 
@@ -79,6 +80,32 @@ pub fn commit_leaf<Row>(
     commit_publication(rows, &mut leaves[path], readers, row, debt)
 }
 
+/// Commit a row and schedule the preexisting reader prefix when it grew.
+pub fn publish_leaf<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
+    leaves: &mut Vec<Option<usize>>,
+    path: usize,
+    rows: &mut Vec<Row>,
+    readers: usize,
+    row: Row,
+    debt: &mut Outstanding,
+    source: usize,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Result<Publication, DeliveryError> {
+    let committed = commit_leaf(leaves, path, rows, readers, row, *debt)?;
+    *debt = committed.updated;
+    match committed.publication {
+        Publication::Appended { row, readers } => {
+            if readers > 0 {
+                *ticket = schedule(pending, *ticket, Work::wake(source, 0, readers))
+                    .ok_or(DeliveryError::Capacity)?;
+            }
+            Ok(Publication::Appended { row, readers })
+        }
+        Publication::Duplicate => Ok(Publication::Duplicate),
+    }
+}
+
 /// The table retains one edge index and a dense vector of leaf values.
 pub struct RowIndex {
     leaves: Vec<Option<usize>>,
@@ -99,15 +126,28 @@ impl RowIndex {
         descend(&mut self.leaves, &mut self.edges, parent, cell)
     }
 
-    pub fn commit<Row>(
+    pub fn publish<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
         &mut self,
         path: usize,
         rows: &mut Vec<Row>,
         readers: usize,
         row: Row,
-        debt: Outstanding,
-    ) -> Result<Committed, DeliveryError> {
-        commit_leaf(&mut self.leaves, path, rows, readers, row, debt)
+        debt: &mut Outstanding,
+        source: usize,
+        pending: &mut Queue,
+        ticket: &mut u64,
+    ) -> Result<Publication, DeliveryError> {
+        publish_leaf(
+            &mut self.leaves,
+            path,
+            rows,
+            readers,
+            row,
+            debt,
+            source,
+            pending,
+            ticket,
+        )
     }
 }
 

@@ -270,7 +270,7 @@ def consume_cursor
     ok (some { row := next, next := after, more := (after < length) })
 
 /-- [rwlog_agenda::delivery::consume_reader]:
-    Source: 'agenda/src/delivery.rs', lines 195:0-217:1
+    Source: 'agenda/src/delivery.rs', lines 214:0-236:1
     Visibility: public -/
 def delivery.consume_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -368,7 +368,7 @@ def resume_prefix
     else ok none
 
 /-- [rwlog_agenda::delivery::wake_reader]:
-    Source: 'agenda/src/delivery.rs', lines 164:0-186:1
+    Source: 'agenda/src/delivery.rs', lines 183:0-205:1
     Visibility: public -/
 def delivery.wake_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -404,8 +404,8 @@ def delivery.wake_reader
     Source: 'agenda/src/delivery.rs', lines 39:0-58:1
     Visibility: public -/
 def delivery.service_wake
-  {Route : Type _} {Work : Type _} {Queue : Type _} (WakeWorkInst :
-  delivery.WakeWork Work) (queueFifoQueueTicketedInst : queue.Fifo Queue
+  {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
+  delivery.DeliveryWork Work) (queueFifoQueueTicketedInst : queue.Fifo Queue
   (queue.Ticketed Work)) (readers : alloc.vec.Vec (delivery.Reader Route))
   (rows : Std.Usize) (source : Std.Usize) (next : Std.Usize)
   (limit : Std.Usize) (pending : Queue) (ticket : Std.U64) :
@@ -418,7 +418,7 @@ def delivery.service_wake
   | core.ops.control_flow.ControlFlow.Continue val =>
     if val.armed
     then
-      let t ← WakeWorkInst.consume source next
+      let t ← DeliveryWorkInst.consume source next
       let (o, pending1) ←
         queue.schedule queueFifoQueueTicketedInst pending ticket t
       let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
@@ -428,7 +428,7 @@ def delivery.service_wake
         match val.successor with
         | none => ok (core.result.Result.Ok val, readers1, pending1, val1)
         | some after =>
-          let t1 ← WakeWorkInst.wake source after limit
+          let t1 ← DeliveryWorkInst.wake source after limit
           let (o1, pending2) ←
             queue.schedule queueFifoQueueTicketedInst pending1 val1 t1
           let r2 ←
@@ -453,7 +453,7 @@ def delivery.service_wake
       match val.successor with
       | none => ok (core.result.Result.Ok val, readers1, pending, ticket)
       | some after =>
-        let t ← WakeWorkInst.wake source after limit
+        let t ← DeliveryWorkInst.wake source after limit
         let (o, pending1) ←
           queue.schedule queueFifoQueueTicketedInst pending ticket t
         let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
@@ -474,7 +474,7 @@ def delivery.service_wake
     ok (r1, readers1, pending, ticket)
 
 /-- [rwlog_agenda::delivery::register]:
-    Source: 'agenda/src/delivery.rs', lines 75:0-99:1
+    Source: 'agenda/src/delivery.rs', lines 94:0-118:1
     Visibility: public -/
 def delivery.register
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -498,8 +498,48 @@ def delivery.register
       ok (core.result.Result.Ok
         { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
 
+/-- [rwlog_agenda::delivery::register_active]:
+    Source: 'agenda/src/delivery.rs', lines 75:0-91:1
+    Visibility: public -/
+def delivery.register_active
+  {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
+  delivery.DeliveryWork Work) (queueFifoQueueTicketedInst : queue.Fifo Queue
+  (queue.Ticketed Work)) (readers : alloc.vec.Vec (delivery.Reader Route))
+  (retained : Std.Usize) (source : Std.Usize) (route : Route)
+  (debt : Std.Usize) (pending : Queue) (ticket : Std.U64) :
+  Result ((core.result.Result delivery.Registered delivery.DeliveryError) ×
+    (alloc.vec.Vec (delivery.Reader Route)) × Std.Usize × Queue × Std.U64)
+  := do
+  let (r, readers1) ← delivery.register readers retained route debt
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val.queued
+    then
+      let t ← DeliveryWorkInst.consume source val.reader
+      let (o, pending1) ←
+        queue.schedule queueFifoQueueTicketedInst pending ticket t
+      let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        ok (core.result.Result.Ok val, readers1, val.debt, pending1, val1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            delivery.Registered (core.convert.FromSame delivery.DeliveryError)
+            residual
+        ok (r2, readers1, val.debt, pending1, ticket)
+    else ok (core.result.Result.Ok val, readers1, val.debt, pending, ticket)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        delivery.Registered (core.convert.FromSame delivery.DeliveryError)
+        residual
+    ok (r1, readers1, debt, pending, ticket)
+
 /-- [rwlog_agenda::delivery::commit_publication]:
-    Source: 'agenda/src/delivery.rs', lines 115:0-154:1
+    Source: 'agenda/src/delivery.rs', lines 134:0-173:1
     Visibility: public -/
 def delivery.commit_publication
   {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
@@ -613,7 +653,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::publication::descend]:
-    Source: 'agenda/src/publication.rs', lines 46:0-66:1
+    Source: 'agenda/src/publication.rs', lines 47:0-67:1
     Visibility: public -/
 def publication.descend
   {I : Type _} (EdgeIndexInst : publication.EdgeIndex I)
@@ -641,7 +681,7 @@ def publication.descend
     | some child => ok (core.result.Result.Ok child, leaves, edges)
 
 /-- [rwlog_agenda::publication::commit_leaf]:
-    Source: 'agenda/src/publication.rs', lines 68:0-80:1
+    Source: 'agenda/src/publication.rs', lines 69:0-81:1
     Visibility: public -/
 def publication.commit_leaf
   {Row : Type _} (leaves : alloc.vec.Vec (Option Std.Usize)) (path : Std.Usize)
@@ -661,8 +701,59 @@ def publication.commit_leaf
     let leaves1 := index_mut_back o1
     ok (r, leaves1, rows1)
 
+/-- [rwlog_agenda::publication::publish_leaf]:
+    Source: 'agenda/src/publication.rs', lines 84:0-107:1
+    Visibility: public -/
+def publication.publish_leaf
+  {Row : Type _} {Work : Type _} {Queue : Type _} (deliveryDeliveryWorkInst :
+  delivery.DeliveryWork Work) (queueFifoQueueTicketedInst : queue.Fifo Queue
+  (queue.Ticketed Work)) (leaves : alloc.vec.Vec (Option Std.Usize))
+  (path : Std.Usize) (rows : alloc.vec.Vec Row) (readers : Std.Usize)
+  (row : Row) (debt : Outstanding) (source : Std.Usize) (pending : Queue)
+  (ticket : Std.U64) :
+  Result ((core.result.Result delivery.Publication delivery.DeliveryError) ×
+    (alloc.vec.Vec (Option Std.Usize)) × (alloc.vec.Vec Row) × Outstanding ×
+    Queue × Std.U64)
+  := do
+  let (r, leaves1, rows1) ←
+    publication.commit_leaf leaves path rows readers row debt
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val.publication with
+    | delivery.Publication.Duplicate =>
+      ok (core.result.Result.Ok delivery.Publication.Duplicate, leaves1, rows1,
+        val.updated, pending, ticket)
+    | delivery.Publication.Appended _ readers1 =>
+      if readers1 > 0#usize
+      then
+        let t ← deliveryDeliveryWorkInst.wake source 0#usize readers1
+        let (o, pending1) ←
+          queue.schedule queueFifoQueueTicketedInst pending ticket t
+        let r1 ← core.option.Option.ok_or o delivery.DeliveryError.Capacity
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok val.publication, leaves1, rows1,
+            val.updated, pending1, val1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              delivery.Publication (core.convert.FromSame
+              delivery.DeliveryError) residual
+          ok (r2, leaves1, rows1, val.updated, pending1, ticket)
+      else
+        ok (core.result.Result.Ok val.publication, leaves1, rows1, val.updated,
+          pending, ticket)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        delivery.Publication (core.convert.FromSame delivery.DeliveryError)
+        residual
+    ok (r1, leaves1, rows1, debt, pending, ticket)
+
 /-- [rwlog_agenda::publication::next_cell]:
-    Source: 'agenda/src/publication.rs', lines 114:0-142:1
+    Source: 'agenda/src/publication.rs', lines 154:0-182:1
     Visibility: public -/
 def publication.next_cell
   (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))

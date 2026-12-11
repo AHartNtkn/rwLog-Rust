@@ -99,10 +99,10 @@ inductive delivery.DeliveryError where
 | Invalid : delivery.DeliveryError
 | Capacity : delivery.DeliveryError
 
-/-- Trait declaration: [rwlog_agenda::delivery::WakeWork]
+/-- Trait declaration: [rwlog_agenda::delivery::DeliveryWork]
     Source: 'agenda/src/delivery.rs', lines 12:0-15:1
     Visibility: public -/
-structure delivery.WakeWork (Self : Type _) where
+structure delivery.DeliveryWork (Self : Type _) where
   consume : Std.Usize → Std.Usize → Result Self
   wake : Std.Usize → Std.Usize → Std.Usize → Result Self
 
@@ -115,7 +115,7 @@ structure CursorStep where
   more : Bool
 
 /-- [rwlog_agenda::delivery::Consumed]
-    Source: 'agenda/src/delivery.rs', lines 189:0-192:1
+    Source: 'agenda/src/delivery.rs', lines 208:0-211:1
     Visibility: public -/
 structure delivery.Consumed where
   position : CursorStep
@@ -152,7 +152,7 @@ structure queue.Fifo (Self : Type _) (T : Type _) where
   take_front : Self → Result ((Option T) × Self)
 
 /-- [rwlog_agenda::delivery::Woken]
-    Source: 'agenda/src/delivery.rs', lines 157:0-160:1
+    Source: 'agenda/src/delivery.rs', lines 176:0-179:1
     Visibility: public -/
 structure delivery.Woken where
   armed : Bool
@@ -167,7 +167,7 @@ structure delivery.Registered where
   debt : Std.Usize
 
 /-- [rwlog_agenda::delivery::Publication]
-    Source: 'agenda/src/delivery.rs', lines 102:0-105:1
+    Source: 'agenda/src/delivery.rs', lines 121:0-124:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery.Publication where
@@ -186,7 +186,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::delivery::Committed]
-    Source: 'agenda/src/delivery.rs', lines 108:0-111:1
+    Source: 'agenda/src/delivery.rs', lines 127:0-130:1
     Visibility: public -/
 structure delivery.Committed where
   updated : Outstanding
@@ -203,7 +203,7 @@ inductive Lifecycle where
 | Unscheduled : Lifecycle
 
 /-- [rwlog_agenda::publication::KeyCell]
-    Source: 'agenda/src/publication.rs', lines 8:0-12:1
+    Source: 'agenda/src/publication.rs', lines 9:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.KeyCell where
@@ -212,7 +212,7 @@ inductive publication.KeyCell where
 | Constraint : Std.Usize → publication.KeyCell
 
 /-- [rwlog_agenda::publication::PublishPhase]
-    Source: 'agenda/src/publication.rs', lines 15:0-20:1
+    Source: 'agenda/src/publication.rs', lines 16:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.PublishPhase where
@@ -222,7 +222,7 @@ inductive publication.PublishPhase where
 | Finish : publication.PublishPhase
 
 /-- [rwlog_agenda::publication::KeyStep]
-    Source: 'agenda/src/publication.rs', lines 22:0-26:1
+    Source: 'agenda/src/publication.rs', lines 23:0-27:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.KeyStep where
@@ -234,7 +234,7 @@ inductive publication.KeyStep where
 | Finish : publication.KeyStep
 
 /-- Trait declaration: [rwlog_agenda::publication::EdgeIndex]
-    Source: 'agenda/src/publication.rs', lines 30:0-33:1
+    Source: 'agenda/src/publication.rs', lines 31:0-34:1
     Visibility: public -/
 structure publication.EdgeIndex (Self : Type _) where
   find : Self → (Std.Usize × publication.KeyCell) → Result (Option

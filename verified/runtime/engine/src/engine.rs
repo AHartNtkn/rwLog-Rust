@@ -5,8 +5,8 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::PreparedSorts;
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::delivery::{
-    consume_payload, register, service_wake, DeliveryError, Publication as Published, Reader,
-    WakeWork,
+    consume_payload, register_active, service_wake, DeliveryError, DeliveryWork,
+    Publication as Published, Reader,
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
@@ -260,7 +260,7 @@ enum Work {
     Join(JoinWork),
 }
 
-impl WakeWork for Work {
+impl DeliveryWork for Work {
     fn consume(source: usize, reader: usize) -> Self {
         Self::Agenda(TaskTag::Consume { source, reader })
     }
@@ -505,19 +505,15 @@ impl Engine {
             .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
         let retained = table.rows.len();
-        let registered = register(
+        let registered = register_active(
             &mut table.readers,
             retained,
+            source,
             consumer,
-            self.outstanding.deliveries,
+            &mut self.outstanding.deliveries,
+            &mut self.pending,
+            &mut self.next_ticket,
         )?;
-        self.outstanding.deliveries = registered.debt;
-        if registered.queued {
-            self.enqueue(TaskTag::Consume {
-                source,
-                reader: registered.reader,
-            })?;
-        }
         Ok(Registration {
             source,
             reader: registered.reader,
@@ -770,24 +766,19 @@ impl Engine {
             KeyStep::Cell(cell, phase) => (Some(cell), phase),
             KeyStep::Skip(phase) => (None, phase),
             KeyStep::Finish => {
-                let committed = table.index.commit(
+                let publication = table.index.publish(
                     work.path,
                     &mut table.rows,
                     table.readers.len(),
                     work.row,
-                    self.outstanding,
+                    &mut self.outstanding,
+                    work.node,
+                    &mut self.pending,
+                    &mut self.next_ticket,
                 )?;
-                self.outstanding = committed.updated;
-                let Published::Appended { row, readers } = committed.publication else {
+                let Published::Appended { row, .. } = publication else {
                     return Ok(StepEffect::Duplicate);
                 };
-                if readers > 0 {
-                    self.enqueue(TaskTag::Wake {
-                        source: work.node,
-                        next: 0,
-                        limit: readers,
-                    })?;
-                }
                 return Ok(StepEffect::Published(RowId {
                     node: work.node,
                     index: row,

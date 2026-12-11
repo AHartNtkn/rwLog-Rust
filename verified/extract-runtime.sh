@@ -105,10 +105,10 @@ for kernel in "${kernels[@]}"; do
       constructors::empty_indexed constructors::refutes interning::intern_node interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service slots::prepare ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
-      delivery::service_wake delivery::consume_payload delivery::wake_reader delivery::consume_reader \
+      delivery::register_active delivery::service_wake delivery::consume_payload delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::dispatch checked_lifecycle \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
-      advance::advance publication::next_cell publication::descend publication::commit_leaf \
+      advance::advance publication::next_cell publication::descend publication::publish_leaf \
       registry::demand \
       candidates::admit candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
