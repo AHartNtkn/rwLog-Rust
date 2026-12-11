@@ -1,10 +1,10 @@
 # Verified Rust evaluator
 
-The Rust library in `rust/` runs the same increasing-depth search as
-`RwLog.Naive`. The `eval::round` entry point takes a definition table, a query
-and a depth. It returns symbolic spans and a flag indicating whether all calls
-were explored. An open round can be followed by a fresh round at the next
-depth. Spans preserve sort and disequality constraints in their stores.
+The Rust library in `rust/` evaluates symbolic spans with sort and disequality
+constraints. `eval::Unfolding` owns a program snapshot and arena. Each call to
+`evaluate` takes a query and a depth and returns exact spans, a completion flag,
+and the updated snapshot. Later calls reuse previously evaluated definitions at
+the same depth, including subproblems shared by different depth requests.
 
 Run the recursive counting example and tests from the repository root.
 
@@ -16,11 +16,10 @@ timeout 30 cargo test --locked
 ```
 
 Charon translates the same Rust library that Cargo runs. Aeneas extracts its
-Lean model into `lean/RwlogCore/`. The handwritten
-`RwLogVerified.round_spec` proof relates the extracted function to
-`RwLog.Naive.round`, including the exact spans and completion flag.
-`RwLog.Naive.Correct` connects those rounds to the ground semantics of the
-language. The proof assumes that inputs represent a program and query in the
+Lean model into `lean/RwlogCore/`. The proofs `RwLogVerified.unfolding_evaluate_spec` and
+`RwLogVerified.unfolding_evaluate_observation` connect the extracted Rust
+evaluator to `RwLog.Naive.round` and the ground semantics. They preserve both
+the exact spans and the completion flag as the arena and memo grow. The proof assumes that inputs represent a program and query in the
 arena and that the machine counters and indices have room for the round.
 
 With Elan installed, run the Lean build and axiom audit.

@@ -116,3 +116,138 @@ pub fn round(
         }
     }
 }
+
+enum Memo {
+    Empty,
+    Entry(usize, usize, Answers, bool, Box<Memo>),
+}
+
+fn copy_answers(answers: &Answers) -> Answers {
+    match answers {
+        Answers::Nil => Answers::Nil,
+        Answers::Cons(value, rest) => Answers::Cons(*value, Box::new(copy_answers(rest))),
+    }
+}
+
+fn lookup(memo: &Memo, index: usize, depth: usize) -> Option<(Answers, bool)> {
+    match memo {
+        Memo::Empty => None,
+        Memo::Entry(cached_index, cached_depth, answers, closed, rest) => {
+            if *cached_index == index && *cached_depth == depth {
+                Some((copy_answers(answers), *closed))
+            } else {
+                lookup(rest, index, depth)
+            }
+        }
+    }
+}
+
+fn run_memoized(
+    arena: &mut Store,
+    definitions: &[Expr],
+    depth: usize,
+    query: &Expr,
+    memo: Memo,
+) -> (Answers, bool, Memo) {
+    match query {
+        Expr::Zero => (Answers::Nil, true, memo),
+        Expr::Span(value) => (Answers::Cons(*value, Box::new(Answers::Nil)), true, memo),
+        Expr::Or(left, right) => {
+            let (a, ac, memo) = run_memoized(arena, definitions, depth, left, memo);
+            let (b, bc, memo) = run_memoized(arena, definitions, depth, right, memo);
+            (append(a, b), ac && bc, memo)
+        }
+        Expr::Seq(left, right) => {
+            let (a, ac, memo) = run_memoized(arena, definitions, depth, left, memo);
+            let (b, bc, memo) = run_memoized(arena, definitions, depth, right, memo);
+            (product(arena, Operation::Compose, &a, &b), ac && bc, memo)
+        }
+        Expr::And(left, right) => {
+            let (a, ac, memo) = run_memoized(arena, definitions, depth, left, memo);
+            let (b, bc, memo) = run_memoized(arena, definitions, depth, right, memo);
+            (product(arena, Operation::Meet, &a, &b), ac && bc, memo)
+        }
+        Expr::Conv(inner) => {
+            let (answers, closed, memo) = run_memoized(arena, definitions, depth, inner, memo);
+            (converse(answers), closed, memo)
+        }
+        Expr::Call(index) => {
+            if depth == 0 {
+                (Answers::Nil, false, memo)
+            } else if *index >= definitions.len() {
+                (Answers::Nil, true, memo)
+            } else if let Some((answers, closed)) = lookup(&memo, *index, depth) {
+                (answers, closed, memo)
+            } else {
+                let (answers, closed, memo) =
+                    run_memoized(arena, definitions, depth - 1, &definitions[*index], memo);
+                let entry = Memo::Entry(
+                    *index,
+                    depth,
+                    copy_answers(&answers),
+                    closed,
+                    Box::new(memo),
+                );
+                (answers, closed, entry)
+            }
+        }
+    }
+}
+
+/// Enumerate a round while sharing repeated calls at the same remaining depth.
+/// The memo belongs to this round's definition table and arena.
+pub fn memoized_round(
+    arena: &mut Store,
+    definitions: &[Expr],
+    depth: usize,
+    query: &Expr,
+) -> (Answers, bool) {
+    let (answers, closed, _) = run_memoized(arena, definitions, depth, query, Memo::Empty);
+    (answers, closed)
+}
+
+/// A cache owned by one immutable definition table and its term arena.
+pub struct Unfolding {
+    definitions: Vec<Expr>,
+    arena: Store,
+    memo: Memo,
+}
+
+impl Unfolding {
+    pub fn new(arena: Store, definitions: Vec<Expr>) -> Self {
+        Self {
+            definitions,
+            arena,
+            memo: Memo::Empty,
+        }
+    }
+
+    /// Evaluate a demand and return the updated snapshot for later depths or
+    /// queries using the same definitions and arena.
+    pub fn evaluate(self, depth: usize, query: &Expr) -> ((Answers, bool), Self) {
+        let Self {
+            definitions,
+            mut arena,
+            memo,
+        } = self;
+        let (answers, closed, memo) = run_memoized(&mut arena, &definitions, depth, query, memo);
+        (
+            (answers, closed),
+            Self {
+                definitions,
+                arena,
+                memo,
+            },
+        )
+    }
+
+    /// Arena operations charged so far.
+    pub fn ticks(&self) -> u64 {
+        self.arena.ticks()
+    }
+
+    /// Close the snapshot and recover its arena for inspection of answers.
+    pub fn into_arena(self) -> Store {
+        self.arena
+    }
+}

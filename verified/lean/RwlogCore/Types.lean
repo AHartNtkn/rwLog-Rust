@@ -139,4 +139,32 @@ inductive span.Act where
   span.Act
 | Elim : store.TermId → store.TermId → span.Act
 
+/-- [rwlog_core::eval::Memo]
+    Source: 'src/eval.rs', lines 120:0-123:1 -/
+@[discriminant isize]
+inductive eval.Memo where
+| Empty : eval.Memo
+| Entry :
+  Std.Usize →
+  Std.Usize →
+  eval.Answers →
+  Bool →
+  eval.Memo →
+  eval.Memo
+
+/-- [rwlog_core::eval::Unfolding]
+    Source: 'src/eval.rs', lines 210:0-214:1
+    Visibility: public -/
+structure eval.Unfolding where
+  definitions : alloc.vec.Vec eval.Expr
+  arena : store.Store
+  memo : eval.Memo
+
+/-- [rwlog_core::unary_context::Context]
+    Source: 'src/unary_context.rs', lines 7:0-10:1
+    Visibility: public -/
+structure unary_context.Context where
+  constructor : Std.U32
+  depth : Std.U64
+
 end rwlog_core

@@ -2,3 +2,10 @@ import RwLog.Naive.Correct
 import RwLog.SpanLayer.Coverage
 import RwLog.SpanLayer.Dual
 import RwLog.SpanLayer.Sorts
+import RwLog.Optimized.Compiler
+import RwLog.Optimized.Graded
+import RwLog.Optimized.Table
+import RwLog.Optimized.UnaryContext
+import RwLog.Optimized.Productivity
+import RwLog.Optimized.TermView
+import RwLog.Optimized.FiniteFactors

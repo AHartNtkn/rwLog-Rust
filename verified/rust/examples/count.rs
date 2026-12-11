@@ -1,5 +1,5 @@
 use rwlog_core::{
-    eval::{round, Answers, Expr},
+    eval::{Answers, Expr, Unfolding},
     span::Span,
     store::{Node, Store, TermId},
 };
@@ -40,7 +40,9 @@ fn main() {
         Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(advance))),
     )];
 
-    let (mut answers, closed) = round(&mut store, &defs, depth, &Expr::Call(0));
+    let unfolding = Unfolding::new(store, Vec::from(defs));
+    let ((mut answers, closed), unfolding) = unfolding.evaluate(depth, &Expr::Call(0));
+    let mut store = unfolding.into_arena();
     while let Answers::Cons(span, rest) = answers {
         println!(
             "{} -> {}",

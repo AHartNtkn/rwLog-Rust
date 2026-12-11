@@ -64,7 +64,7 @@ theorem AnswersAt.extends {s s' : store.Store} {a : eval.Answers} {xs : List Spa
   | nil => exact .nil
   | cons h _ ih => exact .cons (h.extends hs) ih
 
-private theorem append_answers {s : store.Store} {a b : eval.Answers} {xs ys : List Span}
+theorem append_answers {s : store.Store} {a b : eval.Answers} {xs ys : List Span}
     (ha : AnswersAt nm s a xs) (hb : AnswersAt nm s b ys) :
     eval.append a b ⦃ out => AnswersAt nm s out (xs ++ ys) ⦄ := by
   induction ha with
@@ -74,7 +74,7 @@ private theorem append_answers {s : store.Store} {a b : eval.Answers} {xs ys : L
     step with ih as ⟨tail, ht⟩
     exact .cons hx ht
 
-private theorem converse_answers {s : store.Store} {a : eval.Answers} {xs : List Span}
+theorem converse_answers {s : store.Store} {a : eval.Answers} {xs : List Span}
     (ha : AnswersAt nm s a xs) :
     eval.converse a ⦃ out => AnswersAt nm s out (xs.map Span.swap) ⦄ := by
   induction ha with
@@ -84,12 +84,12 @@ private theorem converse_answers {s : store.Store} {a : eval.Answers} {xs : List
     step with ih as ⟨tail, ht⟩
     exact .cons ⟨hx.r, hx.l, hx.c⟩ ht
 
-private def combine (op : eval.Operation) : Span → Span → Option Span :=
+def combine (op : eval.Operation) : Span → Span → Option Span :=
   match op with
   | .Compose => Span.compose
   | .Meet => Span.meet
 
-private def pairBudget (op : eval.Operation) (nil : Sym) : Span → Span → Nat :=
+def pairBudget (op : eval.Operation) (nil : Sym) : Span → Span → Nat :=
   match op with
   | .Compose => composeCost nil
   | .Meet => meetCost nil
@@ -98,7 +98,7 @@ private def rowBudget (op : eval.Operation) (nil : Sym) (a : Span) : List Span �
   | [] => 0
   | b :: bs => pairBudget op nil a b + rowBudget op nil a bs
 
-private def productBudget (op : eval.Operation) (nil : Sym) (bs : List Span) : List Span → Nat
+def productBudget (op : eval.Operation) (nil : Sym) (bs : List Span) : List Span → Nat
   | [] => 0
   | a :: rest => rowBudget op nil a bs + productBudget op nil bs rest
 
@@ -162,7 +162,7 @@ private theorem row_spec (hnm : Function.Injective nm) (op : eval.Operation) (s 
       exact runTail s₁ o hi₁ he₁ ho ht₁
 termination_by ys.length
 
-private theorem product_spec (hnm : Function.Injective nm) (op : eval.Operation) (s : store.Store)
+theorem product_spec (hnm : Function.Injective nm) (op : eval.Operation) (s : store.Store)
     {a b : eval.Answers} {xs ys : List Span}
     (hi : Inv s) (ha : AnswersAt nm s a xs) (hb : AnswersAt nm s b ys)
     (hroom : Room s (productBudget op (nm none) ys xs)) :

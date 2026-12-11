@@ -757,6 +757,152 @@ def eval.round
       else ok ((eval.Answers.Nil, true), arena)
 partial_fixpoint
 
+/-- [rwlog_core::eval::copy_answers]:
+    Source: 'src/eval.rs', lines 125:0-130:1 -/
+def eval.copy_answers (answers : eval.Answers) : Result eval.Answers := do
+  match answers with
+  | eval.Answers.Nil => ok eval.Answers.Nil
+  | eval.Answers.Cons value rest =>
+    let a ← eval.copy_answers rest
+    ok (eval.Answers.Cons value a)
+partial_fixpoint
+
+/-- [rwlog_core::eval::lookup]:
+    Source: 'src/eval.rs', lines 132:0-143:1 -/
+def eval.lookup
+  (memo : eval.Memo) (index : Std.Usize) (depth : Std.Usize) :
+  Result (Option (eval.Answers × Bool))
+  := do
+  match memo with
+  | eval.Memo.Empty => ok none
+  | eval.Memo.Entry cached_index cached_depth answers closed rest =>
+    if cached_index = index
+    then
+      if cached_depth = depth
+      then let a ← eval.copy_answers answers
+           ok (some (a, closed))
+      else eval.lookup rest index depth
+    else eval.lookup rest index depth
+partial_fixpoint
+
+/-- [rwlog_core::eval::run_memoized]:
+    Source: 'src/eval.rs', lines 145:0-195:1 -/
+def eval.run_memoized
+  (arena : store.Store) (definitions : Slice eval.Expr) (depth : Std.Usize)
+  (query : eval.Expr) (memo : eval.Memo) :
+  Result ((eval.Answers × Bool × eval.Memo) × store.Store)
+  := do
+  match query with
+  | eval.Expr.Zero => ok ((eval.Answers.Nil, true, memo), arena)
+  | eval.Expr.Span value =>
+    ok ((eval.Answers.Cons value eval.Answers.Nil, true, memo), arena)
+  | eval.Expr.Or left right =>
+    let ((a, ac, memo1), arena1) ←
+      eval.run_memoized arena definitions depth left memo
+    let ((b, bc, memo2), arena2) ←
+      eval.run_memoized arena1 definitions depth right memo1
+    let a1 ← eval.append a b
+    if ac
+    then ok ((a1, bc, memo2), arena2)
+    else ok ((a1, false, memo2), arena2)
+  | eval.Expr.Seq left right =>
+    let ((a, ac, memo1), arena1) ←
+      eval.run_memoized arena definitions depth left memo
+    let ((b, bc, memo2), arena2) ←
+      eval.run_memoized arena1 definitions depth right memo1
+    let (a1, arena3) ← eval.product arena2 eval.Operation.Compose a b
+    if ac
+    then ok ((a1, bc, memo2), arena3)
+    else ok ((a1, false, memo2), arena3)
+  | eval.Expr.And left right =>
+    let ((a, ac, memo1), arena1) ←
+      eval.run_memoized arena definitions depth left memo
+    let ((b, bc, memo2), arena2) ←
+      eval.run_memoized arena1 definitions depth right memo1
+    let (a1, arena3) ← eval.product arena2 eval.Operation.Meet a b
+    if ac
+    then ok ((a1, bc, memo2), arena3)
+    else ok ((a1, false, memo2), arena3)
+  | eval.Expr.Conv inner =>
+    let ((answers, closed, memo1), arena1) ←
+      eval.run_memoized arena definitions depth inner memo
+    let a ← eval.converse answers
+    ok ((a, closed, memo1), arena1)
+  | eval.Expr.Call index =>
+    if depth = 0#usize
+    then ok ((eval.Answers.Nil, false, memo), arena)
+    else
+      let i := Slice.len definitions
+      if index >= i
+      then ok ((eval.Answers.Nil, true, memo), arena)
+      else
+        let o ← eval.lookup memo index depth
+        match o with
+        | none =>
+          let i1 ← depth - 1#usize
+          let e ← Slice.index_usize definitions index
+          let ((answers, closed, memo1), arena1) ←
+            eval.run_memoized arena definitions i1 e memo
+          let a ← eval.copy_answers answers
+          ok ((answers, closed, eval.Memo.Entry index depth a closed memo1),
+            arena1)
+        | some p =>
+          let (answers, closed) := p
+          ok ((answers, closed, memo), arena)
+partial_fixpoint
+
+/-- [rwlog_core::eval::memoized_round]:
+    Source: 'src/eval.rs', lines 199:0-207:1
+    Visibility: public -/
+def eval.memoized_round
+  (arena : store.Store) (definitions : Slice eval.Expr) (depth : Std.Usize)
+  (query : eval.Expr) :
+  Result ((eval.Answers × Bool) × store.Store)
+  := do
+  let ((answers, closed, _), arena1) ←
+    eval.run_memoized arena definitions depth query eval.Memo.Empty
+  ok ((answers, closed), arena1)
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::new]:
+    Source: 'src/eval.rs', lines 217:4-223:5
+    Visibility: public -/
+def eval.Unfolding.new
+  (arena : store.Store) (definitions : alloc.vec.Vec eval.Expr) :
+  Result eval.Unfolding
+  := do
+  ok { definitions, arena, memo := eval.Memo.Empty }
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::evaluate]:
+    Source: 'src/eval.rs', lines 227:4-242:5
+    Visibility: public -/
+def eval.Unfolding.evaluate
+  (self : eval.Unfolding) (depth : Std.Usize) (query : eval.Expr) :
+  Result ((eval.Answers × Bool) × eval.Unfolding)
+  := do
+  let s := alloc.vec.Vec.deref self.definitions
+  let ((answers, closed, memo), arena) ←
+    eval.run_memoized self.arena s depth query self.memo
+  ok ((answers, closed), { self with arena, memo })
+
+/-- [rwlog_core::store::{rwlog_core::store::Store}::ticks]:
+    Source: 'src/store.rs', lines 110:4-112:5
+    Visibility: public -/
+def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
+  ok self.ticks
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::ticks]:
+    Source: 'src/eval.rs', lines 245:4-247:5
+    Visibility: public -/
+def eval.Unfolding.ticks (self : eval.Unfolding) : Result Std.U64 := do
+  store.Store.impl.ticks self.arena
+
+/-- [rwlog_core::eval::{rwlog_core::eval::Unfolding}::into_arena]:
+    Source: 'src/eval.rs', lines 250:4-252:5
+    Visibility: public -/
+def eval.Unfolding.into_arena
+  (self : eval.Unfolding) : Result store.Store := do
+  ok self.arena
+
 /-- [rwlog_core::span::{impl core::clone::Clone for rwlog_core::span::Span}::clone]:
     Source: 'src/span.rs', lines 7:9-7:14
     Visibility: public -/
@@ -917,12 +1063,6 @@ def store.Store.Insts.CoreDefaultDefault : core.default.Default store.Store
   default := store.Store.Insts.CoreDefaultDefault.default
 }
 
-/-- [rwlog_core::store::{rwlog_core::store::Store}::ticks]:
-    Source: 'src/store.rs', lines 110:4-112:5
-    Visibility: public -/
-def store.Store.impl.ticks (self : store.Store) : Result Std.U64 := do
-  ok self.ticks
-
 /-- [rwlog_core::store::{rwlog_core::store::Store}::root]:
     Source: 'src/store.rs', lines 119:4-121:5
     Visibility: public -/
@@ -959,5 +1099,110 @@ def term.Leaf.Insts.CoreCloneClone : core.clone.Clone term.Leaf := {
 def term.Leaf.Insts.CoreMarkerCopy : core.marker.Copy term.Leaf := {
   cloneInst := term.Leaf.Insts.CoreCloneClone
 }
+
+/-- [rwlog_core::unary_context::{impl core::clone::Clone for rwlog_core::unary_context::Context}::clone]:
+    Source: 'src/unary_context.rs', lines 6:9-6:14
+    Visibility: public -/
+def unary_context.Context.Insts.CoreCloneClone.clone
+  (self : unary_context.Context) : Result unary_context.Context := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::unary_context::{impl core::clone::Clone for rwlog_core::unary_context::Context}]
+    Source: 'src/unary_context.rs', lines 6:9-6:14 -/
+@[reducible]
+def unary_context.Context.Insts.CoreCloneClone : core.clone.Clone
+  unary_context.Context := {
+  clone := unary_context.Context.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::unary_context::{impl core::marker::Copy for rwlog_core::unary_context::Context}]
+    Source: 'src/unary_context.rs', lines 6:16-6:20 -/
+@[reducible]
+def unary_context.Context.Insts.CoreMarkerCopy : core.marker.Copy
+  unary_context.Context := {
+  cloneInst := unary_context.Context.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::unary_context::same]:
+    Source: 'src/unary_context.rs', lines 12:0-14:1
+    Visibility: public -/
+def unary_context.same
+  (left : unary_context.Context) (right : unary_context.Context) :
+  Result Bool
+  := do
+  if left.depth = right.depth
+  then
+    if left.depth = 0#u64
+    then ok true
+    else ok (left.constructor = right.constructor)
+  else ok false
+
+/-- [rwlog_core::unary_context::root]:
+    Source: 'src/unary_context.rs', lines 17:0-23:1
+    Visibility: public -/
+def unary_context.root
+  (context : unary_context.Context) : Result (Option Std.U32) := do
+  if context.depth = 0#u64
+  then ok none
+  else ok (some context.constructor)
+
+/-- [rwlog_core::unary_context::child]:
+    Source: 'src/unary_context.rs', lines 26:0-35:1
+    Visibility: public -/
+def unary_context.child
+  (context : unary_context.Context) :
+  Result (Option unary_context.Context)
+  := do
+  if context.depth = 0#u64
+  then ok none
+  else let i ← context.depth - 1#u64
+       ok (some { context with depth := i })
+
+/-- [rwlog_core::unary_context::compose]:
+    Source: 'src/unary_context.rs', lines 38:0-51:1
+    Visibility: public -/
+def unary_context.compose
+  (outer : unary_context.Context) (inner : unary_context.Context) :
+  Result (Option unary_context.Context)
+  := do
+  if outer.depth = 0#u64
+  then ok (some inner)
+  else
+    if inner.depth = 0#u64
+    then ok (some outer)
+    else
+      if outer.constructor != inner.constructor
+      then ok none
+      else
+        let i ← core.num.U64.MAX - inner.depth
+        if outer.depth > i
+        then ok none
+        else
+          let i1 ← outer.depth + inner.depth
+          ok (some { outer with depth := i1 })
+
+/-- [rwlog_core::unary_context::prefix_residual]:
+    Source: 'src/unary_context.rs', lines 55:0-66:1
+    Visibility: public -/
+def unary_context.prefix_residual
+  («prefix» : unary_context.Context) (target : unary_context.Context) :
+  Result (Option unary_context.Context)
+  := do
+  if «prefix».depth = 0#u64
+  then
+    if «prefix».depth <= target.depth
+    then
+      let i ← target.depth - «prefix».depth
+      ok (some { target with depth := i })
+    else ok none
+  else
+    if «prefix».constructor = target.constructor
+    then
+      if «prefix».depth <= target.depth
+      then
+        let i ← target.depth - «prefix».depth
+        ok (some { target with depth := i })
+      else ok none
+    else ok none
 
 end rwlog_core
