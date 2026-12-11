@@ -16,10 +16,10 @@ pub struct Scope {
     pub query: u64,
 }
 
-struct Evidence {
-    mask: Pins,
-    grade: usize,
-    certificate: Vec<ProofEntry>,
+pub(crate) struct Evidence {
+    pub(crate) mask: Pins,
+    pub(crate) grade: usize,
+    pub(crate) certificate: Vec<ProofEntry>,
 }
 
 /// The table is owned and cannot be exchanged through the query service.
@@ -46,12 +46,12 @@ pub struct Update {
     pub charged: usize,
 }
 
-enum Permit {
+pub(crate) enum Permit {
     Ready(usize),
     Declined(Update),
 }
 
-fn permit(source: Scope, request: Scope, fuel: usize) -> Permit {
+pub(crate) fn permit(source: Scope, request: Scope, fuel: usize) -> Permit {
     if fuel == 0 {
         return Permit::Declined(Update {
             status: UpdateStatus::Inconclusive,
@@ -68,12 +68,12 @@ fn permit(source: Scope, request: Scope, fuel: usize) -> Permit {
 }
 
 impl Evidence {
-    fn view<'a>(&'a self, table: Snapshot<'a>) -> Exclusion<'a> {
+    pub(crate) fn view<'a>(&'a self, table: Snapshot<'a>) -> Exclusion<'a> {
         failure_replay::borrow_checked(table, &self.mask, self.grade, &self.certificate)
     }
 }
 
-enum Change {
+pub(crate) enum Change {
     ReuseCertificate,
     Install(Vec<ProofEntry>),
     Declined(UpdateStatus),
@@ -97,12 +97,17 @@ fn from_attempt(status: AttemptStatus<'_>) -> Change {
     }
 }
 
-fn learn(snapshot: Snapshot<'_>, mask: &Pins, grade: usize, fuel: usize) -> (Change, usize) {
+pub(crate) fn learn(
+    snapshot: Snapshot<'_>,
+    mask: &Pins,
+    grade: usize,
+    fuel: usize,
+) -> (Change, usize) {
     let report = failure_replay::reevaluate(snapshot, mask, grade, fuel);
     (from_evaluation(report.status), report.charged)
 }
 
-fn weaken(
+pub(crate) fn weaken(
     snapshot: Snapshot<'_>,
     evidence: &Evidence,
     mask: &Pins,

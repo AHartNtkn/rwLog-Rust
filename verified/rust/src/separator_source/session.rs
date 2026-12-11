@@ -1,5 +1,7 @@
 //! Reuse an exact source path under finite boundary restrictions.
 
+pub mod source_demand;
+
 use super::{all_allowed, compile, complete, read_chain, Limits, Read};
 use crate::{
     eval::Expr,

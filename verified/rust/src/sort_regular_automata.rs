@@ -218,7 +218,7 @@ fn default_requirement(declaration: &Declaration) -> Option<u32> {
     }
 }
 
-fn satisfies(
+pub(crate) fn satisfies(
     sorts: &[Declaration],
     columns: &[DeclarationColumn],
     demand: Option<u32>,

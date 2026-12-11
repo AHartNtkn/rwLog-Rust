@@ -183,6 +183,13 @@ projections. The nonuniform `context_index` provides checked prefix splits
 and direct rank navigation. The output drain and synthesis checkpoints
 retain resumable state and preserve the delivered records and source handles.
 
+`sort_wellformed::start` verifies supplied certificates for ordered recursive
+sorts, including defaults and the empty, singleton, or infinite intersection
+condition. `productive_source` retains and services checked finite source
+call-and-union graphs. `canonical_set::edit` checks insertion and deletion
+of canonical source set keys. `failure_store` retains bounded reusable
+exclusions over one immutable capture.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

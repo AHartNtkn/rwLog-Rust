@@ -1,4 +1,5 @@
 import RwLogVerified.FinitePlanHelpers
+import RwLog.Optimized.FiniteJoinPlan
 
 /-!
 # Reading finite seed and edge relations
@@ -13,6 +14,7 @@ open alloc.vec rwlog_core RwLog
 namespace RwLogVerified.FinitePlan
 
 open Optimized.Closure (groundPattern groundPattern_bind)
+open Optimized.FiniteJoinPlan (readRows)
 
 variable {nm : Option Nat → Sym} {names : Nat → Name}
 
@@ -88,16 +90,18 @@ structure ReadFactsPost (nm : Option Nat → Sym) (s s' : store.Store)
   size : added.length ≤ readFactsSlots r
   cost : s'.ticks.val ≤ s.ticks.val + readFactsBudget s.nodes.val.length r
   supported : b = true → r.CallFree ∧ ∀ P : Program, P.pairs r = {p | p ∈ added}
+  shape : b = true → readRows r = some added
 
 private theorem unchanged {s s' : store.Store} {handles : List store.TermId}
     {facts : List (Usize × Usize)} {terms : List GTerm} {prior : List (GTerm × GTerm)}
     {r : Rel} {b : Bool} (hI : Inv s') (hn : s'.nodes.val = s.nodes.val) (hm : GroundMemo nm s')
     (hB : tbl s' .B = tbl s .B) (hv : VerticesAt nm s.nodes.val handles terms)
     (hf : FactsAt terms facts prior) (hc : s'.ticks.val ≤ s.ticks.val + readFactsBudget s.nodes.val.length r)
-    (hs : b = true → r.CallFree ∧ ∀ P : Program, P.pairs r = {p | p ∈ ([] : List (GTerm × GTerm))}) :
+    (hs : b = true → r.CallFree ∧ ∀ P : Program, P.pairs r = {p | p ∈ ([] : List (GTerm × GTerm))})
+    (hshape : b = true → readRows r = some []) :
     ReadFactsPost nm s s' handles handles facts facts terms terms prior [] r b :=
   ⟨hI, hn, hm, hB, by rwa [hn], by simpa using hf, ⟨[], by simp⟩, ⟨[], by simp⟩,
-   ⟨[], by simp⟩, by simp, hc, hs⟩
+   ⟨[], by simp⟩, by simp, hc, hs, hshape⟩
 
 private theorem ground_ticks_le {s s' : store.Store} {term : store.TermId} {b : Bool}
     (h : GroundPost nm s s' term b) : s'.ticks.val ≤ s.ticks.val + 1 + 4 * s.nodes.val.length := by
@@ -127,7 +131,8 @@ private theorem read_facts_span (s : store.Store) (vertices : Vec store.TermId)
       (hc : arena.ticks.val ≤ s.ticks.val + (3 + 10 * s.nodes.val.length)) :
       ∃ terms' added, ReadFactsPost nm s arena vertices.val vertices.val facts.val facts.val terms terms'
         prior added (.span source) false :=
-    ⟨terms, [], unchanged hi hn hMemo hB hv hf (by simpa [readFactsBudget, readFactsSlots] using hc) (by simp)⟩
+    ⟨terms, [], unchanged hi hn hMemo hB hv hf (by simpa [readFactsBudget, readFactsSlots] using hc)
+      (by simp) (by simp)⟩
   have unsupported := hunchanged hC.inv hC.nodes (hm.kept hC) (congrFun hC.tbl .B) (by omega)
   cases node <;> simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
   all_goals try exact unsupported
@@ -196,9 +201,17 @@ private theorem read_facts_span (s : store.Store) (vertices : Vec store.TermId)
         · exact ⟨[_], h⟩
       have hext : gs' = terms ++ (extraV ++ extraW) := by rw [hExtW, hExtV, List.append_assoc]
       have hfact : FactAt gs' (i, j) (l, r) := ⟨hW.previous hV.term_at, hW.term_at⟩
+      have eqSource : source = answerSpan (l, r) := by
+        obtain ⟨sl, sr, sc⟩ := source
+        dsimp only at hnil
+        have hleft := he.l.unique hl.repr
+        have hright := he.r.unique hrg.repr
+        dsimp only at hleft hright
+        subst sl; subst sr; subst sc
+        rfl
       refine ⟨gs', [(l, r)], ⟨hW.kept.inv, hnW, (hR.memo.kept hV.kept).kept hW.kept, ?_, hW.represented,
         ?_, ⟨hvfirst ++ hvsecond, by rw [hgsecond, hgfirst, List.append_assoc]⟩,
-        ⟨_, hext⟩, ⟨_, hmore⟩, by simp [readFactsSlots], ?_, ?_⟩⟩
+        ⟨_, hext⟩, ⟨_, hmore⟩, by simp [readFactsSlots], ?_, ?_, ?_⟩⟩
       · rw [hW.kept.tbl, hV.kept.tbl, hBR]
       · rw [hmore]
         exact FactsAt.append (by rw [hext]; exact hf.grow _) (.cons hfact .nil)
@@ -206,13 +219,11 @@ private theorem read_facts_span (s : store.Store) (vertices : Vec store.TermId)
         omega
       · intro _
         refine ⟨rfl, fun P => ?_⟩
-        obtain ⟨sl, sr, sc⟩ := source
-        dsimp only at hnil
-        have hleft := he.l.unique hl.repr
-        have hright := he.r.unique hrg.repr
-        dsimp only at hleft hright
-        subst sl; subst sr; subst sc
+        rw [eqSource]
         exact pairs_span P (l, r)
+      · intro _
+        rw [eqSource]
+        simp [answerSpan, readRows]
 
 theorem read_facts_spec (s : store.Store) (vertices : Vec store.TermId)
     (facts : Vec (Usize × Usize)) (expr : eval.Expr) {r : Rel} {terms : List GTerm}
@@ -227,7 +238,7 @@ theorem read_facts_spec (s : store.Store) (vertices : Vec store.TermId)
     cases he
     rw [finite_plan.read_facts, WP.spec_ok]
     exact ⟨terms, [], unchanged hI rfl hm rfl hv hf (by omega)
-      (fun _ => ⟨rfl, fun P => by ext p; simp [ProgramOf.pairs, ProgramOf.semAt, denoteAt]⟩)⟩
+      (fun _ => ⟨rfl, fun P => by ext p; simp [ProgramOf.pairs, ProgramOf.semAt, denoteAt]⟩) (fun _ => rfl)⟩
   | Span sp =>
     cases he with
     | span hsp =>
@@ -247,7 +258,7 @@ theorem read_facts_spec (s : store.Store) (vertices : Vec store.TermId)
       cases bL
       · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
         refine ⟨termsL, pairsL, ⟨hL.inv, hL.nodes, hL.memo, hL.tblB, hL.vertices, hL.factsAt,
-          hL.handles_ext, hL.vertex_ext, hL.facts_ext, ?_, ?_, by simp⟩⟩
+          hL.handles_ext, hL.vertex_ext, hL.facts_ext, ?_, ?_, by simp, by simp⟩⟩
         · simp only [readFactsSlots]; omega
         · rw [readFactsBudget_or]; omega
       · simp only [↓reduceIte]
@@ -273,7 +284,7 @@ theorem read_facts_spec (s : store.Store) (vertices : Vec store.TermId)
           hR.vertices, by simpa only [List.append_assoc] using hR.factsAt,
           ⟨handlesL ++ handlesR, by rw [hhandlesR, hhandlesL, List.append_assoc]⟩,
           ⟨extraL ++ extraR, by rw [hextraR, hextraL, List.append_assoc]⟩,
-          ⟨factsL ++ factsR, by rw [hfactsR, hfactsL, List.append_assoc]⟩, ?_, ?_, ?_⟩⟩
+          ⟨factsL ++ factsR, by rw [hfactsR, hfactsL, List.append_assoc]⟩, ?_, ?_, ?_, ?_⟩⟩
         · simp only [readFactsSlots, List.length_append]; omega
         · rw [readFactsBudget_or]; omega
         · intro hb
@@ -286,9 +297,11 @@ theorem read_facts_spec (s : store.Store) (vertices : Vec store.TermId)
             rw [hpairL P, hpairR P]
             ext p
             simp
+        · intro hb
+          simp [readRows, hL.shape rfl, hR.shape hb]
   | Seq _ _ _ _ | And _ _ _ _ | Conv _ _ | Call _ =>
     cases he
     rw [finite_plan.read_facts, WP.spec_ok]
-    exact ⟨terms, [], unchanged hI rfl hm rfl hv hf (by omega) (by simp)⟩
+    exact ⟨terms, [], unchanged hI rfl hm rfl hv hf (by omega) (by simp) (by simp)⟩
 
 end RwLogVerified.FinitePlan

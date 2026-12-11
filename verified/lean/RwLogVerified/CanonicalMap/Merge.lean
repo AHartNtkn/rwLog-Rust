@@ -49,7 +49,10 @@ private theorem merge_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (a
     (hright : RowsAt nm ranks arena.nodes.val right.val rmodel) :
     canonical_map.merge_rows_loop arena left right ranks limits fuel
       (Vec.new canonical_map.Entry) 0#usize 0#usize ⦃ out s f =>
-      Budget arena s fuel f ∧ MergeCheck nm ranks arena (unionRows lmodel rmodel) out ⦄ := by
+      Budget arena s fuel f ∧ MergeCheck nm ranks arena (unionRows lmodel rmodel) out ∧
+        match out with
+        | .Ok rows => rows.val.length ≤ limits.rows.val
+        | .Err _ => True ⦄ := by
   have hllen := hleft.length_eq
   have hrlen := hright.length_eq
   unfold canonical_map.merge_rows_loop
@@ -61,7 +64,7 @@ private theorem merge_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (a
     · rename_i hsome
       split
       · rw [WP.spec_ok]
-        exact ⟨hb, rfl⟩
+        exact ⟨hb, rfl, trivial⟩
       · rename_i hfull
         have hpush : rows.val.length < Usize.max := by scalar_tac
         have hnotfull : rows.val.length + 1 ≤ limits.rows.val := by scalar_tac
@@ -124,7 +127,7 @@ private theorem merge_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (a
               have he : error = .CapacityLimit := hcmp
               subst error
               simp only [core.result.Result.Insts.CoreOpsTry.branch, residual_same, bind_ok, WP.spec_ok]
-              exact ⟨hb', rfl⟩
+              exact ⟨hb', rfl, trivial⟩
             | Ok ord =>
               simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
               change order ord = compareGround a.1 b.1 at hcmp
@@ -166,8 +169,25 @@ private theorem merge_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (a
       have hrend : r.val = rmodel.length := by scalar_tac
       rw [hlend, hrend, List.drop_length, List.drop_length, unionRows_nil_left, List.append_nil] at hrest
       rw [WP.spec_ok]
-      exact ⟨hb, hrest ▸ hprefix⟩
+      exact ⟨hb, hrest ▸ hprefix, hbound⟩
   · exact ⟨Budget.refl arena fuel hinv, by simp, by simp, by simp, [], .nil, by simp⟩
+
+/-- The checked merge keeps the output within its row capacity. -/
+theorem merge_rows_bounded_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : store.Store)
+    (left right : Slice canonical_map.Entry)
+    (lmodel rmodel : RwLog.Optimized.GroundCanonicalMaps.Map GTerm GTerm)
+    (limits : canonical_map.Limits) (fuel : Usize)
+    (hname : RankedSymbols nm ranks) (hinv : Inv arena) (hroom : Room arena fuel.val)
+    (hcap : limits.rows.val < Usize.max)
+    (hleft : RowsAt nm ranks arena.nodes.val left.val lmodel.rows)
+    (hright : RowsAt nm ranks arena.nodes.val right.val rmodel.rows) :
+    canonical_map.merge_rows arena left right ranks limits fuel ⦃ out s f =>
+      Budget arena s fuel f ∧ MergeCheck nm ranks arena (lmodel.union rmodel).rows out ∧
+        match out with
+        | .Ok rows => rows.val.length ≤ limits.rows.val
+        | .Err _ => True ⦄ :=
+  merge_loop_spec nm ranks arena left right lmodel.rows rmodel.rows limits fuel
+    hname hinv hroom hcap hleft hright
 
 /-- One pass of the checked native merge reads only its two input slices and
 returns exactly the ordered rows of the right-biased Lean union. -/
@@ -180,9 +200,11 @@ theorem merge_rows_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : s
     (hleft : RowsAt nm ranks arena.nodes.val left.val lmodel.rows)
     (hright : RowsAt nm ranks arena.nodes.val right.val rmodel.rows) :
     canonical_map.merge_rows arena left right ranks limits fuel ⦃ out s f =>
-      Budget arena s fuel f ∧ MergeCheck nm ranks arena (lmodel.union rmodel).rows out ⦄ :=
-  merge_loop_spec nm ranks arena left right lmodel.rows rmodel.rows limits fuel
-    hname hinv hroom hcap hleft hright
+      Budget arena s fuel f ∧ MergeCheck nm ranks arena (lmodel.union rmodel).rows out ⦄ := by
+  refine WP.spec_mono (merge_rows_bounded_spec nm ranks arena left right lmodel rmodel limits fuel
+    hname hinv hroom hcap hleft hright) ?_
+  rintro ⟨_, _, _⟩ ⟨hb, hm, _⟩
+  exact ⟨hb, hm⟩
 
 private theorem intersect_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : store.Store)
     (left right : Slice canonical_map.Entry) (lmodel rmodel : List Pair)

@@ -207,6 +207,76 @@ pub fn intersection(
     )
 }
 
+/// A single-key edit to a checked canonical set.
+pub enum Edit {
+    Insert,
+    Delete,
+}
+
+fn edit_rows(
+    arena: &mut Store,
+    rows: &[Entry],
+    key: TermId,
+    ranks: &[u32],
+    limits: Limits,
+    fuel: &mut usize,
+    operation: Edit,
+) -> Result<Vec<Entry>, Error> {
+    match operation {
+        Edit::Insert => canonical_map::merge_rows(
+            arena,
+            rows,
+            &[Entry { key, value: key }],
+            ranks,
+            limits,
+            fuel,
+        ),
+        Edit::Delete => canonical_map::delete_rows(arena, rows, key, fuel),
+    }
+}
+
+/// Apply one edit to a canonical ground set encoded by the source list codec.
+pub fn edit(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+    operation: Edit,
+) -> Result<TermId, Error> {
+    check(arena, ranks, symbols, limits)?;
+    let mut fuel = limits.ticks;
+    let rows = decode_rows(arena, term, ranks, symbols, limits, &mut fuel)?;
+    ground(arena, key, ranks, limits.depth, &mut fuel)?;
+    let edited = edit_rows(arena, &rows, key, ranks, limits, &mut fuel, operation)?;
+    encode_rows(arena, &edited, symbols, fuel)
+}
+
+/// Insert a ground key at its canonical position.
+pub fn insert(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    edit(arena, term, key, ranks, symbols, limits, Edit::Insert)
+}
+
+/// Delete a ground key while retaining the canonical order of the others.
+pub fn delete(
+    arena: &mut Store,
+    term: TermId,
+    key: TermId,
+    ranks: &[u32],
+    symbols: Symbols,
+    limits: Limits,
+) -> Result<TermId, Error> {
+    edit(arena, term, key, ranks, symbols, limits, Edit::Delete)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,6 +374,69 @@ mod tests {
         ));
         assert!(contains(&mut arena, left, a, &RANKS, SYMBOLS, LIMITS).unwrap());
         assert!(contains(&mut arena, right, b, &RANKS, SYMBOLS, LIMITS).unwrap());
+    }
+
+    #[test]
+    fn set_edits_preserve_canonical_order_and_are_idempotent() {
+        let mut arena = Store::new();
+        let a = arena.alloc(Node::Sym(2));
+        let b = arena.alloc(Node::Sym(0));
+        let nested = arena.alloc(Node::App(a, b));
+        let source = set(&mut arena, &[a, nested]);
+        let actual = insert(&mut arena, source, b, &RANKS, SYMBOLS, LIMITS).unwrap();
+        let expected = set(&mut arena, &[a, b, nested]);
+        assert!(arena.same(actual, expected));
+
+        let full = Limits { rows: 3, ..LIMITS };
+        let duplicate = insert(&mut arena, actual, b, &RANKS, SYMBOLS, full).unwrap();
+        assert!(arena.same(duplicate, expected));
+        let retained = delete(&mut arena, actual, b, &RANKS, SYMBOLS, LIMITS).unwrap();
+        assert!(arena.same(retained, source));
+        let absent = delete(&mut arena, retained, b, &RANKS, SYMBOLS, LIMITS).unwrap();
+        assert!(arena.same(absent, source));
+
+        let too_small = Limits { rows: 2, ..LIMITS };
+        assert!(matches!(
+            insert(&mut arena, source, b, &RANKS, SYMBOLS, too_small),
+            Err(Error::CapacityLimit)
+        ));
+        assert!(contains(&mut arena, source, nested, &RANKS, SYMBOLS, LIMITS).unwrap());
+    }
+
+    #[test]
+    fn set_edit_fuel_refusal_precedes_term_allocation() {
+        let singleton = || {
+            let mut arena = Store::new();
+            let key = arena.alloc(Node::Sym(2));
+            let source = set(&mut arena, &[key]);
+            (arena, key, source)
+        };
+        let (mut untouched, _, _) = singleton();
+        let marker = Node::Sym(999);
+        let expected_marker = untouched.alloc(marker);
+        let (mut arena, key, source) = singleton();
+        let before = arena.ticks();
+        let short = Limits { ticks: 8, ..LIMITS };
+        assert!(matches!(
+            delete(&mut arena, source, key, &RANKS, SYMBOLS, short),
+            Err(Error::CapacityLimit)
+        ));
+        assert_eq!(arena.ticks(), before + 7);
+        let actual_marker = arena.alloc(marker);
+        assert!(arena.same(actual_marker, expected_marker));
+
+        let before = arena.ticks();
+        let exact = Limits { ticks: 9, ..LIMITS };
+        let empty = edit(&mut arena, source, key, &RANKS, SYMBOLS, exact, Edit::Delete).unwrap();
+        assert_eq!(arena.ticks(), before + 9);
+        let expected = set(&mut arena, &[]);
+        assert!(arena.same(empty, expected));
+
+        let duplicate = set(&mut arena, &[key, key]);
+        assert!(matches!(
+            delete(&mut arena, duplicate, key, &RANKS, SYMBOLS, LIMITS),
+            Err(Error::Malformed)
+        ));
     }
 
     #[test]

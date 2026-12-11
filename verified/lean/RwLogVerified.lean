@@ -128,3 +128,10 @@ import RwLogVerified.WordPairUnionSource
 import RwLogVerified.SeparatorSession
 import RwLogVerified.WordPairUnionEntry
 import RwLogVerified.ContextIndex
+import RwLogVerified.TreeCardinalityNative
+import RwLogVerified.SortWellFormedNative
+import RwLogVerified.FailureStore
+import RwLogVerified.SeparatorSourceDemand
+import RwLogVerified.ContextPrefix
+import RwLogVerified.ProductiveSourceGraph
+import RwLogVerified.CanonicalSet.Edit

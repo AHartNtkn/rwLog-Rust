@@ -90,6 +90,10 @@ pub fn validate<'a>(
     })
 }
 
+pub(crate) fn parts(machine: Machine<'_>) -> (&[SymbolRow], usize, &[usize], &[bool]) {
+    (machine.symbols, machine.default, machine.application, machine.accepting)
+}
+
 fn symbol_state(rows: &[SymbolRow], default: usize, symbol: u32) -> usize {
     let mut index = 0;
     while index < rows.len() {

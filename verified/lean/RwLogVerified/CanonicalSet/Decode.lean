@@ -107,7 +107,8 @@ private theorem decode_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (
     (hsorted : members.Pairwise (fun a b => compareGround a b = .lt))
     (hroot : RankedAt nm ranks arena.nodes.val root.val (sourceMembers members)) :
     canonical_set.decode_rows_loop arena root ranks symbols limits fuel (Vec.new canonical_map.Entry) none ⦃ out s f =>
-      Budget arena s fuel f ∧ CheckedResult (fun rows => RowsAt nm ranks arena.nodes.val rows.val (mirroredRows members)) out ⦄ := by
+      Budget arena s fuel f ∧ CheckedResult (fun rows =>
+        RowsAt nm ranks arena.nodes.val rows.val (mirroredRows members) ∧ rows.val.length ≤ limits.rows.val) out ⦄ := by
   unfold canonical_set.decode_rows_loop
   apply loop.spec_decr_nat (fun state : store.Store × store.TermId × Usize × Vec canonical_map.Entry ×
       Option store.TermId => state.2.1.val) (DecodeState nm ranks arena limits fuel members)
@@ -127,7 +128,7 @@ private theorem decode_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (
         rw [hn]
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, ↓reduceIte, WP.spec_ok]
         have hprior : prior = members := by simpa only [List.append_nil] using hsplit
-        exact ⟨hbudget, hprior ▸ hrows⟩
+        exact ⟨hbudget, hprior ▸ hrows, hbound⟩
       | cons head tail =>
         obtain ⟨applied, next, hn, hprefix, htail⟩ := app_view hterm
         obtain ⟨cons, key, hp, htag, hkey⟩ := app_view hprefix
@@ -213,6 +214,19 @@ private theorem decode_loop_spec (nm : Option Nat → Sym) (ranks : Slice U32) (
                     | Equal | Greater => cases eq
   · exact ⟨Budget.refl arena fuel hi, by simp, [], members, rfl, .nil, hroot, trivial⟩
 
+/-- Checked decoding keeps the decoded rows within the codec's row limit. -/
+theorem decode_rows_bounded_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : store.Store)
+    (root : store.TermId) (symbols : canonical_set.Symbols) (limits : canonical_map.Limits) (fuel : Usize)
+    (set : KeySet) (hnames : RankedSymbols nm ranks) (hsy : SymbolsAt nm symbols)
+    (hi : Inv arena) (hroom : Room arena fuel.val) (hcap : limits.rows.val < Usize.max)
+    (hroot : RankedAt nm ranks arena.nodes.val root.val (setCodec.encode set)) :
+    canonical_set.decode_rows arena root ranks symbols limits fuel ⦃ out s f =>
+      Budget arena s fuel f ∧
+        CheckedResult (fun rows =>
+          RowsAt nm ranks arena.nodes.val rows.val (lookupModel set).rows ∧ rows.val.length ≤ limits.rows.val) out ⦄ :=
+  decode_loop_spec nm ranks arena root symbols limits fuel (keys set) hnames hsy hi hroom hcap (sorted_keys set)
+    (by rwa [sourceMembers_codec])
+
 /-- On the ground set codec's ordinary list encoding, checked decoding
 supplies the sorted keys and can only refuse for capacity. -/
 theorem decode_rows_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : store.Store)
@@ -222,8 +236,12 @@ theorem decode_rows_spec (nm : Option Nat → Sym) (ranks : Slice U32) (arena : 
     (hroot : RankedAt nm ranks arena.nodes.val root.val (setCodec.encode set)) :
     canonical_set.decode_rows arena root ranks symbols limits fuel ⦃ out s f =>
       Budget arena s fuel f ∧
-        CheckedResult (fun rows => RowsAt nm ranks arena.nodes.val rows.val (lookupModel set).rows) out ⦄ :=
-  decode_loop_spec nm ranks arena root symbols limits fuel (keys set) hnames hsy hi hroom hcap (sorted_keys set)
-    (by rwa [sourceMembers_codec])
+        CheckedResult (fun rows => RowsAt nm ranks arena.nodes.val rows.val (lookupModel set).rows) out ⦄ := by
+  refine WP.spec_mono (decode_rows_bounded_spec nm ranks arena root symbols limits fuel set hnames hsy hi hroom hcap
+    hroot) ?_
+  rintro ⟨out, _, _⟩ ⟨hb, hd⟩
+  cases out with
+  | Ok _ => exact ⟨hb, hd.1⟩
+  | Err _ => exact ⟨hb, hd⟩
 
 end RwLogVerified.CanonicalSet

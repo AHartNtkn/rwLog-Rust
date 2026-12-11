@@ -22,7 +22,7 @@ abbrev Pins := Array (Option U32) 2#usize
 
 def pins (raw : Pins) : Mask 2 U32 := fun i => raw.val[i.val]'(raw.property.symm ▸ i.isLt)
 
-private theorem pins_spec (raw : Pins) : SlotsAt raw.to_slice (pins raw) := by
+theorem pins_spec (raw : Pins) : SlotsAt raw.to_slice (pins raw) := by
   refine ⟨?_, ?_⟩
   · have h := raw.property
     simp only [Array.val_to_slice]
@@ -37,14 +37,14 @@ def CertificateAt (certificate : Slice failure_replay.ProofEntry) (snapshot : Sn
 def EvidenceAt (evidence : failure_session.Evidence) (snapshot : Snapshot 2 U32) : Prop :=
   CertificateAt evidence.certificate.deref snapshot (pins evidence.mask) evidence.grade.val
 
-private def proofView (evidence : failure_session.Evidence) (table : failure_replay.Snapshot) : failure_replay.Exclusion :=
+def proofView (evidence : failure_session.Evidence) (table : failure_replay.Snapshot) : failure_replay.Exclusion :=
   ⟨table, evidence.mask.to_slice, evidence.grade, evidence.certificate.deref⟩
 
-private theorem view_spec (evidence : failure_session.Evidence) (table : failure_replay.Snapshot) :
+theorem view_spec (evidence : failure_session.Evidence) (table : failure_replay.Snapshot) :
     failure_session.Evidence.view evidence table ⦃ out => out = proofView evidence table ⦄ := by
   simp [failure_session.Evidence.view, failure_replay.borrow_checked, proofView, lift, bind_ok]
 
-private theorem view_at {evidence : failure_session.Evidence} {table : failure_replay.Snapshot}
+theorem view_at {evidence : failure_session.Evidence} {table : failure_replay.Snapshot}
     {snapshot : Snapshot 2 U32} (hTable : SnapshotAt table snapshot) (hEvidence : EvidenceAt evidence snapshot) :
     ∃ ex : Exclusion snapshot, ExclusionAt (proofView evidence table) snapshot ex ∧
       ex.mask = pins evidence.mask ∧ ex.grade = evidence.grade.val := by
@@ -70,7 +70,7 @@ def DeclineAt (snapshot : Snapshot 2 U32) (mask : Mask 2 U32) (grade : Nat) : fa
   | .Witness => PossibleIn snapshot.entries grade mask
   | _ => True
 
-private def ChangeAt (snapshot : Snapshot 2 U32) (mask : Mask 2 U32) (grade : Nat)
+def ChangeAt (snapshot : Snapshot 2 U32) (mask : Mask 2 U32) (grade : Nat)
     (old : Option (Slice failure_replay.ProofEntry)) : failure_session.Change → Prop
   | .ReuseCertificate => ∃ proof, old = some proof ∧ CertificateAt proof snapshot mask grade
   | .Install proof => CertificateAt proof.deref snapshot mask grade
@@ -95,7 +95,7 @@ private theorem from_evaluation_spec (initial : failure_replay.Evaluation) (snap
   | Paused _ => exact (WP.spec_ok _).mpr trivial
   | Invalid => exact h.elim
 
-private def Installs : failure_session.Change → Prop
+def Installs : failure_session.Change → Prop
   | .Install _ | .ReuseCertificate => True
   | .Declined _ => False
 
@@ -125,7 +125,7 @@ private theorem from_attempt_spec (raw : failure_replay.Exclusion) (snapshot : S
     refine WP.spec_mono (from_evaluation_spec _ snapshot mask allowance used status hEval (some raw.certificate)) ?_
     exact fun _ hChange => ⟨hChange, fun _ => hImplies⟩
 
-private theorem learn_spec (table : failure_replay.Snapshot) (snapshot : Snapshot 2 U32)
+theorem learn_spec (table : failure_replay.Snapshot) (snapshot : Snapshot 2 U32)
     (hTable : SnapshotAt table snapshot) (requested : Pins) (grade fuel : Usize) :
     failure_session.learn table requested grade fuel ⦃ change spent =>
       spent.val ≤ fuel.val ∧ ChangeAt snapshot (pins requested) grade.val none change ⦄ := by
@@ -137,7 +137,7 @@ private theorem learn_spec (table : failure_replay.Snapshot) (snapshot : Snapsho
     as ⟨change, hChange⟩
   exact ⟨hSpent, hChange⟩
 
-private theorem weaken_spec (table : failure_replay.Snapshot) (snapshot : Snapshot 2 U32)
+theorem weaken_spec (table : failure_replay.Snapshot) (snapshot : Snapshot 2 U32)
     (hTable : SnapshotAt table snapshot) (evidence : failure_session.Evidence)
     (hEvidence : EvidenceAt evidence snapshot) (requested : Pins) (fuel : Usize) :
     failure_session.weaken table evidence requested fuel ⦃ change spent =>
@@ -154,13 +154,13 @@ private theorem weaken_spec (table : failure_replay.Snapshot) (snapshot : Snapsh
     as ⟨change, hChange, hImplies⟩
   exact ⟨hAttempt.1, hChange, by simpa only [hOld] using hImplies⟩
 
-private def PermitAt (source request : failure_session.Scope) (fuel : Usize) : failure_session.Permit → Prop
+def PermitAt (source request : failure_session.Scope) (fuel : Usize) : failure_session.Permit → Prop
   | .Ready remaining => request = source ∧ remaining.val + 1 = fuel.val
   | .Declined update => update.charged.val ≤ fuel.val ∧ update.charged.val ≤ 1 ∧
     ¬(request = source ∧ 0 < fuel.val) ∧
     (update.status = .Inconclusive ∨ update.status = .WrongScope)
 
-private theorem permit_spec (source request : failure_session.Scope) (fuel : Usize) :
+theorem permit_spec (source request : failure_session.Scope) (fuel : Usize) :
     failure_session.permit source request fuel ⦃ PermitAt source request fuel ⦄ := by
   unfold failure_session.permit
   split

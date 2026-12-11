@@ -1322,3 +1322,81 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.ProductiveDemand.TableAt.charge_limit' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ProductiveDemand.TableAt.charge_limit
+
+/-- info: 'RwLogVerified.TreeCardinalityNative.check_cardinalities_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeCardinalityNative.check_cardinalities_spec
+
+/-- info: 'RwLogVerified.TreeCardinalityNative.classify_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TreeCardinalityNative.classify_spec
+
+/-- info: 'RwLogVerified.SortWellFormedNative.pairs_wellformed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortWellFormedNative.pairs_wellformed
+
+/-- info: 'RwLogVerified.SortWellFormedNative.check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortWellFormedNative.check_spec
+
+/-- info: 'RwLogVerified.SortWellFormedNative.start_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SortWellFormedNative.start_spec
+
+/-- info: 'RwLogVerified.FailureStore.retained_proof_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureStore.retained_proof_bound
+
+/-- info: 'RwLogVerified.FailureStore.probe_source_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureStore.probe_source_empty_spec
+
+/-- info: 'RwLogVerified.FailureStore.learn_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureStore.learn_at_spec
+
+/-- info: 'RwLogVerified.FailureStore.weaken_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FailureStore.weaken_at_spec
+
+/-- info: 'RwLogVerified.SeparatorSourceDemand.projected_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SeparatorSourceDemand.projected_eq
+
+/-- info: 'RwLogVerified.SeparatorSourceDemand.project_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SeparatorSourceDemand.project_source_spec
+
+/-- info: 'RwLogVerified.SeparatorSourceDemand.repeated_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SeparatorSourceDemand.repeated_source_spec
+
+/-- info: 'RwLogVerified.ContextPrefix.plug_instance_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ContextPrefix.plug_instance_iff
+
+/-- info: 'RwLogVerified.ContextPrefix.scan_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ContextPrefix.scan_spec
+
+/-- info: 'RwLogVerified.ContextPrefix.match_prefix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ContextPrefix.match_prefix_spec
+
+/-- info: 'RwLogVerified.ProductiveSource.prepare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ProductiveSource.prepare_spec
+
+/-- info: 'RwLogVerified.ProductiveSource.scan_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ProductiveSource.scan_spec
+
+/-- info: 'RwLogVerified.ProductiveSource.advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ProductiveSource.advance_spec
+
+/-- info: 'RwLogVerified.ProductiveSource.WalkAt.reachable_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ProductiveSource.WalkAt.reachable_exact
+
+/-- info: 'RwLogVerified.CanonicalMap.merge_rows_bounded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalMap.merge_rows_bounded_spec
+
+/-- info: 'RwLogVerified.CanonicalSet.decode_rows_bounded_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalSet.decode_rows_bounded_spec
+
+/-- info: 'RwLogVerified.CanonicalSet.EditCheck.decoded' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalSet.EditCheck.decoded
+
+/-- info: 'RwLogVerified.CanonicalSet.edit_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalSet.edit_spec
+
+/-- info: 'RwLogVerified.CanonicalSet.insert_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalSet.insert_spec
+
+/-- info: 'RwLogVerified.CanonicalSet.delete_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CanonicalSet.delete_spec
+
+/-- info: 'RwLogVerified.ContextPrefix.suffix_fresh' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ContextPrefix.suffix_fresh

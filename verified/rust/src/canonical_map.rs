@@ -423,7 +423,7 @@ pub fn intersection(
     )
 }
 
-fn delete_rows(
+pub(crate) fn delete_rows(
     arena: &mut Store,
     rows: &[Entry],
     key: TermId,
