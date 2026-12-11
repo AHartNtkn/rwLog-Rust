@@ -75,6 +75,7 @@ import RwLog.Optimized.EquivalencePartition
 import RwLog.Optimized.SortAutomata
 import RwLog.Optimized.SortAutomataCertificate
 import RwLog.Optimized.TreeCardinality
+import RwLog.Optimized.SortCardinalityPairs
 import RwLog.Optimized.SortWellFormed
 import RwLog.Optimized.RegularSorts
 import RwLog.Optimized.NonlinearClosure

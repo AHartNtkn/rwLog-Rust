@@ -685,3 +685,12 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.MsoTree.Interpretation.evaluateChecked_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MsoTree.Interpretation.evaluateChecked_spec
+
+/-- info: 'RwLog.Optimized.TreeAutomata.CardinalityCertificate.Certificate.exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.TreeAutomata.CardinalityCertificate.Certificate.exact
+
+/-- info: 'RwLog.Optimized.SortCardinalityPairs.checks_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortCardinalityPairs.checks_iff
+
+/-- info: 'RwLog.Optimized.SortCardinalityPairs.checks_iff_wellFormed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SortCardinalityPairs.checks_iff_wellFormed
