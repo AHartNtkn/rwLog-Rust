@@ -215,6 +215,36 @@ mod tests {
     };
 
     #[test]
+    fn optimized_search_uses_the_checked_state_list() {
+        use crate::{
+            eval::{Answers, Unfolding},
+            optimization_plan::{Config, WordConfig},
+            search::{Search, SearchInit, SearchStep},
+        };
+
+        let (arena, defs) = cycle();
+        let SearchInit::Ready(search) =
+            Search::new_checked(Unfolding::new(arena, Vec::from(defs)), query(0, 1))
+        else {
+            panic!("the word grammar has valid source structure");
+        };
+        let config = Config {
+            root_fuel: 8,
+            pair_capacity: 3,
+            boolean: None,
+            word: Some(WordConfig::Grammar {
+                symbols: SYMBOLS,
+                states: &[2, 0, 1],
+                state_capacity: 3,
+            }),
+        };
+        assert!(matches!(
+            search.advance_optimized(&[], config),
+            SearchStep::Complete { depth: 0, answers: Answers::Nil, .. }
+        ));
+    }
+
+    #[test]
     fn compiles_a_three_state_cycle_in_the_given_order() {
         let (mut arena, defs) = cycle();
         let states = [2, 0, 1];

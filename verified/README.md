@@ -21,6 +21,10 @@ two-state word-language intersection, then uses `advance_planned` when
 the word check cannot finish the query.
 `advance_planned` first tries exact finite right-linear closure within the
 given pair capacity, then uses `advance_pinned` for the general search.
+`advance_optimized` combines bounded root filtering, guarded Boolean
+refutation, word grammar checks, finite triangle joins, and finite closure.
+The caller supplies resource caps and the optional source encodings in
+`optimization_plan::Config`. Later rounds use the same pinned continuation.
 `advance_pinned` services the pinned reference's normalization round when
 unfolding is still open. `inspect` reads emitted terms from the returned
 continuation. `graded_memo::GradedUnfolding` holds a fixed query and caches
@@ -67,6 +71,10 @@ the requested rounds. The structural validator combines with independent sort
 evidence to establish source well-formedness. The executable boundary uses the
 pinned Charon and Aeneas translation and the Rust compiler and runtime. Arena
 ticks count modeled operations separately from host allocation and stack use.
+`RwLogVerified.checkedOptimizedSearch_spec` checks the combined dispatch from
+validated startup. `checkedOptimizedSearch_covers_derivation` and
+`checkedOptimizedSearch_preserves_reference_completion` cover source
+derivations and exact final reports through this entry point.
 `RwLogVerified.GradeBuckets.advance_spec` and `read_through_spec` connect the
 exact-weight interface to source derivations.
 

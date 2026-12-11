@@ -212,3 +212,37 @@ info: 'RwLog.Optimized.WordGrammar.compileIntersectionEmpty_productLimit_iff' de
 
 /-- info: 'RwLog.Optimized.Recurrence.Summary.meet_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.Recurrence.Summary.meet_pairs
+
+/-- info: 'RwLog.Optimized.ContextGrammar.lower_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ContextGrammar.lower_spec
+
+/-- info: 'RwLog.Optimized.ContextGrammar.lower_powerRows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ContextGrammar.lower_powerRows
+
+/-- info: 'RwLog.Optimized.RevisionClosure.maintain_eq_saturate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RevisionClosure.maintain_eq_saturate
+
+/-- info: 'RwLog.Optimized.RevisionClosure.maintain_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.RevisionClosure.maintain_work
+
+/-- info: 'RwLog.Optimized.FiniteProductPlan.compile_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteProductPlan.compile_correct
+
+/-- info: 'RwLog.Optimized.FiniteProductPlan.fully_pinned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteProductPlan.fully_pinned
+
+/--
+info: 'RwLog.Optimized.FiniteProductPlan.incremental_source_restrict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteProductPlan.incremental_source_restrict
+
+/-- info: 'RwLog.Optimized.CompetingSchedule.published_union' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CompetingSchedule.published_union
+
+/-- info: 'RwLog.Optimized.CompetingSchedule.pinned_exact_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CompetingSchedule.pinned_exact_completion
+
+/-- info: 'RwLog.Optimized.CompetingSchedule.guided_work_bound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CompetingSchedule.guided_work_bound

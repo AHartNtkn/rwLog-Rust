@@ -271,11 +271,129 @@ inductive word_automata.StateError where
 | InvalidStart : word_automata.StateError
 | InvalidTransition : Std.Usize → Bool → word_automata.StateError
 
+/-- [rwlog_core::sort_decision::DefaultCase]
+    Source: 'src/sort_decision.rs', lines 13:0-16:1
+    Visibility: public -/
+structure sort_decision.DefaultCase where
+  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
+  child_sort : Option Std.U32
+
+/-- [rwlog_core::sort_decision::Case]
+    Source: 'src/sort_decision.rs', lines 8:0-11:1
+    Visibility: public -/
+structure sort_decision.Case where
+  constructor : Std.U32
+  children : alloc.vec.Vec (Option Std.U32)
+
+/-- [rwlog_core::sort_decision::Declaration]
+    Source: 'src/sort_decision.rs', lines 18:0-22:1
+    Visibility: public -/
+structure sort_decision.Declaration where
+  «name» : Std.U32
+  cases : alloc.vec.Vec sort_decision.Case
+  default : Option sort_decision.DefaultCase
+
+/-- [rwlog_core::finite_source::Symbols]
+    Source: 'src/finite_source.rs', lines 12:0-19:1
+    Visibility: public -/
+structure finite_source.Symbols where
+  tuple : Std.U32
+  unit : Std.U32
+  bit : Std.U32
+  bit0 : Std.U32
+  bit1 : Std.U32
+  ne : Std.U32
+
+/-- [rwlog_core::search::BooleanConfig]
+    Source: 'src/search.rs', lines 29:0-33:1
+    Visibility: public -/
+structure search.BooleanConfig where
+  symbols : finite_source.Symbols
+  inputs : Std.Usize
+  gate_capacity : Std.Usize
+
 /-- [rwlog_core::root_boundary::Key]
     Source: 'src/root_boundary.rs', lines 8:0-11:1 -/
 structure root_boundary.Key where
   symbol : Option Std.U32
   arity : Std.Usize
+
+/-- [rwlog_core::word_grammar::Decision]
+    Source: 'src/word_grammar.rs', lines 11:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_grammar.Decision where
+| DecidedEmpty : Bool → word_grammar.Decision
+| Unsupported : word_grammar.Decision
+| StateLimit : word_grammar.Decision
+| ProductLimit : word_grammar.Decision
+
+/-- [rwlog_core::optimization_plan::WordConfig]
+    Source: 'src/optimization_plan.rs', lines 16:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive optimization_plan.WordConfig where
+| TwoState : word_plan.WordSymbols → optimization_plan.WordConfig
+| Grammar :
+  word_plan.WordSymbols →
+  Slice Std.Usize →
+  Std.Usize →
+  optimization_plan.WordConfig
+
+/-- [rwlog_core::optimization_plan::Config]
+    Source: 'src/optimization_plan.rs', lines 27:0-32:1
+    Visibility: public -/
+structure optimization_plan.Config where
+  root_fuel : Std.Usize
+  pair_capacity : Std.Usize
+  boolean : Option search.BooleanConfig
+  word : Option optimization_plan.WordConfig
+
+/-- [rwlog_core::finite_source::Declined]
+    Source: 'src/finite_source.rs', lines 22:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Declined where
+| Unsupported : finite_source.Declined
+| CapacityLimit : finite_source.Declined
+
+/-- [rwlog_core::finite_solver::Gate]
+    Source: 'src/finite_solver.rs', lines 4:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.Gate where
+| Const : Bool → finite_solver.Gate
+| Input : Std.Usize → finite_solver.Gate
+| Neg : Std.Usize → finite_solver.Gate
+| Conj : Std.Usize → Std.Usize → finite_solver.Gate
+| Xor : Std.Usize → Std.Usize → finite_solver.Gate
+
+/-- [rwlog_core::finite_source::Decision]
+    Source: 'src/finite_source.rs', lines 27:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_source.Decision where
+| Unsupported : finite_source.Decision
+| CapacityLimit : finite_source.Decision
+| Refuted : finite_source.Decision
+| Witness : alloc.vec.Vec Bool → finite_source.Decision
+
+/-- [rwlog_core::finite_solver::Circuit]
+    Source: 'src/finite_solver.rs', lines 21:0-25:1
+    Visibility: public -/
+structure finite_solver.Circuit where
+  inputs : Std.Usize
+  gates : Slice finite_solver.Gate
+  output : Std.Usize
+
+/-- [rwlog_core::finite_solver::CircuitError]
+    Source: 'src/finite_solver.rs', lines 13:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_solver.CircuitError where
+| InvalidOutput : finite_solver.CircuitError
+| InvalidGate : Std.Usize → finite_solver.CircuitError
+| WidthLimit : finite_solver.CircuitError
 
 /-- [rwlog_core::finite_plan::PlanResult]
     Source: 'src/finite_plan.rs', lines 10:0-14:1
@@ -325,85 +443,6 @@ inductive finite_factors.BoolDomain where
 | OnlyFalse : finite_factors.BoolDomain
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
-
-/-- [rwlog_core::finite_solver::Gate]
-    Source: 'src/finite_solver.rs', lines 4:0-10:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_solver.Gate where
-| Const : Bool → finite_solver.Gate
-| Input : Std.Usize → finite_solver.Gate
-| Neg : Std.Usize → finite_solver.Gate
-| Conj : Std.Usize → Std.Usize → finite_solver.Gate
-| Xor : Std.Usize → Std.Usize → finite_solver.Gate
-
-/-- [rwlog_core::finite_solver::CircuitError]
-    Source: 'src/finite_solver.rs', lines 13:0-17:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_solver.CircuitError where
-| InvalidOutput : finite_solver.CircuitError
-| InvalidGate : Std.Usize → finite_solver.CircuitError
-| WidthLimit : finite_solver.CircuitError
-
-/-- [rwlog_core::finite_solver::Circuit]
-    Source: 'src/finite_solver.rs', lines 21:0-25:1
-    Visibility: public -/
-structure finite_solver.Circuit where
-  inputs : Std.Usize
-  gates : Slice finite_solver.Gate
-  output : Std.Usize
-
-/-- [rwlog_core::finite_source::Symbols]
-    Source: 'src/finite_source.rs', lines 12:0-19:1
-    Visibility: public -/
-structure finite_source.Symbols where
-  tuple : Std.U32
-  unit : Std.U32
-  bit : Std.U32
-  bit0 : Std.U32
-  bit1 : Std.U32
-  ne : Std.U32
-
-/-- [rwlog_core::finite_source::Declined]
-    Source: 'src/finite_source.rs', lines 22:0-25:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_source.Declined where
-| Unsupported : finite_source.Declined
-| CapacityLimit : finite_source.Declined
-
-/-- [rwlog_core::finite_source::Decision]
-    Source: 'src/finite_source.rs', lines 27:0-32:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_source.Decision where
-| Unsupported : finite_source.Decision
-| CapacityLimit : finite_source.Decision
-| Refuted : finite_source.Decision
-| Witness : alloc.vec.Vec Bool → finite_source.Decision
-
-/-- [rwlog_core::sort_decision::DefaultCase]
-    Source: 'src/sort_decision.rs', lines 13:0-16:1
-    Visibility: public -/
-structure sort_decision.DefaultCase where
-  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
-  child_sort : Option Std.U32
-
-/-- [rwlog_core::sort_decision::Case]
-    Source: 'src/sort_decision.rs', lines 8:0-11:1
-    Visibility: public -/
-structure sort_decision.Case where
-  constructor : Std.U32
-  children : alloc.vec.Vec (Option Std.U32)
-
-/-- [rwlog_core::sort_decision::Declaration]
-    Source: 'src/sort_decision.rs', lines 18:0-22:1
-    Visibility: public -/
-structure sort_decision.Declaration where
-  «name» : Std.U32
-  cases : alloc.vec.Vec sort_decision.Case
-  default : Option sort_decision.DefaultCase
 
 /-- [rwlog_core::grade_buckets::Expression]
     Source: 'src/grade_buckets.rs', lines 10:0-18:1 -/
@@ -628,7 +667,7 @@ structure required_schedule.Preview where
   mode : required_schedule.PreviewMode
 
 /-- [rwlog_core::search::Search]
-    Source: 'src/search.rs', lines 11:0-16:1
+    Source: 'src/search.rs', lines 13:0-18:1
     Visibility: public -/
 structure search.Search where
   unfolding : eval.Unfolding
@@ -677,7 +716,7 @@ inductive required_schedule.Slot where
 | SlotLimit : required_schedule.ScheduledSearch → required_schedule.Slot
 
 /-- [rwlog_core::search::SearchInit]
-    Source: 'src/search.rs', lines 20:0-23:1
+    Source: 'src/search.rs', lines 22:0-25:1
     Visibility: public -/
 @[discriminant isize]
 inductive search.SearchInit where
@@ -685,7 +724,7 @@ inductive search.SearchInit where
 | Invalid : eval.Unfolding → search.SearchInit
 
 /-- [rwlog_core::search::SearchStep]
-    Source: 'src/search.rs', lines 27:0-46:1
+    Source: 'src/search.rs', lines 37:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive search.SearchStep where
@@ -832,15 +871,5 @@ inductive word_automata.SourceObservation where
 | Classified : Bool → word_automata.SourceObservation
 | OutsideAlphabet : word_automata.SourceObservation
 | InvalidTerm : word_automata.SourceObservation
-
-/-- [rwlog_core::word_grammar::Decision]
-    Source: 'src/word_grammar.rs', lines 11:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_grammar.Decision where
-| DecidedEmpty : Bool → word_grammar.Decision
-| Unsupported : word_grammar.Decision
-| StateLimit : word_grammar.Decision
-| ProductLimit : word_grammar.Decision
 
 end rwlog_core

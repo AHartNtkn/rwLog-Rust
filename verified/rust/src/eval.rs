@@ -263,6 +263,19 @@ impl Unfolding {
         (result, self)
     }
 
+    /// Test the enabled empty-result plans on the retained query snapshot.
+    pub(crate) fn try_optimized_empty(
+        mut self,
+        query: &Expr,
+        sorts: &[crate::sort_decision::Declaration],
+        config: crate::optimization_plan::Config<'_>,
+    ) -> (bool, Self) {
+        let empty = crate::optimization_plan::try_empty(
+            &mut self.arena, &self.definitions, query, sorts, config,
+        );
+        (empty, self)
+    }
+
     /// Check a join boundary before allocating any matching intermediates.
     pub(crate) fn try_root_boundary(
         mut self,
@@ -271,6 +284,26 @@ impl Unfolding {
     ) -> (bool, Self) {
         let rejected = crate::root_boundary::refutes(&mut self.arena, query, fuel);
         (rejected, self)
+    }
+
+    /// Try a guarded Boolean decision while retaining definitions and memo.
+    pub(crate) fn try_boolean_plan(
+        mut self,
+        query: &Expr,
+        sorts: &[crate::sort_decision::Declaration],
+        symbols: crate::finite_source::Symbols,
+        inputs: usize,
+        gate_capacity: usize,
+    ) -> (crate::finite_source::Decision, Self) {
+        let result = crate::finite_source::try_decide(
+            &mut self.arena,
+            sorts,
+            query,
+            symbols,
+            inputs,
+            gate_capacity,
+        );
+        (result, self)
     }
 
     /// Validate source structure and retain the definition table and memo.

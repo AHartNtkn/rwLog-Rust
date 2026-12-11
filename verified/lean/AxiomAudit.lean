@@ -290,3 +290,33 @@ info: 'RwLogVerified.RequiredScheduleTrace.observe_preserves_pinned_completion' 
 
 /-- info: 'RwLogVerified.RequiredScheduleTrace.observe_reports_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.RequiredScheduleTrace.observe_reports_eq
+
+/-- info: 'RwLogVerified.search_advance_boolean_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.search_advance_boolean_spec
+
+/--
+info: 'RwLogVerified.checkedBooleanSearch_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.checkedBooleanSearch_preserves_reference_completion
+
+/--
+info: 'RwLogVerified.OptimizationPlan.search_advance_optimized_spec' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.OptimizationPlan.search_advance_optimized_spec
+
+/-- info: 'RwLogVerified.checkedOptimizedSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedOptimizedSearch_spec
+
+/-- info: 'RwLogVerified.checkedOptimizedSearch_covers_derivation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedOptimizedSearch_covers_derivation
+
+/--
+info: 'RwLogVerified.checkedOptimizedSearch_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.checkedOptimizedSearch_preserves_reference_completion

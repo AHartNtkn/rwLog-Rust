@@ -3,6 +3,8 @@
 use crate::{
     eval::{append, Answers, Expr, Unfolding},
     finite_plan::PlanResult,
+    finite_source::{Decision as BooleanDecision, Symbols as BooleanSymbols},
+    sort_decision::Declaration,
     store::{Node, TermId},
     word_plan::{Decision, WordSymbols},
 };
@@ -20,6 +22,14 @@ pub struct Search {
 pub enum SearchInit {
     Ready(Search),
     Invalid(Unfolding),
+}
+
+/// Source symbols and resource limits for a guarded Boolean attempt.
+#[derive(Clone, Copy)]
+pub struct BooleanConfig {
+    pub symbols: BooleanSymbols,
+    pub inputs: usize,
+    pub gate_capacity: usize,
 }
 
 /// The observation from evaluating one depth of a search.
@@ -195,6 +205,49 @@ impl Search {
         }
     }
 
+    /// Try finite Boolean refutation at depth zero. A witness, an unsupported
+    /// shape, or a capacity limit resumes the pinned evaluation.
+    pub fn advance_boolean(self, sorts: &[Declaration], config: BooleanConfig) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_pinned();
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (result, unfolding) = unfolding.try_boolean_plan(
+            &query,
+            sorts,
+            config.symbols,
+            config.inputs,
+            config.gate_capacity,
+        );
+        match result {
+            BooleanDecision::Refuted => {
+                finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+            }
+            BooleanDecision::Witness(_) | BooleanDecision::Unsupported | BooleanDecision::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_pinned()
+            }
+        }
+    }
+
+    /// Run the enabled empty-result checks before finite joins and general
+    /// search. All later depths use the required pinned search.
+    pub fn advance_optimized(
+        self,
+        sorts: &[Declaration],
+        config: crate::optimization_plan::Config<'_>,
+    ) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_triangle(config.pair_capacity);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (empty, unfolding) = unfolding.try_optimized_empty(&query, sorts, config);
+        if empty {
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            Self { unfolding, query, depth, flags }.advance_triangle(config.pair_capacity)
+        }
+    }
+
     /// Read a term from this continuation's arena, including emitted spans.
     pub fn inspect(&mut self, term: TermId) -> Option<Node> {
         self.unfolding.inspect(term)
@@ -253,6 +306,90 @@ mod tests {
             Search::new_checked(broken_program, Expr::Zero),
             SearchInit::Invalid(_)
         ));
+    }
+
+    fn boolean_guarded(constant: bool) -> (Search, [Declaration; 1], BooleanConfig) {
+        use crate::sort_decision::Case;
+
+        let mut arena = Store::new();
+        let x = arena.root();
+        let symbols = BooleanSymbols { tuple: 0, unit: 1, bit: 2, bit0: 3, bit1: 4, ne: 5 };
+        let tuple = arena.alloc(Node::Sym(symbols.tuple));
+        let tag = arena.alloc(Node::Sym(symbols.unit));
+        let bit = arena.alloc(Node::Sym(symbols.bit));
+        let one = arena.alloc(Node::Sym(symbols.bit1));
+        let ne = arena.alloc(Node::Sym(symbols.ne));
+        let input = arena.alloc(Node::App(tuple, x));
+        let guard = arena.alloc(Node::App(bit, x));
+        let ne_head = arena.alloc(Node::App(ne, x));
+        let diseq = arena.alloc(Node::App(ne_head, if constant { one } else { x }));
+        let nil = arena.alloc(Node::Nil);
+        let tail = arena.alloc(Node::App(diseq, nil));
+        let constraints = arena.alloc(Node::App(guard, tail));
+        let query = Expr::Span(Span { l: input, r: tag, c: constraints });
+        let sorts = [Declaration {
+            name: symbols.bit,
+            cases: vec![
+                Case { constructor: symbols.bit0, children: vec![] },
+                Case { constructor: symbols.bit1, children: vec![] },
+            ],
+            default: None,
+        }];
+        let SearchInit::Ready(search) = Search::new_checked(Unfolding::new(arena, vec![]), query)
+        else {
+            panic!("the guarded span has valid source structure");
+        };
+        (search, sorts, BooleanConfig { symbols, inputs: 1, gate_capacity: 10 })
+    }
+
+    #[test]
+    fn boolean_refutation_closes_without_publishing_a_symbolic_candidate() {
+        let (state, sorts, config) = boolean_guarded(false);
+        assert!(matches!(state.advance_boolean(&sorts, config), SearchStep::Complete {
+            depth: 0, answers: Answers::Nil, ..
+        }));
+    }
+
+    #[test]
+    fn optimized_driver_uses_checked_refutation_and_finite_closure() {
+        let (state, sorts, boolean) = boolean_guarded(false);
+        let mut config = crate::optimization_plan::Config {
+            root_fuel: 8,
+            pair_capacity: 4,
+            boolean: Some(boolean),
+            word: None,
+        };
+        assert!(matches!(state.advance_optimized(&sorts, config), SearchStep::Complete {
+            depth: 0, answers: Answers::Nil, ..
+        }));
+        let (state, x, y) = ground_cycle();
+        config.boolean = None;
+        let SearchStep::Complete { depth: 0, answers: Answers::Cons(first, rest), unfolding } =
+            state.advance_optimized(&[], config)
+        else {
+            panic!("finite closure should complete through the same driver");
+        };
+        let Answers::Cons(second, tail) = *rest else {
+            panic!("the finite cycle has two answers");
+        };
+        assert!(matches!(*tail, Answers::Nil));
+        let mut arena = unfolding.into_arena();
+        assert!(arena.same(first.l, x) && arena.same(first.r, x));
+        assert!(arena.same(second.l, x) && arena.same(second.r, y));
+    }
+
+    #[test]
+    fn boolean_witness_and_capacity_limit_take_the_pinned_step() {
+        let (state, sorts, config) = boolean_guarded(true);
+        assert!(matches!(state.advance_boolean(&sorts, config), SearchStep::Complete {
+            depth: 0, answers: Answers::Cons(_, _), ..
+        }));
+        let (state, sorts, mut config) = boolean_guarded(false);
+        config.gate_capacity = 0;
+        // The pinned span result can carry an inconsistent residual store.
+        assert!(matches!(state.advance_boolean(&sorts, config), SearchStep::Complete {
+            depth: 0, answers: Answers::Cons(_, _), ..
+        }));
     }
 
     fn ground_cycle() -> (Search, TermId, TermId) {

@@ -11,6 +11,7 @@ pub mod grade_buckets;
 pub mod grade_frontier;
 pub mod graded;
 pub mod graded_memo;
+pub mod optimization_plan;
 pub mod portfolio;
 pub mod producer_streams;
 pub mod productivity;

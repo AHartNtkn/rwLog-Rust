@@ -42,3 +42,5 @@ import RwLogVerified.WordGrammarNative
 import RwLogVerified.FiniteSource
 import RwLogVerified.RevisionReuse
 import RwLogVerified.SearchRoot
+import RwLogVerified.SearchBoolean
+import RwLogVerified.SearchOptimized

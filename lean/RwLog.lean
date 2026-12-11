@@ -37,3 +37,7 @@ import RwLog.Optimized.RootBoundary
 import RwLog.Optimized.SortEvidence
 import RwLog.Optimized.WordAnswer
 import RwLog.Optimized.Recurrence
+import RwLog.Optimized.RevisionClosure
+import RwLog.Optimized.ContextGrammar
+import RwLog.Optimized.FiniteProductPlan
+import RwLog.Optimized.CompetingSchedule
