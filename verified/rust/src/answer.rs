@@ -1,10 +1,11 @@
 //! Typed observations from a validated query snapshot.
 
 use crate::{
-    eval::{Expr, Unfolding},
+    eval::{Answers, Expr, Unfolding},
     finite_factors,
     finite_product_plan::{Product, Report as ProductReport},
     optimization_plan::WordConfig,
+    prefix_triangle::Outcome as TriangleOutcome,
     recurrence_plan::{
         Compilation as RecurrenceCompilation, Materialization, Membership, Summary, Symbols,
     },
@@ -273,6 +274,15 @@ pub fn start_configured_with_word_pair(
     if !valid {
         return Start::Invalid(unfolding);
     }
+    start_word_pair_checked(unfolding, query, plans, word_pair)
+}
+
+fn start_word_pair_checked(
+    unfolding: Unfolding,
+    query: Expr,
+    plans: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+) -> Start {
     let Some(config) = word_pair else {
         return start_configured_checked(unfolding, query, plans);
     };
@@ -291,6 +301,76 @@ pub fn start_configured_with_word_pair(
         WordPairCompilation::Unsupported
         | WordPairCompilation::StateLimit
         | WordPairCompilation::ProductLimit => start_configured_checked(unfolding, query, plans),
+    }
+}
+
+/// Capacities of the selected finite ground source plans.
+pub struct GroundPlans {
+    pub indexed_triangle: Option<TriangleConfig>,
+    pub nonlinear_pairs: Option<usize>,
+}
+
+pub struct TriangleConfig {
+    pub pair_capacity: usize,
+    pub record_capacity: usize,
+}
+
+/// A complete ground or symbolic result, or a cursor for general search.
+pub enum QueryStart {
+    Ground {
+        answers: Answers,
+        unfolding: Unfolding,
+    },
+    Symbolic(Complete),
+    Pending(Search),
+    Invalid(Unfolding),
+}
+
+fn try_ground(
+    mut unfolding: Unfolding,
+    query: &Expr,
+    ground: GroundPlans,
+) -> (Option<Answers>, Unfolding) {
+    if let Some(config) = ground.indexed_triangle {
+        let (outcome, next) =
+            unfolding.try_indexed_triangle(query, config.pair_capacity, config.record_capacity);
+        if let TriangleOutcome::Complete { answers, .. } = outcome {
+            return (Some(answers), next);
+        }
+        unfolding = next;
+    }
+    if let Some(capacity) = ground.nonlinear_pairs {
+        let (outcome, next) = unfolding.try_nonlinear_plan(query, capacity);
+        if let crate::finite_plan::PlanResult::Complete(answers) = outcome {
+            return (Some(answers), next);
+        }
+        unfolding = next;
+    }
+    (None, unfolding)
+}
+
+/// Validate a source snapshot once and try the selected complete report
+/// plans. Ground plans run first. A declined plan passes its session and
+/// query to the next plan and eventually to ordinary search.
+pub fn start_query(
+    unfolding: Unfolding,
+    query: Expr,
+    ground: GroundPlans,
+    symbolic: Plans<'_>,
+    word_pair: Option<WordPairConfig<'_>>,
+) -> QueryStart {
+    let (valid, unfolding) = unfolding.validate_source(&query);
+    if !valid {
+        return QueryStart::Invalid(unfolding);
+    }
+    let (ground, unfolding) = try_ground(unfolding, &query, ground);
+    if let Some(answers) = ground {
+        return QueryStart::Ground { answers, unfolding };
+    }
+    match start_word_pair_checked(unfolding, query, symbolic, word_pair) {
+        Start::Complete(complete) => QueryStart::Symbolic(complete),
+        Start::Pending(search) => QueryStart::Pending(search),
+        Start::Invalid(unfolding) => QueryStart::Invalid(unfolding),
     }
 }
 
@@ -419,6 +499,78 @@ mod tests {
             states: &[0],
             state_capacity,
         }
+    }
+
+    fn ground_chain() -> Unfolding {
+        let mut arena = Store::new();
+        let a = arena.alloc(Node::Sym(0));
+        let b = arena.alloc(Node::Sym(1));
+        let c = arena.alloc(Node::Sym(2));
+        let nil = arena.alloc(Node::Nil);
+        let first = Expr::Span(Span { l: a, r: b, c: nil });
+        let next = Expr::Span(Span { l: b, r: c, c: nil });
+        let seed = Expr::Or(Box::new(first), Box::new(next));
+        let cycle = Expr::Seq(Box::new(Expr::Call(0)), Box::new(Expr::Call(0)));
+        let body = Expr::Or(Box::new(seed), Box::new(cycle));
+        Unfolding::new(arena, vec![body])
+    }
+
+    fn plans_without_symbolic() -> Plans<'static> {
+        Plans {
+            product: None,
+            recurrence: None,
+            word: None,
+        }
+    }
+
+    #[test]
+    fn shared_startup_publishes_a_complete_nonlinear_ground_report() {
+        let result = start_query(
+            ground_chain(),
+            Expr::Call(0),
+            GroundPlans {
+                indexed_triangle: Some(TriangleConfig {
+                    pair_capacity: 0,
+                    record_capacity: 0,
+                }),
+                nonlinear_pairs: Some(9),
+            },
+            plans_without_symbolic(),
+            None,
+        );
+        let QueryStart::Ground { mut answers, mut unfolding } = result else {
+            panic!("expected a checked finite relation");
+        };
+        let mut pairs = Vec::new();
+        while let Answers::Cons(span, tail) = answers {
+            let Some(Node::Sym(left)) = unfolding.inspect(span.l) else {
+                panic!("expected an original symbol");
+            };
+            let Some(Node::Sym(right)) = unfolding.inspect(span.r) else {
+                panic!("expected an original symbol");
+            };
+            pairs.push((left, right));
+            answers = *tail;
+        }
+        assert_eq!(pairs, [(0, 1), (1, 2), (0, 2)]);
+    }
+
+    #[test]
+    fn shared_startup_preserves_the_pinned_cursor_when_ground_plans_decline() {
+        let result = start_query(
+            ground_chain(),
+            Expr::Call(0),
+            GroundPlans {
+                indexed_triangle: None,
+                nonlinear_pairs: Some(8),
+            },
+            plans_without_symbolic(),
+            None,
+        );
+        let QueryStart::Pending(cursor) = result else {
+            panic!("capacity refusal should resume the original valid query");
+        };
+        assert!(matches!(cursor.advance_pinned(), SearchStep::Emitted { depth: 0, .. }));
     }
 
     #[test]

@@ -29,7 +29,7 @@ variable {nm : Option Nat → Sym} {names : Nat → Name}
 def budget (P : Program) (q : Rel) (arena : store.Store) : Nat :=
   checkBudget P q + NonlinearClosure.closeBudget arena P q
 
-private theorem budget_unchanged (P : Program) (q : Rel) {before after : store.Store}
+theorem budget_unchanged (P : Program) (q : Rel) {before after : store.Store}
     (h : after.nodes.val = before.nodes.val) :
     NonlinearClosure.closeBudget after P q = NonlinearClosure.closeBudget before P q := by
   cases q <;> unfold NonlinearClosure.closeBudget
@@ -77,7 +77,7 @@ structure ObservationAt (nm : Option Nat → Sym) (names : Nat → Name) (P : Pr
     | .InvalidSource cursor =>
       Validation.structural P q = false ∧ Retains nm names P q before cursor
 
-private theorem unfolding_try_nonlinear_plan_spec (hnm : Function.Injective nm)
+theorem unfolding_try_nonlinear_plan_spec (hnm : Function.Injective nm)
     (session : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr) (capacity : Usize)
     (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q)
     (hroom : Room session.arena (NonlinearClosure.closeBudget session.arena P q)) :
@@ -87,9 +87,9 @@ private theorem unfolding_try_nonlinear_plan_spec (hnm : Function.Injective nm)
       next.arena.ticks.val ≤ session.arena.ticks.val + NonlinearClosure.closeBudget session.arena P q ∧
       match result with
       | .Complete answers => rustAnswerPairs nm next.arena P.sorts.interp answers = P.pairs q
-      | .Unsupported | .CapacityLimit => True ⦄ := by
+      | .Unsupported | .CapacityLimit => next.arena.nodes.val = session.arena.nodes.val ⦄ := by
   rw [eval.Unfolding.try_nonlinear_plan]
-  step with NonlinearClosure.try_close_spec hnm session.arena session.definitions.deref P q query capacity
+  step with NonlinearClosure.try_close_retains_spec hnm session.arena session.definitions.deref P q query capacity
     hs.arena hs.definitions hq hroom as ⟨result, arena, hi, he, ht, ha⟩
   exact ⟨⟨hi, hs.definitions.extends he, hs.memo.extends he⟩, he, ht, ha⟩
 

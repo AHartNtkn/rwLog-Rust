@@ -98,10 +98,15 @@ private theorem room_iff (s : store.Store) (fuel : Nat) :
   have h := usize_max_ge
   omega
 
-theorem check_spec (s : store.Store) (ranks : Slice U32) (symbols : canonical_map.Symbols)
-    (limits : canonical_map.Limits) :
-    canonical_map.check s ranks symbols limits ⦃ out => CheckOutcome s ranks symbols limits out ⦄ := by
-  unfold canonical_map.check
+def LimitsOutcome (s : store.Store) (limits : canonical_map.Limits) :
+    core.result.Result Unit canonical_map.Error → Prop
+  | .Ok _ => LimitsAt s limits
+  | .Err .CapacityLimit => ¬LimitsAt s limits
+  | .Err _ => False
+
+theorem check_limits_spec (s : store.Store) (limits : canonical_map.Limits) :
+    canonical_map.check_limits s limits ⦃ LimitsOutcome s limits ⦄ := by
+  unfold canonical_map.check_limits
   rw [store.Store.impl.ticks]
   simp only [bind_ok]
   step with max_rows_spec as ⟨rows, hrows⟩
@@ -140,54 +145,69 @@ theorem check_spec (s : store.Store) (ranks : Slice U32) (symbols : canonical_ma
           scalar_tac
         · rename_i hok
           have hroom : Room s limits.ticks.val := (room_iff _ _).2 (by scalar_tac)
-          have hlimits : LimitsAt s limits := ⟨hrows', hd, hroom⟩
-          split
-          · rename_i h
-            rw [WP.spec_ok]
-            exact ⟨hlimits, fun hs => hs.1 h⟩
-          · rename_i hnc
-            split
-            · rename_i h
-              rw [WP.spec_ok]
-              exact ⟨hlimits, fun hs => hs.2.1 h⟩
-            · rename_i hnp
-              split
-              · rename_i h
-                rw [WP.spec_ok]
-                exact ⟨hlimits, fun hs => hs.2.2 h⟩
-              · rename_i hcp
-                have hs : DistinctTags symbols := ⟨hnc, hnp, hcp⟩
-                step with rank_spec ranks symbols.nil as ⟨rankNil, hn⟩
-                rw [hn]
-                cases he : ranks.val[symbols.nil.val]? with
-                | none =>
-                  simp only [core.result.Result.Insts.CoreOpsTry.branch, residual_same, bind_ok, WP.spec_ok]
-                  refine ⟨hlimits, hs, fun h => ?_⟩
-                  rw [List.getElem?_eq_getElem h.1] at he
-                  contradiction
-                | some rv =>
-                  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-                  step with rank_spec ranks symbols.cons as ⟨rankCons, hc⟩
-                  rw [hc]
-                  cases he' : ranks.val[symbols.cons.val]? with
-                  | none =>
-                    simp only [residual_same, bind_ok, WP.spec_ok]
-                    refine ⟨hlimits, hs, fun h => ?_⟩
-                    rw [List.getElem?_eq_getElem h.2.1] at he'
-                    contradiction
-                  | some _ =>
-                    simp only [bind_ok]
-                    step with rank_spec ranks symbols.pair as ⟨rankPair, hp⟩
-                    rw [hp]
-                    cases he'' : ranks.val[symbols.pair.val]? with
-                    | none =>
-                      simp only [residual_same, bind_ok, WP.spec_ok]
-                      refine ⟨hlimits, hs, fun h => ?_⟩
-                      rw [List.getElem?_eq_getElem h.2.2] at he''
-                      contradiction
-                    | some _ =>
-                      simp only [bind_ok, WP.spec_ok]
-                      exact ⟨hlimits, hs, (List.getElem?_eq_some_iff.1 he).1,
-                        (List.getElem?_eq_some_iff.1 he').1, (List.getElem?_eq_some_iff.1 he'').1⟩
+          exact (WP.spec_ok _).mpr ⟨hrows', hd, hroom⟩
+
+theorem check_spec (s : store.Store) (ranks : Slice U32) (symbols : canonical_map.Symbols)
+    (limits : canonical_map.Limits) :
+    canonical_map.check s ranks symbols limits ⦃ out => CheckOutcome s ranks symbols limits out ⦄ := by
+  unfold canonical_map.check
+  step with check_limits_spec s limits as ⟨checked, hlimits⟩
+  cases checked with
+  | Err error =>
+    cases error with
+    | Malformed | UnmappedSymbol => exact False.elim hlimits
+    | CapacityLimit =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, residual_same, bind_ok, WP.spec_ok]
+      exact hlimits
+  | Ok _ =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    split
+    · rename_i h
+      rw [WP.spec_ok]
+      exact ⟨hlimits, fun hs => hs.1 h⟩
+    · rename_i hnc
+      split
+      · rename_i h
+        rw [WP.spec_ok]
+        exact ⟨hlimits, fun hs => hs.2.1 h⟩
+      · rename_i hnp
+        split
+        · rename_i h
+          rw [WP.spec_ok]
+          exact ⟨hlimits, fun hs => hs.2.2 h⟩
+        · rename_i hcp
+          have hs : DistinctTags symbols := ⟨hnc, hnp, hcp⟩
+          step with rank_spec ranks symbols.nil as ⟨rankNil, hn⟩
+          rw [hn]
+          cases he : ranks.val[symbols.nil.val]? with
+          | none =>
+            simp only [residual_same, bind_ok, WP.spec_ok]
+            refine ⟨hlimits, hs, fun h => ?_⟩
+            rw [List.getElem?_eq_getElem h.1] at he
+            contradiction
+          | some rv =>
+            simp only [bind_ok]
+            step with rank_spec ranks symbols.cons as ⟨rankCons, hc⟩
+            rw [hc]
+            cases he' : ranks.val[symbols.cons.val]? with
+            | none =>
+              simp only [residual_same, bind_ok, WP.spec_ok]
+              refine ⟨hlimits, hs, fun h => ?_⟩
+              rw [List.getElem?_eq_getElem h.2.1] at he'
+              contradiction
+            | some _ =>
+              simp only [bind_ok]
+              step with rank_spec ranks symbols.pair as ⟨rankPair, hp⟩
+              rw [hp]
+              cases he'' : ranks.val[symbols.pair.val]? with
+              | none =>
+                simp only [residual_same, bind_ok, WP.spec_ok]
+                refine ⟨hlimits, hs, fun h => ?_⟩
+                rw [List.getElem?_eq_getElem h.2.2] at he''
+                contradiction
+              | some _ =>
+                simp only [bind_ok, WP.spec_ok]
+                exact ⟨hlimits, hs, (List.getElem?_eq_some_iff.1 he).1,
+                  (List.getElem?_eq_some_iff.1 he').1, (List.getElem?_eq_some_iff.1 he'').1⟩
 
 end RwLogVerified.CanonicalMap

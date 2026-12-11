@@ -159,6 +159,15 @@ The seedless demand observer can close branching zero and call groups
 with exact charged work. Synthesis candidates retain their checked
 observations and can append new coordinates without reevaluating old ones.
 
+`answer::start_query` shares one source check across the selected finite
+ground and symbolic report plans. An unsupported plan leaves the next
+plan or the ordinary optimized cursor available. `separator_path`
+retains suffix answers by concrete separator for repeated projections.
+The canonical set reader checks ordered ground keys directly. The leading
+converse startup shares a canonical cursor under opposite answer views.
+The synthesis witness bridge materializes an ordinal from a checked
+provenance grammar for source point evaluation.
+
 Run the recursive counting example and tests from the repository root.
 
 ```sh

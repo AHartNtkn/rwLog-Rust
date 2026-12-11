@@ -45,14 +45,14 @@ theorem RawRows.ranked {nm : Option Nat → Sym} {ranks : Slice U32} {nodes : Li
     obtain ⟨key, value⟩ := pair
     exact .app hn (.app hc hconsRank (.app hpair (.app hp hpairRank he.1) he.2)) ih
 
-private theorem app_view {nm : Option Nat → Sym} {ranks : Slice U32} {nodes : List store.Node}
+theorem app_view {nm : Option Nat → Sym} {ranks : Slice U32} {nodes : List store.Node}
     {id : Nat} {left right : GTerm} (h : RankedAt nm ranks nodes id (.app left right)) :
     ∃ a b : store.TermId, nodes[id]? = some (.App a b) ∧
       RankedAt nm ranks nodes a.val left ∧ RankedAt nm ranks nodes b.val right := by
   cases h with
   | app hn hl hr => exact ⟨_, _, hn, hl, hr⟩
 
-private theorem sym_view {nm : Option Nat → Sym} {ranks : Slice U32} {nodes : List store.Node}
+theorem sym_view {nm : Option Nat → Sym} {ranks : Slice U32} {nodes : List store.Node}
     {id : Nat} {g : GTerm} (hname : RankedSymbols nm ranks)
     (h : RankedAt nm ranks nodes id g) (code : U32) (hg : g = .sym (nm (some code.val))) :
     nodes[id]? = some (.Sym code) := by

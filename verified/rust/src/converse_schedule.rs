@@ -37,7 +37,7 @@ pub enum View {
     FuelLimit,
 }
 
-fn read_answers(answers: &Answers, orientation: &Orientation) -> Answers {
+pub(crate) fn read_answers(answers: &Answers, orientation: &Orientation) -> Answers {
     match answers {
         Answers::Nil => Answers::Nil,
         Answers::Cons(value, rest) => {

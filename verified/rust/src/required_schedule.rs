@@ -327,6 +327,55 @@ mod tests {
     }
 
     #[test]
+    fn live_registry_uses_seedless_closure_and_keeps_unsupported_fallback() {
+        fn registry(capacity: usize, fuel: usize) -> Policy {
+            Policy::Registry {
+                fallback: ScheduledConfig {
+                    sorts: vec![],
+                    root_fuel: 0,
+                    pair_capacity: 0,
+                    boolean: None,
+                    word: None,
+                },
+                plans: vec![InitialPlan::Seedless { capacity, fuel }],
+            }
+        }
+
+        let defs = vec![
+            Expr::Or(Box::new(Expr::Call(1)), Box::new(Expr::Call(2))),
+            Expr::Or(Box::new(Expr::Call(0)), Box::new(Expr::Zero)),
+            Expr::Zero,
+        ];
+        let Init::Ready(scheduled) = ScheduledSearch::start(
+            Unfolding::new(Store::new(), defs),
+            Expr::Call(0),
+            registry(3, 7),
+            PreviewMode::Paused,
+        ) else {
+            panic!("the branching source is structurally valid");
+        };
+        assert!(matches!(
+            scheduled.tick(),
+            Slot::Complete { depth: 0, answers: Answers::Nil, .. }
+        ));
+
+        let mut arena = Store::new();
+        let query = seed(&mut arena);
+        let Init::Ready(scheduled) = ScheduledSearch::start(
+            Unfolding::new(arena, vec![]),
+            query,
+            registry(0, 0),
+            PreviewMode::Paused,
+        ) else {
+            panic!("the ground seed can use the regular search");
+        };
+        let Slot::Complete { depth: 0, answers: Answers::Cons(_, tail), .. } = scheduled.tick() else {
+            panic!("the refusal must retain the live fallback and its ground answer");
+        };
+        assert!(matches!(*tail, Answers::Nil));
+    }
+
+    #[test]
     fn checked_start_rejects_missing_definition() {
         let session = Unfolding::new(Store::new(), vec![]);
         let init =

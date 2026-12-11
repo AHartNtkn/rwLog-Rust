@@ -1,4 +1,5 @@
 import RwLogVerified.SearchAlias
+import RwLogVerified.DemandSccSource
 import RwLogVerified.SearchFailureReplay
 import RwLogVerified.SingleGuard
 import RwLogVerified.WordPreimagePlan
@@ -19,7 +20,7 @@ def preimageView (hint : InitialPreimage) : word_preimage_plan.MultiConfig :=
     hint.row_limit, hint.pair_limit, hint.emitted_limit⟩⟩
 
 def planBudget : InitialPlan → Nat
-  | .Alias .. => 0
+  | .Alias .. | .Seedless .. => 0
   | .FailureReplay fuel _ => 3 * fuel.val
   | .Preimage hint => WordPreimagePlan.multiPlanBudget (preimageView hint)
   | .SingleGuard _ _ limit => SingleGuard.readBudget limit.val
@@ -28,7 +29,7 @@ def plansBudget (plans : List InitialPlan) : Nat := (plans.map planBudget).sum
 
 def PlanAt (nm : Option Nat → Sym) (P : Program) (sorts : Slice sort_decision.Declaration) :
     InitialPlan → Prop
-  | .Alias .. | .FailureReplay .. => True
+  | .Alias .. | .Seedless .. | .FailureReplay .. => True
   | .Preimage hint => WordPlan.SymbolsAt nm hint.symbols
   | .SingleGuard ne .. => SortDecision.SortsAt nm sorts P.sorts ∧ SortDecision.symbol nm ne = neSym
 
@@ -55,6 +56,80 @@ theorem Retained.unfoldingAt {a b : eval.Unfolding} {n : Nat} {P : Program}
 private theorem readPostOf {a b : store.Store} {n : Nat} (h : WordPlan.Reads a b n) :
     ReadPost a b n := ⟨h.inv, h.nodes, h.ticks⟩
 
+private theorem resultOfSpec {α : Type} {operation : Result α} {p : α → Prop}
+    (h : WP.spec operation p) : ∃ value, operation = ok value ∧ p value := by
+  cases operation using Result.cases with
+  | ret value => exact ⟨value, rfl, (WP.spec_ok value).mp h⟩
+  | vis e k => exact (WP.spec_vis e k |>.mp h).elim
+  | div => exact (WP.spec_div.mp h).elim
+
+private theorem seedless_charged_bound {defs : List eval.Expr} {query : eval.Expr} {capacity fuel : Nat}
+    {out : demand_scc.Observation} (h : DemandSccSource.DecisionAt defs query capacity fuel out) :
+    out.inspected.val ≤ fuel := by
+  cases query with
+  | Call start =>
+    by_cases hcap : defs.length > capacity
+    · have eq : out = ⟨.CapacityLimit, 0#usize⟩ := by
+        simpa only [DemandSccSource.DecisionAt, hcap, ite_true] using h
+      rw [eq]
+      exact Nat.zero_le _
+    by_cases hbad : start.val ≥ defs.length
+    · have eq : out = ⟨.Refused .InvalidName, 0#usize⟩ := by
+        simpa only [DemandSccSource.DecisionAt, hcap, hbad, ite_false, ite_true] using h
+      rw [eq]
+      exact Nat.zero_le _
+    have traversed : DemandSccSource.TraversalAt defs start fuel out := by
+      simpa only [DemandSccSource.DecisionAt, hcap, hbad, ite_false] using h
+    exact traversed.1
+  | Zero | Span _ | Or _ _ | Seq _ _ | And _ _ | Conv _ =>
+    have eq : out = ⟨.Refused .Unsupported, 0#usize⟩ := h
+    rw [eq]
+    exact Nat.zero_le _
+
+def seedlessAccepted : demand_scc.Outcome → Bool
+  | .Empty _ => true
+  | .Refused _ | .CapacityLimit => false
+
+/-- Seedless registry attempts charge the kernel's independently bounded
+scan work and leave the native unfolding snapshot untouched. -/
+theorem attempt_seedless_spec
+    (session : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
+    (sorts : Slice sort_decision.Declaration) (capacity fuel : Usize)
+    (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q) :
+    eval.Unfolding.attempt_initial_plan session query sorts (.Seedless capacity fuel) ⦃ empty next =>
+      next = session ∧ (empty = true → P.pairs q = ∅) ∧
+      ∃ checked : demand_scc.Observation,
+        session.check_demand_scc query capacity fuel = ok checked ∧
+        DemandSccSource.DecisionAt session.definitions.deref.val query capacity.val fuel.val checked ∧
+        checked.inspected.val ≤ fuel.val ∧ empty = seedlessAccepted checked.outcome ⦄ := by
+  have hcheck : session.check_demand_scc query capacity fuel ⦃ out =>
+      DemandSccSource.DecisionAt session.definitions.deref.val query capacity.val fuel.val out ∧
+      match out.outcome with
+      | .Empty _ => P.pairs q = ∅
+      | .Refused _ | .CapacityLimit => True ⦄ := by
+    unfold eval.Unfolding.check_demand_scc
+    exact DemandSccSource.try_close_source_spec session.definitions.deref query capacity fuel P q
+      hs.definitions hq
+  obtain ⟨out, hresult, hdecision, hexact⟩ := resultOfSpec hcheck
+  change WP.spec (do
+    let checked ← session.check_demand_scc query capacity fuel
+    match checked.outcome with
+    | .Empty _ => ok (true, session)
+    | .Refused _ => ok (false, session)
+    | .CapacityLimit => ok (false, session)) _
+  rw [hresult, bind_ok]
+  have hbounded := seedless_charged_bound hdecision
+  cases hout : out.outcome with
+  | Empty keys =>
+    rw [WP.spec_ok]
+    rw [hout] at hexact
+    refine ⟨rfl, fun _ => hexact, out, rfl, hdecision, hbounded, ?_⟩
+    simp only [hout, seedlessAccepted]
+  | Refused reason | CapacityLimit =>
+    rw [WP.spec_ok]
+    refine ⟨rfl, by simp, out, rfl, hdecision, hbounded, ?_⟩
+    simp only [hout, seedlessAccepted]
+
 /-- Each candidate either has an independently checked refutation or
 retains the available source handles for the next attempt. -/
 theorem attempt_initial_plan_spec (hnm : Function.Injective nm) (hnames : Function.Injective names)
@@ -68,6 +143,11 @@ theorem attempt_initial_plan_spec (hnm : Function.Injective nm) (hnames : Functi
   cases plan with
   | Alias capacity fuel =>
     step with unfolding_check_demand_alias_spec session P q query capacity fuel hs hq as ⟨empty, hexact⟩
+    exact ⟨Retained.refl session hs.arena, hexact⟩
+  | Seedless capacity fuel =>
+    refine WP.spec_mono (attempt_seedless_spec session P q query sorts capacity fuel hs hq) ?_
+    rintro ⟨empty, next⟩ ⟨hnext, hexact, _⟩
+    subst next
     exact ⟨Retained.refl session hs.arena, hexact⟩
   | FailureReplay fuel capacity =>
     step with SearchFailureReplay.try_empty_spec hnm session.arena query P q fuel capacity
@@ -173,6 +253,77 @@ theorem run_initial_plans_spec (hnm : Function.Injective nm) (hnames : Function.
       exact ⟨hbound, hprefix, fun _ => hfull, by simp⟩
   · exact ⟨Nat.zero_le _, by simpa [plansBudget] using Retained.refl session hs.arena⟩
 
+/-- The body-node fuel belongs to the checked traversal. It is independent
+of the registry's arena-tick budget. -/
+def seedlessFuel : InitialPlan → Nat
+  | .Seedless _ fuel => fuel.val
+  | _ => 0
+
+def SeedlessReceipt (session : eval.Unfolding) (query : eval.Expr) : InitialPlan → Nat → Prop
+  | .Seedless capacity fuel, spent =>
+    ∃ checked : demand_scc.Observation,
+      session.check_demand_scc query capacity fuel = ok checked ∧ spent = checked.inspected.val
+  | _, _ => False
+
+/-- An ordered receipt for the actual seedless checks and their total fuel. -/
+def SeedlessLedger (session : eval.Unfolding) (query : eval.Expr) (plans : List InitialPlan) : Prop :=
+  ∃ charges, List.Forall₂ (SeedlessReceipt session query) plans charges ∧
+    charges.sum ≤ (plans.map seedlessFuel).sum
+
+private theorem SeedlessLedger.snoc {session : eval.Unfolding} {query : eval.Expr}
+    {plans : List InitialPlan} {capacity fuel : Usize} {spent : Nat}
+    (before : SeedlessLedger session query plans)
+    (receipt : SeedlessReceipt session query (.Seedless capacity fuel) spent)
+    (bounded : spent ≤ fuel.val) :
+    SeedlessLedger session query (plans ++ [.Seedless capacity fuel]) := by
+  obtain ⟨charges, hlist, hsum⟩ := before
+  refine ⟨charges ++ [spent], List.rel_append hlist (.cons receipt .nil), ?_⟩
+  simpa only [List.sum_append, List.map_append, List.map_cons, List.map_nil,
+    List.sum_singleton, seedlessFuel] using Nat.add_le_add hsum bounded
+
+/-- A seedless-only registry preserves the source snapshot. Its attempt count
+identifies the exact prefix whose checked scan work was spent. -/
+theorem run_seedless_retains
+    (session : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
+    (sorts : Slice sort_decision.Declaration) (plans : Slice InitialPlan)
+    (hs : UnfoldingAt nm names P session) (hq : ExprAt nm names session.arena query q)
+    (seedless : ∀ plan ∈ plans.val, ∃ capacity fuel, plan = .Seedless capacity fuel) :
+    session.run_initial_plans query sorts plans ⦃ out =>
+      out.2.2 = session ∧ SeedlessLedger session query (plans.val.take out.2.1.val) ⦄ := by
+  unfold eval.Unfolding.run_initial_plans eval.Unfolding.run_initial_plans_loop
+  apply loop.spec_decr_nat (fun state : eval.Unfolding × Usize => plans.val.length - state.2.val)
+    (fun state => state.1 = session ∧ state.2.val ≤ plans.val.length ∧
+      SeedlessLedger session query (plans.val.take state.2.val))
+  · rintro ⟨current, index⟩ ⟨hcurrent, hbound, hledger⟩
+    dsimp only at hcurrent
+    subst current
+    unfold eval.Unfolding.run_initial_plans_loop.body
+    dsimp only at hledger ⊢
+    split
+    · have hidx : index.val < plans.val.length := by scalar_tac
+      step with Slice.index_usize_spec plans index hidx as ⟨plan, hplan⟩
+      have hm : plan ∈ plans.val := by simpa only [← hplan] using List.getElem_mem hidx
+      obtain ⟨capacity, fuel, rfl⟩ := seedless plan hm
+      step with attempt_seedless_spec session P q query sorts capacity fuel hs hq
+        as ⟨empty, next, hnext, _, checked, hresult, _, hspent, _⟩
+      have hmax : index.val < Usize.max := hidx.trans_le plans.length_ineq
+      step with Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac) as ⟨count, hcount⟩
+      have hc : count.val = index.val + 1 := by scalar_tac
+      have htake : SeedlessLedger session query (plans.val.take count.val) := by
+        rw [hc, List.take_succ_eq_append_getElem hidx, ← hplan]
+        exact hledger.snoc ⟨checked, hresult, rfl⟩ hspent
+      cases empty with
+      | false =>
+        simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+        refine ⟨hnext, by omega, htake, ?_⟩
+        omega
+      | true =>
+        simp only [ite_true, WP.spec_ok]
+        exact ⟨hnext, htake⟩
+    · rw [WP.spec_ok]
+      exact ⟨rfl, hledger⟩
+  · exact ⟨rfl, Nat.zero_le _, [], List.Forall₂.nil, by simp⟩
+
 def policy (nil : Sym) (P : Program) (q : Rel) (arena : store.Store)
     (sorts : Slice sort_decision.Declaration) (fallback : optimization_plan.Config)
     (plans : Slice InitialPlan) : SearchPolicy P q :=
@@ -212,6 +363,24 @@ theorem advance_with_plans_declined {state : search.Search} {count : Usize} {ses
   split
   · scalar_tac
   · simp only [h, bind_ok, uncurry_apply_pair, Bool.false_eq_true, ite_false]
+
+/-- When every seedless attempt declines, the live registry invokes the
+ordinary fallback with the original cursor and reports its attempt count. -/
+theorem advance_seedless_registry_declined {P : Program} {q : Rel} (state : search.Search)
+    (sorts : Slice sort_decision.Declaration) (fallback : optimization_plan.Config)
+    (plans : Slice InitialPlan) (count : Usize) (session : eval.Unfolding) (hs : SearchAt nm names P q state)
+    (seedless : ∀ plan ∈ plans.val, ∃ capacity fuel, plan = .Seedless capacity fuel)
+    (hz : state.depth.val = 0)
+    (declined : state.unfolding.run_initial_plans state.query sorts plans = ok (false, count, session)) :
+    state.advance_with_plans sorts fallback plans = (do
+      let event ← state.advance_optimized sorts fallback
+      ok (event, count)) := by
+  have unchanged := run_seedless_retains state.unfolding P q state.query sorts plans
+    hs.unfolding hs.query seedless
+  rw [declined, WP.spec_ok] at unchanged
+  have same : session = state.unfolding := unchanged.1
+  subst session
+  exact advance_with_plans_declined sorts fallback plans hz declined
 
 theorem advance_with_plans_accepted {state : search.Search} {count : Usize} {session : eval.Unfolding}
     (sorts : Slice sort_decision.Declaration) (fallback : optimization_plan.Config) (plans : Slice InitialPlan)
@@ -391,12 +560,6 @@ theorem run_spec (hnm : Function.Injective nm) (hnames : Function.Injective name
           obtain ⟨e, hm, he⟩ := htail.completes k (Nat.lt_of_succ_lt_succ hk) (heq.symm ▸ hc)
           exact ⟨e, List.mem_cons_of_mem _ hm, he⟩
 
-private theorem resultOfSpec {α : Type} {operation : Result α} {p : α → Prop}
-    (h : WP.spec operation p) : ∃ value, operation = ok value ∧ p value := by
-  cases operation using Result.cases with
-  | ret value => exact ⟨value, rfl, (WP.spec_ok value).mp h⟩
-  | vis e k => exact (WP.spec_vis e k |>.mp h).elim
-  | div => exact (WP.spec_div.mp h).elim
 
 private theorem runPolicy_positive_eq_pinned (hnm : Function.Injective nm)
     (hnames : Function.Injective names) {P : Program} {q : Rel} (initial : store.Store)

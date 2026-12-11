@@ -706,6 +706,37 @@ mod tests {
     }
 
     #[test]
+    fn seedless_registry_honors_order_and_individual_caps() {
+        use crate::optimization_plan::{Config, InitialPlan};
+
+        let defs = vec![
+            Expr::Or(Box::new(Expr::Call(1)), Box::new(Expr::Call(2))),
+            Expr::Or(Box::new(Expr::Call(0)), Box::new(Expr::Zero)),
+            Expr::Zero,
+        ];
+        let before = Search::new(Unfolding::new(Store::new(), defs), Expr::Call(0));
+        let ticks = before.unfolding.ticks();
+        let fallback = Config {
+            root_fuel: 0,
+            pair_capacity: 0,
+            boolean: None,
+            word: None,
+        };
+        let plans = [
+            InitialPlan::Seedless { capacity: 2, fuel: 7 },
+            InitialPlan::Seedless { capacity: 3, fuel: 6 },
+            InitialPlan::Seedless { capacity: 3, fuel: 7 },
+            InitialPlan::Alias { capacity: 0, fuel: 0 },
+        ];
+        let (event, count) = before.advance_with_plans(&[], fallback, &plans);
+        let SearchStep::Complete { depth: 0, answers: Answers::Nil, unfolding } = event else {
+            panic!("the third plan should close the reachable group");
+        };
+        assert_eq!(count, 3);
+        assert_eq!(unfolding.ticks(), ticks);
+    }
+
+    #[test]
     fn checked_initialization_distinguishes_invalid_and_empty_queries() {
         let mut arena = Store::new();
         let atom = arena.alloc(Node::Sym(7));

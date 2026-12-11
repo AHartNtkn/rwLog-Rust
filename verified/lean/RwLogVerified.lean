@@ -106,3 +106,8 @@ import RwLogVerified.SearchForkWork
 import RwLogVerified.LiveCompetingWork
 import RwLogVerified.SynthesisExtend
 import RwLogVerified.SortMutualAutomata
+import RwLogVerified.SeparatorPath
+import RwLogVerified.IntegratedEntry
+import RwLogVerified.CanonicalSet.Query
+import RwLogVerified.CanonicalFacing
+import RwLogVerified.SynthesisWitness

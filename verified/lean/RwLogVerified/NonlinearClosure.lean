@@ -328,9 +328,9 @@ def closeBudget (arena : store.Store) (P : Program) : Rel → Nat
   | _ => 0
 
 private def CompletesExactly (nm : Option Nat → Sym) (P : Program) (q : Rel)
-    (arena : store.Store) : finite_plan.PlanResult → Prop
+    (before arena : store.Store) : finite_plan.PlanResult → Prop
   | .Complete answers => rustAnswerPairs nm arena P.sorts.interp answers = P.pairs q
-  | .Unsupported | .CapacityLimit => True
+  | .Unsupported | .CapacityLimit => arena.nodes.val = before.nodes.val
 
 private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store) (P : Program)
     (key : Name) (seed : Rel) (seedExpr : eval.Expr) (capacity : Usize)
@@ -351,7 +351,7 @@ private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store
         | .InsufficientCapacity => ok (finite_plan.PlanResult.CapacityLimit, a2)
       else ok (finite_plan.PlanResult.Unsupported, a2)) ⦃ result out =>
         Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + closeBudget arena P (.call key) ∧
-          CompletesExactly nm P (.call key) out result ⦄ := by
+          CompletesExactly nm P (.call key) arena out result ⦄ := by
   have hbudget : closeBudget arena P (.call key) = 1 + readFactsBudget arena.nodes.val.length seed + 1 := by
     simp [closeBudget, hbody, binaryBody]
   rw [hbudget] at hr ⊢
@@ -374,7 +374,7 @@ private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store
   cases bs with
   | false =>
     rw [ite_eq_right (by decide : (false : Bool) ≠ true), WP.spec_ok]
-    exact ⟨hps.inv, Extends.of_eq hn2, by omega, trivial⟩
+    exact ⟨hps.inv, Extends.of_eq hn2, by omega, hn2⟩
   | true =>
     rw [ite_eq_left (rfl : (true : Bool) = true)]
     obtain ⟨_, hsden⟩ := hps.supported rfl
@@ -388,10 +388,10 @@ private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store
     cases result with
     | InvalidVertex =>
       rw [WP.spec_ok]
-      exact ⟨hps.inv, Extends.of_eq hn2, by omega, trivial⟩
+      exact ⟨hps.inv, Extends.of_eq hn2, by omega, hn2⟩
     | InsufficientCapacity =>
       rw [WP.spec_ok]
-      exact ⟨hps.inv, Extends.of_eq hn2, by omega, trivial⟩
+      exact ⟨hps.inv, Extends.of_eq hn2, by omega, hn2⟩
     | Complete facts =>
       obtain ⟨_, hsNumeric, _, _, hreach⟩ := hout
       have hroomNil : Room a2 1 := by unfold Room at hr ⊢; omega
@@ -416,7 +416,7 @@ private theorem run_plan_spec (hnm : Function.Injective nm) (arena : store.Store
 
 /-- Recognized nonlinear plans preserve arena handles, and completed native
 answers give the current source program's entire relation. -/
-theorem try_close_spec (hnm : Function.Injective nm) (arena : store.Store)
+theorem try_close_retains_spec (hnm : Function.Injective nm) (arena : store.Store)
     (defs : Slice eval.Expr) (P : Program) (q : Rel) (expr : eval.Expr) (capacity : Usize)
     (hi : Inv arena) (hP : ProgramAt nm names arena defs P) (hq : ExprAt nm names arena expr q)
     (hr : Room arena (closeBudget arena P q)) :
@@ -424,14 +424,14 @@ theorem try_close_spec (hnm : Function.Injective nm) (arena : store.Store)
       Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + closeBudget arena P q ∧
       match result with
       | .Complete answers => rustAnswerPairs nm out P.sorts.interp answers = P.pairs q
-      | .Unsupported | .CapacityLimit => True ⦄ := by
+      | .Unsupported | .CapacityLimit => out.nodes.val = arena.nodes.val ⦄ := by
   change nonlinear_closure.try_close arena defs expr capacity ⦃ result out =>
     Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + closeBudget arena P q ∧
-      CompletesExactly nm P q out result ⦄
+      CompletesExactly nm P q arena out result ⦄
   have unsupported :
       Inv arena ∧ Extends arena arena ∧ arena.ticks.val ≤ arena.ticks.val + closeBudget arena P q ∧
-        CompletesExactly nm P q arena .Unsupported :=
-    ⟨hi, Extends.refl arena, Nat.le_add_right _ _, trivial⟩
+        CompletesExactly nm P q arena arena .Unsupported :=
+    ⟨hi, Extends.refl arena, Nat.le_add_right _ _, rfl⟩
   unfold nonlinear_closure.try_close
   cases hq <;> try exact (WP.spec_ok _).mpr unsupported
   rename_i index
@@ -475,5 +475,18 @@ theorem try_close_spec (hnm : Function.Injective nm) (arena : store.Store)
                   simp [hne] at hdifferent
                 subst right
                 exact run_plan_spec hnm arena P (names index.val) _ _ capacity hi hbody hseed hr
+
+theorem try_close_spec (hnm : Function.Injective nm) (arena : store.Store)
+    (defs : Slice eval.Expr) (P : Program) (q : Rel) (expr : eval.Expr) (capacity : Usize)
+    (hi : Inv arena) (hP : ProgramAt nm names arena defs P) (hq : ExprAt nm names arena expr q)
+    (hr : Room arena (closeBudget arena P q)) :
+    nonlinear_closure.try_close arena defs expr capacity ⦃ result out =>
+      Inv out ∧ Extends arena out ∧ out.ticks.val ≤ arena.ticks.val + closeBudget arena P q ∧
+      match result with
+      | .Complete answers => rustAnswerPairs nm out P.sorts.interp answers = P.pairs q
+      | .Unsupported | .CapacityLimit => True ⦄ := by
+  refine WP.spec_mono (try_close_retains_spec hnm arena defs P q expr capacity hi hP hq hr) ?_
+  rintro ⟨result, out⟩ ⟨hout, he, ht, hresult⟩
+  exact ⟨hout, he, ht, by cases result <;> first | exact hresult | trivial⟩
 
 end RwLogVerified.NonlinearClosure

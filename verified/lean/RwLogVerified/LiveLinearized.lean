@@ -99,7 +99,7 @@ private theorem policy_symbols_transport {P compiled : Program} (hsorts : compil
     intro plan hp
     have hs := h.2 plan hp
     cases plan with
-    | Alias _ _ | FailureReplay _ _ | Preimage _ => exact hs
+    | Alias _ _ | FailureReplay _ _ | Preimage _ | Seedless _ _ => exact hs
     | SingleGuard _ _ _ => simpa only [SearchRegistry.PlanAt, hsorts] using hs
 
 /-- Validation checks the original source. A ready startup always retains

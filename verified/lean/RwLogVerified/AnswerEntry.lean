@@ -439,6 +439,43 @@ def WordPairSettingsAt (nm : Option Nat → Sym) : Option answer.WordPairConfig 
   | none => True
   | some config => WordPlan.SymbolsAt nm config.symbols
 
+theorem start_word_pair_checked_spec (hnm : Function.Injective nm)
+    (initial unfolding : eval.Unfolding) (P : Program) (q : Rel) (query : eval.Expr)
+    (plans : answer.Plans) (pair : Option answer.WordPairConfig) (prior : Nat)
+    (hnames : Function.Injective names) (hadmit : Validation.structural P q = true)
+    (hkeep : Retains nm names P q query initial unfolding (checkBudget P q + prior))
+    (hp : WordPairSettingsAt nm pair)
+    (hs : ∀ product, plans.product = some product → FiniteSource.SymbolsAt nm product.symbols)
+    (hw : WordSettingsAt nm plans.word)
+    (hr : Room unfolding.arena (wordPairBudget pair + configuredBudget plans)) :
+    answer.start_word_pair_checked unfolding query plans pair ⦃
+      StartAt nm names P q query initial (prior + (wordPairBudget pair + configuredBudget plans)) ⦄ := by
+  unfold answer.start_word_pair_checked
+  cases pair with
+  | none =>
+    simpa only [wordPairBudget, Nat.zero_add] using start_configured_checked_spec
+      initial unfolding P q query plans prior hnm hnames hadmit hs hw hkeep
+      (by simpa only [wordPairBudget, Nat.zero_add] using hr)
+  | some config =>
+    let budget := WordPairSource.compileBudget config.states.val.length
+    step with unfolding_try_word_pair_report_spec unfolding P q query config hnames hkeep.unfolding
+      hkeep.query hp (hr.mono (Nat.le_add_right _ _)) as ⟨compiled, next, hread, hcompiled⟩
+    have hnext : Retains nm names P q query initial next (checkBudget P q + (prior + budget)) := by
+      simpa only [budget, Nat.add_assoc] using hkeep.trans hread
+    have hremaining : Room next.arena (configuredBudget plans) := by
+      simpa only [wordPairBudget, budget, Nat.add_sub_cancel_left] using
+        hr.next hread.ticks (Nat.le_add_right _ _)
+    cases compiled with
+    | Exact report =>
+      refine (WP.spec_ok _).mpr
+        ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hcompiled⟩
+      simp only [wordPairBudget]
+      omega
+    | Unsupported | StateLimit | ProductLimit =>
+      simpa only [wordPairBudget, budget, Nat.add_assoc] using
+        start_configured_checked_spec initial next P q query plans (prior + budget)
+          hnm hnames hadmit hs hw hnext hremaining
+
 /-- One validation establishes the shared source for the optional word-pair
 report, the other configured plans, and any depth-zero continuation. -/
 theorem start_configured_with_word_pair_spec (hnm : Function.Injective nm) (initial : eval.Unfolding)
@@ -462,28 +499,9 @@ theorem start_configured_with_word_pair_spec (hnm : Function.Injective nm) (init
     have hadmit := hvalid.mp rfl
     have hroom : Room unfolding.arena (wordPairBudget pair + configuredBudget plans) := by
       simpa only [Nat.add_sub_cancel_left] using hr.next hafter.ticks (Nat.le_add_right _ _)
-    cases pair with
-    | none =>
-      simpa only [wordPairBudget, Nat.zero_add] using start_configured_checked_spec
-        initial unfolding P q query plans 0 hnm hd.injective hadmit hs hw
-        (by simpa only [Nat.add_zero] using hkeep) (by simpa only [wordPairBudget, Nat.zero_add] using hroom)
-    | some config =>
-      let budget := WordPairSource.compileBudget config.states.val.length
-      step with unfolding_try_word_pair_report_spec unfolding P q query config hd.injective hkeep.unfolding
-        hkeep.query hp (hroom.mono (Nat.le_add_right _ _)) as ⟨compiled, next, hread, hcompiled⟩
-      have hnext := hkeep.trans hread
-      have hremaining : Room next.arena (configuredBudget plans) := by
-        simpa only [wordPairBudget, budget, Nat.add_sub_cancel_left] using
-          hroom.next hread.ticks (Nat.le_add_right _ _)
-      cases compiled with
-      | Exact report =>
-        refine (WP.spec_ok _).mpr
-          ⟨hnext.mono ?_, ⟨fun _ => hadmit, fun _ => trivial⟩, hread.unfolding, hcompiled⟩
-        simp only [wordPairBudget]
-        omega
-      | Unsupported | StateLimit | ProductLimit =>
-        exact start_configured_checked_spec initial next P q query plans budget hnm hd.injective hadmit hs hw
-          hnext hremaining
+    simpa only [Nat.zero_add] using start_word_pair_checked_spec hnm initial unfolding P q
+      query plans pair 0 hd.injective hadmit (by simpa only [Nat.add_zero] using hkeep)
+      hp hs hw hroom
 
 /-- The original configured entry uses the same status and budgets. -/
 theorem start_configured_spec (hnm : Function.Injective nm) (initial : eval.Unfolding) (P : Program)

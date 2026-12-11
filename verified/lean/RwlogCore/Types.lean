@@ -99,7 +99,7 @@ structure finite_product_plan.Product where
   factors : alloc.vec.Vec finite_factors.BoolDomain
 
 /-- [rwlog_core::answer::Family]
-    Source: 'src/answer.rs', lines 20:0-25:1
+    Source: 'src/answer.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive answer.Family where
@@ -202,7 +202,7 @@ structure eval.Unfolding where
   memo : eval.Memo
 
 /-- [rwlog_core::answer::Complete]
-    Source: 'src/answer.rs', lines 28:0-31:1
+    Source: 'src/answer.rs', lines 29:0-32:1
     Visibility: public -/
 structure answer.Complete where
   family : answer.Family
@@ -297,7 +297,7 @@ structure search.Search where
   flags : alloc.vec.Vec Bool
 
 /-- [rwlog_core::answer::Start]
-    Source: 'src/answer.rs', lines 143:0-147:1
+    Source: 'src/answer.rs', lines 144:0-148:1
     Visibility: public -/
 @[discriminant isize]
 inductive answer.Start where
@@ -362,7 +362,7 @@ structure finite_source.Symbols where
   ne : Std.U32
 
 /-- [rwlog_core::answer::ProductConfig]
-    Source: 'src/answer.rs', lines 182:0-186:1
+    Source: 'src/answer.rs', lines 183:0-187:1
     Visibility: public -/
 structure answer.ProductConfig where
   symbols : finite_source.Symbols
@@ -389,14 +389,14 @@ inductive finite_product_plan.Report where
 | CapacityLimit : finite_product_plan.Report
 
 /-- [rwlog_core::answer::RecurrenceConfig]
-    Source: 'src/answer.rs', lines 200:0-203:1
+    Source: 'src/answer.rs', lines 201:0-204:1
     Visibility: public -/
 structure answer.RecurrenceConfig where
   symbols : recurrence_plan.Symbols
   stride_limit : Std.Usize
 
 /-- [rwlog_core::answer::Plans]
-    Source: 'src/answer.rs', lines 243:0-247:1
+    Source: 'src/answer.rs', lines 244:0-248:1
     Visibility: public -/
 structure answer.Plans where
   product : Option answer.ProductConfig
@@ -413,13 +413,179 @@ inductive recurrence_plan.Compilation where
 | CapacityLimit : recurrence_plan.Compilation
 
 /-- [rwlog_core::answer::WordPairConfig]
-    Source: 'src/answer.rs', lines 257:0-262:1
+    Source: 'src/answer.rs', lines 258:0-263:1
     Visibility: public -/
 structure answer.WordPairConfig where
   states : Slice Std.Usize
   symbols : word_plan.WordSymbols
   row_capacity : Std.Usize
   pair_capacity : Std.Usize
+
+/-- [rwlog_core::answer::TriangleConfig]
+    Source: 'src/answer.rs', lines 313:0-316:1
+    Visibility: public -/
+structure answer.TriangleConfig where
+  pair_capacity : Std.Usize
+  record_capacity : Std.Usize
+
+/-- [rwlog_core::answer::GroundPlans]
+    Source: 'src/answer.rs', lines 308:0-311:1
+    Visibility: public -/
+structure answer.GroundPlans where
+  indexed_triangle : Option answer.TriangleConfig
+  nonlinear_pairs : Option Std.Usize
+
+/-- [rwlog_core::answer::QueryStart]
+    Source: 'src/answer.rs', lines 319:0-327:1
+    Visibility: public -/
+@[discriminant isize]
+inductive answer.QueryStart where
+| Ground : eval.Answers → eval.Unfolding → answer.QueryStart
+| Symbolic : answer.Complete → answer.QueryStart
+| Pending : search.Search → answer.QueryStart
+| Invalid : eval.Unfolding → answer.QueryStart
+
+/-- [rwlog_core::prefix_join::TestWork]
+    Source: 'src/prefix_join.rs', lines 208:0-211:1
+    Visibility: public -/
+structure prefix_join.TestWork where
+  tested : Std.U128
+  failed : Std.U128
+
+/-- [rwlog_core::prefix_join::SeekWork]
+    Source: 'src/prefix_join.rs', lines 104:0-108:1
+    Visibility: public -/
+structure prefix_join.SeekWork where
+  seeks : Std.Usize
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_triangle::Outcome]
+    Source: 'src/prefix_triangle.rs', lines 12:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_triangle.Outcome where
+| Complete :
+  eval.Answers →
+  Std.Usize →
+  Std.Usize →
+  prefix_join.SeekWork →
+  prefix_join.TestWork →
+  prefix_triangle.Outcome
+| Unsupported : prefix_triangle.Outcome
+| CapacityLimit : prefix_triangle.Outcome
+
+/-- [rwlog_core::finite_plan::PlanResult]
+    Source: 'src/finite_plan.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_plan.PlanResult where
+| Complete : eval.Answers → finite_plan.PlanResult
+| Unsupported : finite_plan.PlanResult
+| CapacityLimit : finite_plan.PlanResult
+
+/-- [rwlog_core::prefix_join::Node]
+    Source: 'src/prefix_join.rs', lines 6:0-11:1
+    Visibility: public -/
+structure prefix_join.Node where
+  parent : Std.Usize
+  first_child : Std.Usize
+  end_child : Std.Usize
+  accept : Bool
+
+/-- [rwlog_core::prefix_join::Index]
+    Source: 'src/prefix_join.rs', lines 18:0-20:1
+    Visibility: public -/
+structure prefix_join.Index where
+  nodes : alloc.vec.Vec prefix_join.Node
+
+/-- [rwlog_core::prefix_join::Range]
+    Source: 'src/prefix_join.rs', lines 13:0-16:1 -/
+structure prefix_join.Range where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_core::prefix_join::Final]
+    Source: 'src/prefix_join.rs', lines 192:0-199:1
+    Visibility: public -/
+structure prefix_join.Final where
+  index : prefix_join.Index
+  ranges : alloc.vec.Vec prefix_join.Range
+  range : Std.Usize
+  position : Std.Usize
+  tested : Std.U128
+  failed : Std.U128
+
+/-- [rwlog_core::prefix_join::Test]
+    Source: 'src/prefix_join.rs', lines 202:0-205:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Test where
+| Candidate : Std.Usize → Bool → prefix_join.Test
+| Complete : prefix_join.Test
+
+/-- [rwlog_core::prefix_triangle::Headers]
+    Source: 'src/prefix_triangle.rs', lines 51:0-55:1 -/
+structure prefix_triangle.Headers where
+  nodes : alloc.vec.Vec prefix_join.Node
+  front : alloc.vec.Vec Std.Usize
+  indexed : Std.Usize
+
+/-- [rwlog_core::prefix_triangle::GroundInput]
+    Source: 'src/prefix_triangle.rs', lines 24:0-29:1 -/
+structure prefix_triangle.GroundInput where
+  vertices : alloc.vec.Vec store.TermId
+  left : alloc.vec.Vec (Std.Usize × Std.Usize)
+  middle : alloc.vec.Vec (Std.Usize × Std.Usize)
+  closing : alloc.vec.Vec (Std.Usize × Std.Usize)
+
+/-- [rwlog_core::prefix_join::Frame]
+    Source: 'src/prefix_join.rs', lines 94:0-101:1
+    Visibility: public -/
+structure prefix_join.Frame where
+  index : prefix_join.Index
+  front : alloc.vec.Vec Std.Usize
+  next : Std.Usize
+  ranges : alloc.vec.Vec prefix_join.Range
+  empty_seeks : Std.Usize
+  returned : Std.U128
+
+/-- [rwlog_core::prefix_join::Seal]
+    Source: 'src/prefix_join.rs', lines 110:0-113:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Seal where
+| Pending : prefix_join.Frame → prefix_join.Seal
+| Ready : prefix_join.Final → prefix_join.Seal
+
+/-- [rwlog_core::prefix_join::Start]
+    Source: 'src/prefix_join.rs', lines 88:0-92:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Start where
+| Ready : prefix_join.Frame → prefix_join.Start
+| InvalidFront : prefix_join.Index → prefix_join.Start
+| CapacityLimit : prefix_join.Index → prefix_join.Start
+
+/-- [rwlog_core::prefix_join::Check]
+    Source: 'src/prefix_join.rs', lines 22:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix_join.Check where
+| Ready : prefix_join.Index → prefix_join.Check
+| Invalid : prefix_join.Check
+| CapacityLimit : prefix_join.Check
+
+/-- [rwlog_core::finite_closure::Completion]
+    Source: 'src/finite_closure.rs', lines 6:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive finite_closure.Completion where
+| Complete :
+  alloc.vec.Vec (Std.Usize × Std.Usize) →
+  finite_closure.Completion
+| InvalidVertex : finite_closure.Completion
+| InsufficientCapacity : finite_closure.Completion
 
 /-- [rwlog_core::boolean_union_solver::Work]
     Source: 'src/boolean_union_solver.rs', lines 16:0-19:1
@@ -515,11 +681,18 @@ inductive canonical_map.Order where
 | Greater : canonical_map.Order
 
 /-- [rwlog_core::canonical_map::MergeMode]
-    Source: 'src/canonical_map.rs', lines 363:0-366:1 -/
+    Source: 'src/canonical_map.rs', lines 368:0-371:1 -/
 @[discriminant isize]
 inductive canonical_map.MergeMode where
 | Union : canonical_map.MergeMode
 | Intersection : canonical_map.MergeMode
+
+/-- [rwlog_core::canonical_set::Symbols]
+    Source: 'src/canonical_set.rs', lines 12:0-15:1
+    Visibility: public -/
+structure canonical_set.Symbols where
+  nil : Std.U32
+  cons : Std.U32
 
 /-- [rwlog_core::competing_search::Side]
     Source: 'src/competing_search.rs', lines 11:0-14:1
@@ -620,11 +793,12 @@ structure optimization_plan.InitialPreimage where
   emitted_limit : Std.Usize
 
 /-- [rwlog_core::optimization_plan::InitialPlan]
-    Source: 'src/optimization_plan.rs', lines 47:0-62:1
+    Source: 'src/optimization_plan.rs', lines 47:0-67:1
     Visibility: public -/
 @[discriminant isize]
 inductive optimization_plan.InitialPlan where
 | Alias : Std.Usize → Std.Usize → optimization_plan.InitialPlan
+| Seedless : Std.Usize → Std.Usize → optimization_plan.InitialPlan
 | FailureReplay : Std.Usize → Std.Usize → optimization_plan.InitialPlan
 | Preimage :
   optimization_plan.InitialPreimage →
@@ -827,26 +1001,6 @@ inductive epoch_complete.Products where
 inductive epoch_complete.Operation where
 | Seq : epoch_complete.Operation
 | And : epoch_complete.Operation
-
-/-- [rwlog_core::finite_plan::PlanResult]
-    Source: 'src/finite_plan.rs', lines 10:0-14:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_plan.PlanResult where
-| Complete : eval.Answers → finite_plan.PlanResult
-| Unsupported : finite_plan.PlanResult
-| CapacityLimit : finite_plan.PlanResult
-
-/-- [rwlog_core::finite_closure::Completion]
-    Source: 'src/finite_closure.rs', lines 6:0-10:1
-    Visibility: public -/
-@[discriminant isize]
-inductive finite_closure.Completion where
-| Complete :
-  alloc.vec.Vec (Std.Usize × Std.Usize) →
-  finite_closure.Completion
-| InvalidVertex : finite_closure.Completion
-| InsufficientCapacity : finite_closure.Completion
 
 /-- [rwlog_core::word_preimage_plan::Config]
     Source: 'src/word_preimage_plan.rs', lines 16:0-23:1
@@ -1131,6 +1285,38 @@ structure failure_capture.CaptureReport where
   status : failure_capture.CaptureStatus
   charged : Std.Usize
 
+/-- [rwlog_core::demand_scc::Walk]
+    Source: 'src/demand_scc.rs', lines 22:0-26:1 -/
+structure demand_scc.Walk where
+  seen : alloc.vec.Vec Bool
+  keys : alloc.vec.Vec Std.Usize
+  inspected : Std.Usize
+
+/-- [rwlog_core::demand_scc::Refusal]
+    Source: 'src/demand_scc.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive demand_scc.Refusal where
+| Unsupported : demand_scc.Refusal
+| InvalidName : demand_scc.Refusal
+| WorkLimit : demand_scc.Refusal
+
+/-- [rwlog_core::demand_scc::Outcome]
+    Source: 'src/demand_scc.rs', lines 11:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive demand_scc.Outcome where
+| Empty : alloc.vec.Vec Std.Usize → demand_scc.Outcome
+| Refused : demand_scc.Refusal → demand_scc.Outcome
+| CapacityLimit : demand_scc.Outcome
+
+/-- [rwlog_core::demand_scc::Observation]
+    Source: 'src/demand_scc.rs', lines 17:0-20:1
+    Visibility: public -/
+structure demand_scc.Observation where
+  outcome : demand_scc.Outcome
+  inspected : Std.Usize
+
 /-- [rwlog_core::demand_alias::Closed]
     Source: 'src/demand_alias.rs', lines 28:0-31:1
     Visibility: public -/
@@ -1400,37 +1586,103 @@ inductive required_schedule.Slot where
   required_schedule.Slot
 | SlotLimit : required_schedule.ScheduledSearch → required_schedule.Slot
 
-/-- [rwlog_core::demand_scc::Refusal]
-    Source: 'src/demand_scc.rs', lines 5:0-9:1
+/-- [rwlog_core::converse_start::Prepared]
+    Source: 'src/converse_start.rs', lines 43:0-47:1
     Visibility: public -/
 @[discriminant isize]
-inductive demand_scc.Refusal where
-| Unsupported : demand_scc.Refusal
-| InvalidName : demand_scc.Refusal
-| WorkLimit : demand_scc.Refusal
+inductive converse_start.Prepared where
+| Ready :
+  eval.Expr →
+  converse_schedule.Orientation →
+  Std.Usize →
+  converse_start.Prepared
+| Cap : eval.Expr → Std.Usize → converse_start.Prepared
 
-/-- [rwlog_core::demand_scc::Outcome]
-    Source: 'src/demand_scc.rs', lines 11:0-15:1
+/-- [rwlog_core::converse_start::Scheduled]
+    Source: 'src/converse_start.rs', lines 59:0-63:1
+    Visibility: public -/
+structure converse_start.Scheduled where
+  cursor : required_schedule.ScheduledSearch
+  facing : converse_schedule.Orientation
+  stripped : Std.Usize
+
+/-- [rwlog_core::converse_start::ScheduledInit]
+    Source: 'src/converse_start.rs', lines 65:0-69:1
     Visibility: public -/
 @[discriminant isize]
-inductive demand_scc.Outcome where
-| Empty : alloc.vec.Vec Std.Usize → demand_scc.Outcome
-| Refused : demand_scc.Refusal → demand_scc.Outcome
-| CapacityLimit : demand_scc.Outcome
+inductive converse_start.ScheduledInit where
+| Ready : converse_start.Scheduled → converse_start.ScheduledInit
+| Invalid :
+  eval.Unfolding →
+  converse_schedule.Orientation →
+  Std.Usize →
+  converse_start.ScheduledInit
+| Cap :
+  eval.Unfolding →
+  eval.Expr →
+  required_schedule.Policy →
+  required_schedule.PreviewMode →
+  Std.Usize →
+  converse_start.ScheduledInit
 
-/-- [rwlog_core::demand_scc::Observation]
-    Source: 'src/demand_scc.rs', lines 17:0-20:1
+/-- [rwlog_core::required_schedule::Init]
+    Source: 'src/required_schedule.rs', lines 184:0-187:1
     Visibility: public -/
-structure demand_scc.Observation where
-  outcome : demand_scc.Outcome
-  inspected : Std.Usize
+@[discriminant isize]
+inductive required_schedule.Init where
+| Ready : required_schedule.ScheduledSearch → required_schedule.Init
+| Invalid : eval.Unfolding → required_schedule.Init
 
-/-- [rwlog_core::demand_scc::Walk]
-    Source: 'src/demand_scc.rs', lines 22:0-26:1 -/
-structure demand_scc.Walk where
-  seen : alloc.vec.Vec Bool
-  keys : alloc.vec.Vec Std.Usize
-  inspected : Std.Usize
+/-- [rwlog_core::converse_start::Live]
+    Source: 'src/converse_start.rs', lines 108:0-112:1
+    Visibility: public -/
+structure converse_start.Live where
+  cursor : competing_search.CompetingSearch
+  facing : converse_schedule.Orientation
+  stripped : Std.Usize
+
+/-- [rwlog_core::converse_start::LiveInit]
+    Source: 'src/converse_start.rs', lines 114:0-118:1
+    Visibility: public -/
+@[discriminant isize]
+inductive converse_start.LiveInit where
+| Ready : converse_start.Live → converse_start.LiveInit
+| Invalid :
+  eval.Unfolding →
+  converse_schedule.Orientation →
+  Std.Usize →
+  converse_start.LiveInit
+| Cap :
+  eval.Unfolding →
+  eval.Expr →
+  required_schedule.Policy →
+  required_schedule.Policy →
+  Std.Usize →
+  converse_start.LiveInit
+
+/-- [rwlog_core::converse_start::LiveView]
+    Source: 'src/converse_start.rs', lines 148:0-155:1
+    Visibility: public -/
+@[discriminant isize]
+inductive converse_start.LiveView where
+| Emitted :
+  competing_search.Side →
+  Std.Usize →
+  eval.Answers →
+  converse_start.LiveView
+| Complete :
+  competing_search.Side →
+  Std.Usize →
+  eval.Answers →
+  converse_start.LiveView
+| DepthLimit :
+  competing_search.Side →
+  Std.Usize →
+  eval.Answers →
+  converse_start.LiveView
+| Idle : competing_search.Side → converse_start.LiveView
+| Exhausted : converse_start.LiveView
+| SlotLimit : converse_start.LiveView
 
 /-- [rwlog_core::equivalence_partition::Limits]
     Source: 'src/equivalence_partition.rs', lines 6:0-9:1
@@ -1489,128 +1741,6 @@ structure parallel_source.Graph where
   seeds : alloc.vec.Vec (Std.Usize × Std.Usize)
   edges : alloc.vec.Vec (Std.Usize × Std.Usize)
 
-/-- [rwlog_core::prefix_join::TestWork]
-    Source: 'src/prefix_join.rs', lines 208:0-211:1
-    Visibility: public -/
-structure prefix_join.TestWork where
-  tested : Std.U128
-  failed : Std.U128
-
-/-- [rwlog_core::prefix_join::Node]
-    Source: 'src/prefix_join.rs', lines 6:0-11:1
-    Visibility: public -/
-structure prefix_join.Node where
-  parent : Std.Usize
-  first_child : Std.Usize
-  end_child : Std.Usize
-  accept : Bool
-
-/-- [rwlog_core::prefix_join::Index]
-    Source: 'src/prefix_join.rs', lines 18:0-20:1
-    Visibility: public -/
-structure prefix_join.Index where
-  nodes : alloc.vec.Vec prefix_join.Node
-
-/-- [rwlog_core::prefix_join::Range]
-    Source: 'src/prefix_join.rs', lines 13:0-16:1 -/
-structure prefix_join.Range where
-  first : Std.Usize
-  «end» : Std.Usize
-
-/-- [rwlog_core::prefix_join::Final]
-    Source: 'src/prefix_join.rs', lines 192:0-199:1
-    Visibility: public -/
-structure prefix_join.Final where
-  index : prefix_join.Index
-  ranges : alloc.vec.Vec prefix_join.Range
-  range : Std.Usize
-  position : Std.Usize
-  tested : Std.U128
-  failed : Std.U128
-
-/-- [rwlog_core::prefix_join::Test]
-    Source: 'src/prefix_join.rs', lines 202:0-205:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Test where
-| Candidate : Std.Usize → Bool → prefix_join.Test
-| Complete : prefix_join.Test
-
-/-- [rwlog_core::prefix_triangle::Headers]
-    Source: 'src/prefix_triangle.rs', lines 51:0-55:1 -/
-structure prefix_triangle.Headers where
-  nodes : alloc.vec.Vec prefix_join.Node
-  front : alloc.vec.Vec Std.Usize
-  indexed : Std.Usize
-
-/-- [rwlog_core::prefix_triangle::GroundInput]
-    Source: 'src/prefix_triangle.rs', lines 24:0-29:1 -/
-structure prefix_triangle.GroundInput where
-  vertices : alloc.vec.Vec store.TermId
-  left : alloc.vec.Vec (Std.Usize × Std.Usize)
-  middle : alloc.vec.Vec (Std.Usize × Std.Usize)
-  closing : alloc.vec.Vec (Std.Usize × Std.Usize)
-
-/-- [rwlog_core::prefix_join::SeekWork]
-    Source: 'src/prefix_join.rs', lines 104:0-108:1
-    Visibility: public -/
-structure prefix_join.SeekWork where
-  seeks : Std.Usize
-  empty_seeks : Std.Usize
-  returned : Std.U128
-
-/-- [rwlog_core::prefix_triangle::Outcome]
-    Source: 'src/prefix_triangle.rs', lines 12:0-22:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_triangle.Outcome where
-| Complete :
-  eval.Answers →
-  Std.Usize →
-  Std.Usize →
-  prefix_join.SeekWork →
-  prefix_join.TestWork →
-  prefix_triangle.Outcome
-| Unsupported : prefix_triangle.Outcome
-| CapacityLimit : prefix_triangle.Outcome
-
-/-- [rwlog_core::prefix_join::Frame]
-    Source: 'src/prefix_join.rs', lines 94:0-101:1
-    Visibility: public -/
-structure prefix_join.Frame where
-  index : prefix_join.Index
-  front : alloc.vec.Vec Std.Usize
-  next : Std.Usize
-  ranges : alloc.vec.Vec prefix_join.Range
-  empty_seeks : Std.Usize
-  returned : Std.U128
-
-/-- [rwlog_core::prefix_join::Seal]
-    Source: 'src/prefix_join.rs', lines 110:0-113:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Seal where
-| Pending : prefix_join.Frame → prefix_join.Seal
-| Ready : prefix_join.Final → prefix_join.Seal
-
-/-- [rwlog_core::prefix_join::Start]
-    Source: 'src/prefix_join.rs', lines 88:0-92:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Start where
-| Ready : prefix_join.Frame → prefix_join.Start
-| InvalidFront : prefix_join.Index → prefix_join.Start
-| CapacityLimit : prefix_join.Index → prefix_join.Start
-
-/-- [rwlog_core::prefix_join::Check]
-    Source: 'src/prefix_join.rs', lines 22:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive prefix_join.Check where
-| Ready : prefix_join.Index → prefix_join.Check
-| Invalid : prefix_join.Check
-| CapacityLimit : prefix_join.Check
-
 /-- [rwlog_core::graded::Operation]
     Source: 'src/graded.rs', lines 65:0-68:1 -/
 @[discriminant isize]
@@ -1663,6 +1793,123 @@ structure synthesis_point.Symbols where
 structure synthesis_observation.Point where
   query : eval.Expr
   value : Std.U128
+
+/-- [rwlog_core::synthesis_witness::Symbols]
+    Source: 'src/synthesis_witness.rs', lines 10:0-17:1
+    Visibility: public -/
+structure synthesis_witness.Symbols where
+  zero : Std.U32
+  argument : Std.U32
+  environment : Std.U32
+  addition : Std.U32
+  numeral_zero : Std.U32
+  successor : Std.U32
+
+/-- [rwlog_core::synthesis_index::Atom]
+    Source: 'src/synthesis_index.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Atom where
+| Zero : synthesis_index.Atom
+| Argument : synthesis_index.Atom
+| Environment : Std.Usize → synthesis_index.Atom
+
+/-- [rwlog_core::synthesis_index::Token]
+    Source: 'src/synthesis_index.rs', lines 37:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Token where
+| Atom : synthesis_index.Atom → synthesis_index.Token
+| Add : synthesis_index.Token
+
+/-- [rwlog_core::synthesis_index::Error]
+    Source: 'src/synthesis_index.rs', lines 53:0-61:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Error where
+| InvalidNode : synthesis_index.Error
+| InvalidEnvironment : synthesis_index.Error
+| NodeLimit : synthesis_index.Error
+| CountLimit : synthesis_index.Error
+| DepthLimit : synthesis_index.Error
+| VisitLimit : synthesis_index.Error
+| TokenLimit : synthesis_index.Error
+
+/-- [rwlog_core::synthesis_witness::Error]
+    Source: 'src/synthesis_witness.rs', lines 41:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_witness.Error where
+| Read : synthesis_index.Error → synthesis_witness.Error
+| ConstructionLimit : synthesis_witness.Error
+
+/-- [rwlog_core::synthesis_witness::Witness]
+    Source: 'src/synthesis_witness.rs', lines 26:0-33:1
+    Visibility: public -/
+structure synthesis_witness.Witness where
+  program : store.TermId
+  root : Std.Usize
+  ordinal : Std.U128
+  next : Std.U128
+  visited : Std.Usize
+
+/-- [rwlog_core::synthesis_witness::Read]
+    Source: 'src/synthesis_witness.rs', lines 35:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_witness.Read where
+| Done : synthesis_witness.Read
+| Witness : synthesis_witness.Witness → synthesis_witness.Read
+
+/-- [rwlog_core::synthesis_index::ReadLimits]
+    Source: 'src/synthesis_index.rs', lines 30:0-34:1
+    Visibility: public -/
+structure synthesis_index.ReadLimits where
+  depth : Std.Usize
+  visits : Std.Usize
+  tokens : Std.Usize
+
+/-- [rwlog_core::synthesis_witness::Selection]
+    Source: 'src/synthesis_witness.rs', lines 20:0-24:1
+    Visibility: public -/
+structure synthesis_witness.Selection where
+  root : Std.Usize
+  ordinal : Std.U128
+  limits : synthesis_index.ReadLimits
+
+/-- [rwlog_core::synthesis_index::Node]
+    Source: 'src/synthesis_index.rs', lines 12:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Node where
+| Empty : synthesis_index.Node
+| Atom : synthesis_index.Atom → synthesis_index.Node
+| Sum : Std.Usize → Std.Usize → synthesis_index.Node
+| Product : Std.Usize → Std.Usize → synthesis_index.Node
+
+/-- [rwlog_core::synthesis_index::Row]
+    Source: 'src/synthesis_index.rs', lines 20:0-23:1 -/
+structure synthesis_index.Row where
+  node : synthesis_index.Node
+  count : Std.U128
+
+/-- [rwlog_core::synthesis_index::Index]
+    Source: 'src/synthesis_index.rs', lines 25:0-27:1
+    Visibility: public -/
+structure synthesis_index.Index where
+  rows : alloc.vec.Vec synthesis_index.Row
+
+/-- [rwlog_core::synthesis_index::Read]
+    Source: 'src/synthesis_index.rs', lines 43:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Read where
+| Done : synthesis_index.Read
+| Witness :
+  alloc.vec.Vec synthesis_index.Token →
+  Std.U128 →
+  Std.Usize →
+  synthesis_index.Read
 
 /-- [rwlog_core::failure_replay::Cursor]
     Source: 'src/failure_replay.rs', lines 51:0-57:1
@@ -2086,14 +2333,6 @@ structure producer_streams.Store where
   stream_capacity : Std.Usize
   reader_capacity : Std.Usize
 
-/-- [rwlog_core::required_schedule::Init]
-    Source: 'src/required_schedule.rs', lines 184:0-187:1
-    Visibility: public -/
-@[discriminant isize]
-inductive required_schedule.Init where
-| Ready : required_schedule.ScheduledSearch → required_schedule.Init
-| Invalid : eval.Unfolding → required_schedule.Init
-
 /-- [rwlog_core::revision_closure::Limits]
     Source: 'src/revision_closure.rs', lines 6:0-9:1
     Visibility: public -/
@@ -2344,6 +2583,75 @@ inductive search.NonlinearObservation where
 | CapacityLimit : search.Search → search.NonlinearObservation
 | InvalidSource : search.Search → search.NonlinearObservation
 
+/-- [rwlog_core::separator_path::Stage]
+    Source: 'src/separator_path.rs', lines 9:0-12:1
+    Visibility: public -/
+structure separator_path.Stage where
+  rows : alloc.vec.Vec (alloc.vec.Vec Std.Usize)
+  allow : alloc.vec.Vec Bool
+
+/-- [rwlog_core::separator_path::StageCheck]
+    Source: 'src/separator_path.rs', lines 14:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_path.StageCheck where
+| Ready : separator_path.Stage → separator_path.StageCheck
+| Invalid : separator_path.StageCheck
+| CapacityLimit : separator_path.StageCheck
+
+/-- [rwlog_core::separator_path::Path]
+    Source: 'src/separator_path.rs', lines 46:0-51:1
+    Visibility: public -/
+structure separator_path.Path where
+  stages : alloc.vec.Vec separator_path.Stage
+  finish : alloc.vec.Vec Bool
+  completed : alloc.vec.Vec (alloc.vec.Vec (alloc.vec.Vec Bool))
+  building : alloc.vec.Vec (alloc.vec.Vec Bool)
+
+/-- [rwlog_core::separator_path::Start]
+    Source: 'src/separator_path.rs', lines 53:0-57:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_path.Start where
+| Ready : separator_path.Path → separator_path.Start
+| Invalid : separator_path.Start
+| CapacityLimit : separator_path.Start
+
+/-- [rwlog_core::separator_path::Tick]
+    Source: 'src/separator_path.rs', lines 60:0-70:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_path.Tick where
+| Row :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Bool →
+  separator_path.Tick
+| Published : Std.Usize → separator_path.Tick
+| Complete : separator_path.Tick
+
+/-- [rwlog_core::separator_path::Lookup]
+    Source: 'src/separator_path.rs', lines 73:0-77:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_path.Lookup where
+| Invalid : separator_path.Lookup
+| Pending : separator_path.Lookup
+| Known : Bool → separator_path.Lookup
+
+/-- [rwlog_core::separator_path::Projection]
+    Source: 'src/separator_path.rs', lines 80:0-84:1
+    Visibility: public -/
+@[discriminant isize]
+inductive separator_path.Projection where
+| Invalid : separator_path.Projection
+| Pending : separator_path.Projection
+| Complete :
+  alloc.vec.Vec (Std.Usize × Std.Usize) →
+  separator_path.Projection
+
 /-- [rwlog_core::snapshot_join::Start]
     Source: 'src/snapshot_join.rs', lines 18:0-22:1
     Visibility: public -/
@@ -2491,25 +2799,6 @@ structure synthesis_buckets.Limits where
   buckets : Std.Usize
   nodes : Std.Usize
   work : Std.Usize
-
-/-- [rwlog_core::synthesis_index::Atom]
-    Source: 'src/synthesis_index.rs', lines 5:0-9:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_index.Atom where
-| Zero : synthesis_index.Atom
-| Argument : synthesis_index.Atom
-| Environment : Std.Usize → synthesis_index.Atom
-
-/-- [rwlog_core::synthesis_index::Node]
-    Source: 'src/synthesis_index.rs', lines 12:0-17:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_index.Node where
-| Empty : synthesis_index.Node
-| Atom : synthesis_index.Atom → synthesis_index.Node
-| Sum : Std.Usize → Std.Usize → synthesis_index.Node
-| Product : Std.Usize → Std.Usize → synthesis_index.Node
 
 /-- [rwlog_core::synthesis_buckets::Grouped]
     Source: 'src/synthesis_buckets.rs', lines 20:0-25:1
@@ -2680,59 +2969,6 @@ structure synthesis_observation.Limits where
   points : Std.Usize
   depth : Std.Usize
   scans : Std.Usize
-
-/-- [rwlog_core::synthesis_index::Row]
-    Source: 'src/synthesis_index.rs', lines 20:0-23:1 -/
-structure synthesis_index.Row where
-  node : synthesis_index.Node
-  count : Std.U128
-
-/-- [rwlog_core::synthesis_index::Index]
-    Source: 'src/synthesis_index.rs', lines 25:0-27:1
-    Visibility: public -/
-structure synthesis_index.Index where
-  rows : alloc.vec.Vec synthesis_index.Row
-
-/-- [rwlog_core::synthesis_index::ReadLimits]
-    Source: 'src/synthesis_index.rs', lines 30:0-34:1
-    Visibility: public -/
-structure synthesis_index.ReadLimits where
-  depth : Std.Usize
-  visits : Std.Usize
-  tokens : Std.Usize
-
-/-- [rwlog_core::synthesis_index::Token]
-    Source: 'src/synthesis_index.rs', lines 37:0-40:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_index.Token where
-| Atom : synthesis_index.Atom → synthesis_index.Token
-| Add : synthesis_index.Token
-
-/-- [rwlog_core::synthesis_index::Read]
-    Source: 'src/synthesis_index.rs', lines 43:0-50:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_index.Read where
-| Done : synthesis_index.Read
-| Witness :
-  alloc.vec.Vec synthesis_index.Token →
-  Std.U128 →
-  Std.Usize →
-  synthesis_index.Read
-
-/-- [rwlog_core::synthesis_index::Error]
-    Source: 'src/synthesis_index.rs', lines 53:0-61:1
-    Visibility: public -/
-@[discriminant isize]
-inductive synthesis_index.Error where
-| InvalidNode : synthesis_index.Error
-| InvalidEnvironment : synthesis_index.Error
-| NodeLimit : synthesis_index.Error
-| CountLimit : synthesis_index.Error
-| DepthLimit : synthesis_index.Error
-| VisitLimit : synthesis_index.Error
-| TokenLimit : synthesis_index.Error
 
 /-- [rwlog_core::synthesis_step::Limits]
     Source: 'src/synthesis_step.rs', lines 9:0-14:1

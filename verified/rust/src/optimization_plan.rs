@@ -49,6 +49,11 @@ pub enum InitialPlan {
         capacity: usize,
         fuel: usize,
     },
+    /// Check reachable union/call dependencies within separate slot and work limits.
+    Seedless {
+        capacity: usize,
+        fuel: usize,
+    },
     FailureReplay {
         fuel: usize,
         entry_capacity: usize,

@@ -35,7 +35,7 @@ pub struct Entry {
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
-enum Order {
+pub(crate) enum Order {
     Less,
     Equal,
     Greater,
@@ -46,7 +46,7 @@ const MAX_ROWS: usize = isize::MAX as usize / (4 * WORD_BYTES);
 const MAX_DEPTH: usize = 128;
 const MAX_TICKS: u64 = ((usize::MAX - 100) / 40) as u64;
 
-fn rank(ranks: &[u32], symbol: u32) -> Result<u32, Error> {
+pub(crate) fn rank(ranks: &[u32], symbol: u32) -> Result<u32, Error> {
     let index = symbol as usize;
     if index < ranks.len() {
         Ok(ranks[index])
@@ -55,7 +55,7 @@ fn rank(ranks: &[u32], symbol: u32) -> Result<u32, Error> {
     }
 }
 
-fn check(arena: &Store, ranks: &[u32], symbols: Symbols, limits: Limits) -> Result<(), Error> {
+pub(crate) fn check_limits(arena: &Store, limits: Limits) -> Result<(), Error> {
     let spent = arena.ticks();
     if limits.rows > MAX_ROWS || limits.depth > MAX_DEPTH || spent > MAX_TICKS {
         return Err(Error::CapacityLimit);
@@ -63,6 +63,11 @@ fn check(arena: &Store, ranks: &[u32], symbols: Symbols, limits: Limits) -> Resu
     if limits.ticks as u64 > MAX_TICKS - spent {
         return Err(Error::CapacityLimit);
     }
+    Ok(())
+}
+
+fn check(arena: &Store, ranks: &[u32], symbols: Symbols, limits: Limits) -> Result<(), Error> {
+    check_limits(arena, limits)?;
     if symbols.nil == symbols.cons || symbols.nil == symbols.pair || symbols.cons == symbols.pair {
         return Err(Error::Malformed);
     }
@@ -72,7 +77,7 @@ fn check(arena: &Store, ranks: &[u32], symbols: Symbols, limits: Limits) -> Resu
     Ok(())
 }
 
-fn inspect(arena: &mut Store, term: TermId, fuel: &mut usize) -> Result<Node, Error> {
+pub(crate) fn inspect(arena: &mut Store, term: TermId, fuel: &mut usize) -> Result<Node, Error> {
     if *fuel == 0 {
         return Err(Error::CapacityLimit);
     }
@@ -83,7 +88,7 @@ fn inspect(arena: &mut Store, term: TermId, fuel: &mut usize) -> Result<Node, Er
     }
 }
 
-fn ground(
+pub(crate) fn ground(
     arena: &mut Store,
     term: TermId,
     ranks: &[u32],
@@ -116,7 +121,7 @@ fn compare_rank(left: u32, right: u32) -> Order {
     }
 }
 
-fn compare(
+pub(crate) fn compare(
     arena: &mut Store,
     left: TermId,
     right: TermId,
@@ -141,7 +146,7 @@ fn compare(
     }
 }
 
-fn operand(
+pub(crate) fn operand(
     arena: &mut Store,
     prefix: TermId,
     expected: u32,
@@ -223,7 +228,7 @@ pub fn decode(
     decode_rows(arena, term, ranks, symbols, limits, &mut fuel)
 }
 
-fn lookup_rows(
+pub(crate) fn lookup_rows(
     arena: &mut Store,
     rows: &[Entry],
     query: TermId,

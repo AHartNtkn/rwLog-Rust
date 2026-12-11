@@ -413,6 +413,10 @@ impl Unfolding {
         use crate::optimization_plan::InitialPlan;
         let empty = match plan {
             InitialPlan::Alias { capacity, fuel } => self.check_demand_alias(query, *capacity, *fuel),
+            InitialPlan::Seedless { capacity, fuel } => matches!(
+                self.check_demand_scc(query, *capacity, *fuel).outcome,
+                crate::demand_scc::Outcome::Empty(_)
+            ),
             InitialPlan::FailureReplay { fuel, entry_capacity } => {
                 crate::failure_search::try_empty(&mut self.arena, query, *fuel, *entry_capacity)
                     .empty
@@ -738,6 +742,22 @@ impl Unfolding {
             allowance,
         );
         (point, self)
+    }
+
+    /// Materialize one selected packed witness in this definition snapshot.
+    pub(crate) fn prepare_synthesis_witness(
+        mut self,
+        index: &crate::synthesis_index::Index,
+        selection: crate::synthesis_witness::Selection,
+        symbols: crate::synthesis_witness::Symbols,
+        allowance: usize,
+    ) -> (
+        Result<crate::synthesis_witness::Read, crate::synthesis_witness::Error>,
+        Self,
+    ) {
+        let witness =
+            crate::synthesis_witness::read(&mut self.arena, index, selection, symbols, allowance);
+        (witness, self)
     }
 
     /// Arena operations charged so far.
