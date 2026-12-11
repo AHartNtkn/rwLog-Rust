@@ -413,3 +413,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Sorts.Filter.step_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.step_row_spec
+
+/-- info: 'RwLogVerified.RuntimePublication.native_key_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.native_key_denotation
+
+/-- info: 'RwLogVerified.RuntimePublication.map_publication' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.map_publication
+
+/-- info: 'RwLogVerified.RuntimePublication.publish_row_operation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.publish_row_operation

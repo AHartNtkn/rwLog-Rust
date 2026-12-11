@@ -23,6 +23,45 @@ def remaining (key : RowKey) : PublishPhase → List KeyCell
   | .Constraint index => (key.constraints.drop index.val).map .Constraint
   | .Finish => []
 
+private theorem cells_injective {left right : List (Usize × Usize)} {before after : List Usize}
+    (same :
+      left.map (fun (slot, term) => KeyCell.Column slot term) ++ before.map KeyCell.Constraint =
+      right.map (fun (slot, term) => KeyCell.Column slot term) ++ after.map KeyCell.Constraint) :
+    left = right ∧ before = after := by
+  induction left generalizing right with
+  | nil =>
+    cases right with
+    | nil =>
+      refine ⟨rfl, ?_⟩
+      simp only [List.map_nil, List.nil_append] at same
+      exact List.map_injective_iff.mpr (fun _ _ => KeyCell.Constraint.inj) same
+    | cons cell rest =>
+      obtain ⟨slot, value⟩ := cell
+      cases before <;> simp at same
+  | cons cell rest ih =>
+    obtain ⟨slot, value⟩ := cell
+    cases right with
+    | nil => cases after <;> simp at same
+    | cons other tail =>
+      obtain ⟨index, handle⟩ := other
+      simp only [List.map_cons, List.cons_append, List.cons.injEq, KeyCell.Column.injEq] at same
+      obtain ⟨rfl, rfl⟩ := same.1
+      obtain ⟨rfl, rfl⟩ := ih same.2
+      exact ⟨rfl, rfl⟩
+
+/-- The structural key records the complete public columns and guard
+handles, in their original order. -/
+theorem row_key_injective {left right : RowKey} (same : remaining left .Width = remaining right .Width) :
+    left = right := by
+  cases left with
+  | mk width columns constraints =>
+    cases right with
+    | mk other slots guards =>
+      simp only [remaining, List.cons.injEq, KeyCell.Width.injEq] at same
+      obtain ⟨rfl, sameCells⟩ := same
+      obtain ⟨rfl, rfl⟩ := cells_injective sameCells
+      rfl
+
 def separators : PublishPhase → Nat
   | .Width | .Column _ => 2
   | .Constraint _ => 1
@@ -500,27 +539,24 @@ theorem RowsIndexed.append {Row : Type} {edges : Edge → Option Usize} {keyOf :
       have existing := (List.getElem?_eq_some_iff.mp prior).1
       exact ⟨stored, (List.getElem?_append_left existing).trans prior, reached⟩
 
-/-- With the completed path, the live commit preserves the correspondence
-between retained rows and physical leaves in both directions. A reported
-duplicate witnesses a retained row with the candidate's structural key. -/
-theorem commit_indexed_spec {Row : Type} (edges : Edge → Option Usize) (keyOf : Row → List KeyCell)
-    (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
-    (readers : Usize) (row : Row) (debt : Outstanding)
-    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
-    (known : RowsIndexed edges keyOf leaves.val rows.val)
-    (walk : Walk edges 0#usize (keyOf row) path) :
-    commit_leaf leaves path rows readers row debt ⦃ result =>
-      RowsIndexed edges keyOf result.2.1.val result.2.2.val ∧
-      match result.1 with
-      | .Err _ => result.2.2.val = rows.val
-      | .Ok record => match record.publication with
-        | .Duplicate => result.2.2.val = rows.val ∧
-            ∃ old ∈ rows.val, keyOf old = keyOf row
-        | .Appended index _ => result.2.2.val = rows.val ++ [row] ∧ index.val = rows.val.length ⦄ := by
-  have rootAt : (0#usize : Usize).val < leaves.val.length := by simpa using root
-  have inside : path.val < leaves.val.length := walk.in_bounds ordered rootAt
-  apply WP.spec_mono (commit_leaf_spec leaves path rows readers row debt inside)
-  rintro ⟨outcome, newLeaves, finalRows⟩ ⟨before, after, read, written, receipt⟩
+def CommitRows {Row : Type} (keyOf : Row → List KeyCell) (before after : List Row)
+    (candidate : Row) (outcome : core.result.Result delivery.Committed delivery.DeliveryError) : Prop :=
+  match outcome with
+  | .Err _ => after = before
+  | .Ok record => match record.publication with
+    | .Duplicate => after = before ∧ ∃ old ∈ before, keyOf old = keyOf candidate
+    | .Appended index _ => after = before ++ [candidate] ∧ index.val = before.length
+
+theorem indexed_write {Row : Type} (edges : Edge → Option Usize) (keyOf : Row → List KeyCell)
+    (leaves newLeaves : Vec (Option Usize)) (path : Usize) (rows finalRows : Vec Row)
+    (readers : Usize) (row : Row) (debt : Outstanding) (ordered : Ordered edges leaves.val.length)
+    (known : RowsIndexed edges keyOf leaves.val rows.val) (walk : Walk edges 0#usize (keyOf row) path)
+    (outcome : core.result.Result delivery.Committed delivery.DeliveryError) (before after : Option Usize)
+    (read : leaves.val[path.val]? = some before) (written : newLeaves.val = leaves.val.set path.val after)
+    (receipt : PublicationAt rows before readers row debt (outcome, finalRows, after)) :
+    RowsIndexed edges keyOf newLeaves.val finalRows.val ∧
+      CommitRows keyOf rows.val finalRows.val row outcome := by
+  have inside := (List.getElem?_eq_some_iff.mp read).1
   change newLeaves.val = leaves.val.set path.val after at written
   have sameLeaf (same : after = before) : newLeaves.val = leaves.val := by
     rw [written, same, ← (List.getElem?_eq_some_iff.mp read).2, List.set_getElem_self inside]
@@ -559,5 +595,24 @@ theorem commit_indexed_spec {Row : Type} (edges : Edge → Option Usize) (keyOf 
         | .Appended key _ => finalRows.val = rows.val ++ [row] ∧ key.val = rows.val.length)
       rw [event, written, installed, appended]
       exact ⟨known.append walk (empty ▸ read) exactIndex, rfl, exactIndex⟩
+
+/-- With the completed path, the live commit preserves the correspondence
+between retained rows and physical leaves in both directions. A reported
+duplicate witnesses a retained row with the candidate's structural key. -/
+theorem commit_indexed_spec {Row : Type} (edges : Edge → Option Usize) (keyOf : Row → List KeyCell)
+    (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
+    (readers : Usize) (row : Row) (debt : Outstanding)
+    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
+    (known : RowsIndexed edges keyOf leaves.val rows.val)
+    (walk : Walk edges 0#usize (keyOf row) path) :
+    commit_leaf leaves path rows readers row debt ⦃ result =>
+      RowsIndexed edges keyOf result.2.1.val result.2.2.val ∧
+      CommitRows keyOf rows.val result.2.2.val row result.1 ⦄ := by
+  have rootAt : (0#usize : Usize).val < leaves.val.length := by simpa using root
+  have inside : path.val < leaves.val.length := walk.in_bounds ordered rootAt
+  apply WP.spec_mono (commit_leaf_spec leaves path rows readers row debt inside)
+  rintro ⟨outcome, newLeaves, finalRows⟩ ⟨before, after, read, written, receipt⟩
+  exact indexed_write edges keyOf leaves newLeaves path rows finalRows readers row debt ordered
+    known walk outcome before after read written receipt
 
 end RwLogVerified.RuntimePublicationKey

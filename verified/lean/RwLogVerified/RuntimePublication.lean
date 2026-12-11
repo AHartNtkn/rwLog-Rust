@@ -1,4 +1,6 @@
 import RwLog.Runtime.ScopedPublication
+import RwLogAnswers.ScopeAssembly
+import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimePublicationKey
 
 namespace RwLogVerified.RuntimePublication
@@ -11,6 +13,24 @@ open alloc.vec (Vec)
 def ObservesRows {Row : Type} (decode : Row → Assignment → Prop)
     (rows : List Row) (σ : Assignment) : Prop :=
   ∃ row ∈ rows, decode row σ
+
+def nativeRowKey (row : rwlog_answers.Answer) : List publication.KeyCell :=
+  remaining ⟨row.width, row.columns.val, row.constraints.val⟩ .Width
+
+/-- Equal native publication keys preserve the denotation of a retained
+row under the same append-only arena interpretation. -/
+theorem native_key_denotation (sorts : Sorts) (term : RwLogAnswers.JoinAssembly.NativeView → Pat)
+    {first second : rwlog_answers.Answer} (same : nativeRowKey first = nativeRowKey second)
+    (σ : Assignment) :
+    (RwLogAnswers.ScopeAssembly.inputRow first term).Valid sorts σ ↔
+      (RwLogAnswers.ScopeAssembly.inputRow second term).Valid sorts σ := by
+  have shape : RowKey.mk first.width first.columns.val first.constraints.val =
+      RowKey.mk second.width second.columns.val second.constraints.val := row_key_injective same
+  have cols := congrArg RowKey.columns shape
+  have guards := congrArg RowKey.constraints shape
+  change first.columns.val = second.columns.val at cols
+  change first.constraints.val = second.constraints.val at guards
+  simp only [RwLogAnswers.ScopeAssembly.inputRow, cols, guards]
 
 def Updated {Row : Type} (before : Demand → Assignment → Prop) (target : Demand)
     (rows : List Row) (decode : Row → Assignment → Prop) (demand : Demand) (σ : Assignment) : Prop :=
@@ -57,6 +77,34 @@ theorem commit_publication_step {Row : Type} (plan : DecodedPlan) (M : Interp)
     · exact Or.inr (justified σ semantics)
   · exact Or.inl old
 
+private theorem committed_denotation {Row : Type} (decode : Row → Assignment → Prop)
+    (keyOf : Row → List publication.KeyCell)
+    (sameDenotation : ∀ first second, keyOf first = keyOf second →
+      ∀ σ, decode first σ ↔ decode second σ)
+    {old new : List Row} {row : Row} {record : delivery.Committed}
+    (changed : CommitRows keyOf old new row (.Ok record)) (σ : Assignment) :
+    ObservesRows decode new σ ↔ ObservesRows decode old σ ∨ decode row σ := by
+  simp only [CommitRows] at changed
+  cases event : record.publication with
+  | Duplicate =>
+    rw [event] at changed
+    obtain ⟨retained, previous, member, keyEq⟩ := changed
+    rw [retained]
+    exact ⟨Or.inl, fun accepted => accepted.elim id
+      (fun fresh => ⟨previous, member, (sameDenotation previous row keyEq σ).mpr fresh⟩)⟩
+  | Appended index limit =>
+    rw [event] at changed
+    rw [changed.1]
+    constructor
+    · rintro ⟨stored, member, holds⟩
+      rcases List.mem_append.mp member with earlier | added
+      · exact Or.inl ⟨stored, earlier, holds⟩
+      · rcases List.mem_singleton.mp added with rfl
+        exact Or.inr holds
+    · rintro (⟨stored, earlier, holds⟩ | added)
+      · exact ⟨stored, List.mem_append.mpr (.inl earlier), holds⟩
+      · exact ⟨row, List.mem_append.mpr (.inr (List.mem_singleton.mpr rfl)), added⟩
+
 /-- Successful publication covers the full candidate denotation. A
 duplicate uses the retained row selected by the trie. -/
 theorem commit_covers {Row : Type} (decode : Row → Assignment → Prop)
@@ -71,32 +119,109 @@ theorem commit_covers {Row : Type} (decode : Row → Assignment → Prop)
       ∀ record, result.1 = .Ok record → ∀ σ,
         ObservesRows decode result.2.2.val σ ↔ ObservesRows decode rows.val σ ∨ decode row σ ⦄ := by
   apply WP.spec_mono (commit_indexed_spec edges keyOf leaves path rows readers row debt ordered root indexed walk)
-  rintro ⟨outcome, finalLeaves, finalRows⟩ checked record returned σ
+  rintro ⟨outcome, _, _⟩ checked record returned σ
   change outcome = .Ok record at returned
   subst outcome
-  have rowsChanged : match record.publication with
-    | .Duplicate => finalRows.val = rows.val ∧ ∃ old ∈ rows.val, keyOf old = keyOf row
-    | .Appended index _ => finalRows.val = rows.val ++ [row] ∧ index.val = rows.val.length :=
-    checked.2
-  change ObservesRows decode finalRows.val σ ↔ ObservesRows decode rows.val σ ∨ decode row σ
-  cases event : record.publication with
-  | Duplicate =>
-    rw [event] at rowsChanged
-    obtain ⟨retained, old, member, keyEq⟩ := rowsChanged
-    rw [retained]
-    exact ⟨Or.inl, fun accepted => accepted.elim id
-      (fun fresh => ⟨old, member, (sameDenotation old row keyEq σ).mpr fresh⟩)⟩
-  | Appended index limit =>
-    rw [event] at rowsChanged
-    rw [rowsChanged.1]
-    constructor
-    · rintro ⟨stored, member, holds⟩
-      rcases List.mem_append.mp member with earlier | added
-      · exact Or.inl ⟨stored, earlier, holds⟩
-      · rcases List.mem_singleton.mp added with rfl
-        exact Or.inr holds
-    · rintro (⟨stored, earlier, holds⟩ | added)
-      · exact ⟨stored, List.mem_append.mpr (.inl earlier), holds⟩
-      · exact ⟨row, List.mem_append.mpr (.inr (List.mem_singleton.mpr rfl)), added⟩
+  exact committed_denotation decode keyOf sameDenotation checked.2 σ
+
+/-- The projected row describes exactly the same extension as the graph's
+finite local environment. -/
+private theorem enter_of_agrees (outer inner : Assignment) (count : Nat)
+    (agrees : ∀ i, inner (i + count) = outer i) :
+    inner = outer.enter (fun i : Fin count => inner i.val) := by
+  funext slot
+  by_cases localSlot : slot < count
+  · simp [Optimized.Assignment.enter, localSlot]
+  · have outerSlot : slot - count + count = slot := Nat.sub_add_cancel (Nat.le_of_not_gt localSlot)
+    simpa [Optimized.Assignment.enter, localSlot, outerSlot] using agrees (slot - count)
+
+/-- A completed port transfer supplies the precise source premise for a
+publication. The call's final key match accounts for its outer restriction. -/
+theorem map_publication (plan : DecodedPlan) (sorts : Sorts)
+    (before : Demand → Assignment → Prop) (demand : Demand)
+    (row : RwLogAnswers.Row) (route : rwlog_answers.assemble.PortMap)
+    (installed : match route with
+      | .Hide count => ∃ body key, plan.nodes[demand.pc]? = some (.hide count.val body) ∧
+        DemandSemantics.Shifted count.val demand.key key ∧
+        ∀ τ, row.Valid sorts τ → before ⟨body, key⟩ τ
+      | .Transport left right => ∃ body key, plan.nodes[demand.pc]? = some (.call body left.val right.val) ∧
+        ∀ τ, row.Valid sorts τ → before ⟨body, key⟩ τ)
+    {σ : Assignment} (meaning : RwLogAnswers.ScopeAssembly.TransferMeaning sorts route row σ)
+    (keyed : match route with
+      | .Hide _ => True
+      | .Transport _ _ => DemandSemantics.Holds demand.key σ) :
+    Publication plan sorts.interp before demand σ := by
+  cases route with
+  | Hide count =>
+    obtain ⟨body, key, registered, shift, input⟩ := installed
+    obtain ⟨inner, valid, agrees⟩ := meaning
+    exact .hide registered shift (enter_of_agrees σ inner count.val agrees ▸ input inner valid)
+  | Transport left right =>
+    obtain ⟨body, key, registered, input⟩ := installed
+    obtain ⟨inner, valid, lhs, rhs⟩ := meaning
+    exact .call registered keyed lhs rhs (input inner valid)
+
+open RuntimeDeliveryInvariant (WakeWorkAt snapshot owed publish_leaf_healthy publish_leaf_service_spec)
+open RwLog.Runtime.DeliveryInvariant (GlobalJob Healthy)
+
+/-- The live publish-and-wake operation preserves the trie and reader
+invariants, carries source support forward, and covers the entire result
+of the row operation on a successful commit. -/
+theorem publish_row_operation {Route Row Work Queue : Type}
+    (construct : delivery.DeliveryWork Work) (project : Work → GlobalJob)
+    (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (plan : DecodedPlan) (M : Interp) (before : Demand → Assignment → Prop)
+    (target : Demand) (decode : Row → Assignment → Prop) (operation : Assignment → Prop)
+    (edges : Edge → Option Usize) (keyOf : Row → List publication.KeyCell)
+    (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
+    (readers : Vec (delivery.Reader Route)) (candidate : Row) (debt : Outstanding)
+    (source : Usize) (pending : Queue) (ticket : U64)
+    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
+    (indexed : RowsIndexed edges keyOf leaves.val rows.val)
+    (walk : Walk edges 0#usize (keyOf candidate) path)
+    (sameDenotation : ∀ first second, keyOf first = keyOf second →
+      ∀ σ, decode first σ ↔ decode second σ)
+    (retained : ∀ σ, ObservesRows decode rows.val σ ↔ before target σ)
+    (reduced : ∀ σ, decode candidate σ ↔ operation σ)
+    (receipt : ∀ σ, operation σ → Publication plan M before target σ)
+    (supported : SnapshotSupported (plan := plan) (M := M) before) (other : Nat)
+    (healthy : Healthy (snapshot rows.val.length readers.val source.val
+      ((view pending).map (fun entry => project entry.work))))
+    (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
+    publication.publish_leaf construct queueLaw leaves path rows readers.len candidate debt source pending ticket ⦃ out =>
+      SnapshotSupported (plan := plan) (M := M) (Updated before target out.2.2.1.val decode) ∧
+      ∀ published, out.1 = .Ok published →
+        RowsIndexed edges keyOf out.2.1.val out.2.2.1.val ∧
+        out.2.2.2.1.deliveries.val = owed out.2.2.1.val.length readers.val + other ∧
+        Healthy (snapshot out.2.2.1.val.length readers.val source.val
+          ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ∧
+        ∀ σ, ObservesRows decode out.2.2.1.val σ ↔ before target σ ∨ operation σ ⦄ := by
+  have inside : path.val < leaves.val.length := walk.in_bounds ordered (by simpa using root)
+  have service := publish_leaf_service_spec construct project constructs queueLaw view law leaves path rows
+    readers.len candidate debt source pending ticket inside
+  have readersSafe := publish_leaf_healthy construct project constructs queueLaw view law leaves path rows
+    readers candidate debt source pending ticket inside other healthy exactBefore
+  refine WP.spec_mono (WP.spec_and service readersSafe) ?_
+  rintro ⟨result, installed, finalRows, updated, queued, issued⟩ ⟨run, preserved⟩
+  refine ⟨publication_step_preserves supported ?_, ?_⟩
+  · intro demand σ seen
+    rcases seen with ⟨rfl, row, member, meaning⟩ | ⟨_, prior⟩
+    · have present : row ∈ finalRows.val := member
+      rcases run.1 with unchanged | appended
+      · exact Or.inl ((retained σ).mp ⟨row, unchanged ▸ present, meaning⟩)
+      · rw [appended, List.mem_append, List.mem_singleton] at present
+        rcases present with old | rfl
+        · exact Or.inl ((retained σ).mp ⟨row, old, meaning⟩)
+        · exact Or.inr (receipt σ ((reduced σ).mp meaning))
+    · exact Or.inl prior
+  · intro published returned
+    have ⟨old, next, record, read, written, committed, _, _, _⟩ := run.2 published returned
+    have ⟨trie, changed⟩ := indexed_write edges keyOf leaves installed path rows finalRows readers.len
+      candidate debt ordered indexed walk (.Ok record) old next read written committed
+    have ⟨debtExact, readersHealthy⟩ := preserved published returned
+    refine ⟨trie, debtExact, readersHealthy, fun σ => ?_⟩
+    rw [committed_denotation decode keyOf sameDenotation changed σ, retained, reduced]
 
 end RwLogVerified.RuntimePublication
