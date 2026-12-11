@@ -64,3 +64,42 @@ pub fn demand<Key: Copy, Table: TableEntry<Key>, Index: DemandMap<Key>>(
         activations: owed,
     })
 }
+
+pub trait ActivateWork {
+    fn activate(table: usize) -> Self;
+}
+
+/// A new table installs its activation in the same operation. A reused
+/// table keeps its current cursor and queue position.
+pub fn demand_active<
+    Key: Copy,
+    Table: TableEntry<Key>,
+    Index: DemandMap<Key>,
+    Work: ActivateWork,
+    Queue: crate::queue::Fifo<crate::queue::Ticketed<Work>>,
+>(
+    key: Key,
+    tables: &mut Vec<Table>,
+    ids: &mut Index,
+    activations: &mut usize,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Option<usize> {
+    let Some(resolved) = demand(key, tables, ids, *activations, *ticket) else {
+        return None;
+    };
+    match resolved {
+        Resolved::Known(table) => Some(table),
+        Resolved::Opened {
+            table,
+            activations: owed,
+        } => {
+            let Some(next) = crate::queue::schedule(pending, *ticket, Work::activate(table)) else {
+                return None;
+            };
+            *ticket = next;
+            *activations = owed;
+            Some(table)
+        }
+    }
+}

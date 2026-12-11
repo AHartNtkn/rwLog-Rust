@@ -1,4 +1,4 @@
-import RwlogAgenda.Funs
+import RwLogVerified.RuntimeQueue
 import Mathlib.Data.List.TakeDrop
 
 namespace RwLogVerified.RuntimeRegistry
@@ -64,7 +64,7 @@ def ResolvedAt {Key Table Index : Type} (view : Index → Key → Option Usize)
     (activations : Usize) (ticket : U64) (out : Option registry.Resolved × Vec Table × Index) : Prop :=
   At (view out.2.2) (out.2.1.val.map demandOf) ∧
   match out.1 with
-  | none => out.2.1.val = tables.val ∧ view out.2.2 = view ids
+  | none => view ids key = none ∧ out.2.1.val = tables.val ∧ view out.2.2 = view ids
   | some (.Known table) => view ids key = some table ∧
       out.2.1.val = tables.val ∧ view out.2.2 = view ids
   | some (.Opened table owed) =>
@@ -91,13 +91,13 @@ theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
     simp only [lift, Std.bind_ok]
     have checked := Usize.checked_add_bv_spec activations 1#usize
     cases increment : activations.checked_add 1#usize with
-    | none => exact (WP.spec_ok _).mpr ⟨known, rfl, rfl⟩
+    | none => exact (WP.spec_ok _).mpr ⟨known, exactRead.symm, rfl, rfl⟩
     | some owed =>
       rw [increment] at checked
       have one : owed.val = activations.val + 1 := by scalar_tac
       simp only
       split
-      · exact (WP.spec_ok _).mpr ⟨known, rfl, rfl⟩
+      · exact (WP.spec_ok _).mpr ⟨known, exactRead.symm, rfl, rfl⟩
       · rename_i availableTicket
         have ticketBound : ticket.val < U64.max := by
           have inequivalent : ticket.val ≠ core.num.U64.MAX.val :=
@@ -106,7 +106,7 @@ theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
           rw [maximum] at inequivalent
           exact Nat.lt_of_le_of_ne (U64.max_eq ▸ U64.le_max ticket) inequivalent
         split
-        · exact (WP.spec_ok _).mpr ⟨known, rfl, rfl⟩
+        · exact (WP.spec_ok _).mpr ⟨known, exactRead.symm, rfl, rfl⟩
         · rename_i availableTable
           have room : tables.val.length < Usize.max := by
             have unequal : tables.len.val ≠ core.num.Usize.MAX.val :=
@@ -135,7 +135,101 @@ theorem demand_spec {Key Table Index : Type} (copy : core.marker.Copy Key)
               exact ⟨newRegistry, exactRead.symm, issued, Vec.len_val _, one, ticketBound,
                 new, descriptor, afterTables⟩
             · exact (WP.spec_ok _).mpr
-                ⟨by simpa [retainedTables, retainedIds] using known, retainedTables, retainedIds⟩
-          · exact (WP.spec_ok _).mpr ⟨by simpa [retainedTables] using known, retainedTables, rfl⟩
+                ⟨by simpa [retainedTables, retainedIds] using known, exactRead.symm, retainedTables, retainedIds⟩
+          · exact (WP.spec_ok _).mpr ⟨by simpa [retainedTables] using known, exactRead.symm, retainedTables, rfl⟩
+
+def ActivationAt {Key Table Index Work Queue : Type} (view : Index → Key → Option Usize)
+    (demandOf : Table → Key) (key : Key) (tables : Vec Table) (ids : Index) (activations : Usize)
+    (observe : Queue → List (queue.Ticketed Work)) (purpose : Work → Option Usize) (pending : Queue)
+    (ticket : U64) (out : Option Usize × Vec Table × Index × Usize × Queue × U64) : Prop :=
+  let (selected, installed, directory, owed, queued, issued) := out
+  At (view directory) (installed.val.map demandOf) ∧
+    match view ids key with
+    | some table => selected = some table ∧ installed.val = tables.val ∧ view directory = view ids ∧
+        owed = activations ∧ observe queued = observe pending ∧ issued = ticket
+    | none =>
+      match selected with
+      | none => installed.val = tables.val ∧ view directory = view ids ∧
+          owed = activations ∧ observe queued = observe pending ∧ issued = ticket
+      | some table => view directory key = some table ∧ table.val = tables.val.length ∧
+        (∃ new, demandOf new = key ∧ installed.val = tables.val ++ [new]) ∧
+        owed.val = activations.val + 1 ∧ issued.val = ticket.val + 1 ∧
+        (observe queued).map (fun task => purpose task.work) =
+          (observe pending).map (fun task => purpose task.work) ++ [some table]
+
+/-- Demand resolution and activation insertion are one native transition.
+Reusing a table preserves its whole queue. A newly installed table gets
+one activation under a fresh ticket. A failed admission installs nothing. -/
+theorem demand_active_spec {Key Table Index Work Queue : Type} (copy : core.marker.Copy Key)
+    (entries : registry.TableEntry Table Key) (demandOf : Table → Key) (entry : EntryLaws entries demandOf)
+    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
+    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (fifo : queue.Fifo Queue (queue.Ticketed Work)) (observe : Queue → List (queue.Ticketed Work))
+    (fifoLaw : RuntimeQueue.FifoAt fifo observe) (key : Key) (tables : Vec Table)
+    (ids : Index) (activations : Usize) (pending : Queue) (ticket : U64)
+    (known : At (view ids) (tables.val.map demandOf)) :
+    registry.demand_active copy entries directory build fifo key tables ids activations pending ticket ⦃ out =>
+      ActivationAt view demandOf key tables ids activations observe purpose pending ticket out ⦄ := by
+  unfold registry.demand_active
+  refine WP.spec_bind (demand_spec copy entries demandOf entry directory view maps key tables
+    ids activations ticket known) ?_
+  rintro ⟨selected, installed, updated⟩ ⟨valid, receipt⟩
+  cases selected with
+  | none =>
+    obtain ⟨missing, sameTables, sameRegistry⟩ := receipt
+    exact (WP.spec_ok _).mpr ⟨valid, by simp [missing, sameTables, sameRegistry]⟩
+  | some resolution =>
+    cases resolution with
+    | Known table =>
+      obtain ⟨sameTable, sameTables, sameRegistry⟩ := receipt
+      exact (WP.spec_ok _).mpr ⟨valid, by simp [sameTable, sameTables, sameRegistry]⟩
+    | Opened table owed =>
+      obtain ⟨missing, installedAt, fresh, increasedOwed, room, newTable⟩ := receipt
+      step with activates table as ⟨work, projects⟩
+      step with RuntimeQueue.schedule_spec fifo observe fifoLaw pending ticket work as ⟨next, queued, scheduled⟩
+      cases next with
+      | none =>
+        have exhausted : U64.max < ticket.val + 1 := scheduled.1
+        exact False.elim (by omega)
+      | some issued =>
+        have appended : observe queued = observe pending ++ [⟨ticket, work⟩] := scheduled.2
+        refine (WP.spec_ok _).mpr ⟨valid, ?_⟩
+        simp only [missing]
+        exact ⟨installedAt, fresh, newTable, increasedOwed, scheduled.1, by
+          rw [appended, List.map_append, List.map_singleton]
+          simp [projects]⟩
+
+/-- The initial source demand gets table zero and one activation, or
+leaves the fresh registry and queue empty on capacity failure. -/
+theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marker.Copy Key)
+    (entries : registry.TableEntry Table Key) (demandOf : Table → Key) (entry : EntryLaws entries demandOf)
+    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
+    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (fifo : queue.Fifo Queue (queue.Ticketed Work)) (observe : Queue → List (queue.Ticketed Work))
+    (fifoLaw : RuntimeQueue.FifoAt fifo observe) (key : Key)
+    (ids : Index) (missing : ∀ prior, view ids prior = none) (pending : Queue) (vacant : observe pending = []) :
+    registry.demand_active copy entries directory build fifo key (Vec.new Table) ids 0#usize pending 0#u64 ⦃
+        (result, installed, updated, owed, queued, issued) =>
+      match result with
+      | none => installed.val = [] ∧ observe queued = [] ∧ owed = 0#usize ∧ issued = 0#u64
+      | some root => root.val = 0 ∧ installed.val.map demandOf = [key] ∧ view updated key = some root ∧
+          owed.val = 1 ∧ issued.val = 1 ∧ (observe queued).map (fun task => purpose task.work) = [some root] ⦄ := by
+  have initial : At (view ids) ((Vec.new Table).val.map demandOf) := by simp [At, missing, Vec.new]
+  apply WP.spec_mono (demand_active_spec copy entries demandOf entry directory view maps build purpose
+    activates fifo observe fifoLaw key (Vec.new Table) ids 0#usize pending 0#u64 initial)
+  rintro ⟨result, installed, updated, owed, queued, issued⟩ ready
+  unfold ActivationAt at ready
+  simp only [missing] at ready
+  cases result with
+  | none =>
+    obtain ⟨sameTables, _, sameOwed, sameQueue, sameTicket⟩ := ready.2
+    exact ⟨by simpa [Vec.new] using sameTables, sameQueue.trans vacant, sameOwed, sameTicket⟩
+  | some root =>
+    obtain ⟨found, first, ⟨new, descriptor, written⟩, madeOwed, advanced, scheduled⟩ := ready.2
+    change installed.val = (Vec.new Table).val ++ [new] at written
+    exact ⟨by simpa [Vec.new] using first, by simp [Vec.new, written, descriptor], found,
+      by simpa using madeOwed, by simpa using advanced, by simpa [vacant] using scheduled⟩
 
 end RwLogVerified.RuntimeRegistry

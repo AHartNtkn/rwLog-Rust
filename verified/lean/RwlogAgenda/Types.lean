@@ -335,4 +335,10 @@ inductive registry.Resolved where
 | Known : Std.Usize → registry.Resolved
 | Opened : Std.Usize → Std.Usize → registry.Resolved
 
+/-- Trait declaration: [rwlog_agenda::registry::ActivateWork]
+    Source: 'agenda/src/registry.rs', lines 68:0-70:1
+    Visibility: public -/
+structure registry.ActivateWork (Self : Type _) where
+  activate : Std.Usize → Result Self
+
 end rwlog_agenda

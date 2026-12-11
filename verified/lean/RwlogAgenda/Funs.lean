@@ -1122,4 +1122,35 @@ def registry.demand
           else ok (none, tables1, ids)
   | some table => ok (some (registry.Resolved.Known table), tables, ids)
 
+/-- [rwlog_agenda::registry::demand_active]:
+    Source: 'agenda/src/registry.rs', lines 74:0-105:1
+    Visibility: public -/
+def registry.demand_active
+  {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
+  Type _} (coremarkerCopyInst : core.marker.Copy Key) (TableEntryInst :
+  registry.TableEntry Table Key) (DemandMapInst : registry.DemandMap Index Key)
+  (ActivateWorkInst : registry.ActivateWork Work) (queueFifoQueueTicketedInst :
+  queue.Fifo Queue (queue.Ticketed Work)) (key : Key)
+  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
+  (pending : Queue) (ticket : Std.U64) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec Table) × Index × Std.Usize ×
+    Queue × Std.U64)
+  := do
+  let (o, tables1, ids1) ←
+    registry.demand coremarkerCopyInst TableEntryInst DemandMapInst key tables
+      ids activations ticket
+  match o with
+  | none => ok (none, tables1, ids1, activations, pending, ticket)
+  | some resolved =>
+    match resolved with
+    | registry.Resolved.Known table =>
+      ok (some table, tables1, ids1, activations, pending, ticket)
+    | registry.Resolved.Opened table owed =>
+      let t ← ActivateWorkInst.activate table
+      let (o1, pending1) ←
+        queue.schedule queueFifoQueueTicketedInst pending ticket t
+      match o1 with
+      | none => ok (none, tables1, ids1, activations, pending1, ticket)
+      | some next => ok (some table, tables1, ids1, owed, pending1, next)
+
 end rwlog_agenda

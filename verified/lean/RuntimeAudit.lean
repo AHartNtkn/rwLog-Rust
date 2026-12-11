@@ -303,6 +303,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
 
+/-- info: 'RwLogVerified.RuntimeRegistry.demand_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_active_spec
+
+/-- info: 'RwLogVerified.RuntimeRegistry.first_demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.first_demand_spec
+
 /-- info: 'RwLogVerified.RuntimeRegistry.demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_spec
 

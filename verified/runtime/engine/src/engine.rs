@@ -15,7 +15,7 @@ use rwlog_agenda::delivery::{
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, schedule, Offer, Pump, Ticketed};
-use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
+use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
 use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
@@ -279,12 +279,17 @@ struct Table {
     right_index: HeadIndex,
 }
 
-impl Table {
-    fn new(demand: Demand) -> Self {
+impl TableEntry<Demand> for Table {
+    fn reserve_one(tables: &mut Vec<Self>) -> bool {
+        tables.try_reserve(1).is_ok()
+    }
+
+    fn empty(demand: Demand) -> Self {
         Self {
             demand,
             inputs: Inputs::Independent,
-            row_work: 0,
+            // The demand registry schedules this table's first activation.
+            row_work: 1,
             closed: false,
             closure_requested: false,
             closure_mark: 0,
@@ -296,16 +301,6 @@ impl Table {
             left_index: HeadIndex::default(),
             right_index: HeadIndex::default(),
         }
-    }
-}
-
-impl TableEntry<Demand> for Table {
-    fn reserve_one(tables: &mut Vec<Self>) -> bool {
-        tables.try_reserve(1).is_ok()
-    }
-
-    fn empty(demand: Demand) -> Self {
-        Self::new(demand)
     }
 }
 
@@ -356,6 +351,12 @@ impl Work {
             Self::Join(join) => Some(join.target),
             Self::Agenda(_) => None,
         }
+    }
+}
+
+impl ActivateWork for Work {
+    fn activate(table: usize) -> Self {
+        Self::Agenda(TaskTag::Activate { node: table })
     }
 }
 
@@ -830,23 +831,15 @@ impl Engine {
 
     fn demand(&mut self, instruction: usize, key: GroundKey) -> Result<usize, EngineError> {
         self.check_node(instruction)?;
-        let demand = Demand { instruction, key };
-        match resolve_demand(
-            demand,
+        demand_active(
+            Demand { instruction, key },
             &mut self.tables,
             &mut self.table_ids,
-            self.outstanding.activations,
-            self.next_ticket,
+            &mut self.outstanding.activations,
+            &mut self.pending,
+            &mut self.next_ticket,
         )
-        .ok_or(EngineError::Capacity)?
-        {
-            Resolved::Known(table) => Ok(table),
-            Resolved::Opened { table, activations } => {
-                self.outstanding.activations = activations;
-                self.enqueue(TaskTag::Activate { node: table })?;
-                Ok(table)
-            }
-        }
+        .ok_or(EngineError::Capacity)
     }
 
     fn subscribe(
