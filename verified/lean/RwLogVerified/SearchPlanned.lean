@@ -44,7 +44,7 @@ theorem unfolding_try_finite_plan_spec (hnm : Function.Injective nm) (session : 
     hs.arena hs.definitions hq hroom as ⟨result, arena, hi, he, ht, ha⟩
   exact ⟨⟨hi, hs.definitions.extends he, hs.memo.extends he⟩, he, ht, ha⟩
 
-private theorem finish_planned_spec {P : Program} {q : Rel} (policy : SearchPolicy P q)
+theorem finish_planned_spec {P : Program} {q : Rel} (policy : SearchPolicy P q)
     (state : search.Search) (session : eval.Unfolding) (answers : eval.Answers)
     (hs : SearchAt nm names P q state) (hnext : UnfoldingAt nm names P session)
     (hd : session.definitions = state.unfolding.definitions)
@@ -60,7 +60,7 @@ private theorem finish_planned_spec {P : Program} {q : Rel} (policy : SearchPoli
   exact ⟨hfull.le, hfull.symm ▸ policy.pairs_sound _, fun _ => hfull,
     fun _ => hc.mpr rfl, hu.symm ▸ ht, hstatus⟩
 
-private theorem fallback_planned_spec {P : Program} {q : Rel} (base policy : SearchPolicy P q)
+theorem fallback_planned_spec {P : Program} {q : Rel} (base policy : SearchPolicy P q)
     (state : search.Search) (session : eval.Unfolding) (spent : Nat)
     (hpairs : policy.pairs = base.pairs) (hcloses : policy.closes = base.closes)
     (ht : session.arena.ticks.val ≤ state.unfolding.arena.ticks.val + spent)

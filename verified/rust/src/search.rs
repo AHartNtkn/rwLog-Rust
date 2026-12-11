@@ -4,6 +4,7 @@ use crate::{
     eval::{append, Answers, Expr, Unfolding},
     finite_plan::PlanResult,
     store::{Node, TermId},
+    word_plan::{Decision, WordSymbols},
 };
 
 /// One immutable query and the unfolding cache of its program snapshot.
@@ -12,6 +13,13 @@ pub struct Search {
     query: Expr,
     depth: usize,
     flags: Vec<bool>,
+}
+
+/// Initializing a structurally checked search either starts a cursor or
+/// returns the unfolding snapshot for another query.
+pub enum SearchInit {
+    Ready(Search),
+    Invalid(Unfolding),
 }
 
 /// The observation from evaluating one depth of a search.
@@ -82,6 +90,17 @@ impl Search {
         }
     }
 
+    /// Start a search only for structurally valid source definitions and query.
+    /// The source sort condition is checked independently.
+    pub fn new_checked(unfolding: Unfolding, query: Expr) -> SearchInit {
+        let (valid, unfolding) = unfolding.validate_source(&query);
+        if valid {
+            SearchInit::Ready(Self::new(unfolding, query))
+        } else {
+            SearchInit::Invalid(unfolding)
+        }
+    }
+
     /// Try the inferred productivity certificate, then evaluate if needed.
     pub fn advance(self) -> SearchStep {
         let Self {
@@ -122,6 +141,24 @@ impl Search {
         }
     }
 
+    /// Try the checked binary-word plan at depth zero. An empty product
+    /// completes the query while all other results use the planned step.
+    pub fn advance_word(self, symbols: WordSymbols, pair_capacity: usize) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_planned(pair_capacity);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (decision, unfolding) = unfolding.try_word_plan(&query, symbols, pair_capacity);
+        match decision {
+            Decision::DecidedEmpty(true) => {
+                finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+            }
+            Decision::DecidedEmpty(false) | Decision::Unsupported | Decision::CapacityLimit => {
+                Self { unfolding, query, depth, flags }.advance_planned(pair_capacity)
+            }
+        }
+    }
+
     /// Read a term from this continuation's arena, including emitted spans.
     pub fn inspect(&mut self, term: TermId) -> Option<Node> {
         self.unfolding.inspect(term)
@@ -153,6 +190,34 @@ mod tests {
         span::Span,
         store::{Node, Store},
     };
+
+    #[test]
+    fn checked_initialization_distinguishes_invalid_and_empty_queries() {
+        let mut arena = Store::new();
+        let atom = arena.alloc(Node::Sym(7));
+        let session = Unfolding::new(arena, vec![]);
+        let SearchInit::Invalid(mut session) = Search::new_checked(session, Expr::Call(0)) else {
+            panic!("the undefined call should be rejected");
+        };
+        assert!(matches!(session.inspect(atom), Some(Node::Sym(7))));
+        let SearchInit::Ready(state) = Search::new_checked(session, Expr::Zero) else {
+            panic!("the valid empty query should start");
+        };
+        assert!(matches!(
+            state.advance(),
+            SearchStep::Complete {
+                depth: 0,
+                answers: Answers::Nil,
+                ..
+            }
+        ));
+
+        let broken_program = Unfolding::new(Store::new(), vec![Expr::Call(1)]);
+        assert!(matches!(
+            Search::new_checked(broken_program, Expr::Zero),
+            SearchInit::Invalid(_)
+        ));
+    }
 
     fn ground_cycle() -> (Search, TermId, TermId) {
         let mut arena = Store::new();

@@ -250,4 +250,83 @@ mod tests {
             Decision::DecidedEmpty(false)
         );
     }
+
+    fn search(both_seeds: bool) -> crate::search::Search {
+        use crate::{
+            eval::Unfolding,
+            search::{Search, SearchInit},
+        };
+
+        let mut arena = Store::new();
+        let atom = arena.alloc(Node::Sym(0));
+        let even_seed = seed(&mut arena, atom);
+        let other_seed = if both_seeds {
+            seed(&mut arena, atom)
+        } else {
+            Expr::Zero
+        };
+        let even = state(&mut arena, even_seed, 0, 1);
+        let other = state(&mut arena, other_seed, 1, 0);
+        let query = Expr::And(Box::new(Expr::Call(0)), Box::new(Expr::Call(1)));
+        let SearchInit::Ready(search) =
+            Search::new_checked(Unfolding::new(arena, vec![even, other]), query)
+        else {
+            panic!("the word grammar is well formed");
+        };
+        search
+    }
+
+    const SYMBOLS: WordSymbols = WordSymbols {
+        nil: 0,
+        zero: 1,
+        one: 2,
+    };
+
+    #[test]
+    fn word_search_completes_parity_and_resumes_when_the_pair_limit_is_reached() {
+        use crate::{eval::Answers, search::SearchStep};
+
+        assert!(matches!(
+            search(false).advance_word(SYMBOLS, 2),
+            SearchStep::Complete {
+                depth: 0,
+                answers: Answers::Nil,
+                ..
+            }
+        ));
+        let SearchStep::Emitted {
+            depth: 0,
+            answers: Answers::Nil,
+            next,
+        } = search(false).advance_word(SYMBOLS, 1)
+        else {
+            panic!("capacity exhaustion should leave the planned search open");
+        };
+        assert!(matches!(
+            next.advance_word(SYMBOLS, 2),
+            SearchStep::Emitted { depth: 1, .. }
+        ));
+    }
+
+    #[test]
+    fn word_search_preserves_a_nonempty_intersection() {
+        use crate::{eval::Answers, search::SearchStep};
+
+        let SearchStep::Emitted {
+            depth: 0,
+            answers: Answers::Nil,
+            next,
+        } = search(true).advance_word(SYMBOLS, 2)
+        else {
+            panic!("a common word should leave the planned search to emit answers");
+        };
+        assert!(matches!(
+            next.advance_word(SYMBOLS, 2),
+            SearchStep::Emitted {
+                depth: 1,
+                answers: Answers::Cons(..),
+                ..
+            }
+        ));
+    }
 }

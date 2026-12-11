@@ -89,7 +89,7 @@ theorem MemoGrows.key_old_or_bounded {definitions bound : Nat} {a b : eval.Memo}
     · exact Or.inr (by simpa only [he, hf] using And.intro hi (And.intro hd hb))
     · exact ih ht
 
-private theorem copy_answers_spec {s : store.Store} {a : eval.Answers} {xs : List Span}
+theorem copy_answers_spec {s : store.Store} {a : eval.Answers} {xs : List Span}
     (h : AnswersAt nm s a xs) :
     eval.copy_answers a ⦃ out => AnswersAt nm s out xs ⦄ := by
   induction h with

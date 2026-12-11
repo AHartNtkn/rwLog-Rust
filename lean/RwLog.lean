@@ -25,3 +25,5 @@ import RwLog.Optimized.ParallelClosure
 import RwLog.Optimized.FailureReplay
 import RwLog.Optimized.GradeBuckets
 import RwLog.Optimized.ProducerStreams
+import RwLog.Optimized.CanonicalDemand
+import RwLog.Optimized.Synthesis

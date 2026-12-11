@@ -202,6 +202,75 @@ structure eval.Unfolding where
   arena : store.Store
   memo : eval.Memo
 
+/-- [rwlog_core::word_plan::WordSymbols]
+    Source: 'src/word_plan.rs', lines 12:0-16:1
+    Visibility: public -/
+structure word_plan.WordSymbols where
+  nil : Std.U32
+  zero : Std.U32
+  one : Std.U32
+
+/-- [rwlog_core::word_automata::Row]
+    Source: 'src/word_automata.rs', lines 6:0-10:1
+    Visibility: public -/
+structure word_automata.Row where
+  zero : Std.Usize
+  one : Std.Usize
+  accepting : Bool
+
+/-- [rwlog_core::word_plan::Decision]
+    Source: 'src/word_plan.rs', lines 19:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_plan.Decision where
+| DecidedEmpty : Bool → word_plan.Decision
+| Unsupported : word_plan.Decision
+| CapacityLimit : word_plan.Decision
+
+/-- [rwlog_core::word_automata::VisitNode]
+    Source: 'src/word_automata.rs', lines 143:0-146:1 -/
+structure word_automata.VisitNode where
+  children : Array Std.Usize 2#usize
+  reached : Bool
+
+/-- [rwlog_core::word_automata::VisitIndex]
+    Source: 'src/word_automata.rs', lines 155:0-159:1 -/
+structure word_automata.VisitIndex where
+  nodes : alloc.vec.Vec word_automata.VisitNode
+  left_width : Std.Usize
+  right_width : Std.Usize
+
+/-- [rwlog_core::word_automata::CapacityError]
+    Source: 'src/word_automata.rs', lines 19:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_automata.CapacityError where
+| PairLimit : word_automata.CapacityError
+| IndexLimit : word_automata.CapacityError
+
+/-- [rwlog_core::word_automata::Dfa]
+    Source: 'src/word_automata.rs', lines 27:0-30:1
+    Visibility: public -/
+structure word_automata.Dfa where
+  rows : Slice word_automata.Row
+  start : Std.Usize
+
+/-- [rwlog_core::word_automata::Alphabet]
+    Source: 'src/word_automata.rs', lines 74:0-78:1
+    Visibility: public -/
+structure word_automata.Alphabet where
+  nil : Std.U32
+  zero : Std.U32
+  one : Std.U32
+
+/-- [rwlog_core::word_automata::StateError]
+    Source: 'src/word_automata.rs', lines 13:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_automata.StateError where
+| InvalidStart : word_automata.StateError
+| InvalidTransition : Std.Usize → Bool → word_automata.StateError
+
 /-- [rwlog_core::finite_plan::PlanResult]
     Source: 'src/finite_plan.rs', lines 10:0-14:1
     Visibility: public -/
@@ -279,6 +348,34 @@ structure finite_solver.Circuit where
   gates : Slice finite_solver.Gate
   output : Std.Usize
 
+/-- [rwlog_core::grade_buckets::Expression]
+    Source: 'src/grade_buckets.rs', lines 9:0-17:1 -/
+@[discriminant isize]
+inductive grade_buckets.Expression where
+| Zero : grade_buckets.Expression
+| Span : span.Span → grade_buckets.Expression
+| Or : Std.Usize → Std.Usize → grade_buckets.Expression
+| Seq : Std.Usize → Std.Usize → grade_buckets.Expression
+| And : Std.Usize → Std.Usize → grade_buckets.Expression
+| Conv : Std.Usize → grade_buckets.Expression
+| Call : Std.Usize → grade_buckets.Expression
+
+/-- [rwlog_core::grade_buckets::Graph]
+    Source: 'src/grade_buckets.rs', lines 19:0-23:1 -/
+structure grade_buckets.Graph where
+  nodes : alloc.vec.Vec grade_buckets.Expression
+  definitions : alloc.vec.Vec Std.Usize
+  query : Std.Usize
+
+/-- [rwlog_core::grade_buckets::GradedBuckets]
+    Source: 'src/grade_buckets.rs', lines 123:0-128:1
+    Visibility: public -/
+structure grade_buckets.GradedBuckets where
+  arena : store.Store
+  graph : grade_buckets.Graph
+  history : alloc.vec.Vec (alloc.vec.Vec eval.Answers)
+  max_budget : Std.Usize
+
 /-- [rwlog_core::grade_frontier::Proof]
     Source: 'src/grade_frontier.rs', lines 11:0-15:1
     Visibility: public -/
@@ -350,8 +447,85 @@ structure graded_memo.GradedUnfolding where
   root : Option (Std.Usize × graded.GradedAnswers)
   calls : graded_memo.CallMemo
 
+/-- [rwlog_core::producer_streams::Entry]
+    Source: 'src/producer_streams.rs', lines 9:0-12:1
+    Visibility: public -/
+structure producer_streams.Entry where
+  id : Std.Usize
+  payload : Std.U32
+
+/-- [rwlog_core::producer_streams::Restriction]
+    Source: 'src/producer_streams.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer_streams.Restriction where
+| Any : producer_streams.Restriction
+| Equals : Std.U32 → producer_streams.Restriction
+
+/-- [rwlog_core::producer_streams::StreamError]
+    Source: 'src/producer_streams.rs', lines 21:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer_streams.StreamError where
+| InvalidProducer : producer_streams.StreamError
+| InvalidReader : producer_streams.StreamError
+| InvalidCursor : producer_streams.StreamError
+| InvalidFactId : producer_streams.StreamError
+| CapacityLimit : producer_streams.StreamError
+
+/-- [rwlog_core::producer_streams::Work]
+    Source: 'src/producer_streams.rs', lines 30:0-38:1
+    Visibility: public -/
+structure producer_streams.Work where
+  stream_lookups : Std.Usize
+  reader_lookups : Std.Usize
+  cursor_lookups : Std.Usize
+  retained_probes : Std.Usize
+  live_probes : Std.Usize
+  id_checks : Std.Usize
+  returned : Std.Usize
+
+/-- [rwlog_core::producer_streams::Batch]
+    Source: 'src/producer_streams.rs', lines 40:0-44:1
+    Visibility: public -/
+structure producer_streams.Batch where
+  entries : alloc.vec.Vec producer_streams.Entry
+  next_cursor : Std.Usize
+  work : producer_streams.Work
+
+/-- [rwlog_core::producer_streams::Prefix]
+    Source: 'src/producer_streams.rs', lines 46:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer_streams.Prefix where
+| CompletePrefix : producer_streams.Batch → producer_streams.Prefix
+| More : producer_streams.Batch → producer_streams.Prefix
+
+/-- [rwlog_core::producer_streams::Stream]
+    Source: 'src/producer_streams.rs', lines 53:0-56:1 -/
+structure producer_streams.Stream where
+  retained : alloc.vec.Vec Std.Usize
+  live : alloc.vec.Vec producer_streams.Entry
+
+/-- [rwlog_core::producer_streams::Reader]
+    Source: 'src/producer_streams.rs', lines 58:0-62:1 -/
+structure producer_streams.Reader where
+  restriction : producer_streams.Restriction
+  cursors : alloc.vec.Vec Std.Usize
+  seen : alloc.vec.Vec Bool
+
+/-- [rwlog_core::producer_streams::Store]
+    Source: 'src/producer_streams.rs', lines 64:0-70:1
+    Visibility: public -/
+structure producer_streams.Store where
+  catalog : alloc.vec.Vec Std.U32
+  streams : alloc.vec.Vec producer_streams.Stream
+  readers : alloc.vec.Vec producer_streams.Reader
+  stream_capacity : Std.Usize
+  reader_capacity : Std.Usize
+
 /-- [rwlog_core::search::Search]
-    Source: 'src/search.rs', lines 10:0-15:1
+    Source: 'src/search.rs', lines 11:0-16:1
     Visibility: public -/
 structure search.Search where
   unfolding : eval.Unfolding
@@ -359,8 +533,16 @@ structure search.Search where
   depth : Std.Usize
   flags : alloc.vec.Vec Bool
 
+/-- [rwlog_core::search::SearchInit]
+    Source: 'src/search.rs', lines 20:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive search.SearchInit where
+| Ready : search.Search → search.SearchInit
+| Invalid : eval.Unfolding → search.SearchInit
+
 /-- [rwlog_core::search::SearchStep]
-    Source: 'src/search.rs', lines 19:0-38:1
+    Source: 'src/search.rs', lines 27:0-46:1
     Visibility: public -/
 @[discriminant isize]
 inductive search.SearchStep where
@@ -477,45 +659,6 @@ structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
 
-/-- [rwlog_core::word_automata::Row]
-    Source: 'src/word_automata.rs', lines 6:0-10:1
-    Visibility: public -/
-structure word_automata.Row where
-  zero : Std.Usize
-  one : Std.Usize
-  accepting : Bool
-
-/-- [rwlog_core::word_automata::StateError]
-    Source: 'src/word_automata.rs', lines 13:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_automata.StateError where
-| InvalidStart : word_automata.StateError
-| InvalidTransition : Std.Usize → Bool → word_automata.StateError
-
-/-- [rwlog_core::word_automata::CapacityError]
-    Source: 'src/word_automata.rs', lines 19:0-22:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_automata.CapacityError where
-| PairLimit : word_automata.CapacityError
-| IndexLimit : word_automata.CapacityError
-
-/-- [rwlog_core::word_automata::Dfa]
-    Source: 'src/word_automata.rs', lines 27:0-30:1
-    Visibility: public -/
-structure word_automata.Dfa where
-  rows : Slice word_automata.Row
-  start : Std.Usize
-
-/-- [rwlog_core::word_automata::Alphabet]
-    Source: 'src/word_automata.rs', lines 74:0-78:1
-    Visibility: public -/
-structure word_automata.Alphabet where
-  nil : Std.U32
-  zero : Std.U32
-  one : Std.U32
-
 /-- [rwlog_core::word_automata::SourceObservation]
     Source: 'src/word_automata.rs', lines 89:0-93:1
     Visibility: public -/
@@ -524,35 +667,5 @@ inductive word_automata.SourceObservation where
 | Classified : Bool → word_automata.SourceObservation
 | OutsideAlphabet : word_automata.SourceObservation
 | InvalidTerm : word_automata.SourceObservation
-
-/-- [rwlog_core::word_automata::VisitNode]
-    Source: 'src/word_automata.rs', lines 143:0-146:1 -/
-structure word_automata.VisitNode where
-  children : Array Std.Usize 2#usize
-  reached : Bool
-
-/-- [rwlog_core::word_automata::VisitIndex]
-    Source: 'src/word_automata.rs', lines 155:0-159:1 -/
-structure word_automata.VisitIndex where
-  nodes : alloc.vec.Vec word_automata.VisitNode
-  left_width : Std.Usize
-  right_width : Std.Usize
-
-/-- [rwlog_core::word_plan::WordSymbols]
-    Source: 'src/word_plan.rs', lines 12:0-16:1
-    Visibility: public -/
-structure word_plan.WordSymbols where
-  nil : Std.U32
-  zero : Std.U32
-  one : Std.U32
-
-/-- [rwlog_core::word_plan::Decision]
-    Source: 'src/word_plan.rs', lines 19:0-23:1
-    Visibility: public -/
-@[discriminant isize]
-inductive word_plan.Decision where
-| DecidedEmpty : Bool → word_plan.Decision
-| Unsupported : word_plan.Decision
-| CapacityLimit : word_plan.Decision
 
 end rwlog_core

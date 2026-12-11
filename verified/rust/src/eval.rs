@@ -27,7 +27,7 @@ pub(crate) fn append(left: Answers, right: Answers) -> Answers {
     }
 }
 
-fn converse(answers: Answers) -> Answers {
+pub(crate) fn converse(answers: Answers) -> Answers {
     match answers {
         Answers::Nil => Answers::Nil,
         Answers::Cons(value, rest) => Answers::Cons(
@@ -42,7 +42,7 @@ fn converse(answers: Answers) -> Answers {
 }
 
 #[derive(Clone, Copy)]
-enum Operation {
+pub(crate) enum Operation {
     Compose,
     Meet,
 }
@@ -64,7 +64,7 @@ fn row(arena: &mut Store, op: Operation, left: Span, right: &Answers) -> Answers
     }
 }
 
-fn product(arena: &mut Store, op: Operation, left: &Answers, right: &Answers) -> Answers {
+pub(crate) fn product(arena: &mut Store, op: Operation, left: &Answers, right: &Answers) -> Answers {
     match left {
         Answers::Nil => Answers::Nil,
         Answers::Cons(value, rest) => {
@@ -122,7 +122,7 @@ enum Memo {
     Entry(usize, usize, Answers, bool, Box<Memo>),
 }
 
-fn copy_answers(answers: &Answers) -> Answers {
+pub(crate) fn copy_answers(answers: &Answers) -> Answers {
     match answers {
         Answers::Nil => Answers::Nil,
         Answers::Cons(value, rest) => Answers::Cons(*value, Box::new(copy_answers(rest))),
@@ -244,6 +244,41 @@ impl Unfolding {
     /// Infer candidate productivity flags from the immutable definition table.
     pub fn infer_productivity(&self) -> Vec<bool> {
         crate::productivity_infer::infer(&self.definitions)
+    }
+
+    /// Decide a recognized word intersection while retaining the definition table and memo.
+    pub(crate) fn try_word_plan(
+        mut self,
+        query: &Expr,
+        symbols: crate::word_plan::WordSymbols,
+        pair_capacity: usize,
+    ) -> (crate::word_plan::Decision, Self) {
+        let result = crate::word_plan::try_empty(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            symbols,
+            pair_capacity,
+        );
+        (result, self)
+    }
+
+    /// Validate source structure and retain the definition table and memo.
+    pub fn validate_source(self, query: &Expr) -> (bool, Self) {
+        let Self {
+            definitions,
+            mut arena,
+            memo,
+        } = self;
+        let valid = crate::source_validation::check(&mut arena, &definitions, query);
+        (
+            valid,
+            Self {
+                definitions,
+                arena,
+                memo,
+            },
+        )
     }
 
     /// Try finite closure while retaining the definition table and memo.

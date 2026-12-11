@@ -118,3 +118,12 @@ info: 'RwLog.Optimized.ProducerStreams.resumed_after_reclaim_coverage' depends o
 
 /-- info: 'RwLog.Optimized.ProducerStreams.unrelated_prefix_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.ProducerStreams.unrelated_prefix_work
+
+/-- info: 'RwLog.Optimized.Synthesis.State.sourceRevision_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Synthesis.State.sourceRevision_exact
+
+/-- info: 'RwLog.Optimized.CanonicalDemand.compileFacing_same_graph' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CanonicalDemand.compileFacing_same_graph
+
+/-- info: 'RwLog.Optimized.CanonicalDemand.compileFacing_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CanonicalDemand.compileFacing_exact

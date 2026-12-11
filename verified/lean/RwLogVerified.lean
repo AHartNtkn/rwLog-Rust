@@ -24,3 +24,7 @@ import RwLogVerified.GradeFrontier
 import RwLogVerified.WordPlan
 import RwLogVerified.FiniteSolver
 import RwLogVerified.SourceValidation
+import RwLogVerified.GradeFrontierAdvance
+import RwLogVerified.GradeBuckets
+import RwLogVerified.GradeBucketJoin
+import RwLogVerified.SearchEntry

@@ -1,6 +1,6 @@
 use rwlog_core::{
     eval::{Answers, Expr, Unfolding},
-    search::{Search, SearchStep},
+    search::{Search, SearchInit, SearchStep},
     span::Span,
     store::{Node, Store, TermId},
 };
@@ -41,7 +41,11 @@ fn main() {
         Box::new(Expr::Seq(Box::new(Expr::Call(0)), Box::new(advance))),
     )];
 
-    let mut search = Search::new(Unfolding::new(store, Vec::from(defs)), Expr::Call(0));
+    let SearchInit::Ready(mut search) =
+        Search::new_checked(Unfolding::new(store, Vec::from(defs)), Expr::Call(0))
+    else {
+        unreachable!("the counting program has defined calls and first-order spans");
+    };
     let (mut answers, closed, unfolding) = loop {
         match search.advance() {
             SearchStep::Emitted {

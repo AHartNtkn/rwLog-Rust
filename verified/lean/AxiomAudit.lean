@@ -155,3 +155,34 @@ info: 'RwLogVerified.startPlannedSearch_preserves_reference_completion' depends 
 
 /-- info: 'RwLogVerified.SourceValidation.check_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.SourceValidation.check_wellFormed_spec
+
+/-- info: 'RwLogVerified.checkedWordSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_spec
+
+/-- info: 'RwLogVerified.checkedWordSearch_covers_derivation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_covers_derivation
+
+/-- info: 'RwLogVerified.checkedWordSearch_covers_reference_emission' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_covers_reference_emission
+
+/--
+info: 'RwLogVerified.checkedWordSearch_preserves_reference_completion' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_preserves_reference_completion
+
+/-- info: 'RwLogVerified.GradeFrontier.frontier_advance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeFrontier.frontier_advance_spec
+
+/-- info: 'RwLogVerified.search_new_checked_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.search_new_checked_spec
+
+/-- info: 'RwLogVerified.checkedWordSearch_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.checkedWordSearch_wellFormed_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.lower_graph_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.lower_graph_spec
+
+/-- info: 'RwLogVerified.GradeBuckets.join_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.GradeBuckets.join_spec

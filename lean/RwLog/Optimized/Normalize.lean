@@ -386,6 +386,9 @@ private theorem den_normalizeFacing (M : Interp) (ρ : Name → PRel) (e : Rel) 
 /-- Normalize choices, meets and chains, and push converse to calls or spans. -/
 def normalize (e : Rel) : Rel := normalizeFacing false e
 
+@[simp] theorem normalize_double_converse (e : Rel) : normalize (.conv (.conv e)) = normalize e := by
+  simp only [normalize, normalizeFacing, Bool.not_false, Bool.not_true]
+
 theorem normalize_denoteAt (M : Interp) (ρ : Name → PRel) (e : Rel) :
     denoteAt M ρ (normalize e) = denoteAt M ρ e :=
   den_normalizeFacing M ρ e false

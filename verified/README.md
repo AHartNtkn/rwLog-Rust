@@ -9,11 +9,16 @@ the same depth, including subproblems shared by different depth requests.
 budget. `evaluate_certified` can finish an empty query early when the supplied
 Boolean flags pass the productivity check.
 
-`search::Search` owns a query together with its snapshot. It infers the least
-Boolean productivity assignment at construction and starts at depth zero.
+`search::Search` owns a query together with its snapshot. `new_checked` checks
+the source structure and returns the original snapshot on rejection. It infers
+the least Boolean productivity assignment on success and starts at depth zero.
 `advance` returns answers with a continuation, an exact final report, or a
 partial report at the depth limit. The final report also counts as an emission.
-The counting example drives this interface through a caller-specified depth.
+The counting example starts with `new_checked` and runs through a
+caller-specified depth.
+`advance_word` first tries an exact emptiness check for a recognized
+two-state word-language intersection, then uses `advance_planned` when
+the word check cannot finish the query.
 `advance_planned` first tries exact finite right-linear closure within the
 given pair capacity, then uses `advance_pinned` for the general search.
 `advance_pinned` services the pinned reference's normalization round when
@@ -26,8 +31,7 @@ Run the recursive counting example and tests from the repository root.
 ```sh
 cd verified/rust
 cargo run --locked --example count -- 3
-cargo test --locked --no-run
-timeout 30 cargo test --locked
+cargo test --locked --all-targets
 ```
 
 Charon translates the same Rust library that Cargo runs. Aeneas extracts its
@@ -35,14 +39,17 @@ Lean model into `lean/RwlogCore/`. The proofs `RwLogVerified.unfolding_evaluate_
 `RwLogVerified.unfolding_evaluate_observation` connect the extracted Rust
 evaluator to `RwLog.Naive.round` and the ground semantics. They preserve both
 the exact spans and the completion flag as the arena and memo grow.
-`RwLogVerified.startPlannedSearch_spec` checks finite prefixes of the combined
-search, and `RwLogVerified.startPlannedSearch_preserves_reference_completion`
+`RwLogVerified.checkedWordSearch_spec` checks finite prefixes starting
+with `new_checked` and `advance_word`.
+`RwLogVerified.checkedWordSearch_covers_derivation` transfers ground
+derivations, and `RwLogVerified.checkedWordSearch_preserves_reference_completion`
 transfers finite completion from the pinned epoch-1 evaluator. The proofs
-assume that the inputs represent
-a program and query and that the arena counters and indices have room for the
-requested rounds. The executable boundary uses the pinned Charon and Aeneas
-translation and the Rust compiler and runtime. Host allocation and stack
-limits are outside the arena tick bound.
+assume that the inputs represent a program and query, that the word symbols use
+the verified encoding, and that the arena counters and indices have room for
+the requested rounds. The structural validator combines with independent sort
+evidence to establish source well-formedness. The executable boundary uses the
+pinned Charon and Aeneas translation and the Rust compiler and runtime. Arena
+ticks count modeled operations separately from host allocation and stack use.
 
 With Elan installed, run the Lean build and axiom audit.
 
