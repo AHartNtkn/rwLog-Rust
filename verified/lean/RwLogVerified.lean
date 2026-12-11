@@ -71,3 +71,8 @@ import RwLogVerified.SingleGuard
 import RwLogVerified.WordPairSource
 import RwLogVerified.ConverseSchedule
 import RwLogVerified.FailureSession
+import RwLogVerified.SearchAlias
+import RwLogVerified.SearchWordPair
+import RwLogVerified.SubtermAvoidance
+import RwLogVerified.SynthesisIndex
+import RwLogVerified.WordPairRestriction

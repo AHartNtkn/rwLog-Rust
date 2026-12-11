@@ -281,6 +281,25 @@ impl Search {
         }
     }
 
+    /// Try a demanded alias chain at depth zero, then use the optimized policy.
+    /// The pair capacity bounds the dense index; root fuel bounds inspected bodies.
+    /// This check does not touch the arena or reduce the fallback allowance.
+    pub fn advance_alias(
+        self,
+        sorts: &[Declaration],
+        config: crate::optimization_plan::Config<'_>,
+    ) -> SearchStep {
+        if self.depth != 0 {
+            return self.advance_optimized(sorts, config);
+        }
+        if self.unfolding.check_demand_alias(&self.query, config.pair_capacity, config.root_fuel) {
+            let Self { unfolding, query, depth, flags } = self;
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            self.advance_optimized(sorts, config)
+        }
+    }
+
     /// Try a checked atomic-join refutation at depth zero. The returned work
     /// counts source capture and replay against one optional allowance.
     pub fn advance_failure_replay(
@@ -328,6 +347,36 @@ impl Search {
             }
         };
         (event, work)
+    }
+
+    /// Try the checked word pair at depth zero. A refutation publishes an
+    /// exact empty report. All other outcomes retain the pinned search.
+    pub fn advance_word_pair(
+        self,
+        states: &[usize],
+        symbols: crate::word_plan::WordSymbols,
+        row_capacity: usize,
+        pair_capacity: usize,
+    ) -> (SearchStep, crate::word_pair_source::Attempt) {
+        use crate::word_pair_source::Attempt;
+
+        if self.depth != 0 {
+            return (self.advance_pinned(), Attempt::NotAttempted);
+        }
+        let Self { unfolding, query, depth, flags } = self;
+        let (attempt, unfolding) = unfolding.try_word_pair(
+            &query, states, symbols, row_capacity, pair_capacity,
+        );
+        let close = match &attempt {
+            Attempt::Checked(check) => check.empty,
+            _ => false,
+        };
+        let event = if close {
+            finish_round(unfolding, query, depth, flags, Answers::Nil, true)
+        } else {
+            Self { unfolding, query, depth, flags }.advance_pinned()
+        };
+        (event, attempt)
     }
 
     /// Read a term from this continuation's arena, including emitted spans.

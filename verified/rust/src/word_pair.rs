@@ -14,6 +14,12 @@ pub enum Mode {
     Linked,
 }
 
+#[derive(Clone, Copy)]
+pub enum Endpoint {
+    Left,
+    Right,
+}
+
 /// Each endpoint has its own automaton. A link requires the same word in
 /// both positions, even when their automata happen to differ.
 pub struct Report<'a> {
@@ -91,6 +97,70 @@ impl Report<'_> {
                 })
             }
         }
+    }
+}
+
+/// A borrowed projection keeps the selected endpoint and the other
+/// endpoint's domain, including the link mode.
+pub struct Projection<'a> {
+    mode: Mode,
+    alphabet: Alphabet,
+    here: Dfa<'a>,
+    there: Dfa<'a>,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub struct Membership {
+    pub accepted: bool,
+    pub remote_visits: usize,
+}
+
+pub fn project(report: Report<'_>, endpoint: Endpoint) -> Projection<'_> {
+    let (here, there) = match endpoint {
+        Endpoint::Left => (report.left, report.right),
+        Endpoint::Right => (report.right, report.left),
+    };
+    Projection {
+        mode: report.mode,
+        alphabet: report.alphabet,
+        here,
+        there,
+    }
+}
+
+impl Projection<'_> {
+    /// Check a projected word. For independent references the remote
+    /// endpoint must have an accepted word. Linked references constrain
+    /// the requested word itself, so they need no reachability scan here.
+    pub fn contains(
+        &self,
+        arena: &mut Store,
+        term: TermId,
+        capacity: usize,
+    ) -> Result<Membership, CapacityError> {
+        match self.mode {
+            Mode::Linked => {
+                let accepted = accepts_term(self.here, self.alphabet, arena, term)
+                    && accepts_term(self.there, self.alphabet, arena, term);
+                Ok(Membership {
+                    accepted,
+                    remote_visits: 0,
+                })
+            }
+            Mode::Independent => {
+                let (empty, remote_visits) = scan(self.there, self.there, capacity)?;
+                let accepted = !empty && accepts_term(self.here, self.alphabet, arena, term);
+                Ok(Membership {
+                    accepted,
+                    remote_visits,
+                })
+            }
+        }
+    }
+
+    /// Existential projection is empty exactly when its pair report is empty.
+    pub fn check(&self, capacity: usize) -> Result<Check, CapacityError> {
+        report(self.mode, self.alphabet, self.here, self.there).check(capacity)
     }
 }
 

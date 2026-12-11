@@ -8,7 +8,7 @@ use crate::{
         Alphabet, CapacityError, Dfa, Intersection, ProductState, Row,
     },
     word_grammar::{self, MAX_ROWS},
-    word_pair::{self, Check, Mode},
+    word_pair::{self, Check, Endpoint, Mode},
     word_plan::{empty_constraints, var_zero, WordSymbols},
 };
 
@@ -17,6 +17,15 @@ pub enum Compilation {
     Unsupported,
     StateLimit,
     ProductLimit,
+}
+
+/// The source attempt is separate from the search event it informed.
+pub enum Attempt {
+    NotAttempted,
+    Unsupported,
+    StateLimit,
+    ProductLimit,
+    Checked(Check),
 }
 
 /// Each endpoint retains only its reached, checked rows.
@@ -43,6 +52,44 @@ impl Report {
 
     pub fn check(&self, capacity: usize) -> Result<Check, CapacityError> {
         self.view().check(capacity)
+    }
+}
+
+pub enum Restriction {
+    Exact(Report),
+    Limited(Report, CapacityError),
+}
+
+impl Report {
+    /// Intersect an endpoint with a checked binary automaton. The other
+    /// endpoint and the link survive the refinement. A limited conversion
+    /// returns ownership of the original report.
+    pub fn restrict(self, endpoint: Endpoint, guard: Dfa<'_>, capacity: usize) -> Restriction {
+        let target = match endpoint {
+            Endpoint::Left => self.left.first_dfa(),
+            Endpoint::Right => self.right.first_dfa(),
+        };
+        match materialize(target, guard, capacity) {
+            Ok(refined) => {
+                let report = match endpoint {
+                    Endpoint::Left => Self {
+                        left: refined,
+                        ..self
+                    },
+                    Endpoint::Right => Self {
+                        right: refined,
+                        ..self
+                    },
+                };
+                Restriction::Exact(report)
+            }
+            Err(error) => Restriction::Limited(self, error),
+        }
+    }
+
+    /// Borrow either endpoint's exact existential projection.
+    pub fn project(&self, endpoint: Endpoint) -> word_pair::Projection<'_> {
+        word_pair::project(self.view(), endpoint)
     }
 }
 
@@ -179,6 +226,36 @@ pub fn try_report(
     })
 }
 
+/// Decide emptiness on the checked source family while recording the
+/// reached-state queues for every completed decision.
+pub(crate) fn try_empty(
+    arena: &mut Store,
+    definitions: &[Expr],
+    query: &Expr,
+    states: &[usize],
+    symbols: WordSymbols,
+    row_limit: usize,
+    pair_limit: usize,
+) -> Attempt {
+    match try_report(
+        arena,
+        definitions,
+        query,
+        states,
+        symbols,
+        row_limit,
+        pair_limit,
+    ) {
+        Compilation::Exact(report) => match report.check(pair_limit) {
+            Ok(check) => Attempt::Checked(check),
+            Err(_) => Attempt::ProductLimit,
+        },
+        Compilation::Unsupported => Attempt::Unsupported,
+        Compilation::StateLimit => Attempt::StateLimit,
+        Compilation::ProductLimit => Attempt::ProductLimit,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +307,154 @@ mod tests {
 
     fn generator(first: usize, second: usize) -> Expr {
         Expr::And(Box::new(Expr::Call(first)), Box::new(Expr::Call(second)))
+    }
+
+    #[test]
+    fn native_restriction_preserves_links_and_projects_both_endpoints() {
+        use crate::word_automata::validate;
+        use crate::word_pair::Membership;
+
+        let states = [2, 1, 0];
+        let mut arena = Store::new();
+        let definitions = [
+            body(&mut arena, true, 0, 0),
+            body(&mut arena, true, 1, 2),
+            body(&mut arena, false, 2, 1),
+        ];
+        let pair_query = || {
+            Expr::Seq(
+                Box::new(Expr::Conv(Box::new(generator(0, 1)))),
+                Box::new(generator(0, 1)),
+            )
+        };
+        let root = arena.root();
+        let linked_query = Expr::And(
+            Box::new(pair_query()),
+            Box::new(span(&mut arena, root, root)),
+        );
+        let Compilation::Exact(independent) = try_report(
+            &mut arena,
+            &definitions,
+            &pair_query(),
+            &states,
+            SYMBOLS,
+            3,
+            2,
+        ) else {
+            panic!("the independent pair is recognized");
+        };
+        let Compilation::Exact(linked) = try_report(
+            &mut arena,
+            &definitions,
+            &linked_query,
+            &states,
+            SYMBOLS,
+            3,
+            2,
+        ) else {
+            panic!("the linked pair is recognized");
+        };
+
+        let nil = arena.alloc(Node::Sym(SYMBOLS.nil));
+        let long = (0..81).fold(nil, |word, _| bit(&mut arena, word, false));
+        let nil_rows = [
+            Row {
+                zero: 1,
+                one: 1,
+                accepting: true,
+            },
+            Row {
+                zero: 1,
+                one: 1,
+                accepting: false,
+            },
+        ];
+        let nonempty_rows = [
+            Row {
+                zero: 1,
+                one: 1,
+                accepting: false,
+            },
+            Row {
+                zero: 1,
+                one: 1,
+                accepting: true,
+            },
+        ];
+        let only_nil = validate(0, &nil_rows).unwrap();
+        let nonempty = validate(0, &nonempty_rows).unwrap();
+
+        let Restriction::Limited(linked, CapacityError::PairLimit) =
+            linked.restrict(Endpoint::Left, only_nil, 1)
+        else {
+            panic!("limited restriction retains the exact original family");
+        };
+        assert!(linked.contains(&mut arena, long, long));
+        let Restriction::Exact(linked) = linked.restrict(Endpoint::Left, only_nil, 3) else {
+            panic!("nil restriction fits");
+        };
+        assert_eq!(
+            linked
+                .project(Endpoint::Right)
+                .contains(&mut arena, long, 0)
+                .unwrap(),
+            Membership {
+                accepted: false,
+                remote_visits: 0
+            }
+        );
+        assert!(
+            linked
+                .project(Endpoint::Right)
+                .contains(&mut arena, nil, 0)
+                .unwrap()
+                .accepted
+        );
+        let Restriction::Exact(linked) = linked.restrict(Endpoint::Right, nonempty, 3) else {
+            panic!("nonempty restriction fits");
+        };
+        assert!(linked.project(Endpoint::Right).check(3).unwrap().empty);
+
+        let Restriction::Exact(independent) = independent.restrict(Endpoint::Left, only_nil, 3)
+        else {
+            panic!("nil restriction fits");
+        };
+        let Restriction::Exact(independent) = independent.restrict(Endpoint::Right, nonempty, 3)
+        else {
+            panic!("nonempty restriction fits");
+        };
+        assert!(independent.contains(&mut arena, nil, long));
+        assert!(!independent.contains(&mut arena, long, long));
+        assert_eq!(
+            independent
+                .project(Endpoint::Right)
+                .contains(&mut arena, long, 3)
+                .unwrap(),
+            Membership {
+                accepted: true,
+                remote_visits: 3
+            }
+        );
+        assert!(
+            !independent
+                .project(Endpoint::Left)
+                .contains(&mut arena, long, 3)
+                .unwrap()
+                .accepted
+        );
+        assert!(
+            independent
+                .project(Endpoint::Left)
+                .contains(&mut arena, nil, 3)
+                .unwrap()
+                .accepted
+        );
+        assert_eq!(
+            independent
+                .project(Endpoint::Right)
+                .contains(&mut arena, long, 1),
+            Err(CapacityError::PairLimit)
+        );
     }
 
     #[test]
@@ -290,5 +515,74 @@ mod tests {
                 second_visits: 0
             }
         );
+    }
+
+    #[test]
+    fn checked_search_finishes_a_refutation_and_preserves_pinned_fallback() {
+        use crate::{
+            eval::{Answers, Unfolding},
+            search::{Search, SearchInit, SearchStep},
+        };
+
+        fn start(linked: bool) -> Search {
+            let mut arena = Store::new();
+            let definitions = vec![
+                body(&mut arena, true, 0, 0),
+                body(&mut arena, true, 1, 2),
+                body(&mut arena, false, 2, 1),
+            ];
+            let pair = Expr::Seq(
+                Box::new(Expr::Conv(Box::new(generator(0, 1)))),
+                Box::new(generator(0, 2)),
+            );
+            let query = if linked {
+                let root = arena.root();
+                Expr::And(Box::new(pair), Box::new(span(&mut arena, root, root)))
+            } else {
+                pair
+            };
+            match Search::new_checked(Unfolding::new(arena, definitions), query) {
+                SearchInit::Ready(state) => state,
+                SearchInit::Invalid(_) => panic!("the checked word-pair source is valid"),
+            }
+        }
+
+        let states = [2, 0, 1];
+        let (event, attempt) = start(true).advance_word_pair(&states, SYMBOLS, 3, 2);
+        assert!(matches!(
+            event,
+            SearchStep::Complete {
+                depth: 0,
+                answers: Answers::Nil,
+                ..
+            }
+        ));
+        assert!(matches!(
+            attempt,
+            Attempt::Checked(Check {
+                empty: true,
+                first_visits: 2,
+                second_visits: 0
+            })
+        ));
+
+        let (event, attempt) = start(true).advance_word_pair(&states, SYMBOLS, 3, 1);
+        assert!(matches!(attempt, Attempt::ProductLimit));
+        assert!(matches!(event, SearchStep::Emitted { depth: 0, .. }));
+
+        let (event, attempt) = start(false).advance_word_pair(&states, SYMBOLS, 3, 2);
+        assert!(matches!(
+            attempt,
+            Attempt::Checked(Check {
+                empty: false,
+                first_visits: 2,
+                second_visits: 2
+            })
+        ));
+        let SearchStep::Emitted { depth: 0, next, .. } = event else {
+            panic!("the productive infinite pair continues its ordinary search");
+        };
+        let (_, attempt) = next.advance_word_pair(&states, SYMBOLS, 3, 2);
+        assert!(matches!(attempt, Attempt::NotAttempted));
     }
 }

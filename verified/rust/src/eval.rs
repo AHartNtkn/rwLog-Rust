@@ -361,6 +361,13 @@ impl Unfolding {
         (empty, self)
     }
 
+    /// Check an exact empty alias chain using only the immutable definitions.
+    pub(crate) fn check_demand_alias(&self, query: &Expr, capacity: usize, fuel: usize) -> bool {
+        use crate::demand_alias::{try_close, Outcome};
+
+        matches!(try_close(&self.definitions, query, capacity, fuel).outcome, Outcome::Empty(_))
+    }
+
     /// Check a join boundary before allocating any matching intermediates.
     pub(crate) fn try_root_boundary(
         mut self,
@@ -405,6 +412,26 @@ impl Unfolding {
             symbols,
             inputs,
             gate_capacity,
+        );
+        (result, self)
+    }
+
+    pub(crate) fn try_word_pair(
+        mut self,
+        query: &Expr,
+        states: &[usize],
+        symbols: crate::word_plan::WordSymbols,
+        row_capacity: usize,
+        pair_capacity: usize,
+    ) -> (crate::word_pair_source::Attempt, Self) {
+        let result = crate::word_pair_source::try_empty(
+            &mut self.arena,
+            &self.definitions,
+            query,
+            states,
+            symbols,
+            row_capacity,
+            pair_capacity,
         );
         (result, self)
     }

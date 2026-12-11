@@ -997,14 +997,6 @@ inductive word_grammar.Decision where
 | StateLimit : word_grammar.Decision
 | ProductLimit : word_grammar.Decision
 
-/-- [rwlog_core::demand_alias::Body]
-    Source: 'src/demand_alias.rs', lines 5:0-9:1 -/
-@[discriminant isize]
-inductive demand_alias.Body where
-| Zero : demand_alias.Body
-| Alias : Std.Usize → demand_alias.Body
-| Other : demand_alias.Body
-
 /-- [rwlog_core::demand_alias::Closed]
     Source: 'src/demand_alias.rs', lines 28:0-31:1
     Visibility: public -/
@@ -1029,6 +1021,14 @@ inductive demand_alias.Outcome where
 structure demand_alias.Observation where
   outcome : demand_alias.Outcome
   inspected : Std.Usize
+
+/-- [rwlog_core::demand_alias::Body]
+    Source: 'src/demand_alias.rs', lines 5:0-9:1 -/
+@[discriminant isize]
+inductive demand_alias.Body where
+| Zero : demand_alias.Body
+| Alias : Std.Usize → demand_alias.Body
+| Other : demand_alias.Body
 
 /-- [rwlog_core::failure_replay::Fact]
     Source: 'src/failure_replay.rs', lines 4:0-8:1
@@ -1177,6 +1177,61 @@ inductive failure_capture.CaptureStatus where
 structure failure_capture.CaptureReport where
   status : failure_capture.CaptureStatus
   charged : Std.Usize
+
+/-- [rwlog_core::word_pair::Mode]
+    Source: 'src/word_pair.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_pair.Mode where
+| Independent : word_pair.Mode
+| Linked : word_pair.Mode
+
+/-- [rwlog_core::word_pair_source::Report]
+    Source: 'src/word_pair_source.rs', lines 32:0-37:1
+    Visibility: public -/
+structure word_pair_source.Report where
+  mode : word_pair.Mode
+  alphabet : word_automata.Alphabet
+  left : word_automata.Intersection
+  right : word_automata.Intersection
+
+/-- [rwlog_core::word_pair_source::Compilation]
+    Source: 'src/word_pair_source.rs', lines 15:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_pair_source.Compilation where
+| Exact : word_pair_source.Report → word_pair_source.Compilation
+| Unsupported : word_pair_source.Compilation
+| StateLimit : word_pair_source.Compilation
+| ProductLimit : word_pair_source.Compilation
+
+/-- [rwlog_core::word_pair::Report]
+    Source: 'src/word_pair.rs', lines 25:0-30:1
+    Visibility: public -/
+structure word_pair.Report where
+  mode : word_pair.Mode
+  alphabet : word_automata.Alphabet
+  left : word_automata.Dfa
+  right : word_automata.Dfa
+
+/-- [rwlog_core::word_pair::Check]
+    Source: 'src/word_pair.rs', lines 35:0-39:1
+    Visibility: public -/
+structure word_pair.Check where
+  empty : Bool
+  first_visits : Std.Usize
+  second_visits : Std.Usize
+
+/-- [rwlog_core::word_pair_source::Attempt]
+    Source: 'src/word_pair_source.rs', lines 23:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive word_pair_source.Attempt where
+| NotAttempted : word_pair_source.Attempt
+| Unsupported : word_pair_source.Attempt
+| StateLimit : word_pair_source.Attempt
+| ProductLimit : word_pair_source.Attempt
+| Checked : word_pair.Check → word_pair_source.Attempt
 
 /-- [rwlog_core::parallel_source::Graph]
     Source: 'src/parallel_source.rs', lines 12:0-16:1 -/
@@ -1840,6 +1895,87 @@ inductive sort_shapes.Cardinality where
 | Singleton : Std.U32 → sort_shapes.Cardinality
 | Infinite : sort_shapes.Cardinality
 
+/-- [rwlog_core::subterm_avoidance::Failure]
+    Source: 'src/subterm_avoidance.rs', lines 9:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive subterm_avoidance.Failure where
+| Malformed : subterm_avoidance.Failure
+| WorkLimit : subterm_avoidance.Failure
+| DepthLimit : subterm_avoidance.Failure
+
+/-- [rwlog_core::synthesis_index::Atom]
+    Source: 'src/synthesis_index.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Atom where
+| Zero : synthesis_index.Atom
+| Argument : synthesis_index.Atom
+| Environment : Std.Usize → synthesis_index.Atom
+
+/-- [rwlog_core::synthesis_index::Node]
+    Source: 'src/synthesis_index.rs', lines 12:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Node where
+| Empty : synthesis_index.Node
+| Atom : synthesis_index.Atom → synthesis_index.Node
+| Sum : Std.Usize → Std.Usize → synthesis_index.Node
+| Product : Std.Usize → Std.Usize → synthesis_index.Node
+
+/-- [rwlog_core::synthesis_index::Row]
+    Source: 'src/synthesis_index.rs', lines 20:0-23:1 -/
+structure synthesis_index.Row where
+  node : synthesis_index.Node
+  count : Std.U128
+
+/-- [rwlog_core::synthesis_index::Index]
+    Source: 'src/synthesis_index.rs', lines 25:0-27:1
+    Visibility: public -/
+structure synthesis_index.Index where
+  rows : alloc.vec.Vec synthesis_index.Row
+
+/-- [rwlog_core::synthesis_index::ReadLimits]
+    Source: 'src/synthesis_index.rs', lines 30:0-34:1
+    Visibility: public -/
+structure synthesis_index.ReadLimits where
+  depth : Std.Usize
+  visits : Std.Usize
+  tokens : Std.Usize
+
+/-- [rwlog_core::synthesis_index::Token]
+    Source: 'src/synthesis_index.rs', lines 37:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Token where
+| Atom : synthesis_index.Atom → synthesis_index.Token
+| Add : synthesis_index.Token
+
+/-- [rwlog_core::synthesis_index::Read]
+    Source: 'src/synthesis_index.rs', lines 43:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Read where
+| Done : synthesis_index.Read
+| Witness :
+  alloc.vec.Vec synthesis_index.Token →
+  Std.U128 →
+  Std.Usize →
+  synthesis_index.Read
+
+/-- [rwlog_core::synthesis_index::Error]
+    Source: 'src/synthesis_index.rs', lines 53:0-61:1
+    Visibility: public -/
+@[discriminant isize]
+inductive synthesis_index.Error where
+| InvalidNode : synthesis_index.Error
+| InvalidEnvironment : synthesis_index.Error
+| NodeLimit : synthesis_index.Error
+| CountLimit : synthesis_index.Error
+| DepthLimit : synthesis_index.Error
+| VisitLimit : synthesis_index.Error
+| TokenLimit : synthesis_index.Error
+
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1
     Visibility: public -/
@@ -1904,49 +2040,40 @@ structure uniform_match.UniformView where
   context : unary_context.Context
   tail : term_view.View
 
-/-- [rwlog_core::word_pair::Mode]
-    Source: 'src/word_pair.rs', lines 12:0-15:1
+/-- [rwlog_core::word_pair::Endpoint]
+    Source: 'src/word_pair.rs', lines 18:0-21:1
     Visibility: public -/
 @[discriminant isize]
-inductive word_pair.Mode where
-| Independent : word_pair.Mode
-| Linked : word_pair.Mode
+inductive word_pair.Endpoint where
+| Left : word_pair.Endpoint
+| Right : word_pair.Endpoint
 
-/-- [rwlog_core::word_pair::Report]
-    Source: 'src/word_pair.rs', lines 19:0-24:1
+/-- [rwlog_core::word_pair::Projection]
+    Source: 'src/word_pair.rs', lines 105:0-110:1
     Visibility: public -/
-structure word_pair.Report where
+structure word_pair.Projection where
   mode : word_pair.Mode
   alphabet : word_automata.Alphabet
-  left : word_automata.Dfa
-  right : word_automata.Dfa
+  here : word_automata.Dfa
+  there : word_automata.Dfa
 
-/-- [rwlog_core::word_pair::Check]
-    Source: 'src/word_pair.rs', lines 29:0-33:1
+/-- [rwlog_core::word_pair::Membership]
+    Source: 'src/word_pair.rs', lines 113:0-116:1
     Visibility: public -/
-structure word_pair.Check where
-  empty : Bool
-  first_visits : Std.Usize
-  second_visits : Std.Usize
+structure word_pair.Membership where
+  accepted : Bool
+  remote_visits : Std.Usize
 
-/-- [rwlog_core::word_pair_source::Report]
-    Source: 'src/word_pair_source.rs', lines 23:0-28:1
-    Visibility: public -/
-structure word_pair_source.Report where
-  mode : word_pair.Mode
-  alphabet : word_automata.Alphabet
-  left : word_automata.Intersection
-  right : word_automata.Intersection
-
-/-- [rwlog_core::word_pair_source::Compilation]
-    Source: 'src/word_pair_source.rs', lines 15:0-20:1
+/-- [rwlog_core::word_pair_source::Restriction]
+    Source: 'src/word_pair_source.rs', lines 58:0-61:1
     Visibility: public -/
 @[discriminant isize]
-inductive word_pair_source.Compilation where
-| Exact : word_pair_source.Report → word_pair_source.Compilation
-| Unsupported : word_pair_source.Compilation
-| StateLimit : word_pair_source.Compilation
-| ProductLimit : word_pair_source.Compilation
+inductive word_pair_source.Restriction where
+| Exact : word_pair_source.Report → word_pair_source.Restriction
+| Limited :
+  word_pair_source.Report →
+  word_automata.CapacityError →
+  word_pair_source.Restriction
 
 /-- [rwlog_core::word_preimage_plan::MultiConfig]
     Source: 'src/word_preimage_plan.rs', lines 27:0-30:1

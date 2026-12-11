@@ -1,7 +1,7 @@
 import RwLogVerified.Portfolio
 import RwLogVerified.SearchInit
 import RwLogVerified.SearchWord
-import RwLogVerified.SearchOptimized
+import RwLogVerified.SearchAlias
 import RwLogVerified.SearchPreimage
 
 /-!
@@ -155,7 +155,7 @@ def configView (config : required_schedule.ScheduledConfig) : optimization_plan.
 theorem scheduledConfig_advance_eq (config : required_schedule.ScheduledConfig)
     (state : search.Search) :
     required_schedule.ScheduledConfig.advance config state =
-      search.Search.advance_optimized state config.sorts.deref (configView config) := by
+      search.Search.advance_alias state config.sorts.deref (configView config) := by
   unfold required_schedule.ScheduledConfig.advance configView
   cases hword : config.word with
   | none => simp only [wordView, bind_ok]
@@ -175,7 +175,7 @@ def policy (nil : Sym) (P : Program) (q : Rel) (initial : store.Store)
   match implementation with
   | .Planned cap => plannedPolicy nil P q initial cap
   | .Word syms cap => wordPolicy nil P q initial syms cap
-  | .Optimized config => OptimizationPlan.policy nil P q initial config.sorts.deref (configView config)
+  | .Optimized config => aliasPolicy nil P q initial config.sorts.deref (configView config)
   | .Preimage config => preimagePolicy nil P q (preimageConfigView config)
 
 def PolicySymbolsAt (nm : Option Nat → Sym) (P : Program) (implementation : required_schedule.Policy) : Prop :=
@@ -273,7 +273,7 @@ private theorem do_required_spec (hnm : Function.Injective nm) (hnames : Functio
     have hstep : required_schedule.ScheduledConfig.advance config state ⦃
         PolicyStep nm names (policy (nm none) P q state.unfolding.arena (.Optimized config)) state ⦄ := by
       rw [scheduledConfig_advance_eq]
-      exact OptimizationPlan.search_advance_optimized_spec hnm hnames state
+      exact search_advance_alias_spec hnm hnames state
         config.sorts.deref (configView config) hs hsyms.1 hsyms.2 hr
     step with hstep as ⟨event, he⟩
     exact he

@@ -620,3 +620,45 @@ info: 'RwLogVerified.ParallelClosure.Interleaving.completed_known_eq' depends on
 
 /-- info: 'RwLogVerified.WordPreimagePlan.try_empty_multi_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPreimagePlan.try_empty_multi_spec
+
+/-- info: 'RwLogVerified.search_advance_alias_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.search_advance_alias_spec
+
+/-- info: 'RwLogVerified.advance_alias_decline_eq_optimized' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.advance_alias_decline_eq_optimized
+
+/-- info: 'RwLogVerified.WordPairSource.try_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairSource.try_empty_spec
+
+/-- info: 'RwLogVerified.search_advance_word_pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.search_advance_word_pair_spec
+
+/-- info: 'RwLogVerified.checkedWordPairSearch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.checkedWordPairSearch_spec
+
+/-- info: 'RwLogVerified.WordPairRestriction.restrict_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairRestriction.restrict_spec
+
+/-- info: 'RwLogVerified.WordPairRestriction.project_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairRestriction.project_spec
+
+/-- info: 'RwLogVerified.WordPairRestriction.projection_contains_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairRestriction.projection_contains_spec
+
+/-- info: 'RwLogVerified.WordPairRestriction.projection_check_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.WordPairRestriction.projection_check_spec
+
+/-- info: 'RwLogVerified.SubtermAvoidance.accepts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SubtermAvoidance.accepts_spec
+
+/-- info: 'RwLogVerified.SynthesisIndex.compile_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisIndex.compile_spec
+
+/-- info: 'RwLogVerified.SynthesisIndex.count_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisIndex.count_spec
+
+/-- info: 'RwLogVerified.SynthesisIndex.read_provenance_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisIndex.read_provenance_spec
+
+/-- info: 'RwLogVerified.SynthesisIndex.read_table_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SynthesisIndex.read_table_spec

@@ -23,7 +23,7 @@ structure Checked (report : Native) : Prop where
   left : Valid report.left
   right : Valid report.right
 
-private def mode : word_pair.Mode → Mode
+def mode : word_pair.Mode → Mode
   | .Independent => .independent
   | .Linked => .linked
 
@@ -100,7 +100,7 @@ private theorem scan_spec (left right : RustDfa) (hl : Valid left) (hr : Valid r
     rw [DFA.isEmpty_iff]
     exact hempty.trans (WordAutomataProduct.complete_rejected_iff left right hl hr queue hreach)
 
-private theorem scan_diagonal_spec (dfa : RustDfa) (hv : Valid dfa) (capacity : Usize) :
+theorem scan_diagonal_spec (dfa : RustDfa) (hv : Valid dfa) (capacity : Usize) :
     word_pair.scan dfa dfa capacity ⦃ result =>
       match result with
       | .Ok (empty, visits) => empty = (WordAutomata.model dfa hv).isEmpty ∧
@@ -199,7 +199,7 @@ private theorem mode_allows_spec (m : word_pair.Mode) (arena : store.Store) (lef
     apply Bool.eq_iff_iff.mpr
     simpa only [mode, Mode.accepts, decide_eq_true_eq] using hid
 
-private theorem accepts_term_spec (dfa : RustDfa) (hv : Valid dfa) (alphabet : word_automata.Alphabet)
+theorem accepts_term_spec (dfa : RustDfa) (hv : Valid dfa) (alphabet : word_automata.Alphabet)
     (arena : store.Store) (term : store.TermId) (g : GTerm) (hnm : Function.Injective nm)
     (ha : AlphabetAt nm alphabet) (hi : Inv arena) (hg : GroundAt nm arena term g)
     (hroom : Room arena (spineReads g)) : word_pair.accepts_term dfa alphabet arena term ⦃ accepts out =>

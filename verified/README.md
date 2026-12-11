@@ -105,14 +105,23 @@ canonical schedule.
 `parallel_source` starts the event-driven closure path from the supported
 finite ground recursive queries and renders the exact source report when
 delivery and expansion are complete. `demand_alias` recognizes exact empty
-alias demands by their zero exits or cyclic components. `single_guard`
+alias demands by their zero exits or cyclic components. The protected
+optimized policy tries the alias check before its usual first round. `single_guard`
 recognizes an exact empty or singleton diagonal under the supported sort
 and atom disequality checks.
 
 `word_pair_source` verifies the source compilation of linked and independent
-regular word pairs. `canonical_map` checks canonical source rows, looks up
+regular word pairs. `Search::advance_word_pair` uses a checked empty
+result, while direct regular restriction and projection retain the
+shared-variable identity and separate capacity refusals. `canonical_map` checks canonical source rows, looks up
 arbitrary ground keys, and renders right-biased unions. The Lean map
 boundary checks the interpretation of the symbol ranks.
+
+`subterm_avoidance::accepts` checks forbidden roots and proper subtrees
+of ground arena terms under explicit depth and work bounds. The
+`synthesis_index` reader checks packed provenance counts and reads
+selected syntax witnesses by ordinal, preserving the source grammar
+and behavior-bucket order.
 
 Run the recursive counting example and tests from the repository root.
 

@@ -80,7 +80,7 @@ private def toMode : word_pair.Mode → RwLog.Optimized.WordPair.Mode
   | .Independent => .independent
   | .Linked => .linked
 
-private def borrowed (report : word_pair_source.Report) : word_pair.Report :=
+def borrowed (report : word_pair_source.Report) : word_pair.Report :=
   ⟨report.mode, report.alphabet, left report.left, left report.right⟩
 
 /-- Complete source representation for the single native report. -/
@@ -214,7 +214,7 @@ theorem try_report_spec (arena : store.Store) (definitions : Slice eval.Expr) (q
           | Err _ => exact (WP.spec_ok _).mpr ⟨hABC, trivial⟩
           | Ok rOut => exact (WP.spec_ok _).mpr ⟨hABC, make_exact P l r m left right hLeft hRight lOut rOut hl hr⟩
 
-private theorem view_spec (report : word_pair_source.Report) : word_pair_source.Report.view report ⦃ out =>
+theorem view_spec (report : word_pair_source.Report) : word_pair_source.Report.view report ⦃ out =>
     out = borrowed report ⦄ := by
   unfold word_pair_source.Report.view word_automata.Intersection.first_dfa word_automata.Intersection.view
     word_pair.report
@@ -246,5 +246,52 @@ theorem check_spec (report : word_pair_source.Report) (capacity : Usize) (P : Pr
   cases result with
   | Err _ => trivial
   | Ok check => exact ⟨h, ha.exact.symm ▸ WordPair.CheckAt.empty_iff h⟩
+
+private theorem recordedVisits (pair : word_pair.Report) (hv : WordPair.Checked pair) (check : word_pair.Check)
+    (h : WordPair.CheckAt pair hv check) :
+    check.first_visits.val + check.second_visits.val ≤ (WordPair.model pair hv).visitCapacity := by
+  have he : check.first_visits.val + check.second_visits.val = (WordPair.model pair hv).check.visited := by
+    obtain ⟨mode, alphabet, left, right⟩ := pair
+    cases mode with
+    | Independent =>
+      change check.first_visits.val + check.second_visits.val =
+        (WordAutomata.model left hv.left).reachable.card + (WordAutomata.model right hv.right).reachable.card
+      rw [h.2.1, h.2.2]
+      rfl
+    | Linked =>
+      change check.first_visits.val + check.second_visits.val =
+        ((WordAutomata.model left hv.left).intersection (WordAutomata.model right hv.right)).reachable.card
+      rw [h.2.1, h.2.2, Nat.add_zero]
+      rfl
+  rw [he]
+  exact (WordPair.model pair hv).check_cost.1
+
+/-- A decided attempt gives exact source emptiness and an exact accounting
+of the queued states within the corresponding finite carrier. -/
+def AttemptAt (nm : Option Nat → Sym) (P : Program) (q : Rel) : word_pair_source.Attempt → Prop
+  | .Checked check => (check.empty = true ↔ P.pairs q = ∅) ∧
+      ∃ report, ∃ h : ExactAt (nm := nm) P q report,
+        WordPair.CheckAt (borrowed report) h.checked check ∧
+          check.first_visits.val + check.second_visits.val ≤ (WordPair.model (borrowed report) h.checked).visitCapacity
+  | .NotAttempted | .Unsupported | .StateLimit | .ProductLimit => True
+
+theorem try_empty_spec (arena : store.Store) (definitions : Slice eval.Expr) (query : eval.Expr)
+    (states : Slice Usize) (symbols : word_plan.WordSymbols) (rowLimit pairLimit : Usize)
+    (P : Program) (q : Rel) (hi : Inv arena) (hP : ProgramAt nm names arena definitions P)
+    (hq : ExprAt nm names arena query q) (hnames : Function.Injective names) (hs : SymbolsAt nm symbols)
+    (hroom : Room arena (compileBudget states.val.length)) :
+    word_pair_source.try_empty arena definitions query states symbols rowLimit pairLimit ⦃ attempt out =>
+      Reads arena out (compileBudget states.val.length) ∧ AttemptAt nm P q attempt ⦄ := by
+  unfold word_pair_source.try_empty
+  step with try_report_spec arena definitions query states symbols rowLimit pairLimit P q hi hP hq hnames hs hroom
+    as ⟨compiled, out, hreads, hcompiles⟩
+  cases compiled with
+  | Unsupported | StateLimit | ProductLimit => exact (WP.spec_ok _).mpr ⟨hreads, trivial⟩
+  | Exact report =>
+    step with check_spec report pairLimit P q hcompiles as ⟨result, checked⟩
+    cases result with
+    | Err _ => exact (WP.spec_ok _).mpr ⟨hreads, trivial⟩
+    | Ok check =>
+      exact (WP.spec_ok _).mpr ⟨hreads, checked.2, report, hcompiles, checked.1, recordedVisits _ _ _ checked.1⟩
 
 end RwLogVerified.WordPairSource

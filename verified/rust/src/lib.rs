@@ -47,6 +47,8 @@ pub mod sort_except;
 pub mod sort_shapes;
 pub mod span;
 pub mod store;
+pub mod subterm_avoidance;
+pub mod synthesis_index;
 pub mod term;
 pub mod term_view;
 pub mod unary_context;

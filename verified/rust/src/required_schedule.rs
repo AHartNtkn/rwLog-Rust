@@ -49,7 +49,7 @@ impl ScheduledConfig {
             boolean: self.boolean,
             word,
         };
-        state.advance_optimized(&self.sorts, config)
+        state.advance_alias(&self.sorts, config)
     }
 }
 
@@ -329,6 +329,72 @@ mod tests {
         let init =
             ScheduledSearch::start(session, Expr::Call(0), Policy::Planned(0), PreviewMode::Run);
         assert!(matches!(init, Init::Invalid(_)));
+    }
+
+    #[test]
+    fn optimized_first_slot_completes_a_demanded_alias_cycle() {
+        let session = Unfolding::new(
+            Store::new(),
+            vec![
+                Expr::Call(1),
+                Expr::Or(Box::new(Expr::Call(1)), Box::new(Expr::Zero)),
+            ],
+        );
+        let Init::Ready(search) = ScheduledSearch::start(
+            session,
+            Expr::Call(0),
+            Policy::Optimized(ScheduledConfig {
+                sorts: vec![],
+                root_fuel: 2,
+                pair_capacity: 2,
+                boolean: None,
+                word: None,
+            }),
+            PreviewMode::Run,
+        ) else {
+            panic!("the alias cycle is structurally valid");
+        };
+        assert!(matches!(
+            search.tick(),
+            Slot::Complete { depth: 0, answers: Answers::Nil, .. }
+        ));
+    }
+
+    #[test]
+    fn optimized_search_preserves_productive_aliases_after_declines() {
+        for (root_fuel, pair_capacity) in [(2, 2), (1, 2), (2, 1)] {
+            let mut arena = Store::new();
+            let body = seed(&mut arena);
+            let session = Unfolding::new(arena, vec![Expr::Call(1), body]);
+            let Init::Ready(mut search) = ScheduledSearch::start(
+                session,
+                Expr::Call(0),
+                Policy::Optimized(ScheduledConfig {
+                    sorts: vec![],
+                    root_fuel,
+                    pair_capacity,
+                    boolean: None,
+                    word: None,
+                }),
+                PreviewMode::Run,
+            ) else {
+                panic!("the productive alias is structurally valid");
+            };
+            let mut emissions = 0;
+            loop {
+                match search.tick() {
+                    Slot::Speculated(next) => search = next,
+                    Slot::Emitted { depth, next, .. } => {
+                        assert_eq!(depth, emissions);
+                        emissions += 1;
+                        assert!(emissions <= 2);
+                        search = next;
+                    }
+                    Slot::Complete { depth: 2, answers: Answers::Cons(..), .. } => break,
+                    _ => panic!("the pinned continuation must return the native seed"),
+                }
+            }
+        }
     }
 
     #[test]
