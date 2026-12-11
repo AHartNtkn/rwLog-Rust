@@ -72,6 +72,7 @@ import RwLog.Optimized.MacroTree.UnarySource.Compile
 import RwLog.Optimized.MsoTree.Checked
 import RwLog.Optimized.MsoTree.Expansion
 import RwLog.Optimized.MsoTree.CompileLogic
+import RwLog.Optimized.MsoTree.Preimage
 import RwLog.Optimized.ClosureLinearization
 import RwLog.Optimized.UnionFactor
 import RwLog.Optimized.EquivalencePartition
