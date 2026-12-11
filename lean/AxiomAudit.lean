@@ -81,3 +81,21 @@ info: 'RwLog.Optimized.GradeFrontier.Frontier.advanceWith_successful' depends on
 
 /-- info: 'RwLog.Optimized.Portfolio.runPrivate_eq_steps' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.Portfolio.runPrivate_eq_steps
+
+/-- info: 'RwLog.Optimized.Functional.compileProgramQuery_lowered' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.Functional.compileProgramQuery_lowered
+
+/-- info: 'RwLog.Optimized.ParallelClosure.complete_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ParallelClosure.complete_exact
+
+/-- info: 'RwLog.Optimized.ParallelClosure.complete_of_run_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ParallelClosure.complete_of_run_budget
+
+/-- info: 'RwLog.Optimized.ExceptionInclusion.decideOutside_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ExceptionInclusion.decideOutside_correct
+
+/-- info: 'RwLog.Optimized.ExceptionInclusion.exceptionFrames_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.ExceptionInclusion.exceptionFrames_le
+
+/-- info: 'RwLog.Optimized.FiniteSolver.solve_none_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.FiniteSolver.solve_none_iff

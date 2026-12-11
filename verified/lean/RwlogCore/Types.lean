@@ -251,6 +251,55 @@ inductive finite_factors.BoolDomain where
 | OnlyTrue : finite_factors.BoolDomain
 | Both : finite_factors.BoolDomain
 
+/-- [rwlog_core::grade_frontier::Proof]
+    Source: 'src/grade_frontier.rs', lines 11:0-15:1
+    Visibility: public -/
+structure grade_frontier.Proof where
+  id : Std.Usize
+  grade : Std.Usize
+  value : span.Span
+
+/-- [rwlog_core::grade_frontier::Join]
+    Source: 'src/grade_frontier.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive grade_frontier.Join where
+| Compose : grade_frontier.Join
+| Meet : grade_frontier.Join
+
+/-- [rwlog_core::grade_frontier::Attempt]
+    Source: 'src/grade_frontier.rs', lines 25:0-30:1
+    Visibility: public -/
+structure grade_frontier.Attempt where
+  left_id : Std.Usize
+  right_id : Std.Usize
+  grade : Std.Usize
+  result : Option span.Span
+
+/-- [rwlog_core::grade_frontier::Row]
+    Source: 'src/grade_frontier.rs', lines 32:0-37:1 -/
+structure grade_frontier.Row where
+  left : grade_frontier.Proof
+  stream : Std.Usize
+  position : Std.Usize
+  next_grade : Option Std.Usize
+
+/-- [rwlog_core::grade_frontier::Queue]
+    Source: 'src/grade_frontier.rs', lines 39:0-42:1 -/
+@[discriminant isize]
+inductive grade_frontier.Queue where
+| Empty : grade_frontier.Queue
+| Entry : grade_frontier.Row → grade_frontier.Queue → grade_frontier.Queue
+
+/-- [rwlog_core::grade_frontier::Frontier]
+    Source: 'src/grade_frontier.rs', lines 186:0-191:1
+    Visibility: public -/
+structure grade_frontier.Frontier where
+  op : grade_frontier.Join
+  left : alloc.vec.Vec grade_frontier.Proof
+  streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof)
+  waiting : grade_frontier.Queue
+
 /-- [rwlog_core::graded_memo::CallMemo]
     Source: 'src/graded_memo.rs', lines 10:0-13:1 -/
 @[discriminant isize]
@@ -298,6 +347,36 @@ inductive search.SearchStep where
   eval.Answers →
   eval.Unfolding →
   search.SearchStep
+
+/-- [rwlog_core::sort_decision::Case]
+    Source: 'src/sort_decision.rs', lines 8:0-11:1
+    Visibility: public -/
+structure sort_decision.Case where
+  constructor : Std.U32
+  children : alloc.vec.Vec (Option Std.U32)
+
+/-- [rwlog_core::sort_decision::DefaultCase]
+    Source: 'src/sort_decision.rs', lines 13:0-16:1
+    Visibility: public -/
+structure sort_decision.DefaultCase where
+  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
+  child_sort : Option Std.U32
+
+/-- [rwlog_core::sort_decision::Declaration]
+    Source: 'src/sort_decision.rs', lines 18:0-22:1
+    Visibility: public -/
+structure sort_decision.Declaration where
+  «name» : Std.U32
+  cases : alloc.vec.Vec sort_decision.Case
+  default : Option sort_decision.DefaultCase
+
+/-- [rwlog_core::sort_decision::GroundDecision]
+    Source: 'src/sort_decision.rs', lines 25:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_decision.GroundDecision where
+| Decided : Bool → sort_decision.GroundDecision
+| InvalidTerm : sort_decision.GroundDecision
 
 /-- [rwlog_core::unary_context::Context]
     Source: 'src/unary_context.rs', lines 7:0-10:1

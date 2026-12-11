@@ -17,3 +17,6 @@ import RwLogVerified.FinitePlanHelpers
 import RwLogVerified.SearchPlanned
 import RwLogVerified.Portfolio
 import RwLogVerified.WordAutomata
+import RwLogVerified.WordAutomataProduct
+import RwLogVerified.WordAutomataRows
+import RwLogVerified.SortDecision

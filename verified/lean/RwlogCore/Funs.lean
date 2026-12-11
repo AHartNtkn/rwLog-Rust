@@ -2520,6 +2520,601 @@ def finite_factors.singleton
   := do
   finite_factors.singleton_loop factors (alloc.vec.Vec.new Bool) 0#usize
 
+/-- [rwlog_core::grade_frontier::{impl core::clone::Clone for rwlog_core::grade_frontier::Proof}::clone]:
+    Source: 'src/grade_frontier.rs', lines 10:9-10:14
+    Visibility: public -/
+def grade_frontier.Proof.Insts.CoreCloneClone.clone
+  (self : grade_frontier.Proof) : Result grade_frontier.Proof := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::grade_frontier::{impl core::clone::Clone for rwlog_core::grade_frontier::Proof}]
+    Source: 'src/grade_frontier.rs', lines 10:9-10:14 -/
+@[reducible]
+def grade_frontier.Proof.Insts.CoreCloneClone : core.clone.Clone
+  grade_frontier.Proof := {
+  clone := grade_frontier.Proof.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::grade_frontier::{impl core::marker::Copy for rwlog_core::grade_frontier::Proof}]
+    Source: 'src/grade_frontier.rs', lines 10:16-10:20 -/
+@[reducible]
+def grade_frontier.Proof.Insts.CoreMarkerCopy : core.marker.Copy
+  grade_frontier.Proof := {
+  cloneInst := grade_frontier.Proof.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::grade_frontier::{impl core::clone::Clone for rwlog_core::grade_frontier::Join}::clone]:
+    Source: 'src/grade_frontier.rs', lines 17:9-17:14
+    Visibility: public -/
+def grade_frontier.Join.Insts.CoreCloneClone.clone
+  (self : grade_frontier.Join) : Result grade_frontier.Join := do
+  ok self
+
+/-- Trait implementation: [rwlog_core::grade_frontier::{impl core::clone::Clone for rwlog_core::grade_frontier::Join}]
+    Source: 'src/grade_frontier.rs', lines 17:9-17:14 -/
+@[reducible]
+def grade_frontier.Join.Insts.CoreCloneClone : core.clone.Clone
+  grade_frontier.Join := {
+  clone := grade_frontier.Join.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_core::grade_frontier::{impl core::marker::Copy for rwlog_core::grade_frontier::Join}]
+    Source: 'src/grade_frontier.rs', lines 17:16-17:20 -/
+@[reducible]
+def grade_frontier.Join.Insts.CoreMarkerCopy : core.marker.Copy
+  grade_frontier.Join := {
+  cloneInst := grade_frontier.Join.Insts.CoreCloneClone
+}
+
+/-- [rwlog_core::grade_frontier::combine_grade]:
+    Source: 'src/grade_frontier.rs', lines 44:0-50:1 -/
+def grade_frontier.combine_grade
+  (left : Std.Usize) (right : Std.Usize) : Result (Option Std.Usize) := do
+  let i ← core.num.Usize.MAX - right
+  if left > i
+  then ok none
+  else let i1 ← left + right
+       ok (some i1)
+
+/-- [rwlog_core::grade_frontier::within_budget]:
+    Source: 'src/grade_frontier.rs', lines 52:0-57:1 -/
+def grade_frontier.within_budget
+  (grade : Option Std.Usize) (budget : Std.Usize) : Result Bool := do
+  match grade with
+  | none => ok false
+  | some grade1 => ok (grade1 <= budget)
+
+/-- [rwlog_core::grade_frontier::no_later]:
+    Source: 'src/grade_frontier.rs', lines 60:0-65:1 -/
+def grade_frontier.no_later
+  (a : Option Std.Usize) (b : Option Std.Usize) : Result Bool := do
+  match b with
+  | none => ok true
+  | some budget => grade_frontier.within_budget a budget
+
+/-- [rwlog_core::grade_frontier::insert]:
+    Source: 'src/grade_frontier.rs', lines 67:0-78:1 -/
+def grade_frontier.insert
+  (queue : grade_frontier.Queue) (row : grade_frontier.Row) :
+  Result grade_frontier.Queue
+  := do
+  match queue with
+  | grade_frontier.Queue.Empty =>
+    ok (grade_frontier.Queue.Entry row grade_frontier.Queue.Empty)
+  | grade_frontier.Queue.Entry head tail =>
+    let b ← grade_frontier.no_later head.next_grade row.next_grade
+    if b
+    then
+      let q ← grade_frontier.insert tail row
+      ok (grade_frontier.Queue.Entry head q)
+    else ok (grade_frontier.Queue.Entry row queue)
+partial_fixpoint
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop body 0:
+    Source: 'src/grade_frontier.rs', lines 91:8-99:9 -/
+@[rust_loop_body]
+def grade_frontier.sort_range_loop0.body
+  (left : alloc.vec.Vec grade_frontier.Proof)
+  (right : alloc.vec.Vec grade_frontier.Proof)
+  (sorted : alloc.vec.Vec grade_frontier.Proof) (l : Std.Usize) (r : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec grade_frontier.Proof) × Std.Usize ×
+    Std.Usize) ((alloc.vec.Vec grade_frontier.Proof) × Std.Usize ×
+    Std.Usize))
+  := do
+  let i := alloc.vec.Vec.len left
+  if l < i
+  then
+    let i1 := alloc.vec.Vec.len right
+    if r < i1
+    then
+      let p ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          grade_frontier.Proof) left l
+      let p1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          grade_frontier.Proof) right r
+      if p.grade <= p1.grade
+      then
+        let sorted1 ← alloc.vec.Vec.push sorted p
+        let l1 ← l + 1#usize
+        ok (cont (sorted1, l1, r))
+      else
+        let sorted1 ← alloc.vec.Vec.push sorted p1
+        let r1 ← r + 1#usize
+        ok (cont (sorted1, l, r1))
+    else ok (done (sorted, l, r))
+  else ok (done (sorted, l, r))
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop 0:
+    Source: 'src/grade_frontier.rs', lines 91:8-99:9 -/
+@[rust_loop]
+def grade_frontier.sort_range_loop0
+  (sorted : alloc.vec.Vec grade_frontier.Proof)
+  (left : alloc.vec.Vec grade_frontier.Proof)
+  (right : alloc.vec.Vec grade_frontier.Proof) (l : Std.Usize) (r : Std.Usize)
+  :
+  Result ((alloc.vec.Vec grade_frontier.Proof) × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (sorted1, l1, r1) => grade_frontier.sort_range_loop0.body left right
+      sorted1 l1 r1)
+    (sorted, l, r)
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop body 1:
+    Source: 'src/grade_frontier.rs', lines 100:8-103:9 -/
+@[rust_loop_body]
+def grade_frontier.sort_range_loop1.body
+  (left : alloc.vec.Vec grade_frontier.Proof)
+  (sorted : alloc.vec.Vec grade_frontier.Proof) (l : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec grade_frontier.Proof) × Std.Usize)
+    (alloc.vec.Vec grade_frontier.Proof))
+  := do
+  let i := alloc.vec.Vec.len left
+  if l < i
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) left l
+    let sorted1 ← alloc.vec.Vec.push sorted p
+    let l1 ← l + 1#usize
+    ok (cont (sorted1, l1))
+  else ok (done sorted)
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop 1:
+    Source: 'src/grade_frontier.rs', lines 100:8-103:9 -/
+@[rust_loop]
+def grade_frontier.sort_range_loop1
+  (sorted : alloc.vec.Vec grade_frontier.Proof)
+  (left : alloc.vec.Vec grade_frontier.Proof) (l : Std.Usize) :
+  Result (alloc.vec.Vec grade_frontier.Proof)
+  := do
+  loop
+    (fun (sorted1, l1) => grade_frontier.sort_range_loop1.body left sorted1 l1)
+    (sorted, l)
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop body 2:
+    Source: 'src/grade_frontier.rs', lines 104:8-107:9 -/
+@[rust_loop_body]
+def grade_frontier.sort_range_loop2.body
+  (right : alloc.vec.Vec grade_frontier.Proof)
+  (sorted : alloc.vec.Vec grade_frontier.Proof) (r : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec grade_frontier.Proof) × Std.Usize)
+    (alloc.vec.Vec grade_frontier.Proof))
+  := do
+  let i := alloc.vec.Vec.len right
+  if r < i
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) right r
+    let sorted1 ← alloc.vec.Vec.push sorted p
+    let r1 ← r + 1#usize
+    ok (cont (sorted1, r1))
+  else ok (done sorted)
+
+/-- [rwlog_core::grade_frontier::sort_range]: loop 2:
+    Source: 'src/grade_frontier.rs', lines 104:8-107:9 -/
+@[rust_loop]
+def grade_frontier.sort_range_loop2
+  (sorted : alloc.vec.Vec grade_frontier.Proof)
+  (right : alloc.vec.Vec grade_frontier.Proof) (r : Std.Usize) :
+  Result (alloc.vec.Vec grade_frontier.Proof)
+  := do
+  loop
+    (fun (sorted1, r1) => grade_frontier.sort_range_loop2.body right sorted1
+      r1)
+    (sorted, r)
+
+/-- [rwlog_core::grade_frontier::sort_range]:
+    Source: 'src/grade_frontier.rs', lines 80:0-110:1 -/
+def grade_frontier.sort_range
+  (values : Slice grade_frontier.Proof) («from» : Std.Usize)
+  («to» : Std.Usize) :
+  Result (alloc.vec.Vec grade_frontier.Proof)
+  := do
+  let size ← «to» - «from»
+  if size = 1#usize
+  then
+    let p ← Slice.index_usize values «from»
+    alloc.vec.Vec.push (alloc.vec.Vec.new grade_frontier.Proof) p
+  else
+    if size > 1#usize
+    then
+      let i ← size / 2#usize
+      let split ← «from» + i
+      let left ← grade_frontier.sort_range values «from» split
+      let right ← grade_frontier.sort_range values split «to»
+      let (sorted, l, r) ←
+        grade_frontier.sort_range_loop0 (alloc.vec.Vec.new
+          grade_frontier.Proof) left right 0#usize 0#usize
+      let sorted1 ← grade_frontier.sort_range_loop1 sorted left l
+      grade_frontier.sort_range_loop2 sorted1 right r
+    else ok (alloc.vec.Vec.new grade_frontier.Proof)
+partial_fixpoint
+
+/-- [rwlog_core::grade_frontier::add_row]:
+    Source: 'src/grade_frontier.rs', lines 112:0-122:1 -/
+def grade_frontier.add_row
+  (queue : grade_frontier.Queue) (left : grade_frontier.Proof)
+  (stream : Std.Usize) (first : grade_frontier.Proof) :
+  Result grade_frontier.Queue
+  := do
+  let o ← grade_frontier.combine_grade left.grade first.grade
+  grade_frontier.insert queue
+    { left, stream, position := 0#usize, next_grade := o }
+
+/-- [rwlog_core::grade_frontier::release_row]: loop body 0:
+    Source: 'src/grade_frontier.rs', lines 132:4-156:1 -/
+@[rust_loop_body]
+def grade_frontier.release_row_loop.body
+  (op : grade_frontier.Join) (budget : Std.Usize)
+  (rights : Slice grade_frontier.Proof) (arena : store.Store)
+  (row : grade_frontier.Row) (attempted : alloc.vec.Vec grade_frontier.Attempt)
+  :
+  Result (ControlFlow (store.Store × grade_frontier.Row × (alloc.vec.Vec
+    grade_frontier.Attempt)) ((Option grade_frontier.Row) × store.Store ×
+    (alloc.vec.Vec grade_frontier.Attempt)))
+  := do
+  let i := Slice.len rights
+  if row.position < i
+  then
+    let right ← Slice.index_usize rights row.position
+    let next_grade ← grade_frontier.combine_grade row.left.grade right.grade
+    match next_grade with
+    | none =>
+      ok (done (some { row with next_grade := none }, arena, attempted))
+    | some grade =>
+      if grade <= budget
+      then
+        let (arena1, result) ←
+          match op with
+          | grade_frontier.Join.Compose =>
+            do
+            let (result1, arena2) ←
+              span.compose arena row.left.value right.value
+            ok (arena2, result1)
+          | grade_frontier.Join.Meet =>
+            do
+            let (result1, arena2) ←
+              span.meet arena row.left.value right.value
+            ok (arena2, result1)
+        let attempted1 ←
+          alloc.vec.Vec.push attempted
+            ({ left_id := row.left.id, right_id := right.id, grade, result } :
+            grade_frontier.Attempt)
+        let i1 ← row.position + 1#usize
+        ok (cont (arena1, { row with position := i1 }, attempted1))
+      else ok (done (some { row with next_grade }, arena, attempted))
+  else ok (done (none, arena, attempted))
+
+/-- [rwlog_core::grade_frontier::release_row]: loop 0:
+    Source: 'src/grade_frontier.rs', lines 132:4-156:1 -/
+@[rust_loop]
+def grade_frontier.release_row_loop
+  (arena : store.Store) (op : grade_frontier.Join) (budget : Std.Usize)
+  (row : grade_frontier.Row) (rights : Slice grade_frontier.Proof)
+  (attempted : alloc.vec.Vec grade_frontier.Attempt) :
+  Result ((Option grade_frontier.Row) × store.Store × (alloc.vec.Vec
+    grade_frontier.Attempt))
+  := do
+  loop
+    (fun (arena1, row1, attempted1) => grade_frontier.release_row_loop.body op
+      budget rights arena1 row1 attempted1)
+    (arena, row, attempted)
+
+/-- [rwlog_core::grade_frontier::release_row]:
+    Source: 'src/grade_frontier.rs', lines 124:0-156:1 -/
+@[reducible]
+def grade_frontier.release_row
+  (arena : store.Store) (op : grade_frontier.Join) (budget : Std.Usize)
+  (row : grade_frontier.Row) (rights : Slice grade_frontier.Proof)
+  (attempted : alloc.vec.Vec grade_frontier.Attempt) :
+  Result ((Option grade_frontier.Row) × store.Store × (alloc.vec.Vec
+    grade_frontier.Attempt))
+  := do
+  grade_frontier.release_row_loop arena op budget row rights attempted
+
+/-- [rwlog_core::grade_frontier::release]:
+    Source: 'src/grade_frontier.rs', lines 158:0-182:1 -/
+def grade_frontier.release
+  (arena : store.Store) (op : grade_frontier.Join) (budget : Std.Usize)
+  (queue : grade_frontier.Queue)
+  (streams : Slice (alloc.vec.Vec grade_frontier.Proof))
+  (attempted : alloc.vec.Vec grade_frontier.Attempt) :
+  Result (grade_frontier.Queue × store.Store × (alloc.vec.Vec
+    grade_frontier.Attempt))
+  := do
+  match queue with
+  | grade_frontier.Queue.Empty =>
+    ok (grade_frontier.Queue.Empty, arena, attempted)
+  | grade_frontier.Queue.Entry row rest =>
+    let b ← grade_frontier.within_budget row.next_grade budget
+    if b
+    then
+      let v ← Slice.index_usize streams row.stream
+      let s := alloc.vec.Vec.deref v
+      let (pending, arena1, attempted1) ←
+        grade_frontier.release_row arena op budget row s attempted
+      let (rest1, arena2, attempted2) ←
+        grade_frontier.release arena1 op budget rest streams attempted1
+      match pending with
+      | none => ok (rest1, arena2, attempted2)
+      | some row1 =>
+        let rest2 ← grade_frontier.insert rest1 row1
+        ok (rest2, arena2, attempted2)
+    else ok (queue, arena, attempted)
+partial_fixpoint
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::new]:
+    Source: 'src/grade_frontier.rs', lines 194:4-201:5
+    Visibility: public -/
+def grade_frontier.Frontier.new
+  (op : grade_frontier.Join) : Result grade_frontier.Frontier := do
+  ok
+    {
+      op,
+      left := (alloc.vec.Vec.new grade_frontier.Proof),
+      streams := (alloc.vec.Vec.new (alloc.vec.Vec grade_frontier.Proof)),
+      waiting := grade_frontier.Queue.Empty
+    }
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop body 1:
+    Source: 'src/grade_frontier.rs', lines 234:12-237:13
+    Visibility: public -/
+@[rust_loop_body]
+def grade_frontier.Frontier.advance_loop0_loop0.body
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (fact : grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (stream : Std.Usize) :
+  Result (ControlFlow (grade_frontier.Queue × Std.Usize) grade_frontier.Queue)
+  := do
+  let i := alloc.vec.Vec.len streams
+  if stream < i
+  then
+    let v ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        grade_frontier.Proof)) streams stream
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) v 0#usize
+    let waiting1 ← grade_frontier.add_row waiting fact stream p
+    let stream1 ← stream + 1#usize
+    ok (cont (waiting1, stream1))
+  else ok (done waiting)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop 1:
+    Source: 'src/grade_frontier.rs', lines 234:12-237:13
+    Visibility: public -/
+@[rust_loop]
+def grade_frontier.Frontier.advance_loop0_loop0
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (waiting : grade_frontier.Queue) (fact : grade_frontier.Proof)
+  (stream : Std.Usize) :
+  Result grade_frontier.Queue
+  := do
+  loop
+    (fun (waiting1, stream1) =>
+      grade_frontier.Frontier.advance_loop0_loop0.body streams fact waiting1
+      stream1)
+    (waiting, stream)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop body 0:
+    Source: 'src/grade_frontier.rs', lines 231:8-240:9
+    Visibility: public -/
+@[rust_loop_body]
+def grade_frontier.Frontier.advance_loop0.body
+  (new_left : Slice grade_frontier.Proof)
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (left : alloc.vec.Vec grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec grade_frontier.Proof) ×
+    grade_frontier.Queue × Std.Usize) ((alloc.vec.Vec grade_frontier.Proof) ×
+    grade_frontier.Queue))
+  := do
+  let i1 := Slice.len new_left
+  if i < i1
+  then
+    let fact ← Slice.index_usize new_left i
+    let waiting1 ←
+      grade_frontier.Frontier.advance_loop0_loop0 streams waiting fact 0#usize
+    let left1 ← alloc.vec.Vec.push left fact
+    let i2 ← i + 1#usize
+    ok (cont (left1, waiting1, i2))
+  else ok (done (left, waiting))
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop 0:
+    Source: 'src/grade_frontier.rs', lines 231:8-240:9
+    Visibility: public -/
+@[rust_loop]
+def grade_frontier.Frontier.advance_loop0
+  (new_left : Slice grade_frontier.Proof)
+  (left : alloc.vec.Vec grade_frontier.Proof)
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (waiting : grade_frontier.Queue) (i : Std.Usize) :
+  Result ((alloc.vec.Vec grade_frontier.Proof) × grade_frontier.Queue)
+  := do
+  loop
+    (fun (left1, waiting1, i1) => grade_frontier.Frontier.advance_loop0.body
+      new_left streams left1 waiting1 i1)
+    (left, waiting, i)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop body 2:
+    Source: 'src/grade_frontier.rs', lines 225:12-228:13
+    Visibility: public -/
+@[rust_loop_body]
+def grade_frontier.Frontier.advance_loop1.body
+  (left : alloc.vec.Vec grade_frontier.Proof) (stream : Std.Usize)
+  (first : grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (i : Std.Usize) :
+  Result (ControlFlow (grade_frontier.Queue × Std.Usize) grade_frontier.Queue)
+  := do
+  let i1 := alloc.vec.Vec.len left
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) left i
+    let waiting1 ← grade_frontier.add_row waiting p stream first
+    let i2 ← i + 1#usize
+    ok (cont (waiting1, i2))
+  else ok (done waiting)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop 2:
+    Source: 'src/grade_frontier.rs', lines 225:12-228:13
+    Visibility: public -/
+@[rust_loop]
+def grade_frontier.Frontier.advance_loop1
+  (left : alloc.vec.Vec grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (stream : Std.Usize) (first : grade_frontier.Proof) (i : Std.Usize) :
+  Result grade_frontier.Queue
+  := do
+  loop
+    (fun (waiting1, i1) => grade_frontier.Frontier.advance_loop1.body left
+      stream first waiting1 i1)
+    (waiting, i)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop body 4:
+    Source: 'src/grade_frontier.rs', lines 234:12-237:13
+    Visibility: public -/
+@[rust_loop_body]
+def grade_frontier.Frontier.advance_loop2_loop0.body
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (fact : grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (stream : Std.Usize) :
+  Result (ControlFlow (grade_frontier.Queue × Std.Usize) grade_frontier.Queue)
+  := do
+  let i := alloc.vec.Vec.len streams
+  if stream < i
+  then
+    let v ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+        grade_frontier.Proof)) streams stream
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) v 0#usize
+    let waiting1 ← grade_frontier.add_row waiting fact stream p
+    let stream1 ← stream + 1#usize
+    ok (cont (waiting1, stream1))
+  else ok (done waiting)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop 4:
+    Source: 'src/grade_frontier.rs', lines 234:12-237:13
+    Visibility: public -/
+@[rust_loop]
+def grade_frontier.Frontier.advance_loop2_loop0
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (waiting : grade_frontier.Queue) (fact : grade_frontier.Proof)
+  (stream : Std.Usize) :
+  Result grade_frontier.Queue
+  := do
+  loop
+    (fun (waiting1, stream1) =>
+      grade_frontier.Frontier.advance_loop2_loop0.body streams fact waiting1
+      stream1)
+    (waiting, stream)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop body 3:
+    Source: 'src/grade_frontier.rs', lines 231:8-240:9
+    Visibility: public -/
+@[rust_loop_body]
+def grade_frontier.Frontier.advance_loop2.body
+  (new_left : Slice grade_frontier.Proof)
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (left : alloc.vec.Vec grade_frontier.Proof) (waiting : grade_frontier.Queue)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec grade_frontier.Proof) ×
+    grade_frontier.Queue × Std.Usize) ((alloc.vec.Vec grade_frontier.Proof) ×
+    grade_frontier.Queue))
+  := do
+  let i1 := Slice.len new_left
+  if i < i1
+  then
+    let fact ← Slice.index_usize new_left i
+    let waiting1 ←
+      grade_frontier.Frontier.advance_loop2_loop0 streams waiting fact 0#usize
+    let left1 ← alloc.vec.Vec.push left fact
+    let i2 ← i + 1#usize
+    ok (cont (left1, waiting1, i2))
+  else ok (done (left, waiting))
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]: loop 3:
+    Source: 'src/grade_frontier.rs', lines 231:8-240:9
+    Visibility: public -/
+@[rust_loop]
+def grade_frontier.Frontier.advance_loop2
+  (new_left : Slice grade_frontier.Proof)
+  (left : alloc.vec.Vec grade_frontier.Proof)
+  (streams : alloc.vec.Vec (alloc.vec.Vec grade_frontier.Proof))
+  (waiting : grade_frontier.Queue) (i : Std.Usize) :
+  Result ((alloc.vec.Vec grade_frontier.Proof) × grade_frontier.Queue)
+  := do
+  loop
+    (fun (left1, waiting1, i1) => grade_frontier.Frontier.advance_loop2.body
+      new_left streams left1 waiting1 i1)
+    (left, waiting, i)
+
+/-- [rwlog_core::grade_frontier::{rwlog_core::grade_frontier::Frontier}::advance]:
+    Source: 'src/grade_frontier.rs', lines 206:4-252:5
+    Visibility: public -/
+def grade_frontier.Frontier.advance
+  (self : grade_frontier.Frontier) (arena : store.Store) (budget : Std.Usize)
+  (new_left : Slice grade_frontier.Proof)
+  (new_right : Slice grade_frontier.Proof) :
+  Result (((alloc.vec.Vec grade_frontier.Attempt) × grade_frontier.Frontier)
+    × store.Store)
+  := do
+  let b ← core.slice.Slice.is_empty new_right
+  if b
+  then
+    let (left, waiting) ←
+      grade_frontier.Frontier.advance_loop0 new_left self.left self.streams
+        self.waiting 0#usize
+    let s := alloc.vec.Vec.deref self.streams
+    let (waiting1, arena1, attempted) ←
+      grade_frontier.release arena self.op budget waiting s (alloc.vec.Vec.new
+        grade_frontier.Attempt)
+    ok ((attempted, { self with left, waiting := waiting1 }), arena1)
+  else
+    let i := Slice.len new_right
+    let ordered ← grade_frontier.sort_range new_right 0#usize i
+    let stream := alloc.vec.Vec.len self.streams
+    let first ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        grade_frontier.Proof) ordered 0#usize
+    let streams ← alloc.vec.Vec.push self.streams ordered
+    let waiting ←
+      grade_frontier.Frontier.advance_loop1 self.left self.waiting stream first
+        0#usize
+    let (left, waiting1) ←
+      grade_frontier.Frontier.advance_loop2 new_left self.left streams waiting
+        0#usize
+    let s := alloc.vec.Vec.deref streams
+    let (waiting2, arena1, attempted) ←
+      grade_frontier.release arena self.op budget waiting1 s (alloc.vec.Vec.new
+        grade_frontier.Attempt)
+    ok ((attempted, { self with left, streams, waiting := waiting2 }), arena1)
+
 /-- [rwlog_core::graded::{impl core::clone::Clone for rwlog_core::graded::Operation}::clone]:
     Source: 'src/graded.rs', lines 64:9-64:14
     Visibility: public -/
@@ -2823,6 +3418,363 @@ def search.Search.advance_certified
 def search.Search.into_unfolding
   (self : search.Search) : Result eval.Unfolding := do
   ok self.unfolding
+
+/-- [rwlog_core::sort_decision::spine]: loop body 0:
+    Source: 'src/sort_decision.rs', lines 33:4-42:5 -/
+@[rust_loop_body]
+def sort_decision.spine_loop.body
+  (term : store.TermId) (arena : store.Store)
+  (reversed : alloc.vec.Vec store.TermId) :
+  Result (ControlFlow (store.TermId × store.Store × (alloc.vec.Vec
+    store.TermId)) ((Option (Std.U32 × (alloc.vec.Vec store.TermId))) ×
+    store.Store))
+  := do
+  let (n, arena1) ← store.Store.read arena term
+  match n with
+  | store.Node.V0 => ok (done (none, arena1))
+  | store.Node.VL _ => ok (done (none, arena1))
+  | store.Node.VR _ => ok (done (none, arena1))
+  | store.Node.Sym symbol => ok (done (some (symbol, reversed), arena1))
+  | store.Node.App head tail =>
+    let reversed1 ← alloc.vec.Vec.push reversed tail
+    ok (cont (head, arena1, reversed1))
+  | store.Node.Nil => ok (done (none, arena1))
+
+/-- [rwlog_core::sort_decision::spine]: loop 0:
+    Source: 'src/sort_decision.rs', lines 33:4-42:5 -/
+@[rust_loop]
+def sort_decision.spine_loop
+  (term : store.TermId) (arena : store.Store)
+  (reversed : alloc.vec.Vec store.TermId) :
+  Result ((Option (Std.U32 × (alloc.vec.Vec store.TermId))) × store.Store)
+  := do
+  loop
+    (fun (term1, arena1, reversed1) => sort_decision.spine_loop.body term1
+      arena1 reversed1)
+    (term, arena, reversed)
+
+/-- [rwlog_core::sort_decision::spine]:
+    Source: 'src/sort_decision.rs', lines 31:0-43:1 -/
+@[reducible]
+def sort_decision.spine
+  (arena : store.Store) (term : store.TermId) :
+  Result ((Option (Std.U32 × (alloc.vec.Vec store.TermId))) × store.Store)
+  := do
+  sort_decision.spine_loop term arena (alloc.vec.Vec.new store.TermId)
+
+/-- [rwlog_core::sort_decision::declaration]: loop body 0:
+    Source: 'src/sort_decision.rs', lines 47:4-54:1 -/
+@[rust_loop_body]
+def sort_decision.declaration_loop.body
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option sort_decision.Declaration))
+  := do
+  let i := Slice.len sorts
+  if index < i
+  then
+    let d ← Slice.index_usize sorts index
+    if d.name = «name»
+    then ok (done (some d))
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done none)
+
+/-- [rwlog_core::sort_decision::declaration]: loop 0:
+    Source: 'src/sort_decision.rs', lines 47:4-54:1 -/
+@[rust_loop]
+def sort_decision.declaration_loop
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32)
+  (index : Std.Usize) :
+  Result (Option sort_decision.Declaration)
+  := do
+  loop
+    (fun index1 => sort_decision.declaration_loop.body sorts «name» index1)
+    index
+
+/-- [rwlog_core::sort_decision::declaration]:
+    Source: 'src/sort_decision.rs', lines 45:0-54:1 -/
+@[reducible]
+def sort_decision.declaration
+  (sorts : Slice sort_decision.Declaration) («name» : Std.U32) :
+  Result (Option sort_decision.Declaration)
+  := do
+  sort_decision.declaration_loop sorts «name» 0#usize
+
+/-- [rwlog_core::sort_decision::case_of]: loop body 0:
+    Source: 'src/sort_decision.rs', lines 58:4-66:1 -/
+@[rust_loop_body]
+def sort_decision.case_of_loop.body
+  (cases : Slice sort_decision.Case) (constructor : Std.U32)
+  (arity : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option sort_decision.Case))
+  := do
+  let i := Slice.len cases
+  if index < i
+  then
+    let explicit ← Slice.index_usize cases index
+    if explicit.constructor = constructor
+    then
+      let i1 := alloc.vec.Vec.len explicit.children
+      if i1 = arity
+      then ok (done (some explicit))
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done none)
+
+/-- [rwlog_core::sort_decision::case_of]: loop 0:
+    Source: 'src/sort_decision.rs', lines 58:4-66:1 -/
+@[rust_loop]
+def sort_decision.case_of_loop
+  (cases : Slice sort_decision.Case) (constructor : Std.U32)
+  (arity : Std.Usize) (index : Std.Usize) :
+  Result (Option sort_decision.Case)
+  := do
+  loop
+    (fun index1 => sort_decision.case_of_loop.body cases constructor arity
+      index1)
+    index
+
+/-- [rwlog_core::sort_decision::case_of]:
+    Source: 'src/sort_decision.rs', lines 56:0-66:1 -/
+@[reducible]
+def sort_decision.case_of
+  (cases : Slice sort_decision.Case) (constructor : Std.U32)
+  (arity : Std.Usize) :
+  Result (Option sort_decision.Case)
+  := do
+  sort_decision.case_of_loop cases constructor arity 0#usize
+
+/-- [rwlog_core::sort_decision::is_excluded]: loop body 0:
+    Source: 'src/sort_decision.rs', lines 70:4-78:1 -/
+@[rust_loop_body]
+def sort_decision.is_excluded_loop.body
+  (keys : Slice (Std.U32 × Std.Usize)) (constructor : Std.U32)
+  (arity : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len keys
+  if index < i
+  then
+    let (i1, i2) ← Slice.index_usize keys index
+    if i1 = constructor
+    then
+      if i2 = arity
+      then ok (done true)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_core::sort_decision::is_excluded]: loop 0:
+    Source: 'src/sort_decision.rs', lines 70:4-78:1 -/
+@[rust_loop]
+def sort_decision.is_excluded_loop
+  (keys : Slice (Std.U32 × Std.Usize)) (constructor : Std.U32)
+  (arity : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => sort_decision.is_excluded_loop.body keys constructor arity
+      index1)
+    index
+
+/-- [rwlog_core::sort_decision::is_excluded]:
+    Source: 'src/sort_decision.rs', lines 68:0-78:1 -/
+@[reducible]
+def sort_decision.is_excluded
+  (keys : Slice (Std.U32 × Std.Usize)) (constructor : Std.U32)
+  (arity : Std.Usize) :
+  Result Bool
+  := do
+  sort_decision.is_excluded_loop keys constructor arity 0#usize
+
+mutual
+
+/-- [rwlog_core::sort_decision::default_children]:
+    Source: 'src/sort_decision.rs', lines 80:0-93:1 -/
+def sort_decision.default_children
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  (reversed : Slice store.TermId) («name» : Std.U32) (remaining : Std.Usize)
+  :
+  Result (Bool × store.Store)
+  := do
+  if remaining = 0#usize
+  then ok (true, arena)
+  else
+    let next ← remaining - 1#usize
+    let ti ← Slice.index_usize reversed next
+    let (b, arena1) ← sort_decision.member arena sorts «name» ti
+    if b
+    then sort_decision.default_children arena1 sorts reversed «name» next
+    else ok (false, arena1)
+partial_fixpoint
+
+/-- [rwlog_core::sort_decision::check_requirement]:
+    Source: 'src/sort_decision.rs', lines 95:0-105:1 -/
+def sort_decision.check_requirement
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  (required : Option Std.U32) (term : store.TermId) :
+  Result (Bool × store.Store)
+  := do
+  match required with
+  | none => ok (true, arena)
+  | some «name» => sort_decision.member arena sorts «name» term
+partial_fixpoint
+
+/-- [rwlog_core::sort_decision::explicit_children]:
+    Source: 'src/sort_decision.rs', lines 107:0-120:1 -/
+def sort_decision.explicit_children
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  (reversed : Slice store.TermId) (required : Slice (Option Std.U32))
+  (child : Std.Usize) :
+  Result (Bool × store.Store)
+  := do
+  let arity := Slice.len reversed
+  if child >= arity
+  then ok (true, arena)
+  else
+    let o ← Slice.index_usize required child
+    let i ← arity - 1#usize
+    let i1 ← i - child
+    let ti ← Slice.index_usize reversed i1
+    let (b, arena1) ← sort_decision.check_requirement arena sorts o ti
+    if b
+    then
+      let i2 ← child + 1#usize
+      sort_decision.explicit_children arena1 sorts reversed required i2
+    else ok (false, arena1)
+partial_fixpoint
+
+/-- [rwlog_core::sort_decision::member]:
+    Source: 'src/sort_decision.rs', lines 122:0-143:1 -/
+def sort_decision.member
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  («name» : Std.U32) (term : store.TermId) :
+  Result (Bool × store.Store)
+  := do
+  let o ← sort_decision.declaration sorts «name»
+  match o with
+  | none => ok (false, arena)
+  | some decl =>
+    let (o1, arena1) ← sort_decision.spine arena term
+    match o1 with
+    | none => ok (false, arena1)
+    | some p =>
+      let (constructor, reversed) := p
+      let arity := alloc.vec.Vec.len reversed
+      let s := alloc.vec.Vec.deref decl.cases
+      let o2 ← sort_decision.case_of s constructor arity
+      match o2 with
+      | none =>
+        match decl.default with
+        | none => ok (false, arena1)
+        | some default =>
+          let s1 := alloc.vec.Vec.deref default.excluded
+          let b ← sort_decision.is_excluded s1 constructor arity
+          if b
+          then ok (false, arena1)
+          else
+            match default.child_sort with
+            | none => ok (true, arena1)
+            | some required =>
+              let s2 := alloc.vec.Vec.deref reversed
+              sort_decision.default_children arena1 sorts s2 required arity
+      | some explicit =>
+        let s1 := alloc.vec.Vec.deref reversed
+        let s2 := alloc.vec.Vec.deref explicit.children
+        sort_decision.explicit_children arena1 sorts s1 s2 0#usize
+partial_fixpoint
+
+end
+
+/-- [rwlog_core::sort_decision::valid_ground]:
+    Source: 'src/sort_decision.rs', lines 145:0-151:1 -/
+def sort_decision.valid_ground
+  (arena : store.Store) (term : store.TermId) :
+  Result (Bool × store.Store)
+  := do
+  let (o, arena1) ← store.Store.inspect arena term
+  let b := core.option.Option.is_none o
+  if b
+  then ok (false, arena1)
+  else
+    let arena2 ← store.Store.clear arena1 store.Tbl.A
+    finite_plan.ground arena2 term
+
+/-- [rwlog_core::sort_decision::contains]:
+    Source: 'src/sort_decision.rs', lines 153:0-163:1
+    Visibility: public -/
+def sort_decision.contains
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  («name» : Std.U32) (term : store.TermId) :
+  Result (sort_decision.GroundDecision × store.Store)
+  := do
+  let (b, arena1) ← sort_decision.valid_ground arena term
+  if b
+  then
+    let (b1, arena2) ← sort_decision.member arena1 sorts «name» term
+    ok (sort_decision.GroundDecision.Decided b1, arena2)
+  else ok (sort_decision.GroundDecision.InvalidTerm, arena1)
+
+/-- [rwlog_core::sort_decision::holds]:
+    Source: 'src/sort_decision.rs', lines 167:0-189:1
+    Visibility: public -/
+def sort_decision.holds
+  (arena : store.Store) (sorts : Slice sort_decision.Declaration)
+  (ne_symbol : Std.U32) (constraint : store.TermId) :
+  Result (sort_decision.GroundDecision × store.Store)
+  := do
+  let (b, arena1) ← sort_decision.valid_ground arena constraint
+  if b
+  then
+    let (n, arena2) ← store.Store.read arena1 constraint
+    match n with
+    | store.Node.V0 => ok (sort_decision.GroundDecision.Decided false, arena2)
+    | store.Node.VL _ =>
+      ok (sort_decision.GroundDecision.Decided false, arena2)
+    | store.Node.VR _ =>
+      ok (sort_decision.GroundDecision.Decided false, arena2)
+    | store.Node.Sym _ =>
+      ok (sort_decision.GroundDecision.Decided false, arena2)
+    | store.Node.App head right =>
+      let (n1, arena3) ← store.Store.read arena2 head
+      match n1 with
+      | store.Node.V0 =>
+        ok (sort_decision.GroundDecision.Decided false, arena3)
+      | store.Node.VL _ =>
+        ok (sort_decision.GroundDecision.Decided false, arena3)
+      | store.Node.VR _ =>
+        ok (sort_decision.GroundDecision.Decided false, arena3)
+      | store.Node.Sym «name» =>
+        let (b1, arena4) ← sort_decision.member arena3 sorts «name» right
+        ok (sort_decision.GroundDecision.Decided b1, arena4)
+      | store.Node.App operator left =>
+        let (n2, arena4) ← store.Store.read arena3 operator
+        match n2 with
+        | store.Node.V0 =>
+          ok (sort_decision.GroundDecision.Decided false, arena4)
+        | store.Node.VL _ =>
+          ok (sort_decision.GroundDecision.Decided false, arena4)
+        | store.Node.VR _ =>
+          ok (sort_decision.GroundDecision.Decided false, arena4)
+        | store.Node.Sym «name» =>
+          if «name» = ne_symbol
+          then
+            let (b1, arena5) ← store.Store.same arena4 left right
+            ok (sort_decision.GroundDecision.Decided (¬ b1), arena5)
+          else ok (sort_decision.GroundDecision.Decided false, arena4)
+        | store.Node.App _ _ =>
+          ok (sort_decision.GroundDecision.Decided false, arena4)
+        | store.Node.Nil =>
+          ok (sort_decision.GroundDecision.Decided false, arena4)
+      | store.Node.Nil =>
+        ok (sort_decision.GroundDecision.Decided false, arena3)
+    | store.Node.Nil => ok (sort_decision.GroundDecision.Decided false, arena2)
+  else ok (sort_decision.GroundDecision.InvalidTerm, arena1)
 
 /-- [rwlog_core::span::{impl core::clone::Clone for rwlog_core::span::Span}::clone]:
     Source: 'src/span.rs', lines 7:9-7:14

@@ -122,3 +122,18 @@ info: 'RwLogVerified.startPlannedSearch_preserves_reference_completion' depends 
 
 /-- info: 'RwLogVerified.WordAutomata.accepts_word_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLogVerified.WordAutomata.accepts_word_spec
+
+/-- info: 'RwLogVerified.WordAutomataRows.native_source_empty_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.WordAutomataRows.native_source_empty_spec
+
+/-- info: 'RwLogVerified.SortDecision.contains_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SortDecision.contains_spec
+
+/-- info: 'RwLogVerified.SortDecision.holds_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SortDecision.holds_spec
+
+/-- info: 'RwLogVerified.SortDecision.contains_ground_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SortDecision.contains_ground_spec
+
+/-- info: 'RwLogVerified.SortDecision.holds_ground_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLogVerified.SortDecision.holds_ground_spec

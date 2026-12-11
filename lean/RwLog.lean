@@ -19,3 +19,6 @@ import RwLog.Optimized.AnswerFamily
 import RwLog.Optimized.Dependency
 import RwLog.Optimized.GradeFrontier
 import RwLog.Optimized.Portfolio
+import RwLog.Optimized.ExceptionInclusion
+import RwLog.Optimized.FiniteSolver
+import RwLog.Optimized.ParallelClosure

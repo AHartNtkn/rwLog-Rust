@@ -131,7 +131,7 @@ theorem validate_spec (start : Usize) (rows : Slice Row) :
       · rename_i he
         scalar_tac
 
-private theorem step_spec (dfa : RustDfa) (hv : Valid dfa) (state : Usize) (bit : Bool)
+theorem step_spec (dfa : RustDfa) (hv : Valid dfa) (state : Usize) (bit : Bool)
     (hs : state.val < dfa.rows.val.length) :
     word_automata.step dfa state bit ⦃ next =>
       next.val = ((model dfa hv).step ⟨state.val, hs⟩ bit).val ⦄ := by

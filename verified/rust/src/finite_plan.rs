@@ -13,7 +13,7 @@ pub enum PlanResult {
     CapacityLimit,
 }
 
-fn ground(arena: &mut Store, term: TermId) -> bool {
+pub(crate) fn ground(arena: &mut Store, term: TermId) -> bool {
     if let Some(known) = arena.get_flag(Tbl::A, term) {
         return known;
     }
