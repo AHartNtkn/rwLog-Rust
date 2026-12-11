@@ -353,7 +353,7 @@ inductive OperandsAt (term : Usize → Pat) (M : Interp) (nodes : List Instructi
       known[body.val]? = some child → SplitAt term M nodes g child →
       OperandsAt term M nodes known original (.Hide count body) (.hide count.val g)
 
-private theorem read_split (known : Slice open_calls.Split) (index : Usize) (value : open_calls.Split)
+private theorem read_cell {T : Type} (known : Slice T) (index : Usize) (value : T)
     (stored : known.val[index.val]? = some value) : Slice.index_usize known index ⦃ out => out = value ⦄ := by
   obtain ⟨inside, same⟩ := List.getElem?_eq_some_iff.mp stored
   exact WP.spec_mono (Slice.index_usize_spec known index inside) (fun _ read => read.trans same)
@@ -390,8 +390,8 @@ theorem split_spec {original : List Instruction} {term : Usize → Pat} {M : Int
     exact (WP.spec_ok _).mpr ⟨Grows.same _ _, unrestricted, empty_here empty builder,
       unrestricted.congr fun _ => ⟨fun _ => .call, fun _ => trivial⟩⟩
   | @choice left right a b l r storedL storedR lhs rhs =>
-    step with read_split known left l storedL as ⟨readL, exactL⟩
-    step with read_split known right r storedR as ⟨readR, exactR⟩
+    step with read_cell known left l storedL as ⟨readL, exactL⟩
+    step with read_cell known right r storedR as ⟨readR, exactR⟩
     subst readL
     subst readR
     step with choice_spec builder l.all r.all _ _ base (by omega) empty lhs.all rhs.all
@@ -411,8 +411,8 @@ theorem split_spec {original : List Instruction} {term : Usize → Pat} {M : Int
       upperAt.extend (secondGrows.trans lastGrows).tape_prefix,
       cleanAt.extend lastGrows.tape_prefix, openAt.congr fun _ => possible_choice.symm⟩
   | @both left right a b l r storedL storedR lhs rhs =>
-    step with read_split known left l storedL as ⟨readL, exactL⟩
-    step with read_split known right r storedR as ⟨readR, exactR⟩
+    step with read_cell known left l storedL as ⟨readL, exactL⟩
+    step with read_cell known right r storedR as ⟨readR, exactR⟩
     subst readL
     subst readR
     step with both_spec builder address l.with_call r.all _ _ base (by omega) (by omega) empty lhs.withCall rhs.all
@@ -442,7 +442,7 @@ theorem split_spec {original : List Instruction} {term : Usize → Pat} {M : Int
     exact ⟨firstFour.trans lastGrows, upperAt.extend (fourthGrows.trans lastGrows).tape_prefix,
       cleanAt.extend lastGrows.tape_prefix, openAt.congr fun _ => possible_both.symm⟩
   | @hide count body graph child stored readout =>
-    step with read_split known body child stored as ⟨read, exactRead⟩
+    step with read_cell known body child stored as ⟨read, exactRead⟩
     subst read
     step with hide_spec builder count child.all _ base (by omega) empty readout.all
       as ⟨upper, first, firstGrows, upperAt⟩
@@ -455,5 +455,351 @@ theorem split_spec {original : List Instruction} {term : Usize → Pat} {M : Int
       empty childSecond.withCall as ⟨openAddress, last, lastGrows, openAt⟩
     exact ⟨(firstTwo.trans lastGrows).le (by decide), upperAt.extend (secondGrows.trans lastGrows).tape_prefix,
       cleanAt.extend lastGrows.tape_prefix, openAt.congr fun _ => possible_hide.symm⟩
+
+def CallFree : Graph → Prop
+  | .call .. => False
+  | .choice left right | .both left right => CallFree left ∧ CallFree right
+  | .hide _ body => CallFree body
+  | _ => True
+
+private theorem callFree_no_open {M : Interp} {source : Graph} {σ : Assignment}
+    (used : OpenCalls.Possible M source σ) : ¬ CallFree source := by
+  induction used <;> simp_all [CallFree]
+
+private theorem callFree_independent {source : Graph} (free : CallFree source) (M : Interp)
+    (before after : Name → PRel) (σ : Assignment) : source.holds M before σ ↔ source.holds M after σ := by
+  constructor
+  · intro found
+    rcases OpenCalls.split before source σ found with clean | openCall
+    · exact source.holds_mono M bot_le σ clean
+    · exact False.elim (callFree_no_open openCall free)
+  · intro found
+    rcases OpenCalls.split after source σ found with clean | openCall
+    · exact source.holds_mono M bot_le σ clean
+    · exact False.elim (callFree_no_open openCall free)
+
+/-- Structural dependencies precede their uses on the source tape.
+Resolved call targets are excluded from this ordering requirement. -/
+inductive SourceCell (term : Usize → Pat) (graphs : Nat → Graph) (pc : Nat) : Instruction → Prop where
+  | terminal {code} : Terminal term code (graphs pc) → SourceCell term graphs pc code
+  | call {callee target left right} : graphs pc = .call callee left.val right.val →
+      SourceCell term graphs pc (.Call target left right)
+  | choice {left right} : left.val < pc → right.val < pc →
+      graphs pc = .choice (graphs left.val) (graphs right.val) → SourceCell term graphs pc (.Choice left right)
+  | both {left right} : left.val < pc → right.val < pc →
+      graphs pc = .both (graphs left.val) (graphs right.val) → SourceCell term graphs pc (.Both left right)
+  | hide {count body} : body.val < pc →
+      graphs pc = .hide count.val (graphs body.val) → SourceCell term graphs pc (.Hide count body)
+
+def SourceTape (term : Usize → Pat) (graphs : Nat → Graph) (nodes : List Instruction) : Prop :=
+  ∀ (pc : Nat) code, nodes[pc]? = some code → SourceCell term graphs pc code
+
+private theorem pure_source_at {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph}
+    {nodes : List Instruction} (source : SourceTape term graphs nodes) (address : Usize)
+    (inside : address.val < nodes.length) (free : CallFree (graphs address.val)) :
+    At term M nodes address ((graphs address.val).holds M ⊥) := by
+  have known (pc : Nat) : ∀ index : Usize, index.val = pc → pc < nodes.length → CallFree (graphs pc) →
+      At term M nodes index ((graphs pc).holds M ⊥) := by
+    induction pc using Nat.strong_induction_on with
+    | h pc previous =>
+      intro index exactIndex inTape noCalls
+      obtain ⟨code, instruction⟩ : ∃ code, nodes[pc]? = some code := ⟨nodes[pc], List.getElem?_eq_getElem inTape⟩
+      have localRead : nodes[index.val]? = some code := by rwa [exactIndex]
+      cases source pc code instruction with
+      | terminal terminal => exact terminal_at terminal localRead
+      | call read => simp [read, CallFree] at noCalls
+      | choice leftPrior rightPrior read =>
+        rw [read] at noCalls ⊢
+        exact choice_at localRead (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
+          (previous _ rightPrior _ rfl (rightPrior.trans inTape) noCalls.2)
+      | both leftPrior rightPrior read =>
+        rw [read] at noCalls ⊢
+        exact both_at localRead (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
+          (previous _ rightPrior _ rfl (rightPrior.trans inTape) noCalls.2)
+      | hide bodyPrior read =>
+        rw [read] at noCalls ⊢
+        exact hide_at localRead (previous _ bodyPrior _ rfl (bodyPrior.trans inTape) noCalls)
+  exact known address.val address rfl inside free
+
+private theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph} {original : List Instruction}
+    (source : SourceTape term graphs original) (empty : At term M original open_calls.EMPTY (fun _ => False))
+    (builder : Builder) (address : Usize) (inside : address.val < original.length) (free : CallFree (graphs address.val)) :
+    SplitAt term M (tape original builder) (graphs address.val) ⟨address, address, open_calls.EMPTY⟩ := by
+  have originalAt : At term M original address ((graphs address.val).holds M ⊥) :=
+    pure_source_at source address inside free
+  have exactAt := originalAt.extend (next := tape original builder) ⟨_, rfl⟩
+  exact ⟨exactAt.congr (callFree_independent free M ⊥ ⊤), exactAt,
+    (empty_here empty builder).congr fun _ => ⟨False.elim, fun used => callFree_no_open used free⟩⟩
+
+def ShapesAt (graphs : Nat → Graph) (shapes : List open_calls.Shape) : Prop :=
+  ∀ (pc : Nat) shape, shapes[pc]? = some shape → shape.calls = false → CallFree (graphs pc)
+
+private theorem ShapesAt.append {graphs : Nat → Graph} {shapes : List open_calls.Shape} {shape : open_calls.Shape}
+    (prior : ShapesAt graphs shapes) (last : shape.calls = false → CallFree (graphs shapes.length)) :
+    ShapesAt graphs (shapes ++ [shape]) := by
+  intro pc value stored callFree
+  by_cases earlier : pc < shapes.length
+  · exact prior pc value ((List.getElem?_append_left earlier).symm ▸ stored) callFree
+  · have inside := (List.getElem?_eq_some_iff.mp stored).1
+    have final : pc = shapes.length := by simp at inside; omega
+    subst pc
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero] at stored
+    exact last (Option.some.inj stored ▸ callFree)
+
+private theorem Terminal.candidate_total {term : Usize → Pat} {code : Instruction} {graph : Graph}
+    (terminal : Terminal term code graph) (shapes : Slice open_calls.Shape) : open_calls.candidate code shapes ⦃ _ => True ⦄ := by
+  cases terminal <;> simp [open_calls.candidate, WP.spec_ok]
+
+private theorem Terminal.shape_spec {term : Usize → Pat} {code : Instruction} {graph : Graph}
+    (terminal : Terminal term code graph) (seen : Slice open_calls.Shape) :
+    open_calls.shape code seen ⦃ _ => CallFree graph ⦄ := by
+  cases terminal <;> simp [open_calls.shape, CallFree, WP.spec_ok]
+
+private theorem candidate_total {term : Usize → Pat} {graphs : Nat → Graph} {pc : Nat}
+    {code : Instruction} (shapes : Slice open_calls.Shape) (source : SourceCell term graphs pc code)
+    (available : pc ≤ shapes.val.length) : open_calls.candidate code shapes ⦃ _ => True ⦄ := by
+  cases source with
+  | terminal leaf => exact leaf.candidate_total shapes
+  | call => simp [open_calls.candidate, WP.spec_ok]
+  | choice => simp [open_calls.candidate, WP.spec_ok]
+  | both leftBefore rightBefore _ =>
+    unfold open_calls.candidate
+    step with Slice.index_usize_spec shapes _ (leftBefore.trans_le available) as ⟨left, _⟩
+    step with Slice.index_usize_spec shapes _ (rightBefore.trans_le available) as ⟨right, _⟩
+    cases left.choice_with_calls <;> cases right.calls <;> cases right.choice_with_calls <;>
+      cases left.calls <;> cases left.constrains <;> cases right.constrains <;> simp [WP.spec_ok]
+  | hide => simp [open_calls.candidate, WP.spec_ok]
+
+private theorem shape_spec {term : Usize → Pat} {graphs : Nat → Graph} {pc : Nat}
+    {code : Instruction} (seen : Slice open_calls.Shape) (source : SourceCell term graphs pc code)
+    (available : pc ≤ seen.val.length) (prior : ShapesAt graphs seen.val) :
+    open_calls.shape code seen ⦃ info => info.calls = false → CallFree (graphs pc) ⦄ := by
+  have indexAt (address : Usize) (inside : address.val < seen.val.length) :
+      Slice.index_usize seen address = ok seen.val[address.val] := by
+    simp [Slice.index_usize, List.getElem?_eq_getElem inside]
+  cases source with
+  | terminal leaf => exact WP.spec_mono (leaf.shape_spec seen) fun _ free _ => free
+  | call read => simp [open_calls.shape, WP.spec_ok]
+  | @choice left right leftBefore rightBefore read =>
+    have l := leftBefore.trans_le available
+    have r := rightBefore.trans_le available
+    have lhs := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
+    have rhs := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
+    rw [open_calls.shape, indexAt left l, indexAt right r, read]
+    cases lc : seen.val[left.val].calls <;> cases rc : seen.val[right.val].calls <;>
+      cases bound : seen.val[left.val].constrains <;> simp_all [CallFree, Std.bind_ok, WP.spec_ok]
+  | @both left right leftBefore rightBefore read =>
+    have l := leftBefore.trans_le available
+    have r := rightBefore.trans_le available
+    have lhs := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
+    have rhs := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
+    rw [open_calls.shape, indexAt left l, indexAt right r, read]
+    cases lc : seen.val[left.val].calls <;> cases rc : seen.val[right.val].calls <;>
+      cases lg : seen.val[left.val].choice_with_calls <;> cases bound : seen.val[left.val].constrains <;>
+      simp_all [CallFree, Std.bind_ok, WP.spec_ok]
+  | @hide count body before read =>
+    have inside := before.trans_le available
+    rw [open_calls.shape, indexAt body inside, read, WP.spec_ok]
+    exact prior body.val seen.val[body.val] (List.getElem?_eq_getElem inside)
+
+private theorem shape_pass_spec (nodes : Slice Instruction) (term : Usize → Pat) (graphs : Nat → Graph)
+    (source : SourceTape term graphs nodes.val) :
+    open_calls.build_loop0 nodes (alloc.vec.Vec.with_capacity open_calls.Shape nodes.len) false 0#usize ⦃ out =>
+      out.1.val.length = nodes.val.length ∧ ShapesAt graphs out.1.val ⦄ := by
+  unfold open_calls.build_loop0
+  apply loop.spec_decr_nat (fun state : alloc.vec.Vec open_calls.Shape × Bool × Usize => nodes.val.length - state.2.2.val)
+    (fun state => state.2.2.val ≤ nodes.val.length ∧ state.1.val.length = state.2.2.val ∧ ShapesAt graphs state.1.val)
+  · rintro ⟨shapes, wanted, index⟩ ⟨within, length, shapesAt⟩
+    unfold open_calls.build_loop0.body
+    dsimp only
+    split
+    · have inTape : index.val < nodes.val.length := by scalar_tac
+      step with Slice.index_usize_spec nodes index inTape as ⟨code, found⟩
+      have stored : nodes.val[index.val]? = some code := List.getElem?_eq_some_iff.mpr ⟨inTape, found.symm⟩
+      have layout := source index.val code stored
+      step with candidate_total (alloc.vec.Vec.deref shapes) layout (by simpa [alloc.vec.Vec.deref] using length.ge)
+        as ⟨accepted⟩
+      step with shape_spec (alloc.vec.Vec.deref shapes) layout (by simpa [alloc.vec.Vec.deref] using length.ge)
+        (by simpa [alloc.vec.Vec.deref] using shapesAt) as ⟨entry, free⟩
+      step with alloc.vec.Vec.push_spec shapes entry (by scalar_tac) as ⟨extended, appended⟩
+      step with Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac) as ⟨after, moved⟩
+      refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
+      · rw [appended, List.length_append, List.length_singleton, length]
+        scalar_tac
+      · rw [appended]
+        exact shapesAt.append (length.symm ▸ free)
+    · exact (WP.spec_ok _).mpr ⟨by scalar_tac, shapesAt⟩
+  · exact ⟨by simp, rfl, by simp [ShapesAt, alloc.vec.Vec.with_capacity]⟩
+
+def KnownSplits (term : Usize → Pat) (M : Interp) (nodes : List Instruction) (graphs : Nat → Graph)
+    (known : List open_calls.Split) : Prop :=
+  ∀ (pc : Nat) partition, known[pc]? = some partition → SplitAt term M nodes (graphs pc) partition
+
+def ProbesAt (term : Usize → Pat) (M : Interp) (original : List Instruction) (graphs : Nat → Graph)
+    (builder : Builder) : Prop :=
+  ∀ (pc : Nat) (proof : open_calls.CompletionProbe), builder.cut.probes.val[pc]? = some (some proof) →
+    At term M (tape original builder) proof.without_calls ((graphs pc).holds M ⊥) ∧
+    At term M (tape original builder) proof.with_call (OpenCalls.Possible M (graphs pc))
+
+private theorem known_operands {term : Usize → Pat} {M : Interp} {original : List Instruction}
+    {graphs : Nat → Graph} {builder : Builder} {known : List open_calls.Split} {address : Usize} {code : Instruction}
+    (stored : original[address.val]? = some code) (source : SourceCell term graphs address.val code)
+    (processed : address.val = known.length) (table : KnownSplits term M (tape original builder) graphs known) :
+    OperandsAt term M (tape original builder) known address code (graphs address.val) := by
+  have child (index : Usize) (before : index.val < address.val) :
+      ∃ partition, known[index.val]? = some partition ∧ SplitAt term M (tape original builder) (graphs index.val) partition := by
+    rw [processed] at before
+    have found := List.getElem?_eq_getElem before
+    exact ⟨_, found, table index.val _ found⟩
+  cases source with
+  | terminal leaf =>
+    have inside := (List.getElem?_eq_some_iff.mp stored).1
+    exact .terminal leaf ((List.getElem?_append_left inside).trans stored)
+  | call read => rw [read]; exact .call _ _ _ _
+  | @choice left right lBefore rBefore read =>
+    rw [read]
+    obtain ⟨_, lhs, lvalue⟩ := child left lBefore
+    obtain ⟨_, rhs, rvalue⟩ := child right rBefore
+    exact .choice lhs rhs lvalue rvalue
+  | @both left right lBefore rBefore read =>
+    rw [read]
+    obtain ⟨_, lhs, lvalue⟩ := child left lBefore
+    obtain ⟨_, rhs, rvalue⟩ := child right rBefore
+    exact .both lhs rhs lvalue rvalue
+  | @hide count body before read =>
+    rw [read]
+    obtain ⟨_, childRead, meaning⟩ := child body before
+    exact .hide childRead meaning
+
+private theorem lookup_appended {T : Type} (before : List T) (new found : T) (pc : Nat)
+    (read : (before ++ [new])[pc]? = some found) : before[pc]? = some found ∨
+      (pc = before.length ∧ found = new) := by
+  by_cases earlier : pc < before.length
+  · exact Or.inl ((List.getElem?_append_left earlier).symm ▸ read)
+  · have inside := (List.getElem?_eq_some_iff.mp read).1
+    have atEnd : pc = before.length := by simp at inside; omega
+    subst pc
+    rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero] at read
+    exact .inr ⟨rfl, (Option.some.inj read).symm⟩
+
+private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.Vec open_calls.Shape)
+    (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph) (initial : Builder) (hole : Usize)
+    (source : SourceTape term graphs nodes.val) (shaped : ShapesAt graphs shapes.val)
+    (shapeCount : shapes.val.length = nodes.val.length)
+    (base : initial.base.val = nodes.val.length)
+    (initialGraph : initial.cut.instructions.val.length ≤ 1)
+    (initialOrigins : initial.cut.join_origins.val = []) (initialProbes : initial.cut.probes.val = [])
+    (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max)
+    (empty : At term M nodes.val open_calls.EMPTY (fun _ => False))
+    (unrestricted : At term M (tape nodes.val initial) hole (fun _ => True)) :
+    open_calls.build_loop1 nodes shapes 0#usize initial hole (alloc.vec.Vec.with_capacity open_calls.Split nodes.len) ⦃ out =>
+      out.base = initial.base ∧ out.cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs out ⦄ := by
+  let Invariant (state : Usize × Builder × alloc.vec.Vec open_calls.Split) : Prop :=
+    let (index, builder, known) := state
+    index.val ≤ nodes.val.length ∧ known.val.length = index.val ∧ builder.base = initial.base ∧
+      builder.cut.instructions.val.length ≤ 1 + 5 * index.val ∧ builder.cut.join_origins.val.length ≤ 5 * index.val ∧
+      builder.cut.probes.val.length = index.val ∧ KnownSplits term M (tape nodes.val builder) graphs known.val ∧
+      ProbesAt term M nodes.val graphs builder ∧ At term M (tape nodes.val builder) hole (fun _ => True)
+  unfold open_calls.build_loop1
+  apply loop.spec_decr_nat (fun state : Usize × Builder × alloc.vec.Vec open_calls.Split => nodes.val.length - state.1.val) Invariant
+  · rintro ⟨index, builder, known⟩ ⟨within, knownCount, sameBase, size, originCount, probeCount, knownAt, probesAt, holeAt⟩
+    unfold open_calls.build_loop1.body
+    dsimp only
+    split
+    · have inTape : index.val < nodes.val.length := by scalar_tac
+      have inShapes : index.val < shapes.val.length := by omega
+      step with Slice.index_usize_spec nodes index inTape as ⟨code, found⟩
+      have stored : nodes.val[index.val]? = some code := List.getElem?_eq_some_iff.mpr ⟨inTape, found.symm⟩
+      have layout := source index.val code stored
+      step with alloc.vec.Vec.index_usize_spec shapes index inShapes as ⟨shape, shapeRead⟩
+      have shapeStored : shapes.val[index.val]? = some shape := List.getElem?_eq_some_iff.mpr ⟨inShapes, shapeRead.symm⟩
+      have currentBase : builder.base.val = nodes.val.length := (congrArg UScalar.val sameBase).trans base
+      have cut : (if shape.calls then do
+          let (split, next) ← open_calls.Builder.split builder index code known.deref hole
+          ok (next, split)
+        else ok (builder, (⟨index, index, open_calls.EMPTY⟩ : open_calls.Split))) ⦃ (after, split) =>
+          Grows builder after 5 ∧ SplitAt term M (tape nodes.val after) (graphs index.val) split ⦄ := by
+        cases hasCall : shape.calls
+        · simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
+          exact ⟨Grows.same _ _, reuse_source source empty builder index inTape (shaped _ _ shapeStored hasCall)⟩
+        · simp only [ite_true]
+          have arguments := known_operands stored layout knownCount.symm knownAt
+          have space : builder.base.val + builder.cut.instructions.val.length + 5 ≤ Usize.max := by omega
+          have origins : builder.cut.join_origins.val.length + 5 ≤ Usize.max := by omega
+          step with split_spec builder index code known.deref hole _ (by simpa [alloc.vec.Vec.deref] using arguments)
+            currentBase space origins empty holeAt as ⟨split, after, grown, meaning⟩
+          exact ⟨grown, meaning⟩
+      step with cut as ⟨after, split, grown, meaning⟩
+      step with candidate_total shapes.deref layout (by simpa [alloc.vec.Vec.deref, shapeCount] using inTape.le)
+        as ⟨eligible⟩
+      let expected : open_calls.CompletionProbe := ⟨split.without_calls, split.with_call⟩
+      have output : (if eligible then ok (split, some expected) else ok (split, none)) ⦃ (record, probe) =>
+          record = split ∧ ∀ entry, probe = some entry → entry = expected ⦄ := by
+        cases eligible <;> simp [WP.spec_ok]
+      step with output as ⟨record, probe, sameRecord, readyProbe⟩
+      subst record
+      have probeRoom : after.cut.probes.val.length < Usize.max := by rw [grown.probes, probeCount]; scalar_tac
+      step with alloc.vec.Vec.push_spec after.cut.probes probe probeRoom as ⟨probes, addedProbe⟩
+      step with alloc.vec.Vec.push_spec known split (by rw [knownCount]; scalar_tac) as ⟨updated, addedSplit⟩
+      step with Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac) as ⟨next, moved⟩
+      have currentSizes := grown.instructions
+      have currentOrigins := grown.origins
+      constructor
+      · refine ⟨by scalar_tac, ?_, grown.base.trans sameBase, by scalar_tac, by scalar_tac, ?_, ?_, ?_,
+          holeAt.extend grown.tape_prefix⟩
+        · rw [addedSplit, List.length_append, List.length_singleton, knownCount]
+          scalar_tac
+        · change probes.val.length = next.val
+          rw [addedProbe, grown.probes, List.length_append, List.length_singleton, probeCount]
+          scalar_tac
+        · intro pc partition read
+          change updated.val[pc]? = some partition at read
+          rw [addedSplit] at read
+          rcases lookup_appended _ _ _ _ read with prior | ⟨whereAt, rfl⟩
+          · exact (knownAt pc partition prior).extend grown.tape_prefix
+          · simpa [whereAt, knownCount, tape] using meaning
+        · intro pc check read
+          change probes.val[pc]? = some (some check) at read
+          rw [addedProbe, grown.probes] at read
+          rcases lookup_appended _ _ _ _ read with prior | ⟨whereAt, new⟩
+          · obtain ⟨without, withCall⟩ := probesAt pc check prior
+            exact ⟨without.extend grown.tape_prefix, withCall.extend grown.tape_prefix⟩
+          · obtain rfl := readyProbe check new.symm
+            simpa [whereAt, probeCount, expected, tape] using And.intro meaning.withoutCalls meaning.withCall
+      · scalar_tac
+    · exact (WP.spec_ok _).mpr ⟨sameBase, by scalar_tac, probesAt⟩
+  · exact ⟨by simp, rfl, rfl, initialGraph, by simp [initialOrigins], by simp [initialProbes],
+      by simp [KnownSplits, alloc.vec.Vec.with_capacity], by simp [ProbesAt, initialProbes], unrestricted⟩
+
+theorem build_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph)
+    (source : SourceTape term graphs nodes.val) (empty : nodes.val[open_calls.EMPTY.val]? = some .Empty)
+    (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max) :
+    open_calls.build nodes ⦃ result => ∀ cut, result = some cut →
+      cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs ⟨nodes.len, cut⟩ ⦄ := by
+  unfold open_calls.build
+  step with shape_pass_spec nodes term graphs source as ⟨shapes, wanted, shapeCount, shaped⟩
+  cases wanted
+  · simp [WP.spec_ok]
+  · simp only [ite_true]
+    let initial : Builder := ⟨nodes.len, ⟨alloc.vec.Vec.new _, alloc.vec.Vec.new _, alloc.vec.Vec.with_capacity _ nodes.len⟩⟩
+    have initialBase : initial.base.val = nodes.val.length := by simp [initial]
+    have space : initial.base.val + initial.cut.instructions.val.length < Usize.max := by
+      simp [initial, alloc.vec.Vec.new]
+      omega
+    step with emit_spec initial .Unit space as ⟨hole, builder, emitted, origins, probes⟩
+    have holeStored := (emitted.at_tape initialBase).2
+    have size : builder.cut.instructions.val.length ≤ 1 := by simp [emitted.instructions, alloc.vec.Vec.new]
+    have originsEmpty : builder.cut.join_origins.val = [] := by simp [origins, alloc.vec.Vec.new]
+    have probesEmpty : builder.cut.probes.val = [] := by simp [probes, alloc.vec.Vec.with_capacity]
+    step with split_pass_spec nodes shapes term M graphs builder hole source shaped shapeCount
+      ((congrArg UScalar.val emitted.base).trans initialBase) size originsEmpty probesEmpty room
+      (empty_at empty) (unit_at holeStored) as ⟨result, base, length, meaning⟩
+    rintro _ ⟨rfl⟩
+    refine ⟨length, ?_⟩
+    have atBase : result.base = nodes.len := base.trans emitted.base
+    obtain ⟨address, cut⟩ := result
+    change address = nodes.len at atBase
+    subst address
+    exact meaning
 
 end RwLogVerified.GraphOpenCalls

@@ -267,6 +267,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphOpenCalls.split_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.split_spec
 
+/-- info: 'RwLogVerified.GraphOpenCalls.build_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.build_spec
+
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
 
