@@ -9,10 +9,11 @@ use rwlog_agenda::delivery::{
 };
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
+use rwlog_agenda::registry::{demand as resolve_demand, Resolved, TableEntry};
 use rwlog_agenda::{classify, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::demand::{into_call, into_hidden_body};
-use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
+use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
+use rwlog_graph::{Arena, GroundKey, Plan};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
@@ -182,12 +183,6 @@ pub(crate) struct StepRecord {
     pub outstanding_after: Outstanding,
 }
 
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
-struct Demand {
-    instruction: usize,
-    key: GroundKey,
-}
-
 struct Table {
     demand: Demand,
     inputs: Option<[usize; 2]>,
@@ -213,6 +208,16 @@ impl Table {
             left_index: HeadIndex::default(),
             right_index: HeadIndex::default(),
         }
+    }
+}
+
+impl TableEntry<Demand> for Table {
+    fn reserve_one(tables: &mut Vec<Self>) -> bool {
+        tables.try_reserve(1).is_ok()
+    }
+
+    fn empty(demand: Demand) -> Self {
+        Self::new(demand)
     }
 }
 
@@ -449,26 +454,22 @@ impl Engine {
     fn demand(&mut self, instruction: usize, key: GroundKey) -> Result<usize, EngineError> {
         self.check_node(instruction)?;
         let demand = Demand { instruction, key };
-        if let Some(&table) = self.table_ids.get(&demand) {
-            return Ok(table);
+        match resolve_demand(
+            demand,
+            &mut self.tables,
+            &mut self.table_ids,
+            self.outstanding.activations,
+            self.next_ticket,
+        )
+        .ok_or(EngineError::Capacity)?
+        {
+            Resolved::Known(table) => Ok(table),
+            Resolved::Opened { table, activations } => {
+                self.outstanding.activations = activations;
+                self.enqueue(TaskTag::Activate { node: table })?;
+                Ok(table)
+            }
         }
-        let activations = self
-            .outstanding
-            .activations
-            .checked_add(1)
-            .ok_or(EngineError::Capacity)?;
-        self.tables
-            .try_reserve(1)
-            .map_err(|_| EngineError::Capacity)?;
-        self.table_ids
-            .try_reserve(1)
-            .map_err(|_| EngineError::Capacity)?;
-        let table = self.tables.len();
-        self.table_ids.insert(demand, table);
-        self.tables.push(Table::new(demand));
-        self.outstanding.activations = activations;
-        self.enqueue(TaskTag::Activate { node: table })?;
-        Ok(table)
     }
 
     fn subscribe(
@@ -663,8 +664,41 @@ impl Engine {
             .get(node)
             .ok_or(EngineError::InvalidTask)?
             .demand;
-        if self.plan.can_activate(instruction, key) {
-            registrations = self.activate_instruction(node, instruction, key)?;
+        match self
+            .plan
+            .activation(instruction, key)
+            .map_err(|error| match error {
+                ActivationError::InvalidPlan => EngineError::InvalidPlan,
+                ActivationError::Capacity => EngineError::Capacity,
+            })? {
+            Activation::Empty => {}
+            Activation::Unit => self.start_reduction(node, Self::key_answer(key))?,
+            Activation::Equation(left, right) => {
+                self.start_restricted_kernel(node, AnswerJob::start_equation(left, right))?;
+            }
+            Activation::Domain(term) => {
+                self.start_restricted_kernel(node, AnswerJob::start_domain(term))?;
+            }
+            Activation::Subscribe(first, second) => {
+                registrations[0] = Some(self.subscribe_route(node, first)?);
+                if let Some(second) = second {
+                    registrations[1] = Some(self.subscribe_route(node, second)?);
+                }
+            }
+            Activation::Join(left, right) => {
+                let lhs = self.subscribe(
+                    left.instruction,
+                    left.key,
+                    Consumer::JoinLeft { target: node },
+                )?;
+                let rhs = self.subscribe(
+                    right.instruction,
+                    right.key,
+                    Consumer::JoinRight { target: node },
+                )?;
+                self.tables[node].inputs = Some([lhs.source, rhs.source]);
+                registrations = [Some(lhs), Some(rhs)];
+            }
         }
         self.outstanding.activations = self
             .outstanding
@@ -677,81 +711,25 @@ impl Engine {
         })
     }
 
-    fn activate_instruction(
+    fn subscribe_route(
         &mut self,
-        node: usize,
-        pc: usize,
-        key: GroundKey,
-    ) -> Result<[Option<Registration>; 2], EngineError> {
-        let instruction = self
-            .plan
-            .nodes
-            .get(pc)
-            .copied()
-            .ok_or(EngineError::InvalidPlan)?;
-        let mut registrations = [None; 2];
-        match instruction {
-            Instruction::Empty => {}
-            Instruction::Unit => self.start_reduction(node, Self::key_answer(key))?,
-            Instruction::Equation(left, right) => {
-                self.start_restricted_kernel(node, AnswerJob::start_equation(left, right))?
-            }
-            Instruction::Domain(term) => {
-                self.start_restricted_kernel(node, AnswerJob::start_domain(term))?
-            }
-            Instruction::Call {
+        target: usize,
+        subscription: Subscription,
+    ) -> Result<Registration, EngineError> {
+        let consumer = match subscription.route {
+            Route::Forward => Consumer::Forward { target },
+            Route::Transport(left, right) => Consumer::Transport {
                 target,
                 left,
                 right,
-            } => {
-                registrations[0] = Some(self.subscribe(
-                    target,
-                    into_call(key, left, right),
-                    Consumer::Transport {
-                        target: node,
-                        left,
-                        right,
-                    },
-                )?);
-            }
-            Instruction::Choice { left, right } => {
-                if left >= pc || right >= pc {
-                    return Err(EngineError::InvalidPlan);
-                }
-                registrations[0] =
-                    Some(self.subscribe(left, key, Consumer::Forward { target: node })?);
-                registrations[1] =
-                    Some(self.subscribe(right, key, Consumer::Forward { target: node })?);
-            }
-            Instruction::Both { left, right } => {
-                if left >= pc || right >= pc {
-                    return Err(EngineError::InvalidPlan);
-                }
-                if let Some((left_key, right_key)) = self.plan.demands_for_pair(left, right, key) {
-                    let lhs =
-                        self.subscribe(left, left_key, Consumer::JoinLeft { target: node })?;
-                    let rhs =
-                        self.subscribe(right, right_key, Consumer::JoinRight { target: node })?;
-                    self.tables[node].inputs = Some([lhs.source, rhs.source]);
-                    registrations = [Some(lhs), Some(rhs)];
-                }
-            }
-            Instruction::Hide { count, body } => {
-                if body >= pc {
-                    return Err(EngineError::InvalidPlan);
-                }
-                let body_key = into_hidden_body(key, count).ok_or(EngineError::Capacity)?;
-                registrations[0] = Some(self.subscribe(
-                    body,
-                    body_key,
-                    Consumer::Hide {
-                        target: node,
-                        count,
-                    },
-                )?);
-            }
-        }
-        Ok(registrations)
+            },
+            Route::Hide(count) => Consumer::Hide { target, count },
+        };
+        self.subscribe(
+            subscription.demand.instruction,
+            subscription.demand.key,
+            consumer,
+        )
     }
 
     /// Walk one structural key cell or commit a completed key. Cells compare
@@ -1037,6 +1015,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::validation::{prepare_sorts, ValidationBudget};
+    use rwlog_graph::Instruction;
     use rwlog_graph::{Expr, SourceProgram};
     use rwlog_term::{Node, TermId};
 
@@ -1062,6 +1041,21 @@ mod tests {
             .enumerate()
             .all(|(index, step)| step.ticket == index as u64));
         steps
+    }
+
+    #[test]
+    fn an_exhausted_ticket_counter_preserves_the_demand_registry() {
+        let mut engine = engine(vec![Instruction::Unit, Instruction::Unit], 0, Arena::new());
+        let key = GroundKey::default();
+        let outstanding = engine.outstanding();
+        engine.next_ticket = u64::MAX;
+
+        assert_eq!(engine.demand(0, key), Ok(0));
+        assert_eq!(engine.demand(1, key), Err(EngineError::Capacity));
+        assert_eq!(engine.demanded_tables(), 1);
+        assert_eq!(engine.outstanding(), outstanding);
+        assert_eq!(engine.table_ids.len(), 1);
+        assert_eq!(engine.pending.len(), 1);
     }
 
     #[test]

@@ -40,6 +40,80 @@ inductive rwlog_term.view.Node where
 | Sym : Std.Usize → rwlog_term.view.Node
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
+/-- [rwlog_graph::demand::GroundKey]
+    Source: 'graph/src/demand.rs', lines 10:0-13:1
+    Visibility: public -/
+structure demand.GroundKey where
+  first : Option (Std.Usize × Std.Usize)
+  second : Option (Std.Usize × Std.Usize)
+
+/-- [rwlog_graph::activation::Demand]
+    Source: 'graph/src/activation.rs', lines 10:0-13:1
+    Visibility: public -/
+structure activation.Demand where
+  instruction : Std.Usize
+  key : demand.GroundKey
+
+/-- [rwlog_graph::activation::Route]
+    Source: 'graph/src/activation.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive activation.Route where
+| Forward : activation.Route
+| Transport : Std.Usize → Std.Usize → activation.Route
+| Hide : Std.Usize → activation.Route
+
+/-- [rwlog_graph::activation::Subscription]
+    Source: 'graph/src/activation.rs', lines 21:0-24:1
+    Visibility: public -/
+structure activation.Subscription where
+  demand : activation.Demand
+  route : activation.Route
+
+/-- [rwlog_graph::activation::Activation]
+    Source: 'graph/src/activation.rs', lines 26:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive activation.Activation where
+| Empty : activation.Activation
+| Unit : activation.Activation
+| Equation : Std.Usize → Std.Usize → activation.Activation
+| Domain : Std.Usize → activation.Activation
+| Subscribe :
+  activation.Subscription →
+  Option activation.Subscription →
+  activation.Activation
+| Join : activation.Demand → activation.Demand → activation.Activation
+
+/-- [rwlog_graph::activation::ActivationError]
+    Source: 'graph/src/activation.rs', lines 35:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive activation.ActivationError where
+| InvalidPlan : activation.ActivationError
+| Capacity : activation.ActivationError
+
+/-- [rwlog_graph::plan::Instruction]
+    Source: 'graph/src/plan.rs', lines 12:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive plan.Instruction where
+| Empty : plan.Instruction
+| Unit : plan.Instruction
+| Equation : Std.Usize → Std.Usize → plan.Instruction
+| Domain : Std.Usize → plan.Instruction
+| Call : Std.Usize → Std.Usize → Std.Usize → plan.Instruction
+| Choice : Std.Usize → Std.Usize → plan.Instruction
+| Both : Std.Usize → Std.Usize → plan.Instruction
+| Hide : Std.Usize → Std.Usize → plan.Instruction
+
+/-- [rwlog_graph::demand::Slots]
+    Source: 'graph/src/demand.rs', lines 167:0-170:1 -/
+@[discriminant isize]
+inductive demand.Slots where
+| Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
+| Unknown : demand.Slots
+
 /-- Trait declaration: [rwlog_graph::adapter::Storage]
     Source: 'graph/src/adapter.rs', lines 7:0-17:1 -/
 structure adapter.Storage (Self : Type _) where
@@ -112,20 +186,6 @@ inductive source.Expr where
 | Conv : source.Expr → source.Expr
 | Call : String → source.Expr
 
-/-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 11:0-33:1
-    Visibility: public -/
-@[discriminant isize]
-inductive plan.Instruction where
-| Empty : plan.Instruction
-| Unit : plan.Instruction
-| Equation : Std.Usize → Std.Usize → plan.Instruction
-| Domain : Std.Usize → plan.Instruction
-| Call : Std.Usize → Std.Usize → Std.Usize → plan.Instruction
-| Choice : Std.Usize → Std.Usize → plan.Instruction
-| Both : Std.Usize → Std.Usize → plan.Instruction
-| Hide : Std.Usize → Std.Usize → plan.Instruction
-
 /-- [rwlog_graph::lowering::CallFixup]
     Source: 'graph/src/lowering.rs', lines 113:0-116:1 -/
 structure lowering.CallFixup where
@@ -183,13 +243,6 @@ inductive constructors.PatternHead where
 | Rigid : Std.Usize → constructors.PatternHead
 | Unknown : constructors.PatternHead
 
-/-- [rwlog_graph::demand::GroundKey]
-    Source: 'graph/src/demand.rs', lines 10:0-13:1
-    Visibility: public -/
-structure demand.GroundKey where
-  first : Option (Std.Usize × Std.Usize)
-  second : Option (Std.Usize × Std.Usize)
-
 /-- [rwlog_graph::constructors::Bounds]
     Source: 'graph/src/constructors.rs', lines 26:0-26:25 -/
 @[reducible]
@@ -200,13 +253,6 @@ def constructors.Bounds := demand.GroundKey
 structure constructors.ConstructorIndex (Self : Type _) where
   get : Self → Std.Usize → Result constructors.Constructor
   intern : Self → constructors.Constructor → Result (Std.Usize × Self)
-
-/-- [rwlog_graph::demand::Slots]
-    Source: 'graph/src/demand.rs', lines 167:0-170:1 -/
-@[discriminant isize]
-inductive demand.Slots where
-| Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
-| Unknown : demand.Slots
 
 /-- Trait declaration: [rwlog_graph::interning::NodeIndex]
     Source: 'graph/src/interning.rs', lines 5:0-8:1 -/

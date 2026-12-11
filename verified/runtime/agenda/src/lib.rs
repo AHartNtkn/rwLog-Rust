@@ -5,6 +5,7 @@ pub mod candidates;
 pub mod delivery;
 pub mod publication;
 pub mod queue;
+pub mod registry;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CursorStep {

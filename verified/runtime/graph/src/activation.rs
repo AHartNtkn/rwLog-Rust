@@ -1,0 +1,155 @@
+//! Route one requested graph instruction to its producers.
+
+use crate::constructors;
+use crate::demand::{into_call, into_hidden_body, Slots};
+use crate::plan::{activation_from, pair_from};
+use crate::{GroundKey, Instruction};
+use rwlog_term::TermId;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct Demand {
+    pub instruction: usize,
+    pub key: GroundKey,
+}
+
+pub enum Route {
+    Forward,
+    Transport(usize, usize),
+    Hide(usize),
+}
+
+pub struct Subscription {
+    pub demand: Demand,
+    pub route: Route,
+}
+
+pub enum Activation {
+    Empty,
+    Unit,
+    Equation(TermId, TermId),
+    Domain(TermId),
+    Subscribe(Subscription, Option<Subscription>),
+    Join(Demand, Demand),
+}
+
+pub enum ActivationError {
+    InvalidPlan,
+    Capacity,
+}
+
+fn read_instruction(nodes: &[Instruction], pc: usize) -> Instruction {
+    nodes[pc]
+}
+
+fn read_slots(slots: &[Slots], pc: usize) -> Option<Slots> {
+    if pc < slots.len() {
+        Some(slots[pc])
+    } else {
+        None
+    }
+}
+
+pub(crate) fn activation_at(
+    nodes: &[Instruction],
+    constructor_empty: &[bool],
+    mandatory: &[Option<GroundKey>],
+    slots: &[Slots],
+    pc: usize,
+    key: GroundKey,
+) -> Result<Activation, ActivationError> {
+    let count = nodes.len();
+    if pc >= count {
+        return Err(ActivationError::InvalidPlan);
+    }
+    if constructors::refutes(constructor_empty, count, pc) {
+        return Ok(Activation::Empty);
+    }
+    if !activation_from(count, mandatory, pc, key) {
+        return Ok(Activation::Empty);
+    }
+    Ok(match read_instruction(nodes, pc) {
+        Instruction::Empty => Activation::Empty,
+        Instruction::Unit => Activation::Unit,
+        Instruction::Equation(left, right) => Activation::Equation(left, right),
+        Instruction::Domain(term) => Activation::Domain(term),
+        Instruction::Call {
+            target,
+            left,
+            right,
+        } => Activation::Subscribe(
+            Subscription {
+                demand: Demand {
+                    instruction: target,
+                    key: into_call(key, left, right),
+                },
+                route: Route::Transport(left, right),
+            },
+            None,
+        ),
+        Instruction::Choice { left, right } => {
+            if left >= pc || right >= pc {
+                return Err(ActivationError::InvalidPlan);
+            }
+            Activation::Subscribe(
+                Subscription {
+                    demand: Demand {
+                        instruction: left,
+                        key,
+                    },
+                    route: Route::Forward,
+                },
+                Some(Subscription {
+                    demand: Demand {
+                        instruction: right,
+                        key,
+                    },
+                    route: Route::Forward,
+                }),
+            )
+        }
+        Instruction::Both { left, right } => {
+            if left >= pc || right >= pc {
+                return Err(ActivationError::InvalidPlan);
+            }
+            match pair_from(
+                count,
+                mandatory,
+                key,
+                left,
+                right,
+                read_slots(slots, left),
+                read_slots(slots, right),
+            ) {
+                Some((left_key, right_key)) => Activation::Join(
+                    Demand {
+                        instruction: left,
+                        key: left_key,
+                    },
+                    Demand {
+                        instruction: right,
+                        key: right_key,
+                    },
+                ),
+                None => Activation::Empty,
+            }
+        }
+        Instruction::Hide { count, body } => {
+            if body >= pc {
+                return Err(ActivationError::InvalidPlan);
+            }
+            let Some(body_key) = into_hidden_body(key, count) else {
+                return Err(ActivationError::Capacity);
+            };
+            Activation::Subscribe(
+                Subscription {
+                    demand: Demand {
+                        instruction: body,
+                        key: body_key,
+                    },
+                    route: Route::Hide(count),
+                },
+                None,
+            )
+        }
+    })
+}

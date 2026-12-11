@@ -21,6 +21,440 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_graph::activation::read_instruction]:
+    Source: 'graph/src/activation.rs', lines 40:0-42:1 -/
+def activation.read_instruction
+  (nodes : Slice plan.Instruction) (pc : Std.Usize) :
+  Result plan.Instruction
+  := do
+  Slice.index_usize nodes pc
+
+/-- [rwlog_graph::activation::read_slots]:
+    Source: 'graph/src/activation.rs', lines 44:0-50:1 -/
+def activation.read_slots
+  (slots : Slice demand.Slots) (pc : Std.Usize) :
+  Result (Option demand.Slots)
+  := do
+  let i := Slice.len slots
+  if pc < i
+  then let s ← Slice.index_usize slots pc
+       ok (some s)
+  else ok none
+
+/-- [rwlog_graph::demand::contains_slot]: loop body 0:
+    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
+@[rust_loop_body]
+def demand.contains_slot_loop.body
+  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if index < count
+  then
+    let i ← Array.index_usize slots index
+    if i = slot
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_graph::demand::contains_slot]: loop 0:
+    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
+@[rust_loop]
+def demand.contains_slot_loop
+  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => demand.contains_slot_loop.body slots count slot index1)
+    index
+
+/-- [rwlog_graph::demand::contains_slot]:
+    Source: 'graph/src/demand.rs', lines 242:0-251:1 -/
+@[reducible]
+def demand.contains_slot
+  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize) :
+  Result Bool
+  := do
+  demand.contains_slot_loop slots count slot 0#usize
+
+/-- [rwlog_graph::demand::keep_fact]:
+    Source: 'graph/src/demand.rs', lines 253:0-267:1 -/
+def demand.keep_fact
+  (slots : demand.Slots) (cell : Option (Std.Usize × Std.Usize)) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match cell with
+  | none => ok none
+  | some p =>
+    let (slot, _) := p
+    match slots with
+    | demand.Slots.Known slots1 count =>
+      if count > 3#usize
+      then ok cell
+      else
+        let b ← demand.contains_slot slots1 count slot
+        if b
+        then ok cell
+        else ok none
+    | demand.Slots.Unknown => ok cell
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::compact]:
+    Source: 'graph/src/demand.rs', lines 50:4-58:5 -/
+def demand.GroundKey.compact
+  (first : Option (Std.Usize × Std.Usize))
+  (second : Option (Std.Usize × Std.Usize)) :
+  Result demand.GroundKey
+  := do
+  match first with
+  | none => ok { first := second, second := none }
+  | some _ => ok { first, second }
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::filter_facts]:
+    Source: 'graph/src/demand.rs', lines 237:4-239:5 -/
+def demand.Slots.filter_facts
+  (self : demand.Slots) (key : demand.GroundKey) :
+  Result demand.GroundKey
+  := do
+  let o ← demand.keep_fact self key.first
+  let o1 ← demand.keep_fact self key.second
+  demand.GroundKey.compact o o1
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
+    Source: 'graph/src/demand.rs', lines 43:4-48:5 -/
+def demand.GroundKey.one
+  (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
+  ok { first := (some (slot, term)), second := none }
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
+    Source: 'graph/src/demand.rs', lines 29:4-41:5 -/
+def demand.GroundKey.get
+  (self : demand.GroundKey) (slot : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match self.first with
+  | none =>
+    match self.second with
+    | none => ok none
+    | some p =>
+      let (index, term) := p
+      if slot = index
+      then ok (some term)
+      else ok none
+  | some p =>
+    let (index, term) := p
+    if slot = index
+    then ok (some term)
+    else
+      match self.second with
+      | none => ok none
+      | some p1 =>
+        let (index1, term1) := p1
+        if slot = index1
+        then ok (some term1)
+        else ok none
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
+    Source: 'graph/src/demand.rs', lines 60:4-79:5 -/
+def demand.GroundKey.add
+  (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
+  Result (Option demand.GroundKey)
+  := do
+  match fact with
+  | none => ok (some self)
+  | some p =>
+    let (slot, term) := p
+    let o ← demand.GroundKey.get self slot
+    match o with
+    | none =>
+      match self.first with
+      | none => let gk ← demand.GroundKey.one slot term
+                ok (some gk)
+      | some p1 =>
+        match self.second with
+        | none =>
+          let (previous, _) := p1
+          if slot < previous
+          then ok (some { first := fact, second := self.first })
+          else ok (some { self with second := fact })
+        | some _ => ok (some self)
+    | some current => if current = term
+                      then ok (some self)
+                      else ok none
+
+/-- [rwlog_graph::demand::narrow]:
+    Source: 'graph/src/demand.rs', lines 121:0-126:1
+    Visibility: public -/
+def demand.narrow
+  (key : demand.GroundKey) (facts : demand.GroundKey) :
+  Result (Option demand.GroundKey)
+  := do
+  let o ← demand.GroundKey.add key facts.first
+  match o with
+  | none => ok none
+  | some first => demand.GroundKey.add first facts.second
+
+/-- [rwlog_graph::plan::narrow_input]:
+    Source: 'graph/src/plan.rs', lines 116:0-131:1 -/
+def plan.narrow_input
+  (key : demand.GroundKey) (opposite : Option demand.GroundKey)
+  (slots : Option demand.Slots) :
+  Result (Option demand.GroundKey)
+  := do
+  match opposite with
+  | none => ok none
+  | some facts =>
+    let relevant ←
+      match slots with
+      | none => ok facts
+      | some slots1 => demand.Slots.filter_facts slots1 facts
+    demand.narrow key relevant
+
+/-- [rwlog_graph::plan::narrow_pair]:
+    Source: 'graph/src/plan.rs', lines 133:0-146:1 -/
+def plan.narrow_pair
+  (key : demand.GroundKey) (left : Option demand.GroundKey)
+  (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
+  (right_slots : Option demand.Slots) :
+  Result (Option (demand.GroundKey × demand.GroundKey))
+  := do
+  let left_key ← plan.narrow_input key right left_slots
+  let right_key ← plan.narrow_input key left right_slots
+  match left_key with
+  | none => ok none
+  | some left1 =>
+    match right_key with
+    | none => ok none
+    | some right1 => ok (some (left1, right1))
+
+/-- [rwlog_graph::plan::read_summary]:
+    Source: 'graph/src/plan.rs', lines 253:0-255:1 -/
+def plan.read_summary
+  (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
+  Result (Option demand.GroundKey)
+  := do
+  Slice.index_usize facts pc
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::EMPTY]
+    Source: 'graph/src/demand.rs', lines 16:4-19:6 -/
+@[global_simps, irreducible]
+def demand.GroundKey.EMPTY : demand.GroundKey :=
+  { first := none, second := none }
+
+/-- [rwlog_graph::plan::read_mandatory]:
+    Source: 'graph/src/plan.rs', lines 98:0-107:1 -/
+def plan.read_mandatory
+  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
+  (pc : Std.Usize) :
+  Result (Option demand.GroundKey)
+  := do
+  let i := Slice.len facts
+  if nodes != i
+  then ok (some demand.GroundKey.EMPTY)
+  else
+    let i1 := Slice.len facts
+    if pc < i1
+    then plan.read_summary facts pc
+    else ok none
+
+/-- [rwlog_graph::plan::pair_from]:
+    Source: 'graph/src/plan.rs', lines 157:0-173:1 -/
+def plan.pair_from
+  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
+  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
+  (left_slots : Option demand.Slots) (right_slots : Option demand.Slots) :
+  Result (Option (demand.GroundKey × demand.GroundKey))
+  := do
+  let o ← plan.read_mandatory nodes facts left
+  let o1 ← plan.read_mandatory nodes facts right
+  plan.narrow_pair key o o1 left_slots right_slots
+
+/-- [rwlog_graph::plan::permits_activation]:
+    Source: 'graph/src/plan.rs', lines 109:0-114:1 -/
+def plan.permits_activation
+  (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
+  Result Bool
+  := do
+  match mandatory with
+  | none => ok false
+  | some facts =>
+    let o ← demand.narrow key facts
+    ok (core.option.Option.is_some o)
+
+/-- [rwlog_graph::plan::activation_from]:
+    Source: 'graph/src/plan.rs', lines 148:0-155:1 -/
+def plan.activation_from
+  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
+  (pc : Std.Usize) (key : demand.GroundKey) :
+  Result Bool
+  := do
+  let o ← plan.read_mandatory nodes facts pc
+  plan.permits_activation o key
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
+    Source: 'graph/src/demand.rs', lines 111:4-116:5 -/
+def demand.GroundKey.at_port
+  (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ← demand.GroundKey.get self slot
+  match o with
+  | none => ok none
+  | some term => ok (some (port, term))
+
+/-- [rwlog_graph::demand::into_call]:
+    Source: 'graph/src/demand.rs', lines 152:0-154:1
+    Visibility: public -/
+def demand.into_call
+  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
+  Result demand.GroundKey
+  := do
+  let o ← demand.GroundKey.at_port key left 0#usize
+  let o1 ← demand.GroundKey.at_port key right 1#usize
+  demand.GroundKey.compact o o1
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shifted]:
+    Source: 'graph/src/demand.rs', lines 91:4-99:5 -/
+def demand.GroundKey.shifted
+  (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
+  Result (Option (Option (Std.Usize × Std.Usize)))
+  := do
+  match cell with
+  | none => ok (some none)
+  | some p =>
+    let (slot, term) := p
+    let o ← lift (Usize.checked_add slot count)
+    match o with
+    | none => ok none
+    | some outer => ok (some (some (outer, term)))
+
+/-- [rwlog_graph::demand::into_hidden_body]:
+    Source: 'graph/src/demand.rs', lines 133:0-141:1
+    Visibility: public -/
+def demand.into_hidden_body
+  (key : demand.GroundKey) (count : Std.Usize) :
+  Result (Option demand.GroundKey)
+  := do
+  let o ← demand.GroundKey.shifted key.first count
+  match o with
+  | none => ok none
+  | some first =>
+    let o1 ← demand.GroundKey.shifted key.second count
+    match o1 with
+    | none => ok none
+    | some second => ok (some { first, second })
+
+/-- [rwlog_graph::constructors::refutes]:
+    Source: 'graph/src/constructors.rs', lines 212:0-220:1 -/
+def constructors.refutes
+  (empty : Slice Bool) (instructions : Std.Usize) (node : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len empty
+  if i != instructions
+  then ok false
+  else
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) empty
+        node
+    match o with
+    | none => ok false
+    | some refuted => ok refuted
+
+/-- [rwlog_graph::activation::activation_at]:
+    Source: 'graph/src/activation.rs', lines 52:0-155:1 -/
+def activation.activation_at
+  (nodes : Slice plan.Instruction) (constructor_empty : Slice Bool)
+  (mandatory : Slice (Option demand.GroundKey)) (slots : Slice demand.Slots)
+  (pc : Std.Usize) (key : demand.GroundKey) :
+  Result (core.result.Result activation.Activation activation.ActivationError)
+  := do
+  let count := Slice.len nodes
+  if pc >= count
+  then ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
+  else
+    let b ← constructors.refutes constructor_empty count pc
+    if b
+    then ok (core.result.Result.Ok activation.Activation.Empty)
+    else
+      let b1 ← plan.activation_from count mandatory pc key
+      if b1
+      then
+        let i ← activation.read_instruction nodes pc
+        match i with
+        | plan.Instruction.Empty =>
+          ok (core.result.Result.Ok activation.Activation.Empty)
+        | plan.Instruction.Unit =>
+          ok (core.result.Result.Ok activation.Activation.Unit)
+        | plan.Instruction.Equation left right =>
+          ok (core.result.Result.Ok (activation.Activation.Equation left
+            right))
+        | plan.Instruction.Domain term =>
+          ok (core.result.Result.Ok (activation.Activation.Domain term))
+        | plan.Instruction.Call target left right =>
+          let gk ← demand.into_call key left right
+          ok (core.result.Result.Ok (activation.Activation.Subscribe
+            {
+              demand := { instruction := target, key := gk },
+              route := (activation.Route.Transport left right)
+            } none))
+        | plan.Instruction.Choice left right =>
+          if left >= pc
+          then
+            ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
+          else
+            if right >= pc
+            then
+              ok (core.result.Result.Err
+                activation.ActivationError.InvalidPlan)
+            else
+              ok (core.result.Result.Ok (activation.Activation.Subscribe
+                {
+                  demand := { instruction := left, key },
+                  route := activation.Route.Forward
+                } (some
+                {
+                  demand := { instruction := right, key },
+                  route := activation.Route.Forward
+                })))
+        | plan.Instruction.Both left right =>
+          if left >= pc
+          then
+            ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
+          else
+            if right >= pc
+            then
+              ok (core.result.Result.Err
+                activation.ActivationError.InvalidPlan)
+            else
+              let o ← activation.read_slots slots left
+              let o1 ← activation.read_slots slots right
+              let o2 ← plan.pair_from count mandatory key left right o o1
+              match o2 with
+              | none => ok (core.result.Result.Ok activation.Activation.Empty)
+              | some p =>
+                let (left_key, right_key) := p
+                ok (core.result.Result.Ok (activation.Activation.Join
+                  { instruction := left, key := left_key }
+                  { instruction := right, key := right_key }))
+        | plan.Instruction.Hide count1 body =>
+          if body >= pc
+          then
+            ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
+          else
+            let o ← demand.into_hidden_body key count1
+            match o with
+            | none =>
+              ok (core.result.Result.Err activation.ActivationError.Capacity)
+            | some body_key =>
+              ok (core.result.Result.Ok (activation.Activation.Subscribe
+                {
+                  demand := { instruction := body, key := body_key },
+                  route := (activation.Route.Hide count1)
+                } none))
+      else ok (core.result.Result.Ok activation.Activation.Empty)
+
 /-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::DefinitionLookup for rwlog_graph::adapter::Adapter<S>}::definition]:
     Source: 'graph/src/adapter.rs', lines 24:4-26:5 -/
 def adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition
@@ -755,22 +1189,10 @@ def adapter.compile_with_storage
   driver.compile_program (adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter
     StorageInst) context definitions query
 
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::EMPTY]
-    Source: 'graph/src/demand.rs', lines 16:4-19:6 -/
-@[global_simps, irreducible]
-def demand.GroundKey.EMPTY : demand.GroundKey :=
-  { first := none, second := none }
-
 /-- [rwlog_graph::constructors::{rwlog_graph::constructors::Bounds}::UNKNOWN]
     Source: 'graph/src/constructors.rs', lines 29:4-29:49 -/
 @[global_simps, irreducible]
 def constructors.Bounds.UNKNOWN : constructors.Bounds := demand.GroundKey.EMPTY
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
-    Source: 'graph/src/demand.rs', lines 43:4-48:5 -/
-def demand.GroundKey.one
-  (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
-  ok { first := (some (slot, term)), second := none }
 
 /-- [rwlog_graph::constructors::{rwlog_graph::constructors::Bounds}::equation]:
     Source: 'graph/src/constructors.rs', lines 31:4-40:5 -/
@@ -929,73 +1351,6 @@ def constructors.read_instruction
   := do
   Slice.index_usize instructions index
 
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
-    Source: 'graph/src/demand.rs', lines 29:4-41:5 -/
-def demand.GroundKey.get
-  (self : demand.GroundKey) (slot : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  match self.first with
-  | none =>
-    match self.second with
-    | none => ok none
-    | some p =>
-      let (index, term) := p
-      if slot = index
-      then ok (some term)
-      else ok none
-  | some p =>
-    let (index, term) := p
-    if slot = index
-    then ok (some term)
-    else
-      match self.second with
-      | none => ok none
-      | some p1 =>
-        let (index1, term1) := p1
-        if slot = index1
-        then ok (some term1)
-        else ok none
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
-    Source: 'graph/src/demand.rs', lines 111:4-116:5 -/
-def demand.GroundKey.at_port
-  (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
-  Result (Option (Std.Usize × Std.Usize))
-  := do
-  let o ← demand.GroundKey.get self slot
-  match o with
-  | none => ok none
-  | some term => ok (some (port, term))
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
-    Source: 'graph/src/demand.rs', lines 60:4-79:5 -/
-def demand.GroundKey.add
-  (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
-  Result (Option demand.GroundKey)
-  := do
-  match fact with
-  | none => ok (some self)
-  | some p =>
-    let (slot, term) := p
-    let o ← demand.GroundKey.get self slot
-    match o with
-    | none =>
-      match self.first with
-      | none => let gk ← demand.GroundKey.one slot term
-                ok (some gk)
-      | some p1 =>
-        match self.second with
-        | none =>
-          let (previous, _) := p1
-          if slot < previous
-          then ok (some { first := fact, second := self.first })
-          else ok (some { self with second := fact })
-        | some _ => ok (some self)
-    | some current => if current = term
-                      then ok (some self)
-                      else ok none
-
 /-- [rwlog_graph::demand::out_of_call]:
     Source: 'graph/src/demand.rs', lines 156:0-163:1 -/
 def demand.out_of_call
@@ -1020,17 +1375,6 @@ def demand.GroundKey.unshifted
     match o with
     | none => ok none
     | some outer => ok (some (outer, term))
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::compact]:
-    Source: 'graph/src/demand.rs', lines 50:4-58:5 -/
-def demand.GroundKey.compact
-  (first : Option (Std.Usize × Std.Usize))
-  (second : Option (Std.Usize × Std.Usize)) :
-  Result demand.GroundKey
-  := do
-  match first with
-  | none => ok { first := second, second := none }
-  | some _ => ok { first, second }
 
 /-- [rwlog_graph::demand::out_of_hidden_body]:
     Source: 'graph/src/demand.rs', lines 144:0-149:1 -/
@@ -1066,18 +1410,6 @@ def demand.common
   let o ← demand.GroundKey.shared_at other key.first
   let o1 ← demand.GroundKey.shared_at other key.second
   demand.GroundKey.compact o o1
-
-/-- [rwlog_graph::demand::narrow]:
-    Source: 'graph/src/demand.rs', lines 121:0-126:1
-    Visibility: public -/
-def demand.narrow
-  (key : demand.GroundKey) (facts : demand.GroundKey) :
-  Result (Option demand.GroundKey)
-  := do
-  let o ← demand.GroundKey.add key facts.first
-  match o with
-  | none => ok none
-  | some first => demand.GroundKey.add first facts.second
 
 /-- [rwlog_graph::constructors::pass]: loop body 0:
     Source: 'graph/src/constructors.rs', lines 135:4-179:5 -/
@@ -1268,65 +1600,6 @@ def constructors.empty_indexed
   let v ← constructors.empty_from_heads s instructions
   ok (v, catalog1)
 
-/-- [rwlog_graph::constructors::refutes]:
-    Source: 'graph/src/constructors.rs', lines 212:0-220:1 -/
-def constructors.refutes
-  (empty : Slice Bool) (instructions : Std.Usize) (node : Std.Usize) :
-  Result Bool
-  := do
-  let i := Slice.len empty
-  if i != instructions
-  then ok false
-  else
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Bool) empty
-        node
-    match o with
-    | none => ok false
-    | some refuted => ok refuted
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shifted]:
-    Source: 'graph/src/demand.rs', lines 91:4-99:5 -/
-def demand.GroundKey.shifted
-  (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
-  Result (Option (Option (Std.Usize × Std.Usize)))
-  := do
-  match cell with
-  | none => ok (some none)
-  | some p =>
-    let (slot, term) := p
-    let o ← lift (Usize.checked_add slot count)
-    match o with
-    | none => ok none
-    | some outer => ok (some (some (outer, term)))
-
-/-- [rwlog_graph::demand::into_hidden_body]:
-    Source: 'graph/src/demand.rs', lines 133:0-141:1
-    Visibility: public -/
-def demand.into_hidden_body
-  (key : demand.GroundKey) (count : Std.Usize) :
-  Result (Option demand.GroundKey)
-  := do
-  let o ← demand.GroundKey.shifted key.first count
-  match o with
-  | none => ok none
-  | some first =>
-    let o1 ← demand.GroundKey.shifted key.second count
-    match o1 with
-    | none => ok none
-    | some second => ok (some { first, second })
-
-/-- [rwlog_graph::demand::into_call]:
-    Source: 'graph/src/demand.rs', lines 152:0-154:1
-    Visibility: public -/
-def demand.into_call
-  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
-  Result demand.GroundKey
-  := do
-  let o ← demand.GroundKey.at_port key left 0#usize
-  let o1 ← demand.GroundKey.at_port key right 1#usize
-  demand.GroundKey.compact o o1
-
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::EMPTY]
     Source: 'graph/src/demand.rs', lines 173:4-176:6 -/
 @[global_simps, irreducible]
@@ -1348,44 +1621,6 @@ def demand.Slots.is_ground (self : demand.Slots) : Result Bool := do
                               | 0 => ok true
                               | _ => ok false
   | demand.Slots.Unknown => ok false
-
-/-- [rwlog_graph::demand::contains_slot]: loop body 0:
-    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
-@[rust_loop_body]
-def demand.contains_slot_loop.body
-  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
-  (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  if index < count
-  then
-    let i ← Array.index_usize slots index
-    if i = slot
-    then ok (done true)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else ok (done false)
-
-/-- [rwlog_graph::demand::contains_slot]: loop 0:
-    Source: 'graph/src/demand.rs', lines 244:4-251:1 -/
-@[rust_loop]
-def demand.contains_slot_loop
-  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
-  (index : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun index1 => demand.contains_slot_loop.body slots count slot index1)
-    index
-
-/-- [rwlog_graph::demand::contains_slot]:
-    Source: 'graph/src/demand.rs', lines 242:0-251:1 -/
-@[reducible]
-def demand.contains_slot
-  (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize) :
-  Result Bool
-  := do
-  demand.contains_slot_loop slots count slot 0#usize
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]: loop body 0:
     Source: 'graph/src/demand.rs', lines 205:8-217:5 -/
@@ -1440,37 +1675,6 @@ def demand.Slots.union
     | demand.Slots.Unknown => ok demand.Slots.Unknown
   | demand.Slots.Unknown => ok demand.Slots.Unknown
 
-/-- [rwlog_graph::demand::keep_fact]:
-    Source: 'graph/src/demand.rs', lines 253:0-267:1 -/
-def demand.keep_fact
-  (slots : demand.Slots) (cell : Option (Std.Usize × Std.Usize)) :
-  Result (Option (Std.Usize × Std.Usize))
-  := do
-  match cell with
-  | none => ok none
-  | some p =>
-    let (slot, _) := p
-    match slots with
-    | demand.Slots.Known slots1 count =>
-      if count > 3#usize
-      then ok cell
-      else
-        let b ← demand.contains_slot slots1 count slot
-        if b
-        then ok cell
-        else ok none
-    | demand.Slots.Unknown => ok cell
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::filter_facts]:
-    Source: 'graph/src/demand.rs', lines 237:4-239:5 -/
-def demand.Slots.filter_facts
-  (self : demand.Slots) (key : demand.GroundKey) :
-  Result demand.GroundKey
-  := do
-  let o ← demand.keep_fact self key.first
-  let o1 ← demand.keep_fact self key.second
-  demand.GroundKey.compact o o1
-
 /-- [rwlog_graph::interning::intern_node]:
     Source: 'graph/src/interning.rs', lines 10:0-27:1 -/
 def interning.intern_node
@@ -1515,105 +1719,14 @@ def interning.intern_name
     ok (handle, names1, index1)
   | some existing => ok (existing, names, index)
 
-/-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 271:0-273:1 -/
-def plan.read_summary
-  (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
-  Result (Option demand.GroundKey)
-  := do
-  Slice.index_usize facts pc
-
-/-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 121:0-130:1 -/
-def plan.read_mandatory
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (pc : Std.Usize) :
-  Result (Option demand.GroundKey)
-  := do
-  let i := Slice.len facts
-  if nodes != i
-  then ok (some demand.GroundKey.EMPTY)
-  else
-    let i1 := Slice.len facts
-    if pc < i1
-    then plan.read_summary facts pc
-    else ok none
-
-/-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 132:0-137:1 -/
-def plan.permits_activation
-  (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
-  Result Bool
-  := do
-  match mandatory with
-  | none => ok false
-  | some facts =>
-    let o ← demand.narrow key facts
-    ok (core.option.Option.is_some o)
-
-/-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 139:0-154:1 -/
-def plan.narrow_input
-  (key : demand.GroundKey) (opposite : Option demand.GroundKey)
-  (slots : Option demand.Slots) :
-  Result (Option demand.GroundKey)
-  := do
-  match opposite with
-  | none => ok none
-  | some facts =>
-    let relevant ←
-      match slots with
-      | none => ok facts
-      | some slots1 => demand.Slots.filter_facts slots1 facts
-    demand.narrow key relevant
-
-/-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 156:0-169:1 -/
-def plan.narrow_pair
-  (key : demand.GroundKey) (left : Option demand.GroundKey)
-  (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
-  (right_slots : Option demand.Slots) :
-  Result (Option (demand.GroundKey × demand.GroundKey))
-  := do
-  let left_key ← plan.narrow_input key right left_slots
-  let right_key ← plan.narrow_input key left right_slots
-  match left_key with
-  | none => ok none
-  | some left1 =>
-    match right_key with
-    | none => ok none
-    | some right1 => ok (some (left1, right1))
-
-/-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 171:0-173:1 -/
-def plan.activation_from
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (pc : Std.Usize) (key : demand.GroundKey) :
-  Result Bool
-  := do
-  let o ← plan.read_mandatory nodes facts pc
-  plan.permits_activation o key
-
-/-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 175:0-191:1 -/
-def plan.pair_from
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
-  (left_slots : Option demand.Slots) (right_slots : Option demand.Slots) :
-  Result (Option (demand.GroundKey × demand.GroundKey))
-  := do
-  let o ← plan.read_mandatory nodes facts left
-  let o1 ← plan.read_mandatory nodes facts right
-  plan.narrow_pair key o o1 left_slots right_slots
-
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 322:0-324:1 -/
+    Source: 'graph/src/plan.rs', lines 304:0-306:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 318:0-320:1 -/
+    Source: 'graph/src/plan.rs', lines 300:0-302:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -1621,7 +1734,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 306:4-314:5 -/
+    Source: 'graph/src/plan.rs', lines 288:4-296:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1650,7 +1763,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 306:4-314:5 -/
+    Source: 'graph/src/plan.rs', lines 288:4-296:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -1662,7 +1775,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 303:0-316:1 -/
+    Source: 'graph/src/plan.rs', lines 285:0-298:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -1672,7 +1785,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 282:0-301:1 -/
+    Source: 'graph/src/plan.rs', lines 264:0-283:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -1737,7 +1850,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 275:0-280:1 -/
+    Source: 'graph/src/plan.rs', lines 257:0-262:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -1746,7 +1859,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 226:0-269:1 -/
+    Source: 'graph/src/plan.rs', lines 208:0-251:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -1804,7 +1917,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 218:4-222:5 -/
+    Source: 'graph/src/plan.rs', lines 200:4-204:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1827,7 +1940,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 218:4-222:5 -/
+    Source: 'graph/src/plan.rs', lines 200:4-204:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -1842,7 +1955,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 210:0-224:1 -/
+    Source: 'graph/src/plan.rs', lines 192:0-206:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -1854,7 +1967,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 199:0-206:1 -/
+    Source: 'graph/src/plan.rs', lines 181:0-188:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -1865,7 +1978,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 193:0-197:1 -/
+    Source: 'graph/src/plan.rs', lines 175:0-179:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option

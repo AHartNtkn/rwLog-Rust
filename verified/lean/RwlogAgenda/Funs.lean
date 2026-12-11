@@ -101,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 38:0-64:1
+    Source: 'agenda/src/lib.rs', lines 39:0-65:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -324,7 +324,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 66:0-76:1
+    Source: 'agenda/src/lib.rs', lines 67:0-77:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -370,7 +370,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 17:0-27:1
+    Source: 'agenda/src/lib.rs', lines 18:0-28:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -419,7 +419,7 @@ def delivery.consume_reader
       ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 89:4-96:5
+    Source: 'agenda/src/lib.rs', lines 90:4-97:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -439,7 +439,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 101:0-107:1
+    Source: 'agenda/src/lib.rs', lines 102:0-108:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -454,7 +454,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 118:0-128:1
+    Source: 'agenda/src/lib.rs', lines 119:0-129:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
@@ -590,5 +590,44 @@ def queue.dispatch
     match o1 with
     | none => ok (queue.Dispatched.Invalid, storage1)
     | some next => ok (queue.Dispatched.Ready next item.work, storage1)
+
+/-- [rwlog_agenda::registry::demand]:
+    Source: 'agenda/src/registry.rs', lines 38:0-66:1
+    Visibility: public -/
+def registry.demand
+  {Key : Type _} {Table : Type _} {Index : Type _} (coremarkerCopyInst :
+  core.marker.Copy Key) (TableEntryInst : registry.TableEntry Table Key)
+  (DemandMapInst : registry.DemandMap Index Key) (key : Key)
+  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
+  (next_ticket : Std.U64) :
+  Result ((Option registry.Resolved) × (alloc.vec.Vec Table) × Index)
+  := do
+  let o ← DemandMapInst.find ids key
+  match o with
+  | none =>
+    let o1 ← lift (Usize.checked_add activations 1#usize)
+    match o1 with
+    | none => ok (none, tables, ids)
+    | some owed =>
+      let table := alloc.vec.Vec.len tables
+      if next_ticket = core.num.U64.MAX
+      then ok (none, tables, ids)
+      else
+        if table = core.num.Usize.MAX
+        then ok (none, tables, ids)
+        else
+          let (b, tables1) ← TableEntryInst.reserve_one tables
+          if b
+          then
+            let (b1, ids1) ← DemandMapInst.reserve_one ids
+            if b1
+            then
+              let entry ← TableEntryInst.empty key
+              let ids2 ← DemandMapInst.record ids1 key table
+              let tables2 ← alloc.vec.Vec.push tables1 entry
+              ok (some (registry.Resolved.Opened table owed), tables2, ids2)
+            else ok (none, tables1, ids1)
+          else ok (none, tables1, ids)
+  | some table => ok (some (registry.Resolved.Known table), tables, ids)
 
 end rwlog_agenda

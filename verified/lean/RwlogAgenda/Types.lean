@@ -68,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 30:0-34:1
+    Source: 'agenda/src/lib.rs', lines 31:0-35:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -124,7 +124,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 79:0-86:1
+    Source: 'agenda/src/lib.rs', lines 80:0-87:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -149,7 +149,7 @@ structure delivery.Woken where
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 10:0-14:1
+    Source: 'agenda/src/lib.rs', lines 11:0-15:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -164,7 +164,7 @@ structure delivery.Consumed where
   debt : Std.Usize
 
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 110:0-115:1
+    Source: 'agenda/src/lib.rs', lines 111:0-116:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
@@ -235,5 +235,28 @@ inductive queue.Dispatched (T : Type _) where
 | Idle : queue.Dispatched T
 | Invalid : queue.Dispatched T
 | Ready : Std.U64 → T → queue.Dispatched T
+
+/-- Trait declaration: [rwlog_agenda::registry::DemandMap]
+    Source: 'agenda/src/registry.rs', lines 6:0-10:1
+    Visibility: public -/
+structure registry.DemandMap (Self : Type _) (Key : Type _) where
+  find : Self → Key → Result (Option Std.Usize)
+  reserve_one : Self → Result (Bool × Self)
+  record : Self → Key → Std.Usize → Result Self
+
+/-- Trait declaration: [rwlog_agenda::registry::TableEntry]
+    Source: 'agenda/src/registry.rs', lines 26:0-29:1
+    Visibility: public -/
+structure registry.TableEntry (Self : Type _) (Key : Type _) where
+  reserve_one : alloc.vec.Vec Self → Result (Bool × (alloc.vec.Vec Self))
+  empty : Key → Result Self
+
+/-- [rwlog_agenda::registry::Resolved]
+    Source: 'agenda/src/registry.rs', lines 31:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive registry.Resolved where
+| Known : Std.Usize → registry.Resolved
+| Opened : Std.Usize → Std.Usize → registry.Resolved
 
 end rwlog_agenda

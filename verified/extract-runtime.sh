@@ -101,12 +101,14 @@ for kernel in "${kernels[@]}"; do
       lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
+      activation::activation_at \
       constructors::empty_indexed constructors::refutes interning::intern_node interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service slots::prepare ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::wake_reader delivery::consume_reader queue::schedule queue::dispatch \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::commit_leaf \
+      registry::demand \
       candidates::admit candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts sort_input::encode guard::classify guard::column_empty guard::ground_sort \

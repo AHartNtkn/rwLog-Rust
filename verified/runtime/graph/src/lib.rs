@@ -1,5 +1,6 @@
 //! Shared scoped graph and term storage for the rwLog runtime.
 
+pub mod activation;
 mod adapter;
 mod arena;
 mod constructors;

@@ -3,6 +3,7 @@ import RwLogVerified.ArenaCanonical
 import RwLogVerified.ArenaSortInput
 import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.PlanSortInput
+import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeConstructorIndex
 import RwLogVerified.RuntimeConstructors
@@ -12,6 +13,7 @@ import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey
+import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.Runtime.Sorts.CardinalityGenerate
 import RwLogVerified.Runtime.Term.Unification

@@ -165,6 +165,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRoutes.pair_from_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_from_spec
 
+/-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
+
+/-- info: 'RwLogVerified.RuntimeRegistry.demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_spec
+
 /-- info: 'RwLogVerified.RuntimeRoutes.pair_progress_of_service' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_progress_of_service
 

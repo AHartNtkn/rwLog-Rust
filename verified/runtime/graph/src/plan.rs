@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use rwlog_term::{Node, TermId};
 
+use crate::activation::{activation_at, Activation, ActivationError};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::sort_lowering::lower_sorts;
@@ -50,39 +51,15 @@ impl Plan {
         self.join_slots.get(&node).copied()
     }
 
-    /// Ground bindings implied by every answer. None certifies emptiness.
-    pub fn mandatory(&self, node: usize) -> Option<GroundKey> {
-        read_mandatory(self.nodes.len(), &self.mandatory, node)
-    }
-
-    pub fn can_activate(&self, node: usize, key: GroundKey) -> bool {
-        if crate::constructors::refutes(&self.constructor_empty, self.nodes.len(), node) {
-            return false;
-        }
-        activation_from(self.nodes.len(), &self.mandatory, node, key)
-    }
-
-    pub fn demands_for_pair(
-        &self,
-        left: usize,
-        right: usize,
-        key: GroundKey,
-    ) -> Option<(GroundKey, GroundKey)> {
-        pair_from(
-            self.nodes.len(),
+    pub fn activation(&self, node: usize, key: GroundKey) -> Result<Activation, ActivationError> {
+        activation_at(
+            &self.nodes,
+            &self.constructor_empty,
             &self.mandatory,
+            &self.slots,
+            node,
             key,
-            left,
-            right,
-            self.slots.get(left).copied(),
-            self.slots.get(right).copied(),
         )
-    }
-
-    pub fn relevant_facts(&self, node: usize, facts: GroundKey) -> GroundKey {
-        self.slots
-            .get(node)
-            .map_or(facts, |slots| slots.filter_facts(facts))
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -168,11 +145,16 @@ fn narrow_pair(
     }
 }
 
-fn activation_from(nodes: usize, facts: &[Option<GroundKey>], pc: usize, key: GroundKey) -> bool {
+pub(crate) fn activation_from(
+    nodes: usize,
+    facts: &[Option<GroundKey>],
+    pc: usize,
+    key: GroundKey,
+) -> bool {
     permits_activation(read_mandatory(nodes, facts, pc), key)
 }
 
-fn pair_from(
+pub(crate) fn pair_from(
     nodes: usize,
     facts: &[Option<GroundKey>],
     key: GroundKey,
