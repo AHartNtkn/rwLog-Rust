@@ -45,6 +45,9 @@ extract() {
   if [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
   fi
+  if [[ "$package" == answers ]]; then
+    roots+=(--include rwlog_term::view::Head --include rwlog_term::view::Hop)
+  fi
   mkdir "$generated_dir"
   (
     cd "$here/runtime/$package"
@@ -52,24 +55,30 @@ extract() {
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar
 
-  if [[ "$package" == graph ]]; then
-    # Both extracted crates contain a qualified term Node. Aeneas names
-    # their generated discriminant instances with the same unqualified name.
-    # The graph kernel only matches constructors, so it needs no such instance.
+  if [[ "$package" == graph || "$package" == answers ]]; then
+    # Aeneas names discriminant instances without the enclosing crate.
+    # These imported term enums are matched by constructor in this kernel.
+    local variants expected
+    case "$package" in
+      graph) variants=Node; expected=1 ;;
+      answers) variants='Head|Hop'; expected=2 ;;
+    esac
     if grep -Eq 'discriminant_value|read_discriminant' "$generated_dir/Funs.lean"; then
-      echo "graph extraction now reads a discriminant; review its Node instance" >&2
+      echo "$package extraction now reads a discriminant; review its term instances" >&2
       return 1
     fi
-    awk '
-      index($0, "@[discriminant isize, rust_type ") == 1 && $0 ~ /rwlog_term::view::Node"]$/ {
+    awk -v variants="$variants" -v expected="$expected" '
+      index($0, "@[discriminant isize, rust_type ") == 1 &&
+          $0 ~ ("rwlog_term::view::(" variants ")\"[]]$") {
         sub("discriminant isize, ", "")
-        annotation = $0
-        if (getline <= 0 || $0 != "inductive rwlog_term.view.Node where") exit 1
-        print annotation
+        print
+        if (getline <= 0 || $0 !~ ("^inductive rwlog_term.view.(" variants ") where$")) exit 1
+        print
         matches++
+        next
       }
       { print }
-      END { if (matches != 1) exit 1 }
+      END { if (matches != expected) exit 1 }
     ' "$generated_dir/Types.lean" > "$generated_dir/Types.lean.adjusted"
     mv "$generated_dir/Types.lean.adjusted" "$generated_dir/Types.lean"
   fi
@@ -103,7 +112,7 @@ for kernel in "${kernels[@]}"; do
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
       activation::activation_at activation::install \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
-    answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service readback::service_row slots::prepare solve::step assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row ;;
+    answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::alpha readback::service readback::service_row slots::prepare solve::step assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::relay delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::offer queue::pulse checked_lifecycle \

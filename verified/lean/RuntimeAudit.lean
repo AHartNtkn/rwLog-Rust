@@ -440,3 +440,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeKeyRestriction.covers_ground_redundant' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKeyRestriction.covers_ground_redundant
+
+/-- info: 'RwLogVerified.RuntimeReadStore.inspect_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.inspect_bound
+
+/-- info: 'RwLogVerified.RuntimeReadStore.save_preserves_memo' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.save_preserves_memo

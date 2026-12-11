@@ -145,27 +145,13 @@ struct ArenaReadStore<'a> {
     arena: &'a mut Arena,
 }
 
-impl ArenaReadStore<'_> {
-    fn save(&mut self, original: View, resolved: View, term: TermId) -> Result<(), AnswerError> {
-        if original != resolved {
-            insert(self.nodes, resolved, term)?;
-        }
-        insert(self.nodes, original, term)
-    }
-}
-
 impl readback::ReadStore<View> for ArenaReadStore<'_> {
     fn lookup(&self, key: View) -> Option<usize> {
         self.nodes.get(&key).copied()
     }
 
     fn inspect(&self, key: View) -> Result<readback::Root<View>, AnswerError> {
-        Ok(match self.scope.hop(self.arena, key)? {
-            Hop::Link(next) => readback::Root::Link(next),
-            Hop::Ready(Head::Var(slot)) => readback::Root::Variable(slot),
-            Hop::Ready(Head::Sym(_)) => readback::Root::Symbol,
-            Hop::Ready(Head::App(left, right)) => readback::Root::Application(left, right),
-        })
+        Ok(readback::root_from_hop(self.scope.hop(self.arena, key)?))
     }
 
     fn remember(&mut self, key: View, value: usize) -> Result<(), AnswerError> {
@@ -174,11 +160,11 @@ impl readback::ReadStore<View> for ArenaReadStore<'_> {
 
     fn variable(&mut self, original: View, cursor: View, slot: usize) -> Result<(), AnswerError> {
         let local = reify_variable(self.variables, slot, self.arena)?;
-        self.save(original, cursor, local)
+        readback::save(self, original, cursor, local)
     }
 
     fn symbol(&mut self, original: View, cursor: View) -> Result<(), AnswerError> {
-        self.save(original, cursor, cursor.term)
+        readback::save(self, original, cursor, cursor.term)
     }
 
     fn application(
@@ -189,7 +175,7 @@ impl readback::ReadStore<View> for ArenaReadStore<'_> {
         right: usize,
     ) -> Result<(), AnswerError> {
         let term = intern_checked(self.arena, Node::App(left, right))?;
-        self.save(original, cursor, term)
+        readback::save(self, original, cursor, term)
     }
 
     fn push(

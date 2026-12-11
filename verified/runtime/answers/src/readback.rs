@@ -16,6 +16,7 @@ pub(crate) fn alpha(previous: Option<usize>, assigned: usize) -> Alpha {
 }
 
 use crate::AnswerError;
+use rwlog_term::{Head, Hop, View};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Frame<K> {
@@ -39,6 +40,15 @@ pub(crate) enum Root<K> {
     Application(K, K),
 }
 
+pub(crate) fn root_from_hop(hop: Hop) -> Root<View> {
+    match hop {
+        Hop::Link(next) => Root::Link(next),
+        Hop::Ready(Head::Var(slot)) => Root::Variable(slot),
+        Hop::Ready(Head::Sym(_)) => Root::Symbol,
+        Hop::Ready(Head::App(left, right)) => Root::Application(left, right),
+    }
+}
+
 pub(crate) trait ReadStore<K> {
     fn lookup(&self, key: K) -> Option<usize>;
     fn inspect(&self, key: K) -> Result<Root<K>, AnswerError>;
@@ -53,6 +63,19 @@ pub(crate) trait ReadStore<K> {
         right: usize,
     ) -> Result<(), AnswerError>;
     fn push(stack: &mut Vec<Frame<K>>, frame: Frame<K>) -> Result<(), AnswerError>;
+}
+
+/// Cache the resolved handle under both views along the same binding path.
+pub(crate) fn save<Store: ReadStore<View>>(
+    store: &mut Store,
+    original: View,
+    resolved: View,
+    term: usize,
+) -> Result<(), AnswerError> {
+    if original.term != resolved.term || original.offset != resolved.offset {
+        store.remember(resolved, term)?;
+    }
+    store.remember(original, term)
 }
 
 fn take_last<K: Copy>(stack: &mut Vec<Frame<K>>) -> Option<Frame<K>> {

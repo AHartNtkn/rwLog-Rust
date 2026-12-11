@@ -20,6 +20,7 @@ import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey
 import RwLogVerified.RuntimeRegistry
+import RwLogVerified.RuntimeReadStore
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.RuntimeRowArena
