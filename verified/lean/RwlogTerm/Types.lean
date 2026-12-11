@@ -66,7 +66,8 @@ structure unify.Unification where
   phase : unify.Phase
 
 /-- [rwlog_term::view::Hop]
-    Source: 'term/src/view.rs', lines 55:0-58:1 -/
+    Source: 'term/src/view.rs', lines 55:0-58:1
+    Visibility: public -/
 @[discriminant isize]
 inductive view.Hop where
 | Ready : view.Head → view.Hop

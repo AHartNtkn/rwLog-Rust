@@ -20,8 +20,44 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_graph::demand::GroundKey]
+    Source: 'graph/src/demand.rs', lines 10:0-13:1
+    Visibility: public -/
+structure demand.GroundKey where
+  first : Option (Std.Usize × Std.Usize)
+  second : Option (Std.Usize × Std.Usize)
+
+/-- Trait declaration: [rwlog_graph::lowering::TermSink]
+    Source: 'graph/src/lowering.rs', lines 13:0-17:1 -/
+structure lowering.TermSink (Self : Type _) where
+  «variable» : Self → Std.Usize → Result (Std.Usize × Self)
+  symbol : Self → String → Result (Std.Usize × Self)
+  application : Self → Std.Usize → Std.Usize → Result (Std.Usize × Self)
+
+/-- [rwlog_graph::source::SourceTerm]
+    Source: 'graph/src/source.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source.SourceTerm where
+| Var : Std.Usize → source.SourceTerm
+| Sym : String → source.SourceTerm
+| App : source.SourceTerm → source.SourceTerm → source.SourceTerm
+
+/-- [rwlog_graph::lowering::TermJob]
+    Source: 'graph/src/lowering.rs', lines 19:0-22:1 -/
+@[discriminant isize]
+inductive lowering.TermJob where
+| Visit : source.SourceTerm → lowering.TermJob
+| App : lowering.TermJob
+
+/-- [rwlog_graph::lowering::Stack]
+    Source: 'graph/src/lowering.rs', lines 25:0-28:1 -/
+structure lowering.Stack (T : Type _) where
+  slots : alloc.vec.Vec (Option T)
+  used : Std.Usize
+
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 11:0-33:1
+    Source: 'graph/src/plan.rs', lines 13:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -33,15 +69,6 @@ inductive plan.Instruction where
 | Choice : Std.Usize → Std.Usize → plan.Instruction
 | Both : Std.Usize → Std.Usize → plan.Instruction
 | Hide : Std.Usize → Std.Usize → plan.Instruction
-
-/-- [rwlog_graph::source::SourceTerm]
-    Source: 'graph/src/source.rs', lines 4:0-8:1
-    Visibility: public -/
-@[discriminant isize]
-inductive source.SourceTerm where
-| Var : Std.Usize → source.SourceTerm
-| Sym : String → source.SourceTerm
-| App : source.SourceTerm → source.SourceTerm → source.SourceTerm
 
 /-- [rwlog_graph::source::Span]
     Source: 'graph/src/source.rs', lines 11:0-15:1
@@ -65,7 +92,7 @@ inductive source.Expr where
 | Call : String → source.Expr
 
 /-- [rwlog_graph::lowering::ExprJob]
-    Source: 'graph/src/lowering.rs', lines 48:0-53:1 -/
+    Source: 'graph/src/lowering.rs', lines 113:0-118:1 -/
 @[discriminant isize]
 inductive lowering.ExprJob where
 | Visit : source.Expr → Std.Usize → Std.Usize → lowering.ExprJob
@@ -74,7 +101,7 @@ inductive lowering.ExprJob where
 | Hide : lowering.ExprJob
 
 /-- [rwlog_graph::lowering::Visit]
-    Source: 'graph/src/lowering.rs', lines 55:0-60:1 -/
+    Source: 'graph/src/lowering.rs', lines 120:0-125:1 -/
 @[discriminant isize]
 inductive lowering.Visit where
 | Empty : lowering.Visit

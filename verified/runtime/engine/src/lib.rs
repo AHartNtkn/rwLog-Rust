@@ -28,9 +28,11 @@ pub fn start(
     query: Expr,
     validation_budget: ValidationBudget,
 ) -> Result<Query, ValidationError> {
-    let sorts = validation::validate(&program, &query, validation_budget)?;
+    validation::validate_structure(&program, &query)?;
+    let plan = Plan::compile(program, query);
+    let sorts = validation::prepare_sorts(&plan, validation_budget)?;
     Ok(Query {
-        engine: Engine::new(Plan::compile(program, query), sorts),
+        engine: Engine::new(plan, sorts),
     })
 }
 

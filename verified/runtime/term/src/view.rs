@@ -52,12 +52,12 @@ pub fn read(nodes: &[Node], handle: View, width: usize) -> Result<Head, Error> {
     }
 }
 
-pub(crate) enum Hop {
+pub enum Hop {
     Ready(Head),
     Link(View),
 }
 
-pub(crate) fn hop(nodes: &[Node], bindings: &[Option<View>], handle: View) -> Result<Hop, Error> {
+pub fn hop(nodes: &[Node], bindings: &[Option<View>], handle: View) -> Result<Hop, Error> {
     match read(nodes, handle, bindings.len())? {
         Head::Var(slot) => match bindings.get(slot) {
             Some(&Some(next)) => Ok(Hop::Link(next)),
@@ -98,4 +98,34 @@ pub fn resolve(
         }
     }
     outcome
+}
+
+/// Check the node returned by an arena lookup or append. Applications
+/// must point to older handles, including when the descriptor exists.
+pub fn checks_interned(nodes: &[Node], id: TermId, requested: Node) -> bool {
+    match (nodes.get(id), requested) {
+        (Some(&Node::Var(found)), Node::Var(slot)) => found == slot,
+        (Some(&Node::Sym(found)), Node::Sym(symbol)) => found == symbol,
+        (Some(&Node::App(found_left, found_right)), Node::App(left, right)) => {
+            found_left == left && found_right == right && left < id && right < id
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_intern_results_keep_exact_descriptors_and_older_children() {
+        let rows = [Node::Var(4), Node::App(0, 0), Node::App(2, 0), Node::Sym(5)];
+        assert!(checks_interned(&rows, 0, Node::Var(4)));
+        assert!(!checks_interned(&rows, 0, Node::Var(5)));
+        assert!(checks_interned(&rows, 1, Node::App(0, 0)));
+        assert!(!checks_interned(&rows, 1, Node::App(0, 3)));
+        assert!(!checks_interned(&rows, 2, Node::App(2, 0)));
+        assert!(checks_interned(&rows, 3, Node::Sym(5)));
+        assert!(!checks_interned(&rows, 4, Node::Sym(5)));
+    }
 }

@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use rwlog_term::{Node, TermId};
 
+use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::lowering::{
-    emit, emit_span, patch_call, schedule_expr, span_slots, ExprJob, Visit, EMPTY,
+    compile_term, emit, emit_span, patch_call, schedule_expr, span_slots, ExprJob, TermSink, Visit,
+    EMPTY,
 };
-use crate::{Arena, Expr, SourceProgram, SourceSortDef, SourceTerm, Span, SymbolId};
+use crate::{Arena, Expr, GroundKey, SourceProgram, SourceSortDef, Span, SymbolId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
@@ -48,12 +50,29 @@ pub struct Plan {
     pub arena: Arena,
     pub sorts: Vec<(SymbolId, SortDef)>,
     join_slots: HashMap<usize, usize>,
+    mandatory: Vec<Option<GroundKey>>,
+    slots: Vec<Slots>,
 }
 
 impl Plan {
     /// Choose a source boundary slot for indexing a conjunction's candidates.
     pub fn join_slot(&self, node: usize) -> Option<usize> {
         self.join_slots.get(&node).copied()
+    }
+
+    /// Ground bindings implied by every answer. None certifies emptiness.
+    pub fn mandatory(&self, node: usize) -> Option<GroundKey> {
+        if self.nodes.len() == self.mandatory.len() {
+            self.mandatory.get(node).copied().flatten()
+        } else {
+            Some(GroundKey::default())
+        }
+    }
+
+    pub fn relevant_facts(&self, node: usize, facts: GroundKey) -> GroundKey {
+        self.slots
+            .get(node)
+            .map_or(facts, |slots| slots.filter_facts(facts))
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -65,6 +84,7 @@ impl Plan {
             nodes: vec![Instruction::Empty],
             calls: Vec::new(),
             join_slots: HashMap::new(),
+            span_ports: HashMap::new(),
         };
         let sorts = sorts
             .into_iter()
@@ -85,14 +105,110 @@ impl Plan {
                 "only call instructions record a fixup"
             );
         }
+        let term_slots = term_slots(&compiler.arena);
+        let slots = node_slots(&compiler.nodes, &term_slots, &compiler.span_ports);
+        let mandatory = mandatory_pass(&compiler.arena, &compiler.nodes, &term_slots, None);
+        let mandatory = mandatory_pass(
+            &compiler.arena,
+            &compiler.nodes,
+            &term_slots,
+            Some(&mandatory),
+        );
         Self {
             nodes: compiler.nodes,
             root,
             arena: compiler.arena,
             sorts,
             join_slots: compiler.join_slots,
+            mandatory,
+            slots,
         }
     }
+}
+
+/// A structural pass may consult the previous call-blind pass. This yields
+/// ground facts from named bodies without doing a recursive static analysis.
+fn mandatory_pass(
+    arena: &Arena,
+    nodes: &[Instruction],
+    term_slots: &[Slots],
+    call_blind: Option<&[Option<GroundKey>]>,
+) -> Vec<Option<GroundKey>> {
+    let mut facts: Vec<Option<GroundKey>> = Vec::with_capacity(nodes.len());
+    for &instruction in nodes {
+        let inferred = match instruction {
+            Instruction::Empty => None,
+            Instruction::Unit | Instruction::Domain(_) => Some(GroundKey::default()),
+            Instruction::Equation(left, right) => {
+                let left_ground = term_slots[left].is_ground();
+                let right_ground = term_slots[right].is_ground();
+                match (arena.nodes()[left], arena.nodes()[right]) {
+                    (Node::Var(slot), _) if right_ground => Some(GroundKey::one(slot, right)),
+                    (_, Node::Var(slot)) if left_ground => Some(GroundKey::one(slot, left)),
+                    _ if left_ground && right_ground && left != right => None,
+                    _ => Some(GroundKey::default()),
+                }
+            }
+            Instruction::Choice { left, right } => match (facts[left], facts[right]) {
+                (Some(left), Some(right)) => Some(common(left, right)),
+                (first, second) => first.or(second),
+            },
+            Instruction::Both { left, right } => {
+                facts[left].and_then(|left| facts[right].and_then(|right| narrow(left, right)))
+            }
+            Instruction::Hide { count, body } => {
+                facts[body].map(|body| out_of_hidden_body(body, count))
+            }
+            Instruction::Call {
+                target,
+                left,
+                right,
+            } => match call_blind {
+                Some(facts) => facts[target].and_then(|body| out_of_call(body, left, right)),
+                None => Some(GroundKey::default()),
+            },
+        };
+        facts.push(inferred);
+    }
+    facts
+}
+
+fn term_slots(arena: &Arena) -> Vec<Slots> {
+    let mut slots: Vec<Slots> = Vec::with_capacity(arena.nodes().len());
+    for &node in arena.nodes() {
+        let used = match node {
+            Node::Var(slot) => Slots::one(slot),
+            Node::Sym(_) => Slots::EMPTY,
+            Node::App(left, right) => slots[left].union(slots[right]),
+        };
+        slots.push(used);
+    }
+    slots
+}
+
+fn node_slots(
+    nodes: &[Instruction],
+    term_slots: &[Slots],
+    span_ports: &HashMap<usize, (usize, usize)>,
+) -> Vec<Slots> {
+    let mut slots: Vec<Slots> = Vec::with_capacity(nodes.len());
+    for (pc, &instruction) in nodes.iter().enumerate() {
+        let used = match instruction {
+            Instruction::Empty | Instruction::Unit => Slots::EMPTY,
+            Instruction::Equation(left, right) => term_slots[left].union(term_slots[right]),
+            Instruction::Domain(term) => term_slots[term],
+            Instruction::Call { left, right, .. } => Slots::one(left).union(Slots::one(right)),
+            Instruction::Choice { left, right } | Instruction::Both { left, right } => {
+                slots[left].union(slots[right])
+            }
+            Instruction::Hide { count, body } => match span_ports.get(&pc) {
+                Some(&(left, right)) => Slots::one(left).union(Slots::one(right)),
+                None => slots[body].out_of_hidden_body(count),
+            },
+        };
+        slots.push(used);
+    }
+    slots
 }
 
 struct Compiler {
@@ -100,11 +216,29 @@ struct Compiler {
     nodes: Vec<Instruction>,
     calls: Vec<(usize, String)>,
     join_slots: HashMap<usize, usize>,
+    span_ports: HashMap<usize, (usize, usize)>,
 }
 
-enum TermJob {
-    Visit(SourceTerm),
-    App,
+struct TermScope<'a> {
+    arena: &'a mut Arena,
+    locals: HashMap<usize, usize>,
+}
+
+impl TermSink for TermScope<'_> {
+    fn variable(&mut self, index: usize) -> TermId {
+        let next = self.locals.len();
+        let slot = *self.locals.entry(index).or_insert(next);
+        self.arena.intern(Node::Var(slot))
+    }
+
+    fn symbol(&mut self, name: String) -> TermId {
+        let symbol = self.arena.intern_symbol(&name);
+        self.arena.intern(Node::Sym(symbol))
+    }
+
+    fn application(&mut self, function: TermId, argument: TermId) -> TermId {
+        self.arena.intern(Node::App(function, argument))
+    }
 }
 
 impl Compiler {
@@ -156,55 +290,31 @@ impl Compiler {
     }
 
     fn span(&mut self, span: Span, left: usize, right: usize) -> usize {
-        let mut locals = HashMap::new();
-        let left_pattern = self.term(span.l, &mut locals);
-        let right_pattern = self.term(span.r, &mut locals);
+        let mut scope = TermScope {
+            arena: &mut self.arena,
+            locals: HashMap::new(),
+        };
+        let left_pattern = compile_term(&mut scope, span.l);
+        let right_pattern = compile_term(&mut scope, span.r);
         let constraints: Vec<_> = span
             .c
             .into_iter()
-            .map(|term| self.term(term, &mut locals))
+            .map(|term| compile_term(&mut scope, term))
             .collect();
-        let count = locals.len();
+        let count = scope.locals.len();
 
-        let (left, right) = span_slots(left, right, count);
-        let left_slot = self.arena.intern(Node::Var(left));
-        let right_slot = self.arena.intern(Node::Var(right));
-        emit_span(
+        let (scoped_left, scoped_right) = span_slots(left, right, count);
+        let left_slot = self.arena.intern(Node::Var(scoped_left));
+        let right_slot = self.arena.intern(Node::Var(scoped_right));
+        let root = emit_span(
             &mut self.nodes,
             (left_slot, left_pattern),
             (right_slot, right_pattern),
             &constraints,
             count,
-        )
-    }
-
-    fn term(&mut self, term: SourceTerm, locals: &mut HashMap<usize, usize>) -> TermId {
-        let mut jobs = vec![TermJob::Visit(term)];
-        let mut results = Vec::new();
-        while let Some(job) = jobs.pop() {
-            let node = match job {
-                TermJob::Visit(SourceTerm::Var(index)) => {
-                    let next = locals.len();
-                    Node::Var(*locals.entry(index).or_insert(next))
-                }
-                TermJob::Visit(SourceTerm::Sym(name)) => Node::Sym(self.arena.intern_symbol(&name)),
-                TermJob::Visit(SourceTerm::App(function, argument)) => {
-                    jobs.extend([
-                        TermJob::App,
-                        TermJob::Visit(*argument),
-                        TermJob::Visit(*function),
-                    ]);
-                    continue;
-                }
-                TermJob::App => {
-                    let argument = results.pop().expect("compiled argument");
-                    let function = results.pop().expect("compiled function");
-                    Node::App(function, argument)
-                }
-            };
-            results.push(self.arena.intern(node));
-        }
-        results.pop().expect("compiled term")
+        );
+        self.span_ports.insert(root, (left, right));
+        root
     }
 
     fn sort(&mut self, sort: SourceSortDef) -> SortDef {
@@ -235,6 +345,43 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SourceTerm;
+
+    #[test]
+    fn deeply_nested_terms_are_compiled_without_recursive_ownership() {
+        let depth = 8192;
+        let mut pattern = SourceTerm::Var(usize::MAX);
+        for _ in 0..depth {
+            pattern = SourceTerm::App(Box::new(SourceTerm::Sym("f".into())), Box::new(pattern));
+        }
+        let plan = Plan::compile(
+            SourceProgram::default(),
+            Expr::Span(Span {
+                l: pattern,
+                r: SourceTerm::Var(usize::MAX),
+                c: vec![],
+            }),
+        );
+        let Instruction::Hide { count: 1, body } = plan.nodes[plan.root] else {
+            panic!("the shared source variable should occupy one dense slot");
+        };
+        let Instruction::Both { left, .. } = plan.nodes[body] else {
+            panic!("expected the endpoint equations");
+        };
+        let Instruction::Equation(_, mut term) = plan.nodes[left] else {
+            panic!("expected the left endpoint pattern");
+        };
+        let nodes = plan.arena.nodes();
+        let symbol = plan.arena.symbol_id("f").unwrap();
+        for _ in 0..depth {
+            let Node::App(function, argument) = nodes[term] else {
+                panic!("expected another application");
+            };
+            assert_eq!(nodes[function], Node::Sym(symbol));
+            term = argument;
+        }
+        assert_eq!(nodes[term], Node::Var(0));
+    }
 
     #[test]
     fn recursive_calls_resolve_to_ordered_definition_roots() {

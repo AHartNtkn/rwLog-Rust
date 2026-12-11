@@ -21,6 +21,204 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
+    Source: 'graph/src/demand.rs', lines 24:4-36:5 -/
+def demand.GroundKey.get
+  (self : demand.GroundKey) (slot : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match self.first with
+  | none =>
+    match self.second with
+    | none => ok none
+    | some p =>
+      let (index, term) := p
+      if slot = index
+      then ok (some term)
+      else ok none
+  | some p =>
+    let (index, term) := p
+    if slot = index
+    then ok (some term)
+    else
+      match self.second with
+      | none => ok none
+      | some p1 =>
+        let (index1, term1) := p1
+        if slot = index1
+        then ok (some term1)
+        else ok none
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
+    Source: 'graph/src/demand.rs', lines 38:4-43:5 -/
+def demand.GroundKey.one
+  (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
+  ok { first := (some (slot, term)), second := none }
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::compact]:
+    Source: 'graph/src/demand.rs', lines 45:4-53:5 -/
+def demand.GroundKey.compact
+  (first : Option (Std.Usize × Std.Usize))
+  (second : Option (Std.Usize × Std.Usize)) :
+  Result demand.GroundKey
+  := do
+  match first with
+  | none => ok { first := second, second := none }
+  | some _ => ok { first, second }
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
+    Source: 'graph/src/demand.rs', lines 55:4-74:5 -/
+def demand.GroundKey.add
+  (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
+  Result (Option demand.GroundKey)
+  := do
+  match fact with
+  | none => ok (some self)
+  | some p =>
+    let (slot, term) := p
+    let o ← demand.GroundKey.get self slot
+    match o with
+    | none =>
+      match self.first with
+      | none => let gk ← demand.GroundKey.one slot term
+                ok (some gk)
+      | some p1 =>
+        match self.second with
+        | none =>
+          let (previous, _) := p1
+          if slot < previous
+          then ok (some { first := fact, second := self.first })
+          else ok (some { self with second := fact })
+        | some _ => ok (some self)
+    | some current => if current = term
+                      then ok (some self)
+                      else ok none
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shared_at]:
+    Source: 'graph/src/demand.rs', lines 76:4-84:5 -/
+def demand.GroundKey.shared_at
+  (self : demand.GroundKey) (cell : Option (Std.Usize × Std.Usize)) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match cell with
+  | none => ok none
+  | some p =>
+    let (slot, term) := p
+    let o ← demand.GroundKey.get self slot
+    match o with
+    | none => ok none
+    | some existing => if existing = term
+                       then ok cell
+                       else ok none
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shifted]:
+    Source: 'graph/src/demand.rs', lines 86:4-94:5 -/
+def demand.GroundKey.shifted
+  (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
+  Result (Option (Option (Std.Usize × Std.Usize)))
+  := do
+  match cell with
+  | none => ok (some none)
+  | some p =>
+    let (slot, term) := p
+    let o ← lift (Usize.checked_add slot count)
+    match o with
+    | none => ok none
+    | some outer => ok (some (some (outer, term)))
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::unshifted]:
+    Source: 'graph/src/demand.rs', lines 96:4-104:5 -/
+def demand.GroundKey.unshifted
+  (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match cell with
+  | none => ok none
+  | some p =>
+    let (slot, term) := p
+    let o ← lift (Usize.checked_sub slot count)
+    match o with
+    | none => ok none
+    | some outer => ok (some (outer, term))
+
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
+    Source: 'graph/src/demand.rs', lines 106:4-111:5 -/
+def demand.GroundKey.at_port
+  (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ← demand.GroundKey.get self slot
+  match o with
+  | none => ok none
+  | some term => ok (some (port, term))
+
+/-- [rwlog_graph::demand::narrow]:
+    Source: 'graph/src/demand.rs', lines 116:0-121:1
+    Visibility: public -/
+def demand.narrow
+  (key : demand.GroundKey) (facts : demand.GroundKey) :
+  Result (Option demand.GroundKey)
+  := do
+  let o ← demand.GroundKey.add key facts.first
+  match o with
+  | none => ok none
+  | some first => demand.GroundKey.add first facts.second
+
+/-- [rwlog_graph::demand::common]:
+    Source: 'graph/src/demand.rs', lines 123:0-125:1 -/
+def demand.common
+  (key : demand.GroundKey) (other : demand.GroundKey) :
+  Result demand.GroundKey
+  := do
+  let o ← demand.GroundKey.shared_at other key.first
+  let o1 ← demand.GroundKey.shared_at other key.second
+  demand.GroundKey.compact o o1
+
+/-- [rwlog_graph::demand::into_hidden_body]:
+    Source: 'graph/src/demand.rs', lines 128:0-136:1
+    Visibility: public -/
+def demand.into_hidden_body
+  (key : demand.GroundKey) (count : Std.Usize) :
+  Result (Option demand.GroundKey)
+  := do
+  let o ← demand.GroundKey.shifted key.first count
+  match o with
+  | none => ok none
+  | some first =>
+    let o1 ← demand.GroundKey.shifted key.second count
+    match o1 with
+    | none => ok none
+    | some second => ok (some { first, second })
+
+/-- [rwlog_graph::demand::out_of_hidden_body]:
+    Source: 'graph/src/demand.rs', lines 139:0-144:1 -/
+def demand.out_of_hidden_body
+  (key : demand.GroundKey) (count : Std.Usize) : Result demand.GroundKey := do
+  let o ← demand.GroundKey.unshifted key.first count
+  let o1 ← demand.GroundKey.unshifted key.second count
+  demand.GroundKey.compact o o1
+
+/-- [rwlog_graph::demand::into_call]:
+    Source: 'graph/src/demand.rs', lines 147:0-149:1
+    Visibility: public -/
+def demand.into_call
+  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
+  Result demand.GroundKey
+  := do
+  let o ← demand.GroundKey.at_port key left 0#usize
+  let o1 ← demand.GroundKey.at_port key right 1#usize
+  demand.GroundKey.compact o o1
+
+/-- [rwlog_graph::demand::out_of_call]:
+    Source: 'graph/src/demand.rs', lines 151:0-158:1 -/
+def demand.out_of_call
+  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
+  Result (Option demand.GroundKey)
+  := do
+  let first ← demand.GroundKey.at_port key 0#usize left
+  let o ← demand.GroundKey.at_port key 1#usize right
+  demand.GroundKey.add { first, second := none } o
+
 /-- [rwlog_graph::lowering::EMPTY]
     Source: 'graph/src/lowering.rs', lines 5:0-5:34 -/
 @[global_simps, irreducible] def lowering.EMPTY : Std.Usize := 0#usize
@@ -28,15 +226,124 @@ namespace rwlog_graph
 /-- [rwlog_graph::lowering::emit]:
     Source: 'graph/src/lowering.rs', lines 7:0-11:1 -/
 def lowering.emit
-  (nodes : alloc.vec.Vec plan.Instruction) (instruction : plan.Instruction) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  {T : Type _} (nodes : alloc.vec.Vec T) (instruction : T) :
+  Result (Std.Usize × (alloc.vec.Vec T))
   := do
   let index := alloc.vec.Vec.len nodes
   let nodes1 ← alloc.vec.Vec.push nodes instruction
   ok (index, nodes1)
 
+/-- [rwlog_graph::lowering::stack_push]:
+    Source: 'graph/src/lowering.rs', lines 30:0-37:1 -/
+def lowering.stack_push
+  {T : Type _} (stack : lowering.Stack T) (value : T) :
+  Result (lowering.Stack T)
+  := do
+  let i := alloc.vec.Vec.len stack.slots
+  let v ←
+    if stack.used = i
+    then alloc.vec.Vec.push stack.slots (some value)
+    else
+      do
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          T)) stack.slots stack.used
+      ok (index_mut_back (some value))
+  let i1 ← stack.used + 1#usize
+  ok { slots := v, used := i1 }
+
+/-- [rwlog_graph::lowering::stack_pop]:
+    Source: 'graph/src/lowering.rs', lines 39:0-45:1 -/
+def lowering.stack_pop
+  {T : Type _} (stack : lowering.Stack T) :
+  Result ((Option T) × (lowering.Stack T))
+  := do
+  if stack.used = 0#usize
+  then ok (none, stack)
+  else
+    let i ← stack.used - 1#usize
+    let (o, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        T)) stack.slots i
+    let (o1, o2) := core.mem.replace o none
+    let v := index_mut_back o2
+    ok (o1, { slots := v, used := i })
+
+/-- [rwlog_graph::lowering::compile_term]: loop body 0:
+    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
+@[rust_loop_body]
+def lowering.compile_term_loop.body
+  {S : Type _} (TermSinkInst : lowering.TermSink S)
+  (jobs : lowering.Stack lowering.TermJob) (sink : S)
+  (results : lowering.Stack Std.Usize) :
+  Result (ControlFlow ((lowering.Stack lowering.TermJob) × S ×
+    (lowering.Stack Std.Usize)) (S × (lowering.Stack Std.Usize)))
+  := do
+  let (o, jobs1) ← lowering.stack_pop jobs
+  match o with
+  | none => ok (done (sink, results))
+  | some job =>
+    match job with
+    | lowering.TermJob.Visit st =>
+      match st with
+      | source.SourceTerm.Var index =>
+        let (i, sink1) ← TermSinkInst.«variable» sink index
+        let results1 ← lowering.stack_push results i
+        ok (cont (jobs1, sink1, results1))
+      | source.SourceTerm.Sym «name» =>
+        let (i, sink1) ← TermSinkInst.symbol sink «name»
+        let results1 ← lowering.stack_push results i
+        ok (cont (jobs1, sink1, results1))
+      | source.SourceTerm.App function argument =>
+        let jobs2 ← lowering.stack_push jobs1 lowering.TermJob.App
+        let jobs3 ←
+          lowering.stack_push jobs2 (lowering.TermJob.Visit argument)
+        let jobs4 ←
+          lowering.stack_push jobs3 (lowering.TermJob.Visit function)
+        ok (cont (jobs4, sink, results))
+    | lowering.TermJob.App =>
+      let (o1, results1) ← lowering.stack_pop results
+      let argument ← core.option.Option.expect o1 (toStr "compiled argument")
+      let (o2, results2) ← lowering.stack_pop results1
+      let function ← core.option.Option.expect o2 (toStr "compiled function")
+      let (i, sink1) ← TermSinkInst.application sink function argument
+      let results3 ← lowering.stack_push results2 i
+      ok (cont (jobs1, sink1, results3))
+
+/-- [rwlog_graph::lowering::compile_term]: loop 0:
+    Source: 'graph/src/lowering.rs', lines 57:4-74:5 -/
+@[rust_loop]
+def lowering.compile_term_loop
+  {S : Type _} (TermSinkInst : lowering.TermSink S)
+  (jobs : lowering.Stack lowering.TermJob) (sink : S)
+  (results : lowering.Stack Std.Usize) :
+  Result (S × (lowering.Stack Std.Usize))
+  := do
+  loop
+    (fun (jobs1, sink1, results1) => lowering.compile_term_loop.body
+      TermSinkInst jobs1 sink1 results1)
+    (jobs, sink, results)
+
+/-- [rwlog_graph::lowering::compile_term]:
+    Source: 'graph/src/lowering.rs', lines 47:0-76:1 -/
+def lowering.compile_term
+  {S : Type _} (TermSinkInst : lowering.TermSink S) (sink : S)
+  (term : source.SourceTerm) :
+  Result (Std.Usize × S)
+  := do
+  let jobs ←
+    lowering.stack_push
+      { slots := (alloc.vec.Vec.new (Option lowering.TermJob)), used := 0#usize
+      } (lowering.TermJob.Visit term)
+  let (sink1, results) ←
+    lowering.compile_term_loop TermSinkInst jobs sink
+      { slots := (alloc.vec.Vec.new (Option Std.Usize)), used := 0#usize }
+  let (o, _) ← lowering.stack_pop results
+  let i ← core.option.Option.expect o (toStr "compiled term")
+  ok (i, sink1)
+
 /-- [rwlog_graph::lowering::composition_slots]:
-    Source: 'graph/src/lowering.rs', lines 13:0-15:1 -/
+    Source: 'graph/src/lowering.rs', lines 78:0-80:1 -/
 def lowering.composition_slots
   (left : Std.Usize) (right : Std.Usize) :
   Result ((Std.Usize × Std.Usize) × (Std.Usize × Std.Usize))
@@ -46,7 +353,7 @@ def lowering.composition_slots
   ok ((i, 0#usize), (0#usize, i1))
 
 /-- [rwlog_graph::lowering::span_slots]:
-    Source: 'graph/src/lowering.rs', lines 17:0-19:1 -/
+    Source: 'graph/src/lowering.rs', lines 82:0-84:1 -/
 def lowering.span_slots
   (left : Std.Usize) (right : Std.Usize) (locals : Std.Usize) :
   Result (Std.Usize × Std.Usize)
@@ -56,7 +363,7 @@ def lowering.span_slots
   ok (i, i1)
 
 /-- [rwlog_graph::lowering::resolved_call]:
-    Source: 'graph/src/lowering.rs', lines 21:0-31:1 -/
+    Source: 'graph/src/lowering.rs', lines 86:0-96:1 -/
 def lowering.resolved_call
   (target : Option Std.Usize) (left : Std.Usize) (right : Std.Usize) :
   Result plan.Instruction
@@ -66,7 +373,7 @@ def lowering.resolved_call
   | some address => ok (plan.Instruction.Call address left right)
 
 /-- [rwlog_graph::lowering::patch_call]:
-    Source: 'graph/src/lowering.rs', lines 33:0-46:1 -/
+    Source: 'graph/src/lowering.rs', lines 98:0-111:1 -/
 def lowering.patch_call
   (nodes : alloc.vec.Vec plan.Instruction) (index : Std.Usize)
   (target : Option Std.Usize) :
@@ -103,7 +410,7 @@ def lowering.patch_call
     ok (false, nodes1)
 
 /-- [rwlog_graph::lowering::schedule_expr]:
-    Source: 'graph/src/lowering.rs', lines 62:0-97:1 -/
+    Source: 'graph/src/lowering.rs', lines 127:0-162:1 -/
 def lowering.schedule_expr
   (jobs : alloc.vec.Vec lowering.ExprJob) (expr : source.Expr)
   (left : Std.Usize) (right : Std.Usize) :
@@ -143,7 +450,7 @@ def lowering.schedule_expr
   | source.Expr.Call «name» => ok (lowering.Visit.Call «name», jobs)
 
 /-- [rwlog_graph::lowering::emit_span]: loop body 0:
-    Source: 'graph/src/lowering.rs', lines 110:4-120:5 -/
+    Source: 'graph/src/lowering.rs', lines 175:4-185:5 -/
 @[rust_loop_body]
 def lowering.emit_span_loop.body
   (constraints : Slice Std.Usize) (nodes : alloc.vec.Vec plan.Instruction)
@@ -162,7 +469,7 @@ def lowering.emit_span_loop.body
   else ok (done (nodes, tail))
 
 /-- [rwlog_graph::lowering::emit_span]: loop 0:
-    Source: 'graph/src/lowering.rs', lines 110:4-120:5 -/
+    Source: 'graph/src/lowering.rs', lines 175:4-185:5 -/
 @[rust_loop]
 def lowering.emit_span_loop
   (nodes : alloc.vec.Vec plan.Instruction) (constraints : Slice Std.Usize)
@@ -175,7 +482,7 @@ def lowering.emit_span_loop
     (nodes, tail, remaining)
 
 /-- [rwlog_graph::lowering::emit_span]:
-    Source: 'graph/src/lowering.rs', lines 99:0-136:1 -/
+    Source: 'graph/src/lowering.rs', lines 164:0-201:1 -/
 def lowering.emit_span
   (nodes : alloc.vec.Vec plan.Instruction) (left : (Std.Usize × Std.Usize))
   (right : (Std.Usize × Std.Usize)) (constraints : Slice Std.Usize)

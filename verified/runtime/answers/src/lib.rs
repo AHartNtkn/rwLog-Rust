@@ -1,9 +1,13 @@
 //! Projected symbolic answers over one engine-owned term arena.
 
 mod columns;
+mod readback;
 
 use rwlog_graph::Arena;
-use rwlog_term::{read, Bindings, Equation, Head, Node, Status, TermId, Unification, View};
+use rwlog_term::{
+    checks_interned, hop as term_hop, read, Bindings, Equation, Head, Hop, Node, Status, TermId,
+    Unification, View,
+};
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
@@ -69,32 +73,34 @@ enum Scope {
 }
 
 impl Scope {
-    fn read(&self, arena: &Arena, view: View) -> Result<Head, AnswerError> {
+    fn hop(&self, arena: &Arena, view: View) -> Result<Hop, AnswerError> {
         match self {
             Self::Bound(bindings) => {
-                read(arena.nodes(), view, bindings.len()).map_err(|_| AnswerError::Malformed)
+                term_hop(arena.nodes(), bindings, view).map_err(|_| AnswerError::Malformed)
             }
-            Self::Unbound(width) => {
-                read(arena.nodes(), view, *width).map_err(|_| AnswerError::Malformed)
-            }
+            Self::Unbound(width) => read(arena.nodes(), view, *width)
+                .map(Hop::Ready)
+                .map_err(|_| AnswerError::Malformed),
             Self::Template => {
                 if view.offset != 0 {
                     return Err(AnswerError::Malformed);
                 }
-                Ok(match arena_node(arena, view.term)? {
+                Ok(Hop::Ready(match arena_node(arena, view.term)? {
                     Node::Var(slot) => Head::Var(slot),
                     Node::Sym(symbol) => Head::Sym(symbol),
                     Node::App(left, right) => Head::App(at(left, 0), at(right, 0)),
-                })
+                }))
             }
         }
     }
+}
 
-    fn linked(&self, variable: usize) -> Option<View> {
-        match self {
-            Self::Bound(bindings) => bindings[variable],
-            Self::Template | Self::Unbound(_) => None,
-        }
+fn intern_checked(arena: &mut Arena, requested: Node) -> Result<TermId, AnswerError> {
+    let id = arena.intern(requested);
+    if checks_interned(arena.nodes(), id, requested) {
+        Ok(id)
+    } else {
+        Err(AnswerError::Malformed)
     }
 }
 
@@ -132,14 +138,16 @@ impl Reifier {
     }
 
     fn variable(&mut self, variable: usize, arena: &mut Arena) -> Result<TermId, AnswerError> {
-        let local = if let Some(&dense) = self.variables.get(&variable) {
-            dense
-        } else {
-            let dense = self.variables.len();
-            insert(&mut self.variables, variable, dense)?;
-            dense
+        let previous = self.variables.get(&variable).copied();
+        let local = match readback::alpha(previous, self.variables.len()) {
+            readback::Alpha::Retained(slot) => slot,
+            readback::Alpha::Fresh(slot) => {
+                insert(&mut self.variables, variable, slot)?;
+                slot
+            }
+            readback::Alpha::Invalid => return Err(AnswerError::Malformed),
         };
-        Ok(arena.intern(Node::Var(local)))
+        intern_checked(arena, Node::Var(local))
     }
 
     fn recall(&self, view: View) -> Result<TermId, AnswerError> {
@@ -177,23 +185,22 @@ impl Reifier {
                 if let Some(&cached) = self.nodes.get(&cursor) {
                     insert(&mut self.nodes, original, cached)?;
                 } else {
-                    match self.scope.read(arena, cursor)? {
-                        Head::Var(variable) => {
-                            if let Some(next) = self.scope.linked(variable) {
-                                push(
-                                    &mut self.pending,
-                                    Visit::Follow {
-                                        original,
-                                        cursor: next,
-                                    },
-                                )?;
-                            } else {
-                                let local = self.variable(variable, arena)?;
-                                self.save(original, cursor, local)?;
-                            }
+                    match self.scope.hop(arena, cursor)? {
+                        Hop::Link(next) => {
+                            push(
+                                &mut self.pending,
+                                Visit::Follow {
+                                    original,
+                                    cursor: next,
+                                },
+                            )?;
                         }
-                        Head::Sym(_) => self.save(original, cursor, cursor.term)?,
-                        Head::App(left, right) => {
+                        Hop::Ready(Head::Var(variable)) => {
+                            let local = self.variable(variable, arena)?;
+                            self.save(original, cursor, local)?;
+                        }
+                        Hop::Ready(Head::Sym(_)) => self.save(original, cursor, cursor.term)?,
+                        Hop::Ready(Head::App(left, right)) => {
                             push(
                                 &mut self.pending,
                                 Visit::Exit {
@@ -217,7 +224,7 @@ impl Reifier {
             } => {
                 let left = self.recall(left)?;
                 let right = self.recall(right)?;
-                let term = arena.intern(Node::App(left, right));
+                let term = intern_checked(arena, Node::App(left, right))?;
                 self.save(original, resolved, term)?;
             }
         }

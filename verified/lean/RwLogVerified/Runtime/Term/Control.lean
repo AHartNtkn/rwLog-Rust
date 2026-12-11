@@ -48,13 +48,14 @@ def StatusAt (status : Status) (phase : Phase) (work : Usize) : Prop :=
   | .Done finished => status = finished
   | _ => status = .Paused ∧ work.val = 0
 
-private def Progress (valid : KernelState → Prop) (transition : KernelState → KernelState → Prop)
+private def Progress (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
     (start after : KernelState) (work remaining : Usize) : Prop :=
-  ∃ used, valid after ∧ Trace transition start used after ∧ used + remaining.val = work.val
+  ∃ used, valid after remaining ∧ Trace transition start used after ∧ used + remaining.val = work.val
 
-private theorem resume_loop_spec (valid : KernelState → Prop) (transition : KernelState → KernelState → Prop)
-    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start)
-    (each : ∀ state, valid state → state.step nodes ⦃ after => valid after ∧ transition state after ⦄) :
+private theorem resume_loop_spec (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
+    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start work)
+    (each : ∀ state available remaining, remaining.val + 1 = available.val → valid state available →
+      state.step nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
     unify.Unification.resume_loop start nodes work ⦃ bindings pending occurs phase remaining =>
       Progress valid transition start ⟨bindings, pending, occurs, phase⟩ work remaining ∧ Stopped phase remaining ⦄ := by
   rw [unify.Unification.resume_loop]
@@ -82,19 +83,29 @@ private theorem resume_loop_spec (valid : KernelState → Prop) (transition : Ke
       | true =>
         simp only [ite_true]
         have used := consumed rfl
-        step with each current represented as ⟨next, warranted, edge⟩
+        step with each current available left used represented as ⟨next, warranted, edge⟩
         exact ⟨⟨spent + 1, warranted, .extend past edge, by omega⟩, by omega⟩
   · exact ⟨0, initial, .root, by simp⟩
+
+theorem resume_budget_spec (valid : KernelState → Usize → Prop) (transition : KernelState → KernelState → Prop)
+    (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start work)
+    (each : ∀ state available remaining, remaining.val + 1 = available.val → valid state available →
+      state.step nodes ⦃ after => valid after remaining ∧ transition state after ⦄) :
+    start.resume nodes work ⦃ status after remaining =>
+      (∃ used, valid after remaining ∧ Trace transition start used after ∧ used + remaining.val = work.val) ∧
+        StatusAt status after.phase remaining ⦄ := by
+  rw [unify.Unification.resume]
+  step with resume_loop_spec valid transition nodes start work initial each
+    as ⟨bindings, pending, occurs, phase, remaining, taken, stopped⟩
+  cases phase <;> exact (WP.spec_ok _).mpr ⟨taken, by first | exact rfl | exact ⟨rfl, stopped⟩⟩
 
 theorem resume_spec (valid : KernelState → Prop) (transition : KernelState → KernelState → Prop)
     (nodes : Slice Node) (start : KernelState) (work : Usize) (initial : valid start)
     (each : ∀ state, valid state → state.step nodes ⦃ after => valid after ∧ transition state after ⦄) :
     start.resume nodes work ⦃ status after remaining =>
       (∃ used, valid after ∧ Trace transition start used after ∧ used + remaining.val = work.val) ∧
-        StatusAt status after.phase remaining ⦄ := by
-  rw [unify.Unification.resume]
-  step with resume_loop_spec valid transition nodes start work initial each
-    as ⟨bindings, pending, occurs, phase, remaining, taken, stopped⟩
-  cases phase <;> exact (WP.spec_ok _).mpr ⟨taken, by first | exact rfl | exact ⟨rfl, stopped⟩⟩
+        StatusAt status after.phase remaining ⦄ :=
+  resume_budget_spec (fun state _ => valid state) transition nodes start work initial
+    (fun state _ _ _ known => each state known)
 
 end RwLogVerified.Runtime.Term

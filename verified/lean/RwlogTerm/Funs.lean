@@ -176,7 +176,8 @@ def view.read
       else ok (core.result.Result.Err view.Error.Malformed)
 
 /-- [rwlog_term::view::hop]:
-    Source: 'term/src/view.rs', lines 60:0-69:1 -/
+    Source: 'term/src/view.rs', lines 60:0-69:1
+    Visibility: public -/
 def view.hop
   (nodes : Slice view.Node) (bindings : Slice (Option view.View))
   (handle : view.View) :
@@ -475,5 +476,43 @@ def view.resolve
   Result ((core.result.Result view.View view.Error) × Std.Usize)
   := do
   view.resolve_loop nodes bindings handle work
+
+/-- [rwlog_term::view::checks_interned]:
+    Source: 'term/src/view.rs', lines 105:0-114:1
+    Visibility: public -/
+def view.checks_interned
+  (nodes : Slice view.Node) (id : Std.Usize) (requested : view.Node) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice view.Node)
+      nodes id
+  match o with
+  | none => ok false
+  | some n =>
+    match requested with
+    | view.Node.Var slot =>
+      match n with
+      | view.Node.Var found => ok (found = slot)
+      | view.Node.Sym _ => ok false
+      | view.Node.App _ _ => ok false
+    | view.Node.Sym symbol =>
+      match n with
+      | view.Node.Var _ => ok false
+      | view.Node.Sym found => ok (found = symbol)
+      | view.Node.App _ _ => ok false
+    | view.Node.App left right =>
+      match n with
+      | view.Node.Var _ => ok false
+      | view.Node.Sym _ => ok false
+      | view.Node.App found_left found_right =>
+        if found_left = left
+        then
+          if found_right = right
+          then if left < id
+               then ok (right < id)
+               else ok false
+          else ok false
+        else ok false
 
 end rwlog_term

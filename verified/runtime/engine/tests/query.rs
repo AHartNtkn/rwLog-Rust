@@ -180,6 +180,38 @@ fn nonlinear_recursion_closes_under_connectivity() {
 }
 
 #[test]
+fn a_bound_endpoint_closes_without_searching_the_unrelated_infinite_branch() {
+    let reach = call("reach");
+    let x = SourceTerm::Var(0);
+    let unrelated = Expr::And(
+        Box::new(reach.clone()),
+        Box::new(span(sym("other"), x.clone())),
+    );
+    let body = union(
+        pair("wanted", "done"),
+        union(
+            pair("other", "z"),
+            seq(unrelated, span(x.clone(), app("s", x.clone()))),
+        ),
+    );
+    let program = SourceProgram {
+        defs: vec![("reach".into(), body)],
+        ..SourceProgram::default()
+    };
+    let goal = Expr::And(
+        Box::new(span(x, sym("wanted"))),
+        Box::new(Expr::Conv(Box::new(reach))),
+    );
+
+    let mut query = start(program, goal, Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("done".into(), "wanted".into())])
+    );
+}
+
+#[test]
 fn rejects_undefined_calls_before_opening_the_query() {
     let result = start(
         SourceProgram::default(),
@@ -215,4 +247,25 @@ fn checks_the_fixed_sort_after_another_subdemand_binds_the_argument() {
     finish(&mut query, 1);
     assert_eq!(pairs(&query), BTreeSet::from([("a".into(), "a".into())]));
     assert!(query.answers().iter().all(|row| row.constraints.is_empty()));
+}
+
+#[test]
+fn source_demand_closes_a_false_converse_branch_and_keeps_a_symbolic_answer() {
+    let program = SourceProgram {
+        defs: vec![(
+            "p".into(),
+            union(call("p"), span(sym("a"), app("f", SourceTerm::Var(0)))),
+        )],
+        ..SourceProgram::default()
+    };
+    let reversed = Expr::Conv(Box::new(call("p")));
+    let impossible = Expr::And(Box::new(pair("b", "wrong")), Box::new(reversed));
+    let symbolic = seq(pair("origin", "a"), call("p"));
+    let mut query = start(program, union(impossible, symbolic), Default::default()).unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("origin".into(), "f($0)".into())])
+    );
+    assert_eq!(query.answers().len(), 1);
 }

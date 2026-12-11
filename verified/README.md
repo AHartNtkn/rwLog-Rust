@@ -14,9 +14,11 @@ value. Column and constraint term IDs can be inspected through
 query resumes.
 
 The compiler interns terms and resolves recursive calls on one relational
-graph. A single queue activates demanded nodes, delivers row deltas, pairs
-compatible rows at conjunctions, resumes substitutions and constraints,
-and publishes new rows. `Pending`, `Complete`, and runtime failure are
+graph. A conjunction can infer ground restrictions for either operand. The
+agenda routes those restrictions through calls and scoped nodes, with each
+normalized demand retaining its own answers. One queue delivers row deltas,
+pairs compatible rows, resumes substitutions and constraints, and publishes
+new rows. `Pending`, `Complete`, and runtime failure are
 distinct. Completion returns an empty emission range when no new rows
 were published in that call.
 
@@ -43,7 +45,7 @@ The earlier implementation and its verification are in `rust/` and
 
 ```sh
 cd verified/lean
-lake build --wfail
+lake build --wfail RuntimeAudit RuntimeSortAudit
 ```
 
 With Nix flakes available, run the extraction checks from the repository root.

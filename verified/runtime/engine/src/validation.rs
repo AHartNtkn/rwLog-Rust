@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rwlog_graph::{Arena, Expr, SourceProgram, SourceTerm};
+use rwlog_graph::{Arena, Expr, Plan, SourceProgram, SourceTerm, SymbolId};
 use rwlog_sorts::{
     guard::{self, GuardHeadObservation as Head, GuardRouteDecision as Route},
     sort_automata::{CheckError, Shape},
@@ -110,23 +110,17 @@ impl Work {
     }
 }
 
-fn intern<'a>(symbols: &mut HashMap<&'a str, u32>, text: &'a str) -> Result<u32, ValidationError> {
-    if let Some(code) = symbols.get(text) {
-        return Ok(*code);
+/// A declared symbol keeps its arena ID in the checked sort certificate.
+fn declared_code(arena: &Arena, symbol: SymbolId) -> Result<u32, ValidationError> {
+    let code = u32::try_from(symbol).map_err(|_| ValidationError::SortBudgetExceeded)?;
+    if !arena.contains_symbol(symbol) {
+        return Err(ValidationError::SortCertificateRejected);
     }
-    let code = u32::try_from(symbols.len()).map_err(|_| ValidationError::SortBudgetExceeded)?;
-    symbols.insert(text, code);
     Ok(code)
 }
 
-fn intern_child<'a>(
-    symbols: &mut HashMap<&'a str, u32>,
-    child: &'a Option<String>,
-) -> Result<Option<u32>, ValidationError> {
-    child
-        .as_deref()
-        .map(|text| intern(symbols, text))
-        .transpose()
+fn declared_child(arena: &Arena, child: Option<SymbolId>) -> Result<Option<u32>, ValidationError> {
+    child.map(|symbol| declared_code(arena, symbol)).transpose()
 }
 
 struct SortSource {
@@ -136,34 +130,33 @@ struct SortSource {
     case_count: usize,
     exclusion_count: usize,
     overflow_arity: usize,
-    codes: HashMap<String, u32>,
 }
 
 impl SortSource {
-    fn encode(program: &SourceProgram, work: &mut Work) -> Result<Self, ValidationError> {
-        let mut names = HashMap::new();
+    fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
+        let arena = &plan.arena;
         let mut roots = BTreeSet::new();
         let mut first_name = HashMap::new();
         let mut declarations = Vec::new();
         let mut largest_arity = 0;
         let mut case_count = 0;
         let mut exclusion_count = 0;
-        for (name, source) in &program.sorts {
+        for (name, source) in &plan.sorts {
             work.spend(1)?;
             work.spend(source.cases.len())?;
-            let name = intern(&mut names, name)?;
+            let name = declared_code(arena, *name)?;
             first_name.entry(name).or_insert(declarations.len());
             let mut cases = Vec::new();
             for (constructor, children) in &source.cases {
                 work.spend(children.len())?;
-                let constructor = intern(&mut names, constructor)?;
+                let constructor = declared_code(arena, *constructor)?;
                 roots.insert(constructor);
                 largest_arity = largest_arity.max(children.len());
                 cases.push(Case {
                     constructor,
                     children: children
                         .iter()
-                        .map(|child| intern_child(&mut names, child))
+                        .map(|child| declared_child(arena, *child))
                         .collect::<Result<_, _>>()?,
                 });
             }
@@ -171,7 +164,7 @@ impl SortSource {
                 work.spend(excluded.len())?;
                 let mut keys = Vec::new();
                 for (constructor, arity) in excluded {
-                    let constructor = intern(&mut names, constructor)?;
+                    let constructor = declared_code(arena, *constructor)?;
                     roots.insert(constructor);
                     largest_arity = largest_arity.max(*arity);
                     keys.push((constructor, *arity));
@@ -179,7 +172,7 @@ impl SortSource {
                 exclusion_count += keys.len();
                 Some(DefaultCase {
                     excluded: keys,
-                    child_sort: intern_child(&mut names, child)?,
+                    child_sort: declared_child(arena, *child)?,
                 })
             } else {
                 None
@@ -201,10 +194,6 @@ impl SortSource {
             case_count,
             exclusion_count,
             overflow_arity,
-            codes: names
-                .into_iter()
-                .map(|(name, id)| (name.to_owned(), id))
-                .collect(),
         })
     }
 
@@ -410,8 +399,9 @@ fn checked_sort_error(error: CheckError) -> ValidationError {
 
 /// Ground membership data retained from the checked source sort certificate.
 pub(crate) struct PreparedSorts {
-    roots: HashMap<String, usize>,
-    names: HashMap<String, usize>,
+    roots: HashMap<u32, usize>,
+    names: HashMap<u32, usize>,
+    disequality: Option<SymbolId>,
     members: Vec<Vec<bool>>,
     empty: Vec<bool>,
     applications: Vec<usize>,
@@ -419,10 +409,11 @@ pub(crate) struct PreparedSorts {
 }
 
 impl PreparedSorts {
-    fn empty() -> Self {
+    fn empty(disequality: Option<SymbolId>) -> Self {
         Self {
             roots: HashMap::new(),
             names: HashMap::new(),
+            disequality,
             members: Vec::new(),
             empty: Vec::new(),
             applications: vec![0],
@@ -438,8 +429,17 @@ impl PreparedSorts {
         }
     }
 
-    fn atom_state(&self, symbol: &str) -> usize {
-        self.roots.get(symbol).copied().unwrap_or(0)
+    fn atom_state(&self, symbol: SymbolId) -> usize {
+        u32::try_from(symbol)
+            .ok()
+            .and_then(|code| self.roots.get(&code).copied())
+            .unwrap_or(0)
+    }
+
+    fn sort_column(&self, symbol: SymbolId) -> Option<usize> {
+        u32::try_from(symbol)
+            .ok()
+            .and_then(|code| self.names.get(&code).copied())
     }
 
     fn apply_state(&self, left: usize, right: usize) -> usize {
@@ -504,10 +504,11 @@ fn checked_node(arena: &Arena, term: TermId) -> Result<Node, ConstraintError> {
         .get(term)
         .copied()
         .ok_or(ConstraintError::Malformed)?;
-    if matches!(node, Node::App(left, right) if left >= term || right >= term) {
-        return Err(ConstraintError::Malformed);
+    match node {
+        Node::App(left, right) if left >= term || right >= term => Err(ConstraintError::Malformed),
+        Node::Sym(symbol) if !arena.contains_symbol(symbol) => Err(ConstraintError::Malformed),
+        _ => Ok(node),
     }
-    Ok(node)
 }
 
 impl ConstraintJob {
@@ -550,8 +551,7 @@ impl ConstraintJob {
                     };
                 }
                 Node::Sym(symbol) => {
-                    let name = arena.symbol(symbol).ok_or(ConstraintError::Malformed)?;
-                    let column = sorts.names.get(name).copied();
+                    let column = sorts.sort_column(symbol);
                     let head = match column {
                         Some(index) if sorts.empty[index] => Head::EmptyUnary(argument),
                         _ => Head::Unary(column, argument),
@@ -563,8 +563,8 @@ impl ConstraintJob {
                 Node::Var(_) => self.follow(guard::classify(Head::Open))?,
                 Node::App(_, _) => self.follow(guard::classify(Head::OverApplied))?,
                 Node::Sym(symbol) => {
-                    let name = arena.symbol(symbol).ok_or(ConstraintError::Malformed)?;
-                    self.follow(guard::classify(Head::Binary(name == "!=", left, right)))?;
+                    let is_disequality = sorts.disequality == Some(symbol);
+                    self.follow(guard::classify(Head::Binary(is_disequality, left, right)))?;
                 }
             },
             ConstraintPhase::Ground(check) => {
@@ -623,10 +623,7 @@ impl ConstraintJob {
             Some(GroundFrame::Visit(term)) if !self.states.contains_key(&term) => {
                 match checked_node(arena, term)? {
                     Node::Var(_) => self.phase = ConstraintPhase::Ready(ConstraintStep::Residual),
-                    Node::Sym(symbol) => {
-                        let name = arena.symbol(symbol).ok_or(ConstraintError::Malformed)?;
-                        self.remember(term, sorts.atom_state(name))?;
-                    }
+                    Node::Sym(symbol) => self.remember(term, sorts.atom_state(symbol))?,
                     Node::App(left, right) => {
                         self.frames
                             .try_reserve(3)
@@ -658,15 +655,17 @@ impl ConstraintJob {
     }
 }
 
-fn check_sorts(
-    program: &SourceProgram,
+/// Check the ordered declarations in the same arena used by evaluation.
+pub(crate) fn prepare_sorts(
+    plan: &Plan,
     budget: ValidationBudget,
 ) -> Result<PreparedSorts, ValidationError> {
-    if program.sorts.is_empty() {
-        return Ok(PreparedSorts::empty());
+    let disequality = plan.arena.symbol_id("!=");
+    if plan.sorts.is_empty() {
+        return Ok(PreparedSorts::empty(disequality));
     }
     let mut work = Work(budget.max_sort_work);
-    let source = SortSource::encode(program, &mut work)?;
+    let source = SortSource::encode(plan, &mut work)?;
     let table = ReachableTable::discover(&source, budget.max_sort_states, &mut work)?;
     let width = table.states.len();
     let pairs = table.shells.len();
@@ -791,29 +790,21 @@ fn check_sorts(
             triples,
         },
     ) {
-        Ok(true) => {
-            let mut roots = HashMap::new();
-            let mut names = HashMap::new();
-            for (text, code) in source.codes {
-                if let Ok(root) = source.roots.binary_search(&code) {
-                    roots.insert(text.clone(), root + 1);
-                }
-                if let Some(index) = source.first_name.get(&code) {
-                    names.insert(text, *index);
-                }
-            }
-            Ok(PreparedSorts {
-                roots,
-                names,
-                empty: columns
-                    .iter()
-                    .map(|column| guard::column_empty(&column.member))
-                    .collect(),
-                members: columns.into_iter().map(|column| column.member).collect(),
-                applications,
-                width,
-            })
-        }
+        Ok(true) => Ok(PreparedSorts {
+            roots: symbols
+                .iter()
+                .map(|row| (row.symbol, row.destination))
+                .collect(),
+            names: source.first_name,
+            disequality,
+            empty: columns
+                .iter()
+                .map(|column| guard::column_empty(&column.member))
+                .collect(),
+            members: columns.into_iter().map(|column| column.member).collect(),
+            applications,
+            width,
+        }),
         Ok(false) => Err(ValidationError::IllFormedSorts),
         Err(sort_wellformed::Failure::Capacity) => Err(ValidationError::SortBudgetExceeded),
         Err(sort_wellformed::Failure::SortCertificate(error)) => Err(checked_sort_error(error)),
@@ -823,12 +814,11 @@ fn check_sorts(
     }
 }
 
-/// Check the trusted program/query well-formedness boundary before evaluation.
-pub(crate) fn validate(
+/// Check source names, calls and first-order syntax before lowering.
+pub(crate) fn validate_structure(
     program: &SourceProgram,
     query: &Expr,
-    budget: ValidationBudget,
-) -> Result<PreparedSorts, ValidationError> {
+) -> Result<(), ValidationError> {
     let mut defs = HashSet::new();
     for (name, _) in &program.defs {
         if !defs.insert(name.as_str()) {
@@ -839,7 +829,7 @@ pub(crate) fn validate(
     for (_, body) in &program.defs {
         check_expr(body, &defs)?;
     }
-    check_sorts(program, budget)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -911,20 +901,16 @@ mod tests {
             ],
             sorts: Vec::new(),
         };
-        let budget = ValidationBudget {
-            max_sort_states: 0,
-            max_sort_work: 0,
-        };
-        assert!(validate(&p, &Expr::Call("転送".into()), budget).is_ok());
+        assert!(validate_structure(&p, &Expr::Call("転送".into())).is_ok());
 
         let mut p = p;
         p.defs
             .push(("never called".into(), Expr::Call("absent".into())));
-        assert!(matches!(validate(&p, &Expr::Zero, budget),
+        assert!(matches!(validate_structure(&p, &Expr::Zero),
             Err(ValidationError::UndefinedCall(name)) if name == "absent"));
         p.defs.pop();
         p.defs.push(("転送".into(), Expr::Zero));
-        assert!(matches!(validate(&p, &Expr::Zero, budget),
+        assert!(matches!(validate_structure(&p, &Expr::Zero),
             Err(ValidationError::DuplicateDefinition(name)) if name == "転送"));
         p.defs.pop();
 
@@ -935,14 +921,11 @@ mod tests {
                 c: vec![c],
             })
         };
-        assert!(validate(
-            &p,
-            &source(SourceTerm::Sym("unsupported atom".into())),
-            budget
-        )
-        .is_ok());
+        assert!(
+            validate_structure(&p, &source(SourceTerm::Sym("unsupported atom".into()))).is_ok()
+        );
         assert!(matches!(
-            validate(&p, &source(SourceTerm::Var(8)), budget),
+            validate_structure(&p, &source(SourceTerm::Var(8))),
             Err(ValidationError::NonFirstOrderSpan)
         ));
         let applied_var = SourceTerm::App(
@@ -951,7 +934,7 @@ mod tests {
         );
         let nested = SourceTerm::App(Box::new(SourceTerm::Sym("s".into())), Box::new(applied_var));
         assert!(matches!(
-            validate(&p, &source(nested), budget),
+            validate_structure(&p, &source(nested)),
             Err(ValidationError::NonFirstOrderSpan)
         ));
     }
@@ -961,17 +944,17 @@ mod tests {
         let a = row("A", &[("x", &[]), ("y", &[]), ("extend_a", &[Some("A")])]);
         let b = row("B", &[("x", &[]), ("y", &[]), ("extend_b", &[Some("B")])]);
         let budget = ValidationBudget::default();
-        assert!(validate(&sorts(vec![a.clone()]), &Expr::Zero, budget).is_ok());
-        assert!(validate(&sorts(vec![b.clone()]), &Expr::Zero, budget).is_ok());
-        let both = sorts(vec![a, b]);
+        let compile = |rows| Plan::compile(sorts(rows), Expr::Zero);
+        assert!(prepare_sorts(&compile(vec![a.clone()]), budget).is_ok());
+        assert!(prepare_sorts(&compile(vec![b.clone()]), budget).is_ok());
+        let both = compile(vec![a, b]);
         assert!(matches!(
-            validate(&both, &Expr::Zero, budget),
+            prepare_sorts(&both, budget),
             Err(ValidationError::IllFormedSorts)
         ));
         assert!(matches!(
-            validate(
+            prepare_sorts(
                 &both,
-                &Expr::Zero,
                 ValidationBudget {
                     max_sort_states: 1,
                     max_sort_work: 0,
@@ -982,23 +965,59 @@ mod tests {
     }
 
     #[test]
+    fn certificate_reuses_plan_symbol_ids_and_keeps_term_only_roots_in_the_default_class() {
+        let mut declared = row("域 \0", &[("κεφαλή", &[Some("未宣言")])]);
+        declared.1.rest = Some((vec![("🚫".into(), 0)], Some("域 \0".into())));
+        let query = Expr::Span(Span {
+            l: SourceTerm::Sym("term-only 🧩".into()),
+            r: SourceTerm::Sym("!=".into()),
+            c: Vec::new(),
+        });
+        let plan = Plan::compile(sorts(vec![declared]), query);
+        let source = SortSource::encode(&plan, &mut Work(64)).unwrap();
+        let id = |name| plan.arena.symbol_id(name).unwrap();
+        let code = |name| u32::try_from(id(name)).unwrap();
+        let declaration = &source.declarations[0];
+        let default = declaration.default.as_ref().unwrap();
+        assert_eq!(declaration.name, code("域 \0"));
+        assert_eq!(declaration.cases[0].constructor, code("κεφαλή"));
+        assert_eq!(declaration.cases[0].children, [Some(code("未宣言"))]);
+        assert_eq!(default.excluded, [(code("🚫"), 0)]);
+        assert_eq!(default.child_sort, Some(code("域 \0")));
+        let prepared = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        assert_eq!(prepared.sort_column(id("域 \0")), Some(0));
+        assert_eq!(prepared.disequality, Some(id("!=")));
+        assert_ne!(prepared.atom_state(id("κεφαλή")), 0);
+        assert_eq!(prepared.atom_state(id("term-only 🧩")), 0);
+    }
+
+    #[test]
+    fn sort_certificate_rejects_ids_outside_the_checker_word() {
+        let Ok(wide) = SymbolId::try_from(u64::from(u32::MAX) + 1) else {
+            return;
+        };
+        let mut plan = Plan::compile(sorts(vec![row("S", &[])]), Expr::Zero);
+        plan.sorts[0].0 = wide;
+        assert!(matches!(
+            prepare_sorts(&plan, ValidationBudget::default()),
+            Err(ValidationError::SortBudgetExceeded)
+        ));
+    }
+
+    #[test]
     fn uses_first_ranked_case_and_first_declared_sort_before_defaults() {
         let mut selected = row("S", &[("gate", &[Some("undeclared")]), ("gate", &[None])]);
         selected.1.rest = Some((vec![("🚫".into(), 0)], None));
         let shadowed = row("S", &[("🚫", &[])]);
-        let checker = validate(
-            &sorts(vec![selected, shadowed]),
-            &Expr::Zero,
-            ValidationBudget::default(),
-        )
-        .unwrap();
-        let mut arena = Arena::new();
-        let s = sym(&mut arena, "S");
-        let gate = sym(&mut arena, "gate");
-        let none = sym(&mut arena, "🚫");
-        let fresh = sym(&mut arena, "untracked símbol");
-        let gate_applied = app(&mut arena, gate, fresh);
-        let none_applied = app(&mut arena, none, fresh);
+        let mut plan = Plan::compile(sorts(vec![selected, shadowed]), Expr::Zero);
+        let fresh = sym(&mut plan.arena, "untracked símbol");
+        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        let arena = &mut plan.arena;
+        let s = sym(arena, "S");
+        let gate = sym(arena, "gate");
+        let none = sym(arena, "🚫");
+        let gate_applied = app(arena, gate, fresh);
+        let none_applied = app(arena, none, fresh);
         for (term, holds) in [
             (gate_applied, false),
             (gate, true),
@@ -1006,9 +1025,9 @@ mod tests {
             (none_applied, true),
             (fresh, true),
         ] {
-            let constraint = app(&mut arena, s, term);
+            let constraint = app(arena, s, term);
             assert_eq!(
-                result(&checker, &arena, constraint),
+                result(&checker, arena, constraint),
                 ConstraintStep::Holds(holds)
             );
         }
@@ -1025,76 +1044,72 @@ mod tests {
             Some("T".into()),
         ));
         let t = row("T", &[("node", &[Some("S")])]);
-        let checker =
-            validate(&sorts(vec![s, t]), &Expr::Zero, ValidationBudget::default()).unwrap();
-        let mut arena = Arena::new();
-        let s = sym(&mut arena, "S");
-        let t = sym(&mut arena, "T");
-        let node = sym(&mut arena, "node");
-        let seed = sym(&mut arena, "seed");
-        let bad = sym(&mut arena, "bad");
-        let first = app(&mut arena, node, seed);
-        let second = app(&mut arena, node, first);
+        let mut plan = Plan::compile(sorts(vec![s, t]), Expr::Zero);
+        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        let arena = &mut plan.arena;
+        let s = sym(arena, "S");
+        let t = sym(arena, "T");
+        let node = sym(arena, "node");
+        let seed = sym(arena, "seed");
+        let bad = sym(arena, "bad");
+        let first = app(arena, node, seed);
+        let second = app(arena, node, first);
         for (sort, term, holds) in [
             (s, first, false),
             (t, first, true),
             (s, second, true),
             (s, bad, false),
         ] {
-            let constraint = app(&mut arena, sort, term);
+            let constraint = app(arena, sort, term);
             assert_eq!(
-                result(&checker, &arena, constraint),
+                result(&checker, arena, constraint),
                 ConstraintStep::Holds(holds)
             );
         }
         let variable = arena.intern(Node::Var(31));
-        let constraint = app(&mut arena, s, variable);
+        let constraint = app(arena, s, variable);
         assert_eq!(
-            result(&checker, &arena, constraint),
+            result(&checker, arena, constraint),
             ConstraintStep::Residual
         );
     }
 
     #[test]
     fn checks_disequalities_and_rigid_false_heads_without_dropping_open_cases() {
-        let checker = validate(
-            &SourceProgram::default(),
-            &Expr::Zero,
-            ValidationBudget::default(),
-        )
-        .unwrap();
-        let mut arena = Arena::new();
-        let equals = sym(&mut arena, "!=");
+        let mut plan = Plan::compile(SourceProgram::default(), Expr::Zero);
+        let equals = sym(&mut plan.arena, "!=");
+        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        let arena = &mut plan.arena;
         let x = arena.intern(Node::Var(0));
-        let a = sym(&mut arena, "a");
-        let b = sym(&mut arena, "b");
-        let ax = app(&mut arena, a, x);
-        let ax_left = app(&mut arena, equals, ax);
-        let a_left = app(&mut arena, equals, a);
-        let unknown_head = app(&mut arena, a, x);
-        let false_binary = app(&mut arena, unknown_head, b);
-        let false_unary = app(&mut arena, a, x);
-        let false_identity = app(&mut arena, ax_left, ax);
-        let open_disequality = app(&mut arena, a_left, x);
-        let true_disequality = app(&mut arena, a_left, b);
+        let a = sym(arena, "a");
+        let b = sym(arena, "b");
+        let ax = app(arena, a, x);
+        let ax_left = app(arena, equals, ax);
+        let a_left = app(arena, equals, a);
+        let unknown_head = app(arena, a, x);
+        let false_binary = app(arena, unknown_head, b);
+        let false_unary = app(arena, a, x);
+        let false_identity = app(arena, ax_left, ax);
+        let open_disequality = app(arena, a_left, x);
+        let true_disequality = app(arena, a_left, b);
         assert_eq!(
-            result(&checker, &arena, false_binary),
+            result(&checker, arena, false_binary),
             ConstraintStep::Holds(false)
         );
         assert_eq!(
-            result(&checker, &arena, false_unary),
+            result(&checker, arena, false_unary),
             ConstraintStep::Holds(false)
         );
         assert_eq!(
-            result(&checker, &arena, false_identity),
+            result(&checker, arena, false_identity),
             ConstraintStep::Holds(false)
         );
         assert_eq!(
-            result(&checker, &arena, true_disequality),
+            result(&checker, arena, true_disequality),
             ConstraintStep::Holds(true)
         );
         assert_eq!(
-            result(&checker, &arena, open_disequality),
+            result(&checker, arena, open_disequality),
             ConstraintStep::Residual
         );
     }

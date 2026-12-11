@@ -6,9 +6,10 @@ use rwlog_agenda::{
     classify, consume_cursor, dispatch_ticket, join_prefix, resume_prefix, Lifecycle, Outstanding,
 };
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::{Arena, Instruction, Plan};
+use rwlog_graph::demand::{into_call, into_hidden_body, narrow};
+use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
 use rwlog_term::TermId;
-use std::collections::{hash_map::Entry, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -196,7 +197,15 @@ struct IndexNode {
     row: Option<usize>,
 }
 
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct Demand {
+    instruction: usize,
+    key: GroundKey,
+}
+
 struct Table {
+    demand: Demand,
+    inputs: Option<[usize; 2]>,
     rows: AnswerFamily,
     index: Vec<IndexNode>,
     readers: Vec<Reader>,
@@ -206,9 +215,11 @@ struct Table {
     right_index: HeadIndex,
 }
 
-impl Default for Table {
-    fn default() -> Self {
+impl Table {
+    fn new(demand: Demand) -> Self {
         Self {
+            demand,
+            inputs: None,
             rows: Vec::new(),
             index: vec![IndexNode::default()],
             readers: Vec::new(),
@@ -256,6 +267,7 @@ enum Work {
         node: usize,
         id: u64,
         state: AnswerJob,
+        enforce_key: bool,
     },
     Reduce(Reduction),
     Join(JoinWork),
@@ -296,12 +308,14 @@ struct Pending {
     work: Work,
 }
 
-/// One arena and one parameterized table per demanded instruction index.
+/// One arena and one table per demanded instruction and normalized restriction.
 /// The engine does not clone the program, its arena, or accumulated tables.
 pub struct Engine {
     plan: Plan,
     sorts: PreparedSorts,
-    tables: HashMap<usize, Table>,
+    root: Option<usize>,
+    table_ids: HashMap<Demand, usize>,
+    tables: Vec<Table>,
     pending: VecDeque<Pending>,
     first_ticket: u64,
     next_ticket: u64,
@@ -315,15 +329,18 @@ impl Engine {
         let mut engine = Self {
             plan,
             sorts,
-            tables: HashMap::new(),
+            root: None,
+            table_ids: HashMap::new(),
+            tables: Vec::new(),
             pending: VecDeque::new(),
             first_ticket: 0,
             next_ticket: 0,
             outstanding: Outstanding::default(),
             failure: None,
         };
-        if let Err(error) = engine.demand(root) {
-            engine.failure = Some(error);
+        match engine.demand(root, GroundKey::default()) {
+            Ok(table) => engine.root = Some(table),
+            Err(error) => engine.failure = Some(error),
         }
         engine
     }
@@ -333,12 +350,12 @@ impl Engine {
     }
 
     pub fn answers(&self) -> &[Arc<Answer>] {
-        self.rows(self.plan.root)
+        self.root.map_or(&[], |root| self.rows(root))
     }
 
     pub fn rows(&self, node: usize) -> &[Arc<Answer>] {
         self.tables
-            .get(&node)
+            .get(node)
             .map_or(&[], |table| table.rows.as_slice())
     }
 
@@ -442,30 +459,41 @@ impl Engine {
         }
     }
 
-    fn demand(&mut self, node: usize) -> Result<(), EngineError> {
-        self.check_node(node)?;
-        if let Entry::Vacant(entry) = self.tables.entry(node) {
-            let activations = self
-                .outstanding
-                .activations
-                .checked_add(1)
-                .ok_or(EngineError::Capacity)?;
-            entry.insert(Table::default());
-            self.outstanding.activations = activations;
-            self.enqueue(TaskTag::Activate { node })?;
+    fn demand(&mut self, instruction: usize, key: GroundKey) -> Result<usize, EngineError> {
+        self.check_node(instruction)?;
+        let demand = Demand { instruction, key };
+        if let Some(&table) = self.table_ids.get(&demand) {
+            return Ok(table);
         }
-        Ok(())
+        let activations = self
+            .outstanding
+            .activations
+            .checked_add(1)
+            .ok_or(EngineError::Capacity)?;
+        self.tables
+            .try_reserve(1)
+            .map_err(|_| EngineError::Capacity)?;
+        self.table_ids
+            .try_reserve(1)
+            .map_err(|_| EngineError::Capacity)?;
+        let table = self.tables.len();
+        self.table_ids.insert(demand, table);
+        self.tables.push(Table::new(demand));
+        self.outstanding.activations = activations;
+        self.enqueue(TaskTag::Activate { node: table })?;
+        Ok(table)
     }
 
     fn subscribe(
         &mut self,
-        source: usize,
+        instruction: usize,
+        key: GroundKey,
         consumer: Consumer,
     ) -> Result<Registration, EngineError> {
-        self.demand(source)?;
+        let source = self.demand(instruction, key)?;
         let table = self
             .tables
-            .get_mut(&source)
+            .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
         let reader = table.readers.len();
         let retained = table.rows.len();
@@ -492,6 +520,24 @@ impl Engine {
     }
 
     fn start_kernel(&mut self, node: usize, state: AnswerJob) -> Result<(), EngineError> {
+        self.schedule_kernel(node, state, false)
+    }
+
+    fn start_restricted_kernel(
+        &mut self,
+        node: usize,
+        state: AnswerJob,
+    ) -> Result<(), EngineError> {
+        let enforce_key = !self.tables[node].demand.key.is_empty();
+        self.schedule_kernel(node, state, enforce_key)
+    }
+
+    fn schedule_kernel(
+        &mut self,
+        node: usize,
+        state: AnswerJob,
+        enforce_key: bool,
+    ) -> Result<(), EngineError> {
         self.outstanding.kernels = self
             .outstanding
             .kernels
@@ -501,6 +547,7 @@ impl Engine {
             node,
             id: self.next_ticket,
             state,
+            enforce_key,
         })
     }
 
@@ -546,13 +593,19 @@ impl Engine {
         node: usize,
         id: u64,
         state: AnswerJob,
+        enforce_key: bool,
     ) -> Result<StepEffect, EngineError> {
         match state
             .step(&mut self.plan.arena)
             .map_err(|_| EngineError::AnswerKernel)?
         {
             JobStep::Pending(state) => {
-                self.push(Work::Kernel { node, id, state })?;
+                self.push(Work::Kernel {
+                    node,
+                    id,
+                    state,
+                    enforce_key,
+                })?;
                 Ok(StepEffect::KernelPending)
             }
             JobStep::Ready(output) => {
@@ -563,7 +616,15 @@ impl Engine {
                     .ok_or(EngineError::InvalidTask)?;
                 let candidate = output.is_some();
                 if let Some(row) = output {
-                    self.start_reduction(node, row)?;
+                    if enforce_key {
+                        let key = self.tables[node].demand.key;
+                        self.start_kernel(
+                            node,
+                            AnswerJob::start_join(Arc::new(row), Arc::new(Self::key_answer(key))),
+                        )?;
+                    } else {
+                        self.start_reduction(node, row)?;
+                    }
                 }
                 Ok(StepEffect::KernelReady { candidate })
             }
@@ -611,62 +672,28 @@ impl Engine {
         Ok(StepEffect::ReductionPending)
     }
 
+    fn key_answer(key: GroundKey) -> Answer {
+        Answer {
+            width: 0,
+            columns: key.bindings().collect(),
+            constraints: Vec::new(),
+        }
+    }
+
     fn activate(&mut self, node: usize) -> Result<StepEffect, EngineError> {
-        let instruction = self
-            .plan
-            .nodes
-            .get(node)
-            .cloned()
-            .ok_or(EngineError::InvalidPlan)?;
         let mut registrations = [None; 2];
-        match instruction {
-            Instruction::Empty => {}
-            Instruction::Unit => self.start_reduction(node, Answer::unit())?,
-            Instruction::Equation(left, right) => {
-                self.start_kernel(node, AnswerJob::start_equation(left, right))?
-            }
-            Instruction::Domain(term) => self.start_kernel(node, AnswerJob::start_domain(term))?,
-            Instruction::Call {
-                target,
-                left,
-                right,
-            } => {
-                registrations[0] = Some(self.subscribe(
-                    target,
-                    Consumer::Transport {
-                        target: node,
-                        left,
-                        right,
-                    },
-                )?);
-            }
-            Instruction::Choice { left, right } => {
-                if left >= node || right >= node {
-                    return Err(EngineError::InvalidPlan);
-                }
-                registrations[0] = Some(self.subscribe(left, Consumer::Forward { target: node })?);
-                registrations[1] = Some(self.subscribe(right, Consumer::Forward { target: node })?);
-            }
-            Instruction::Both { left, right } => {
-                if left >= node || right >= node {
-                    return Err(EngineError::InvalidPlan);
-                }
-                registrations[0] = Some(self.subscribe(left, Consumer::JoinLeft { target: node })?);
-                registrations[1] =
-                    Some(self.subscribe(right, Consumer::JoinRight { target: node })?);
-            }
-            Instruction::Hide { count, body } => {
-                if body >= node {
-                    return Err(EngineError::InvalidPlan);
-                }
-                registrations[0] = Some(self.subscribe(
-                    body,
-                    Consumer::Hide {
-                        target: node,
-                        count,
-                    },
-                )?);
-            }
+        let Demand { instruction, key } = self
+            .tables
+            .get(node)
+            .ok_or(EngineError::InvalidTask)?
+            .demand;
+        if self
+            .plan
+            .mandatory(instruction)
+            .and_then(|facts| narrow(key, facts))
+            .is_some()
+        {
+            registrations = self.activate_instruction(node, instruction, key)?;
         }
         self.outstanding.activations = self
             .outstanding
@@ -679,12 +706,97 @@ impl Engine {
         })
     }
 
+    fn activate_instruction(
+        &mut self,
+        node: usize,
+        pc: usize,
+        key: GroundKey,
+    ) -> Result<[Option<Registration>; 2], EngineError> {
+        let instruction = self
+            .plan
+            .nodes
+            .get(pc)
+            .copied()
+            .ok_or(EngineError::InvalidPlan)?;
+        let mut registrations = [None; 2];
+        match instruction {
+            Instruction::Empty => {}
+            Instruction::Unit => self.start_reduction(node, Self::key_answer(key))?,
+            Instruction::Equation(left, right) => {
+                self.start_restricted_kernel(node, AnswerJob::start_equation(left, right))?
+            }
+            Instruction::Domain(term) => {
+                self.start_restricted_kernel(node, AnswerJob::start_domain(term))?
+            }
+            Instruction::Call {
+                target,
+                left,
+                right,
+            } => {
+                registrations[0] = Some(self.subscribe(
+                    target,
+                    into_call(key, left, right),
+                    Consumer::Transport {
+                        target: node,
+                        left,
+                        right,
+                    },
+                )?);
+            }
+            Instruction::Choice { left, right } => {
+                if left >= pc || right >= pc {
+                    return Err(EngineError::InvalidPlan);
+                }
+                registrations[0] =
+                    Some(self.subscribe(left, key, Consumer::Forward { target: node })?);
+                registrations[1] =
+                    Some(self.subscribe(right, key, Consumer::Forward { target: node })?);
+            }
+            Instruction::Both { left, right } => {
+                if left >= pc || right >= pc {
+                    return Err(EngineError::InvalidPlan);
+                }
+                let left_key = self
+                    .plan
+                    .mandatory(right)
+                    .and_then(|facts| narrow(key, self.plan.relevant_facts(left, facts)));
+                let right_key = self
+                    .plan
+                    .mandatory(left)
+                    .and_then(|facts| narrow(key, self.plan.relevant_facts(right, facts)));
+                if let (Some(left_key), Some(right_key)) = (left_key, right_key) {
+                    let lhs =
+                        self.subscribe(left, left_key, Consumer::JoinLeft { target: node })?;
+                    let rhs =
+                        self.subscribe(right, right_key, Consumer::JoinRight { target: node })?;
+                    self.tables[node].inputs = Some([lhs.source, rhs.source]);
+                    registrations = [Some(lhs), Some(rhs)];
+                }
+            }
+            Instruction::Hide { count, body } => {
+                if body >= pc {
+                    return Err(EngineError::InvalidPlan);
+                }
+                let body_key = into_hidden_body(key, count).ok_or(EngineError::Capacity)?;
+                registrations[0] = Some(self.subscribe(
+                    body,
+                    body_key,
+                    Consumer::Hide {
+                        target: node,
+                        count,
+                    },
+                )?);
+            }
+        }
+        Ok(registrations)
+    }
+
     /// Walk one structural key cell or commit a completed key. Cells compare
     /// by value even when their hashes collide.
     fn publish(&mut self, mut work: Publication) -> Result<StepEffect, EngineError> {
         let table = self
             .tables
-            .get_mut(&work.node)
+            .get_mut(work.node)
             .ok_or(EngineError::InvalidTask)?;
         let (cell, next_phase) = match work.phase {
             PublishPhase::Width => (
@@ -764,7 +876,7 @@ impl Engine {
     ) -> Result<StepEffect, EngineError> {
         let table = self
             .tables
-            .get_mut(&source)
+            .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
         if next >= limit || limit > table.readers.len() {
             return Err(EngineError::InvalidTask);
@@ -797,11 +909,17 @@ impl Engine {
     ) -> Result<(usize, usize), EngineError> {
         let key = self
             .plan
-            .join_slot(target)
+            .join_slot(
+                self.tables
+                    .get(target)
+                    .ok_or(EngineError::InvalidTask)?
+                    .demand
+                    .instruction,
+            )
             .map(|slot| HeadKey::of(row, slot, &self.plan.arena));
         let table = self
             .tables
-            .get_mut(&target)
+            .get_mut(target)
             .ok_or(EngineError::InvalidTask)?;
         let update = join_prefix(
             arrived_left,
@@ -858,7 +976,7 @@ impl Engine {
     fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
         let table = self
             .tables
-            .get_mut(&source)
+            .get_mut(source)
             .ok_or(EngineError::InvalidTask)?;
         let reader = table
             .readers
@@ -892,7 +1010,7 @@ impl Engine {
                 left,
                 right,
             } => {
-                self.start_kernel(target, AnswerJob::start_transport(row, left, right))?;
+                self.start_restricted_kernel(target, AnswerJob::start_transport(row, left, right))?;
                 None
             }
             Consumer::Hide { target, count } => {
@@ -918,14 +1036,11 @@ impl Engine {
     }
 
     fn join(&mut self, mut work: JoinWork) -> Result<StepEffect, EngineError> {
-        let Some(Instruction::Both { left, right }) = self.plan.nodes.get(work.target).copied()
-        else {
-            return Err(EngineError::InvalidTask);
-        };
         let table = self
             .tables
-            .get(&work.target)
+            .get(work.target)
             .ok_or(EngineError::InvalidTask)?;
+        let [left, right] = table.inputs.ok_or(EngineError::InvalidTask)?;
         let (expected, other, index) = if work.arrived_left {
             (left, right, &table.right_index)
         } else {
@@ -992,7 +1107,12 @@ impl Engine {
                 | TaskTag::Join { .. } => Err(EngineError::InvalidTask),
             },
             Work::Publish(publication) => self.publish(publication),
-            Work::Kernel { node, id, state } => self.kernel(node, id, state),
+            Work::Kernel {
+                node,
+                id,
+                state,
+                enforce_key,
+            } => self.kernel(node, id, state, enforce_key),
             Work::Reduce(reduction) => self.reduce(reduction),
             Work::Join(work) => self.join(work),
         }
@@ -1002,21 +1122,16 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::validation::{validate, ValidationBudget};
+    use crate::validation::{prepare_sorts, ValidationBudget};
     use rwlog_graph::{Expr, SourceProgram};
     use rwlog_term::Node;
 
     fn engine(nodes: Vec<Instruction>, root: usize, arena: Arena) -> Engine {
-        let sorts = validate(
-            &SourceProgram::default(),
-            &Expr::Zero,
-            ValidationBudget::default(),
-        )
-        .unwrap();
         let mut plan = Plan::compile(SourceProgram::default(), Expr::Zero);
         plan.nodes = nodes;
         plan.root = root;
         plan.arena = arena;
+        let sorts = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
         Engine::new(plan, sorts)
     }
 
@@ -1048,14 +1163,7 @@ mod tests {
         assert!(steps.iter().any(|step| matches!(
             step.effect,
             StepEffect::Activated {
-                registrations: [
-                    Some(Registration {
-                        source: 1,
-                        retained: 1,
-                        ..
-                    }),
-                    _
-                ],
+                registrations: [Some(Registration { retained: 1, .. }), _],
                 ..
             }
         )));
@@ -1078,16 +1186,16 @@ mod tests {
             Instruction::Both { left: 3, right: 3 },
         ];
         let mut engine = engine(nodes, 4, arena);
+        let root = engine.root.unwrap();
         let steps = drain(&mut engine);
         let mut pairs: Vec<_> = steps
             .iter()
             .filter_map(|step| match step.effect {
                 StepEffect::Joined {
-                    target: 4,
+                    target,
                     left,
                     right,
-                    ..
-                } => Some((left.index, right.index)),
+                } if target == root => Some((left.index, right.index)),
                 _ => None,
             })
             .collect();
@@ -1115,11 +1223,12 @@ mod tests {
             Box::new(Expr::Or(Box::new(a), Box::new(any))),
         );
         let program = SourceProgram::default();
-        let sorts = validate(&program, &query, ValidationBudget::default()).unwrap();
         let plan = Plan::compile(program, query);
+        let sorts = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
         let root = plan.root;
         assert_eq!(plan.join_slot(root), Some(0));
         let mut engine = Engine::new(plan, sorts);
+        let root = engine.root.unwrap();
         let steps = drain(&mut engine);
         let selected = steps
             .iter()
@@ -1131,6 +1240,162 @@ mod tests {
             .count();
         assert_eq!(selected, 3);
         assert_eq!(engine.answers().len(), 2);
+    }
+
+    fn ranked_span(left: &str, right: &str) -> Expr {
+        Expr::Span(rwlog_graph::Span {
+            l: rwlog_graph::SourceTerm::Sym(left.into()),
+            r: rwlog_graph::SourceTerm::Sym(right.into()),
+            c: Vec::new(),
+        })
+    }
+
+    fn compiled_engine(program: SourceProgram, query: Expr) -> Engine {
+        let plan = Plan::compile(program, query);
+        let sorts = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
+        Engine::new(plan, sorts)
+    }
+
+    fn predicate_body(engine: &Engine) -> usize {
+        engine
+            .plan
+            .nodes
+            .iter()
+            .find_map(|instruction| match instruction {
+                Instruction::Call { target, .. } => Some(*target),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    fn symbol_at(engine: &Engine, term: TermId) -> &str {
+        let Node::Sym(symbol) = engine.arena().nodes()[term] else {
+            panic!("expected a symbol at term {term}");
+        };
+        engine.arena().symbol(symbol).unwrap()
+    }
+
+    #[test]
+    fn composition_passes_both_ground_boundaries_into_one_shared_call() {
+        let body = Expr::Or(
+            Box::new(ranked_span("a", "b")),
+            Box::new(Expr::Or(
+                Box::new(ranked_span("a", "wrong_out")),
+                Box::new(ranked_span("wrong_in", "b")),
+            )),
+        );
+        let program = SourceProgram {
+            defs: vec![("p".into(), body)],
+            ..SourceProgram::default()
+        };
+        let query = Expr::Seq(
+            Box::new(Expr::Seq(
+                Box::new(ranked_span("u", "a")),
+                Box::new(Expr::Call("p".into())),
+            )),
+            Box::new(ranked_span("b", "v")),
+        );
+        let mut engine = compiled_engine(program, query);
+        let body = predicate_body(&engine);
+        drain(&mut engine);
+        let variants: Vec<_> = engine
+            .tables
+            .iter()
+            .filter(|table| table.demand.instruction == body)
+            .collect();
+        assert_eq!(variants.len(), 1);
+        let bindings: Vec<_> = variants[0]
+            .demand
+            .key
+            .bindings()
+            .map(|(slot, term)| (slot, symbol_at(&engine, term)))
+            .collect();
+        assert_eq!(bindings, vec![(0, "a"), (1, "b")]);
+        assert_eq!(variants[0].rows.len(), 1);
+        assert_eq!(engine.answers().len(), 1);
+        let row = &engine.answers()[0];
+        assert_eq!(
+            row.columns
+                .iter()
+                .map(|&(slot, term)| (slot, symbol_at(&engine, term)))
+                .collect::<Vec<_>>(),
+            [(0, "u"), (1, "v")],
+        );
+    }
+
+    #[test]
+    fn opposite_consumers_close_distinct_recursive_demand_keys() {
+        let recursive = || Expr::Call("p".into());
+        let program = SourceProgram {
+            defs: vec![(
+                "p".into(),
+                Expr::Or(Box::new(recursive()), Box::new(ranked_span("a", "b"))),
+            )],
+            ..SourceProgram::default()
+        };
+        let query = Expr::Or(
+            Box::new(Expr::And(
+                Box::new(recursive()),
+                Box::new(ranked_span("wrong", "b")),
+            )),
+            Box::new(Expr::And(
+                Box::new(ranked_span("a", "b")),
+                Box::new(recursive()),
+            )),
+        );
+        let mut engine = compiled_engine(program, query);
+        let body = predicate_body(&engine);
+        drain(&mut engine);
+        let mut variants: Vec<_> = engine
+            .tables
+            .iter()
+            .filter(|table| table.demand.instruction == body)
+            .map(|table| {
+                let first = table.demand.key.bindings().next().unwrap();
+                assert_eq!(first.0, 0);
+                (symbol_at(&engine, first.1), table.rows.len())
+            })
+            .collect();
+        variants.sort_unstable();
+        assert_eq!(variants, [("a", 1), ("wrong", 0)]);
+        assert_eq!(engine.answers().len(), 1);
+    }
+
+    #[test]
+    fn a_restricted_call_preserves_symbolic_coverage_of_its_other_endpoint() {
+        use rwlog_graph::{SourceTerm, Span};
+
+        let program = SourceProgram {
+            defs: vec![(
+                "p".into(),
+                Expr::Span(Span {
+                    l: SourceTerm::Sym("a".into()),
+                    r: SourceTerm::App(
+                        Box::new(SourceTerm::Sym("f".into())),
+                        Box::new(SourceTerm::Var(0)),
+                    ),
+                    c: Vec::new(),
+                }),
+            )],
+            ..SourceProgram::default()
+        };
+        let query = Expr::Seq(
+            Box::new(ranked_span("u", "a")),
+            Box::new(Expr::Call("p".into())),
+        );
+        let mut engine = compiled_engine(program, query);
+        drain(&mut engine);
+        assert_eq!(engine.answers().len(), 1);
+        let row = &engine.answers()[0];
+        assert_eq!(row.width, 1);
+        assert!(row.constraints.is_empty());
+        assert_eq!(row.columns.len(), 2);
+        assert_eq!(symbol_at(&engine, row.columns[0].1), "u");
+        let Node::App(function, argument) = engine.arena().nodes()[row.columns[1].1] else {
+            panic!("the second endpoint should remain a symbolic application");
+        };
+        assert_eq!(symbol_at(&engine, function), "f");
+        assert_eq!(engine.arena().nodes()[argument], Node::Var(0));
     }
 
     #[test]

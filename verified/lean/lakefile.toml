@@ -54,6 +54,7 @@ globs = ["RwlogSorts.+"]
 
 [[lean_lib]]
 name = "RwLogVerified"
+allowNonModules = true
 
 [[lean_lib]]
 name = "AxiomAudit"

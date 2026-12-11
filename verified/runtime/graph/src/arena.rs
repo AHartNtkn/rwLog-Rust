@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use rwlog_term::{Node, TermId};
 
+use crate::lowering::emit;
+
 pub type SymbolId = usize;
 
 /// An append-only term arena shared by the plan and all of its rows through
@@ -35,8 +37,7 @@ impl Arena {
                 "application children must already belong to this arena"
             );
         }
-        let id = self.nodes.len();
-        self.nodes.push(node);
+        let id = emit(&mut self.nodes, node);
         self.ids.insert(node, id);
         id
     }
@@ -45,15 +46,18 @@ impl Arena {
         if let Some(id) = self.symbol_id(name) {
             return id;
         }
-        let id = self.symbols.len();
         let name: Arc<str> = name.into();
-        self.symbols.push(Arc::clone(&name));
+        let id = emit(&mut self.symbols, Arc::clone(&name));
         self.symbol_ids.insert(name, id);
         id
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
         self.symbols.get(id).map(AsRef::as_ref)
+    }
+
+    pub fn contains_symbol(&self, id: SymbolId) -> bool {
+        id < self.symbols.len()
     }
 
     pub fn symbol_id(&self, name: &str) -> Option<SymbolId> {

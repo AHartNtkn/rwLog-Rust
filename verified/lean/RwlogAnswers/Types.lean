@@ -29,4 +29,12 @@ inductive columns.Merge where
 | Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
 | End : columns.Merge
 
+/-- [rwlog_answers::readback::Alpha]
+    Source: 'answers/src/readback.rs', lines 4:0-8:1 -/
+@[discriminant isize]
+inductive readback.Alpha where
+| Retained : Std.Usize → readback.Alpha
+| Fresh : Std.Usize → readback.Alpha
+| Invalid : readback.Alpha
+
 end rwlog_answers

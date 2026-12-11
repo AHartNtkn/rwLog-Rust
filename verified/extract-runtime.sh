@@ -70,9 +70,11 @@ extract() {
 
 for kernel in "${kernels[@]}"; do
   case "$kernel" in
-    term) extract term RwlogTerm view::resolve unify::unify ;;
-    graph) extract graph RwlogGraph lowering ;;
-    answers) extract answers RwlogAnswers 'columns::*' ;;
+    term) extract term RwlogTerm view::resolve unify::unify view::checks_interned ;;
+    graph) extract graph RwlogGraph lowering::emit lowering::schedule_expr lowering::patch_call \
+      lowering::span_slots lowering::emit_span lowering::compile_term demand::narrow demand::common \
+      demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call ;;
+    answers) extract answers RwlogAnswers 'columns::*' readback::alpha ;;
     agenda) extract agenda RwlogAgenda consume_cursor join_prefix resume_prefix dispatch_ticket classify ;;
     sorts) extract sorts RwlogSorts guard::classify guard::column_empty guard::ground_sort guard::ground_different guard::ground_application ;;
     *) echo "unknown runtime kernel: $kernel" >&2; exit 2 ;;

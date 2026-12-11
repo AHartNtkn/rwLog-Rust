@@ -1,0 +1,203 @@
+import RwLog.Runtime.DemandSemantics
+import RwLog.Runtime.EngineCorrect
+import RwLog.Runtime.DeliveryInvariant
+
+/-!
+A physical table ID names one immutable instruction and ground binding
+key. The contracts below describe that table's row observations and its
+recorded reader registrations. They apply to the live snapshot without
+identifying every restricted producer at the same instruction.
+-/
+
+namespace RwLog.Runtime.ScopedEngineCorrect
+
+open Optimized DemandSemantics DecodedPlan
+
+structure Demand where
+  pc : Nat
+  key : Bindings
+
+abbrev Observed := Nat → Demand → Assignment → Prop
+
+variable (plan : DecodedPlan) (M : Interp)
+
+def Allowed (demand : Demand) (depth : Nat) (σ : Assignment) : Prop :=
+  Holds demand.key σ ∧ plan.DerivesWithin M depth demand.pc σ
+
+/-- Activation may certify that the incoming key clashes with mandatory
+facts. Such a table has no valid assignment at any source stage. -/
+def EmptyDemand (demand : Demand) : Prop :=
+  ∀ depth σ, ¬ Allowed plan M demand depth σ
+
+def Supported (obs : Observed) : Prop :=
+  ∀ fuel demand σ, obs fuel demand σ → ∃ depth, Allowed plan M demand depth σ
+
+/-- Successful registration and eventual delivery for each required
+demanded operator. Optional facts come from checked mandatory summaries.
+The service horizon is uniform over each captured row snapshot. -/
+structure Progress (active : Demand → Prop) (obs : Observed) : Prop where
+  root : active ⟨plan.root, []⟩
+  grows : ∀ {earlier later}, earlier ≤ later → ∀ {demand σ}, obs earlier demand σ → obs later demand σ
+  unit : ∀ demand, active demand → plan.nodes[demand.pc]? = some .unit →
+    ∃ later, ∀ σ, Holds demand.key σ → obs later demand σ
+  equation : ∀ demand left right, active demand → plan.nodes[demand.pc]? = some (.equation left right) →
+    ∃ later, ∀ σ, Holds demand.key σ → left.bind σ = right.bind σ → obs later demand σ
+  domain : ∀ demand constraint, active demand → plan.nodes[demand.pc]? = some (.domain constraint) →
+    ∃ later, ∀ σ, Holds demand.key σ → constraint.bind σ ∈ M → obs later demand σ
+  choice : ∀ demand left right, active demand → plan.nodes[demand.pc]? = some (.choice left right) →
+    EmptyDemand plan M demand ∨
+      (active ⟨left, demand.key⟩ ∧ active ⟨right, demand.key⟩ ∧
+        ∀ earlier, ∃ later, ∀ σ, obs earlier ⟨left, demand.key⟩ σ ∨ obs earlier ⟨right, demand.key⟩ σ →
+          obs later demand σ)
+  both : ∀ demand left right, active demand → plan.nodes[demand.pc]? = some (.both left right) →
+    EmptyDemand plan M demand ∨
+      ∃ leftFacts rightFacts leftKey rightKey,
+        Narrowed demand.key rightFacts leftKey ∧ Narrowed demand.key leftFacts rightKey ∧
+        (∀ k σ, plan.DerivesWithin M k left σ → Holds leftFacts σ) ∧
+        (∀ k σ, plan.DerivesWithin M k right σ → Holds rightFacts σ) ∧
+        active ⟨left, leftKey⟩ ∧ active ⟨right, rightKey⟩ ∧
+        ∀ earlier, ∃ later, ∀ σ, obs earlier ⟨left, leftKey⟩ σ → obs earlier ⟨right, rightKey⟩ σ → obs later demand σ
+  hide : ∀ demand count body, active demand → plan.nodes[demand.pc]? = some (.hide count body) →
+    EmptyDemand plan M demand ∨
+      ∃ bodyKey, Shifted count demand.key bodyKey ∧ active ⟨body, bodyKey⟩ ∧
+        ∀ earlier, ∃ later, ∀ σ (locals : Fin count → GTerm),
+          obs earlier ⟨body, bodyKey⟩ (σ.enter locals) → obs later demand σ
+  call : ∀ demand target left right, active demand → plan.nodes[demand.pc]? = some (.call target left right) →
+    EmptyDemand plan M demand ∨
+      ∃ bodyKey, ProjectsCall demand.key bodyKey left right ∧ active ⟨target, bodyKey⟩ ∧
+        ∀ earlier, ∃ later, ∀ σ τ, Holds demand.key σ → τ 0 = σ left → τ 1 = σ right →
+          obs earlier ⟨target, bodyKey⟩ τ → obs later demand σ
+
+variable {plan M} {active : Demand → Prop} {obs : Observed}
+variable {P : Program}
+
+private theorem pruned_cover (bodies : ∀ name, plan.Encoded (plan.body name) (compileGraph (P.body name)))
+    (depth : Nat) {demand : Demand} {graph : Graph} (encoded : plan.Encoded demand.pc graph)
+    (pruned : EmptyDemand plan M demand) :
+    ∃ fuel, ∀ σ, Holds demand.key σ → graph.holds M (Inference.callStage P M depth) σ → obs fuel demand σ := by
+  refine ⟨0, fun σ key holds => ?_⟩
+  exact (pruned depth σ ⟨key, (plan.derives_exact bodies M depth encoded σ).mpr holds⟩).elim
+
+private theorem encoded_covered_of_calls (progress : Progress plan M active obs)
+    (bodies : ∀ name, plan.Encoded (plan.body name) (compileGraph (P.body name)))
+    (depth : Nat)
+    (calls : ∀ demand name left right, active demand →
+      plan.nodes[demand.pc]? = some (.call (plan.body name) left right) →
+      ∃ fuel, ∀ σ, Holds demand.key σ →
+        (σ left, σ right) ∈ Inference.callStage P M depth name → obs fuel demand σ)
+    {pc : Nat} {g : Graph} (encoded : plan.Encoded pc g) (key : Bindings) (needed : active ⟨pc, key⟩) :
+    ∃ fuel, ∀ σ, Holds key σ → g.holds M (Inference.callStage P M depth) σ → obs fuel ⟨pc, key⟩ σ := by
+  induction encoded generalizing key with
+  | empty _ => exact ⟨0, fun _ _ impossible => impossible.elim⟩
+  | unit read =>
+    obtain ⟨fuel, service⟩ := progress.unit _ needed read
+    exact ⟨fuel, fun σ demand _ => service σ demand⟩
+  | equation read => exact progress.equation _ _ _ needed read
+  | domain read => exact progress.domain _ _ needed read
+  | call read => exact calls _ _ _ _ needed read
+  | choice read left right ihl ihr =>
+    rcases progress.choice _ _ _ needed read with pruned | ⟨leftActive, rightActive, service⟩
+    · exact pruned_cover bodies depth (.choice read left right) pruned
+    · obtain ⟨lClock, lCover⟩ := ihl key leftActive
+      obtain ⟨rClock, rCover⟩ := ihr key rightActive
+      obtain ⟨fuel, work⟩ := service (max lClock rClock)
+      refine ⟨fuel, fun σ demand holds => ?_⟩
+      rcases holds with first | second
+      · exact work σ (Or.inl (progress.grows (Nat.le_max_left _ _) (lCover σ demand first)))
+      · exact work σ (Or.inr (progress.grows (Nat.le_max_right _ _) (rCover σ demand second)))
+  | both read left right ihl ihr =>
+    rcases progress.both _ _ _ needed read with pruned |
+      ⟨_, _, leftKey, rightKey, ln, rn, mandatoryL, mandatoryR, leftActive, rightActive, service⟩
+    · exact pruned_cover bodies depth (.both read left right) pruned
+    · obtain ⟨lClock, lCover⟩ := ihl leftKey leftActive
+      obtain ⟨rClock, rCover⟩ := ihr rightKey rightActive
+      obtain ⟨fuel, work⟩ := service (max lClock rClock)
+      refine ⟨fuel, fun σ demand holds => ?_⟩
+      have leftFacts := mandatoryL depth σ ((plan.derives_exact bodies M depth left σ).mpr holds.1)
+      have rightFacts := mandatoryR depth σ ((plan.derives_exact bodies M depth right σ).mpr holds.2)
+      have leftDemand := narrowed_holds ln demand rightFacts
+      have rightDemand := narrowed_holds rn demand leftFacts
+      exact work σ (progress.grows (Nat.le_max_left _ _) (lCover σ leftDemand holds.1))
+        (progress.grows (Nat.le_max_right _ _) (rCover σ rightDemand holds.2))
+  | hide read body ih =>
+    rcases progress.hide _ _ _ needed read with pruned | ⟨bodyKey, shift, bodyActive, service⟩
+    · exact pruned_cover bodies depth (.hide read body) pruned
+    · obtain ⟨before, cover⟩ := ih bodyKey bodyActive
+      obtain ⟨fuel, work⟩ := service before
+      refine ⟨fuel, fun σ demand holds => ?_⟩
+      obtain ⟨locals, bodyHolds⟩ := holds
+      exact work σ locals (cover _ ((shifted_holds shift σ locals).mpr demand) bodyHolds)
+
+/-- Each requested table covers all assignments satisfying its own key
+and any one finite source stage. Recursive calls use a strictly earlier
+stage, even when their physical table IDs form a cycle. -/
+theorem encoded_stage_covered (progress : Progress plan M active obs)
+    (bodies : ∀ name, plan.Encoded (plan.body name) (compileGraph (P.body name)))
+    (depth : Nat) {pc : Nat} {g : Graph} (encoded : plan.Encoded pc g)
+    (key : Bindings) (needed : active ⟨pc, key⟩) :
+    ∃ fuel, ∀ σ, Holds key σ → g.holds M (Inference.callStage P M depth) σ → obs fuel ⟨pc, key⟩ σ := by
+  induction depth generalizing pc g key with
+  | zero =>
+    apply encoded_covered_of_calls progress bodies 0 _ encoded key needed
+    intro demand name left right _ _
+    exact ⟨0, fun _ _ impossible => impossible.elim⟩
+  | succ depth ih =>
+    apply encoded_covered_of_calls progress bodies (depth + 1) _ encoded key needed
+    intro demand name left right demanded read
+    rcases progress.call demand (plan.body name) left right demanded read with pruned |
+      ⟨bodyKey, projects, bodyActive, service⟩
+    · exact pruned_cover bodies (depth + 1) (.call read) pruned
+    · obtain ⟨before, cover⟩ := ih (bodies name) bodyKey bodyActive
+      obtain ⟨after, work⟩ := service before
+      refine ⟨after, fun σ keyHolds pair => ?_⟩
+      change (σ left, σ right) ∈ denoteAt M (Inference.callStage P M depth) (P.body name) at pair
+      rw [← compileGraph_paired M (Inference.callStage P M depth)] at pair
+      have full := (call_restricted projects ((compileGraph (P.body name)).holds M
+        (Inference.callStage P M depth)) σ).mp ⟨keyHolds, pair⟩
+      obtain ⟨τ, leftPort, rightPort, restricted, bodyHolds, _⟩ := full
+      exact work σ τ keyHolds leftPort rightPort (cover τ restricted bodyHolds)
+
+/-- Public observation reads the root with the initial empty key. Other
+tables, including other restrictions of the root PC, remain internal. -/
+def rootReport (plan : DecodedPlan) (obs : Observed) (fuel : Nat) : PRel :=
+  plan.rootReport (fun pc => obs fuel ⟨pc, []⟩)
+
+theorem root_report_sound {q : Rel} (compiled : plan.SourceAt P q)
+    (sound : Supported plan plan.sorts.interp obs) (fuel : Nat) :
+    rootReport plan obs fuel ⊆ P.pairs q := by
+  apply DecodedPlan.root_report_sound plan compiled
+  intro pc σ present
+  obtain ⟨depth, _, derivation⟩ := sound fuel ⟨pc, []⟩ σ present
+  exact ⟨depth, derivation⟩
+
+theorem root_covers_stages {q : Rel} (compiled : plan.SourceAt P q)
+    (progress : Progress plan plan.sorts.interp active obs) :
+    Inference.CoversStages P q (rootReport plan obs) := by
+  intro depth
+  have source : Progress plan P.sorts.interp active obs := compiled.sorts_eq ▸ progress
+  obtain ⟨fuel, cover⟩ := encoded_stage_covered source compiled.bodies depth compiled.root [] source.root
+  refine ⟨fuel, ?_⟩
+  rintro pair ⟨σ, left, right, holds⟩
+  exact ⟨σ, left, right, cover σ (by simp [Holds]) holds⟩
+
+theorem root_symbolic_coverage {q : Rel} (compiled : plan.SourceAt P q)
+    (progress : Progress plan plan.sorts.interp active obs) {span : Span} (derived : Derives P q span) :
+    ∃ fuel, span.denAt P.sorts.interp ⊆ rootReport plan obs fuel :=
+  Inference.source_span_covered (root_covers_stages compiled progress) derived
+
+theorem root_matches_epoch_reference {q : Rel} (compiled : plan.SourceAt P q)
+    (wellFormed : P.WellFormed q) (progress : Progress plan plan.sorts.interp active obs)
+    (sound : Supported plan plan.sorts.interp obs) :
+    (⋃ fuel, rootReport plan obs fuel) = EpochTrace.runtime.allEmittedPairs P q :=
+  Inference.emitted_union_eq_epoch_reference wellFormed
+    (fun fuel => root_report_sound compiled sound fuel) (root_covers_stages compiled progress)
+
+theorem completed_report_exact {q : Rel} (compiled : plan.SourceAt P q) (rows : Demand → Assignment → Prop)
+    (sound : Supported plan plan.sorts.interp (fun _ => rows))
+    (settled : Progress plan plan.sorts.interp active (fun _ => rows)) :
+    rootReport plan (fun _ => rows) 0 = P.pairs q := by
+  have trace := Inference.emitted_union_eq_pairs (fun fuel => root_report_sound compiled sound fuel)
+    (root_covers_stages compiled settled)
+  simpa only [rootReport, Set.iUnion_const] using trace
+
+end RwLog.Runtime.ScopedEngineCorrect

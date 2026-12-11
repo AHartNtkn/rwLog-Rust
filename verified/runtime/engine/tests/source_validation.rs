@@ -5,13 +5,15 @@ use rwlog::{
 
 #[test]
 fn public_query_reduces_constraints_before_publication() {
+    let sort = "型\0 / 🏷";
+    let excluded = "除外 🚫";
     let program = SourceProgram {
         defs: Vec::new(),
         sorts: vec![(
-            "S".into(),
+            sort.into(),
             SourceSortDef {
                 cases: Vec::new(),
-                rest: Some((vec![("excluded".into(), 0)], None)),
+                rest: Some((vec![(excluded.into(), 0)], None)),
             },
         )],
     };
@@ -20,13 +22,20 @@ fn public_query_reduces_constraints_before_publication() {
         Expr::Span(Span {
             l: left,
             r: symbol(right),
-            c: vec![SourceTerm::App(Box::new(symbol("S")), Box::new(argument))],
+            c: vec![SourceTerm::App(Box::new(symbol(sort)), Box::new(argument))],
         })
     };
     let query = Expr::Or(
-        Box::new(guarded(symbol("a"), "yes", symbol("allowed"))),
+        Box::new(guarded(
+            symbol("a"),
+            "yes",
+            SourceTerm::App(
+                Box::new(symbol("term-only 🧩")),
+                Box::new(symbol("argument")),
+            ),
+        )),
         Box::new(Expr::Or(
-            Box::new(guarded(symbol("a"), "no", symbol("excluded"))),
+            Box::new(guarded(symbol("a"), "no", symbol(excluded))),
             Box::new(guarded(SourceTerm::Var(19), "open", SourceTerm::Var(19))),
         )),
     );

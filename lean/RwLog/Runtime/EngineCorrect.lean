@@ -135,6 +135,121 @@ certificate of support in the instruction rules. -/
 def Supported (M : Interp) (rows : Facts) : Prop :=
   ∀ pc σ, rows pc σ → ∃ depth, plan.DerivesWithin M depth pc σ
 
+/-- A ready answer job certifies one rule consequence of retained operands.
+A delayed job must retain the same evidence until it offers a row, proves
+its denotation empty, or reports a resource error. -/
+inductive Consequence (M : Interp) (rows : Facts) : Nat → Assignment → Prop where
+  | unit {pc σ} :
+      plan.nodes[pc]? = some .unit → Consequence M rows pc σ
+  | equation {pc l r σ} :
+      plan.nodes[pc]? = some (.equation l r) → l.bind σ = r.bind σ → Consequence M rows pc σ
+  | domain {pc constraint σ} :
+      plan.nodes[pc]? = some (.domain constraint) → constraint.bind σ ∈ M → Consequence M rows pc σ
+  | choiceLeft {pc left right σ} :
+      plan.nodes[pc]? = some (.choice left right) → rows left σ → Consequence M rows pc σ
+  | choiceRight {pc left right σ} :
+      plan.nodes[pc]? = some (.choice left right) → rows right σ → Consequence M rows pc σ
+  | both {pc left right σ} :
+      plan.nodes[pc]? = some (.both left right) → rows left σ → rows right σ → Consequence M rows pc σ
+  | hide {pc count body σ} {χ : Fin count → GTerm} :
+      plan.nodes[pc]? = some (.hide count body) → rows body (σ.enter χ) → Consequence M rows pc σ
+  | call {pc target left right σ τ} :
+      plan.nodes[pc]? = some (.call target left right) → τ 0 = σ left → τ 1 = σ right →
+      rows target τ → Consequence M rows pc σ
+
+theorem coversStep_of_consequences {before after : Facts}
+    (applies : ∀ {pc σ}, plan.Demanded pc → plan.Consequence M before pc σ → after pc σ) :
+    plan.CoversStep M before after where
+  unit needed read := applies needed (.unit read)
+  equation needed read equal := applies needed (.equation read equal)
+  domain needed read holds := applies needed (.domain read holds)
+  choiceLeft needed read available := applies needed (.choiceLeft read available)
+  choiceRight needed read available := applies needed (.choiceRight read available)
+  both needed read first second := applies needed (.both read first second)
+  hide needed read available := applies needed (.hide read available)
+  call needed read left right available := applies needed (.call read left right available)
+
+/-- A finite collection of frozen reader, join, and kernel obligations can
+witness a single prefix large enough for all their assignments. The chosen
+horizon does not depend on assignments satisfying a particular row. -/
+theorem progress_of_finite_obligations {Job : Type} (jobs : Nat → List Job) (effect : Job → Facts)
+    (grows : ∀ {first last}, first ≤ last → ∀ {pc σ}, observed first pc σ → observed last pc σ)
+    (covers : ∀ first pc σ, plan.Demanded pc →
+      plan.Consequence M (observed first) pc σ → ∃ job ∈ jobs first, effect job pc σ)
+    (serviced : ∀ first job, job ∈ jobs first →
+      ∃ last, first ≤ last ∧ ∀ pc σ, effect job pc σ → observed last pc σ) :
+    plan.Progress M observed := by
+  refine ⟨grows, fun first => ?_⟩
+  have common (pending : List Job) (within : ∀ job ∈ pending, job ∈ jobs first) :
+      ∃ last, first ≤ last ∧ ∀ job ∈ pending, ∀ pc σ, effect job pc σ → observed last pc σ := by
+    induction pending with
+    | nil => exact ⟨first, Nat.le_refl _, by simp⟩
+    | cons job rest ih =>
+      obtain ⟨front, frontAfter, sawFront⟩ := serviced first job (within job List.mem_cons_self)
+      obtain ⟨tail, _, sawTail⟩ := ih (fun j h => within j (List.mem_cons_of_mem _ h))
+      refine ⟨max front tail, Nat.le_trans frontAfter (Nat.le_max_left _ _), ?_⟩
+      intro j present pc σ observation
+      rcases List.mem_cons.mp present with rfl | inTail
+      · exact grows (Nat.le_max_left _ _) (sawFront pc σ observation)
+      · exact grows (Nat.le_max_right _ _) (sawTail j inTail pc σ observation)
+  obtain ⟨last, after, served⟩ := common (jobs first) (fun _ member => member)
+  refine ⟨last, after, plan.coversStep_of_consequences (fun needed consequence => ?_)⟩
+  obtain ⟨job, member, coversAssignment⟩ := covers first _ _ needed consequence
+  exact served job member _ _ coversAssignment
+
+private theorem raises_depth {depth pc : Nat} {σ : Assignment}
+    (proof : plan.DerivesWithin M depth pc σ) :
+    ∀ {larger}, depth ≤ larger → plan.DerivesWithin M larger pc σ := by
+  induction proof with
+  | unit read => intro _ _; exact .unit read
+  | equation read h => intro _ _; exact .equation read h
+  | domain read h => intro _ _; exact .domain read h
+  | choiceLeft read _ ih => intro _ enough; exact .choiceLeft read (ih enough)
+  | choiceRight read _ ih => intro _ enough; exact .choiceRight read (ih enough)
+  | both read _ _ left right => intro _ enough; exact .both read (left enough) (right enough)
+  | hide read _ ih => intro _ enough; exact .hide read (ih enough)
+  | call read l r _ ih =>
+    intro larger enough
+    obtain ⟨earlier, rfl⟩ : ∃ n, larger = n + 1 := ⟨larger - 1, by omega⟩
+    exact .call read l r (ih (by omega))
+
+theorem consequence_supported {rows : Facts} (sound : plan.Supported M rows)
+    {node : Nat} {σ : Assignment} (derived : plan.Consequence M rows node σ) :
+    ∃ depth, plan.DerivesWithin M depth node σ := by
+  cases derived with
+  | unit read => exact ⟨0, .unit read⟩
+  | equation read equal => exact ⟨0, .equation read equal⟩
+  | domain read holds => exact ⟨0, .domain read holds⟩
+  | choiceLeft read saw =>
+    obtain ⟨depth, proof⟩ := sound _ _ saw
+    exact ⟨depth, .choiceLeft read proof⟩
+  | choiceRight read saw =>
+    obtain ⟨depth, proof⟩ := sound _ _ saw
+    exact ⟨depth, .choiceRight read proof⟩
+  | both read first second =>
+    obtain ⟨leftDepth, left⟩ := sound _ _ first
+    obtain ⟨rightDepth, right⟩ := sound _ _ second
+    exact ⟨max leftDepth rightDepth, .both read
+      (plan.raises_depth left (Nat.le_max_left _ _)) (plan.raises_depth right (Nat.le_max_right _ _))⟩
+  | hide read saw =>
+    obtain ⟨depth, proof⟩ := sound _ _ saw
+    exact ⟨depth, .hide read proof⟩
+  | call read l r saw =>
+    obtain ⟨depth, proof⟩ := sound _ _ saw
+    exact ⟨depth + 1, .call read l r proof⟩
+
+/-- The only added assignment facts come from the one checked row offered
+by this publish action. Finding a duplicate adds no new facts. -/
+theorem publication_preserves_supported {before after : Facts} {target : Nat}
+    {row : Assignment → Prop} (sound : plan.Supported M before)
+    (justified : ∀ σ, row σ → plan.Consequence M before target σ)
+    (contents : ∀ node σ, after node σ → before node σ ∨ (node = target ∧ row σ)) :
+    plan.Supported M after := by
+  intro node σ fact
+  rcases contents node σ fact with old | ⟨rfl, candidate⟩
+  · exact sound node σ old
+  · exact plan.consequence_supported sound (justified σ candidate)
+
 private theorem callStage_below_meaning (program : Program) (M : Interp) (depth : Nat) :
     Inference.callStage program M depth ≤ program.meaningAt M := by
   induction depth with

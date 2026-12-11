@@ -63,4 +63,17 @@ def columns.transport
   | 1 => ok (some right)
   | _ => ok none
 
+/-- [rwlog_answers::readback::alpha]:
+    Source: 'answers/src/readback.rs', lines 10:0-16:1 -/
+def readback.alpha
+  (previous : Option Std.Usize) (assigned : Std.Usize) :
+  Result readback.Alpha
+  := do
+  match previous with
+  | none => ok (readback.Alpha.Fresh assigned)
+  | some slot =>
+    if slot < assigned
+    then ok (readback.Alpha.Retained slot)
+    else ok readback.Alpha.Invalid
+
 end rwlog_answers

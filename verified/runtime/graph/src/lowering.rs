@@ -1,13 +1,78 @@
 use rwlog_term::TermId;
 
-use crate::{Expr, Instruction, Span};
+use crate::{Expr, Instruction, SourceTerm, Span};
 
 pub(crate) const EMPTY: usize = 0;
 
-pub(crate) fn emit(nodes: &mut Vec<Instruction>, instruction: Instruction) -> usize {
+pub(crate) fn emit<T>(nodes: &mut Vec<T>, instruction: T) -> usize {
     let index = nodes.len();
     nodes.push(instruction);
     index
+}
+
+pub(crate) trait TermSink {
+    fn variable(&mut self, index: usize) -> TermId;
+    fn symbol(&mut self, name: String) -> TermId;
+    fn application(&mut self, function: TermId, argument: TermId) -> TermId;
+}
+
+enum TermJob {
+    Visit(SourceTerm),
+    App,
+}
+
+/// Occupied cells form a prefix. Reusing a vacated cell keeps storage bounded by peak depth.
+struct Stack<T> {
+    slots: Vec<Option<T>>,
+    used: usize,
+}
+
+fn stack_push<T>(stack: &mut Stack<T>, value: T) {
+    if stack.used == stack.slots.len() {
+        stack.slots.push(Some(value));
+    } else {
+        stack.slots[stack.used] = Some(value);
+    }
+    stack.used += 1;
+}
+
+fn stack_pop<T>(stack: &mut Stack<T>) -> Option<T> {
+    if stack.used == 0 {
+        return None;
+    }
+    stack.used -= 1;
+    std::mem::replace(&mut stack.slots[stack.used], None)
+}
+
+pub(crate) fn compile_term<S: TermSink>(sink: &mut S, term: SourceTerm) -> TermId {
+    let mut jobs = Stack {
+        slots: Vec::new(),
+        used: 0,
+    };
+    let mut results = Stack {
+        slots: Vec::new(),
+        used: 0,
+    };
+    stack_push(&mut jobs, TermJob::Visit(term));
+    while let Some(job) = stack_pop(&mut jobs) {
+        match job {
+            TermJob::Visit(SourceTerm::Var(index)) => {
+                stack_push(&mut results, sink.variable(index))
+            }
+            TermJob::Visit(SourceTerm::Sym(name)) => stack_push(&mut results, sink.symbol(name)),
+            TermJob::Visit(SourceTerm::App(function, argument)) => {
+                stack_push(&mut jobs, TermJob::App);
+                stack_push(&mut jobs, TermJob::Visit(*argument));
+                stack_push(&mut jobs, TermJob::Visit(*function));
+            }
+            TermJob::App => {
+                let argument = stack_pop(&mut results).expect("compiled argument");
+                let function = stack_pop(&mut results).expect("compiled function");
+                stack_push(&mut results, sink.application(function, argument));
+            }
+        }
+    }
+    stack_pop(&mut results).expect("compiled term")
 }
 
 pub(crate) fn composition_slots(left: usize, right: usize) -> ((usize, usize), (usize, usize)) {
