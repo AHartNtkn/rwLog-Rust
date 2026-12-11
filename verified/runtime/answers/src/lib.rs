@@ -623,6 +623,21 @@ impl AnswerJob {
 }
 
 impl Answer {
+    pub fn column_index(&self, slot: usize) -> Option<usize> {
+        self.columns
+            .binary_search_by_key(&slot, |&(slot, _)| slot)
+            .ok()
+    }
+
+    pub fn satisfies_ground_key(&self, key: GroundKey) -> bool {
+        let (first, second) = key.cells();
+        columns::covers_ground(
+            &self.columns,
+            (first, first.and_then(|(slot, _)| self.column_index(slot))),
+            (second, second.and_then(|(slot, _)| self.column_index(slot))),
+        )
+    }
+
     pub fn ground_restriction(key: GroundKey) -> Result<Self, AnswerError> {
         let (first, second) = key.cells();
         assemble::restriction::<CheckedReserve>(first, second)

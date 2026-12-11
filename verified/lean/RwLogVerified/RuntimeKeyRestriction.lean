@@ -77,27 +77,84 @@ theorem restriction_for_key {Space : Type} (native : assemble.Reserve Space) (la
   simp only [rwlog_graph.demand.GroundKey.cells, Std.bind_ok]
   exact restriction_spec native law key.first key.second
 
+theorem key_in_row {row : NativeAnswer} {key : Key}
+    (covered : cells key ⊆ row.columns.val)
+    (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
+      (term (localView cell.2)).bind witness = identify cell.2)
+    {σ : Optimized.Assignment} (valid : (inputRow row term).Valid sorts σ) :
+    Holds (decodeBindings identify key) σ := by
+  obtain ⟨witness, cols, _⟩ := valid
+  intro _ present
+  obtain ⟨cell, inKey, rfl⟩ := List.mem_map.mp present
+  have read := cols _ (List.mem_map.mpr ⟨cell, covered inKey, rfl⟩)
+  exact read.symm.trans (ground cell inKey witness)
+
 theorem restriction_den {row : NativeAnswer} {key : Key} (checked : RestrictionAt (cells key) row)
     (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
     (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
       (term (localView cell.2)).bind witness = identify cell.2)
     (σ : Optimized.Assignment) :
     (inputRow row term).Valid sorts σ ↔ Holds (decodeBindings identify key) σ := by
-  simp only [inputRow, checked.2.2.1, checked.2.2.2, List.map_nil,
-    RwLogAnswers.Row.Valid, RwLogAnswers.Row.ValidAt, RwLogAnswers.ConstraintsAt,
-    List.not_mem_nil, false_implies, implies_true, and_true, RwLogAnswers.ColumnsAt,
-    Holds, decodeBindings]
-  constructor
-  · rintro ⟨witness, cols⟩ _ present
-    obtain ⟨cell, inKey, rfl⟩ := List.mem_map.mp present
-    have read := cols _ (List.mem_map.mpr ⟨cell, inKey, rfl⟩)
-    exact read.symm.trans (ground cell inKey witness)
-  · intro keyed
-    refine ⟨σ, ?_⟩
-    intro _ present
-    obtain ⟨cell, inKey, rfl⟩ := List.mem_map.mp present
+  refine ⟨key_in_row (by rw [checked.2.2.1]) sorts term identify ground, ?_⟩
+  intro keyed
+  refine ⟨σ, ?_, ?_⟩
+  · intro _ present
+    obtain ⟨cell, stored, rfl⟩ := List.mem_map.mp present
+    have inKey : cell ∈ cells key := checked.2.2.1 ▸ stored
     exact (ground cell inKey σ).trans
       (keyed _ (List.mem_map.mpr ⟨cell, inKey, rfl⟩)).symm
+  · simp [inputRow, checked.2.2.2, RwLogAnswers.ConstraintsAt]
+
+private theorem contains_ground_spec (items : Slice Cell) (required : Option Cell) (index : Option Usize) :
+    columns.contains_ground items (required, index) ⦃ accepted =>
+      accepted = true → required.toList ⊆ items.val ⦄ := by
+  rcases required with _ | ⟨slot, term⟩
+  · simp [columns.contains_ground, WP.spec_ok]
+  cases index with
+  | none => simp [columns.contains_ground, WP.spec_ok]
+  | some index =>
+    unfold columns.contains_ground
+    step with RwLogAnswers.JoinSelect.read_at_spec _ items index as ⟨found, read⟩
+    rcases found with _ | ⟨otherSlot, otherTerm⟩
+    · simp [WP.spec_ok]
+    · change (if slot = otherSlot then ok (decide (term = otherTerm)) else ok false) ⦃ accepted =>
+        accepted = true → (some (slot, term)).toList ⊆ items.val ⦄
+      split
+      · rename_i eqSlot
+        subst otherSlot
+        simp only [WP.spec_ok, decide_eq_true_eq]
+        intro same
+        subst otherTerm
+        intro _ member
+        have identical := List.mem_singleton.mp member
+        subst_vars
+        exact List.mem_of_getElem? read.symm
+      · simp [WP.spec_ok]
+
+/-- The binary searches may offer any positions. A successful native
+check certifies both exact handle equalities against the original row,
+so imposing that demand by another join would leave its meaning unchanged. -/
+theorem covers_ground_redundant (row : NativeAnswer) (key : Key) (first second : Option Usize)
+    (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
+      (term (localView cell.2)).bind witness = identify cell.2) :
+    columns.covers_ground row.columns.deref (key.first, first) (key.second, second) ⦃ accepted =>
+      accepted = true → ∀ σ,
+        (inputRow row term).Valid sorts σ ↔ (inputRow row term).Valid sorts σ ∧ Holds (decodeBindings identify key) σ ⦄ := by
+  unfold columns.covers_ground
+  step with contains_ground_spec row.columns.deref key.first first as ⟨kept, checkedFirst⟩
+  cases kept
+  · simp [WP.spec_ok]
+  · simp only [ite_true]
+    apply WP.spec_mono (contains_ground_spec row.columns.deref key.second second)
+    intro accepted checkedSecond yes σ
+    have covered : cells key ⊆ row.columns.val := by
+      intro cell present
+      rcases List.mem_append.mp present with lhs | rhs
+      · simpa [alloc.vec.Vec.deref] using checkedFirst rfl lhs
+      · simpa [alloc.vec.Vec.deref] using checkedSecond yes rhs
+    exact ⟨fun rowValid => ⟨rowValid, key_in_row covered sorts term identify ground rowValid⟩, And.left⟩
 
 
 open RwLogAnswers

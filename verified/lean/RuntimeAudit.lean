@@ -437,3 +437,6 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.OutputWrite.sink_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.OutputWrite.sink_at
+
+/-- info: 'RwLogVerified.RuntimeKeyRestriction.covers_ground_redundant' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKeyRestriction.covers_ground_redundant

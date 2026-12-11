@@ -997,8 +997,8 @@ impl Engine {
                     .ok_or(EngineError::InvalidTask)?;
                 let candidate = output.is_some();
                 if let Some(row) = output {
-                    if enforce_key {
-                        let key = self.tables[node].demand.key;
+                    let key = self.tables[node].demand.key;
+                    if enforce_key && !row.satisfies_ground_key(key) {
                         let restriction =
                             Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
                         self.start_kernel(
@@ -1622,6 +1622,50 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(0, "u"), (1, "v")],
         );
+    }
+
+    #[test]
+    fn retaining_exact_ground_bindings_needs_no_second_match() {
+        let source = || {
+            Expr::Span(rwlog_graph::Span {
+                l: rwlog_graph::SourceTerm::Sym("a".into()),
+                r: rwlog_graph::SourceTerm::Var(0),
+                c: Vec::new(),
+            })
+        };
+        let mut engine = compiled_engine(
+            SourceProgram::default(),
+            Expr::And(Box::new(source()), Box::new(source())),
+        );
+        let trace = drain(&mut engine);
+        let mut restricted_equations = 0;
+        for (node, table) in engine.tables.iter().enumerate() {
+            let Instruction::Equation(left, right) = engine.plan.nodes[table.demand.instruction]
+            else {
+                continue;
+            };
+            let Node::Var(slot) = engine.arena().nodes()[left] else {
+                continue;
+            };
+            if table.demand.key.cells() != (Some((slot, right)), None) || table.rows.is_empty() {
+                continue;
+            }
+            restricted_equations += 1;
+            let completed = trace.iter().filter(|step| {
+                matches!(&step.task, TaskTag::Kernel { node: target, .. } if *target == node)
+                    && step.effect == StepEffect::KernelReady { candidate: true }
+            });
+            assert_eq!(
+                completed.count(),
+                1,
+                "{:?} {:?} {:?}",
+                engine.plan.nodes[table.demand.instruction],
+                table.demand.key,
+                table.rows
+            );
+        }
+        assert_ne!(restricted_equations, 0);
+        assert_eq!(engine.answers().len(), 1);
     }
 
     #[test]

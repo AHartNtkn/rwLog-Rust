@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 631:4-638:5 -/
+    Source: 'answers/src/lib.rs', lines 646:4-653:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -267,7 +267,7 @@ def columns.merge
         else ok (columns.Merge.Right right1)
 
 /-- [rwlog_answers::columns::select_join]:
-    Source: 'answers/src/columns.rs', lines 67:0-102:1 -/
+    Source: 'answers/src/columns.rs', lines 89:0-124:1 -/
 def columns.select_join
   (left : Slice (Std.Usize × Std.Usize))
   (right : Slice (Std.Usize × Std.Usize)) (left_constraints : Slice Std.Usize)
@@ -612,6 +612,44 @@ def assemble.map
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Bool (core.convert.FromSame AnswerError) residual
           ok (r1, position, draft1)
+
+/-- [rwlog_answers::columns::contains_ground]:
+    Source: 'answers/src/columns.rs', lines 65:0-77:1 -/
+def columns.contains_ground
+  (items : Slice (Std.Usize × Std.Usize))
+  (request : ((Option (Std.Usize × Std.Usize)) × (Option Std.Usize))) :
+  Result Bool
+  := do
+  let (required, candidate) := request
+  match required with
+  | none => ok true
+  | some p =>
+    let (slot, ground) := p
+    match candidate with
+    | none => ok false
+    | some index =>
+      let o ←
+        columns.read_at (BuiltinCopy (Std.Usize × Std.Usize)) items index
+      match o with
+      | none => ok false
+      | some p1 =>
+        let (seen_slot, seen_term) := p1
+        if slot = seen_slot
+        then ok (ground = seen_term)
+        else ok false
+
+/-- [rwlog_answers::columns::covers_ground]:
+    Source: 'answers/src/columns.rs', lines 79:0-85:1 -/
+def columns.covers_ground
+  (items : Slice (Std.Usize × Std.Usize))
+  (first : ((Option (Std.Usize × Std.Usize)) × (Option Std.Usize)))
+  (second : ((Option (Std.Usize × Std.Usize)) × (Option Std.Usize))) :
+  Result Bool
+  := do
+  let b ← columns.contains_ground items first
+  if b
+  then columns.contains_ground items second
+  else ok false
 
 /-- [rwlog_answers::readback::alpha]:
     Source: 'answers/src/readback.rs', lines 10:0-16:1 -/

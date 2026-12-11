@@ -62,6 +62,28 @@ pub(crate) fn read_at<T: Copy>(items: &[T], index: usize) -> Option<T> {
     }
 }
 
+fn contains_ground(items: &[Column], request: (Option<Column>, Option<usize>)) -> bool {
+    let (required, candidate) = request;
+    let Some((slot, ground)) = required else {
+        return true;
+    };
+    let Some(index) = candidate else {
+        return false;
+    };
+    match read_at(items, index) {
+        Some((seen_slot, seen_term)) => slot == seen_slot && ground == seen_term,
+        None => false,
+    }
+}
+
+pub(crate) fn covers_ground(
+    items: &[Column],
+    first: (Option<Column>, Option<usize>),
+    second: (Option<Column>, Option<usize>),
+) -> bool {
+    contains_ground(items, first) && contains_ground(items, second)
+}
+
 /// Consume one ordered merge item, or one constraint after both column
 /// prefixes have been exhausted.
 pub(crate) fn select_join(

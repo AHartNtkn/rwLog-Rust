@@ -7,10 +7,7 @@ use rwlog_graph::Arena;
 use rwlog_term::{checked_join_head, JoinHead as HeadKey};
 
 pub(super) fn head_key(row: &Answer, slot: usize, arena: &Arena) -> HeadKey {
-    let candidate = row
-        .columns
-        .binary_search_by_key(&slot, |&(slot, _)| slot)
-        .ok();
+    let candidate = row.column_index(slot);
     checked_join_head(arena.nodes(), &row.columns, slot, candidate)
 }
 
