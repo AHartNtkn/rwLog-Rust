@@ -1696,7 +1696,7 @@ def constructors.empty_indexed
   ok (v, catalog1)
 
 /-- [rwlog_graph::cut_scope::link]:
-    Source: 'graph/src/cut_scope.rs', lines 85:0-104:1 -/
+    Source: 'graph/src/cut_scope.rs', lines 104:0-123:1 -/
 def cut_scope.link
   (nodes : alloc.vec.Vec plan.Instruction) (inner_left : Std.Usize)
   (outer_left : Std.Usize) (inner_right : Std.Usize) (outer_right : Std.Usize)
@@ -1712,6 +1712,16 @@ def cut_scope.link
   let (body1, nodes4) ←
     lowering.emit nodes3 (plan.Instruction.Both ports body)
   lowering.emit nodes4 (plan.Instruction.Hide 2#usize body1)
+
+/-- [rwlog_graph::cut_scope::{rwlog_graph::cut_scope::Ports}::link]:
+    Source: 'graph/src/cut_scope.rs', lines 81:4-90:5 -/
+def cut_scope.Ports.link
+  (self : cut_scope.Ports) (nodes : alloc.vec.Vec plan.Instruction)
+  (body : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  := do
+  cut_scope.link nodes self.inner_left self.outer_left self.inner_right
+    self.outer_right body
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
     Source: 'graph/src/demand.rs', lines 25:4-27:5
@@ -2262,6 +2272,40 @@ def open_calls.finish_layer
   let current1 := alloc.vec.Vec.with_capacity open_calls.Split i
   ok ({ without_calls := query.without_calls, with_call := query.with_call },
     current1, previous1)
+
+/-- [rwlog_graph::open_calls::lift_variant]:
+    Source: 'graph/src/open_calls.rs', lines 253:0-258:1 -/
+def open_calls.lift_variant
+  (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
+  (body : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  := do
+  if body = open_calls.EMPTY
+  then ok (open_calls.EMPTY, nodes)
+  else cut_scope.Ports.link ports nodes body
+
+/-- [rwlog_graph::open_calls::lift_split]:
+    Source: 'graph/src/open_calls.rs', lines 260:0-277:1 -/
+def open_calls.lift_split
+  (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
+  (previous : open_calls.Split) :
+  Result (open_calls.Split × (alloc.vec.Vec plan.Instruction))
+  := do
+  let (all, nodes1) ← open_calls.lift_variant nodes ports previous.all
+  let (nodes2, without_calls) ←
+    if previous.without_calls = previous.all
+    then ok (nodes1, all)
+    else
+      do
+      let (without_calls1, nodes3) ←
+        open_calls.lift_variant nodes1 ports previous.without_calls
+      ok (nodes3, without_calls1)
+  if previous.with_call = previous.all
+  then ok ({ all, without_calls, with_call := all }, nodes2)
+  else
+    let (with_call, nodes3) ←
+      open_calls.lift_variant nodes2 ports previous.with_call
+    ok ({ all, without_calls, with_call }, nodes3)
 
 /-- [rwlog_graph::plan::read_slots]:
     Source: 'graph/src/plan.rs', lines 398:0-400:1 -/

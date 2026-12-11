@@ -1,6 +1,6 @@
 //! Finite graph cuts used to refute branches dependent on unresolved calls.
 
-use crate::{Arena, Instruction};
+use crate::{cut_scope::Ports, Arena, Instruction};
 
 const EMPTY: usize = crate::lowering::EMPTY;
 
@@ -250,17 +250,30 @@ fn source_has_call(instruction: Instruction, earlier: &[bool]) -> bool {
     }
 }
 
-fn transport(
-    nodes: &mut Vec<Instruction>,
-    arena: &mut Arena,
-    left: usize,
-    right: usize,
-    body: usize,
-) -> Option<usize> {
+fn lift_variant(nodes: &mut Vec<Instruction>, ports: Ports, body: usize) -> usize {
     if body == EMPTY {
-        return Some(EMPTY);
+        return EMPTY;
     }
-    crate::cut_scope::enter_call(nodes, arena, left, right, body)
+    ports.link(nodes, body)
+}
+
+fn lift_split(nodes: &mut Vec<Instruction>, ports: Ports, previous: Split) -> Split {
+    let all = lift_variant(nodes, ports, previous.all);
+    let without_calls = if previous.without_calls == previous.all {
+        all
+    } else {
+        lift_variant(nodes, ports, previous.without_calls)
+    };
+    let with_call = if previous.with_call == previous.all {
+        all
+    } else {
+        lift_variant(nodes, ports, previous.with_call)
+    };
+    Split {
+        all,
+        without_calls,
+        with_call,
+    }
 }
 
 impl CompletionLayers {
@@ -291,23 +304,8 @@ impl CompletionLayers {
                     left,
                     right,
                 } if !self.previous.is_empty() => {
-                    let previous = self.previous[target];
-                    let all = transport(nodes, arena, left, right, previous.all)?;
-                    let without_calls = if previous.without_calls == previous.all {
-                        all
-                    } else {
-                        transport(nodes, arena, left, right, previous.without_calls)?
-                    };
-                    let with_call = if previous.with_call == previous.all {
-                        all
-                    } else {
-                        transport(nodes, arena, left, right, previous.with_call)?
-                    };
-                    Split {
-                        all,
-                        without_calls,
-                        with_call,
-                    }
+                    let ports = Ports::encode(arena, left, right)?;
+                    lift_split(nodes, ports, self.previous[target])
                 }
                 _ => {
                     let mut builder = Builder {

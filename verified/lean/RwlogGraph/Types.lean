@@ -279,6 +279,14 @@ structure constructors.ConstructorIndex (Self : Type _) where
   get : Self → Std.Usize → Result constructors.Constructor
   intern : Self → constructors.Constructor → Result (Std.Usize × Self)
 
+/-- [rwlog_graph::cut_scope::Ports]
+    Source: 'graph/src/cut_scope.rs', lines 62:0-67:1 -/
+structure cut_scope.Ports where
+  inner_left : Std.Usize
+  outer_left : Std.Usize
+  inner_right : Std.Usize
+  outer_right : Std.Usize
+
 /-- Trait declaration: [rwlog_graph::interning::NodeIndex]
     Source: 'graph/src/interning.rs', lines 5:0-8:1 -/
 structure interning.NodeIndex (Self : Type _) where

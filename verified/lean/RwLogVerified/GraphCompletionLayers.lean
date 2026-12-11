@@ -7,7 +7,7 @@ namespace RwLogVerified.GraphCompletionLayers
 
 open RwLog RwLog.Optimized RwLog.Runtime GraphOpenCalls EpochNormalize
 open OpenCalls (Possible possible_choice possible_both possible_hide)
-open Aeneas Aeneas.Std rwlog_graph
+open Aeneas Aeneas.Std Result rwlog_graph
 
 structure SameCut (M : Interp) (first second : Graph) : Prop where
   ordinary : ∀ env σ, first.holds M env σ ↔ second.holds M env σ
@@ -113,5 +113,95 @@ theorem finish_layer_spec (current previous : alloc.vec.Vec open_calls.Split) (r
   unfold open_calls.finish_layer
   step with alloc.vec.Vec.index_usize_spec current root inside as ⟨split, loaded⟩
   exact ⟨rfl, split, List.getElem?_eq_some_iff.mpr ⟨inside, loaded.symm⟩, rfl, rfl⟩
+
+def PortTerms (term : Usize → Pat) (ports : cut_scope.Ports) (left right : Nat) : Prop :=
+  term ports.inner_left = .var 0 ∧ term ports.outer_left = .var (left + 2) ∧
+    term ports.inner_right = .var 1 ∧ term ports.outer_right = .var (right + 2)
+
+private def Lifted (term : Usize → Pat) (M : Interp) (left right : Nat) (before after : List Instruction)
+    (body linked : Usize) : Prop :=
+  ∀ meaning, At term M before body meaning → At term M after linked (throughPorts left right meaning)
+
+private theorem lift_variant_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
+    (M : Interp) (ports : cut_scope.Ports) (left right : Nat) (body : Usize)
+    (decoded : PortTerms term ports left right) (room : nodes.val.length + 5 ≤ Usize.max)
+    (empty : At term M nodes.val open_calls.EMPTY (fun _ => False)) :
+    open_calls.lift_variant nodes ports body ⦃ (linked, after) =>
+      nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧
+        Lifted term M left right nodes.val after.val body linked ⦄ := by
+  unfold open_calls.lift_variant
+  split
+  · rename_i absent
+    subst body
+    rw [WP.spec_ok]
+    refine ⟨List.prefix_refl _, by omega, ?_⟩
+    intro meaning known plan reads depth σ
+    refine ⟨fun found => ((empty plan reads depth σ).mp found).elim, ?_⟩
+    rintro ⟨χ, _, _, witness⟩
+    exact ((empty plan reads depth _).mp ((known plan reads depth _).mpr witness)).elim
+  · unfold cut_scope.Ports.link
+    step with link_spec nodes ports.inner_left ports.outer_left ports.inner_right ports.outer_right body room
+      as ⟨linked, after, receipt⟩
+    exact ⟨receipt.keeps, receipt.size.le, fun meaning bodyAt => receipt.meaning term M left right meaning decoded bodyAt⟩
+
+private theorem lift_or_share_spec {before : List Instruction} (nodes : alloc.vec.Vec Instruction)
+    (term : Usize → Pat) (M : Interp) (ports : cut_scope.Ports) (left right : Nat) (same other reused : Usize)
+    (decoded : PortTerms term ports left right) (room : nodes.val.length + 5 ≤ Usize.max)
+    (kept : before <+: nodes.val) (empty : At term M before open_calls.EMPTY (fun _ => False))
+    (previous : Lifted term M left right before nodes.val same reused) :
+    (if other = same then ok (nodes, reused) else do
+      let (linked, after) ← open_calls.lift_variant nodes ports other
+      ok (after, linked)) ⦃ (after, linked) =>
+        nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧
+          Lifted term M left right before after.val other linked ⦄ := by
+  split
+  · rename_i equal
+    subst other
+    exact (WP.spec_ok _).mpr ⟨List.prefix_refl _, by omega, previous⟩
+  · step with lift_variant_spec nodes term M ports left right other decoded room (empty.extend kept)
+      as ⟨linked, after, grew, size, lifted⟩
+    exact ⟨grew, size, fun meaning input => lifted meaning (input.extend kept)⟩
+
+private theorem through_ports_holds (M : Interp) (env : Name → PRel) (left right : Nat) (g : Graph) (σ : Assignment) :
+    throughPorts left right (g.holds M env) σ ↔ (callScope left right g).holds M env σ := by
+  simp only [throughPorts, callScope, Graph.holds, Term.bind, Assignment.enter_outer]
+  exact exists_congr fun _ => and_assoc.symm
+
+private theorem through_ports_possible (M : Interp) (left right : Nat) (g : Graph) (σ : Assignment) :
+    throughPorts left right (Possible M g) σ ↔ Possible M (callScope left right g) σ := by
+  simp only [throughPorts, callScope, possible_hide, possible_both, equation_cannot_call, false_and, and_false, false_or,
+    Graph.holds, Term.bind, Assignment.enter_outer]
+  exact exists_congr fun _ => and_assoc.symm
+
+/-- Cross one native call edge using the previous layer's three exact variants. -/
+theorem lift_split_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat) (M : Interp)
+    (ports : cut_scope.Ports) (left right : Nat) (previous : open_calls.Split) (g : Graph)
+    (decoded : PortTerms term ports left right) (room : nodes.val.length + 15 ≤ Usize.max)
+    (empty : At term M nodes.val open_calls.EMPTY (fun _ => False))
+    (known : SplitAt term M nodes.val g previous) :
+    open_calls.lift_split nodes ports previous ⦃ (split, after) =>
+      nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 15 ∧
+        SplitAt term M after.val (callScope left right g) split ⦄ := by
+  unfold open_calls.lift_split
+  step with lift_variant_spec nodes term M ports left right previous.all decoded (by omega) empty
+    as ⟨all, first, prefixOne, sizeOne, allLifted⟩
+  step with lift_or_share_spec first term M ports left right previous.all previous.without_calls all decoded
+    (by omega) prefixOne empty allLifted as ⟨second, clean, prefixTwo, sizeTwo, cleanLifted⟩
+  have preserved := prefixOne.trans prefixTwo
+  have close {after : List Instruction} {openPart : Usize} (keep : second.val <+: after)
+      (marked : At term M after openPart (throughPorts left right (Possible M g))) :
+      SplitAt term M after (callScope left right g) ⟨all, clean, openPart⟩ := by
+    have upper := (allLifted _ known.all).extend (prefixTwo.trans keep)
+    have finite := (cleanLifted _ known.withoutCalls).extend keep
+    exact ⟨fun plan reads depth σ => (upper plan reads depth σ).trans (through_ports_holds M ⊤ left right g σ),
+      fun plan reads depth σ => (finite plan reads depth σ).trans (through_ports_holds M ⊥ left right g σ),
+      fun plan reads depth σ => (marked plan reads depth σ).trans (through_ports_possible M left right g σ)⟩
+  split
+  · rename_i equal
+    have marked := allLifted (Possible M g) (by simpa only [equal] using known.withCall)
+    exact (WP.spec_ok _).mpr ⟨preserved, by omega, close (List.prefix_refl _) (marked.extend prefixTwo)⟩
+  · step with lift_variant_spec second term M ports left right previous.with_call decoded (by omega)
+      (empty.extend preserved) as ⟨openPart, after, prefixThree, sizeThree, marked⟩
+    exact ⟨preserved.trans prefixThree, by omega, close prefixThree (marked _ (known.withCall.extend preserved))⟩
 
 end RwLogVerified.GraphCompletionLayers

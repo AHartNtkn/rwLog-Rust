@@ -303,17 +303,21 @@ private theorem appended_instruction {nodes next : List Instruction} {instructio
 def callScope (left right : Nat) (body : Graph) : Graph :=
   .hide 2 (.both (.both (.equation (.var 0) (.var (left + 2))) (.equation (.var 1) (.var (right + 2)))) body)
 
+structure LinksPorts (before after : List Instruction) (root body innerLeft outerLeft innerRight outerRight : Usize) : Prop where
+  keeps : before <+: after
+  size : after.length = before.length + 5
+  layout : ∃ first second ports joined : Usize,
+    after[first.val]? = some (.Equation innerLeft outerLeft) ∧
+    after[second.val]? = some (.Equation innerRight outerRight) ∧
+    after[ports.val]? = some (.Both first second) ∧ after[joined.val]? = some (.Both ports body) ∧
+    after[root.val]? = some (.Hide 2#usize joined)
+
 /-- The live scope linker keeps a callee's two endpoint variables local and
 connects them to the original caller slots, including coincident endpoints. -/
-theorem link_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
-    (innerLeft outerLeft innerRight outerRight body : Usize) (left right : Nat)
-    (ports : term innerLeft = .var 0 ∧ term outerLeft = .var (left + 2) ∧
-      term innerRight = .var 1 ∧ term outerRight = .var (right + 2))
+theorem link_spec (nodes : alloc.vec.Vec Instruction) (innerLeft outerLeft innerRight outerRight body : Usize)
     (room : nodes.val.length + 5 ≤ Usize.max) :
     cut_scope.link nodes innerLeft outerLeft innerRight outerRight body ⦃ (root, linked) =>
-      nodes.val <+: linked.val ∧ ∀ plan, DecodesTape plan term linked.val → ∀ callee,
-        plan.Encoded body.val callee → plan.Encoded root.val (callScope left right callee) ⦄ := by
-  obtain ⟨il, ol, ir, or⟩ := ports
+      LinksPorts nodes.val linked.val root body innerLeft outerLeft innerRight outerRight ⦄ := by
   unfold cut_scope.link
   step with GraphLowering.emit_spec nodes (.Equation innerLeft outerLeft) (by omega)
     as ⟨first, one, atFirst, appendFirst⟩
@@ -338,12 +342,47 @@ theorem link_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
       (stored : before[pc.val]? = some code) : linked.val[pc.val]? = some code := by
     obtain ⟨tail, written⟩ := kept
     rw [← written, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
-  refine ⟨firstRead.1.trans keepsOne, ?_⟩
-  intro plan reads callee bodyAt
-  refine .hide (reads _ _ rootRead.2) (.both (reads _ _ (retained rootRead.1 insideRead.2))
-    (.both (reads _ _ (retained keepsThree pairRead.2)) (.equation ?_) (.equation ?_)) bodyAt)
-  · simpa only [GraphLowering.decodeInstruction, il, ol] using reads _ _ (retained keepsOne firstRead.2)
-  · simpa only [GraphLowering.decodeInstruction, ir, or] using reads _ _ (retained keepsTwo secondRead.2)
+  have finalSize : linked.val.length = four.val.length + 1 := by simp [appendRoot]
+  exact ⟨firstRead.1.trans keepsOne, by omega, first, second, pair, inside,
+    retained keepsOne firstRead.2, retained keepsTwo secondRead.2, retained keepsThree pairRead.2,
+    retained rootRead.1 insideRead.2, rootRead.2⟩
+
+def throughPorts (left right : Nat) (meaning : Assignment → Prop) (σ : Assignment) : Prop :=
+  ∃ χ : Fin 2 → GTerm, (σ.enter χ) 0 = σ left ∧ (σ.enter χ) 1 = σ right ∧ meaning (σ.enter χ)
+
+theorem LinksPorts.meaning {before after : List Instruction} {root body innerLeft outerLeft innerRight outerRight : Usize}
+    (linked : LinksPorts before after root body innerLeft outerLeft innerRight outerRight)
+    (term : Usize → Pat) (M : Interp) (left right : Nat) (meaning : Assignment → Prop)
+    (ports : term innerLeft = .var 0 ∧ term outerLeft = .var (left + 2) ∧
+      term innerRight = .var 1 ∧ term outerRight = .var (right + 2))
+    (bodyAt : At term M before body meaning) : At term M after root (throughPorts left right meaning) := by
+  obtain ⟨il, ol, ir, or⟩ := ports
+  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope⟩ := linked.layout
+  have l := terminal_at (term := term) (M := M) (.equation innerLeft outerLeft) lhs
+  have r := terminal_at (term := term) (M := M) (.equation innerRight outerRight) rhs
+  have combined := both_at bothBody (both_at bothPorts l r) (bodyAt.extend linked.keeps)
+  apply (hide_at scope combined).congr
+  intro σ
+  simp only [Graph.holds, il, ol, ir, or, Term.bind, throughPorts]
+  constructor
+  · rintro ⟨χ, ⟨hl, hr⟩, inside⟩
+    exact ⟨χ, hl, hr, inside⟩
+  · rintro ⟨χ, hl, hr, inside⟩
+    exact ⟨χ, ⟨hl, hr⟩, inside⟩
+
+theorem LinksPorts.encoded {before after : List Instruction} {root body innerLeft outerLeft innerRight outerRight : Usize}
+    (linked : LinksPorts before after root body innerLeft outerLeft innerRight outerRight)
+    {term : Usize → Pat} {plan : DecodedPlan} {callee : Graph} {left right : Nat}
+    (ports : term innerLeft = .var 0 ∧ term outerLeft = .var (left + 2) ∧
+      term innerRight = .var 1 ∧ term outerRight = .var (right + 2))
+    (reads : DecodesTape plan term after) (bodyAt : plan.Encoded body.val callee) :
+    plan.Encoded root.val (callScope left right callee) := by
+  obtain ⟨il, ol, ir, or⟩ := ports
+  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope⟩ := linked.layout
+  refine .hide (reads _ _ scope) (.both (reads _ _ bothBody)
+    (.both (reads _ _ bothPorts) (.equation ?_) (.equation ?_)) bodyAt)
+  · simpa only [GraphLowering.decodeInstruction, il, ol] using reads _ _ lhs
+  · simpa only [GraphLowering.decodeInstruction, ir, or] using reads _ _ rhs
 
 /-- The emitted equations transport a binary callee without restricting any other caller slot. -/
 theorem linked_ports_exact (relation : PRel) (left right : Nat) (σ : Assignment) :

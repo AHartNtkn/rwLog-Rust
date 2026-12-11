@@ -58,6 +58,38 @@ pub(crate) fn has_cycle(source: &[Instruction]) -> bool {
     count != source.len()
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Ports {
+    inner_left: TermId,
+    outer_left: TermId,
+    inner_right: TermId,
+    outer_right: TermId,
+}
+
+impl Ports {
+    pub(crate) fn encode(arena: &mut Arena, left: usize, right: usize) -> Option<Self> {
+        let left = left.checked_add(2)?;
+        let right = right.checked_add(2)?;
+        Some(Self {
+            inner_left: arena.intern(Node::Var(0)),
+            outer_left: arena.intern(Node::Var(left)),
+            inner_right: arena.intern(Node::Var(1)),
+            outer_right: arena.intern(Node::Var(right)),
+        })
+    }
+
+    pub(crate) fn link(self, nodes: &mut Vec<Instruction>, body: usize) -> usize {
+        link(
+            nodes,
+            self.inner_left,
+            self.outer_left,
+            self.inner_right,
+            self.outer_right,
+            body,
+        )
+    }
+}
+
 /// Share the callee at a fresh two-slot prefix and connect that prefix to the caller.
 pub(crate) fn enter_call(
     nodes: &mut Vec<Instruction>,
@@ -66,20 +98,7 @@ pub(crate) fn enter_call(
     right: usize,
     body: usize,
 ) -> Option<usize> {
-    let left = left.checked_add(2)?;
-    let right = right.checked_add(2)?;
-    let outer_left = arena.intern(Node::Var(left));
-    let outer_right = arena.intern(Node::Var(right));
-    let inner_left = arena.intern(Node::Var(0));
-    let inner_right = arena.intern(Node::Var(1));
-    Some(link(
-        nodes,
-        inner_left,
-        outer_left,
-        inner_right,
-        outer_right,
-        body,
-    ))
+    Some(Ports::encode(arena, left, right)?.link(nodes, body))
 }
 
 fn link(

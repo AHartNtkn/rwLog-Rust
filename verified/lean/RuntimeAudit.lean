@@ -273,6 +273,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphCompletionLayers.finish_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.finish_layer_spec
 
+/-- info: 'RwLogVerified.GraphCompletionLayers.lift_split_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.lift_split_spec
+
 /-- info: 'RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final
 
