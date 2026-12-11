@@ -266,7 +266,8 @@ theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
       | .Err _ => out.2.2 = cursor
       | .Ok none => PrefixAt meaning columns.val constraints.val out.2.2 (recorded out.2.1)
       | .Ok (some row) =>
-        List.Forall₂ (fun source output => source.1 = output.1 ∧ meaning source.2 output.2) columns.val (payload row).1.columns ∧
+        (payload row).2 = width sink ∧
+          List.Forall₂ (fun source output => source.1 = output.1 ∧ meaning source.2 output.2) columns.val (payload row).1.columns ∧
           ∃ handles, List.Forall₂ meaning constraints.val handles ∧
             ∀ term, term ∈ (payload row).1.constraints ↔ term ∈ handles ⦄ := by
   apply WP.spec_mono (service_row_spec copy native recorded width reified payload laws columns constraints sink cursor)
@@ -285,10 +286,10 @@ theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
         exact previous.advance selected (exactMeaning resolved item.root value decoded) written
     | some row =>
       obtain ⟨exhausted, _, readout⟩ := h
-      simpa only [readout] using previous.finish exhausted
+      exact ⟨congrArg Prod.snd readout, by simpa only [readout] using previous.finish exhausted⟩
 
 open RwLog
-open RwLogVerified.Runtime.Term (Node View Model)
+open RwLogVerified.Runtime.Term (Node View Model TermAt)
 
 def decodeRow (term : Usize → Pat) (row : Recorded) : Row :=
   ⟨row.columns.map (fun (slot, handle) => (slot.val, term handle)), row.constraints.map term⟩
@@ -297,10 +298,10 @@ private theorem receipts_of_native_row {K : Type} (nodes : Slice Node) (bindings
     (allocated : List Nat) (symbols : Nat → Sym) (sourceTerm : K → Pat) (outputTerm : Usize → Pat)
     (columns : List (Usize × K)) (constraints : List K) (row : Recorded)
     (columnReads : List.Forall₂ (fun source output => source.1 = output.1 ∧
-      CheckedTerm nodes bindings allocated symbols (sourceTerm source.2) (outputTerm output.2))
+      CheckedTermAt nodes bindings allocated symbols output.2 (sourceTerm source.2) (outputTerm output.2))
       columns row.columns)
     (constraintReads : ∃ handles, List.Forall₂ (fun root handle =>
-      CheckedTerm nodes bindings allocated symbols (sourceTerm root) (outputTerm handle)) constraints handles ∧
+      CheckedTermAt nodes bindings allocated symbols handle (sourceTerm root) (outputTerm handle)) constraints handles ∧
       ∀ term, term ∈ row.constraints ↔ term ∈ handles) :
     RowReadbackAt nodes bindings allocated symbols
       ⟨columns.map (fun (slot, root) => (slot.val, sourceTerm root)), constraints.map sourceTerm⟩
@@ -309,15 +310,25 @@ private theorem receipts_of_native_row {K : Type} (nodes : Slice Node) (bindings
   refine ⟨?_, handles.map outputTerm, ?_, ?_⟩
   · refine List.rel_map ?_ columnReads
     intro _ _ checked
-    exact ⟨congrArg UScalar.val checked.1, checked.2⟩
+    exact ⟨congrArg UScalar.val checked.1, _, checked.2⟩
   · refine List.rel_map ?_ related
-    intro _ _ checked
-    exact checked
+    intro handleRoot handle checked
+    exact ⟨handle, checked⟩
   · intro term
     change term ∈ row.constraints.map outputTerm ↔ term ∈ handles.map outputTerm
     simp only [List.mem_map]
     exact ⟨fun ⟨value, stored, same⟩ => ⟨value, (duplicate value).mp stored, same⟩,
       fun ⟨value, stored, same⟩ => ⟨value, (duplicate value).mpr stored, same⟩⟩
+
+private theorem represented_output {A B : Type} {rel : A → B → Prop}
+    {inputs : List A} {outputs : List B} (paired : List.Forall₂ rel inputs outputs)
+    {output : B} (stored : output ∈ outputs) : ∃ input, rel input output := by
+  induction paired with
+  | nil => simp at stored
+  | @cons input value _ _ pair _ ih =>
+    rcases List.mem_cons.mp stored with rfl | later
+    · exact ⟨input, pair⟩
+    · exact ih later
 
 /-- A ready row from the native driver preserves the complete draft
 relation under the checked reifier and most-general binding contracts. -/
@@ -328,10 +339,11 @@ theorem service_row_exact {K S NativeRow : Type} (copy : core.marker.Copy K)
     (constraints : Slice K) (sink : S) (cursor : RowCursor)
     (nodes : Slice Node) (bindings : Slice (Option View)) (allocated : List Nat)
     (symbols : Nat → Sym) (sourceTerm : K → Pat) (outputTerm : Usize → Pat)
+    (size : width sink = allocated.length)
     (readTerm : ∀ state root handle, reified state root handle →
-      CheckedTerm nodes bindings allocated symbols (sourceTerm root) (outputTerm handle))
+      CheckedTermAt nodes bindings allocated symbols handle (sourceTerm root) (outputTerm handle))
     (previous : PrefixAt (fun root handle =>
-      CheckedTerm nodes bindings allocated symbols (sourceTerm root) (outputTerm handle))
+      CheckedTermAt nodes bindings allocated symbols handle (sourceTerm root) (outputTerm handle))
       columns.val constraints.val cursor (recorded sink))
     (draft : Draft) (rowShape : draft.toRow =
       ⟨columns.val.map (fun (slot, root) => (slot.val, sourceTerm root)), constraints.val.map sourceTerm⟩)
@@ -341,15 +353,27 @@ theorem service_row_exact {K S NativeRow : Type} (copy : core.marker.Copy K)
     (principal : ∀ witness : Assignment, draft.equations.Unifies witness →
       ∀ variableSlot, (θ variableSlot).bind witness = witness variableSlot) (sorts : Sorts) :
     readback.service_row copy native sink columns constraints cursor ⦃ out =>
-      ∀ row, out.1 = .Ok (some row) → ∀ external,
-        (decodeRow outputTerm (payload row).1).Valid sorts external ↔ draft.Valid sorts external ⦄ := by
+      ∀ row, out.1 = .Ok (some row) →
+        ((∀ handle, (∃ slot, (slot, handle) ∈ (payload row).1.columns) ∨ handle ∈ (payload row).1.constraints →
+          TermAt nodes symbols (payload row).2 (atZero handle) (outputTerm handle)) ∧
+        (∀ external, (decodeRow outputTerm (payload row).1).Valid sorts external ↔ draft.Valid sorts external)) ⦄ := by
   apply WP.spec_mono
     (service_row_prefix_spec copy native recorded width reified payload laws columns constraints sink cursor
       _ readTerm previous)
-  rintro ⟨result, updated, after⟩ checked row ready external
+  rintro ⟨result, updated, after⟩ checked row ready
   change result = .Ok (some row) at ready
   subst result
-  obtain ⟨columnReads, constraintReads⟩ := checked
+  obtain ⟨recordedWidth, columnReads, constraintReads⟩ := checked
+  refine ⟨?_, ?_⟩
+  · intro handle present
+    rw [recordedWidth, size]
+    rcases present with ⟨slot, present⟩ | condition
+    · obtain ⟨input, _, ⟨_, _, _, atHandle⟩⟩ := represented_output columnReads present
+      exact atHandle
+    · obtain ⟨handles, related, duplicates⟩ := constraintReads
+      obtain ⟨input, ⟨_, _, _, atHandle⟩⟩ := represented_output related ((duplicates handle).mp condition)
+      exact atHandle
+  intro external
   have decoded := receipts_of_native_row nodes bindings allocated symbols sourceTerm outputTerm
     columns.val constraints.val (payload row).1 columnReads constraintReads
   rw [← rowShape] at decoded

@@ -422,3 +422,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimePublication.publish_row_operation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.publish_row_operation
+
+/-- info: 'RwLogVerified.RuntimeRowArena.join_inputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.join_inputs
+
+/-- info: 'RwLogVerified.RuntimeRowArena.Captured.decode_stable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.Captured.decode_stable
+
+/-- info: 'RwLogVerified.RuntimeRowArena.finished_readback' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.finished_readback

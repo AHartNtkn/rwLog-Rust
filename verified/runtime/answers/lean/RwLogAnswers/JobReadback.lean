@@ -10,28 +10,16 @@ namespace RwLogAnswers
 open Aeneas Aeneas.Std Result RwLog
 open RwLogVerified.Runtime.Term
 
-theorem term_scoped {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {source : View} {term : Pat}
-    (represented : TermAt nodes symbol width source term) :
-    ∀ slot ∈ term.vars, slot < width := by
-  induction represented with
-  | var head =>
-    obtain ⟨_, _, _, within⟩ := head
-    intro index found
-    have named := List.mem_singleton.mp found
-    exact named.symm ▸ within
-  | sym _ => simp [Term.vars]
-  | app _ _ _ left right =>
-    intro index found
-    rcases List.mem_append.mp found with lhs | rhs
-    · exact left index lhs
-    · exact right index rhs
-
-def CheckedTerm (nodes : Slice Node) (bindings : Slice (Option View))
-    (allocated : List Nat) (symbol : Nat → Sym) (before after : Pat) : Prop :=
-  ∃ source output,
+def CheckedTermAt (nodes : Slice Node) (bindings : Slice (Option View))
+    (allocated : List Nat) (symbol : Nat → Sym) (output : Usize) (before after : Pat) : Prop :=
+  ∃ source,
     TermAt nodes symbol bindings.val.length source before ∧
     Reifies nodes bindings allocated source output ∧
     TermAt nodes symbol allocated.length (atZero output) after
+
+def CheckedTerm (nodes : Slice Node) (bindings : Slice (Option View))
+    (allocated : List Nat) (symbol : Nat → Sym) (before after : Pat) : Prop :=
+  ∃ output, CheckedTermAt nodes bindings allocated symbol output before after
 
 private theorem CheckedTerm.exact {nodes : Slice Node} {bindings : Slice (Option View)}
     {allocated : List Nat} {symbol : Nat → Sym} {before after : Pat} {θ : Nat → Pat}
@@ -46,7 +34,7 @@ private theorem CheckedTerm.exact {nodes : Slice Node} {bindings : Slice (Option
   have located : alphaName allocated v ∈ ((before.bind θ).rename (alphaName allocated)).vars := by
     rw [Term.vars_rename]
     exact List.mem_map.mpr ⟨v, present, rfl⟩
-  exact List.idxOf_lt_length_iff.mp (term_scoped result _ located)
+  exact List.idxOf_lt_length_iff.mp (result.variables_lt _ located)
 
 structure RowReadbackAt (nodes : Slice Node) (bindings : Slice (Option View))
     (allocated : List Nat) (symbol : Nat → Sym) (input output : Row) : Prop where

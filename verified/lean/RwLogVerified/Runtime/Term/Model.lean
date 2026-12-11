@@ -68,6 +68,51 @@ theorem term_unique {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat} {v
       obtain ⟨rfl, rfl⟩ := view.Head.App.inj (head_unique atApp other)
       exact congrArg₂ RwLog.Term.app (ihl hl) (ihr hr)
 
+theorem TermAt.variables_lt {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat}
+    {view : View} {pattern : Pat} (decoded : TermAt nodes symbol width view pattern) :
+    ∀ slot ∈ pattern.vars, slot < width := by
+  induction decoded with
+  | var root =>
+    obtain ⟨_, _, _, bound⟩ := root
+    simpa [Term.vars] using bound
+  | sym _ => simp [Term.vars]
+  | app _ _ _ first second =>
+    intro slot present
+    rcases List.mem_append.mp present with left | right
+    · exact first slot left
+    · exact second slot right
+
+/-- Moving a view between local scopes adds its offset to each slot. The
+same arena handles and child order are retained throughout the term. -/
+theorem TermAt.relocate {nodes : Slice Node} {symbol : Nat → Sym} {width wide : Nat}
+    {original : View} {pattern : Pat} (decoded : TermAt nodes symbol width original pattern)
+    (shift : Usize) (delta : Nat) (offset : shift.val = delta + original.offset.val)
+    (fits : delta + width ≤ wide) (capacity : wide ≤ 2^UScalarTy.Usize.numBits) :
+    TermAt nodes symbol wide ⟨original.term, shift⟩ (pattern.rename (delta + ·)) := by
+  induction decoded with
+  | @var view slot root =>
+    obtain ⟨raw, read, index, bound⟩ := root
+    let code := Usize.ofNatCore (delta + slot.val) (by omega)
+    have codeAt : code.val = delta + slot.val := Usize.ofNatCore_val_eq _
+    change TermAt nodes symbol wide ⟨view.term, shift⟩ (.var (delta + slot.val))
+    rw [← codeAt]
+    exact .var ⟨raw, read, (show code.val = shift.val + raw.val by omega), by omega⟩
+  | sym root => exact .sym root
+  | @app view left right first second root hl hr ihl ihr =>
+    obtain ⟨read, offsetL, offsetR, beforeL, beforeR⟩ := root
+    have leftAt := ihl (offsetL.symm ▸ offset)
+    have rightAt := ihr (offsetR.symm ▸ offset)
+    exact .app (left := ⟨left.term, shift⟩) (right := ⟨right.term, shift⟩)
+      ⟨read, rfl, rfl, beforeL, beforeR⟩ leftAt rightAt
+
+theorem TermAt.widen {nodes : Slice Node} {symbol : Nat → Sym} {width wide : Nat}
+    {view : View} {pattern : Pat} (decoded : TermAt nodes symbol width view pattern)
+    (fits : width ≤ wide) (capacity : wide ≤ 2^UScalarTy.Usize.numBits) :
+    TermAt nodes symbol wide view pattern := by
+  obtain ⟨handle, offset⟩ := view
+  simpa [Term.rename] using decoded.relocate offset 0 (Nat.zero_add _).symm
+    (by simpa using fits) capacity
+
 /-- A recognized unary guard refers to the same symbol and local variable
 in the mathematical term decoded from the arena. -/
 theorem unary_local_term {nodes : Slice Node} {symbol : Nat → Sym} {width : Nat}
