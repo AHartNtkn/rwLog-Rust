@@ -48,3 +48,6 @@ import RwLog.Optimized.ParameterProjection
 import RwLog.Optimized.SortShapeInclusion
 import RwLog.Optimized.GoalClasses
 import RwLog.Optimized.RankedAnswers
+import RwLog.Optimized.CanonicalMaps
+import RwLog.Optimized.IndependentClosure
+import RwLog.Optimized.SubtermAvoidance

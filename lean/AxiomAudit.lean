@@ -321,3 +321,33 @@ info: 'RwLog.Optimized.FiniteProductPlan.incremental_source_restrict' depends on
 
 /-- info: 'RwLog.Optimized.RankedAnswers.word_membershipChecks' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms RwLog.Optimized.RankedAnswers.word_membershipChecks
+
+/-- info: 'RwLog.Optimized.CanonicalMaps.SourceMap.union_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CanonicalMaps.SourceMap.union_exact
+
+/-- info: 'RwLog.Optimized.CanonicalMaps.SourceSet.disjoint_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.CanonicalMaps.SourceSet.disjoint_exact
+
+/-- info: 'RwLog.Optimized.IndependentClosure.independent_updates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndependentClosure.independent_updates
+
+/-- info: 'RwLog.Optimized.IndependentClosure.accepts_compile' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndependentClosure.accepts_compile
+
+/-- info: 'RwLog.Optimized.IndependentClosure.boolean_endpoint_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndependentClosure.boolean_endpoint_count
+
+/-- info: 'RwLog.Optimized.IndependentClosure.boolean_storedStates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.IndependentClosure.boolean_storedStates
+
+/-- info: 'RwLog.Optimized.SubtermAvoidance.Machine.accepts_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SubtermAvoidance.Machine.accepts_exact
+
+/-- info: 'RwLog.Optimized.SubtermAvoidance.Machine.pattern_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SubtermAvoidance.Machine.pattern_exact
+
+/-- info: 'RwLog.Optimized.SubtermAvoidance.Machine.wake_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SubtermAvoidance.Machine.wake_exact
+
+/-- info: 'RwLog.Optimized.SubtermAvoidance.Machine.states_card' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms RwLog.Optimized.SubtermAvoidance.Machine.states_card
