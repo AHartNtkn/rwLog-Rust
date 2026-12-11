@@ -389,7 +389,7 @@ impl Template {
                 } else {
                     match self.primitive {
                         Primitive::Domain(term) => {
-                            push(&mut self.draft.terms.constraints, at(term, 0))?;
+                            assemble::domain::<CheckedReserve>(&mut self.draft, term)?;
                             return Ok(Phase::Solve(SolvePhase::Read(Readback::new(
                                 Scope::Template,
                                 self.draft.terms,
@@ -398,12 +398,13 @@ impl Template {
                         Primitive::Equation(left, right) => {
                             // Lowering has already assigned local slots. Match the
                             // original DAG directly in its recorded scope.
-                            let left_width =
-                                arena.scope_width(left).ok_or(AnswerError::Malformed)?;
-                            let right_width =
-                                arena.scope_width(right).ok_or(AnswerError::Malformed)?;
-                            self.draft.width = left_width.max(right_width);
-                            push(&mut self.draft.equations, (at(left, 0), at(right, 0)))?;
+                            assemble::equation::<CheckedReserve>(
+                                &mut self.draft,
+                                left,
+                                right,
+                                arena.scope_width(left),
+                                arena.scope_width(right),
+                            )?;
                             return Ok(self.draft.next());
                         }
                     }

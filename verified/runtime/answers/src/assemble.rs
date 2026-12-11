@@ -15,6 +15,30 @@ pub(crate) fn push<T, Space: Reserve>(items: &mut Vec<T>, item: T) -> Result<(),
     Ok(())
 }
 
+pub(crate) fn equation<Space: Reserve>(
+    draft: &mut Draft,
+    left: usize,
+    right: usize,
+    left_width: Option<usize>,
+    right_width: Option<usize>,
+) -> Result<(), AnswerError> {
+    let left_width = left_width.ok_or(AnswerError::Malformed)?;
+    let right_width = right_width.ok_or(AnswerError::Malformed)?;
+    draft.width = if left_width < right_width {
+        right_width
+    } else {
+        left_width
+    };
+    push::<_, Space>(&mut draft.equations, (at(left, 0), at(right, 0)))
+}
+
+pub(crate) fn domain<Space: Reserve>(
+    draft: &mut Draft,
+    condition: usize,
+) -> Result<(), AnswerError> {
+    push::<_, Space>(&mut draft.terms.constraints, at(condition, 0))
+}
+
 /// The two operand buffers are shared. This step copies only their
 /// selected handles, with the right operand's fixed slot offset.
 pub(crate) fn join<Space: Reserve>(

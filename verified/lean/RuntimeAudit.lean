@@ -380,3 +380,12 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.JoinAssembly.ready_assembled_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.JoinAssembly.ready_assembled_join
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.ready_equation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.ready_equation
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.equation_scope_adequate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.equation_scope_adequate
+
+/-- info: 'RwLogAnswers.PrimitiveDraft.domain_draft_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.domain_draft_exact

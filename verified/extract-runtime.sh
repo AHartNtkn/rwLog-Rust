@@ -103,7 +103,7 @@ for kernel in "${kernels[@]}"; do
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
       activation::activation_at activation::install \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
-    answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service readback::service_row slots::prepare solve::step assemble::join ;;
+    answers) extract answers RwlogAnswers 'columns::*' readback::alpha readback::service readback::service_row slots::prepare solve::step assemble::join assemble::equation assemble::domain ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::relay delivery::wake_reader delivery::consume_reader \
       queue::schedule queue::offer queue::pulse checked_lifecycle \

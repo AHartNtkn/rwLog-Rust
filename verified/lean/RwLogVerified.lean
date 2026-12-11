@@ -35,6 +35,7 @@ import RwLogAnswers.JoinSelect
 import RwLogAnswers.JoinSlots
 import RwLogAnswers.JoinedMatchProgress
 import RwLogAnswers.OccursPulse
+import RwLogAnswers.PrimitiveDraft
 import RwLogAnswers.ReadbackTermination
 import RwLogAnswers.RowReadback
 import RwLogAnswers.SolveFlow

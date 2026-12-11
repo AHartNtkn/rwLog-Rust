@@ -45,6 +45,51 @@ def «at»
   (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
   ok { term, offset }
 
+/-- [rwlog_answers::assemble::equation]:
+    Source: 'answers/src/assemble.rs', lines 18:0-33:1 -/
+def assemble.equation
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
+  (left : Std.Usize) (right : Std.Usize) (left_width : Option Std.Usize)
+  (right_width : Option Std.Usize) :
+  Result ((core.result.Result Unit AnswerError) × Draft)
+  := do
+  let r ← core.option.Option.ok_or left_width AnswerError.Malformed
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let r1 ← core.option.Option.ok_or right_width AnswerError.Malformed
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let val2 ← if val < val1
+                   then ok val1
+                   else ok val
+      let v ← «at» left 0#usize
+      let v1 ← «at» right 0#usize
+      let (r2, v2) ← assemble.push ReserveInst draft.equations (v, v1)
+      ok (r2, { draft with width := val2, equations := v2 })
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame AnswerError) residual
+      ok (r2, draft)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame AnswerError) residual
+    ok (r1, draft)
+
+/-- [rwlog_answers::assemble::domain]:
+    Source: 'answers/src/assemble.rs', lines 35:0-40:1 -/
+def assemble.domain
+  {Space : Type _} (ReserveInst : assemble.Reserve Space) (draft : Draft)
+  (condition : Std.Usize) :
+  Result ((core.result.Result Unit AnswerError) × Draft)
+  := do
+  let v ← «at» condition 0#usize
+  let (r, v1) ← assemble.push ReserveInst draft.terms.constraints v
+  ok (r, { draft with terms := { draft.terms with constraints := v1 } })
+
 /-- [rwlog_answers::columns::read_at]:
     Source: 'answers/src/columns.rs', lines 57:0-63:1 -/
 def columns.read_at
@@ -131,7 +176,7 @@ def columns.select_join
         { position with left_constraint := i })
 
 /-- [rwlog_answers::assemble::join]:
-    Source: 'answers/src/assemble.rs', lines 20:0-56:1 -/
+    Source: 'answers/src/assemble.rs', lines 44:0-80:1 -/
 def assemble.join
   {Space : Type _} (ReserveInst : assemble.Reserve Space) (left : Answer)
   (right : Answer) (position : columns.JoinPosition) (draft : Draft) :
