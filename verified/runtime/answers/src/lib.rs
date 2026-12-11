@@ -241,70 +241,70 @@ impl Draft {
     }
 }
 
-#[derive(Clone, Copy)]
-enum ReadItem {
-    Column(usize, View),
-    Constraint(View),
-}
-
 struct Readback {
-    columns: std::vec::IntoIter<(usize, View)>,
-    constraints: std::vec::IntoIter<View>,
-    selected: Option<ReadItem>,
+    terms: Terms,
+    cursor: readback::RowCursor,
     seen: HashSet<TermId>,
     reifier: Reifier,
     row: Answer,
 }
 
+struct OutputRow<'a> {
+    seen: &'a mut HashSet<TermId>,
+    reifier: &'a mut Reifier,
+    row: &'a mut Answer,
+    arena: &'a mut Arena,
+}
+
+impl readback::RowSink<View, Answer> for OutputRow<'_> {
+    fn reify(&mut self, root: View) -> Result<Option<TermId>, AnswerError> {
+        self.reifier.step(root, self.arena)
+    }
+
+    fn column(&mut self, slot: usize, value: TermId) -> Result<(), AnswerError> {
+        push(&mut self.row.columns, (slot, value))?;
+        self.row.visible_width = self.reifier.variables.len();
+        Ok(())
+    }
+
+    fn constraint(&mut self, value: TermId) -> Result<(), AnswerError> {
+        if mark(self.seen, value)? {
+            push(&mut self.row.constraints, value)?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Answer {
+        let mut row = std::mem::replace(self.row, Answer::unit());
+        row.width = self.reifier.variables.len();
+        row
+    }
+}
+
 impl Readback {
     fn new(scope: Scope, terms: Terms) -> Self {
         Self {
-            columns: terms.columns.into_iter(),
-            constraints: terms.constraints.into_iter(),
-            selected: None,
+            terms,
+            cursor: readback::RowCursor::default(),
             seen: HashSet::new(),
             reifier: Reifier::new(scope),
             row: Answer::unit(),
         }
     }
 
-    fn choose(&mut self) -> Option<ReadItem> {
-        if let Some((slot, term)) = self.columns.next() {
-            Some(ReadItem::Column(slot, term))
-        } else {
-            self.constraints.next().map(ReadItem::Constraint)
-        }
-    }
-
     fn step(&mut self, arena: &mut Arena) -> Result<Option<Answer>, AnswerError> {
-        let item = match self.selected.or_else(|| self.choose()) {
-            Some(item) => item,
-            None => {
-                let mut row = std::mem::replace(&mut self.row, Answer::unit());
-                row.width = self.reifier.variables.len();
-                return Ok(Some(row));
-            }
+        let mut output = OutputRow {
+            seen: &mut self.seen,
+            reifier: &mut self.reifier,
+            row: &mut self.row,
+            arena,
         };
-        let root = match item {
-            ReadItem::Column(_, term) | ReadItem::Constraint(term) => term,
-        };
-        let Some(term) = self.reifier.step(root, arena)? else {
-            self.selected = Some(item);
-            return Ok(None);
-        };
-        match item {
-            ReadItem::Column(slot, _) => {
-                push(&mut self.row.columns, (slot, term))?;
-                self.row.visible_width = self.reifier.variables.len();
-            }
-            ReadItem::Constraint(_) => {
-                if mark(&mut self.seen, term)? {
-                    push(&mut self.row.constraints, term)?;
-                }
-            }
-        }
-        self.selected = None;
-        Ok(None)
+        readback::service_row(
+            &mut output,
+            &self.terms.columns,
+            &self.terms.constraints,
+            &mut self.cursor,
+        )
     }
 }
 

@@ -99,6 +99,37 @@ structure readback.ReadStore (Self : Type _) (K : Type _) where
     ((core.result.Result Unit AnswerError) × (alloc.vec.Vec (readback.Frame
     K)))
 
+/-- [rwlog_answers::readback::RowCursor]
+    Source: 'answers/src/readback.rs', lines 161:0-164:1 -/
+structure readback.RowCursor where
+  column : Std.Usize
+  constraint : Std.Usize
+
+/-- [rwlog_answers::readback::Destination]
+    Source: 'answers/src/readback.rs', lines 166:0-169:1 -/
+@[discriminant isize]
+inductive readback.Destination where
+| Column : Std.Usize → readback.Destination
+| Constraint : readback.Destination
+
+/-- [rwlog_answers::readback::RowItem]
+    Source: 'answers/src/readback.rs', lines 171:0-175:1 -/
+structure readback.RowItem (K : Type _) where
+  root : K
+  destination : readback.Destination
+  after : readback.RowCursor
+
+/-- Trait declaration: [rwlog_answers::readback::RowSink]
+    Source: 'answers/src/readback.rs', lines 177:0-182:1 -/
+structure readback.RowSink (Self : Type _) (K : Type _) (Row : Type _) where
+  reify : Self → K → Result ((core.result.Result (Option Std.Usize)
+    AnswerError) × Self)
+  column : Self → Std.Usize → Std.Usize → Result ((core.result.Result
+    Unit AnswerError) × Self)
+  constraint : Self → Std.Usize → Result ((core.result.Result Unit
+    AnswerError) × Self)
+  finish : Self → Result (Row × Self)
+
 /-- Trait declaration: [rwlog_answers::slots::AllocateSlot]
     Source: 'answers/src/slots.rs', lines 5:0-7:1 -/
 structure slots.AllocateSlot (Self : Type _) (T : Type _) where

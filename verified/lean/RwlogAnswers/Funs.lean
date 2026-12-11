@@ -430,6 +430,94 @@ def readback.service
           (Option Std.Usize) (core.convert.FromSame AnswerError) residual
       ok (r1, pending1, store1)
 
+/-- [rwlog_answers::readback::next_root]:
+    Source: 'answers/src/readback.rs', lines 184:0-210:1 -/
+def readback.next_root
+  {K : Type _} (coremarkerCopyInst : core.marker.Copy K)
+  (columns : Slice (Std.Usize × K)) (constraints : Slice K)
+  (cursor : readback.RowCursor) :
+  Result (Option (readback.RowItem K))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.Usize ×
+      K)) columns cursor.column
+  match o with
+  | none =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice K)
+        constraints cursor.constraint
+    match o1 with
+    | none => ok none
+    | some root =>
+      let i ← cursor.constraint + 1#usize
+      ok (some
+        {
+          root,
+          destination := readback.Destination.Constraint,
+          after := { cursor with constraint := i }
+        })
+  | some p =>
+    let (slot, root) := p
+    let i ← cursor.column + 1#usize
+    ok (some
+      {
+        root,
+        destination := (readback.Destination.Column slot),
+        after := { cursor with column := i }
+      })
+
+/-- [rwlog_answers::readback::service_row]:
+    Source: 'answers/src/readback.rs', lines 214:0-232:1 -/
+def readback.service_row
+  {K : Type _} {Row : Type _} {S : Type _} (coremarkerCopyInst :
+  core.marker.Copy K) (RowSinkInst : readback.RowSink S K Row) (sink : S)
+  (columns : Slice (Std.Usize × K)) (constraints : Slice K)
+  (cursor : readback.RowCursor) :
+  Result ((core.result.Result (Option Row) AnswerError) × S ×
+    readback.RowCursor)
+  := do
+  let o ← readback.next_root coremarkerCopyInst columns constraints cursor
+  match o with
+  | none =>
+    let (t, sink1) ← RowSinkInst.finish sink
+    ok (core.result.Result.Ok (some t), sink1, cursor)
+  | some item =>
+    let (r, sink1) ← RowSinkInst.reify sink item.root
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | none => ok (core.result.Result.Ok none, sink1, cursor)
+      | some value =>
+        match item.destination with
+        | readback.Destination.Column slot =>
+          let (r1, sink2) ← RowSinkInst.column sink1 slot value
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok none, sink2, item.after)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (Option Row) (core.convert.FromSame AnswerError) residual
+            ok (r2, sink2, cursor)
+        | readback.Destination.Constraint =>
+          let (r1, sink2) ← RowSinkInst.constraint sink1 value
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok none, sink2, item.after)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (Option Row) (core.convert.FromSame AnswerError) residual
+            ok (r2, sink2, cursor)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Option Row) (core.convert.FromSame AnswerError) residual
+      ok (r1, sink1, cursor)
+
 /-- [rwlog_answers::slots::prepare]:
     Source: 'answers/src/slots.rs', lines 17:0-26:1 -/
 def slots.prepare

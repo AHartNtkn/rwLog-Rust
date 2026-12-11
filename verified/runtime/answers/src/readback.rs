@@ -156,3 +156,77 @@ mod tests {
         assert_eq!(alpha(None, 2), Alpha::Fresh(2));
     }
 }
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RowCursor {
+    pub(crate) column: usize,
+    pub(crate) constraint: usize,
+}
+
+pub(crate) enum Destination {
+    Column(usize),
+    Constraint,
+}
+
+pub(crate) struct RowItem<K> {
+    root: K,
+    destination: Destination,
+    after: RowCursor,
+}
+
+pub(crate) trait RowSink<K, Row> {
+    fn reify(&mut self, root: K) -> Result<Option<usize>, AnswerError>;
+    fn column(&mut self, slot: usize, value: usize) -> Result<(), AnswerError>;
+    fn constraint(&mut self, value: usize) -> Result<(), AnswerError>;
+    fn finish(&mut self) -> Row;
+}
+
+fn next_root<K: Copy>(
+    columns: &[(usize, K)],
+    constraints: &[K],
+    cursor: RowCursor,
+) -> Option<RowItem<K>> {
+    if let Some(&(slot, root)) = columns.get(cursor.column) {
+        Some(RowItem {
+            root,
+            destination: Destination::Column(slot),
+            after: RowCursor {
+                column: cursor.column + 1,
+                ..cursor
+            },
+        })
+    } else if let Some(&root) = constraints.get(cursor.constraint) {
+        Some(RowItem {
+            root,
+            destination: Destination::Constraint,
+            after: RowCursor {
+                constraint: cursor.constraint + 1,
+                ..cursor
+            },
+        })
+    } else {
+        None
+    }
+}
+
+/// Hold the current root across pauses. Advance the cursor only after
+/// committing its handle to the output row.
+pub(crate) fn service_row<K: Copy, Row, S: RowSink<K, Row>>(
+    sink: &mut S,
+    columns: &[(usize, K)],
+    constraints: &[K],
+    cursor: &mut RowCursor,
+) -> Result<Option<Row>, AnswerError> {
+    let Some(item) = next_root(columns, constraints, *cursor) else {
+        return Ok(Some(sink.finish()));
+    };
+    let Some(value) = sink.reify(item.root)? else {
+        return Ok(None);
+    };
+    match item.destination {
+        Destination::Column(slot) => sink.column(slot, value)?,
+        Destination::Constraint => sink.constraint(value)?,
+    }
+    *cursor = item.after;
+    Ok(None)
+}

@@ -33,6 +33,18 @@ import RwLogVerified
 /-- info: 'RwLogAnswers.join_exact' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.join_exact
 
+/-- info: 'RwLogAnswers.RowReadback.next_root_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.next_root_progress_spec
+
+/-- info: 'RwLogAnswers.RowReadback.service_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_spec
+
+/-- info: 'RwLogAnswers.RowReadback.service_row_prefix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_prefix_spec
+
+/-- info: 'RwLogAnswers.RowReadback.service_row_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_exact
+
 /-- info: 'RwLogAnswers.job_readback_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.job_readback_exact
 
