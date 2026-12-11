@@ -445,3 +445,27 @@ info: 'RwLog.Optimized.GroundCanonicalMaps.SourceSet.disjoint_exact' depends on 
 
 /-- info: 'RwLog.Optimized.RecurrenceBounds.Report.witness_exact' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.RecurrenceBounds.Report.witness_exact
+
+/-- info: 'RwLog.Optimized.MirroredSchedule.trace_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MirroredSchedule.trace_eq
+
+/-- info: 'RwLog.Optimized.MirroredSchedule.work_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MirroredSchedule.work_eq
+
+/-- info: 'RwLog.Optimized.MirroredSchedule.peak_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MirroredSchedule.peak_eq
+
+/-- info: 'RwLog.Optimized.MirroredSchedule.publicTrace_mirror' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MirroredSchedule.publicTrace_mirror
+
+/-- info: 'RwLog.Optimized.MirroredSchedule.exact_oriented_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.MirroredSchedule.exact_oriented_report
+
+/-- info: 'RwLog.Optimized.SynthesisIndex.index_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SynthesisIndex.index_exact
+
+/-- info: 'RwLog.Optimized.SynthesisIndex.stateIndex_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SynthesisIndex.stateIndex_source_exact
+
+/-- info: 'RwLog.Optimized.SynthesisIndex.advance_done' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Optimized.SynthesisIndex.advance_done

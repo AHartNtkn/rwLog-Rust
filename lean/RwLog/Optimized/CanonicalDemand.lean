@@ -108,6 +108,11 @@ theorem choose_swap_view (q : Rel) : (choose (.conv q)).flipped =
   simp only [choose, normalize_double_converse, ← compareExpr_swap (normalize q) (normalize (.conv q))]
   cases h : compareExpr (normalize q) (normalize (.conv q)) <;> simp [Ordering.swap]
 
+theorem choose_same_selfConverse (q : Rel) :
+    (choose (.conv q)).selfConverse = (choose q).selfConverse := by
+  simp only [choose, normalize_double_converse, ← compareExpr_swap (normalize q) (normalize (.conv q))]
+  cases compareExpr (normalize q) (normalize (.conv q)) <;> rfl
+
 def observe (facing : Facing) (relation : PRel) : PRel :=
   if facing.flipped then relation.inv else relation
 

@@ -60,3 +60,5 @@ import RwLog.Optimized.WordRows
 import RwLog.Optimized.SortShapeOutside
 import RwLog.Optimized.DemandSccSource
 import RwLog.Optimized.RecurrenceBounds
+import RwLog.Optimized.MirroredSchedule
+import RwLog.Optimized.SynthesisIndex
