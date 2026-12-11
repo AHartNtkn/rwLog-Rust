@@ -385,6 +385,53 @@ fn projection_checks_hidden_intersections_and_keeps_visible_guards() {
 }
 
 #[test]
+fn a_nested_hidden_sort_conflict_refutes_a_row_with_a_residual_disequality() {
+    let program = SourceProgram {
+        sorts: [("A", "a"), ("B", "b")]
+            .into_iter()
+            .map(|(sort, member)| {
+                (
+                    sort.into(),
+                    SourceSortDef {
+                        cases: vec![(member.into(), vec![])],
+                        rest: None,
+                    },
+                )
+            })
+            .collect(),
+        ..SourceProgram::default()
+    };
+    let input = SourceTerm::Var(0);
+    let hidden = SourceTerm::Var(1);
+    let different = SourceTerm::App(Box::new(app("!=", input.clone())), Box::new(sym("a")));
+    let rejected = Expr::Span(Span {
+        l: input.clone(),
+        r: sym("rejected"),
+        c: vec![
+            different.clone(),
+            app("A", hidden.clone()),
+            app("B", hidden.clone()),
+        ],
+    });
+    let retained = Expr::Span(Span {
+        l: input,
+        r: sym("retained"),
+        c: vec![different, app("A", hidden)],
+    });
+    let mut query = start(
+        program,
+        Expr::Conv(Box::new(union(rejected, retained))),
+        Default::default(),
+    )
+    .unwrap();
+    finish(&mut query, 1);
+    assert_eq!(
+        pairs(&query),
+        BTreeSet::from([("retained".into(), "$0".into())])
+    );
+}
+
+#[test]
 fn rejects_undefined_calls_before_opening_the_query() {
     let result = start(
         SourceProgram::default(),

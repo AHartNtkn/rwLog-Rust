@@ -24,7 +24,8 @@ def GroupsAt {I : Type} (view : I → Usize → Option Usize) (state : State I) 
 structure ScanAt {I : Type} (view : I → Usize → Option Usize)
     (before after : State I) (term slot column visible : Usize) : Prop where
   next : after.next.val = before.next.val + 1
-  cursor : after.group = before.group ∧ after.state = before.state ∧ after.guard = before.guard
+  cursor : after.group = before.group ∧ after.state = before.state ∧ after.guard = before.guard ∧
+    after.deferred = before.deferred
   kept : after.kept.val = before.kept.val ++ if slot.val < visible.val then [term] else []
   indexed : Indexed view after
   grouped : ∀ target, GroupsAt view after target = GroupsAt view before target ++
@@ -47,11 +48,12 @@ def StepAt {I : Type} (view : I → Usize → Option Usize) (decode : Usize → 
   match constraints.val[before.next.val]? with
   | none =>
     match before.groups.val[before.group.val]? with
-    | none => out = (.Ok .Projected, before)
+    | none => out = (.Ok (if before.deferred then .KeepOriginal else .Projected), before)
     | some group => CheckAt members states before group out
   | some term =>
     match decode term with
-    | none => out = (.Ok .KeepOriginal, before)
+    | none => ∃ next : Usize, next.val = before.next.val + 1 ∧
+        out = (.Ok .Pending, { before with next, deferred := true })
     | some (slot, column) =>
       if width.val ≤ slot.val then out = (.Err .Invalid, before)
       else match out.1 with
@@ -64,13 +66,14 @@ theorem begin_spec {I : Type} (view : I → Usize → Option Usize) (index : I)
     projection.begin index ⦃ state =>
       state.next = 0#usize ∧ state.groups.val = [] ∧ state.kept.val = [] ∧
       state.group = 0#usize ∧ state.state = 0#usize ∧ state.guard = 0#usize ∧
-      Indexed view state ∧ ∀ slot, GroupsAt view state slot = [] ⦄ := by
+      state.deferred = false ∧ Indexed view state ∧ ∀ slot, GroupsAt view state slot = [] ⦄ := by
   unfold projection.begin
   rw [WP.spec_ok]
   simp [Indexed, At, GroupsAt, Grouping.columnsAt, empty, Vec.new]
 
 /-- The Rust projection step advances exactly one scan or one membership
-check. Declining an unsupported guard retains the original cursor. -/
+check. An unsupported guard preserves the original constraints and lets the
+remaining recognized groups report an empty intersection. -/
 theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → Usize → Option Usize)
     (native : Grouping.IndexLaws storage view) (recognize : projection.UnaryGuard D) (decoder : D)
     (decode : Usize → Option (Usize × Usize))
@@ -89,7 +92,9 @@ theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → U
   | none =>
     simp only [deref_list]
     cases grouped : before.groups.val[before.group.val]? with
-    | none => simp [StepAt, scanned, grouped, WP.spec_ok]
+    | none =>
+      simp only [StepAt, scanned, grouped]
+      cases before.deferred <;> simp [WP.spec_ok]
     | some group =>
       obtain ⟨layout, cursor⟩ := healthy scanned group grouped
       have check := RwLogVerified.Runtime.HiddenSorts.step_spec members group.columns.deref states before.state before.guard layout cursor
@@ -113,7 +118,9 @@ theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → U
     subst observed
     simp only [StepAt, scanned]
     cases recognized : decode term with
-    | none => exact (WP.spec_ok _).mpr rfl
+    | none =>
+      step with Usize.add_spec (x := before.next) (y := 1#usize) (by scalar_tac) as ⟨after, next⟩
+      exact ⟨after, next, rfl⟩
     | some pair =>
       obtain ⟨slot, column⟩ := pair
       change (if slot ≥ width then _ else _) ⦃ _ => _ ⦄
@@ -140,7 +147,7 @@ theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → U
                 scalar_tac
               step with Vec.push_spec before.kept term remains as ⟨kept, append⟩
               step with Usize.add_spec (x := before.next) (y := 1#usize) (by scalar_tac) as ⟨after, next⟩
-              refine ⟨next, ⟨rfl, rfl, rfl⟩, by simpa [visibleBound] using append, indexed, ?_⟩
+              refine ⟨next, ⟨rfl, rfl, rfl, rfl⟩, by simpa [visibleBound] using append, indexed, ?_⟩
               intro target
               simp [GroupsAt, Nat.not_le_of_gt visibleBound]
             · simp [WP.spec_ok]
@@ -162,7 +169,7 @@ theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → U
             cases ok
             simp only [core.result.Result.Insts.CoreOpsTry.branch]
             step with Usize.add_spec (x := before.next) (y := 1#usize) (by scalar_tac) as ⟨after, next⟩
-            refine ⟨next, ⟨rfl, rfl, rfl⟩, by simp [Nat.not_lt_of_ge hidden], directoryAt, ?_⟩
+            refine ⟨next, ⟨rfl, rfl, rfl, rfl⟩, by simp [Nat.not_lt_of_ge hidden], directoryAt, ?_⟩
             intro target
             simpa [GroupsAt, hidden] using columnsAt rfl target
 
@@ -181,7 +188,7 @@ structure PrefixAt {I : Type} (view : I → Usize → Option Usize) (decode : Us
   indexed : Indexed view state
   kept : state.kept.val = visibleTerms decode visible (constraints.take state.next.val)
   grouped : ∀ slot, GroupsAt view state slot = hiddenColumns decode visible (constraints.take state.next.val) slot
-  decoded : ∀ term ∈ constraints.take state.next.val, (decode term).isSome
+  decoded : state.deferred = false → ∀ term ∈ constraints.take state.next.val, (decode term).isSome
 
 theorem initial_prefix {I : Type} (view : I → Usize → Option Usize) (index : I)
     (empty : ∀ slot, view index slot = none) (decode : Usize → Option (Usize × Usize))
@@ -189,7 +196,7 @@ theorem initial_prefix {I : Type} (view : I → Usize → Option Usize) (index :
     projection.begin index ⦃ state =>
       PrefixAt view decode constraints visible state ∧ state.group = 0#usize ⦄ := by
   apply WP.spec_mono (begin_spec view index empty)
-  rintro state ⟨zero, _, kept, start, _, _, indexed, allEmpty⟩
+  rintro state ⟨zero, _, kept, start, _, _, _, indexed, allEmpty⟩
   refine ⟨⟨by simp [zero], indexed, by simp [kept, zero, visibleTerms], ?_, by simp [zero]⟩, start⟩
   intro slot
   simp [zero, hiddenColumns, allEmpty]
@@ -211,11 +218,26 @@ theorem ScanAt.preserves_prefix {I : Type} {view : I → Usize → Option Usize}
     rw [actual.grouped, consumed, hiddenColumns, List.filterMap_append]
     by_cases add : visible.val ≤ slot.val ∧ target = slot <;>
       simp [guard, add, old.grouped, hiddenColumns]
-  · intro scanned present
+  · intro completed scanned present
+    rw [actual.cursor.2.2.2] at completed
     rw [consumed, List.mem_append, List.mem_singleton] at present
     rcases present with prior | rfl
-    · exact old.decoded scanned prior
+    · exact old.decoded completed scanned prior
     · simp [guard]
+
+theorem PrefixAt.defers {I : Type} {view : I → Usize → Option Usize}
+    {decode : Usize → Option (Usize × Usize)} {constraints : List Usize} {before : State I}
+    {term next : Usize} {visible : Nat} (old : PrefixAt view decode constraints visible before)
+    (selected : constraints[before.next.val]? = some term) (unsupported : decode term = none)
+    (advanced : next.val = before.next.val + 1) :
+    PrefixAt view decode constraints visible { before with next, deferred := true } := by
+  obtain ⟨inside, read⟩ := List.getElem?_eq_some_iff.mp selected
+  have consumed : constraints.take next.val = constraints.take before.next.val ++ [term] := by
+    rw [advanced, List.take_succ_eq_append_getElem inside, read]
+  refine ⟨by simp [advanced]; omega, old.indexed, ?_, ?_, by simp⟩
+  · simpa [visibleTerms, consumed, List.filter_append, unsupported] using old.kept
+  · intro slot
+    simpa [GroupsAt, hiddenColumns, consumed, List.filterMap_append, unsupported] using old.grouped slot
 
 def Satisfied (members : Slice (Vec Bool)) (states : Nat) (group : grouping.Group) : Prop :=
   ∃ candidate < states, HiddenSorts.Accepts members group.columns.deref candidate
@@ -229,23 +251,23 @@ theorem CheckAt.preserves_served {I : Type} {members : Slice (Vec Bool)} {states
     (prior : Served members states.val before)
     (checked : CheckAt members states before group (result, after)) :
     Served members states.val after ∧ after.next = before.next ∧ after.kept = before.kept ∧
-      after.groups = before.groups ∧ after.index = before.index := by
+      after.groups = before.groups ∧ after.index = before.index ∧ after.deferred = before.deferred := by
   obtain ⟨event, observation, transition⟩ := checked
   cases event with
   | Invalid => exact False.elim observation
   | Empty =>
     have same : after = before := transition.2
     subst after
-    exact ⟨prior, rfl, rfl, rfl, rfl⟩
+    exact ⟨prior, rfl, rfl, rfl, rfl, rfl⟩
   | Continue state guard =>
     have same : after = { before with state, guard } := transition.2
     subst after
-    exact ⟨prior, rfl, rfl, rfl, rfl⟩
+    exact ⟨prior, rfl, rfl, rfl, rfl, rfl⟩
   | Witness =>
     obtain ⟨next, increment, _, same⟩ := transition
     change after = { before with group := next, state := 0#usize, guard := 0#usize } at same
     subst after
-    refine ⟨?_, rfl, rfl, rfl, rfl⟩
+    refine ⟨?_, rfl, rfl, rfl, rfl, rfl⟩
     intro i earlier checked storedBefore
     change i < next.val at earlier
     change before.groups.val[i]? = some checked at storedBefore
@@ -477,7 +499,7 @@ def ResultAt {I : Type} (view : I → Usize → Option Usize) (decode : Usize �
   | .Err _ => True
   | .Ok .Pending => Running view decode terms visible members states out.2
   | .Ok .KeepOriginal => out.2 = before
-  | .Ok .Projected => ∀ external,
+  | .Ok .Projected => (∀ term ∈ terms, (decode term).isSome) ∧ ∀ external,
       (⟨columns, (namedGuards decode sortName out.2.kept.val).map SortProjection.term⟩ : Row).Valid sorts external ↔
         (⟨columns, (namedGuards decode sortName terms).map SortProjection.term⟩ : Row).Valid sorts external
   | .Ok .Empty => ∀ external,
@@ -515,21 +537,30 @@ theorem step_correct {I D : Type} (storage : grouping.GroupIndex I) (view : I �
     cases groupRead : before.groups.val[before.group.val]? with
     | none =>
       simp only [groupRead] at actual
-      cases actual
-      exact fun external => projected_exact model running.scanned all groupRead running.served known
-        columns external columnVars
+      cases deferred : before.deferred with
+      | true =>
+        simp only [deferred, ite_true] at actual
+        cases actual
+        rfl
+      | false =>
+        simp only [deferred, Bool.false_eq_true, ite_false] at actual
+        cases actual
+        refine ⟨?_, fun external => projected_exact model running.scanned all groupRead running.served known
+          columns external columnVars⟩
+        have decoded := running.scanned.decoded deferred
+        rwa [List.take_of_length_le all] at decoded
     | some group =>
       simp only [groupRead] at actual
       have frame := CheckAt.preserves_served groupRead running.served actual
       obtain ⟨event, observed, checked⟩ := actual
       have pending : Running view decode constraints.val visible.val members states.val after := by
-        obtain ⟨served, sameNext, sameKept, sameGroups, sameIndex⟩ := frame
+        obtain ⟨served, sameNext, sameKept, sameGroups, sameIndex, deferred⟩ := frame
         refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, served, ?_⟩
         · simpa [sameNext] using running.scanned.bounded
         · simpa [Indexed, sameGroups, sameIndex] using running.scanned.indexed
         · simpa [sameNext, sameKept] using running.scanned.kept
         · simpa [GroupsAt, sameNext, sameGroups, sameIndex] using running.scanned.grouped
-        · simpa [sameNext] using running.scanned.decoded
+        · simpa [sameNext, deferred] using running.scanned.decoded
         · intro stillScanning
           rw [sameNext] at stillScanning
           omega
@@ -554,8 +585,10 @@ theorem step_correct {I D : Type} (storage : grouping.GroupIndex I) (view : I �
     cases guardRead : decode term with
     | none =>
       simp only [guardRead] at actual
-      cases actual
-      rfl
+      obtain ⟨advanced, increased, effects⟩ := actual
+      cases effects
+      have start := running.scanFirst (List.getElem?_eq_some_iff.mp nextRead).1
+      exact ⟨running.scanned.defers nextRead guardRead increased, running.served, fun _ => start⟩
     | some candidate =>
       obtain ⟨slot, column⟩ := candidate
       by_cases outside : width.val ≤ slot.val
@@ -575,5 +608,44 @@ theorem step_correct {I D : Type} (storage : grouping.GroupIndex I) (view : I �
           intro i inside
           rw [groupStart] at inside
           omega
+
+/-- An empty recognized group refutes the full decoded row, including
+arbitrary residual constraints outside the unary sort fragment. -/
+theorem step_mixed_refutes {I D : Type} (storage : grouping.GroupIndex I) (view : I → Usize → Option Usize)
+    (native : Grouping.IndexLaws storage view) (recognize : projection.UnaryGuard D) (decoder : D)
+    (decode : Usize → Option (Usize × Usize))
+    (recognition : ∀ term, recognize.decode decoder term ⦃ found => found = decode term ⦄)
+    (before : State I) (constraints : Slice Usize) (width visible : Usize)
+    (members : Slice (Vec Bool)) (states : Usize) (sorts : Sorts) (sortName : Usize → Name)
+    (model : MembershipAt sorts sortName members states.val)
+    (running : Running view decode constraints.val visible.val members states.val before)
+    (healthy : constraints.val[before.next.val]? = none →
+      ∀ group, before.groups.val[before.group.val]? = some group →
+        Layout members group.columns.deref states.val ∧
+        CursorAt members group.columns.deref states.val before.state.val before.guard.val)
+    (known : ∀ term ∈ constraints.val, ∀ slot column,
+      decode term = some (slot, column) → model.selected column)
+    (columns : List Column) (columnVars : ∀ column ∈ columns, ∀ slot ∈ column.2.vars, slot < visible.val)
+    (termAt : Usize → Pat)
+    (sound : ∀ term ∈ constraints.val, ∀ slot column, decode term = some (slot, column) →
+      termAt term = SortProjection.term (slot.val, sortName column)) :
+    projection.step storage recognize before decoder constraints width visible members states ⦃ out =>
+      out.1 = .Ok .Empty → ∀ external,
+        ¬(⟨columns, constraints.val.map termAt⟩ : Row).Valid sorts external ⦄ := by
+  apply WP.spec_mono (step_correct storage view native recognize decoder decode recognition before constraints
+    width visible members states sorts sortName model running healthy known columns columnVars)
+  rintro ⟨answer, after⟩ checked empty external ⟨witness, columnValues, guards⟩
+  change answer = .Ok .Empty at empty
+  subst answer
+  have refuted : ∀ external,
+      ¬(⟨columns, (namedGuards decode sortName constraints.val).map SortProjection.term⟩ : Row).Valid sorts external :=
+    checked
+  apply refuted external
+  refine ⟨witness, columnValues, ?_⟩
+  intro guard member
+  obtain ⟨⟨slot, sort⟩, present, rfl⟩ := List.mem_map.mp member
+  obtain ⟨term, input, raw, column, read, atSlot, atSort⟩ := mem_named.mp present
+  rw [← atSlot, ← atSort, ← sound term input raw column read]
+  exact guards _ (List.mem_map.mpr ⟨term, input, rfl⟩)
 
 end RwLogVerified.Runtime.Sorts.Projection

@@ -280,13 +280,14 @@ def guard.hidden_group_step
             ok (guard.HiddenGroupStep.Continue i 0#usize)
 
 /-- [rwlog_sorts::projection::begin]:
-    Source: 'sorts/src/projection.rs', lines 27:0-37:1
+    Source: 'sorts/src/projection.rs', lines 28:0-39:1
     Visibility: public -/
 def projection.begin
   {Index : Type _} (index : Index) : Result (projection.Projection Index) := do
   ok
     {
       next := 0#usize,
+      deferred := false,
       groups := (alloc.vec.Vec.new grouping.Group),
       index,
       kept := (alloc.vec.Vec.new Std.Usize),
@@ -296,7 +297,7 @@ def projection.begin
     }
 
 /-- [rwlog_sorts::projection::step]:
-    Source: 'sorts/src/projection.rs', lines 40:0-93:1
+    Source: 'sorts/src/projection.rs', lines 42:0-103:1
     Visibility: public -/
 def projection.step
   {Index : Type _} {Decoder : Type _} (groupingGroupIndexInst :
@@ -318,7 +319,10 @@ def projection.step
         grouping.Group) s project.group
     match o1 with
     | none =>
-      ok (core.result.Result.Ok projection.ProjectStep.Projected, project)
+      if project.deferred
+      then
+        ok (core.result.Result.Ok projection.ProjectStep.KeepOriginal, project)
+      else ok (core.result.Result.Ok projection.ProjectStep.Projected, project)
     | some group =>
       let s1 := alloc.vec.Vec.deref group.columns
       let hgs ←
@@ -339,7 +343,9 @@ def projection.step
     let o1 ← UnaryGuardInst.decode decoder term
     match o1 with
     | none =>
-      ok (core.result.Result.Ok projection.ProjectStep.KeepOriginal, project)
+      let i ← project.next + 1#usize
+      ok (core.result.Result.Ok projection.ProjectStep.Pending,
+        { project with next := i, deferred := true })
     | some p =>
       let (slot, column) := p
       if slot >= width

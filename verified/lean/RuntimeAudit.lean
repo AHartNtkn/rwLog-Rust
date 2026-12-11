@@ -350,3 +350,6 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Term.GuardHead.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.GuardHead.step_spec
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.step_mixed_refutes

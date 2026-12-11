@@ -9,6 +9,7 @@ pub trait UnaryGuard {
 
 pub struct Projection<Index> {
     next: usize,
+    deferred: bool,
     groups: Vec<Group>,
     index: Index,
     pub kept: Vec<usize>,
@@ -27,6 +28,7 @@ pub enum ProjectStep {
 pub fn begin<Index>(index: Index) -> Projection<Index> {
     Projection {
         next: 0,
+        deferred: false,
         groups: Vec::new(),
         index,
         kept: Vec::new(),
@@ -48,7 +50,11 @@ pub fn step<Index: GroupIndex, Decoder: UnaryGuard>(
 ) -> Result<ProjectStep, GroupingError> {
     if let Some(&term) = constraints.get(project.next) {
         let Some((slot, column)) = decoder.decode(term) else {
-            return Ok(ProjectStep::KeepOriginal);
+            // An unrelated guard can block removal of hidden slots, but it
+            // cannot turn an empty recognized intersection into a witness.
+            project.deferred = true;
+            project.next += 1;
+            return Ok(ProjectStep::Pending);
         };
         if slot >= width {
             return Err(GroupingError::Invalid);
@@ -65,7 +71,11 @@ pub fn step<Index: GroupIndex, Decoder: UnaryGuard>(
         return Ok(ProjectStep::Pending);
     }
     let Some(group) = project.groups.get(project.group) else {
-        return Ok(ProjectStep::Projected);
+        return Ok(if project.deferred {
+            ProjectStep::KeepOriginal
+        } else {
+            ProjectStep::Projected
+        });
     };
     match hidden_group_step(
         members,
