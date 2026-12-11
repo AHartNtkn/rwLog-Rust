@@ -1,5 +1,5 @@
 name = "RwLogVerified"
-defaultTargets = ["RwlogCore", "RwlogTerm", "RwlogGraph", "RwlogAnswers", "RwlogAgenda", "RwlogSorts", "RwLogAnswers", "RwLogVerified", "AxiomAudit"]
+defaultTargets = ["RwlogCore", "RwlogTerm", "RwlogGraph", "RwlogAnswers", "RwlogAgenda", "RwlogSorts", "RwLogAnswers", "RwLogVerified", "AxiomAudit", "RuntimeAudit", "RuntimeSortAudit"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -57,3 +57,9 @@ name = "RwLogVerified"
 
 [[lean_lib]]
 name = "AxiomAudit"
+
+[[lean_lib]]
+name = "RuntimeAudit"
+
+[[lean_lib]]
+name = "RuntimeSortAudit"
