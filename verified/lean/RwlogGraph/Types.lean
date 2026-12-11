@@ -44,6 +44,11 @@ inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
 | Unknown : demand.Slots
 
+/-- Trait declaration: [rwlog_graph::lowering::DefinitionLookup]
+    Source: 'graph/src/lowering.rs', lines 118:0-120:1 -/
+structure lowering.DefinitionLookup (Self : Type _) where
+  definition : Self → String → Result (Option Std.Usize)
+
 /-- Trait declaration: [rwlog_graph::lowering::TermSink]
     Source: 'graph/src/lowering.rs', lines 13:0-17:1 -/
 structure lowering.TermSink (Self : Type _) where
@@ -51,30 +56,20 @@ structure lowering.TermSink (Self : Type _) where
   symbol : Self → String → Result (Std.Usize × Self)
   application : Self → Std.Usize → Std.Usize → Result (Std.Usize × Self)
 
-/-- [rwlog_graph::source::SourceTerm]
-    Source: 'graph/src/source.rs', lines 4:0-8:1
-    Visibility: public -/
-@[discriminant isize]
-inductive source.SourceTerm where
-| Var : Std.Usize → source.SourceTerm
-| Sym : String → source.SourceTerm
-| App : source.SourceTerm → source.SourceTerm → source.SourceTerm
-
-/-- [rwlog_graph::lowering::TermJob]
-    Source: 'graph/src/lowering.rs', lines 19:0-22:1 -/
-@[discriminant isize]
-inductive lowering.TermJob where
-| Visit : source.SourceTerm → lowering.TermJob
-| App : lowering.TermJob
-
-/-- [rwlog_graph::lowering::Stack]
-    Source: 'graph/src/lowering.rs', lines 25:0-28:1 -/
-structure lowering.Stack (T : Type _) where
-  slots : alloc.vec.Vec (Option T)
-  used : Std.Usize
+/-- Trait declaration: [rwlog_graph::driver::PlanAdapter]
+    Source: 'graph/src/driver.rs', lines 9:0-16:1 -/
+structure driver.PlanAdapter (Self : Type _) where
+  loweringTermSinkInst : lowering.TermSink Self
+  loweringDefinitionLookupInst : lowering.DefinitionLookup Self
+  begin_span : Self → Result Self
+  local_count : Self → Result Std.Usize
+  endpoint : Self → Std.Usize → Result (Std.Usize × Self)
+  insert_definition : Self → String → Std.Usize → Result Self
+  note_span : Self → Std.Usize → Std.Usize → Std.Usize → Result Self
+  note_join : Self → Std.Usize → Std.Usize → Result Self
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 13:0-35:1
+    Source: 'graph/src/plan.rs', lines 11:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -87,6 +82,27 @@ inductive plan.Instruction where
 | Both : Std.Usize → Std.Usize → plan.Instruction
 | Hide : Std.Usize → Std.Usize → plan.Instruction
 
+/-- [rwlog_graph::lowering::CallFixup]
+    Source: 'graph/src/lowering.rs', lines 113:0-116:1 -/
+structure lowering.CallFixup where
+  index : Std.Usize
+  relation : String
+
+/-- [rwlog_graph::driver::Tape]
+    Source: 'graph/src/driver.rs', lines 18:0-21:1 -/
+structure driver.Tape where
+  nodes : alloc.vec.Vec plan.Instruction
+  calls : alloc.vec.Vec lowering.CallFixup
+
+/-- [rwlog_graph::source::SourceTerm]
+    Source: 'graph/src/source.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source.SourceTerm where
+| Var : Std.Usize → source.SourceTerm
+| Sym : String → source.SourceTerm
+| App : source.SourceTerm → source.SourceTerm → source.SourceTerm
+
 /-- [rwlog_graph::source::Span]
     Source: 'graph/src/source.rs', lines 11:0-15:1
     Visibility: public -/
@@ -94,6 +110,19 @@ structure source.Span where
   l : source.SourceTerm
   r : source.SourceTerm
   c : alloc.vec.Vec source.SourceTerm
+
+/-- [rwlog_graph::lowering::Stack]
+    Source: 'graph/src/lowering.rs', lines 25:0-28:1 -/
+structure lowering.Stack (T : Type _) where
+  slots : alloc.vec.Vec (Option T)
+  used : Std.Usize
+
+/-- [rwlog_graph::lowering::TermJob]
+    Source: 'graph/src/lowering.rs', lines 19:0-22:1 -/
+@[discriminant isize]
+inductive lowering.TermJob where
+| Visit : source.SourceTerm → lowering.TermJob
+| App : lowering.TermJob
 
 /-- [rwlog_graph::source::Expr]
     Source: 'graph/src/source.rs', lines 18:0-26:1
@@ -108,8 +137,17 @@ inductive source.Expr where
 | Conv : source.Expr → source.Expr
 | Call : String → source.Expr
 
+/-- [rwlog_graph::lowering::Visit]
+    Source: 'graph/src/lowering.rs', lines 145:0-150:1 -/
+@[discriminant isize]
+inductive lowering.Visit where
+| Empty : lowering.Visit
+| Span : source.Span → lowering.Visit
+| Call : String → lowering.Visit
+| Descend : lowering.Visit
+
 /-- [rwlog_graph::lowering::ExprJob]
-    Source: 'graph/src/lowering.rs', lines 113:0-118:1 -/
+    Source: 'graph/src/lowering.rs', lines 138:0-143:1 -/
 @[discriminant isize]
 inductive lowering.ExprJob where
 | Visit : source.Expr → Std.Usize → Std.Usize → lowering.ExprJob
@@ -117,13 +155,20 @@ inductive lowering.ExprJob where
 | Both : Std.Usize → lowering.ExprJob
 | Hide : lowering.ExprJob
 
-/-- [rwlog_graph::lowering::Visit]
-    Source: 'graph/src/lowering.rs', lines 120:0-125:1 -/
+/-- Trait declaration: [rwlog_graph::source_structure::DefinitionNames]
+    Source: 'graph/src/source_structure.rs', lines 9:0-12:1
+    Visibility: public -/
+structure source_structure.DefinitionNames (Self : Type _) where
+  insert : Self → String → Result (Bool × Self)
+  contains : Self → String → Result Bool
+
+/-- [rwlog_graph::source_structure::StructureError]
+    Source: 'graph/src/source_structure.rs', lines 14:0-18:1
+    Visibility: public -/
 @[discriminant isize]
-inductive lowering.Visit where
-| Empty : lowering.Visit
-| Span : source.Span → lowering.Visit
-| Call : String → lowering.Visit
-| Descend : lowering.Visit
+inductive source_structure.StructureError where
+| DuplicateDefinition : String → source_structure.StructureError
+| UndefinedCall : String → source_structure.StructureError
+| NonFirstOrderSpan : source_structure.StructureError
 
 end rwlog_graph

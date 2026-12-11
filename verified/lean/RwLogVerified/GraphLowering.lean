@@ -1,4 +1,5 @@
 import RwlogGraph.Funs
+import RwLogVerified.GraphStack
 import RwLog.Runtime.PlanSemantics
 
 /-! Refinement of the indexed graph emission operations called by `Plan::compile`. -/
@@ -8,10 +9,12 @@ open RwLog RwLog.Optimized RwLog.Runtime
 
 namespace RwLogVerified.GraphLowering
 
+open GraphStack
+
 abbrev Instruction := plan.Instruction
 
 /-- Emission extends the tape by exactly one instruction and returns its address. -/
-theorem emit_spec (nodes : Vec Instruction) (instruction : Instruction)
+theorem emit_spec {T : Type} (nodes : Vec T) (instruction : T)
     (room : nodes.val.length < Usize.max) :
     lowering.emit nodes instruction ⦃ out =>
       out.1.val = nodes.val.length ∧ out.2.val = nodes.val ++ [instruction] ⦄ := by
@@ -55,52 +58,53 @@ theorem patch_call_spec (nodes : Vec Instruction) (index : Usize) (target : Opti
   simp only [hInst, atCall, resolved_call_spec, hWrite]
   simp [Std.bind_ok]
 
-/-- Exact native work stack for each surface constructor. The last pushed job is consumed first. -/
-theorem schedule_expr_spec (jobs : Vec lowering.ExprJob) (expression : source.Expr) (l r : Usize)
-    (room : jobs.val.length + 4 ≤ Usize.max) (leftBound : l.val + 1 ≤ Usize.max)
+/-- Exact native work stack for each surface constructor, with the next job at the head. -/
+theorem schedule_expr_spec (jobs : Stack lowering.ExprJob) (pending : List lowering.ExprJob)
+    (expression : source.Expr) (l r : Usize) (jobsAt : StackAt jobs pending)
+    (room : pending.length + 4 ≤ Usize.max) (leftBound : l.val + 1 ≤ Usize.max)
     (rightBound : r.val + 1 ≤ Usize.max) :
     lowering.schedule_expr jobs expression l r ⦃ out =>
       match expression with
-      | .Zero => out.1 = .Empty ∧ out.2.val = jobs.val
-      | .Span span => out.1 = .Span span ∧ out.2.val = jobs.val
-      | .Call relationName => out.1 = .Call relationName ∧ out.2.val = jobs.val
-      | .Or a b => out.1 = .Descend ∧
-          out.2.val = jobs.val ++ [.Choice, .Visit b l r, .Visit a l r]
-      | .And a b => out.1 = .Descend ∧
-          out.2.val = jobs.val ++ [.Both l, .Visit b l r, .Visit a l r]
+      | .Zero => out.1 = .Empty ∧ StackAt out.2 pending
+      | .Span span => out.1 = .Span span ∧ StackAt out.2 pending
+      | .Call relationName => out.1 = .Call relationName ∧ StackAt out.2 pending
+      | .Or a b => out.1 = .Descend ∧ StackAt out.2 (.Visit a l r :: .Visit b l r :: .Choice :: pending)
+      | .And a b => out.1 = .Descend ∧ StackAt out.2 (.Visit a l r :: .Visit b l r :: .Both l :: pending)
       | .Seq a b => ∃ l' r' : Usize, l'.val = l.val + 1 ∧ r'.val = r.val + 1 ∧ out.1 = .Descend ∧
-          out.2.val = jobs.val ++ [.Hide, .Both 0#usize, .Visit b 0#usize r', .Visit a l' 0#usize]
-      | .Conv body => out.1 = .Descend ∧ out.2.val = jobs.val ++ [.Visit body r l] ⦄ := by
+          StackAt out.2 (.Visit a l' 0#usize :: .Visit b 0#usize r' :: .Both 0#usize :: .Hide :: pending)
+      | .Conv body => out.1 = .Descend ∧ StackAt out.2 (.Visit body r l :: pending) ⦄ := by
   cases expression with
-  | Zero => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
-  | Span _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
-  | Call _ => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+  | Zero => exact (WP.spec_ok _).mpr ⟨rfl, jobsAt⟩
+  | Span _ => exact (WP.spec_ok _).mpr ⟨rfl, jobsAt⟩
+  | Call _ => exact (WP.spec_ok _).mpr ⟨rfl, jobsAt⟩
   | Or a b =>
     unfold lowering.schedule_expr
-    step with Vec.push_spec jobs .Choice (by omega) as ⟨one, hOne⟩
-    step with Vec.push_spec one (.Visit b l r) (by simp [hOne]; omega) as ⟨two, hTwo⟩
-    step with Vec.push_spec two (.Visit a l r) (by simp [hOne, hTwo]; omega) as ⟨three, hThree⟩
-    simp [hOne, hTwo, hThree, List.append_assoc]
+    step with stack_push_spec jobs .Choice pending jobsAt (by omega) as ⟨one, hOne⟩
+    step with stack_push_spec one (.Visit b l r) (.Choice :: pending) hOne (by simp; omega) as ⟨two, hTwo⟩
+    step with stack_push_spec two (.Visit a l r) (.Visit b l r :: .Choice :: pending) hTwo (by simp; omega)
+    assumption
   | And a b =>
     unfold lowering.schedule_expr
-    step with Vec.push_spec jobs (.Both l) (by omega) as ⟨one, hOne⟩
-    step with Vec.push_spec one (.Visit b l r) (by simp [hOne]; omega) as ⟨two, hTwo⟩
-    step with Vec.push_spec two (.Visit a l r) (by simp [hOne, hTwo]; omega) as ⟨three, hThree⟩
-    simp [hOne, hTwo, hThree, List.append_assoc]
+    step with stack_push_spec jobs (.Both l) pending jobsAt (by omega) as ⟨one, hOne⟩
+    step with stack_push_spec one (.Visit b l r) (.Both l :: pending) hOne (by simp; omega) as ⟨two, hTwo⟩
+    step with stack_push_spec two (.Visit a l r) (.Visit b l r :: .Both l :: pending) hTwo (by simp; omega)
+    assumption
   | Seq a b =>
     unfold lowering.schedule_expr
     step with composition_slots_spec l r leftBound rightBound as ⟨aL, aR, bL, bR, hAL, hAR, hBL, hBR⟩
     have hA : aR = 0#usize := by scalar_tac
     have hB : bL = 0#usize := by scalar_tac
-    step with Vec.push_spec jobs .Hide (by omega) as ⟨one, hOne⟩
-    step with Vec.push_spec one (.Both 0#usize) (by simp [hOne]; omega) as ⟨two, hTwo⟩
-    step with Vec.push_spec two (.Visit b bL bR) (by simp [hOne, hTwo]; omega) as ⟨three, hThree⟩
-    step with Vec.push_spec three (.Visit a aL aR) (by simp [hOne, hTwo, hThree]; omega) as ⟨four, hFour⟩
-    exact ⟨aL, bR, hAL, hBR, by simp [hOne, hTwo, hThree, hFour, hA, hB, List.append_assoc]⟩
+    step with stack_push_spec jobs .Hide pending jobsAt (by omega) as ⟨one, hOne⟩
+    step with stack_push_spec one (.Both 0#usize) (.Hide :: pending) hOne (by simp; omega) as ⟨two, hTwo⟩
+    step with stack_push_spec two (.Visit b bL bR) (.Both 0#usize :: .Hide :: pending) hTwo (by simp; omega)
+      as ⟨three, hThree⟩
+    step with stack_push_spec three (.Visit a aL aR) (.Visit b bL bR :: .Both 0#usize :: .Hide :: pending)
+      hThree (by simp; omega) as ⟨four, hFour⟩
+    exact ⟨aL, bR, hAL, hBR, by simpa only [hA, hB] using hFour⟩
   | Conv body =>
     unfold lowering.schedule_expr
-    step with Vec.push_spec jobs (.Visit body r l) (by omega) as ⟨_, appended⟩
-    exact appended
+    step with stack_push_spec jobs (.Visit body r l) pending jobsAt (by omega)
+    assumption
 
 /-- The variable-slot map boundary. An occupied key preserves its old index. Inserting a
 fresh key at the current map size assigns the next dense index and preserves every prior slot. -/

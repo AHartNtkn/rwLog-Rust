@@ -10,7 +10,7 @@ use rwlog_agenda::delivery::{
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
 use rwlog_agenda::{classify, join_prefix, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::demand::{into_call, into_hidden_body, narrow};
+use rwlog_graph::demand::{into_call, into_hidden_body};
 use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
 use rwlog_term::TermId;
 use std::collections::{HashMap, VecDeque};
@@ -672,12 +672,7 @@ impl Engine {
             .get(node)
             .ok_or(EngineError::InvalidTask)?
             .demand;
-        if self
-            .plan
-            .mandatory(instruction)
-            .and_then(|facts| narrow(key, facts))
-            .is_some()
-        {
+        if self.plan.can_activate(instruction, key) {
             registrations = self.activate_instruction(node, instruction, key)?;
         }
         self.outstanding.activations = self
@@ -741,15 +736,7 @@ impl Engine {
                 if left >= pc || right >= pc {
                     return Err(EngineError::InvalidPlan);
                 }
-                let left_key = self
-                    .plan
-                    .mandatory(right)
-                    .and_then(|facts| narrow(key, self.plan.relevant_facts(left, facts)));
-                let right_key = self
-                    .plan
-                    .mandatory(left)
-                    .and_then(|facts| narrow(key, self.plan.relevant_facts(right, facts)));
-                if let (Some(left_key), Some(right_key)) = (left_key, right_key) {
+                if let Some((left_key, right_key)) = self.plan.demands_for_pair(left, right, key) {
                     let lhs =
                         self.subscribe(left, left_key, Consumer::JoinLeft { target: node })?;
                     let rhs =

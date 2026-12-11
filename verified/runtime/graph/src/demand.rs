@@ -186,13 +186,6 @@ impl Slots {
         matches!(self, Self::Known { count: 0, .. })
     }
 
-    fn may_read(self, slot: usize) -> bool {
-        match self {
-            Self::Known { slots, count } => slots[..count].contains(&slot),
-            Self::Unknown => true,
-        }
-    }
-
     pub(crate) fn union(self, other: Self) -> Self {
         let Self::Known {
             mut slots,
@@ -242,11 +235,7 @@ impl Slots {
     }
 
     pub(crate) fn filter_facts(self, key: GroundKey) -> GroundKey {
-        let mut kept = key.bindings().filter(|&(slot, _)| self.may_read(slot));
-        GroundKey {
-            first: kept.next(),
-            second: kept.next(),
-        }
+        GroundKey::compact(keep_fact(self, key.first), keep_fact(self, key.second))
     }
 }
 
@@ -259,4 +248,20 @@ fn contains_slot(slots: &[usize; 3], count: usize, slot: usize) -> bool {
         index += 1;
     }
     false
+}
+
+fn keep_fact(slots: Slots, cell: Option<Binding>) -> Option<Binding> {
+    match cell {
+        Some((slot, _)) => match slots {
+            Slots::Known { slots, count } => {
+                if count > 3 || contains_slot(&slots, count, slot) {
+                    cell
+                } else {
+                    None
+                }
+            }
+            Slots::Unknown => cell,
+        },
+        None => None,
+    }
 }

@@ -92,3 +92,18 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.OccursBudget.bounded_occurs_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.OccursBudget.bounded_occurs_pulse
+
+/-- info: 'RwLogVerified.GraphProgramDriver.compile_program_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphProgramDriver.compile_program_spec
+
+/-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
+
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.drained_reader' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.drained_reader
+
+/-- info: 'RwLogVerified.RuntimeRoutes.pair_from_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_from_spec
+
+/-- info: 'RwLogVerified.RuntimeRoutes.pair_progress_of_service' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRoutes.pair_progress_of_service

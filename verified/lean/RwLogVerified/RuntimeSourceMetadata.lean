@@ -9,7 +9,7 @@ def SlotsSized : demand.Slots → Prop
   | .Known _ count => count.val ≤ 3
   | .Unknown => True
 
-private theorem contains_slot_spec (data : Array Usize 3#usize) (count slot : Usize)
+theorem contains_slot_spec (data : Array Usize 3#usize) (count slot : Usize)
     (normal : count.val ≤ 3) :
     demand.contains_slot data count slot ⦃ found => found = true → 0 < count.val ⦄ := by
   unfold demand.contains_slot demand.contains_slot_loop

@@ -22,12 +22,12 @@ enum TermJob {
 }
 
 /// Occupied cells form a prefix. Reusing a vacated cell keeps storage bounded by peak depth.
-struct Stack<T> {
-    slots: Vec<Option<T>>,
-    used: usize,
+pub(crate) struct Stack<T> {
+    pub slots: Vec<Option<T>>,
+    pub used: usize,
 }
 
-fn stack_push<T>(stack: &mut Stack<T>, value: T) {
+pub(crate) fn stack_push<T>(stack: &mut Stack<T>, value: T) {
     if stack.used == stack.slots.len() {
         stack.slots.push(Some(value));
     } else {
@@ -36,7 +36,7 @@ fn stack_push<T>(stack: &mut Stack<T>, value: T) {
     stack.used += 1;
 }
 
-fn stack_pop<T>(stack: &mut Stack<T>) -> Option<T> {
+pub(crate) fn stack_pop<T>(stack: &mut Stack<T>) -> Option<T> {
     if stack.used == 0 {
         return None;
     }
@@ -110,6 +110,31 @@ pub(crate) fn patch_call(
     }
 }
 
+pub(crate) struct CallFixup {
+    pub index: usize,
+    pub relation: String,
+}
+
+pub(crate) trait DefinitionLookup {
+    fn definition(&self, relation: &String) -> Option<usize>;
+}
+
+pub(crate) fn patch_calls<D: DefinitionLookup>(
+    nodes: &mut Vec<Instruction>,
+    calls: &[CallFixup],
+    definitions: &D,
+) -> bool {
+    let mut position = 0;
+    while position < calls.len() {
+        let call = &calls[position];
+        if !patch_call(nodes, call.index, definitions.definition(&call.relation)) {
+            return false;
+        }
+        position += 1;
+    }
+    true
+}
+
 pub(crate) enum ExprJob {
     Visit(Expr, usize, usize),
     Choice,
@@ -125,7 +150,7 @@ pub(crate) enum Visit {
 }
 
 pub(crate) fn schedule_expr(
-    jobs: &mut Vec<ExprJob>,
+    jobs: &mut Stack<ExprJob>,
     expr: Expr,
     left: usize,
     right: usize,
@@ -135,27 +160,27 @@ pub(crate) fn schedule_expr(
         Expr::Span(span) => Visit::Span(span),
         Expr::Call(name) => Visit::Call(name),
         Expr::Or(a, b) => {
-            jobs.push(ExprJob::Choice);
-            jobs.push(ExprJob::Visit(*b, left, right));
-            jobs.push(ExprJob::Visit(*a, left, right));
+            stack_push(jobs, ExprJob::Choice);
+            stack_push(jobs, ExprJob::Visit(*b, left, right));
+            stack_push(jobs, ExprJob::Visit(*a, left, right));
             Visit::Descend
         }
         Expr::And(a, b) => {
-            jobs.push(ExprJob::Both(left));
-            jobs.push(ExprJob::Visit(*b, left, right));
-            jobs.push(ExprJob::Visit(*a, left, right));
+            stack_push(jobs, ExprJob::Both(left));
+            stack_push(jobs, ExprJob::Visit(*b, left, right));
+            stack_push(jobs, ExprJob::Visit(*a, left, right));
             Visit::Descend
         }
         Expr::Seq(a, b) => {
             let ((a_left, a_right), (b_left, b_right)) = composition_slots(left, right);
-            jobs.push(ExprJob::Hide);
-            jobs.push(ExprJob::Both(0));
-            jobs.push(ExprJob::Visit(*b, b_left, b_right));
-            jobs.push(ExprJob::Visit(*a, a_left, a_right));
+            stack_push(jobs, ExprJob::Hide);
+            stack_push(jobs, ExprJob::Both(0));
+            stack_push(jobs, ExprJob::Visit(*b, b_left, b_right));
+            stack_push(jobs, ExprJob::Visit(*a, a_left, a_right));
             Visit::Descend
         }
         Expr::Conv(body) => {
-            jobs.push(ExprJob::Visit(*body, right, left));
+            stack_push(jobs, ExprJob::Visit(*body, right, left));
             Visit::Descend
         }
     }

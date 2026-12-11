@@ -338,3 +338,113 @@ fn source_demand_closes_a_false_converse_branch_and_keeps_a_symbolic_answer() {
     );
     assert_eq!(query.answers().len(), 1);
 }
+
+#[test]
+fn scoped_runtime_agrees_with_finite_relational_fixed_points() {
+    type Relation = BTreeSet<(usize, usize)>;
+    const NAMES: [&str; 4] = ["a", "b", "c", "d"];
+
+    fn rows(mask: u16) -> Relation {
+        (0..16)
+            .filter(|&index| mask & (1 << index) != 0)
+            .map(|index| (index / 4, index % 4))
+            .collect()
+    }
+
+    fn source(relation: &Relation) -> Expr {
+        relation.iter().fold(Expr::Zero, |body, &(left, right)| {
+            union(body, pair(NAMES[left], NAMES[right]))
+        })
+    }
+
+    fn converse(relation: &Relation) -> Relation {
+        relation
+            .iter()
+            .map(|&(left, right)| (right, left))
+            .collect()
+    }
+
+    fn compose(left: &Relation, right: &Relation) -> Relation {
+        left.iter()
+            .flat_map(|&(x, y)| {
+                right
+                    .iter()
+                    .filter_map(move |&(z, w)| (y == z).then_some((x, w)))
+            })
+            .collect()
+    }
+
+    fn meet(left: Expr, right: Expr) -> Expr {
+        Expr::And(Box::new(left), Box::new(right))
+    }
+
+    fn flip(body: Expr) -> Expr {
+        Expr::Conv(Box::new(body))
+    }
+
+    for (mask_left, mask_right) in [
+        (0x0212, 0x1188),
+        (0x1248, 0x8421),
+        (0x0000, 0x2284),
+        (0x5a3c, 0x4012),
+    ] {
+        let seed_left = rows(mask_left);
+        let seed_right = rows(mask_right);
+        let mut left = Relation::new();
+        let mut right = Relation::new();
+        loop {
+            let mut next_left = seed_left.clone();
+            next_left.extend(
+                compose(&left, &right)
+                    .intersection(&converse(&right))
+                    .copied(),
+            );
+            let mut next_right = seed_right.clone();
+            next_right.extend(compose(&right, &right));
+            next_right.extend(converse(&left));
+            if next_left == left && next_right == right {
+                break;
+            }
+            left = next_left;
+            right = next_right;
+        }
+
+        let program = SourceProgram {
+            defs: vec![
+                (
+                    "left".into(),
+                    union(
+                        source(&seed_left),
+                        meet(seq(call("left"), call("right")), flip(call("right"))),
+                    ),
+                ),
+                (
+                    "right".into(),
+                    union(
+                        source(&seed_right),
+                        union(seq(call("right"), call("right")), flip(call("left"))),
+                    ),
+                ),
+            ],
+            ..SourceProgram::default()
+        };
+        let body = union(seq(call("left"), flip(call("right"))), flip(call("left")));
+        let expected = compose(&left, &converse(&right))
+            .union(&converse(&left))
+            .filter(|&&(x, _)| x == 1)
+            .map(|&(x, y)| (NAMES[x].to_owned(), NAMES[y].to_owned()))
+            .collect::<BTreeSet<_>>();
+        let mut query = start(
+            program,
+            meet(body, span(sym("b"), SourceTerm::Var(16))),
+            Default::default(),
+        )
+        .unwrap();
+        finish(&mut query, 7);
+        assert_eq!(
+            pairs(&query),
+            expected,
+            "source seeds {mask_left:#06x}, {mask_right:#06x}"
+        );
+    }
+}

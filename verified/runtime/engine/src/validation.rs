@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use rwlog_graph::{Arena, Expr, Plan, SourceProgram, SourceTerm, SymbolId};
+use rwlog_graph::{
+    source_structure::{self, DefinitionNames, StructureError},
+    Arena, Expr, Plan, SourceProgram, SymbolId,
+};
 use rwlog_sorts::{
     guard::{self, GuardHeadObservation as Head, GuardRouteDecision as Route},
     sort_automata::{CheckError, Shape},
@@ -45,49 +48,16 @@ pub enum ValidationError {
     SortCertificateRejected,
 }
 
-fn first_order(term: &SourceTerm) -> bool {
-    let mut pending = vec![term];
-    while let Some(term) = pending.pop() {
-        if let SourceTerm::App(left, right) = term {
-            if matches!(left.as_ref(), SourceTerm::Var(_)) {
-                return false;
-            }
-            pending.push(right);
-            pending.push(left);
-        }
-    }
-    true
-}
+struct SourceNames<'source>(HashSet<&'source str>);
 
-fn check_expr(expr: &Expr, defs: &HashSet<&str>) -> Result<(), ValidationError> {
-    let mut pending = vec![expr];
-    while let Some(expr) = pending.pop() {
-        match expr {
-            Expr::Zero => {}
-            Expr::Call(name) => {
-                if !defs.contains(name.as_str()) {
-                    return Err(ValidationError::UndefinedCall(name.clone()));
-                }
-            }
-            Expr::Span(span) => {
-                if !first_order(&span.l)
-                    || !first_order(&span.r)
-                    || !span
-                        .c
-                        .iter()
-                        .all(|term| !matches!(term, SourceTerm::Var(_)) && first_order(term))
-                {
-                    return Err(ValidationError::NonFirstOrderSpan);
-                }
-            }
-            Expr::Conv(body) => pending.push(body),
-            Expr::Or(left, right) | Expr::And(left, right) | Expr::Seq(left, right) => {
-                pending.push(right);
-                pending.push(left);
-            }
-        }
+impl<'source> DefinitionNames<'source> for SourceNames<'source> {
+    fn insert(&mut self, name: &'source String) -> bool {
+        self.0.insert(name.as_str())
     }
-    Ok(())
+
+    fn contains(&self, name: &String) -> bool {
+        self.0.contains(name.as_str())
+    }
 }
 
 struct Work(usize);
@@ -828,23 +798,21 @@ pub(crate) fn validate_structure(
     program: &SourceProgram,
     query: &Expr,
 ) -> Result<(), ValidationError> {
-    let mut defs = HashSet::new();
-    for (name, _) in &program.defs {
-        if !defs.insert(name.as_str()) {
-            return Err(ValidationError::DuplicateDefinition(name.clone()));
-        }
-    }
-    check_expr(query, &defs)?;
-    for (_, body) in &program.defs {
-        check_expr(body, &defs)?;
-    }
-    Ok(())
+    source_structure::check(&program.defs, query, &mut SourceNames(HashSet::new())).map_err(
+        |failure| match failure {
+            StructureError::DuplicateDefinition(name) => {
+                ValidationError::DuplicateDefinition(name.clone())
+            }
+            StructureError::UndefinedCall(name) => ValidationError::UndefinedCall(name.clone()),
+            StructureError::NonFirstOrderSpan => ValidationError::NonFirstOrderSpan,
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rwlog_graph::{SourceSortDef, Span};
+    use rwlog_graph::{SourceSortDef, SourceTerm, Span};
 
     fn sorts(rows: Vec<(String, SourceSortDef)>) -> SourceProgram {
         SourceProgram {
@@ -946,6 +914,27 @@ mod tests {
             validate_structure(&p, &source(nested)),
             Err(ValidationError::NonFirstOrderSpan)
         ));
+    }
+
+    #[test]
+    fn scans_nested_sibling_branches_with_the_shared_stack() {
+        let program = SourceProgram {
+            defs: vec![("定義".into(), Expr::Zero)],
+            sorts: Vec::new(),
+        };
+        let query = |right| {
+            (0..256).fold(right, |body, _| {
+                Expr::And(
+                    Box::new(Expr::Conv(Box::new(Expr::Call("定義".into())))),
+                    Box::new(body),
+                )
+            })
+        };
+        assert_eq!(validate_structure(&program, &query(Expr::Zero)), Ok(()));
+        assert_eq!(
+            validate_structure(&program, &query(Expr::Call("欠落".into()))),
+            Err(ValidationError::UndefinedCall("欠落".into()))
+        );
     }
 
     #[test]

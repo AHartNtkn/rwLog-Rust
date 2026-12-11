@@ -2,9 +2,11 @@
 
 mod arena;
 pub mod demand;
+mod driver;
 mod lowering;
 mod plan;
 mod source;
+pub mod source_structure;
 
 pub use arena::{Arena, SymbolId};
 pub use demand::GroundKey;
