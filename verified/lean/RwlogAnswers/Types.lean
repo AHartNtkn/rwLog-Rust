@@ -29,8 +29,27 @@ inductive columns.Merge where
 | Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.Merge
 | End : columns.Merge
 
+/-- [rwlog_answers::columns::JoinPosition]
+    Source: 'answers/src/columns.rs', lines 41:0-46:1 -/
+structure columns.JoinPosition where
+  left_column : Std.Usize
+  right_column : Std.Usize
+  left_constraint : Std.Usize
+  right_constraint : Std.Usize
+
+/-- [rwlog_answers::columns::JoinAction]
+    Source: 'answers/src/columns.rs', lines 48:0-55:1 -/
+@[discriminant isize]
+inductive columns.JoinAction where
+| Left : (Std.Usize × Std.Usize) → columns.JoinAction
+| Right : (Std.Usize × Std.Usize) → columns.JoinAction
+| Shared : (Std.Usize × Std.Usize) → Std.Usize → columns.JoinAction
+| LeftConstraint : Std.Usize → columns.JoinAction
+| RightConstraint : Std.Usize → columns.JoinAction
+| Done : columns.JoinAction
+
 /-- [rwlog_answers::AnswerError]
-    Source: 'answers/src/lib.rs', lines 30:0-34:1
+    Source: 'answers/src/lib.rs', lines 31:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive AnswerError where
@@ -80,5 +99,11 @@ structure readback.ReadStore (Self : Type _) (K : Type _) where
   push : alloc.vec.Vec (readback.Frame K) → readback.Frame K → Result
     ((core.result.Result Unit AnswerError) × (alloc.vec.Vec (readback.Frame
     K)))
+
+/-- Trait declaration: [rwlog_answers::slots::AllocateSlot]
+    Source: 'answers/src/slots.rs', lines 5:0-7:1 -/
+structure slots.AllocateSlot (Self : Type _) (T : Type _) where
+  push_empty : alloc.vec.Vec (Option T) → Result ((core.result.Result Unit
+    AnswerError) × (alloc.vec.Vec (Option T)))
 
 end rwlog_answers

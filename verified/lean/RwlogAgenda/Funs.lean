@@ -101,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 37:0-63:1
+    Source: 'agenda/src/lib.rs', lines 38:0-64:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -324,7 +324,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 65:0-75:1
+    Source: 'agenda/src/lib.rs', lines 66:0-76:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -370,7 +370,7 @@ def delivery.wake_reader
           ok (core.result.Result.Ok { armed := true, successor }, readers1)
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 16:0-26:1
+    Source: 'agenda/src/lib.rs', lines 17:0-27:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -419,7 +419,7 @@ def delivery.consume_reader
       ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 88:4-95:5
+    Source: 'agenda/src/lib.rs', lines 89:4-96:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -439,7 +439,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 100:0-106:1
+    Source: 'agenda/src/lib.rs', lines 101:0-107:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -454,7 +454,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 117:0-127:1
+    Source: 'agenda/src/lib.rs', lines 118:0-128:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
@@ -470,6 +470,42 @@ def classify
       if b
       then ok Lifecycle.Complete
       else ok Lifecycle.Unscheduled
+
+/-- [rwlog_agenda::publication::next_cell]:
+    Source: 'agenda/src/publication.rs', lines 24:0-52:1
+    Visibility: public -/
+def publication.next_cell
+  (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
+  (constraints : Slice Std.Usize) (phase : publication.PublishPhase) :
+  Result publication.KeyStep
+  := do
+  match phase with
+  | publication.PublishPhase.Width =>
+    ok (publication.KeyStep.Cell (publication.KeyCell.Width width)
+      (publication.PublishPhase.Column 0#usize))
+  | publication.PublishPhase.Column index =>
+    let i := Slice.len columns
+    if index < i
+    then
+      let p ← Slice.index_usize columns index
+      let (slot, _) := p
+      let (_, term) := p
+      let i1 ← index + 1#usize
+      ok (publication.KeyStep.Cell (publication.KeyCell.Column slot term)
+        (publication.PublishPhase.Column i1))
+    else
+      ok (publication.KeyStep.Skip (publication.PublishPhase.Constraint
+        0#usize))
+  | publication.PublishPhase.Constraint index =>
+    let i := Slice.len constraints
+    if index < i
+    then
+      let i1 ← Slice.index_usize constraints index
+      let i2 ← index + 1#usize
+      ok (publication.KeyStep.Cell (publication.KeyCell.Constraint i1)
+        (publication.PublishPhase.Constraint i2))
+    else ok (publication.KeyStep.Skip publication.PublishPhase.Finish)
+  | publication.PublishPhase.Finish => ok publication.KeyStep.Finish
 
 /-- [rwlog_agenda::queue::schedule]:
     Source: 'agenda/src/queue.rs', lines 34:0-47:1

@@ -68,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 29:0-33:1
+    Source: 'agenda/src/lib.rs', lines 30:0-34:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -124,7 +124,7 @@ inductive delivery.Publication where
 | Appended : Std.Usize → Std.Usize → delivery.Publication
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 78:0-85:1
+    Source: 'agenda/src/lib.rs', lines 79:0-86:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -149,7 +149,7 @@ structure delivery.Woken where
   successor : Option Std.Usize
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 9:0-13:1
+    Source: 'agenda/src/lib.rs', lines 10:0-14:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -164,7 +164,7 @@ structure delivery.Consumed where
   debt : Std.Usize
 
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 109:0-114:1
+    Source: 'agenda/src/lib.rs', lines 110:0-115:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
@@ -172,6 +172,37 @@ inductive Lifecycle where
 | Complete : Lifecycle
 | Failed : Lifecycle
 | Unscheduled : Lifecycle
+
+/-- [rwlog_agenda::publication::KeyCell]
+    Source: 'agenda/src/publication.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.KeyCell where
+| Width : Std.Usize → publication.KeyCell
+| Column : Std.Usize → Std.Usize → publication.KeyCell
+| Constraint : Std.Usize → publication.KeyCell
+
+/-- [rwlog_agenda::publication::PublishPhase]
+    Source: 'agenda/src/publication.rs', lines 11:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.PublishPhase where
+| Width : publication.PublishPhase
+| Column : Std.Usize → publication.PublishPhase
+| Constraint : Std.Usize → publication.PublishPhase
+| Finish : publication.PublishPhase
+
+/-- [rwlog_agenda::publication::KeyStep]
+    Source: 'agenda/src/publication.rs', lines 18:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.KeyStep where
+| Cell :
+  publication.KeyCell →
+  publication.PublishPhase →
+  publication.KeyStep
+| Skip : publication.PublishPhase → publication.KeyStep
+| Finish : publication.KeyStep
 
 /-- Trait declaration: [rwlog_agenda::queue::Fifo]
     Source: 'agenda/src/queue.rs', lines 7:0-10:1

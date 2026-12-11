@@ -8,12 +8,12 @@ use rwlog_agenda::delivery::{
     commit_publication, consume_reader, register, wake_reader, DeliveryError,
     Publication as Published, Reader,
 };
+use rwlog_agenda::publication::{next_cell, KeyCell, KeyStep, PublishPhase};
 use rwlog_agenda::queue::{dispatch as dispatch_front, schedule, Dispatched, Ticketed};
 use rwlog_agenda::{classify, Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::demand::{into_call, into_hidden_body};
 use rwlog_graph::{Arena, GroundKey, Instruction, Plan};
-use rwlog_term::TermId;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
@@ -88,14 +88,6 @@ pub struct Registration {
     pub reader: usize,
     pub consumer: Consumer,
     pub retained: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PublishPhase {
-    Width,
-    Column(usize),
-    Constraint(usize),
-    Finish,
 }
 
 /// Exact parameters of a popped agenda entry. A publication entry retains
@@ -189,13 +181,6 @@ pub(crate) struct StepRecord {
     pub spawned: Range<u64>,
     pub outstanding_before: Outstanding,
     pub outstanding_after: Outstanding,
-}
-
-#[derive(Clone, Copy, Eq, Hash, PartialEq)]
-enum KeyCell {
-    Width(usize),
-    Column(usize, TermId),
-    Constraint(TermId),
 }
 
 #[derive(Default)]
@@ -783,26 +768,16 @@ impl Engine {
             .tables
             .get_mut(work.node)
             .ok_or(EngineError::InvalidTask)?;
-        let (cell, next_phase) = match work.phase {
-            PublishPhase::Width => (
-                Some(KeyCell::Width(work.row.width)),
-                PublishPhase::Column(0),
-            ),
-            PublishPhase::Column(index) => match work.row.columns.get(index).copied() {
-                Some((column, term)) => (
-                    Some(KeyCell::Column(column, term)),
-                    PublishPhase::Column(index + 1),
-                ),
-                None => (None, PublishPhase::Constraint(0)),
-            },
-            PublishPhase::Constraint(index) => match work.row.constraints.get(index).copied() {
-                Some(term) => (
-                    Some(KeyCell::Constraint(term)),
-                    PublishPhase::Constraint(index + 1),
-                ),
-                None => (None, PublishPhase::Finish),
-            },
-            PublishPhase::Finish => {
+        let key = next_cell(
+            work.row.width,
+            &work.row.columns,
+            &work.row.constraints,
+            work.phase,
+        );
+        let (cell, next_phase) = match key {
+            KeyStep::Cell(cell, phase) => (Some(cell), phase),
+            KeyStep::Skip(phase) => (None, phase),
+            KeyStep::Finish => {
                 let leaf = table
                     .index
                     .get_mut(work.path)
@@ -1082,7 +1057,7 @@ mod tests {
     use super::*;
     use crate::validation::{prepare_sorts, ValidationBudget};
     use rwlog_graph::{Expr, SourceProgram};
-    use rwlog_term::Node;
+    use rwlog_term::{Node, TermId};
 
     fn engine(nodes: Vec<Instruction>, root: usize, arena: Arena) -> Engine {
         let mut plan = Plan::compile(SourceProgram::default(), Expr::Zero);

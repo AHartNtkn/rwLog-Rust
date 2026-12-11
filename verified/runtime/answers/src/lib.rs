@@ -2,6 +2,7 @@
 
 mod columns;
 mod readback;
+mod slots;
 
 use rwlog_graph::Arena;
 use rwlog_term::{
@@ -454,36 +455,6 @@ impl Select {
         }
     }
 
-    fn join_column(
-        row: &Answer,
-        left_column: &mut usize,
-        right: &Answer,
-        column: &mut usize,
-        draft: &mut Draft,
-    ) -> Result<bool, AnswerError> {
-        let left = row.columns.get(*left_column).copied();
-        let next = right.columns.get(*column).copied();
-        let offset = row.width;
-        match columns::merge(left, next) {
-            columns::Merge::Left((slot, term)) => {
-                push(&mut draft.terms.columns, (slot, at(term, 0)))?;
-                *left_column += 1;
-            }
-            columns::Merge::Right((slot, term)) => {
-                push(&mut draft.terms.columns, (slot, at(term, offset)))?;
-                *column += 1;
-            }
-            columns::Merge::Shared((slot, term), other) => {
-                push(&mut draft.terms.columns, (slot, at(term, 0)))?;
-                push(&mut draft.equations, (at(term, 0), at(other, offset)))?;
-                *left_column += 1;
-                *column += 1;
-            }
-            columns::Merge::End => return Ok(false),
-        }
-        Ok(true)
-    }
-
     fn copy_constraint(
         terms: &[TermId],
         index: &mut usize,
@@ -502,38 +473,52 @@ impl Select {
         match self.operation {
             Selection::Join {
                 right,
-                mut column,
-                mut constraint,
+                column,
+                constraint,
             } => {
                 let offset = self.row.width;
                 self.draft.width = offset
                     .checked_add(right.width)
                     .ok_or(AnswerError::Capacity)?;
-                if Self::join_column(
-                    &self.row,
-                    &mut self.column,
-                    &right,
-                    &mut column,
-                    &mut self.draft,
-                )? || Self::copy_constraint(
+                let mut position = columns::JoinPosition {
+                    left_column: self.column,
+                    right_column: column,
+                    left_constraint: self.constraint,
+                    right_constraint: constraint,
+                };
+                match columns::select_join(
+                    &self.row.columns,
+                    &right.columns,
                     &self.row.constraints,
-                    &mut self.constraint,
-                    0,
-                    &mut self.draft.terms.constraints,
-                )? || Self::copy_constraint(
                     &right.constraints,
-                    &mut constraint,
-                    offset,
-                    &mut self.draft.terms.constraints,
-                )? {
-                    self.operation = Selection::Join {
-                        right,
-                        column,
-                        constraint,
-                    };
-                    return Ok(Phase::Select(self));
+                    &mut position,
+                ) {
+                    columns::JoinAction::Left((slot, term)) => {
+                        push(&mut self.draft.terms.columns, (slot, at(term, 0)))?;
+                    }
+                    columns::JoinAction::Right((slot, term)) => {
+                        push(&mut self.draft.terms.columns, (slot, at(term, offset)))?;
+                    }
+                    columns::JoinAction::Shared((slot, term), other) => {
+                        push(&mut self.draft.terms.columns, (slot, at(term, 0)))?;
+                        push(&mut self.draft.equations, (at(term, 0), at(other, offset)))?;
+                    }
+                    columns::JoinAction::LeftConstraint(term) => {
+                        push(&mut self.draft.terms.constraints, at(term, 0))?;
+                    }
+                    columns::JoinAction::RightConstraint(term) => {
+                        push(&mut self.draft.terms.constraints, at(term, offset))?;
+                    }
+                    columns::JoinAction::Done => return Ok(self.draft.next()),
                 }
-                return Ok(self.draft.next());
+                self.column = position.left_column;
+                self.constraint = position.left_constraint;
+                self.operation = Selection::Join {
+                    right,
+                    column: position.right_column,
+                    constraint: position.right_constraint,
+                };
+                return Ok(Phase::Select(self));
             }
             Selection::Hide(count) => {
                 if let Some(&(slot, term)) = self.row.columns.get(self.column) {
@@ -649,10 +634,9 @@ impl AnswerJob {
             Phase::Template(template) => template.step(arena)?,
             Phase::Select(select) => select.step()?,
             Phase::Slots(draft, mut bindings) => {
-                if bindings.len() == draft.width {
+                if slots::prepare::<View, slots::CheckedSlots>(&mut bindings, draft.width)? {
                     Phase::Match(draft.terms, Unification::new(bindings, draft.equations))
                 } else {
-                    push(&mut bindings, None)?;
                     Phase::Slots(draft, bindings)
                 }
             }

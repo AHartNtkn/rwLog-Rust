@@ -63,6 +63,66 @@ def columns.transport
   | 1 => ok (some right)
   | _ => ok none
 
+/-- [rwlog_answers::columns::read_at]:
+    Source: 'answers/src/columns.rs', lines 57:0-63:1 -/
+def columns.read_at
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T) (items : Slice T)
+  (index : Std.Usize) :
+  Result (Option T)
+  := do
+  let i := Slice.len items
+  if index < i
+  then let t ← Slice.index_usize items index
+       ok (some t)
+  else ok none
+
+/-- [rwlog_answers::columns::select_join]:
+    Source: 'answers/src/columns.rs', lines 67:0-102:1 -/
+def columns.select_join
+  (left : Slice (Std.Usize × Std.Usize))
+  (right : Slice (Std.Usize × Std.Usize)) (left_constraints : Slice Std.Usize)
+  (right_constraints : Slice Std.Usize) (position : columns.JoinPosition) :
+  Result (columns.JoinAction × columns.JoinPosition)
+  := do
+  let lhs ←
+    columns.read_at (BuiltinCopy (Std.Usize × Std.Usize)) left
+      position.left_column
+  let rhs ←
+    columns.read_at (BuiltinCopy (Std.Usize × Std.Usize)) right
+      position.right_column
+  let m ← columns.merge lhs rhs
+  match m with
+  | columns.Merge.Left column =>
+    let i ← position.left_column + 1#usize
+    ok (columns.JoinAction.Left column, { position with left_column := i })
+  | columns.Merge.Right column =>
+    let i ← position.right_column + 1#usize
+    ok (columns.JoinAction.Right column, { position with right_column := i })
+  | columns.Merge.Shared column other =>
+    let i ← position.left_column + 1#usize
+    let i1 ← position.right_column + 1#usize
+    ok (columns.JoinAction.Shared column other,
+      { position with left_column := i, right_column := i1 })
+  | columns.Merge.End =>
+    let o ←
+      columns.read_at core.marker.CopyUsize left_constraints
+        position.left_constraint
+    match o with
+    | none =>
+      let o1 ←
+        columns.read_at core.marker.CopyUsize right_constraints
+          position.right_constraint
+      match o1 with
+      | none => ok (columns.JoinAction.Done, position)
+      | some item =>
+        let i ← position.right_constraint + 1#usize
+        ok (columns.JoinAction.RightConstraint item,
+          { position with right_constraint := i })
+    | some item =>
+      let i ← position.left_constraint + 1#usize
+      ok (columns.JoinAction.LeftConstraint item,
+        { position with left_constraint := i })
+
 /-- [rwlog_answers::readback::alpha]:
     Source: 'answers/src/readback.rs', lines 10:0-16:1 -/
 def readback.alpha
@@ -369,5 +429,27 @@ def readback.service
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (Option Std.Usize) (core.convert.FromSame AnswerError) residual
       ok (r1, pending1, store1)
+
+/-- [rwlog_answers::slots::prepare]:
+    Source: 'answers/src/slots.rs', lines 17:0-26:1 -/
+def slots.prepare
+  {T : Type _} {A : Type _} (AllocateSlotInst : slots.AllocateSlot A T)
+  (slots : alloc.vec.Vec (Option T)) (width : Std.Usize) :
+  Result ((core.result.Result Bool AnswerError) × (alloc.vec.Vec (Option T)))
+  := do
+  let i := alloc.vec.Vec.len slots
+  if i = width
+  then ok (core.result.Result.Ok true, slots)
+  else
+    let (r, slots1) ← AllocateSlotInst.push_empty slots
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok false, slots1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Bool (core.convert.FromSame AnswerError) residual
+      ok (r1, slots1)
 
 end rwlog_answers

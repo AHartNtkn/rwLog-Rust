@@ -3,6 +3,7 @@
 pub mod advance;
 pub mod candidates;
 pub mod delivery;
+pub mod publication;
 pub mod queue;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

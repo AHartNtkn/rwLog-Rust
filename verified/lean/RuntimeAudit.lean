@@ -108,6 +108,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinIndex.admit_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.admit_spec
 
+/-- info: 'RwLogVerified.RuntimePublicationKey.next_cell_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.next_cell_spec
+
 /-- info: 'RwLogVerified.Runtime.HiddenSorts.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.HiddenSorts.step_spec
 
@@ -146,6 +149,12 @@ import RwLogVerified
 
 /-- info: 'RwLogAnswers.finite_native_join_match' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.finite_native_join_match
+
+/-- info: 'RwLogAnswers.JoinSelect.select_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.JoinSelect.select_finishes
+
+/-- info: 'RwLogAnswers.JoinSlots.prepare_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.JoinSlots.prepare_finishes
 
 /-- info: 'RwLogAnswers.ReadbackFlow.service_receipt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.ReadbackFlow.service_receipt

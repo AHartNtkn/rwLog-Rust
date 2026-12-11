@@ -37,3 +37,66 @@ pub(crate) fn transport(slot: usize, left: usize, right: usize) -> Option<usize>
         _ => None,
     }
 }
+
+pub(crate) struct JoinPosition {
+    pub(crate) left_column: usize,
+    pub(crate) right_column: usize,
+    pub(crate) left_constraint: usize,
+    pub(crate) right_constraint: usize,
+}
+
+pub(crate) enum JoinAction {
+    Left(Column),
+    Right(Column),
+    Shared(Column, usize),
+    LeftConstraint(usize),
+    RightConstraint(usize),
+    Done,
+}
+
+fn read_at<T: Copy>(items: &[T], index: usize) -> Option<T> {
+    if index < items.len() {
+        Some(items[index])
+    } else {
+        None
+    }
+}
+
+/// Consume one ordered merge item, or one constraint after both column
+/// prefixes have been exhausted.
+pub(crate) fn select_join(
+    left: &[Column],
+    right: &[Column],
+    left_constraints: &[usize],
+    right_constraints: &[usize],
+    position: &mut JoinPosition,
+) -> JoinAction {
+    let lhs = read_at(left, position.left_column);
+    let rhs = read_at(right, position.right_column);
+    match merge(lhs, rhs) {
+        Merge::Left(column) => {
+            position.left_column += 1;
+            JoinAction::Left(column)
+        }
+        Merge::Right(column) => {
+            position.right_column += 1;
+            JoinAction::Right(column)
+        }
+        Merge::Shared(column, other) => {
+            position.left_column += 1;
+            position.right_column += 1;
+            JoinAction::Shared(column, other)
+        }
+        Merge::End => {
+            if let Some(item) = read_at(left_constraints, position.left_constraint) {
+                position.left_constraint += 1;
+                JoinAction::LeftConstraint(item)
+            } else if let Some(item) = read_at(right_constraints, position.right_constraint) {
+                position.right_constraint += 1;
+                JoinAction::RightConstraint(item)
+            } else {
+                JoinAction::Done
+            }
+        }
+    }
+}
