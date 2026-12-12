@@ -1,6 +1,7 @@
 //! Validate the trusted source syntax and check the declared sort interpretation.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::Hash;
 
 use rwlog_graph::{
     source_structure::{self, DefinitionNames, StructureError},
@@ -11,7 +12,7 @@ use rwlog_sorts::{
     guard::{self, GroundCheck, GuardHeadObservation as Head, GuardPhase, GuardWork, HeadStep},
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
-    sort_input::{self, InputError, InputObserver},
+    sort_input::{self, InputError, InputObserver, SortDef},
     sort_mutual_automata::{Candidate, DeclarationColumn},
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
@@ -20,7 +21,7 @@ use rwlog_sorts::{
     tree_cardinality_synth,
 };
 use rwlog_term::guard_head::{self, GuardScan, GuardShape};
-use rwlog_term::{ground, TermId};
+use rwlog_term::{ground, Node, TermId};
 
 /// Resource limits for deciding source sort admissibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +64,51 @@ impl<'source> DefinitionNames<'source> for SourceNames<'source> {
     }
 }
 
+pub(crate) trait ValidationMap<K>: Sized {
+    fn empty() -> Self;
+    fn lookup(&self, key: &K) -> Option<usize>;
+    fn write(&mut self, key: K, value: usize);
+    fn reserve_entry(&mut self) -> bool;
+}
+
+impl<K: Eq + Hash> ValidationMap<K> for HashMap<K, usize> {
+    fn empty() -> Self {
+        Self::new()
+    }
+
+    fn lookup(&self, key: &K) -> Option<usize> {
+        self.get(key).copied()
+    }
+
+    fn write(&mut self, key: K, value: usize) {
+        self.insert(key, value);
+    }
+
+    fn reserve_entry(&mut self) -> bool {
+        self.try_reserve(1).is_ok()
+    }
+}
+
+pub(crate) trait ConstructorSet: Sized {
+    fn empty() -> Self;
+    fn include(&mut self, symbol: u32);
+    fn into_ascending(self) -> Vec<u32>;
+}
+
+impl ConstructorSet for BTreeSet<u32> {
+    fn empty() -> Self {
+        Self::new()
+    }
+
+    fn include(&mut self, symbol: u32) {
+        self.insert(symbol);
+    }
+
+    fn into_ascending(self) -> Vec<u32> {
+        self.into_iter().collect()
+    }
+}
+
 struct Work(usize);
 
 impl Work {
@@ -75,56 +121,63 @@ impl Work {
     }
 
     fn product(&mut self, dimensions: &[usize]) -> Result<(), ValidationError> {
-        let units = dimensions
-            .iter()
-            .try_fold(1usize, |product, factor| product.checked_mul(*factor))
-            .ok_or(ValidationError::SortBudgetExceeded)?;
+        let mut units = 1usize;
+        let mut cursor = 0;
+        while cursor < dimensions.len() {
+            units = units
+                .checked_mul(dimensions[cursor])
+                .ok_or(ValidationError::SortBudgetExceeded)?;
+            cursor += 1;
+        }
         self.spend(units)
     }
 }
 
-#[derive(Default)]
-struct SourceIndex {
-    first_name: HashMap<u32, usize>,
-    roots: BTreeSet<u32>,
+struct SourceIndex<M, C> {
+    first_name: M,
+    roots: C,
 }
 
-impl InputObserver for SourceIndex {
+impl<M: ValidationMap<u32>, C: ConstructorSet> InputObserver for SourceIndex<M, C> {
     fn declaration(&mut self, name: u32, position: usize) {
-        self.first_name.entry(name).or_insert(position);
+        if self.first_name.lookup(&name).is_none() {
+            self.first_name.write(name, position);
+        }
     }
 
     fn constructor(&mut self, name: u32) {
-        self.roots.insert(name);
+        self.roots.include(name);
     }
 }
 
-struct SortSource {
+struct SortSource<M = HashMap<u32, usize>> {
     declarations: Vec<Declaration>,
-    first_name: HashMap<u32, usize>,
+    first_name: M,
     roots: Vec<u32>,
     case_count: usize,
     exclusion_count: usize,
     overflow_arity: usize,
 }
 
-impl SortSource {
-    fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
-        let mut index = SourceIndex::default();
-        let input = sort_input::encode(
-            &mut index,
-            &plan.sorts,
-            plan.arena.symbol_count(),
-            &mut work.0,
-        )
-        .map_err(|error| match error {
-            InputError::Capacity => ValidationError::SortBudgetExceeded,
-            InputError::UnknownSymbol => ValidationError::SortCertificateRejected,
-        })?;
+impl<M: ValidationMap<u32>> SortSource<M> {
+    fn encode_with<C: ConstructorSet>(
+        sorts: &[(SymbolId, SortDef)],
+        symbol_count: usize,
+        work: &mut Work,
+    ) -> Result<Self, ValidationError> {
+        let mut index = SourceIndex {
+            first_name: M::empty(),
+            roots: C::empty(),
+        };
+        let input = match sort_input::encode(&mut index, sorts, symbol_count, &mut work.0) {
+            Ok(input) => input,
+            Err(InputError::Capacity) => return Err(ValidationError::SortBudgetExceeded),
+            Err(InputError::UnknownSymbol) => return Err(ValidationError::SortCertificateRejected),
+        };
         Ok(Self {
             declarations: input.declarations,
             first_name: index.first_name,
-            roots: index.roots.into_iter().collect(),
+            roots: index.roots.into_ascending(),
             case_count: input.case_count,
             exclusion_count: input.exclusion_count,
             overflow_arity: input.overflow_arity,
@@ -135,102 +188,163 @@ impl SortSource {
         SortState {
             root,
             arity: 0,
-            passed: vec![true; self.case_count],
-            uniform: vec![true; self.declarations.len()],
+            passed: true_flags(self.case_count),
+            uniform: true_flags(self.declarations.len()),
         }
     }
 
     fn member(&self, index: usize, state: &SortState, case_start: usize) -> bool {
         let declaration = &self.declarations[index];
-        let root = self.roots.get(state.root).copied();
-        if let Some(case) = declaration
-            .cases
-            .iter()
-            .position(|case| Some(case.constructor) == root && case.children.len() == state.arity)
-        {
-            return state.passed[case_start + case];
+        if state.root < self.roots.len() {
+            let symbol = self.roots[state.root];
+            if let Some(case) = first_case(declaration, symbol, state.arity) {
+                return state.passed[case_start + case];
+            }
+            if let Some(default) = &declaration.default {
+                return !excluded(&default.excluded, symbol, state.arity) && state.uniform[index];
+            }
+            return false;
         }
-        declaration.default.as_ref().is_some_and(|default| {
-            !root.is_some_and(|code| default.excluded.contains(&(code, state.arity)))
-                && state.uniform[index]
-        })
+        declaration.default.is_some() && state.uniform[index]
     }
 
     fn members(&self, state: &SortState) -> Vec<bool> {
+        let mut output = Vec::with_capacity(self.declarations.len());
         let mut case_start = 0;
-        self.declarations
-            .iter()
-            .enumerate()
-            .map(|(index, declaration)| {
-                let member = self.member(index, state, case_start);
-                case_start += declaration.cases.len();
-                member
-            })
-            .collect()
+        let mut index = 0;
+        while index < self.declarations.len() {
+            output.push(self.member(index, state, case_start));
+            case_start += self.declarations[index].cases.len();
+            index += 1;
+        }
+        output
     }
 
     fn meets(&self, child: Option<u32>, member: &[bool]) -> bool {
         match child {
             None => true,
-            Some(name) => self
-                .first_name
-                .get(&name)
-                .is_some_and(|index| member[*index]),
+            Some(name) => match self.first_name.lookup(&name) {
+                Some(index) => member[index],
+                None => false,
+            },
+        }
+    }
+
+    fn apply_cases(
+        &self,
+        declaration: &Declaration,
+        left: &SortState,
+        right_members: &[bool],
+        passed: &mut Vec<bool>,
+    ) {
+        let mut index = 0;
+        while index < declaration.cases.len() && passed.len() < left.passed.len() {
+            let child = child_requirement(&declaration.cases[index].children, left.arity);
+            let accepts = left.passed[passed.len()] && self.meets(child, right_members);
+            passed.push(accepts);
+            index += 1;
         }
     }
 
     fn apply(&self, left: &SortState, right_members: &[bool]) -> SortState {
-        let passed = self.declarations.iter().flat_map(|decl| &decl.cases);
+        let mut passed = Vec::with_capacity(left.passed.len());
+        let mut uniform = Vec::with_capacity(left.uniform.len());
+        let mut index = 0;
+        while index < self.declarations.len() {
+            let declaration = &self.declarations[index];
+            self.apply_cases(declaration, left, right_members, &mut passed);
+            if index < left.uniform.len() {
+                let child = match &declaration.default {
+                    Some(row) => row.child_sort,
+                    None => None,
+                };
+                uniform.push(left.uniform[index] && self.meets(child, right_members));
+            }
+            index += 1;
+        }
         SortState {
             root: left.root,
             arity: left.arity.saturating_add(1).min(self.overflow_arity),
-            passed: passed
-                .zip(&left.passed)
-                .map(|(case, passed)| {
-                    let child = case.children.get(left.arity).copied().flatten();
-                    *passed && self.meets(child, right_members)
-                })
-                .collect(),
-            uniform: self
-                .declarations
-                .iter()
-                .zip(&left.uniform)
-                .map(|(decl, uniform)| {
-                    let child = decl.default.as_ref().and_then(|row| row.child_sort);
-                    *uniform && self.meets(child, right_members)
-                })
-                .collect(),
+            passed,
+            uniform,
         }
     }
 }
 
+fn first_case(declaration: &Declaration, symbol: u32, arity: usize) -> Option<usize> {
+    let mut case = 0;
+    while case < declaration.cases.len() {
+        let row = &declaration.cases[case];
+        if row.constructor == symbol && row.children.len() == arity {
+            return Some(case);
+        }
+        case += 1;
+    }
+    None
+}
+
+fn excluded(exclusions: &[(u32, usize)], symbol: u32, arity: usize) -> bool {
+    let mut index = 0;
+    while index < exclusions.len() {
+        let (code, arguments) = exclusions[index];
+        if code == symbol && arguments == arity {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn child_requirement(children: &[Option<u32>], arity: usize) -> Option<u32> {
+    if arity < children.len() {
+        children[arity]
+    } else {
+        None
+    }
+}
+
+fn true_flags(count: usize) -> Vec<bool> {
+    let mut result = Vec::with_capacity(count);
+    while result.len() < count {
+        result.push(true);
+    }
+    result
+}
+
+#[cfg(test)]
+impl SortSource {
+    fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
+        Self::encode_with::<BTreeSet<u32>>(&plan.sorts, plan.arena.symbol_count(), work)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
-struct SortState {
+pub(crate) struct SortState {
     root: usize,
     arity: usize,
     passed: Vec<bool>,
     uniform: Vec<bool>,
 }
 
-struct ReachableTable {
+struct ReachableTable<I> {
     states: Vec<SortState>,
     members: Vec<Vec<bool>>,
     origins: Vec<Production>,
-    indices: HashMap<SortState, usize>,
+    indices: I,
     shells: Vec<usize>,
 }
 
-impl ReachableTable {
-    fn insert(
+impl<I: ValidationMap<SortState>> ReachableTable<I> {
+    fn insert<M: ValidationMap<u32>>(
         &mut self,
         state: SortState,
         origin: Production,
-        source: &SortSource,
+        source: &SortSource<M>,
         cap: usize,
         work: &mut Work,
     ) -> Result<usize, ValidationError> {
-        if let Some(index) = self.indices.get(&state) {
-            return Ok(*index);
+        if let Some(index) = self.indices.lookup(&state) {
+            return Ok(index);
         }
         let index = self.states.len();
         if index >= cap {
@@ -242,14 +356,14 @@ impl ReachableTable {
         work.spend(source.declarations.len())?;
         self.members.push(source.members(&state));
         self.origins.push(origin);
-        self.indices.insert(state.clone(), index);
+        self.indices.write(state.clone(), index);
         self.states.push(state);
         Ok(index)
     }
 
-    fn expand(
+    fn expand<M: ValidationMap<u32>>(
         &mut self,
-        source: &SortSource,
+        source: &SortSource<M>,
         left: usize,
         right: usize,
         cap: usize,
@@ -270,12 +384,80 @@ impl ReachableTable {
         Ok(())
     }
 
-    fn discover(source: &SortSource, cap: usize, work: &mut Work) -> Result<Self, ValidationError> {
+    fn expand_shell<M: ValidationMap<u32>>(
+        &mut self,
+        source: &SortSource<M>,
+        cursor: usize,
+        cap: usize,
+        work: &mut Work,
+    ) -> Result<(), ValidationError> {
+        let mut earlier = 0;
+        loop {
+            if earlier == cursor {
+                break self.expand(source, cursor, cursor, cap, work);
+            }
+            if let Err(error) = self.expand(source, cursor, earlier, cap, work) {
+                break Err(error);
+            }
+            if let Err(error) = self.expand(source, earlier, cursor, cap, work) {
+                break Err(error);
+            }
+            earlier += 1;
+        }
+    }
+
+    fn insert_atoms<M: ValidationMap<u32>>(
+        &mut self,
+        source: &SortSource<M>,
+        cap: usize,
+        work: &mut Work,
+    ) -> Result<(), ValidationError> {
+        let mut root = 0;
+        loop {
+            if root == source.roots.len() {
+                break Ok(());
+            }
+            if let Err(error) = self.insert(
+                source.atom(root),
+                Production::Tracked(root),
+                source,
+                cap,
+                work,
+            ) {
+                break Err(error);
+            }
+            root += 1;
+        }
+    }
+
+    fn expand_all<M: ValidationMap<u32>>(
+        &mut self,
+        source: &SortSource<M>,
+        cap: usize,
+        work: &mut Work,
+    ) -> Result<(), ValidationError> {
+        let mut cursor = 0;
+        loop {
+            if cursor == self.states.len() {
+                break Ok(());
+            }
+            if let Err(error) = self.expand_shell(source, cursor, cap, work) {
+                break Err(error);
+            }
+            cursor += 1;
+        }
+    }
+
+    fn discover<M: ValidationMap<u32>>(
+        source: &SortSource<M>,
+        cap: usize,
+        work: &mut Work,
+    ) -> Result<Self, ValidationError> {
         let mut output = Self {
             states: Vec::new(),
             members: Vec::new(),
             origins: Vec::new(),
-            indices: HashMap::new(),
+            indices: I::empty(),
             shells: Vec::new(),
         };
         output.insert(
@@ -285,41 +467,134 @@ impl ReachableTable {
             cap,
             work,
         )?;
-        for root in 0..source.roots.len() {
-            output.insert(
-                source.atom(root),
-                Production::Tracked(root),
-                source,
-                cap,
-                work,
-            )?;
-        }
-
-        let mut cursor = 0;
-        while cursor < output.states.len() {
-            for earlier in 0..cursor {
-                output.expand(source, cursor, earlier, cap, work)?;
-                output.expand(source, earlier, cursor, cap, work)?;
-            }
-            output.expand(source, cursor, cursor, cap, work)?;
-            cursor += 1;
-        }
+        output.insert_atoms(source, cap, work)?;
+        output.expand_all(source, cap, work)?;
         Ok(output)
     }
 
     fn applications(&self, pairs: usize) -> Vec<usize> {
         let width = self.states.len();
         let mut result = Vec::with_capacity(pairs);
-        for left in 0..width {
-            for right in 0..width {
+        let mut left = 0;
+        while left < width {
+            let mut right = 0;
+            while right < width {
                 let later = left.max(right);
                 let earlier = left.min(right);
-                let orientation = usize::from(left < right);
+                let orientation = if left < right { 1 } else { 0 };
                 result.push(self.shells[later * later + 2 * earlier + orientation]);
+                right += 1;
             }
+            left += 1;
         }
         result
     }
+}
+
+fn tracked_symbols(roots: &[u32]) -> Vec<SymbolRow> {
+    let mut symbols = Vec::with_capacity(roots.len());
+    let mut index = 0;
+    while index < roots.len() {
+        symbols.push(SymbolRow {
+            symbol: roots[index],
+            destination: index + 1,
+        });
+        index += 1;
+    }
+    symbols
+}
+
+fn states_in_order(width: usize) -> Vec<usize> {
+    let mut states = Vec::with_capacity(width);
+    while states.len() < width {
+        states.push(states.len());
+    }
+    states
+}
+
+fn append_passed(output: &mut Vec<bool>, row: &[bool], first: usize, end: usize) {
+    let mut case = first;
+    while case < end {
+        output.push(row[case]);
+        case += 1;
+    }
+}
+
+impl<I> ReachableTable<I> {
+    fn shapes(&self) -> Vec<Shape> {
+        let mut output = Vec::with_capacity(self.states.len());
+        let mut state = 0;
+        while state < self.states.len() {
+            let row = &self.states[state];
+            output.push(Shape {
+                root: row.root,
+                arity: row.arity,
+            });
+            state += 1;
+        }
+        output
+    }
+
+    fn column(&self, index: usize, first: usize, end: usize) -> (DeclarationColumn, DefaultColumn) {
+        let width = self.states.len();
+        let mut passed = Vec::new();
+        let mut member = Vec::with_capacity(width);
+        let mut uniform = Vec::with_capacity(width);
+        let mut state = 0;
+        while state < width {
+            let row = &self.states[state];
+            append_passed(&mut passed, &row.passed, first, end);
+            member.push(self.members[state][index]);
+            uniform.push(row.uniform[index]);
+            state += 1;
+        }
+        (
+            DeclarationColumn { passed, member },
+            DefaultColumn { uniform },
+        )
+    }
+
+    fn columns(
+        &self,
+        declarations: &[Declaration],
+    ) -> (Vec<DeclarationColumn>, Vec<DefaultColumn>) {
+        let mut columns = Vec::with_capacity(declarations.len());
+        let mut defaults = Vec::with_capacity(declarations.len());
+        let mut first = 0;
+        let mut index = 0;
+        while index < declarations.len() {
+            let end = first + declarations[index].cases.len();
+            let (column, default) = self.column(index, first, end);
+            columns.push(column);
+            defaults.push(default);
+            first = end;
+            index += 1;
+        }
+        (columns, defaults)
+    }
+}
+
+fn tracked_root_index<M: ValidationMap<u32>>(symbols: &[SymbolRow]) -> M {
+    let mut roots = M::empty();
+    let mut index = 0;
+    while index < symbols.len() {
+        roots.write(symbols[index].symbol, symbols[index].destination);
+        index += 1;
+    }
+    roots
+}
+
+fn take_members(columns: &mut [DeclarationColumn]) -> (Vec<Vec<bool>>, Vec<bool>) {
+    let mut members = Vec::with_capacity(columns.len());
+    let mut empty = Vec::with_capacity(columns.len());
+    let mut index = 0;
+    while index < columns.len() {
+        let member = std::mem::replace(&mut columns[index].member, Vec::new());
+        empty.push(guard::column_empty(&member));
+        members.push(member);
+        index += 1;
+    }
+    (members, empty)
 }
 
 fn checked_sort_error(error: CheckError) -> ValidationError {
@@ -332,9 +607,9 @@ fn checked_sort_error(error: CheckError) -> ValidationError {
 }
 
 /// Ground membership data retained from the checked source sort certificate.
-pub(crate) struct PreparedSorts {
-    roots: HashMap<u32, usize>,
-    names: HashMap<u32, usize>,
+pub(crate) struct PreparedSorts<M = HashMap<u32, usize>> {
+    roots: M,
+    names: M,
     disequality: Option<SymbolId>,
     members: Vec<Vec<bool>>,
     empty: Vec<bool>,
@@ -342,15 +617,15 @@ pub(crate) struct PreparedSorts {
     width: usize,
 }
 
-impl PreparedSorts {
+impl<M: ValidationMap<u32>> PreparedSorts<M> {
     fn empty(disequality: Option<SymbolId>) -> Self {
         Self {
-            roots: HashMap::new(),
-            names: HashMap::new(),
+            roots: M::empty(),
+            names: M::empty(),
             disequality,
             members: Vec::new(),
             empty: Vec::new(),
-            applications: vec![0],
+            applications: singleton_state(),
             width: 1,
         }
     }
@@ -363,16 +638,20 @@ impl PreparedSorts {
     }
 
     fn atom_state(&self, symbol: SymbolId) -> usize {
-        u32::try_from(symbol)
-            .ok()
-            .and_then(|code| self.roots.get(&code).copied())
-            .unwrap_or(0)
+        if symbol > u32::MAX as usize {
+            return 0;
+        }
+        match self.roots.lookup(&(symbol as u32)) {
+            Some(state) => state,
+            None => 0,
+        }
     }
 
     pub(crate) fn sort_column(&self, symbol: SymbolId) -> Option<usize> {
-        u32::try_from(symbol)
-            .ok()
-            .and_then(|code| self.names.get(&code).copied())
+        if symbol > u32::MAX as usize {
+            return None;
+        }
+        self.names.lookup(&(symbol as u32))
     }
 
     pub(crate) fn membership_table(&self) -> (&[Vec<bool>], usize) {
@@ -384,49 +663,79 @@ impl PreparedSorts {
     }
 }
 
+fn singleton_state() -> Vec<usize> {
+    let mut states = Vec::with_capacity(1);
+    states.push(0);
+    states
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConstraintError {
     Malformed,
     Capacity,
 }
 
+pub(crate) trait GroundStorage: ValidationMap<TermId> {
+    fn pop_frame(frames: &mut Vec<ground::GroundFrame>) -> Option<ground::GroundFrame>;
+    fn reserve_frames(frames: &mut Vec<ground::GroundFrame>, additional: usize) -> bool;
+}
+
+impl GroundStorage for HashMap<TermId, usize> {
+    fn pop_frame(frames: &mut Vec<ground::GroundFrame>) -> Option<ground::GroundFrame> {
+        frames.pop()
+    }
+
+    fn reserve_frames(frames: &mut Vec<ground::GroundFrame>, additional: usize) -> bool {
+        frames.try_reserve(additional).is_ok()
+    }
+}
+
 /// Evaluated ground states belong to the immutable arena prefix and the
 /// query's prepared sort table. All suspended row checks share this index.
-#[derive(Default)]
-pub(crate) struct GroundStates(HashMap<TermId, usize>);
+pub(crate) struct GroundStates<G = HashMap<TermId, usize>>(Option<G>);
 
-impl ground::Storage for GroundStates {
+impl<G: GroundStorage> Default for GroundStates<G> {
+    fn default() -> Self {
+        Self(Some(G::empty()))
+    }
+}
+
+struct GroundMemo<G>(G);
+
+impl<G: GroundStorage> ground::Storage for GroundMemo<G> {
     fn find(&self, term: TermId) -> Option<usize> {
-        self.0.get(&term).copied()
+        self.0.lookup(&term)
     }
 
     fn record(&mut self, term: TermId, state: usize) -> bool {
-        if self.0.try_reserve(1).is_err() {
+        if !self.0.reserve_entry() {
             return false;
         }
-        self.0.insert(term, state);
+        self.0.write(term, state);
         true
     }
 
     fn pop(frames: &mut Vec<ground::GroundFrame>) -> Option<ground::GroundFrame> {
-        frames.pop()
+        G::pop_frame(frames)
     }
 
     fn reserve_branch(frames: &mut Vec<ground::GroundFrame>) -> bool {
-        frames.try_reserve(3).is_ok()
+        G::reserve_frames(frames, 3)
     }
 }
 
-struct SortMachine<'a> {
-    sorts: &'a PreparedSorts,
-    arena: &'a Arena,
+struct SortMachine<'a, M> {
+    sorts: &'a PreparedSorts<M>,
+    symbol_count: usize,
 }
 
-impl ground::Transitions for SortMachine<'_> {
+impl<M: ValidationMap<u32>> ground::Transitions for SortMachine<'_, M> {
     fn atom(&self, symbol: usize) -> Option<usize> {
-        self.arena
-            .contains_symbol(symbol)
-            .then(|| self.sorts.atom_state(symbol))
+        if symbol < self.symbol_count {
+            Some(self.sorts.atom_state(symbol))
+        } else {
+            None
+        }
     }
 
     fn apply(&self, left: usize, right: usize) -> usize {
@@ -450,66 +759,74 @@ impl ConstraintJob {
         states: &mut GroundStates,
         work: &mut usize,
     ) -> Result<ConstraintStep, ConstraintError> {
-        loop {
+        self.advance_on(sorts, arena.nodes(), arena.symbol_count(), states, work)
+    }
+
+    pub(crate) fn advance_on<M: ValidationMap<u32>, G: GroundStorage>(
+        &mut self,
+        sorts: &PreparedSorts<M>,
+        nodes: &[Node],
+        symbol_count: usize,
+        states: &mut GroundStates<G>,
+        work: &mut usize,
+    ) -> Result<ConstraintStep, ConstraintError> {
+        // The observer owns the live cache and frames for this call.
+        // Return both after an answer, a pause, or a constraint error.
+        let Some(memo) = std::mem::replace(&mut states.0, None) else {
+            return Err(ConstraintError::Malformed);
+        };
+        let mut observer = ConstraintObserver {
+            sorts,
+            nodes,
+            symbol_count,
+            states: GroundMemo(memo),
+            frames: std::mem::replace(&mut self.frames, Vec::new()),
+        };
+        let result = loop {
             if let GuardPhase::Ready(value) = self.phase {
-                return Ok(value);
+                break Ok(value);
             }
             if *work == 0 {
-                return Ok(ConstraintStep::Pending);
+                break Ok(ConstraintStep::Pending);
             }
             *work -= 1;
-            guard::step(
-                &mut self.phase,
-                &mut ConstraintObserver {
-                    sorts,
-                    arena,
-                    states,
-                    frames: &mut self.frames,
-                },
-            )?;
-        }
+            if let Err(error) = guard::step(&mut self.phase, &mut observer) {
+                break Err(error);
+            }
+        };
+        states.0 = Some(observer.states.0);
+        self.frames = observer.frames;
+        result
     }
 }
 
-struct ConstraintObserver<'a> {
-    sorts: &'a PreparedSorts,
-    arena: &'a Arena,
-    states: &'a mut GroundStates,
-    frames: &'a mut Vec<ground::GroundFrame>,
+struct ConstraintObserver<'a, M, G> {
+    sorts: &'a PreparedSorts<M>,
+    nodes: &'a [Node],
+    symbol_count: usize,
+    states: GroundMemo<G>,
+    frames: Vec<ground::GroundFrame>,
 }
 
-impl GuardWork<GuardScan, ConstraintError> for ConstraintObserver<'_> {
+impl<M: ValidationMap<u32>, G: GroundStorage> GuardWork<GuardScan, ConstraintError>
+    for ConstraintObserver<'_, M, G>
+{
     fn inspect(&self, scan: GuardScan) -> Result<HeadStep<GuardScan>, ConstraintError> {
-        let head = guard_head::step(self.arena.nodes(), self.arena.symbol_count(), scan);
-        let observed = match head {
-            GuardShape::Pending(next) => return Ok(HeadStep::Pending(next)),
-            GuardShape::Open => Head::Open,
-            GuardShape::Atom(_) => Head::Atom,
-            GuardShape::Unary(symbol, argument) => match self.sorts.sort_column(symbol) {
-                Some(index) if self.sorts.empty[index] => Head::EmptyUnary(argument),
-                column => Head::Unary(column, argument),
-            },
-            GuardShape::Binary(symbol, left, right) => {
-                Head::Binary(self.sorts.disequality == Some(symbol), left, right)
-            }
-            GuardShape::OverApplied => Head::OverApplied,
-            GuardShape::Invalid => return Err(ConstraintError::Malformed),
-        };
-        Ok(HeadStep::Observed(observed))
+        inspect_head(self.sorts, self.nodes, self.symbol_count, scan)
     }
 
     fn seed(&mut self, check: GroundCheck) -> Result<(), ConstraintError> {
         match check {
             GroundCheck::Sort { argument, .. } => {
-                self.frames
-                    .try_reserve(1)
-                    .map_err(|_| ConstraintError::Capacity)?;
+                if !G::reserve_frames(&mut self.frames, 1) {
+                    return Err(ConstraintError::Capacity);
+                }
                 self.frames.push(ground::GroundFrame::Visit(argument));
             }
             GroundCheck::Different { left, right } => {
-                self.frames
-                    .try_reserve(2)
-                    .map_err(|_| ConstraintError::Capacity)?;
+                if !G::reserve_frames(&mut self.frames, 2) {
+                    return Err(ConstraintError::Capacity);
+                }
                 self.frames.push(ground::GroundFrame::Visit(right));
                 self.frames.push(ground::GroundFrame::Visit(left));
             }
@@ -520,15 +837,15 @@ impl GuardWork<GuardScan, ConstraintError> for ConstraintObserver<'_> {
     fn ground(&mut self, check: GroundCheck) -> Result<Option<ConstraintStep>, ConstraintError> {
         let machine = SortMachine {
             sorts: self.sorts,
-            arena: self.arena,
+            symbol_count: self.symbol_count,
         };
-        match ground::step(self.arena.nodes(), &machine, self.states, self.frames) {
+        match ground::step(self.nodes, &machine, &mut self.states, &mut self.frames) {
             ground::GroundProgress::Pending => Ok(None),
             ground::GroundProgress::Open => Ok(Some(ConstraintStep::Residual)),
             ground::GroundProgress::Done => {
                 let holds = match check {
                     GroundCheck::Sort { column, argument } => {
-                        let state = ground::Storage::find(self.states, argument)
+                        let state = ground::Storage::find(&self.states, argument)
                             .ok_or(ConstraintError::Malformed)?;
                         guard::ground_sort(&self.sorts.members[column], state)
                     }
@@ -542,18 +859,74 @@ impl GuardWork<GuardScan, ConstraintError> for ConstraintObserver<'_> {
     }
 }
 
+fn inspect_head<M: ValidationMap<u32>>(
+    sorts: &PreparedSorts<M>,
+    nodes: &[Node],
+    symbol_count: usize,
+    scan: GuardScan,
+) -> Result<HeadStep<GuardScan>, ConstraintError> {
+    match guard_head::step(nodes, symbol_count, scan) {
+        GuardShape::Pending(next) => Ok(HeadStep::Pending(next)),
+        GuardShape::Open => Ok(HeadStep::Observed(Head::Open)),
+        GuardShape::Atom(_) => Ok(HeadStep::Observed(Head::Atom)),
+        GuardShape::Unary(symbol, argument) => {
+            Ok(HeadStep::Observed(unary_head(sorts, symbol, argument)))
+        }
+        GuardShape::Binary(symbol, left, right) => {
+            let different = match sorts.disequality {
+                Some(expected) => expected == symbol,
+                None => false,
+            };
+            Ok(HeadStep::Observed(Head::Binary(different, left, right)))
+        }
+        GuardShape::OverApplied => Ok(HeadStep::Observed(Head::OverApplied)),
+        GuardShape::Invalid => Err(ConstraintError::Malformed),
+    }
+}
+
+fn unary_head<M: ValidationMap<u32>>(
+    sorts: &PreparedSorts<M>,
+    symbol: SymbolId,
+    argument: TermId,
+) -> Head {
+    let column = sorts.sort_column(symbol);
+    if let Some(index) = column {
+        if sorts.empty[index] {
+            return Head::EmptyUnary(argument);
+        }
+    }
+    Head::Unary(column, argument)
+}
+
 /// Check the ordered declarations in the same arena used by evaluation.
 pub(crate) fn prepare_sorts(
     plan: &Plan,
     budget: ValidationBudget,
 ) -> Result<PreparedSorts, ValidationError> {
-    let disequality = plan.arena.symbol_id("!=");
-    if plan.sorts.is_empty() {
+    prepare_sorts_on::<HashMap<u32, usize>, BTreeSet<u32>, HashMap<SortState, usize>>(
+        &plan.sorts,
+        plan.arena.symbol_count(),
+        plan.arena.symbol_id("!="),
+        budget,
+    )
+}
+
+pub(crate) fn prepare_sorts_on<
+    M: ValidationMap<u32>,
+    C: ConstructorSet,
+    I: ValidationMap<SortState>,
+>(
+    sorts: &[(SymbolId, SortDef)],
+    symbol_count: usize,
+    disequality: Option<SymbolId>,
+    budget: ValidationBudget,
+) -> Result<PreparedSorts<M>, ValidationError> {
+    if sorts.is_empty() {
         return Ok(PreparedSorts::empty(disequality));
     }
     let mut work = Work(budget.max_sort_work);
-    let source = SortSource::encode(plan, &mut work)?;
-    let table = ReachableTable::discover(&source, budget.max_sort_states, &mut work)?;
+    let source = SortSource::<M>::encode_with::<C>(sorts, symbol_count, &mut work)?;
+    let table = ReachableTable::<I>::discover(&source, budget.max_sort_states, &mut work)?;
     let width = table.states.len();
     let pairs = table.shells.len();
     let sort_count = source.declarations.len();
@@ -576,47 +949,11 @@ pub(crate) fn prepare_sorts(
     work.product(&[triples, sort_count, sort_count])?;
     work.spend(width)?;
 
-    let symbols: Vec<_> = source
-        .roots
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(root, symbol)| SymbolRow {
-            symbol,
-            destination: root + 1,
-        })
-        .collect();
-    let shapes: Vec<_> = table
-        .states
-        .iter()
-        .map(|state| Shape {
-            root: state.root,
-            arity: state.arity,
-        })
-        .collect();
+    let symbols = tracked_symbols(&source.roots);
+    let shapes = table.shapes();
+    let all_reached = states_in_order(width);
     let applications = table.applications(pairs);
-    let mut columns = Vec::with_capacity(sort_count);
-    let mut defaults = Vec::with_capacity(sort_count);
-    let mut case_start = 0;
-    for (index, declaration) in source.declarations.iter().enumerate() {
-        let case_end = case_start + declaration.cases.len();
-        columns.push(DeclarationColumn {
-            passed: table
-                .states
-                .iter()
-                .flat_map(|state| state.passed[case_start..case_end].iter().copied())
-                .collect(),
-            member: table.members.iter().map(|members| members[index]).collect(),
-        });
-        defaults.push(DefaultColumn {
-            uniform: table
-                .states
-                .iter()
-                .map(|state| state.uniform[index])
-                .collect(),
-        });
-        case_start = case_end;
-    }
+    let (mut columns, defaults) = table.columns(&source.declarations);
     let anchor = source.declarations[0].name;
     let candidate = Candidate {
         symbols: &symbols,
@@ -626,7 +963,7 @@ pub(crate) fn prepare_sorts(
         shapes: &shapes,
         columns: &columns,
     };
-    let limits = || sort_regular_automata::Limits {
+    let limits = sort_regular_automata::Limits {
         states: budget.max_sort_states,
         symbols: symbols.len(),
         declarations: sort_count,
@@ -635,20 +972,19 @@ pub(crate) fn prepare_sorts(
         pairs,
         arity: source.overflow_arity,
     };
-    let machine = tree_automata::validate(
+    let machine = match tree_automata::validate(
         &symbols,
         0,
         &applications,
         candidate.accepting,
         symbols.len(),
         width,
-    )
-    .map_err(|error| match error {
-        TableError::Capacity => ValidationError::SortBudgetExceeded,
-        TableError::Invalid => ValidationError::SortCertificateRejected,
-    })?;
-    let all_reached: Vec<_> = (0..width).collect();
-    let witnesses = tree_cardinality_synth::synthesize(
+    ) {
+        Ok(machine) => machine,
+        Err(TableError::Capacity) => return Err(ValidationError::SortBudgetExceeded),
+        Err(TableError::Invalid) => return Err(ValidationError::SortCertificateRejected),
+    };
+    let witnesses = match tree_cardinality_synth::synthesize(
         machine,
         &all_reached,
         &table.origins,
@@ -660,11 +996,13 @@ pub(crate) fn prepare_sorts(
             },
             sweeps,
         },
-    )
-    .map_err(|error| match error {
-        tree_cardinality_synth::Failure::Capacity => ValidationError::SortBudgetExceeded,
-        _ => ValidationError::SortCertificateRejected,
-    })?;
+    ) {
+        Ok(witnesses) => witnesses,
+        Err(tree_cardinality_synth::Failure::Capacity) => {
+            return Err(ValidationError::SortBudgetExceeded)
+        }
+        Err(_) => return Err(ValidationError::SortCertificateRejected),
+    };
     match sort_wellformed::check_prepared(
         &source.declarations,
         sort_wellformed::Certificate {
@@ -674,25 +1012,23 @@ pub(crate) fn prepare_sorts(
             anchor,
         },
         sort_wellformed::Limits {
-            sorts: limits(),
+            sorts: limits,
             triples,
         },
     ) {
-        Ok(true) => Ok(PreparedSorts {
-            roots: symbols
-                .iter()
-                .map(|row| (row.symbol, row.destination))
-                .collect(),
-            names: source.first_name,
-            disequality,
-            empty: columns
-                .iter()
-                .map(|column| guard::column_empty(&column.member))
-                .collect(),
-            members: columns.into_iter().map(|column| column.member).collect(),
-            applications,
-            width,
-        }),
+        Ok(true) => {
+            let roots = tracked_root_index::<M>(&symbols);
+            let (members, empty) = take_members(&mut columns);
+            Ok(PreparedSorts {
+                roots,
+                names: source.first_name,
+                disequality,
+                members,
+                empty,
+                applications,
+                width,
+            })
+        }
         Ok(false) => Err(ValidationError::IllFormedSorts),
         Err(sort_wellformed::Failure::Capacity) => Err(ValidationError::SortBudgetExceeded),
         Err(sort_wellformed::Failure::SortCertificate(error)) => Err(checked_sort_error(error)),
@@ -707,15 +1043,24 @@ pub(crate) fn validate_structure(
     program: &SourceProgram,
     query: &Expr,
 ) -> Result<(), ValidationError> {
-    source_structure::check(&program.defs, query, &mut SourceNames(HashSet::new())).map_err(
-        |failure| match failure {
-            StructureError::DuplicateDefinition(name) => {
-                ValidationError::DuplicateDefinition(name.clone())
-            }
-            StructureError::UndefinedCall(name) => ValidationError::UndefinedCall(name.clone()),
-            StructureError::NonFirstOrderSpan => ValidationError::NonFirstOrderSpan,
-        },
-    )
+    validate_structure_on(&program.defs, query, &mut SourceNames(HashSet::new()))
+}
+
+pub(crate) fn validate_structure_on<'source, I: DefinitionNames<'source>>(
+    definitions: &'source [(String, Expr)],
+    query: &'source Expr,
+    names: &mut I,
+) -> Result<(), ValidationError> {
+    match source_structure::check(definitions, query, names) {
+        Ok(()) => Ok(()),
+        Err(StructureError::DuplicateDefinition(name)) => {
+            Err(ValidationError::DuplicateDefinition(name.clone()))
+        }
+        Err(StructureError::UndefinedCall(name)) => {
+            Err(ValidationError::UndefinedCall(name.clone()))
+        }
+        Err(StructureError::NonFirstOrderSpan) => Err(ValidationError::NonFirstOrderSpan),
+    }
 }
 
 #[cfg(test)]

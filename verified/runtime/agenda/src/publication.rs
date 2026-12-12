@@ -210,8 +210,10 @@ pub struct RowIndex {
 
 impl Default for RowIndex {
     fn default() -> Self {
+        let mut leaves = Vec::new();
+        leaves.push(None);
         Self {
-            leaves: vec![None],
+            leaves,
             edges: HashMap::new(),
         }
     }

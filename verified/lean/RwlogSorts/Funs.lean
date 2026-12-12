@@ -528,8 +528,24 @@ def projection.step
                 grouping.GroupingError) residual
             ok (r1, { project with groups := v, index := t })
 
+/-- [rwlog_sorts::reduction::project_step]:
+    Source: 'sorts/src/reduction.rs', lines 62:0-81:1 -/
+def reduction.project_step
+  {Index : Type _} {Decoder : Type _} (groupingGroupIndexInst :
+  grouping.GroupIndex Index) (projectionUnaryGuardInst : projection.UnaryGuard
+  Decoder) (project : projection.Projection Index) (decoder : Decoder)
+  (guards : Slice Std.Usize) (scope : (Std.Usize × Std.Usize))
+  (membership : ((Slice (alloc.vec.Vec Bool)) × Std.Usize)) :
+  Result ((core.result.Result projection.ProjectStep grouping.GroupingError) ×
+    (projection.Projection Index))
+  := do
+  let (members, states) := membership
+  let (width, visible) := scope
+  projection.step groupingGroupIndexInst projectionUnaryGuardInst project
+    decoder guards width visible members states
+
 /-- [rwlog_sorts::reduction::step]:
-    Source: 'sorts/src/reduction.rs', lines 20:0-68:1
+    Source: 'sorts/src/reduction.rs', lines 20:0-60:1
     Visibility: public -/
 def reduction.step
   {Buffer : Type _} {Error : Type _} {Poll : Type _} {Index : Type _} {Decoder
@@ -545,7 +561,6 @@ def reduction.step
   Result ((core.result.Result (reduction.ReductionProgress Index) Error) ×
     (alloc.vec.Vec Std.Usize) × Poll)
   := do
-  let (members, states) := membership
   let (width, visible) := scope
   match phase with
   | reduction.ReductionPhase.Check cursor =>
@@ -581,10 +596,10 @@ def reduction.step
       ok (r1, guards1, poll1)
   | reduction.ReductionPhase.Project project =>
     let s := alloc.vec.Vec.deref guards
-    let (r, project1) ←
-      projection.step groupingGroupIndexInst projectionUnaryGuardInst project
-        decoder s width visible members states
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    let (step, project1) ←
+      reduction.project_step groupingGroupIndexInst projectionUnaryGuardInst
+        project decoder s scope membership
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch step
     match cf with
     | core.ops.control_flow.ControlFlow.Continue val =>
       match val with
@@ -601,11 +616,11 @@ def reduction.step
         ok (core.result.Result.Ok reduction.ReductionProgress.Refuted, guards,
           poll)
     | core.ops.control_flow.ControlFlow.Break residual =>
-      let r1 ←
+      let r ←
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           (reduction.ReductionProgress Index)
           coreconvertFromErrorGroupingErrorInst residual
-      ok (r1, guards, poll)
+      ok (r, guards, poll)
 
 /-- [rwlog_sorts::sort_automata::symbol_position]: loop body 0:
     Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/

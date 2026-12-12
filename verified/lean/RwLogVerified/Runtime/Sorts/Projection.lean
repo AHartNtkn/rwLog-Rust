@@ -915,6 +915,7 @@ theorem reduction_step_spec {Buffer Error Poll Index Decoder : Type}
         cases returned
         exact ⟨.Project, next, checked, index, _, newIndex, rfl, rfl⟩
   | Project cursor =>
+    unfold reduction.project_step
     step with project cursor rfl as ⟨result, next, interpreted⟩
     cases result with
     | Err invalid =>

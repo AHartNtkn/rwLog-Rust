@@ -33,7 +33,6 @@ where
     Decoder: UnaryGuard,
 {
     let (width, visible) = scope;
-    let (members, states) = membership;
     Ok(match phase {
         ReductionPhase::Check(mut cursor) => {
             match filter::check_row::<Buffer, _, _>(&mut cursor, guards, poll, width, visible)? {
@@ -46,16 +45,9 @@ where
                 )),
             }
         }
-        ReductionPhase::Project(mut project) => {
-            match projection::step(
-                &mut project,
-                decoder,
-                guards,
-                width,
-                visible,
-                members,
-                states,
-            )? {
+        ReductionPhase::Project(project) => {
+            let (step, project) = project_step(project, decoder, guards, scope, membership);
+            match step? {
                 ProjectStep::Pending => {
                     ReductionProgress::Pending(ReductionPhase::Project(project))
                 }
@@ -65,4 +57,25 @@ where
             }
         }
     })
+}
+
+fn project_step<Index: GroupIndex, Decoder: UnaryGuard>(
+    mut project: Projection<Index>,
+    decoder: &Decoder,
+    guards: &[usize],
+    scope: (usize, usize),
+    membership: (&[Vec<bool>], usize),
+) -> (Result<ProjectStep, GroupingError>, Projection<Index>) {
+    let (width, visible) = scope;
+    let (members, states) = membership;
+    let step = projection::step(
+        &mut project,
+        decoder,
+        guards,
+        width,
+        visible,
+        members,
+        states,
+    );
+    (step, project)
 }

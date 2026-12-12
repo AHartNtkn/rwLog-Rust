@@ -47,19 +47,19 @@ impl UnaryGuard for GuardDecoder<'_> {
 struct GuardCheck<'a> {
     sorts: &'a PreparedSorts,
     arena: &'a Arena,
-    current: &'a mut Option<ConstraintJob>,
-    states: &'a mut GroundStates,
+    current: Option<ConstraintJob>,
+    states: GroundStates,
 }
 
 impl GuardPoll<ConstraintError> for GuardCheck<'_> {
     fn poll(&mut self, term: TermId) -> Result<GuardStep, ConstraintError> {
-        let Some(job) = self.current else {
-            *self.current = Some(self.sorts.start_constraint(term));
+        let Some(job) = self.current.as_mut() else {
+            self.current = Some(self.sorts.start_constraint(term));
             return Ok(GuardStep::Pending);
         };
-        let result = job.advance(self.sorts, self.arena, self.states, &mut 1)?;
+        let result = job.advance(self.sorts, self.arena, &mut self.states, &mut 1)?;
         if result != GuardStep::Pending {
-            *self.current = None;
+            self.current = None;
         }
         Ok(result)
     }
@@ -75,33 +75,47 @@ impl RowReduction {
     }
 
     pub(crate) fn step(
-        mut self,
+        self,
         sorts: &PreparedSorts,
         arena: &Arena,
         states: &mut GroundStates,
     ) -> Result<ReductionStep<Self, Answer>, ConstraintError> {
+        let Self {
+            mut row,
+            phase,
+            current,
+        } = self;
         let mut poll = GuardCheck {
             sorts,
             arena,
-            current: &mut self.current,
-            states,
+            current,
+            states: core::mem::take(states),
         };
-        match reduction::step::<VecGuards, _, _, _, _>(
-            self.phase,
-            &mut self.row.constraints,
+        let reduced = reduction::step::<VecGuards, _, _, _, _>(
+            phase,
+            &mut row.constraints,
             &mut poll,
             &GuardDecoder { sorts, arena },
-            (self.row.width, self.row.visible_width),
+            (row.width, row.visible_width),
             sorts.membership_table(),
-        )? {
-            ReductionProgress::Pending(phase) => {
-                self.phase = phase;
-                Ok(ReductionStep::Pending(self))
-            }
-            ReductionProgress::Refuted => Ok(ReductionStep::Ready(None)),
-            ReductionProgress::Retain => Ok(ReductionStep::Ready(Some(self.row))),
-            ReductionProgress::Visible(guards) => {
-                Ok(ReductionStep::Ready(Some(self.row.project_visible(guards))))
+        );
+        let GuardCheck {
+            current,
+            states: observed,
+            ..
+        } = poll;
+        *states = observed;
+        match reduced {
+            Err(error) => Err(error),
+            Ok(ReductionProgress::Pending(phase)) => Ok(ReductionStep::Pending(Self {
+                row,
+                phase,
+                current,
+            })),
+            Ok(ReductionProgress::Refuted) => Ok(ReductionStep::Ready(None)),
+            Ok(ReductionProgress::Retain) => Ok(ReductionStep::Ready(Some(row))),
+            Ok(ReductionProgress::Visible(guards)) => {
+                Ok(ReductionStep::Ready(Some(row.project_visible(guards))))
             }
         }
     }

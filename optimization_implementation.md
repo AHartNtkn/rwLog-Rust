@@ -31,7 +31,7 @@ queues. The production instance uses `HashMap` and `VecDeque`.
 | --- | --- |
 | `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
 | `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `ComponentRequests`, `ComponentAgenda`, `ActivationSink`, `ActivationHost`, `RegisteredRead`, `ArrivalSink`, `PairSink`, `RelaySink`, and `PublicationHost` implementations. |
-| `engine/src/validation.rs` | Source-name lookup, constructor discovery, validation budgets, reachable-state table construction, `PreparedSorts`, `GroundStates`, `ConstraintJob`, and the concrete `DefinitionNames`, `InputObserver`, `ground::Storage`, `ground::Transitions`, and `GuardWork` implementations. |
+| `engine/src/validation.rs` | Source-name lookup, constructor discovery, validation budgets, reachable-state table construction, `PreparedSorts`, `GroundStates`, `ConstraintJob`, and the concrete `DefinitionNames`, `InputObserver`, `ground::Storage` on `GroundMemo`, `ground::Transitions`, and `GuardWork` implementations. |
 | `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
 | `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
 | `answers/src/lib.rs` | `AnswerJob`, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer construction and observation, and concrete `ReadStore`, `RowSink`, `OrderedLocals`, `LocalCollector`, and `DraftSolver` implementations. |
@@ -52,7 +52,13 @@ the join index, publication indexing, and answer construction also use
 standard collections. Their indexing and orchestration logic belongs in
 the extracted model. The table records verification work still required at those boundaries.
 The Rust toolchain also supplies derived equality, hashing, cloning, and
-standard container initialization for the reachable types.
+standard container initialization for the reachable types. Validation's
+`ValidationMap`, `ConstructorSet`, and `GroundStorage` interfaces expose
+these same map and set operations for sort setup and ground-term caching.
+Direct extraction checks now cover the Rust source validator, sort
+preparation, ground constraint evaluator, and row reducer in isolation.
+Connecting those modules to the extracted query and proving its semantic
+contract remain open.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

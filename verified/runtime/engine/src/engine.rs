@@ -378,6 +378,14 @@ pub(crate) struct Engine<S: EngineStorage = StdStorage> {
     failure: Option<EngineError>,
 }
 
+fn missing_owner(outstanding: usize) -> EngineError {
+    if outstanding == usize::MAX {
+        EngineError::Capacity
+    } else {
+        EngineError::InvalidTask
+    }
+}
+
 fn producer_error(error: ProducerError) -> EngineError {
     match error {
         ProducerError::Invalid => EngineError::InvalidTask,
@@ -1164,15 +1172,14 @@ impl<S: EngineStorage> Engine<S> {
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<(), EngineError> {
-        let owner = match self.tables.get_mut(node) {
-            Some(table) => Some(&mut table.producer),
-            None => None,
+        let Some(table) = self.tables.get_mut(node) else {
+            return Err(missing_owner(self.outstanding.kernels));
         };
         producer::start_kernel(
             node,
             state,
             enforce_key,
-            owner,
+            Some(&mut table.producer),
             &mut self.outstanding,
             &mut self.pending,
             &mut self.closure_probe,
@@ -1182,14 +1189,13 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn start_publication(&mut self, node: usize, row: Arc<Answer>) -> Result<(), EngineError> {
-        let owner = match self.tables.get_mut(node) {
-            Some(table) => Some(&mut table.producer),
-            None => None,
+        let Some(table) = self.tables.get_mut(node) else {
+            return Err(missing_owner(self.outstanding.publications));
         };
         producer::start_publication(
             node,
             row,
-            owner,
+            Some(&mut table.producer),
             &mut self.outstanding,
             &mut self.pending,
             &mut self.closure_probe,
@@ -1202,14 +1208,13 @@ impl<S: EngineStorage> Engine<S> {
         if row.constraints.is_empty() {
             return self.start_publication(node, Arc::new(row));
         }
-        let owner = match self.tables.get_mut(node) {
-            Some(table) => Some(&mut table.producer),
-            None => None,
+        let Some(table) = self.tables.get_mut(node) else {
+            return Err(missing_owner(self.outstanding.reductions));
         };
         producer::start_reduction(
             node,
             RowReduction::new(row),
-            owner,
+            Some(&mut table.producer),
             &mut self.outstanding,
             &mut self.pending,
             &mut self.closure_probe,
