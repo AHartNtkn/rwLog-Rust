@@ -10,18 +10,18 @@ namespace RwLogVerified.NativePublication
 
 open rwlog_engine rwlog_engine.rwlog_agenda
 
-private def phaseFields : publication.PublishPhase → _root_.rwlog_agenda.publication.PublishPhase
+def phaseFields : publication.PublishPhase → _root_.rwlog_agenda.publication.PublishPhase
   | .Width => .Width
   | .Column index => .Column index
   | .Constraint index => .Constraint index
   | .Finish => .Finish
 
-private def cellFields : publication.KeyCell → _root_.rwlog_agenda.publication.KeyCell
+def cellFields : publication.KeyCell → _root_.rwlog_agenda.publication.KeyCell
   | .Width width => .Width width
   | .Column slot term => .Column slot term
   | .Constraint term => .Constraint term
 
-private def stepFields : publication.KeyStep → _root_.rwlog_agenda.publication.KeyStep
+def stepFields : publication.KeyStep → _root_.rwlog_agenda.publication.KeyStep
   | .Cell cell next => .Cell (cellFields cell) (phaseFields next)
   | .Skip next => .Skip (phaseFields next)
   | .Finish => .Finish
@@ -511,5 +511,160 @@ theorem dispatch_root_append_denotation {M : RwLog.Interp} {names : Nat → RwLo
   rw [checked]
   change middle.plan = query.engine.plan at plan
   simp only [NativeObservation.rootDenotation, NativeObservation.answerDenotation, kept, plan]
+
+private abbrev nativeFifo :=
+  nativeStorage.EngineQueueSelf_AgendaTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadInst.rwlog_agendaqueueFifoInst
+
+private theorem schedule_appended {before after : List StartupTicket} {ticket next : U64} {work : StartupWork}
+    (called : queue.schedule nativeFifo before ticket work = .ok (some next, after)) :
+    after = before ++ [⟨ticket, work⟩] ∧ ticket.checked_add 1#u64 = some next := by
+  unfold queue.schedule at called
+  simp only [lift, Std.bind_ok] at called
+  cases advance : ticket.checked_add 1#u64 with
+  | none => simp [advance] at called
+  | some issued =>
+    simp [advance, alloc.collections.vec_deque.VecDequeTGlobal.Insts.Rwlog_agendaQueueFifo.append,
+      alloc.collections.vec_deque.VecDeque.push_back] at called
+    exact ⟨called.2.symm, congrArg some called.1⟩
+
+private theorem owned_admit_appends {target : producer.Producer} {old new : List StartupTicket}
+    {probe nextProbe : Option completion.ComponentProbe} {ticket next : U64} {work : StartupWork}
+    {owner : Option producer.Producer}
+    (called : producer.admit nativeFifo old probe ticket work (some target) =
+      .ok (.Ok (), new, nextProbe, next, owner)) :
+    ∃ owed, target.outstanding.checked_add 1#usize = some owed ∧
+      owner = some { target with outstanding := owed } ∧ target.closed = false ∧
+      new = old ++ [⟨ticket, work⟩] ∧ ticket.checked_add 1#u64 = some next := by
+  unfold producer.admit at called
+  cases closed : target.closed with
+  | true => simp [closed] at called
+  | false =>
+    simp only [closed, Bool.false_eq_true, ite_false, lift, Std.bind_ok] at called
+    cases added : target.outstanding.checked_add 1#usize with
+    | none => simp [added] at called
+    | some owed =>
+      rw [added] at called
+      obtain ⟨⟨outcome, queue⟩, scheduled, completed⟩ := returnedBind called
+      cases outcome with
+      | none => simp at completed
+      | some issued =>
+        obtain ⟨appended, advanced⟩ := schedule_appended scheduled
+        cases probe with
+        | none =>
+          simp at completed
+          exact ⟨owed, rfl, completed.2.2.2.symm, rfl, completed.1 ▸ appended,
+            completed.2.2.1 ▸ advanced⟩
+        | some active =>
+          obtain ⟨_, _, packed⟩ := returnedBind completed
+          cases Result.ok_injective packed
+          exact ⟨owed, rfl, rfl, rfl, appended, advanced⟩
+
+private theorem started_owned_appends {owner : producer.Producer} {old new : List StartupTicket}
+    {probe nextProbe : Option completion.ComponentProbe} {ticket next : U64} {work : StartupWork}
+    {charged : Option producer.Producer} {count nextCount : Usize}
+    (called : producer.start_owned nativeFifo work (some owner) count old probe ticket =
+      .ok (.Ok (), charged, nextCount, new, nextProbe, next)) :
+    ∃ owed, owner.outstanding.checked_add 1#usize = some owed ∧
+      charged = some { owner with outstanding := owed } ∧ owner.closed = false ∧
+      count.checked_add 1#usize = some nextCount ∧ new = old ++ [⟨ticket, work⟩] ∧
+      ticket.checked_add 1#u64 = some next := by
+  unfold producer.start_owned at called
+  simp only [lift, Std.bind_ok] at called
+  cases countAdded : count.checked_add 1#usize with
+  | none => simp [countAdded] at called
+  | some expected =>
+    rw [countAdded] at called
+    obtain ⟨⟨status, pending, active, issued, selected⟩, admitted, finished⟩ := returnedBind called
+    cases status with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] at finished
+    | Ok accepted =>
+      cases accepted
+      obtain ⟨owed, debt, physical, openBit, appendQueue, increment⟩ := owned_admit_appends admitted
+      simp [physical, core.result.Result.Insts.CoreOpsTry.branch] at finished
+      obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := finished
+      exact ⟨owed, debt, rfl, openBit, rfl, appendQueue, increment⟩
+
+/-- The native start enqueues precisely the first cursor of the same row,
+    charging the selected producer and one live publication. -/
+theorem start_publication_queued {state next : NativeEngine} {target : Usize} {table : engine.Table}
+    {row : rwlog_native_answers.Answer} (present : state.tables.val[target.val]? = some table)
+    (returned : engine.Engine.start_publication nativeStorage state target row = .ok (.Ok (), next)) :
+    ∃ owed, table.producer.outstanding.checked_add 1#usize = some owed ∧ table.producer.closed = false ∧
+      next.tables.val = state.tables.val.set target.val
+        { table with producer := { table.producer with outstanding := owed } } ∧
+      next.pending = state.pending ++ [⟨state.next_ticket, .Publish target
+        ⟨state.next_ticket, row, 0#usize, .Width⟩⟩] ∧
+      state.next_ticket.checked_add 1#u64 = some next.next_ticket ∧
+      state.outstanding.publications.checked_add 1#usize = some next.outstanding.publications ∧
+      next.plan = state.plan ∧ next.completion = state.completion := by
+  unfold engine.Engine.start_publication at returned
+  have read : core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice engine.Table)
+      state.tables.slice target = .ok (some table, state.tables.slice.set_opt target) := by
+    change Result.ok (state.tables.val[target.val]?, state.tables.slice.set_opt target) = _
+    rw [present]
+  simp only [Vec.deref_mut, lift, Std.bind_ok] at returned
+  obtain ⟨⟨found, replace⟩, selected, afterSelect⟩ := returnedBind returned
+  rw [read] at selected
+  cases Result.ok_injective selected
+  obtain ⟨⟨status, owner, counts, agenda, probe, ticket⟩, started, rest⟩ := returnedBind afterSelect
+  obtain ⟨mapped, mapping, packed⟩ := returnedBind rest
+  cases Result.ok_injective packed
+  cases status with
+  | Err error =>
+    simp only [core.result.Result.map_err_err] at mapping
+    obtain ⟨_, _, impossible⟩ := returnedBind mapping
+    cases Result.ok_injective impossible
+  | Ok result =>
+    cases result
+    unfold producer.start_publication at started
+    obtain ⟨⟨result, charged, pubs, queued, active, nextTicket⟩, admitted, finished⟩ := returnedBind started
+    cases Result.ok_injective finished
+    obtain ⟨owed, debt, physical, openBit, pubDebt, enqueue, advance⟩ := started_owned_appends admitted
+    rw [physical]
+    refine ⟨owed, debt, openBit, ?_, enqueue, advance, pubDebt, rfl, rfl⟩
+    change (state.tables.slice.set_opt target (some
+      { table with producer := { table.producer with outstanding := owed } })).val = _
+    exact (Slice.set_opt_val_eq _ _ _).trans (set_opt_some _ _ _)
+
+/-- Successful owned work appends its real ticket and charges the physically
+    selected producer. This includes the continuation of a copied prefix. -/
+theorem owned_push_queued {state next : NativeEngine} {target : Usize} {work : StartupWork}
+    (owns : producer.Work.owner work = .ok (some target))
+    (returned : engine.Engine.push nativeStorage state work = .ok (.Ok (), next)) :
+    ∃ table owed, state.tables.val[target.val]? = some table ∧ table.producer.closed = false ∧
+      table.producer.outstanding.checked_add 1#usize = some owed ∧
+      next.tables.val = state.tables.val.set target.val
+        { table with producer := { table.producer with outstanding := owed } } ∧
+      next.pending = state.pending ++ [⟨state.next_ticket, work⟩] ∧
+      state.next_ticket.checked_add 1#u64 = some next.next_ticket ∧
+      next.plan = state.plan ∧ next.completion = state.completion := by
+  unfold engine.Engine.push at returned
+  simp only [owns, Std.bind_ok, Vec.deref_mut, lift] at returned
+  obtain ⟨⟨found, replace⟩, selected, afterSelect⟩ := returnedBind returned
+  change Result.ok (state.tables.val[target.val]?, state.tables.slice.set_opt target) = _ at selected
+  cases Result.ok_injective selected
+  cases present : state.tables.val[target.val]? with
+  | none => simp [present] at afterSelect
+  | some table =>
+    simp only [present] at afterSelect
+    obtain ⟨⟨status, agenda, probed, issued, updated⟩, admitted, rest⟩ := returnedBind afterSelect
+    obtain ⟨mapped, mapping, packed⟩ := returnedBind rest
+    cases Result.ok_injective packed
+    cases status with
+    | Err error =>
+      simp only [core.result.Result.map_err_err] at mapping
+      obtain ⟨_, _, impossible⟩ := returnedBind mapping
+      cases Result.ok_injective impossible
+    | Ok result =>
+      cases result
+      obtain ⟨owed, debt, written, openBit, enqueue, advance⟩ := owned_admit_appends admitted
+      subst updated
+      refine ⟨table, owed, rfl, openBit, debt, ?_, enqueue, advance, rfl, rfl⟩
+      change (state.tables.slice.set_opt target (some
+        { table with producer := { table.producer with outstanding := owed } })).val = _
+      exact (Slice.set_opt_val_eq _ _ _).trans (set_opt_some _ _ _)
 
 end RwLogVerified.NativePublication

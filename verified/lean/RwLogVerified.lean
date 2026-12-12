@@ -22,6 +22,7 @@ import RwLogVerified.NativeMemo
 import RwLogVerified.NativeObservation
 import RwLogVerified.NativePlanBridge
 import RwLogVerified.NativePublication
+import RwLogVerified.NativePublicationIndex
 import RwLogVerified.NativeReduction
 import RwLogVerified.NativeRigidGuard
 import RwLogVerified.NativeSortPreparation

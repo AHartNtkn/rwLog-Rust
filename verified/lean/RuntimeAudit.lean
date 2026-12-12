@@ -50,6 +50,12 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativePublication.next_cell_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.next_cell_exact
 
+/-- info: 'RwLogVerified.NativePublicationIndex.edge_index_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublicationIndex.edge_index_exact
+
+/-- info: 'RwLogVerified.NativePublicationIndex.engine_duplicate_covers' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublicationIndex.engine_duplicate_covers
+
 /-- info: 'RwLogVerified.NativeBlankPlan.compiled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBlankPlan.compiled
 
@@ -80,6 +86,12 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
 
+/-- info: 'RwLogVerified.NativeSortPreparation.checked_members_of_success' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.checked_members_of_success
+
+/-- info: 'RwLogVerified.NativeSortPreparation.prepare_sorts_membership' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.prepare_sorts_membership
+
 /-- info: 'RwLogVerified.NativeGroundKey.restriction_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeGroundKey.restriction_denotation
 
@@ -100,6 +112,12 @@ import RwlogValidationSource.Funs
 
 /-- info: 'rwlog_engine.copy_completion_selected' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.copy_completion_selected
+
+/-- info: 'rwlog_engine.copy_completion_publishes' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.copy_completion_publishes
+
+/-- info: 'RwLogVerified.NativePublication.start_publication_queued' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.start_publication_queued
 
 /-- info: 'rwlog_engine.retained_table_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.retained_table_covers

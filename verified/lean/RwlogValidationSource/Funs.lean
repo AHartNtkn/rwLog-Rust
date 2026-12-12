@@ -531,7 +531,7 @@ def validation.SourceNames.Insts.Rwlog_graphSource_structureDefinitionNames :
 }
 
 /-- [rwlog::validation::validate_structure_on]:
-    Source: 'engine/src/validation.rs', lines 1067:0-1082:1 -/
+    Source: 'engine/src/validation.rs', lines 1078:0-1093:1 -/
 def validation.validate_structure_on
   {I : Type _} (rwlog_graphsource_structureDefinitionNamesInst :
   rwlog_graph.source_structure.DefinitionNames I)
@@ -560,7 +560,7 @@ def validation.validate_structure_on
         rwlog.validation.ValidationError.NonFirstOrderSpan, names1)
 
 /-- [rwlog::validation::validate_structure]:
-    Source: 'engine/src/validation.rs', lines 1060:0-1065:1 -/
+    Source: 'engine/src/validation.rs', lines 1071:0-1076:1 -/
 def validation.validate_structure
   (program : rwlog_native_graph.source.SourceProgram)
   (query : rwlog_native_graph.source.Expr) :

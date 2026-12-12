@@ -929,24 +929,12 @@ pub(crate) fn prepare_sorts(
     )
 }
 
-pub(crate) fn prepare_sorts_on<
-    M: ValidationMap<u32>,
-    C: ConstructorSet,
-    I: ValidationMap<SortState>,
->(
-    sorts: &[(SymbolId, SortDef)],
-    symbol_count: usize,
-    disequality: Option<SymbolId>,
-    budget: ValidationBudget,
-) -> Result<PreparedSorts<M>, ValidationError> {
-    if sorts.is_empty() {
-        return Ok(PreparedSorts::empty(disequality));
-    }
-    let mut work = Work(budget.max_sort_work);
-    let source = SortSource::<M>::encode_with::<C>(sorts, symbol_count, &mut work)?;
-    let table = ReachableTable::<I>::discover(&source, budget.max_sort_states, &mut work)?;
-    let width = table.states.len();
-    let pairs = table.shells.len();
+fn charge_sort_check<M>(
+    source: &SortSource<M>,
+    width: usize,
+    pairs: usize,
+    work: &mut Work,
+) -> Result<(usize, usize), ValidationError> {
     let sort_count = source.declarations.len();
     let sweeps = width
         .checked_add(1)
@@ -966,6 +954,29 @@ pub(crate) fn prepare_sorts_on<
     work.product(&[sweeps, width, source.roots.len()])?;
     work.product(&[triples, sort_count, sort_count])?;
     work.spend(width)?;
+    Ok((sweeps, triples))
+}
+
+pub(crate) fn prepare_sorts_on<
+    M: ValidationMap<u32>,
+    C: ConstructorSet,
+    I: ValidationMap<SortState>,
+>(
+    sorts: &[(SymbolId, SortDef)],
+    symbol_count: usize,
+    disequality: Option<SymbolId>,
+    budget: ValidationBudget,
+) -> Result<PreparedSorts<M>, ValidationError> {
+    if sorts.is_empty() {
+        return Ok(PreparedSorts::empty(disequality));
+    }
+    let mut work = Work(budget.max_sort_work);
+    let source = SortSource::<M>::encode_with::<C>(sorts, symbol_count, &mut work)?;
+    let table = ReachableTable::<I>::discover(&source, budget.max_sort_states, &mut work)?;
+    let width = table.states.len();
+    let pairs = table.shells.len();
+    let sort_count = source.declarations.len();
+    let (sweeps, triples) = charge_sort_check(&source, width, pairs, &mut work)?;
 
     let symbols = tracked_symbols(&source.roots);
     let shapes = table.shapes();

@@ -73,7 +73,8 @@ extract() {
   elif [[ "$namespace" == RwlogValidation ]]; then
     model="$scratch/rwlog_validation.llbc"
     generated_dir="$scratch/validation"
-    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head
+    charon_flags+=(--include rwlog_sorts --opaque rwlog_sorts::sort_wellformed::check_prepared
+      --include rwlog_term::ground --include rwlog_term::guard_head
       --opaque rwlog_graph::plan --opaque rwlog_graph::arena --opaque rwlog_graph::native_storage)
     aeneas_flags+=(-abort-on-error -lean-models "$here/lean-models/validation-graph.json")
   elif [[ "$namespace" == RwlogEngine ]]; then

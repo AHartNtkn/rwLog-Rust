@@ -75,7 +75,9 @@ Publishing only to a different table preserves the root buffer. A rejected
 publication preserves the retained rows, including at the ticket-capacity limit.
 `NativePublication.next_cell_exact` connects each native key cursor step to
 the structural key and its remaining work. Equal complete keys preserve
-row denotation in the same arena.
+row denotation in the same arena. For a correctly indexed completed path,
+`engine_duplicate_covers` identifies the exact retained row covering a
+duplicate candidate.
 `NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
@@ -111,6 +113,8 @@ recorded split and checks its demand key. `retained_table_covers` derives
 coverage of that buffer from the layer proof and exactness of sealed source
 tables. The extracted observer proofs connect the sealed, empty upper table
 to the retained reader, capture its closed row prefix, and seal at drain.
+`copy_completion_publishes` proves that a copy step reads the exact retained
+row and leaves its publication ticket in the returned FIFO.
 `NativeCompletionLayer.build_completion_watches` connects the actual builder
 to the canonical layer step and the selected upper table.
 `start_blank_zero_complete` proves that `start` on a blank source program
@@ -137,6 +141,13 @@ symbols and unary guards whose prepared sort column is certified empty.
 `NativeSortPreparation.take_members_spec` verifies that the concrete startup
 readout retains the certificate's membership columns and their exact empty
 flags in order.
+The validation extraction calls the shared verified `check_prepared`
+definition with its canonical certificate types. The Rust startup charges
+its checking work before constructing the certificate.
+`checked_members_of_success` verifies that a successful native preparation
+retains the exact accepted certificate columns. `prepare_sorts_membership`
+relates the actual startup result to source membership and ground witnesses
+when the encoded declarations faithfully represent the source sorts.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

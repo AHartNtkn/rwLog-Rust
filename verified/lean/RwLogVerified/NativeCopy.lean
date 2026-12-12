@@ -1,4 +1,5 @@
 import RwLogVerified.NativeDirectory
+import RwLogVerified.NativePublication
 import RwLogVerified.NativeGroundKey
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.NativePlanBridge
@@ -158,6 +159,42 @@ theorem source_progress_returned {state : NativeEngine} {source : Usize} {closed
       exact ⟨table, occupiedAt, congrArg Prod.fst exact,
         (alloc.vec.Vec.len_val _).symm.trans (congrArg (fun x : Bool × Usize => x.2.val) exact)⟩
 
+private theorem slice_deref_index_returned {A : Type} {items : alloc.vec.Vec A}
+    {index : Usize} {value : A}
+    (called : Slice.index_usize items.deref index = .ok value) :
+    items.val[index.val]? = some value := by
+  unfold Slice.index_usize at called
+  cases read : items.val[index.val]? <;> simp_all [alloc.vec.Vec.deref]
+
+/-- A copied row is read from the source table at the actual retained offset
+    and given to the live publication admission without changing its payload. -/
+theorem publish_from_returned {state after : NativeEngine} {root source index : Usize}
+    (called : engine.Engine.publish_from nativeStorage state root source index = .ok (.Ok (), after)) :
+    ∃ table row, state.tables.val[source.val]? = some table ∧ table.rows.val[index.val]? = some row ∧
+      engine.Engine.start_publication nativeStorage state root row = .ok (.Ok (), after) := by
+  unfold engine.Engine.publish_from at called
+  obtain ⟨found, read, publish⟩ := returnedBind called
+  cases found with
+  | none =>
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at publish
+  | some row =>
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      alloc.sync.Arc.Insts.CoreCloneClone.clone] at publish
+    unfold engine.Engine.answer rwlog_agenda.registry.retained_row at read
+    dsimp only at read
+    split at read
+    · simp at read
+    · obtain ⟨table, occupied, rest⟩ := returnedBind read
+      have tableRead := slice_deref_index_returned occupied
+      simp [engine.Table.Insts.Rwlog_agendaRegistryTableRowsArcAnswer.rows] at rest
+      split at rest
+      · simp at rest
+      · obtain ⟨held, selected, packaged⟩ := returnedBind rest
+        cases Result.ok_injective packaged
+        exact ⟨table, _, tableRead, slice_deref_index_returned selected, publish⟩
+
 /-- Successful phase writes update exactly the existing controller's phase. -/
 theorem set_completion_phase_returned {before after : NativeEngine} {phase : RootPhase}
     (called : engine.Engine.set_completion_phase nativeStorage before phase = .ok (.Ok (), after)) :
@@ -169,6 +206,92 @@ theorem set_completion_phase_returned {before after : NativeEngine} {phase : Roo
   | some controller =>
     simp [active, core.option.Option.as_mut] at called
     exact ⟨controller, rfl, called.symm⟩
+
+/-- A successful in-range copy credit reads the cursor's actual retained row
+    and submits that row to the native root publication path. -/
+theorem copy_completion_publishes {state after : NativeEngine} {root source next limit : Usize}
+    {controller : engine.CompletionSearch} {effect : engine.StepEffect}
+    (active : state.completion = some controller)
+    (phase : controller.phase = .Copy source next limit) (within : next < limit)
+    (called : engine.Engine.copy_completion nativeStorage state root = .ok (.Ok effect, after)) :
+    ∃ rootTable sourceTable row published,
+      state.tables.val[root.val]? = some rootTable ∧ state.tables.val[source.val]? = some sourceTable ∧
+      sourceTable.rows.val[next.val]? = some row ∧
+      engine.Engine.start_publication nativeStorage state root row = .ok (.Ok (), published) ∧
+      published.pending <+: after.pending ∧
+      (⟨state.next_ticket, .Publish root ⟨state.next_ticket, row, 0#usize, .Width⟩⟩ : StartupTicket) ∈
+        after.pending := by
+  obtain ⟨observed, source', copied, limit', rootTable, sourceTable, _, sameRoot,
+    sameSearch, copiedPhase, rootRead, sourceRead, _, _, _, accepted⟩ := copy_completion_selected called
+  have equal := Option.some.inj (sameSearch.symm.trans active)
+  subst observed
+  obtain ⟨sameSource, sameCopy, sameLimit⟩ := RootPhase.Copy.inj (copiedPhase.symm.trans phase)
+  subst source' copied limit'
+  unfold engine.Engine.copy_completion at called
+  rw [root_mismatch, Std.bind_ok] at called
+  simp [sameRoot, active, phase, core.option.Option.as_ref, core.option.Option.ok_or,
+    core.result.Result.Insts.CoreOpsTry.branch, vec_get, rootRead, sourceRead, accepted] at called
+  obtain ⟨cursor, advanced, rest⟩ := returnedBind called
+  have less : ¬ next >= limit := by scalar_tac
+  unfold rwlog_agenda.consume_cursor at advanced
+  simp only [ite_eq_right less] at advanced
+  obtain ⟨advance, _, cursorEq⟩ := returnedBind advanced
+  cases Result.ok_injective cursorEq
+  obtain ⟨⟨status, published⟩, written, finish⟩ := returnedBind rest
+  cases status with
+  | Err failed =>
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at finish
+  | Ok good =>
+    cases good
+    obtain ⟨table, row, stored, indexRead, submitted⟩ := publish_from_returned written
+    have sameTable := Option.some.inj (stored.symm.trans sourceRead)
+    subst table
+    refine ⟨rootTable, sourceTable, row, published, rootRead, sourceRead, indexRead, submitted, ?_⟩
+    suffices pendingKept : published.pending <+: after.pending by
+      refine ⟨pendingKept, ?_⟩
+      obtain ⟨_, _, _, _, queued, _, _, _, _⟩ := NativePublication.start_publication_queued rootRead submitted
+      obtain ⟨tail, frame⟩ := pendingKept
+      simp [← frame, queued]
+    simp at finish
+    by_cases more : advance.val < limit.val
+    · simp only [ite_eq_left more] at finish
+      obtain ⟨⟨reply, scheduled⟩, enqueued, tail⟩ := returnedBind finish
+      cases reply with
+      | Err failed =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at tail
+      | Ok good =>
+        cases good
+        simp at tail
+        have pushed := NativePublication.owned_push_queued (work := .CopyCompletion root) rfl enqueued
+        obtain ⟨_, _, _, _, _, _, agenda, _, _, _⟩ := pushed
+        obtain ⟨⟨reply, updated⟩, phaseCall, packed⟩ := returnedBind tail
+        cases reply with
+        | Err failed =>
+          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from] at packed
+        | Ok good =>
+          cases good
+          simp at packed
+          obtain ⟨_, rfl⟩ := packed
+          obtain ⟨_, _, final⟩ := set_completion_phase_returned phaseCall
+          rw [final]
+          change published.pending <+: scheduled.pending
+          rw [agenda]
+          exact List.prefix_append _ _
+    · simp only [ite_eq_right more] at finish
+      obtain ⟨⟨reply, updated⟩, phaseCall, packed⟩ := returnedBind finish
+      cases reply with
+      | Err failed =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at packed
+      | Ok good =>
+        cases good
+        simp at packed
+        obtain ⟨_, rfl⟩ := packed
+        obtain ⟨_, _, final⟩ := set_completion_phase_returned phaseCall
+        rw [final]
 
 /-- At native Drain, the idle observer seals the physical table and its phase
     write leaves the seal's resulting state unchanged. -/
