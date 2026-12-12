@@ -1,4 +1,4 @@
-import RwLogVerified.RuntimeQueue
+import RwLogVerified.RuntimeProducer
 import RwLog.Runtime.SchedulerInvariant
 
 namespace RwLogVerified.RuntimeAdvance
@@ -12,6 +12,137 @@ inductive Runs {S : Type} (offered : S → S → Prop) : Nat → S → S → Pro
   | zero (state) : Runs offered 0 state state
   | snoc {n first before after} : Runs offered n first before → offered before after →
       Runs offered (n + 1) first after
+
+open RuntimeProducer (Owed)
+
+theorem offer_accounts_running {Storage Work : Type}
+    (native : queue.Fifo Storage (queue.Ticketed Work)) (view : Storage → List (queue.Ticketed Work))
+    (fifo : RuntimeQueue.FifoAt native view) (owns : Work → Option Usize)
+    (storage : Storage) (first allocated : U64)
+    (aligned : RuntimeQueue.Contiguous first.val allocated.val (view storage)) :
+    queue.offer native storage first allocated ⦃ (event, after, next) =>
+      RuntimeQueue.Contiguous next.val allocated.val (view after) ∧
+      match event with
+      | .Idle => view storage = [] ∧ view after = [] ∧ next = first
+      | .Invalid => False
+      | .Ready work => ∃ head, view storage = head :: view after ∧ head.work = work ∧
+          ∀ target, Owed owns target (view storage) none = Owed owns target (view after) (owns work) ⦄ := by
+  refine WP.spec_mono (RuntimeQueue.offer_aligned native view fifo storage first allocated aligned) ?_
+  rintro ⟨event, updated, next⟩ ⟨kept, receipt⟩
+  refine ⟨kept, ?_⟩
+  cases event with
+  | Idle | Invalid => exact receipt
+  | Ready work =>
+    obtain ⟨head, found, same, rest⟩ := receipt
+    have original : view storage = head :: view updated := by
+      cases queueAt : view storage with
+      | nil => simp [queueAt] at found
+      | cons item tail =>
+        have named : item = head := by simpa [queueAt] using found
+        simp [queueAt, rest, named]
+    exact ⟨head, original, same, fun target => by
+      rw [original, ← same]
+      exact RuntimeProducer.offered_preserves_owed owns target head (view updated)⟩
+
+/-- The admissions within one dispatch append at the rear and preserve the
+charge for its running item. The host projects the borrowed count into the
+selected table and frames the other counts. -/
+theorem Runs.native_admissions {S Storage Work : Type} {step : S → S → Prop}
+    {n : Nat} {before after : S} (run : Runs step n before after)
+    (native : queue.Fifo Storage (queue.Ticketed Work)) (view : Storage → List (queue.Ticketed Work))
+    (fifo : RuntimeQueue.FifoAt native view) (owns : Work → Option Usize)
+    (storage : S → Storage) (probe : S → Option completion.ComponentProbe) (allocated : S → U64)
+    (cells : S → Usize → Option producer.Producer) (rowWork : S → Usize → Nat)
+    (cellAt : ∀ state table count, cells state table = some count → count.outstanding.val = rowWork state table)
+    (calls : ∀ state next, step state next → ∃ work ownerAfter,
+      ((owns work).bind (cells state)).isSome = (owns work).isSome ∧
+      producer.admit native (storage state) (probe state) (allocated state) work ((owns work).bind (cells state)) =
+        .ok (.Ok (), storage next, probe next, allocated next, ownerAfter) ∧
+      ∀ target, rowWork next target = if owns work = some target then
+        (ownerAfter.map fun count => count.outstanding.val).getD (rowWork state target)
+      else rowWork state target)
+    (first : U64) (running : Option Usize)
+    (aligned : RuntimeQueue.Contiguous first.val (allocated before).val (view (storage before)))
+    (charged : ∀ target, rowWork before target = Owed owns target (view (storage before)) running) :
+    ∃ spawned, view (storage after) = view (storage before) ++ spawned ∧ spawned.length = n ∧
+      (allocated after).val = (allocated before).val + n ∧
+      RuntimeQueue.Contiguous first.val (allocated after).val (view (storage after)) ∧
+      ∀ target, rowWork after target = Owed owns target (view (storage after)) running := by
+  induction run with
+  | zero state => exact ⟨[], by simp, rfl, by simp, aligned, charged⟩
+  | @snoc n start current next earlier stepped ih =>
+    obtain ⟨spawned, oldQueue, exactCount, frontier, oldAligned, oldCharges⟩ := ih aligned charged
+    obtain ⟨work, ownerAfter, hasOwner, ran, stored⟩ := calls current next stepped
+    have receipt := RuntimeProducer.admit_spec native view fifo (storage current) (probe current)
+      (allocated current) work ((owns work).bind (cells current))
+    rw [ran, WP.spec_ok] at receipt
+    obtain ⟨fresh, appended, _⟩ := receipt
+    refine ⟨spawned ++ [⟨allocated current, work⟩], by rw [appended, oldQueue, List.append_assoc],
+      by simp [exactCount], by omega, ?_, ?_⟩
+    · rw [fresh, appended]
+      exact oldAligned.append ⟨allocated current, work⟩ rfl
+    · intro target
+      have reads (owner : producer.Producer) (cell : (owns work).bind (cells current) = some owner)
+          (selected : owns work = some target) : owner.outstanding.val = Owed owns target (view (storage current)) running := by
+        rw [selected] at cell
+        change cells current target = some owner at cell
+        exact (cellAt current target owner cell).trans (oldCharges target)
+      have debts := RuntimeProducer.admit_preserves_owed native view fifo (storage current) (probe current)
+        first (allocated current) work ((owns work).bind (cells current)) owns running target hasOwner reads oldAligned
+      rw [ran, WP.spec_ok] at debts
+      rw [stored]
+      simp only [oldCharges]
+      exact debts.2.2
+
+/-- Once the native dispatch has queued its successors, the actual
+retirement clears the running charge before checking the destination. -/
+theorem service_accounts_retirement {S Work Effect Error : Type}
+    {service : RuntimeProducer.ServiceView S Work Effect Error} {state after : S} {work : Work}
+    {invalid : Error} {result : core.result.Result Effect Error}
+    (receipt : RuntimeProducer.ServiceStep service state work invalid result after)
+    (success : ∃ effect, result = .Ok effect)
+    (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
+    (dispatched : ∀ done effect, service.dispatched state work (.Ok effect) done →
+      RuntimeQueue.Contiguous (first done).val (allocated done).val (pending done) ∧
+      ∀ target, ((service.outstanding done target).map UScalar.val).getD 0 =
+        Owed service.owner target (pending done) (service.owner work))
+    (installed : ∀ before owner remaining retired, service.installed before owner remaining retired →
+      pending retired = pending before ∧ first retired = first before ∧ allocated retired = allocated before)
+    (closed : ∀ retired owner done, service.checked retired owner (.Ok ()) done →
+      RuntimeQueue.Contiguous (first retired).val (allocated retired).val (pending retired) →
+      (∀ target, ((service.outstanding retired target).map UScalar.val).getD 0 =
+        Owed service.owner target (pending retired) none) →
+      RuntimeQueue.Contiguous (first done).val (allocated done).val (pending done) ∧
+      ∀ target, ((service.outstanding done target).map UScalar.val).getD 0 = Owed service.owner target (pending done) none) :
+    RuntimeQueue.Contiguous (first after).val (allocated after).val (pending after) ∧
+    ∀ target, ((service.outstanding after target).map UScalar.val).getD 0 =
+      Owed service.owner target (pending after) none := by
+  obtain ⟨_, succeeded⟩ := success
+  cases receipt with
+  | dispatchFailed _ | missingOwner _ _ _ | underflow _ _ _ _ => cases succeeded
+  | unowned none ran => simpa only [none] using dispatched _ _ ran
+  | @retired effect sent owner previous remaining retired checked done owned ran readCount paid written counts closedAt =>
+    obtain ⟨beforeAligned, charges⟩ := dispatched _ _ ran
+    obtain ⟨sameQueue, sameFirst, sameNext⟩ := installed _ _ _ _ written
+    have aligned : RuntimeQueue.Contiguous (first retired).val (allocated retired).val (pending retired) := by
+      rwa [sameFirst, sameNext, sameQueue]
+    have idleCharges : ∀ target, ((service.outstanding retired target).map UScalar.val).getD 0 =
+        Owed service.owner target (pending retired) none := by
+      intro target
+      rw [counts target, sameQueue]
+      by_cases here : target = owner
+      · subst target
+        have charged := charges owner
+        simp [readCount, owned, Owed] at charged
+        simp [Owed]
+        omega
+      · rw [ite_eq_right here]
+        simpa [owned, Owed, Ne.symm here] using charges target
+    cases checked with
+    | Err _ => cases succeeded
+    | Ok status =>
+      cases status
+      exact closed _ _ _ closedAt aligned idleCharges
 
 structure ServiceAt {S Status Row : Type} (service : advance.Service S Status)
     (valid : S → Prop) (offered : S → S → Prop) (idle : S → Prop)
@@ -28,19 +159,20 @@ def Offered {S Work Row : Type} (queue : S → List Work) (rows : S → List Row
     (before after : S) : Prop :=
   (∃ work, FifoStep (queue before) work (queue after)) ∧ ∃ added, rows after = rows before ++ added
 
-def offerAt {S Work Row : Type} (valid : S → Prop) (tasks : S → List Work) (rows : S → List Row)
+def offerAt {S Work Row : Type} (inService : S → Work → Prop) (tasks : S → List Work) (rows : S → List Row)
     (state : S) (event : queue.Offer Work × S) : Prop :=
   match event.1 with
   | .Idle => event.2 = state ∧ tasks state = []
   | .Invalid => False
-  | .Ready work => valid event.2 ∧ rows event.2 = rows state ∧
+  | .Ready work => inService event.2 work ∧ rows event.2 = rows state ∧
       tasks state = work :: tasks event.2
 
 /-- The storage adapter obtains the exact offer from its aligned native
 queue. Its enclosing update installs the returned queue and frontier. -/
 theorem offer_from_aligned {S Storage Work Row : Type}
     (native : queue.Fifo Storage (queue.Ticketed Work)) (view : Storage → List (queue.Ticketed Work))
-    (fifo : RuntimeQueue.FifoAt native view) (valid : S → Prop) (tasks : S → List Work)
+    (fifo : RuntimeQueue.FifoAt native view) (owns : Work → Option Usize)
+    (inService : S → Work → Prop) (tasks : S → List Work)
     (rows : S → List Row) (state : S) (storage : Storage) (first allocated : U64)
     (install : Storage → U64 → S)
     (alignment : RuntimeQueue.Contiguous first.val allocated.val (view storage))
@@ -48,11 +180,12 @@ theorem offer_from_aligned {S Storage Work Row : Type}
     (queueAfter : ∀ updated next, tasks (install updated next) = (view updated).map queue.Ticketed.work)
     (idle : ∀ updated next, view storage = [] → view updated = [] → next = first → install updated next = state)
     (framed : ∀ updated next, rows (install updated next) = rows state)
-    (keeps : ∀ updated next, RuntimeQueue.Contiguous next.val allocated.val (view updated) →
-      valid (install updated next)) :
+    (keeps : ∀ updated next work, RuntimeQueue.Contiguous next.val allocated.val (view updated) →
+      (∀ target, Owed owns target (view storage) none = Owed owns target (view updated) (owns work)) →
+      inService (install updated next) work) :
     queue.offer native storage first allocated ⦃ (event, updated, next) =>
-      offerAt valid tasks rows state (event, install updated next) ⦄ := by
-  apply WP.spec_mono (RuntimeQueue.offer_aligned native view fifo storage first allocated alignment)
+      offerAt inService tasks rows state (event, install updated next) ⦄ := by
+  apply WP.spec_mono (offer_accounts_running native view fifo owns storage first allocated alignment)
   rintro ⟨event, updated, next⟩ ⟨aligned, receipt⟩
   cases event with
   | Idle =>
@@ -60,32 +193,30 @@ theorem offer_from_aligned {S Storage Work Row : Type}
     exact ⟨idle updated next empty noneLeft same, by simp [queueBefore, empty]⟩
   | Invalid => exact receipt
   | Ready work =>
-    obtain ⟨head, found, same, rest⟩ := receipt
-    refine ⟨keeps updated next aligned, framed updated next, ?_⟩
-    rw [queueBefore, queueAfter, rest]
-    cases before : view storage with
-    | nil => simp [before] at found
-    | cons ticket tail =>
-      have id : ticket = head := by simpa [before] using found
-      subst ticket
-      simp [same]
+    obtain ⟨head, original, same, charged⟩ := receipt
+    refine ⟨keeps updated next work aligned charged, framed updated next, ?_⟩
+    rw [queueBefore, queueAfter, original]
+    simp [same]
 
 /-- Contracts at the production pump's storage and work boundaries. The
 outer control flow and stop/failure handling come from extracted Rust. -/
 structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
-    (valid stopped : S → Prop) (queue : S → List Work) (rows : S → List Row) : Prop where
+    (valid stopped failedDispatch : S → Prop) (inService : S → Work → Prop)
+    (queue : S → List Work) (rows : S → List Row) : Prop where
   stoppedAt : ∀ state, valid state → pump.stopped state ⦃ b => b = true ↔ stopped state ⦄
-  front : ∀ state, valid state → ¬stopped state → pump.offer state ⦃ out => offerAt valid queue rows state out ⦄
-  work : ∀ state task, valid state → pump.run state task ⦃ out =>
-    valid out.2 ∧ (∃ spawned, queue out.2 = queue state ++ spawned) ∧ ∃ added, rows out.2 = rows state ++ added ⦄
-  fail : ∀ state error, valid state → pump.fail state error ⦃ out =>
+  front : ∀ state, valid state → ¬stopped state → pump.offer state ⦃ out => offerAt inService queue rows state out ⦄
+  work : ∀ state task, inService state task → pump.run state task ⦃ (result, after) =>
+    (match result with | .Ok _ => valid after | .Err _ => failedDispatch after) ∧
+      (∃ spawned, queue after = queue state ++ spawned) ∧ ∃ added, rows after = rows state ++ added ⦄
+  fail : ∀ state error, failedDispatch state → pump.fail state error ⦃ out =>
     valid out.2 ∧ stopped out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
 
 /-- Each charged pulse is exactly one checked FIFO offer. Successful
 dispatch and reported dispatch failure both preserve previously emitted rows. -/
 theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
-    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid stopped queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
+    {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pump pump state invalid ⦃ (effect, final) =>
       valid final ∧ (match effect with
         | none => final = state ∧ (queue state = [] ∨ stopped state)
@@ -120,8 +251,9 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
 /-- The production credit counter observes the same checked offer
 whether dispatch returned an effect or latched a failure. -/
 theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
-    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid stopped queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
+    {queue : S → List Work} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pulse pump state invalid ⦃ result =>
       match result.1 with
       | some () => valid result.2 ∧ Offered queue rows state result.2
@@ -136,8 +268,9 @@ theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Ef
 The remaining native observations read the root count and lifecycle. -/
 theorem service_of_pulse {S Work Effect Error Row Status : Type}
     {service : advance.Service S Status} {pump : queue.Pump S Work Effect Error}
-    {valid stopped : S → Prop} {queue : S → List Work} {rows : S → List Row} {status : S → Status}
-    (laws : PumpLaws pump valid stopped queue rows) (invalid : Error)
+    {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
+    {queue : S → List Work} {rows : S → List Row} {status : S → Status}
+    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (invalid : Error)
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
     (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
     (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :

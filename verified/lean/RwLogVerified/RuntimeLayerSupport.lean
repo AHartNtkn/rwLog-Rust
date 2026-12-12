@@ -276,7 +276,7 @@ theorem copy_observed_at_drain {State Work : Type} {view : RuntimeRootCompletion
     (grows : ∀ time, time < final → observed time ⊆ observed (time + 1))
     (drained : ∀ path phase, ticket path phase ∉ pending final) :
     {σ | meaning M arena names row σ} ⊆ observed final :=
-  RuntimePublication.publication_retained_at_drain (by omega) (queued stored copied) fifo service grows drained
+  RuntimePublication.publication_retained_at_drain (by omega) (queued stored copied) fifo (fun time path phase _ => service time path phase) grows drained
 
 /-- Submitting the whole captured prefix and settling its publications
 supplies the exact retained root observation used by the status check. -/
@@ -360,7 +360,7 @@ theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder 
     obtain ⟨ticket, owned, queued, receipts⟩ := publicationRuns when index row published since stored copied
     have retain := RuntimePublication.publication_retained_at_drain (final := final)
       (by omega) queued (fun atTime prior => run.work_fifo atTime (beforeSeal atTime prior))
-      (fun atTime path stage _ => receipts atTime path stage)
+      (fun atTime path stage _ _ => receipts atTime path stage)
       (fun atTime _ _ holds => grows atTime _ holds) (by
         intro path stage pendingAt
         obtain ⟨job, present, work⟩ := List.mem_map.mp pendingAt

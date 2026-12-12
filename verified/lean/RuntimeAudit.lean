@@ -237,6 +237,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.offer_from_aligned' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.offer_from_aligned
 
+/-- info: 'RwLogVerified.RuntimeAdvance.offer_accounts_running' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.offer_accounts_running
+
+/-- info: 'RwLogVerified.RuntimeAdvance.Runs.native_admissions' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.Runs.native_admissions
+
+/-- info: 'RwLogVerified.RuntimeAdvance.service_accounts_retirement' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_accounts_retirement
+
 /-- info: 'RwLogVerified.RuntimeAdvance.pump_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.pump_spec
 
@@ -491,6 +500,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains
+
+/-- info: 'RwLogVerified.RuntimeProducer.work_owner_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.work_owner_spec
 
 /-- info: 'RwLogVerified.RuntimeProducer.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_spec
@@ -764,6 +776,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.observe_arena_stable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.observe_arena_stable
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.empty_activation_seals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.empty_activation_seals
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.unit_complete_at_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.unit_complete_at_seal
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report

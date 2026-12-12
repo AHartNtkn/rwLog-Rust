@@ -312,4 +312,158 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
       exact fun _ => finalSupport
     exact root_report_sound finalSource sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
 
+section Independent
+
+open rwlog_agenda
+open RwLogAnswers.JoinAssembly (NativeAnswer NativeView Reserves)
+open RuntimeActivation (ActivationAt Effects InstalledAt)
+open RuntimeDemand (Key cells)
+open RuntimePublication (FifoBefore PublicationServiceAt)
+open RuntimeProducer (ServiceView ServiceStep)
+open RuntimeCompletion (ClosureView ClosureStep)
+
+/-- An independent Empty activation leaves its vacant table and its one
+activation charge untouched. The owned dispatch retires that charge, and
+the ordinary closure callback seals the same vacant table. -/
+theorem empty_activation_seals {State Work Effect Error Reader : Type}
+    {service : ServiceView State Work Effect Error} {closure : ClosureView State Error}
+    {effects : Effects State Reader} {running final : State} {job : Work} {invalid : Error}
+    {event : Effect} {result : core.result.Result Effect Error} {target pc : Usize} {key : Key}
+    {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop}
+    (activated : ActivationAt plan M pattern identify valid pc key (.Ok .Empty))
+    (actual : ServiceStep service running job invalid result final) (succeeded : result = .Ok event)
+    (owned : service.owner job = some target)
+    (oneCharge : service.outstanding running target = some 1#usize)
+    (tables : State → List TableRead) {table : TableRead}
+    (stored : (tables running)[target.val]? = some table)
+    (atDemand : table.demand.instruction = pc ∧ table.demand.key = key)
+    (vacant : table.rows = [])
+    (installed : ∀ dispatched, service.dispatched running job (.Ok event) dispatched →
+      ∃ afterInstall, InstalledAt effects running target key .Empty .Independent afterInstall ∧
+        service.outstanding dispatched target = service.outstanding afterInstall target ∧
+        (tables dispatched)[target.val]? = (tables afterInstall)[target.val]?)
+    (retirement : ∀ dispatched amount retired, service.installed dispatched target amount retired →
+      (tables retired)[target.val]? = (tables dispatched)[target.val]?)
+    (checked : ∀ retired, service.checked retired target (.Ok ()) final →
+      ClosureStep closure retired target (.Ok ()) final)
+    (ordinary : ∀ retired, service.outstanding retired target = some 0#usize →
+      service.checked retired target (.Ok ()) final →
+      closure.sealed retired target = .Ok false ∧
+      ∀ choice observed, closure.observeRoot retired target choice observed →
+        choice = .Ok false ∧
+        closure.pending observed target = 0#usize ∧
+        closure.localProbe observed target = .Ok none ∧
+        closure.inputs observed target = .Ok (false, .Drained, .Drained) ∧
+        (tables observed)[target.val]? = (tables retired)[target.val]?)
+    (sealed : ∀ observed, closure.sealTable observed target (.Ok ()) final →
+      closure.sealed final target = .Ok true ∧
+      (tables final)[target.val]? = (tables observed)[target.val]?) :
+    ∃ observed, closure.sealTable observed target (.Ok ()) final ∧
+      closure.sealed final target = .Ok true ∧ (tables final)[target.val]? = some table ∧
+      table.rows = [] ∧ EmptyDemand plan M (demandOf identify table) := by
+  cases actual with
+  | dispatchFailed _ | missingOwner _ _ _ | underflow _ _ _ _ => cases succeeded
+  | unowned foreign _ => simp [owned] at foreign
+  | @retired actualEffect dispatched owner previous remaining retired resolution _ claimant ran
+      counted decremented updated written close =>
+    have sameOwner := Option.some.inj (claimant.symm.trans owned)
+    subst owner
+    cases resolution with
+    | Err => cases succeeded
+    | Ok done =>
+      cases done
+      have sameEffect : actualEffect = event := core.result.Result.Ok.inj succeeded
+      subst actualEffect
+      obtain ⟨afterInstall, unchanged, countedSame, rowsSame⟩ := installed dispatched ran
+      change afterInstall = running at unchanged
+      subst afterInstall
+      have priorOne : previous = 1#usize :=
+        Option.some.inj (counted.symm.trans (countedSame.trans oneCharge))
+      have zero : remaining = 0#usize := UScalar.eq_of_val_eq (by simp [priorOne] at decremented ⊢; omega)
+      have idle : service.outstanding retired target = some 0#usize := by
+        simp [written target, zero]
+      obtain ⟨openTable, observation⟩ := ordinary retired idle close
+      obtain ⟨observed, saw, didSeal⟩ := (checked retired close).seals_ready openTable
+        (fun choice observed saw => (observation choice observed saw).1) (by
+          intro observed saw
+          obtain ⟨_, noWork, noProbe, noInputs, _⟩ := observation _ observed saw
+          exact ⟨noProbe, false, .Drained, .Drained, noInputs, by
+            simp [RuntimeCompletion.Ready, RuntimeCompletion.Drained, noWork]⟩)
+      obtain ⟨closed, sealFrame⟩ := sealed observed didSeal
+      have beforeSeal := (observation _ observed saw).2.2.2.2
+      have exactRows := sealFrame.trans (beforeSeal.trans ((retirement dispatched remaining retired updated).trans rowsSame))
+      refine ⟨observed, didSeal, closed, exactRows.trans stored, vacant, ?_⟩
+      simpa [demandOf, atDemand.1, atDemand.2, ActivationAt] using activated
+
+/-- A successful Unit install submits its guard-free ground restriction to
+the real publication trie. An idle seal has retained its entire keyed
+relation, even if the commit found the row already present. -/
+theorem unit_complete_at_seal {State Work Reader Error Space : Type}
+    {effects : Effects State Reader} {before installed : State}
+    {target pc : Usize} {key : Key} {plan : DecodedPlan} {M : Interp}
+    {pattern : Nat → Pat} {identify : Usize → GTerm} {valid : Usize → Prop}
+    (activated : ActivationAt plan M pattern identify valid pc key (.Ok .Unit))
+    (installedUnit : InstalledAt effects before target key .Unit .Independent installed)
+    {storage : rwlog_answers.assemble.Reserve Space} (reserves : Reserves storage)
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {event final : Nat} (afterActivation : event < final)
+    {states : Nat → State}
+    (arena : Nat → Slice Node) (names : Nat → Sym) (tables : State → List TableRead)
+    (ticket : NativeAnswer → Usize → rwlog_agenda.publication.PublishPhase → Work)
+    (queued : effects.unit before target key installed →
+      ∃ row, rwlog_answers.assemble.restriction storage key.first key.second = .ok (.Ok row) ∧
+        ticket row 0#usize .Width ∈ (waiting (event + 1)).map (·.work))
+    (ground : ∀ cell ∈ cells key, ∀ witness : Assignment,
+      (RuntimeRowArena.decode (arena (event + 1)) names 0 (RwLogAnswers.ScopeAssembly.localView cell.2)).bind
+        witness = identify cell.2)
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (publication : ∀ tick row path phase, event < tick → tick < final →
+      offered tick = some (ticket row path phase) →
+      PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
+        (ticket row) (fun tick => (waiting tick).map (·.work))
+        (meaning M (arena (event + 1)) names row)
+        (fun tick => Observes M names identify (arena tick) (tables (states tick)) ⟨pc.val, decodeBindings identify key⟩)
+        tick path phase)
+    (grows : ∀ tick, tick < final → ∀ σ,
+      Observes M names identify (arena tick) (tables (states tick)) ⟨pc.val, decodeBindings identify key⟩ σ →
+      Observes M names identify (arena (tick + 1)) (tables (states (tick + 1))) ⟨pc.val, decodeBindings identify key⟩ σ)
+    (owner : Work → Option Usize) (ownsTicket : ∀ row path phase, owner (ticket row path phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0)
+    {closure : ClosureView State Error} (closed : closure.sealed (states final) target = .Ok true)
+    {table : TableRead} (stored : (tables (states final))[target.val]? = some table)
+    (atDemand : table.demand.instruction = pc ∧ table.demand.key = key)
+    (unique : Owns identify (tables (states final)) target.val (demandOf identify table))
+    (supported : SnapshotSupported (plan := plan) (M := M)
+      (Observes M names identify (arena final) (tables (states final)))) :
+    closure.sealed (states final) target = .Ok true ∧
+      (∀ depth σ, ObservesRows (meaning M (arena final) names) table.rows σ ↔
+        Allowed plan M (demandOf identify table) depth σ) ∧
+      Saved (plan := plan) (M := M) (demandOf identify table)
+        (fun tick => Observes M names identify (arena tick) (tables (states tick))) := by
+  obtain ⟨row, made, queued⟩ := queued installedUnit
+  have built := RuntimeKeyRestriction.restriction_spec storage reserves key.first key.second
+  rw [made, WP.spec_ok] at built
+  have restriction := built row rfl
+  have keyMeaning (σ : Assignment) : meaning M (arena (event + 1)) names row σ ↔
+      DemandSemantics.Holds (decodeBindings identify key) σ := by
+    apply RuntimeKeyRestriction.restriction_den restriction M _ identify (by simpa [restriction.1] using ground)
+  have absent path phase : ticket row path phase ∉ (waiting final).map (·.work) := by
+    intro member
+    obtain ⟨entry, present, same⟩ := List.mem_map.mp member
+    exact (RuntimeProducer.zero_owed owner target _).mp idle entry present (same ▸ ownsTicket row path phase)
+  have retained := RuntimePublication.publication_retained_at_drain (show event + 1 ≤ final by omega) queued fifo
+    (fun tick path phase since before atHead => publication tick row path phase (by omega) before atHead)
+    grows absent
+  have demand : demandOf identify table = ⟨pc.val, decodeBindings identify key⟩ := by
+    simp [demandOf, atDemand.1, atDemand.2]
+  refine ⟨closed, fun depth σ => ?_, ⟨final, fun depth σ permitted => ?_⟩⟩
+  · rw [observe_selected stored unique, demand]
+    exact ⟨fun seen => ⟨(supported _ _ seen).choose_spec.1, .unit activated⟩, fun permitted =>
+      retained ((keyMeaning σ).mpr permitted.1)⟩
+  · rw [demand] at permitted ⊢
+    exact retained ((keyMeaning σ).mpr permitted.1)
+
+end Independent
+
 end RwLogVerified.RuntimeSnapshot

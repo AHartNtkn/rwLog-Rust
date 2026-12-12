@@ -56,6 +56,21 @@ source support, operator progress within the checked set, and exact retained
 answers at previously sealed inputs. The engine-to-contract refinement for
 the whole trace remains open.
 
+`RuntimeProducer.work_owner_spec` reads the owner from the actual shared
+ticket type. The native service retires its charge through the selected
+table's borrowed producer cell. `RuntimeAdvance.offer_accounts_running`
+transfers the popped ticket's charge into the running item.
+`Runs.native_admissions` retains that charge as successors are appended
+and `service_accounts_retirement` clears it before the closure check.
+The credit pump carries the offered work into its dispatch invariant and
+accounts for a failed dispatch separately.
+
+`RuntimeSnapshot.empty_activation_seals` follows the sole activation
+charge of an independent Empty table to its native seal. Under the
+publication and snapshot contracts, `unit_complete_at_seal` follows the
+guard-free ground restriction for Unit through the shared FIFO and proves
+the idle, sealed table has exactly the demand's allowed assignments.
+
 The native answer-job and snapshot proofs share one interpretation parameter.
 The same results cover the program's actual sorts and the universal guard
 interpretation used to bound unresolved calls. The proofs cover raw primitive

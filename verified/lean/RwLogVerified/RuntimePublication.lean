@@ -408,7 +408,7 @@ theorem publication_retained_at_drain {Work : Type} {key : RowKey}
     {start final : Nat} {path : Usize} {phase : PublishPhase}
     (time : start ≤ final) (queued : ticket path phase ∈ pending start)
     (fifo : FifoBefore pending offered final)
-    (service : ∀ tick path phase, tick < final → offered tick = some (ticket path phase) →
+    (service : ∀ tick path phase, start ≤ tick → tick < final → offered tick = some (ticket path phase) →
       PublicationServiceAt key ticket pending candidate observed tick path phase)
     (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
     (drained : ∀ path phase, ticket path phase ∉ pending final) :
@@ -416,8 +416,8 @@ theorem publication_retained_at_drain {Work : Type} {key : RowKey}
   refine tracked_at_drain (tracked := fun job => ∃ path phase, job = ticket path phase)
     (accepted := fun tick => candidate ⊆ observed tick) time
     ⟨_, queued, path, phase, rfl⟩ fifo ?_ (fun tick before found => found.trans (grows tick before)) ?_
-  · rintro tick _ before job atHead ⟨current, phase, rfl⟩
-    obtain ⟨step, _, workAt⟩ := service tick current phase before atHead
+  · rintro tick since before job atHead ⟨current, phase, rfl⟩
+    obtain ⟨step, _, workAt⟩ := service tick current phase since before atHead
     cases step with
     | Cell _ next =>
       obtain ⟨child, queuedChild⟩ := workAt
@@ -454,7 +454,7 @@ theorem forwarded_payload_at_drain {State Row Work : Type}
   rw [forwarded] at routed
   simp only [RuntimeRelay.SubmittedAt, RuntimeRelay.target, openTarget, Bool.false_eq_true, ite_false] at routed
   obtain ⟨path, phase, submittedAt⟩ := queued submitted routed.2
-  apply publication_retained_at_drain (show event + 1 ≤ final by omega) submittedAt fifo publication grows
+  apply publication_retained_at_drain (show event + 1 ≤ final by omega) submittedAt fifo (fun tick path phase _ => publication tick path phase) grows
   exact fun cursor phase => owned_absent owner target idle (owns cursor phase)
 
 open rwlog_answers (Answer)
@@ -756,7 +756,7 @@ theorem ScopedPublicationRun.covers_at_drain {Work : Type}
       · exact fun job present tracks => owned_absent owner target idle (run.owns job tracks) present
   obtain ⟨tick, bound, row, path, phase, pending, covers⟩ := retained
   exact publication_retained_at_drain bound pending fifo
-    (fun atTick path phase before offeredJob => run.publishService atTick row path phase before offeredJob)
+    (fun atTick path phase _ before offeredJob => run.publishService atTick row path phase before offeredJob)
     grows (fun path phase => owned_absent owner target idle (run.publishes row path phase)) covers
 
 open RwLogAnswers.JoinAssembly (InputsAt decodedDraft)
