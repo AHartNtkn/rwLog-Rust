@@ -13,7 +13,7 @@ use rwlog_sorts::guard;
 use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
-    sort_input::{self, InputError, InputObserver, SortDef},
+    sort_input::{self, InputError, SortDef},
     sort_mutual_automata::{Candidate, DeclarationColumn},
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
@@ -141,23 +141,6 @@ impl Work {
     }
 }
 
-struct SourceIndex<M, C> {
-    first_name: M,
-    roots: C,
-}
-
-impl<M: ValidationMap<u32>, C: ConstructorSet> InputObserver for SourceIndex<M, C> {
-    fn declaration(&mut self, name: u32, position: usize) {
-        if self.first_name.lookup(&name).is_none() {
-            self.first_name.write(name, position);
-        }
-    }
-
-    fn constructor(&mut self, name: u32) {
-        self.roots.include(name);
-    }
-}
-
 struct SortSource<M = HashMap<u32, usize>> {
     declarations: Vec<Declaration>,
     first_name: M,
@@ -173,19 +156,30 @@ impl<M: ValidationMap<u32>> SortSource<M> {
         symbol_count: usize,
         work: &mut Work,
     ) -> Result<Self, ValidationError> {
-        let mut index = SourceIndex {
-            first_name: M::empty(),
-            roots: C::empty(),
-        };
-        let input = match sort_input::encode(&mut index, sorts, symbol_count, &mut work.0) {
+        let input = match sort_input::encode(sorts, symbol_count, &mut work.0) {
             Ok(input) => input,
             Err(InputError::Capacity) => return Err(ValidationError::SortBudgetExceeded),
             Err(InputError::UnknownSymbol) => return Err(ValidationError::SortCertificateRejected),
         };
+        let mut first_name = M::empty();
+        let mut roots = C::empty();
+        for (position, declaration) in input.declarations.iter().enumerate() {
+            if first_name.lookup(&declaration.name).is_none() {
+                first_name.write(declaration.name, position);
+            }
+            for case in &declaration.cases {
+                roots.include(case.constructor);
+            }
+            if let Some(default) = &declaration.default {
+                for &(constructor, _) in &default.excluded {
+                    roots.include(constructor);
+                }
+            }
+        }
         Ok(Self {
             declarations: input.declarations,
-            first_name: index.first_name,
-            roots: index.roots.into_ascending(),
+            first_name,
+            roots: roots.into_ascending(),
             case_count: input.case_count,
             exclusion_count: input.exclusion_count,
             overflow_arity: input.overflow_arity,

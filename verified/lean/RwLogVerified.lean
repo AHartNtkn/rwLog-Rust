@@ -115,3 +115,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.step_enter_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_enter_pinned_round
+
+/-- info: 'RwLogVerified.Gate.start_sorts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_sorts

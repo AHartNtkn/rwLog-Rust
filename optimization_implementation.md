@@ -26,7 +26,7 @@ interface and connect backends through it.
 
 The stock extraction shares source and term types between the gate, the
 protected evaluator and the claim checkers in `RwlogCertificate`.
-`RwlogSortCertificate` extracts sort admissibility separately. The sole
+`RwlogSortCertificate` extracts numeric sort conversion and admissibility separately. The sole
 external function model is a UTF-8 view of the stock Lean `String`, used to
 check typed source names. The extracted reference transitions use indexed
 terms and instructions and never call that function.
@@ -59,12 +59,12 @@ certificates and run without delaying protected progress.
 | --- | --- |
 | `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and admissibility over the gate's numeric declarations. |
 | `graph` | `source.rs` defines the typed interface. `source_structure.rs` and the stack helpers in `lowering.rs` check source structure. |
-| `sorts` | `sort_input.rs` encodes declarations. `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
+| `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 | `answers` | `lib.rs` provides the plain public `Answer` and `AnswerFamily` data types. The native answer-job pipeline is inactive. |
 
 The live native trait implementations are `DefinitionNames` for
-`SourceNames`, `InputObserver` for `SourceIndex`, `ValidationMap` for
-`HashMap` and `ConstructorSet` for `BTreeSet` in `engine/src/validation.rs`.
+`SourceNames`, `ValidationMap` for `HashMap`, and `ConstructorSet` for
+`BTreeSet` in `engine/src/validation.rs`.
 Rust uses native allocation, handle sharing, byte/string operations,
 indexing and error conversion in these adapters.
 

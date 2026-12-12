@@ -1,4 +1,4 @@
-//! Checked transfer of the plan's ordered declarations into the native checker.
+//! Checked conversion of numeric declarations to the sort checker's word size.
 
 use crate::sort_decision::{Case, Declaration, DefaultCase};
 
@@ -9,12 +9,6 @@ pub type SortDefault = (Vec<(usize, usize)>, Option<usize>);
 pub struct SortDef {
     pub cases: Vec<SortCase>,
     pub rest: Option<SortDefault>,
-}
-
-/// Observe checked names and constructors in the order in which they are read.
-pub trait InputObserver {
-    fn declaration(&mut self, name: u32, position: usize);
-    fn constructor(&mut self, name: u32);
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,8 +68,7 @@ fn children(names: &[Option<usize>], symbol_count: usize) -> Result<Vec<Option<u
     }
 }
 
-fn cases<O: InputObserver>(
-    observer: &mut O,
+fn cases(
     rows: &[SortCase],
     symbol_count: usize,
     work: &mut usize,
@@ -95,7 +88,6 @@ fn cases<O: InputObserver>(
             Ok(word) => word,
             Err(error) => break Err(error),
         };
-        observer.constructor(constructor);
         *largest_arity = (*largest_arity).max(arguments.len());
         let children = match children(arguments, symbol_count) {
             Ok(words) => words,
@@ -109,8 +101,7 @@ fn cases<O: InputObserver>(
     }
 }
 
-fn exclusions<O: InputObserver>(
-    observer: &mut O,
+fn exclusions(
     rows: &[(usize, usize)],
     symbol_count: usize,
     largest_arity: &mut usize,
@@ -126,18 +117,15 @@ fn exclusions<O: InputObserver>(
             Ok(word) => word,
             Err(error) => break Err(error),
         };
-        observer.constructor(constructor);
         *largest_arity = (*largest_arity).max(arity);
         checked.push((constructor, arity));
         cursor += 1;
     }
 }
 
-fn declaration<O: InputObserver>(
-    observer: &mut O,
+fn declaration(
     name: usize,
     body: &SortDef,
-    position: usize,
     symbol_count: usize,
     work: &mut usize,
     largest_arity: &mut usize,
@@ -145,13 +133,12 @@ fn declaration<O: InputObserver>(
     spend(work, 1)?;
     spend(work, body.cases.len())?;
     let name = code(name, symbol_count)?;
-    observer.declaration(name, position);
-    let cases = cases(observer, &body.cases, symbol_count, work, largest_arity)?;
+    let cases = cases(&body.cases, symbol_count, work, largest_arity)?;
     let default = match &body.rest {
         None => None,
         Some((keys, sort)) => {
             spend(work, keys.len())?;
-            let excluded = exclusions(observer, keys, symbol_count, largest_arity)?;
+            let excluded = exclusions(keys, symbol_count, largest_arity)?;
             let child_sort = child(*sort, symbol_count)?;
             Some(DefaultCase {
                 excluded,
@@ -173,8 +160,7 @@ fn exclusion_count(row: &Declaration) -> usize {
     }
 }
 
-fn declarations<O: InputObserver>(
-    observer: &mut O,
+fn declarations(
     source: &[(usize, SortDef)],
     symbol_count: usize,
     work: &mut usize,
@@ -189,15 +175,7 @@ fn declarations<O: InputObserver>(
             break Ok((rows, case_count, exclusion_count));
         }
         let (name, body) = &source[cursor];
-        let row = match declaration(
-            observer,
-            *name,
-            body,
-            cursor,
-            symbol_count,
-            work,
-            largest_arity,
-        ) {
+        let row = match declaration(*name, body, symbol_count, work, largest_arity) {
             Ok(row) => row,
             Err(error) => break Err(error),
         };
@@ -208,15 +186,14 @@ fn declarations<O: InputObserver>(
     }
 }
 
-pub fn encode<O: InputObserver>(
-    observer: &mut O,
+pub fn encode(
     source: &[(usize, SortDef)],
     symbol_count: usize,
     work: &mut usize,
 ) -> Result<Input, InputError> {
     let mut largest_arity = 0;
     let (declarations, case_count, exclusion_count) =
-        declarations(observer, source, symbol_count, work, &mut largest_arity)?;
+        declarations(source, symbol_count, work, &mut largest_arity)?;
     let Some(overflow_arity) = largest_arity.checked_add(1) else {
         return Err(InputError::Capacity);
     };

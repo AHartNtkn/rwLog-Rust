@@ -101,4 +101,5 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::generality::check_generality
 
 extract sorts rwlog_sort_certificate RwlogSortCertificate \
+  --start-from rwlog_sorts::sort_input::encode \
   --start-from rwlog_sorts::sort_wellformed::check_prepared

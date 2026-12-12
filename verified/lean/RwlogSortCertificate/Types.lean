@@ -65,6 +65,31 @@ structure sort_decision.Declaration where
   cases : alloc.vec.Vec sort_decision.Case
   default : Option sort_decision.DefaultCase
 
+/-- [rwlog_sorts::sort_input::SortDef]
+    Source: 'sorts/src/sort_input.rs', lines 9:0-12:1
+    Visibility: public -/
+structure sort_input.SortDef where
+  cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
+  rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
+    Std.Usize))
+
+/-- [rwlog_sorts::sort_input::InputError]
+    Source: 'sorts/src/sort_input.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive sort_input.InputError where
+| Capacity : sort_input.InputError
+| UnknownSymbol : sort_input.InputError
+
+/-- [rwlog_sorts::sort_input::Input]
+    Source: 'sorts/src/sort_input.rs', lines 20:0-25:1
+    Visibility: public -/
+structure sort_input.Input where
+  declarations : alloc.vec.Vec sort_decision.Declaration
+  case_count : Std.Usize
+  exclusion_count : Std.Usize
+  overflow_arity : Std.Usize
+
 /-- [rwlog_sorts::sort_mutual_automata::DeclarationColumn]
     Source: 'sorts/src/sort_mutual_automata.rs', lines 9:0-14:1
     Visibility: public -/

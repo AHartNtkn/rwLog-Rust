@@ -1,6 +1,6 @@
 import RwLogVerified.DirectReference.Worklist
 import RwLogVerified.Portfolio
-import RwLogVerified.SourceCertificate
+import RwLogVerified.SortTransfer
 
 namespace RwLogVerified.Gate
 
@@ -468,5 +468,15 @@ theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog
       rw [initialized, WP.spec_ok] at actual
       exact ⟨SourceCertificate.check_source_sound checked, transferred, initialized,
         actual.1, rfl, rfl⟩
+
+/-- The declarations handed to the sort checker retain the original typed
+order and spelling, including shadowed declarations. -/
+theorem start_sorts {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+    {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
+    {sorts : alloc.vec.Vec (Usize × rwlog_sorts.sort_input.SortDef)}
+    (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
+    SortTransfer.OwnedSortsAt program claims.symbols sorts := by
+  have checked := start_source run
+  exact SortTransfer.sort_declarations_sound checked.1.sortsAt checked.2.1
 
 end RwLogVerified.Gate
