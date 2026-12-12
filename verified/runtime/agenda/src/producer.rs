@@ -59,10 +59,9 @@ pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
 }
 
 pub trait Service<Work, Effect, Error> {
-    fn producer(work: &Work) -> Option<usize>;
+    fn owner(work: &Work) -> Option<usize>;
     fn dispatch(&mut self, work: Work) -> Result<Effect, Error>;
-    fn outstanding(&self, producer: usize) -> Option<usize>;
-    fn set_outstanding(&mut self, producer: usize, remaining: usize);
+    fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer>;
     fn check_close(&mut self, producer: usize) -> Result<(), Error>;
 }
 
@@ -73,16 +72,15 @@ pub fn service<Host: Service<Work, Effect, Error>, Work, Effect, Error>(
     work: Work,
     invalid: Error,
 ) -> Result<Effect, Error> {
-    let owner = Host::producer(&work);
+    let owner = Host::owner(&work);
     let effect = host.dispatch(work)?;
     if let Some(owner) = owner {
-        let Some(mut remaining) = host.outstanding(owner) else {
+        let Some(cell) = host.producer_mut(owner) else {
             return Err(invalid);
         };
-        if let Err(_) = retire(&mut remaining) {
+        if let Err(_) = retire(&mut cell.outstanding) {
             return Err(invalid);
         }
-        host.set_outstanding(owner, remaining);
         host.check_close(owner)?;
     }
     Ok(effect)

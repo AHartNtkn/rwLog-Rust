@@ -469,15 +469,15 @@ inductive producer.ProducerError where
 | Capacity : producer.ProducerError
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 61:0-67:1
+    Source: 'agenda/src/producer.rs', lines 61:0-66:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Work : Type _) (Effect : Type _)
   (Error : Type _) where
-  producer : Work → Result (Option Std.Usize)
+  owner : Work → Result (Option Std.Usize)
   dispatch : Self → Work → Result ((core.result.Result Effect Error) ×
     Self)
-  outstanding : Self → Std.Usize → Result (Option Std.Usize)
-  set_outstanding : Self → Std.Usize → Std.Usize → Result Self
+  producer_mut : Self → Std.Usize → Result ((Option producer.Producer) ×
+    (Option producer.Producer → Self))
   check_close : Self → Std.Usize → Result ((core.result.Result Unit Error)
     × Self)
 

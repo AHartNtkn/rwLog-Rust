@@ -1896,7 +1896,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 71:0-89:1
+    Source: 'agenda/src/producer.rs', lines 70:0-87:1
     Visibility: public -/
 def producer.service
   {Host : Type _} {Work : Type _} {Effect : Type _} {Error : Type _}
@@ -1904,7 +1904,7 @@ def producer.service
   (work : Work) (invalid : Error) :
   Result ((core.result.Result Effect Error) × Host)
   := do
-  let owner ← ServiceInst.producer work
+  let owner ← ServiceInst.owner work
   let (r, host1) ← ServiceInst.dispatch host work
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
@@ -1912,14 +1912,16 @@ def producer.service
     match owner with
     | none => ok (core.result.Result.Ok val, host1)
     | some owner1 =>
-      let o ← ServiceInst.outstanding host1 owner1
+      let (o, producer_mut_back) ← ServiceInst.producer_mut host1 owner1
       match o with
-      | none => ok (core.result.Result.Err invalid, host1)
-      | some remaining =>
-        let (r1, remaining1) ← producer.retire remaining
+      | none =>
+        let host2 := producer_mut_back none
+        ok (core.result.Result.Err invalid, host2)
+      | some cell =>
+        let (r1, i) ← producer.retire cell.outstanding
         match r1 with
         | core.result.Result.Ok _ =>
-          let host2 ← ServiceInst.set_outstanding host1 owner1 remaining1
+          let host2 := producer_mut_back (some { cell with outstanding := i })
           let (r2, host3) ← ServiceInst.check_close host2 owner1
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf1 with
@@ -1931,7 +1933,8 @@ def producer.service
                 Effect (core.convert.FromSame Error) residual
             ok (r3, host3)
         | core.result.Result.Err _ =>
-          ok (core.result.Result.Err invalid, host1)
+          let host2 := producer_mut_back (some { cell with outstanding := i })
+          ok (core.result.Result.Err invalid, host2)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual

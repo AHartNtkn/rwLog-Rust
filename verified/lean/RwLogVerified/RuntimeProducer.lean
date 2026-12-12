@@ -104,18 +104,18 @@ def CountUpdate {S Work Effect Error : Type} (view : ServiceView S Work Effect E
   ∀ table, view.outstanding after table =
     if table = owner then some remaining else view.outstanding before table
 
-/-- The native service callbacks report the dispatched work, the one-cell
-counter update, and the closure check against the post-retirement state. -/
+/-- The host lends the selected producer cell. Returning it unchanged
+preserves the host, and writing the retired count replaces that one cell.
+The closure callback receives the host after the borrow ends. -/
 structure ServiceLaws {S Work Effect Error : Type} (native : producer.Service S Work Effect Error)
     (view : ServiceView S Work Effect Error) (valid : S → Prop) : Prop where
-  owner : ∀ work, native.producer work ⦃ owner => owner = view.owner work ⦄
+  owner : ∀ work, native.owner work ⦃ owner => owner = view.owner work ⦄
   dispatch : ∀ state work, valid state → native.dispatch state work ⦃ (result, after) =>
     valid after ∧ view.dispatched state work result after ⦄
-  outstanding : ∀ state owner, valid state → native.outstanding state owner ⦃ count =>
-    count = view.outstanding state owner ⦄
-  install : ∀ state owner previous remaining, valid state →
-    view.outstanding state owner = some previous → remaining.val + 1 = previous.val →
-    native.set_outstanding state owner remaining ⦃ after =>
+  borrow : ∀ state owner, valid state → native.producer_mut state owner ⦃ (cell, release) =>
+    cell.map producer.Producer.outstanding = view.outstanding state owner ∧ release cell = state ∧
+    ∀ producer remaining, cell = some producer → remaining.val + 1 = producer.outstanding.val →
+      let after := release (some { producer with outstanding := remaining })
       valid after ∧ view.installed state owner remaining after ∧ CountUpdate view state after owner remaining ⦄
   check : ∀ state owner remaining, valid state → view.outstanding state owner = some remaining →
     native.check_close state owner ⦃ (result, after) =>
@@ -181,19 +181,21 @@ theorem service_spec {S Work Effect Error : Type} {native : producer.Service S W
     | none =>
       exact (WP.spec_ok _).mpr ⟨dispatchValid, .unowned readsOwner.symm dispatchedAt⟩
     | some target =>
-      step with laws.outstanding dispatched target dispatchValid as ⟨count, readsCount⟩
-      cases count with
+      step with laws.borrow dispatched target dispatchValid as ⟨cell, release, readsCount, same, write⟩
+      cases cell with
       | none =>
+        rw [same]
         exact (WP.spec_ok _).mpr ⟨dispatchValid, .missingOwner readsOwner.symm dispatchedAt readsCount.symm⟩
-      | some previous =>
-        step with retire_spec previous as ⟨result, remaining, retiredCount⟩
+      | some producer =>
+        step with retire_spec producer.outstanding as ⟨result, remaining, retiredCount⟩
         cases result with
         | Err error =>
+          rw [retiredCount.2.2, same]
           exact (WP.spec_ok _).mpr ⟨dispatchValid,
             .underflow readsOwner.symm dispatchedAt readsCount.symm retiredCount.2.1⟩
         | Ok done =>
-          step with laws.install dispatched target previous remaining dispatchValid readsCount.symm retiredCount
-            as ⟨retired, retireValid, installed, counts⟩
+          let retired := release (some { producer with outstanding := remaining })
+          obtain ⟨retireValid, installed, counts⟩ := write producer remaining rfl retiredCount
           have remainingAt : view.outstanding retired target = some remaining := by
             rw [counts target, ite_eq_left rfl]
           refine WP.spec_bind (laws.check retired target remaining retireValid remainingAt) ?_

@@ -446,7 +446,7 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
 }
 
 impl producer::Service<Work, StepEffect, EngineError> for Engine {
-    fn producer(work: &Work) -> Option<usize> {
+    fn owner(work: &Work) -> Option<usize> {
         work.producer()
     }
 
@@ -454,14 +454,10 @@ impl producer::Service<Work, StepEffect, EngineError> for Engine {
         Engine::dispatch(self, work)
     }
 
-    fn outstanding(&self, producer: usize) -> Option<usize> {
+    fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer> {
         self.tables
-            .get(producer)
-            .map(|table| table.producer.outstanding)
-    }
-
-    fn set_outstanding(&mut self, producer: usize, remaining: usize) {
-        self.tables[producer].producer.outstanding = remaining;
+            .get_mut(producer)
+            .map(|table| &mut table.producer)
     }
 
     fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
