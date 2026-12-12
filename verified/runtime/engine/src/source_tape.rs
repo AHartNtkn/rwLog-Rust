@@ -22,6 +22,7 @@ pub(crate) struct Tape {
 struct Encoder<'a> {
     tape: Tape,
     symbols: HashMap<&'a str, usize>,
+    term_ids: HashMap<TermRecord, usize>,
     definitions: HashMap<&'a str, usize>,
     cases: Vec<SortCase>,
     arguments: Vec<Option<usize>>,
@@ -76,8 +77,12 @@ impl<'a> Encoder<'a> {
                     (APPLICATION, left, right)
                 }
             };
-            results.push(self.tape.terms.len());
-            self.tape.terms.push(record);
+            let id = *self.term_ids.entry(record).or_insert_with(|| {
+                let id = self.tape.terms.len();
+                self.tape.terms.push(record);
+                id
+            });
+            results.push(id);
         }
         results.pop().expect("encoded term root")
     }
@@ -228,6 +233,7 @@ pub(crate) fn start(
     let mut encoder = Encoder {
         tape: Tape::default(),
         symbols: HashMap::new(),
+        term_ids: HashMap::new(),
         definitions: program
             .defs
             .iter()

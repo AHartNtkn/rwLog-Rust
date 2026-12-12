@@ -115,6 +115,8 @@ build audits the exposed theorems.
 ## Live runtime inventory
 
 `rwlog::start` checks the typed source and the ordered sort declarations.
+The native source encoder interns terms by constructor and child handles.
+The extracted source check validates the resulting shared DAG against the input.
 `Query::advance` runs the extracted gate with the protected lane enabled.
 The live compiler uses an instruction-indexed demand map to identify active
 dependencies and share compiled subexpressions. It composes singleton pairs
