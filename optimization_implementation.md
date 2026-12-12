@@ -393,13 +393,20 @@ and the other optimization requirements remain open.
 `RuntimeSnapshot.advance_root_report` carries support for registered rows
 and queued publications across each credit pump call. For a new
 publication, it uses the exact work item identified at dispatch.
-Activation constructs the selected unit's ground restriction. Forwarding
-and completion copying reuse the source table's retained row. The solve
-and reduction proofs interpret the actual returned row from the captured
-job input. Those derivations keep their instruction addresses when
-completion appends to the compiled tape.
+Activation reads the selected unit from the extracted preparation call
+and constructs its ground restriction. A resumed instruction either
+reuses the original address or comes from the local probe's compiled
+call-free split. In the latter case, monotonicity in the call environment
+transports its derivation to the original demand. Forwarding uses the
+installed choice reader and the actual retained row it selects. Copying
+uses the installed retained layer and the root's key, with the compiled
+layer proof supplying source support. The solve and reduction proofs
+interpret the actual returned row from the captured job input.
+Derivations retain their addresses as completion appends to the tape.
+The report proof derives the stability of each registry slot's demand
+from the offer, dispatch, retirement, closure, and failure-latch frames.
 
-The publication proof still takes the physical host projections, the
-source justification of installed routes and queued solver inputs, and
-the captured reduction invariants as premises. The report theorem also
-requires source coverage at root seal.
+The theorem still requires the physical host projections and provenance
+for installed readers, retained watches, resume tickets, and queued
+solver inputs. It also takes the captured reduction invariants and
+source coverage at root seal as premises.

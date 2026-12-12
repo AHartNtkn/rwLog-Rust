@@ -1,5 +1,6 @@
 import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphProgramDriver
+import RwLog.Runtime.ScopedPublication
 
 /-! Scoped finite unfold layers retain both their ordinary relation and the
 branches that can use a call left open at the edge of the layer. -/
@@ -7,6 +8,7 @@ branches that can use a call left open at the edge of the layer. -/
 namespace RwLogVerified.GraphCompletionLayers
 
 open RwLog RwLog.Optimized RwLog.Runtime GraphOpenCalls EpochNormalize
+open ScopedEngineCorrect (BackingAt)
 open OpenCalls (Possible possible_choice possible_both possible_hide)
 open GraphLowering (CallTargetsAt)
 open Aeneas Aeneas.Std Result rwlog_graph
@@ -733,6 +735,60 @@ theorem compiled_layer_matches (nodes : alloc.vec.Vec Instruction) (root : Usize
     SameCut M (describedLayers nodes.val order term raw depth root.val) (compileGraph (unfoldN P depth q)) :=
   source_layer_matches _ term nodes.val order raw (GraphProgramDriver.decodePlan_read nodes root roots term P.sorts)
     source P compiled.bodies M depth q 0 1 root.val compiled.root
+
+/-- A retained layer derives only source assignments. Soundness uses the
+call-free partition, regardless of why the controller accepted the layer. -/
+theorem layer_backing_at
+    (original : alloc.vec.Vec Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph)
+    (P : Program) (q : Rel) (source : (GraphProgramDriver.decodePlan original root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder original.val) (sourceTape : SourceTape term raw original.val)
+    (M : Interp) (depth : Nat) {live : DecodedPlan} (liveSource : live.SourceAt P q)
+    {nodes : List Instruction} (reads : GraphLowering.DecodesTape live term nodes)
+    {retained : Usize} (producer : GraphOpenCalls.At term M nodes retained
+      ((describedLayers original.val order term raw depth root.val).holds M ⊥))
+    {target : ScopedEngineCorrect.Demand} (atRoot : target.pc = live.root) {σ : Assignment} :
+    BackingAt live M target retained.val σ := by
+  intro stage supported
+  have held := (producer live reads stage σ).mp supported.2
+  have aligned := compiled_layer_matches original root roots term raw P q source order sourceTape M depth
+  have clean := (aligned.ordinary ⊥ σ).mp held
+  let expanded := EpochNormalize.unfoldN P depth q
+  have witnessed : (σ 0, σ 1) ∈ P.semAt M expanded :=
+    (compileWith_holds M (P.meaningAt M) expanded 0 1 σ).mp
+      ((compileGraph expanded).holds_mono M bot_le σ clean)
+  have same : P.semAt M expanded = P.semAt M q := by
+    rw [P.semAt_eq, P.semAt_eq, EpochNormalize.sem_unfoldN]
+  rw [same] at witnessed
+  rw [atRoot]
+  exact live.derives_of_source_holds liveSource.bodies liveSource.root M
+    ((compileWith_holds M (P.meaningAt M) q 0 1 σ).mpr witnessed)
+
+/-- The retained instruction of an installed root completion layer, read
+from the same tape as the live source plan. -/
+structure RetainedLayerAt (live : DecodedPlan) (M : Interp) (retained root : Usize) where
+  program : Program
+  query : Rel
+  original : alloc.vec.Vec Instruction
+  roots : GraphSpanDriver.Roots
+  term : Usize → Pat
+  raw : Nat → Graph
+  compiled : (GraphProgramDriver.decodePlan original root roots term program.sorts).SourceAt program query
+  order : GraphLowering.Postorder original.val
+  sourceTape : SourceTape term raw original.val
+  depth : Nat
+  liveSource : live.SourceAt program query
+  atRoot : root.val = live.root
+  nodes : List Instruction
+  reads : GraphLowering.DecodesTape live term nodes
+  producer : GraphOpenCalls.At term M nodes retained
+    ((describedLayers original.val order term raw depth root.val).holds M ⊥)
+
+theorem RetainedLayerAt.backing {live : DecodedPlan} {M : Interp} {retained root : Usize}
+    (layer : RetainedLayerAt live M retained root) (key : DemandSemantics.Bindings) (σ : Assignment) :
+    BackingAt live M ⟨root.val, key⟩ retained.val σ :=
+  layer_backing_at layer.original root layer.roots layer.term layer.raw layer.program layer.query
+    layer.compiled layer.order layer.sourceTape M layer.depth layer.liveSource layer.reads layer.producer layer.atRoot
 
 theorem compiled_layer_final (nodes : alloc.vec.Vec Instruction) (root : Usize)
     (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)

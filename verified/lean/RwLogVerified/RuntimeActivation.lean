@@ -213,6 +213,41 @@ theorem prepare_spec (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
       simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, core.option.Option.is_none,
         WP.spec_ok, PreparedAt] using justified
 
+/-- Physical arrays and their certified contents immediately before the
+host calls graph preparation. -/
+structure PrepareReadout (plan : DecodedPlan) (identify : Usize → GTerm) where
+  pattern : Nat → Pat
+  valid : Usize → Prop
+  terms : Slice RawNode
+  nodes : Slice rwlog_graph.plan.Instruction
+  empty : Slice Bool
+  mandatory : Slice (Option Key)
+  slots : Slice demand.Slots
+  probes : Slice (Option open_calls.CompletionProbe)
+  label : Usize → Shape
+  known : Usize → Prop
+  tape : SourceTape plan pattern terms nodes
+  knowledge : FullReadout (KeyCertified plan identify valid) nodes mandatory.val
+  canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b
+  bounds : EmptyFlagsAt (CertifiedBound plan label known) nodes empty.val
+
+/-- Recover the selected instruction or route from the actual successful
+graph preparation call. -/
+theorem PrepareReadout.selected {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    (readout : PrepareReadout plan identify) {demand : activation.Demand} {resolved : Option Usize}
+    (inside : (resolved.getD demand.instruction).val < readout.nodes.val.length)
+    (normal : Normal demand.key) (ground : Grounds readout.valid demand.key)
+    {prepared : activation.Prepared}
+    (ran : activation.prepare readout.nodes readout.empty readout.mandatory readout.slots readout.probes
+      demand resolved = .ok (.Ok prepared)) :
+    PreparedAt plan M readout.pattern identify readout.valid demand resolved
+      readout.probes.val[demand.instruction.val]?.join (.Ok prepared) := by
+  have checked := prepare_spec plan M readout.pattern identify readout.valid readout.terms
+    readout.nodes readout.empty readout.mandatory readout.slots readout.probes demand resolved
+    inside readout.tape normal ground readout.knowledge readout.canonical readout.label readout.known readout.bounds
+  rw [ran, WP.spec_ok] at checked
+  exact checked
+
 structure Effects (S Reader : Type) where
   unit : S → Usize → Key → S → Prop
   equation : S → Usize → Usize → Usize → S → Prop

@@ -1047,6 +1047,21 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeReductionMeaning.Readout.ready_some_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReductionMeaning.Readout.ready_some_exact
 
+/-- info: 'RwLogVerified.RuntimeActivation.PrepareReadout.selected' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.PrepareReadout.selected
+
+/-- info: 'RwLogVerified.RuntimeOpenCalls.ResumeAt.backing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.ResumeAt.backing
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.PublicationWrites.preservesDemand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationWrites.preservesDemand
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.RetainedRowRoute.choice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RetainedRowRoute.choice
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.RetainedLayerAt.backing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.RetainedLayerAt.backing
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 

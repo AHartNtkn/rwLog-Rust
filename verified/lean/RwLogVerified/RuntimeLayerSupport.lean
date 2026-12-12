@@ -116,26 +116,14 @@ theorem layer_backing
       ((GraphCompletionLayers.describedLayers source.val order term raw depth root.val).holds M ⊥)) :
     BackingAt (GraphProgramDriver.decodePlan extended root roots term P.sorts)
       M ⟨root.val, key⟩ retained.val σ := by
-  intro stage supported
   let live := GraphProgramDriver.decodePlan extended root roots term P.sorts
   have liveSource := GraphProgramDriver.decodePlan_extend source extended root roots term P.sorts kept compiled
   have reads : GraphLowering.DecodesTape live term extended.val := by
     intro pc instruction stored
     rw [GraphProgramDriver.decodePlan_read, stored]
     rfl
-  have held := (producer live reads stage σ).mp supported.2
-  have aligned := GraphCompletionLayers.compiled_layer_matches source root roots term raw P q compiled
-    order sourceAt M depth
-  have clean := (aligned.ordinary ⊥ σ).mp held
-  let expanded := EpochNormalize.unfoldN P depth q
-  have witnessed : (σ 0, σ 1) ∈ P.semAt M expanded :=
-    (compileWith_holds M (P.meaningAt M) expanded 0 1 σ).mp
-      ((compileGraph expanded).holds_mono M bot_le σ clean)
-  have same : P.semAt M expanded = P.semAt M q := by
-    rw [P.semAt_eq, P.semAt_eq, EpochNormalize.sem_unfoldN]
-  rw [same] at witnessed
-  exact live.derives_of_source_holds liveSource.bodies liveSource.root M
-    ((compileWith_holds M (P.meaningAt M) q 0 1 σ).mpr witnessed)
+  exact GraphCompletionLayers.layer_backing_at source root roots term raw P q compiled order sourceAt
+    M depth liveSource reads producer rfl
 
 /-- Copying an issued row index from the retained producer accounts for
 its publication to the original demand, with the same ground key. -/

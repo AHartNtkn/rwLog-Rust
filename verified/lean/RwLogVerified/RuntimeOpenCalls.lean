@@ -1,6 +1,8 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeRootCompletion
 import RwLogVerified.RuntimeActivation
+import RwLogVerified.RuntimeCompletion
+import RwLog.Runtime.ScopedPublication
 import RwlogAgenda.Funs
 
 /-! The native activation gate can replace an instruction only when the
@@ -67,6 +69,49 @@ theorem resolve_probe_spec (closed empty : Bool) (demand : rwlog_graph.activatio
         (OpenCalls.exact_of_empty env (graphs demand.instruction.val)
           (RuntimeDemand.decodeBindings identify demand.key) refuted σ requested).symm
 
+
+open ScopedEngineCorrect (BackingAt Demand)
+
+/-- A resume ticket retains the local probe decision that issued it.
+The selected fallback belongs to the original instruction's recorded
+split, even after compilation appends more instructions. -/
+structure ResumeAt (plan : DecodedPlan) (M : Interp) (original instruction : Usize) where
+  term : Usize → Pat
+  source : List GraphOpenCalls.Instruction
+  graphs : Nat → Graph
+  builder : GraphOpenCalls.Builder
+  nodes : List GraphOpenCalls.Instruction
+  env : Name → PRel
+  gate : completion.LocalProbe
+  probe : rwlog_graph.open_calls.CompletionProbe
+  named : builder.cut.probes.val[original.val]? = some (some probe)
+  probes : GraphOpenCalls.ProbesAt term M source graphs builder
+  keeps : GraphOpenCalls.tape source builder <+: nodes
+  reads : GraphLowering.DecodesTape plan term nodes
+  originalAt : ∀ σ, (∃ depth, plan.DerivesWithin M depth original.val σ) ↔
+    (graphs original.val).holds M env σ
+  fromDemand : gate.original = original
+  fromSplit : gate.retained = probe.without_calls
+  selected : RuntimeCompletion.ProbeSelection gate (some instruction)
+
+/-- If the callback resumed the original instruction, reuse its derivation.
+If it resumed the call-free variant, embed that derivation into the original
+meaning by allowing the original call environment. -/
+theorem ResumeAt.backing {plan : DecodedPlan} {M : Interp} {original instruction : Usize}
+    (resume : ResumeAt plan M original instruction) (key : DemandSemantics.Bindings) (σ : Assignment) :
+    BackingAt plan M ⟨original.val, key⟩ instruction.val σ := by
+  intro depth allowed
+  have chosen := resume.selected.2
+  cases empty : resume.gate.empty with
+  | false =>
+    have same : instruction = original := by simpa [empty, resume.fromDemand] using chosen
+    exact ⟨depth, same ▸ allowed.2⟩
+  | true =>
+    have same : instruction = resume.probe.without_calls := by simpa [empty, resume.fromSplit] using chosen
+    obtain ⟨retained, _, _⟩ := resume.probes _ _ resume.named
+    have without := ((retained.extend resume.keeps).exact_at plan resume.reads depth σ).mp
+      (same ▸ allowed.2)
+    exact (resume.originalAt σ).mpr ((resume.graphs original.val).holds_mono M bot_le σ without)
 
 open RuntimeRootCompletion
 open RuntimeRelay (OnSuccess)
