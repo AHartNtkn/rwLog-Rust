@@ -107,6 +107,10 @@ advances to the next route. The same FIFO service proof gives each
 captured reader a finite horizon for its closure check. The public status
 proof uses a complete retained root observation, which can come from
 ordinary closure or publication of an exact finite layer.
+`reference_termination_reaches_copy` obtains the first final depth from
+pinned termination. Under continued native service, the root seals or
+starts Copy by that depth. The final acceptance uses the sealed upper
+buffer at the registered keyed table and the controller's recorded count.
 
 `RuntimeRelay.seal_active_spec` checks the native seal and queue append
 together. A newly sealed table with readers queues one notice for its
@@ -114,6 +118,11 @@ current reader prefix. Repeating a seal adds no notice, and insufficient
 ticket space leaves an open table and its queue unchanged.
 The queued notice and FIFO service give each reader already registered at
 that seal a finite horizon for its closure check.
+`registered_progress_spec` checks the two installed reader frontiers
+that the ordinary seal reads. `registered_ready` identifies fully drained
+closed inputs or the exact closed empty operand of an early conjunction
+seal. `ClosureStep.ordinary_seal_event` recovers the native readiness
+decision from the transition that sealed the table.
 
 The extracted producer service checks closure after dispatch has queued
 successors and retired the running charge. Its append theorem connects
@@ -128,6 +137,10 @@ It identifies the exact final copy dispatch, including an empty prefix.
 publication, and root closure receipts. Under the host service contracts,
 the physical seal observes exactly the source relation. The proof needs
 FIFO service only before that seal, so unrelated tickets may remain queued.
+`sealed_tables_saved` carries exactness from each seal across later
+snapshots. It uses the frozen table buffer and stable arena handles.
+The copy proof takes the saved relation and the watched table read as
+separate receipts for the same physical table.
 `TakeoverPrefix.native_component_declines` shows that the ordinary walk
 declines an open root when copying owns its publication. A queued copy
 accounts for producing work during Copy, and the final retirement checks

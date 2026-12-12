@@ -194,7 +194,7 @@ structure completion.ReaderFrontiers (Self : Type _) (Error : Type _) where
     completion.ReaderFrontier Error)
 
 /-- [rwlog_agenda::completion::LocalProbe]
-    Source: 'agenda/src/completion.rs', lines 132:0-137:1
+    Source: 'agenda/src/completion.rs', lines 161:0-166:1
     Visibility: public -/
 structure completion.LocalProbe where
   closed : Bool
@@ -203,7 +203,7 @@ structure completion.LocalProbe where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::completion::TableClosure]
-    Source: 'agenda/src/completion.rs', lines 139:0-148:1
+    Source: 'agenda/src/completion.rs', lines 168:0-177:1
     Visibility: public -/
 structure completion.TableClosure (Self : Type _) (Error : Type _) where
   sealed : Self → Std.Usize → Result (core.result.Result Bool Error)
@@ -222,7 +222,7 @@ structure completion.TableClosure (Self : Type _) (Error : Type _) where
     Error) × Self)
 
 /-- [rwlog_agenda::completion::RootPhase]
-    Source: 'agenda/src/completion.rs', lines 181:0-196:1
+    Source: 'agenda/src/completion.rs', lines 210:0-225:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.RootPhase where
@@ -233,7 +233,7 @@ inductive completion.RootPhase where
 | Drain : completion.RootPhase
 
 /-- Trait declaration: [rwlog_agenda::completion::RootCompletion]
-    Source: 'agenda/src/completion.rs', lines 205:0-214:1
+    Source: 'agenda/src/completion.rs', lines 234:0-243:1
     Visibility: public -/
 structure completion.RootCompletion (Self : Type _) (Error : Type _) where
   source_progress : Self → Std.Usize → Result (core.result.Result (Bool ×
@@ -281,7 +281,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
-    Source: 'agenda/src/completion.rs', lines 328:0-331:1
+    Source: 'agenda/src/completion.rs', lines 357:0-360:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ComponentError where
@@ -289,7 +289,7 @@ inductive completion.ComponentError where
 | Capacity : completion.ComponentError
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
-    Source: 'agenda/src/completion.rs', lines 335:0-343:1
+    Source: 'agenda/src/completion.rs', lines 364:0-372:1
     Visibility: public -/
 structure completion.ComponentGraph (Self : Type _) where
   quiet_dependencies : Self → Std.Usize → Result (core.result.Result
@@ -303,7 +303,7 @@ structure completion.ComponentGraph (Self : Type _) where
     (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_agenda::completion::ComponentProbe]
-    Source: 'agenda/src/completion.rs', lines 345:0-350:1
+    Source: 'agenda/src/completion.rs', lines 374:0-379:1
     Visibility: public -/
 structure completion.ComponentProbe where
   root : Std.Usize
@@ -312,7 +312,7 @@ structure completion.ComponentProbe where
   dirty : Bool
 
 /-- [rwlog_agenda::completion::ProbeResult]
-    Source: 'agenda/src/completion.rs', lines 352:0-357:1
+    Source: 'agenda/src/completion.rs', lines 381:0-386:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ProbeResult where
@@ -322,7 +322,7 @@ inductive completion.ProbeResult where
 | Sealed : Std.Usize → completion.ProbeResult
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentRequests]
-    Source: 'agenda/src/completion.rs', lines 441:0-444:1
+    Source: 'agenda/src/completion.rs', lines 470:0-473:1
     Visibility: public -/
 structure completion.ComponentRequests (Self : Type _) where
   retain_component : Self → completion.ComponentProbe → Result Self

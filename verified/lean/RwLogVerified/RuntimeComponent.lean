@@ -313,6 +313,81 @@ def QuietReadAt (tables : TableSnapshot) (node : Usize) (edges : Dependencies) :
 def readerFrontier (tables : TableSnapshot) (input : InputRegistration) : completion.ReaderFrontier :=
   ⟨tables.closed input.source, tables.rowWork input.source, tables.cursor input, tables.rows input.source⟩
 
+private theorem registered_drained {Error : Type} {tables : TableSnapshot}
+    {read : InputRegistration → core.result.Result completion.ReaderFrontier Error}
+    {input : Option InputRegistration} {progress : completion.InputProgress}
+    (atInput : RuntimeCompletion.RegisteredInputAt read input (.Ok progress))
+    (physical : ∀ registration ∈ input.toList, read registration = .Ok (readerFrontier tables registration))
+    (bounded : ∀ registration ∈ input.toList,
+      (tables.cursor registration).val ≤ (tables.rows registration.source).val)
+    (drained : RuntimeCompletion.Drained progress) :
+    ∀ registration ∈ input.toList, tables.closed registration.source = true ∧ InputCurrent tables registration := by
+  intro registration member
+  cases input with
+  | none => simp at member
+  | some selected =>
+    have isSelected : registration = selected := (Option.some.inj (Option.mem_toList.mp member)).symm
+    subst registration
+    obtain ⟨frontier, exactRead, ready⟩ := atInput
+    obtain rfl := core.result.Result.Ok.inj (exactRead.symm.trans (physical selected (by simp)))
+    rcases drained with rfl | rfl
+    · exact ⟨ready.1, UScalar.eq_of_val_eq ready.2.2, .inl ready.1⟩
+    · have cursorEq : tables.cursor selected = tables.rows selected.source :=
+        UScalar.eq_of_val_eq (by
+          have h := bounded selected (by simp)
+          have empty : (tables.rows selected.source).val = 0 := ready.2
+          omega)
+      exact ⟨ready.1, cursorEq, .inl ready.1⟩
+
+private theorem registered_empty {Error : Type} {tables : TableSnapshot}
+    {read : InputRegistration → core.result.Result completion.ReaderFrontier Error}
+    {input : Option InputRegistration}
+    (atInput : RuntimeCompletion.RegisteredInputAt read input (.Ok .Empty))
+    (physical : ∀ registration ∈ input.toList, read registration = .Ok (readerFrontier tables registration)) :
+    ∃ registration ∈ input.toList, tables.closed registration.source = true ∧ tables.rows registration.source = 0#usize := by
+  cases input with
+  | none => cases atInput
+  | some selected =>
+    obtain ⟨frontier, exactRead, empty⟩ := atInput
+    obtain rfl := core.result.Result.Ok.inj (exactRead.symm.trans (physical selected (by simp)))
+    exact ⟨selected, by simp, empty.1, UScalar.eq_of_val_eq
+      (by simpa [readerFrontier] using empty.2)⟩
+
+/-- A ready ordinary check either has every physical reader at its closed
+frontier or has a physically empty closed input to a conjunction. -/
+theorem registered_ready {Error : Type} {tables : TableSnapshot} {table : Usize}
+    {read : InputRegistration → core.result.Result completion.ReaderFrontier Error}
+    {join : Bool} {left right : completion.InputProgress}
+    (observed : RuntimeCompletion.RegisteredProgressAt read join (tables.inputs table).1
+      (tables.inputs table).2 (.Ok (join, left, right)))
+    (physical : ∀ input ∈ registered tables table, read input = .Ok (readerFrontier tables input))
+    (bounded : ∀ input ∈ registered tables table, (tables.cursor input).val ≤ (tables.rows input.source).val)
+    (ready : RuntimeCompletion.Ready (tables.rowWork table).val join left right) :
+    tables.rowWork table = 0#usize ∧
+      ((∀ input ∈ registered tables table, tables.closed input.source = true ∧ InputCurrent tables input) ∨
+        (join = true ∧ ∃ input ∈ registered tables table,
+          tables.closed input.source = true ∧ tables.rows input.source = 0#usize)) := by
+  obtain ⟨_, leftAt, rightAt⟩ := observed
+  refine ⟨UScalar.eq_of_val_eq (by simpa using ready.1), ?_⟩
+  have leftIn {input} (member : input ∈ (tables.inputs table).1.toList) :
+      input ∈ registered tables table := List.mem_append_left _ member
+  have rightIn {input} (member : input ∈ (tables.inputs table).2.toList) :
+      input ∈ registered tables table := List.mem_append_right _ member
+  rcases ready.2 with ⟨drainedLeft, drainedRight⟩ | ⟨joined, emptyLeft | emptyRight⟩
+  · apply Or.inl
+    intro input registeredInput
+    rcases List.mem_append.mp registeredInput with first | second
+    · exact registered_drained leftAt (fun _ member => physical _ (leftIn member))
+        (fun _ member => bounded _ (leftIn member)) drainedLeft input first
+    · exact registered_drained rightAt (fun _ member => physical _ (rightIn member))
+        (fun _ member => bounded _ (rightIn member)) drainedRight input second
+  · obtain ⟨input, member, closed, empty⟩ :=
+      registered_empty (emptyLeft ▸ leftAt) (fun _ member => physical _ (leftIn member))
+    exact .inr ⟨joined, input, leftIn member, closed, empty⟩
+  · obtain ⟨input, member, closed, empty⟩ :=
+      registered_empty (emptyRight ▸ rightAt) (fun _ member => physical _ (rightIn member))
+    exact .inr ⟨joined, input, rightIn member, closed, empty⟩
+
 private theorem quiet_input_decodes {Error : Type} {tables : TableSnapshot}
     {read : InputRegistration → core.result.Result completion.ReaderFrontier Error}
     {input : Option InputRegistration} {source : Option Usize}

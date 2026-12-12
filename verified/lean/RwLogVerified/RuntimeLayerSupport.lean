@@ -401,9 +401,11 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
       readout.demand (state registered) id = some demand → view.closed (controllerIn tick) id = true →
       ∃ table, (tables (controllerIn tick))[id.val]? = some table ∧ table.demand = demand ∧
         (view.count (controllerIn tick) id).val = table.rows.length ∧
-        RuntimeSnapshot.Owns identify (tables (controllerIn tick)) id.val (demandOf identify table) ∧
-        Saved (plan := live) (M := P.sorts.interp) (demandOf identify table)
-          (fun _ => Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
+        RuntimeSnapshot.Owns identify (tables (controllerIn tick)) id.val (demandOf identify table))
+    (savedRead : ∀ tick id table, view.closed (controllerIn tick) id = true →
+      (tables (controllerIn tick))[id.val]? = some table →
+      Saved (plan := live) (M := P.sorts.interp) (demandOf identify table)
+        (fun _ => Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
     (soundRead : ∀ tick id, view.closed (controllerIn tick) id = true →
       SnapshotSupported (plan := live) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
@@ -448,12 +450,14 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
     retainedRead⟩ := retainedFrame
   have exactUpper := upperId ▸ upperRead.1
   have exactRetained := retainedId ▸ retainedRead.1
-  obtain ⟨upperBuffer, upperStored, upperKeyed, upperCount, upperOwns, upperComplete⟩ :=
+  obtain ⟨upperBuffer, upperStored, upperKeyed, upperCount, upperOwns⟩ :=
     readSealed (built + 1) tested extended dispatched probe.with_call upper upperDemand (by omega)
       upperRegistered exactUpper upperClosed
-  obtain ⟨retainedBuffer, retainedStored, retainedKeyed, count, retainedOwns, retainedComplete⟩ :=
+  obtain ⟨retainedBuffer, retainedStored, retainedKeyed, count, retainedOwns⟩ :=
     readSealed (tested + 1) copied (controllerIn tested) (controllerOut tested) probe.without_calls producer
       retainedDemand (by omega) retainedRegistered exactRetained retainedClosed
+  have upperComplete := savedRead tested upper upperBuffer upperClosed upperStored
+  have retainedComplete := savedRead copied producer retainedBuffer retainedClosed retainedStored
   have upperKey : upperBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=
     (congrArg (·.key) upperKeyed).trans (upperGround.trans (rootUnkeyed _ _ _ _ _ upperWatch upperRootAt))
   have retainedKey : retainedBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=
@@ -481,32 +485,5 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
     closing ownedCopy copying queued liveSource _ sound grows (arena (controllerIn copied)) names retainedBuffer.rows
     captured exactSource (publicationRuns copied producer limit retainedBuffer copying retainedClosed retainedStored)
   exact ⟨final, by omega, sealed, report⟩
-
-/-- A source-final layer has an empty physical upper table in a snapshot
-supported by the same native publication trace under universal guards. -/
-theorem final_upper_buffer_empty
-    (source : alloc.vec.Vec GraphOpenCalls.Instruction) (root : Usize)
-    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph)
-    (P : Program) (q : Rel) (compiled : (GraphProgramDriver.decodePlan source root roots term P.sorts).SourceAt P q)
-    (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
-    (depth : Nat)
-    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true)
-    {nodes : List GraphOpenCalls.Instruction} {index : Usize} {count : Nat}
-    {before after : rwlog_graph.open_calls.CompletionLayers} {probe : rwlog_graph.open_calls.CompletionProbe}
-    (ready : GraphCompletionLayers.RecordedLayer term ⊤
-      (GraphCompletionLayers.describedLayers source.val order term raw depth) nodes index root count
-      before after (.Ready probe))
-    {live : DecodedPlan} (reads : GraphLowering.DecodesTape live term nodes)
-    (arena : Slice Node) (names : Nat → Sym) (identify : Usize → GTerm)
-    {tables : List TableRead} {upper : TableRead} {id : Nat} (registered : tables[id]? = some upper)
-    (address : upper.demand.instruction = probe.with_call)
-    (ordered : ∀ row ∈ upper.rows, row.columns.val.Pairwise (fun a b => a.1.val < b.1.val))
-    (supported : SnapshotSupported (plan := live) (M := ⊤) (Observes ⊤ names identify arena tables)) :
-    upper.rows = [] := by
-  apply RuntimeLayerFinite.reference_final_upper_empty source root roots term raw P q compiled order sourceAt
-    depth final ready live reads arena names upper.rows ordered
-  intro σ member
-  obtain ⟨stage, _, derived⟩ := supported (demandOf identify upper) σ ⟨id, upper, registered, rfl, member⟩
-  exact ⟨stage, by simpa [demandOf, address] using derived⟩
 
 end RwLogVerified.RuntimeLayerSupport

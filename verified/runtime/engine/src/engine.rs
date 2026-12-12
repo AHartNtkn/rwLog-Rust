@@ -9,9 +9,9 @@ use rwlog_agenda::candidates::{
 };
 use rwlog_agenda::completion::{
     advance_component, begin_component, build_root, check_table, component_dependencies, copy_root,
-    input_progress, observe_root, query_lifecycle, quiet_inputs, ComponentError, ComponentGraph,
-    ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe, ReaderFrontier,
-    ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
+    observe_root, query_lifecycle, quiet_inputs, registered_progress, ComponentError,
+    ComponentGraph, ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe,
+    ReaderFrontier, ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
     close_notice, consume_active, consume_payload, register_active, seal_active, service_wake,
@@ -774,7 +774,7 @@ impl TableClosure<EngineError> for Engine {
         let table = &self.tables[table];
         let [left, right] = table.inputs.readers();
         let join = matches!(table.inputs, Inputs::Join(_));
-        Ok((join, self.read_progress(left)?, self.read_progress(right)?))
+        registered_progress(self, join, left, right)
     }
 
     fn seal(&mut self, table: usize) -> Result<(), EngineError> {
@@ -1000,18 +1000,6 @@ impl Engine {
             owner,
         )
         .map_err(producer_error)
-    }
-
-    fn read_progress(&self, input: Option<Input>) -> Result<InputProgress, EngineError> {
-        let Some(input) = input else {
-            return Ok(InputProgress::Drained);
-        };
-        let frontier = self.reader_frontier(input)?;
-        Ok(input_progress(
-            frontier.closed,
-            frontier.cursor,
-            frontier.rows,
-        ))
     }
 
     fn seal_table(&mut self, node: usize) -> Result<(), EngineError> {

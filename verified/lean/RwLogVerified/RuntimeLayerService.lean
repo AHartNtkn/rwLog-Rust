@@ -709,12 +709,9 @@ theorem bounded_layers_reach_copy
       have finalEmpty (atFinal : depth = finalDepth) : view.count (state sealed) upper = 0#usize := by
         obtain ⟨rowTable, reads, registered, addr, count, ordered, support⟩ :=
           sealedSnapshot _ _ _ _ _ _ afterWatch registration upperClosed
-        have rowsEmpty := RuntimeLayerFinite.reference_final_upper_empty
+        have rowsEmpty := RuntimeLayerFinite.final_upper_buffer_empty
           source rootInstruction roots term raw P q compiled order sourceAt depth (atFinal.symm ▸ final)
-          recorded (live (state sealed)) reads (arena (state sealed)) names rowTable.rows ordered (fun σ member => by
-            obtain ⟨stage, _, derived⟩ := support (demandOf identify rowTable) σ
-              ⟨upper.val, rowTable, registered, rfl, member⟩
-            exact ⟨stage, by simpa [demandOf, addr] using derived⟩)
+          recorded reads (arena (state sealed)) names identify registered addr ordered support
         exact UScalar.eq_of_val_eq (by simpa [rowsEmpty] using count)
       by_cases empty : view.count (state sealed) upper = 0#usize
       · rw [ite_eq_left empty] at next
@@ -770,5 +767,65 @@ theorem bounded_layers_reach_copy
         exact smaller _ nearer (depth + 1) (checkedAt + 1) rfl (by omega)
           (by omega) rebuilding nextPending nextFrame
   exact finish (distance 0) 0 start rfl (Nat.zero_le _) le_rfl building queued initial
+
+/-- A halted pinned evaluator fixes a finite bound for the live root's
+layer watches. The controller either sees ordinary root closure or starts
+Copy at a depth no greater than the first pinned final round. -/
+theorem reference_termination_reaches_copy
+    {State Work Registration : Type} {view : Effects State}
+    {readout : RegistrationReadout State Registration}
+    {state running controllerIn controllerOut : Nat → State} {phase : State → RootPhase}
+    {layers : State → open_calls.CompletionLayers} {tape : State → List Instruction}
+    {rootTable rootInstruction : Usize} {checked : Nat → Prop}
+    {waiting : Nat → List Work} {offered : Nat → Option Work} {build copy : Work}
+    (source : alloc.vec.Vec Instruction)
+    (order : GraphLowering.Postorder source.val) (roots : GraphSpanDriver.Roots)
+    (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan source rootInstruction roots term P.sorts).SourceAt P q)
+    (sourceAt : SourceTape term raw source.val)
+    (terminates : Epoch1.Reference.Terminates (Epoch1.ofProgram P) (Epoch1.ofRel q))
+    (start : Nat) (building : phase (state start) = .Build) (queued : build ∈ waiting start)
+    (initial : ∀ M, DescribedStateAt source.val order term raw M 0 (tape (state start)) (layers (state start)))
+    (runBuild : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      BuildRun view readout state running phase layers tape rootTable rootInstruction
+        source.val order term raw waiting offered build)
+    (runWatch : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting build copy)
+    (live : State → DecodedPlan) (arena : State → Slice Node) (tables : State → List TableRead)
+    (names : Nat → Sym) (identify : Usize → GTerm)
+    (sealedRead : ∀ stage sealed extended dispatched instruction table demand, stage ≤ sealed →
+      InstalledWatch readout extended dispatched (state stage) rootTable instruction table →
+      readout.demand (state stage) table = some demand → view.closed (state sealed) table = true →
+      ∃ upper : TableRead, GraphLowering.DecodesTape (live (state sealed)) term (tape extended) ∧
+        (tables (state sealed))[table.val]? = some upper ∧ upper.demand = demand ∧
+        (view.count (state sealed) table).val = upper.rows.length ∧
+        (∀ row ∈ upper.rows, row.columns.val.Pairwise (fun a b => a.1.val < b.1.val)) ∧
+        SnapshotSupported (plan := live (state sealed)) (M := ⊤)
+          (Observes ⊤ names identify (arena (state sealed)) (tables (state sealed)))) :
+    ∃ finalDepth, Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) finalDepth = true ∧
+      (∀ earlier < finalDepth, Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) earlier = false) ∧
+      ((∃ tick, start ≤ tick ∧ view.closed (state tick) rootTable = true) ∨
+        CopyStartsBy view readout state controllerIn controllerOut phase tape rootTable rootInstruction
+          source.val order term raw waiting copy start finalDepth) := by
+  classical
+  have terminatesCurrent := (EpochTrace.terminates_iff_reference P q).mp terminates
+  have finalExists := EpochTrace.terminates_iff_finalRound.mp terminatesCurrent
+  let finalDepth := Nat.find finalExists
+  have final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) finalDepth = true := by
+    rw [EpochTrace.roundFinal_eq]
+    exact Nat.find_spec finalExists
+  refine ⟨finalDepth, final, fun earlier prior => ?_, ?_⟩
+  · rw [EpochTrace.roundFinal_eq]
+    simpa using Nat.find_min finalExists prior
+  · apply bounded_layers_reach_copy source order roots P q compiled sourceAt finalDepth final start building
+      queued initial runBuild runWatch live arena tables names identify
+    intro stage sealed extended dispatched instruction table since installed closed
+    have watch := installed
+    obtain ⟨reader, demand, _, atSource, _, atInstruction, _, _, readAfter⟩ := installed
+    have atDemand := atSource ▸ readAfter.1
+    obtain ⟨upper, decodes, rowAt, sameDemand, amount, ordered, supported⟩ :=
+      sealedRead stage sealed extended dispatched instruction table demand since watch atDemand closed
+    exact ⟨upper, decodes, rowAt, (congrArg (·.instruction) sameDemand).trans atInstruction,
+      amount, ordered, supported⟩
 
 end RwLogVerified.RuntimeLayerService

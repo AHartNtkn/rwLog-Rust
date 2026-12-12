@@ -58,6 +58,35 @@ pub trait ReaderFrontiers<Error> {
     fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, Error>;
 }
 
+fn registered_input<Host: ReaderFrontiers<Error>, Error>(
+    host: &Host,
+    input: Option<Input>,
+) -> Result<InputProgress, Error> {
+    let Some(input) = input else {
+        return Ok(InputProgress::Drained);
+    };
+    let frontier = host.reader_frontier(input)?;
+    Ok(input_progress(
+        frontier.closed,
+        frontier.cursor,
+        frontier.rows,
+    ))
+}
+
+/// Read the two registered consumers used by the ordinary closure check.
+pub fn registered_progress<Host: ReaderFrontiers<Error>, Error>(
+    host: &Host,
+    join: bool,
+    left: Option<Input>,
+    right: Option<Input>,
+) -> Result<(bool, InputProgress, InputProgress), Error> {
+    Ok((
+        join,
+        registered_input(host, left)?,
+        registered_input(host, right)?,
+    ))
+}
+
 fn quiet_input<Host: ReaderFrontiers<Error>, Error>(
     host: &Host,
     input: Option<Input>,

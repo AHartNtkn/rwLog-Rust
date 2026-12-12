@@ -1,5 +1,11 @@
 import RwLogVerified
 
+/-- info: 'RwLogVerified.RuntimeCompletion.registered_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.registered_progress_spec
+
+/-- info: 'RwLogVerified.RuntimeCompletion.ClosureStep.ordinary_seal_event' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.ClosureStep.ordinary_seal_event
+
 /-- info: 'RwLogVerified.RuntimeCompletion.check_table_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.check_table_spec
 
@@ -44,6 +50,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact
+
+/-- info: 'RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy
 
 /-- info: 'RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy
@@ -275,6 +284,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeComponent.quiet_read_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.quiet_read_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.registered_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.registered_ready
 
 /-- info: 'RwLogVerified.RuntimeComponent.sealed_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.sealed_component_spec
@@ -510,8 +522,8 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copied_layer_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_layer_saved
 
-/-- info: 'RwLogVerified.RuntimeLayerSupport.final_upper_buffer_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.final_upper_buffer_empty
+/-- info: 'RwLogVerified.RuntimeLayerFinite.final_upper_buffer_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.final_upper_buffer_empty
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains
@@ -833,6 +845,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.domain_progress_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.domain_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.sealed_tables_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.sealed_tables_saved
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report

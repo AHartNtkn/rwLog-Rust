@@ -54,6 +54,76 @@ theorem can_close_spec (pending : Usize) (join : Bool) (left right : InputProgre
 
 open completion (Input ReaderFrontier ReaderFrontiers)
 
+def RegisteredInputAt {Error : Type} (read : Input → core.result.Result ReaderFrontier Error)
+    (input : Option Input) : core.result.Result InputProgress Error → Prop
+  | .Ok progress =>
+    match input with
+    | none => progress = .Drained
+    | some selected => ∃ frontier, read selected = .Ok frontier ∧
+      ProgressAt frontier.closed frontier.cursor.val frontier.rows.val progress
+  | .Err error => ∃ selected, input = some selected ∧ read selected = .Err error
+
+def RegisteredProgressAt {Error : Type} (read : Input → core.result.Result ReaderFrontier Error)
+    (join : Bool) (left right : Option Input) : core.result.Result (Bool × InputProgress × InputProgress) Error → Prop
+  | .Ok (joined, leftProgress, rightProgress) =>
+    joined = join ∧ RegisteredInputAt read left (.Ok leftProgress) ∧ RegisteredInputAt read right (.Ok rightProgress)
+  | .Err error => RegisteredInputAt read left (.Err error) ∨
+    ∃ leftProgress, RegisteredInputAt read left (.Ok leftProgress) ∧ RegisteredInputAt read right (.Err error)
+
+private theorem registered_input_spec {Host Error : Type} (native : ReaderFrontiers Host Error)
+    (host : Host) (read : Input → core.result.Result ReaderFrontier Error)
+    (law : ∀ input, native.reader_frontier host input ⦃ out => out = read input ⦄) (input : Option Input) :
+    completion.registered_input native host input ⦃ out => RegisteredInputAt read input out ⦄ := by
+  unfold completion.registered_input
+  cases input with
+  | none => exact (WP.spec_ok _).mpr rfl
+  | some selected =>
+    refine WP.spec_bind (law selected) ?_
+    intro returned exactRead
+    change Std.bind _ _ ⦃ _ => _ ⦄
+    cases returned with
+    | Err error =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
+      exact ⟨selected, rfl, exactRead.symm⟩
+    | Ok frontier =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      step with input_progress_spec frontier.closed frontier.cursor frontier.rows as ⟨progress, atFrontier⟩
+      exact ⟨frontier, exactRead.symm, atFrontier⟩
+
+/-- Ordinary closure reads the two installed cursors and preserves their
+order. An absent input contributes the drained state without a table read. -/
+theorem registered_progress_spec {Host Error : Type} (native : ReaderFrontiers Host Error)
+    (host : Host) (read : Input → core.result.Result ReaderFrontier Error)
+    (law : ∀ input, native.reader_frontier host input ⦃ out => out = read input ⦄)
+    (join : Bool) (left right : Option Input) :
+    completion.registered_progress native host join left right ⦃ out =>
+      RegisteredProgressAt read join left right out ⦄ := by
+  unfold completion.registered_progress
+  refine WP.spec_bind (registered_input_spec native host read law left) ?_
+  intro leftResult first
+  change Std.bind _ _ ⦃ _ => _ ⦄
+  cases leftResult with
+  | Err error =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
+    exact .inl first
+  | Ok leftProgress =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    refine WP.spec_bind (registered_input_spec native host read law right) ?_
+    intro rightResult second
+    change Std.bind _ _ ⦃ _ => _ ⦄
+    cases rightResult with
+    | Err error =>
+      simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
+      exact .inr ⟨leftProgress, first, second⟩
+    | Ok rightProgress =>
+      simp only [Std.bind_ok, WP.spec_ok]
+      exact ⟨rfl, first, second⟩
+
 private def AtFrontier (frontier : ReaderFrontier) : Prop :=
   frontier.cursor = frontier.rows ∧ (frontier.closed = true ∨ frontier.row_work = 0#usize)
 
@@ -469,6 +539,37 @@ theorem ClosureStep.seals_ready {S Error : Type} {view : ClosureView S Error}
       injection sameInputs with sameLeft sameRight
       subst_vars
       exact False.elim (notReady closeReady)
+
+/-- A transition from open to closed in an ordinary check records the
+input states and the exact readiness decision that invoked the seal. -/
+theorem ClosureStep.ordinary_seal_event {S Error : Type} {view : ClosureView S Error}
+    {before after : S} {table : Usize} {result : core.result.Result Unit Error}
+    (decision : ClosureStep view before table result after)
+    (openBefore : view.sealed before table = .Ok false)
+    (ordinary : ∀ choice observed, view.observeRoot before table choice observed →
+      choice = .Ok false ∧ view.sealed observed table = .Ok false)
+    (resumesOpen : ∀ observed instruction, view.resume observed table instruction result after →
+      view.sealed observed table = .Ok false → view.sealed after table = .Ok false)
+    (requestsOpen : ∀ observed, view.component observed table result after →
+      view.sealed observed table = .Ok false → view.sealed after table = .Ok false)
+    (closedAfter : view.sealed after table = .Ok true) :
+    ∃ observed join left right, view.observeRoot before table (.Ok false) observed ∧
+      view.localProbe observed table = .Ok none ∧ view.inputs observed table = .Ok (join, left, right) ∧
+      Ready (view.pending observed table).val join left right ∧ view.sealTable observed table result after := by
+  cases decision with
+  | sealedFailed read => simp [openBefore] at read
+  | alreadySealed => simp [openBefore] at closedAfter
+  | rootFailed _ seen => cases (ordinary _ _ seen).1
+  | rootOwns _ seen => cases (ordinary _ _ seen).1
+  | @localCheck observed result after _ seen localCheck =>
+    have stillOpen := (ordinary _ _ seen).2
+    cases localCheck with
+    | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ =>
+      simp [stillOpen] at closedAfter
+    | resume _ _ _ effect => simp [resumesOpen observed _ effect stillOpen] at closedAfter
+    | component _ _ _ _ requested => simp [requestsOpen observed requested stillOpen] at closedAfter
+    | sealedReady withoutProbe inputs ready sealed =>
+      exact ⟨observed, _, _, _, seen, withoutProbe, inputs, ready, sealed⟩
 
 theorem check_table_seals_ready {S Error : Type} {host : completion.TableClosure S Error}
     {view : ClosureView S Error} {valid : S → Prop} (laws : ClosureLaws host view valid)

@@ -211,6 +211,49 @@ theorem meaning_stable {M : Interp} {names : Nat → Sym}
   unfold meaning
   rw [same]
 
+/-- Exactness is established at the transition that seals a table.
+Later snapshots use the same table buffer in an extended arena, so a
+watch of an already sealed table inherits its saved relation. -/
+theorem sealed_tables_saved {plan : DecodedPlan} {M : Interp}
+    (names : Nat → Sym) (identify : Usize → GTerm)
+    (arena : Nat → Slice Node) (tables : Nat → List TableRead) (closed : Nat → Usize → Bool)
+    (openInitially : ∀ id, closed 0 id = false)
+    (frozen : ∀ tick id, closed tick id = true → (tables (tick + 1))[id.val]? = (tables tick)[id.val]?)
+    (arenaAppends : ∀ tick, RwLogAnswers.PrefixAt (arena tick) (arena (tick + 1)))
+    (captured : ∀ tick id table, (tables tick)[id.val]? = some table → closed tick id = true →
+      ∀ row ∈ table.rows, Captured (arena tick) names row)
+    (unique : ∀ tick (id : Usize) table, (tables tick)[id.val]? = some table →
+      Owns identify (tables tick) id.val (demandOf identify table))
+    (newSeal : ∀ tick id table, closed tick id = false → closed (tick + 1) id = true →
+      (tables (tick + 1))[id.val]? = some table →
+      (∀ source retained, closed tick source = true → (tables tick)[source.val]? = some retained →
+        Saved (plan := plan) (M := M) (demandOf identify retained)
+          (fun _ => Observes M names identify (arena tick) (tables tick))) →
+      ∀ depth σ, Allowed plan M (demandOf identify table) depth σ →
+        Observes M names identify (arena (tick + 1)) (tables (tick + 1)) (demandOf identify table) σ) :
+    ∀ tick id table, closed tick id = true → (tables tick)[id.val]? = some table →
+      Saved (plan := plan) (M := M) (demandOf identify table)
+        (fun _ => Observes M names identify (arena tick) (tables tick)) := by
+  intro tick
+  induction tick with
+  | zero =>
+    intro id table closedNow _
+    rw [openInitially] at closedNow
+    cases closedNow
+  | succ tick earlier =>
+    intro id table closedNow stored
+    cases before : closed tick id with
+    | false =>
+      exact ⟨0, newSeal tick id table before closedNow stored earlier⟩
+    | true =>
+      have prior := (frozen tick id before).symm.trans stored
+      obtain ⟨_, saved⟩ := earlier id table before prior
+      refine ⟨0, fun depth σ allowed => ?_⟩
+      obtain ⟨row, retained, meaningAt⟩ :=
+        (observe_selected prior (unique tick id table prior) σ).mpr (saved depth σ allowed)
+      exact ⟨id.val, table, stored, rfl, row, retained,
+        (meaning_stable (arenaAppends tick) (captured tick id table prior before row retained) σ).mp meaningAt⟩
+
 /-- Growth of an unrelated term DAG preserves the meaning of every
 captured row. The table buffers need no copy or revalidation. -/
 theorem observe_arena_stable {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
