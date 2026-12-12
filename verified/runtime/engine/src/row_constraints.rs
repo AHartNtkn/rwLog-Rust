@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
-use rwlog_sorts::filter::{self, Cursor, FilterStep, GuardPoll, GuardStep};
+use rwlog_sorts::filter::{self, CheckedRow, Cursor, GuardPoll, GuardStep, VecGuards};
 use rwlog_sorts::grouping::GroupingError;
 use rwlog_sorts::projection::{self, ProjectStep, Projection, UnaryGuard};
 use rwlog_term::{unary_local, TermId};
@@ -110,25 +110,24 @@ impl Check {
             current: &mut self.current,
             states,
         };
-        match filter::step(&mut self.cursor, &mut self.row.constraints, &mut poll)? {
-            FilterStep::Pending => Ok(ReductionStep::Pending(RowReduction {
+        match filter::check_row::<VecGuards, _, _>(
+            &mut self.cursor,
+            &mut self.row.constraints,
+            &mut poll,
+            self.row.width,
+            self.row.visible_width,
+        )? {
+            CheckedRow::Pending => Ok(ReductionStep::Pending(RowReduction {
                 phase: Phase::Check(self),
             })),
-            FilterStep::Refuted => Ok(ReductionStep::Ready(None)),
-            FilterStep::Done(kept) => {
-                self.row.constraints.truncate(kept);
-                if self.row.width == self.row.visible_width {
-                    Ok(ReductionStep::Ready(Some(self.row)))
-                } else if self.row.constraints.is_empty() {
-                    Ok(ReductionStep::Ready(Some(
-                        self.row.project_visible(Vec::new()),
-                    )))
-                } else {
-                    Ok(ReductionStep::Pending(RowReduction {
-                        phase: Phase::Project(Project::new(self.row)),
-                    }))
-                }
-            }
+            CheckedRow::Refuted => Ok(ReductionStep::Ready(None)),
+            CheckedRow::Retain => Ok(ReductionStep::Ready(Some(self.row))),
+            CheckedRow::Visible => Ok(ReductionStep::Ready(Some(
+                self.row.project_visible(Vec::new()),
+            ))),
+            CheckedRow::Project => Ok(ReductionStep::Pending(RowReduction {
+                phase: Phase::Project(Project::new(self.row)),
+            })),
         }
     }
 }

@@ -52,6 +52,24 @@ inductive filter.FilterStep where
 | Done : Std.Usize → filter.FilterStep
 | Refuted : filter.FilterStep
 
+/-- Trait declaration: [rwlog_sorts::filter::GuardBuffer]
+    Source: 'sorts/src/filter.rs', lines 26:0-28:1
+    Visibility: public -/
+structure filter.GuardBuffer (Self : Type _) where
+  truncate : alloc.vec.Vec Std.Usize → Std.Usize → Result (alloc.vec.Vec
+    Std.Usize)
+
+/-- [rwlog_sorts::filter::CheckedRow]
+    Source: 'sorts/src/filter.rs', lines 38:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive filter.CheckedRow where
+| Pending : filter.CheckedRow
+| Refuted : filter.CheckedRow
+| Retain : filter.CheckedRow
+| Visible : filter.CheckedRow
+| Project : filter.CheckedRow
+
 /-- [rwlog_sorts::grouping::Group]
     Source: 'sorts/src/grouping.rs', lines 5:0-8:1
     Visibility: public -/

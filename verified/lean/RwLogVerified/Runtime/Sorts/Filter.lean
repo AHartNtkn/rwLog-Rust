@@ -10,6 +10,7 @@ open Aeneas Aeneas.Std Result RwLog rwlog_sorts
 namespace RwLogVerified.Runtime.Sorts.Filter
 
 open Runtime.Guard (Exact)
+open alloc.vec (Vec)
 
 def Holds (source : Sorts) (termAt : Usize → Pat) (subst : Nat → GTerm) (ids : List Usize) : Prop :=
   ∀ id ∈ ids, source.Holds ((termAt id).bind subst)
@@ -313,5 +314,66 @@ theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (sour
     | Refuted =>
       rintro external ⟨witness, _, valid⟩
       exact checked witness ((holds_mapped source termAt witness original).mpr valid)
+
+private def SameRow (source : Sorts) (termAt : Usize → Pat) (columns : List RwLogAnswers.Column)
+    (before after : List Usize) : Prop :=
+  ∀ external, (⟨columns, after.map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
+    (⟨columns, before.map termAt⟩ : RwLogAnswers.Row).Valid source external
+
+def CheckedRowAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
+    {termAt : Usize → Pat} (probe : Probe native source termAt) (original : List Usize)
+    (cursor : filter.Cursor) (poller : P) (columns : List RwLogAnswers.Column) (width visible : Usize)
+    (out : core.result.Result filter.CheckedRow Error × filter.Cursor × Vec Usize × P) : Prop :=
+  match out.1 with
+  | .Err _ => True
+  | .Ok .Pending =>
+    ResultAt probe original cursor poller (.Ok .Pending, out.2.1, out.2.2.1.slice, out.2.2.2)
+  | .Ok .Refuted => ∀ external, ¬ (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
+  | .Ok .Retain => width = visible ∧ SameRow source termAt columns original out.2.2.1.val
+  | .Ok .Visible => width ≠ visible ∧ out.2.2.1.val = [] ∧ SameRow source termAt columns original out.2.2.1.val
+  | .Ok .Project => width ≠ visible ∧ out.2.2.1.val ≠ [] ∧ SameRow source termAt columns original out.2.2.1.val
+
+/-- The reducer uses the native filter's actual compacted vector. It checks
+the visible width and whether any retained guards still need projection. -/
+theorem check_row_spec {P Error Buffer : Type} (buffer : filter.GuardBuffer Buffer)
+    (trim : ∀ (guards : Vec Usize) kept, buffer.truncate guards kept ⦃ after =>
+      after.val = guards.val.take kept.val ⦄)
+    (native : filter.GuardPoll P Error) (source : Sorts)
+    (termAt : Usize → Pat) (probe : Probe native source termAt) (original : List Usize)
+    (cursor : filter.Cursor) (guards : Vec Usize) (poller : P) (columns : List RwLogAnswers.Column)
+    (width visible : Usize)
+    (scan : ScanAt source termAt original cursor guards.val)
+    (active : ProbeAt probe poller cursor guards.val) :
+    filter.check_row buffer native cursor guards poller width visible ⦃ out =>
+      CheckedRowAt probe original cursor poller columns width visible out ⦄ := by
+  unfold filter.check_row
+  simp only [Vec.deref_mut, lift, Std.bind_ok]
+  step with step_row_spec native source termAt probe original cursor guards.slice poller scan active columns
+    as ⟨result, next, remaining, p, checked⟩
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, CheckedRowAt]
+  | Ok result =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    cases result with
+    | Pending => exact (WP.spec_ok _).mpr checked
+    | Refuted => exact (WP.spec_ok _).mpr checked
+    | Done kept =>
+      step with trim ⟨remaining⟩ kept as ⟨retained, trimmed⟩
+      have equivalent : SameRow source termAt columns original retained.val := by
+        rw [trimmed]
+        exact checked
+      split
+      · rename_i sameWidth
+        exact (WP.spec_ok _).mpr ⟨sameWidth, equivalent⟩
+      · rename_i hidden
+        step with Vec.is_empty.spec retained as ⟨empty, tested⟩
+        cases empty
+        · have nonempty : retained.val ≠ [] := by simpa [Vec.length] using tested.symm
+          exact (WP.spec_ok _).mpr ⟨hidden, nonempty, equivalent⟩
+        · have noGuards : retained.val = [] := List.length_eq_zero_iff.mp (by
+            simpa [Vec.length] using tested.symm)
+          exact (WP.spec_ok _).mpr ⟨hidden, noGuards, equivalent⟩
 
 end RwLogVerified.Runtime.Sorts.Filter

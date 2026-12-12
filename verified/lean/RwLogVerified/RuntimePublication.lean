@@ -2,6 +2,7 @@ import RwLog.Runtime.ScopedPublication
 import RwLogAnswers.ScopeAssembly
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeFairDelivery
+import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimePublicationKey
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimeRelay
@@ -461,14 +462,61 @@ open rwlog_answers.assemble (PortMap Reserve)
 open RwLogAnswers.ScopeAssembly (Position Compiled firstPosition)
 open RwLogAnswers.JoinAssembly (NativeDraft)
 
-/-- A successful Map dispatch either retains the returned assembly cursor
+private abbrev AssemblyStep (Pos : Type) :=
+  Pos → NativeDraft → Result (core.result.Result Bool rwlog_answers.AnswerError × Pos × NativeDraft)
+
+/-- A successful assembly dispatch either retains the returned cursor
 or queues the draft handed to the common solver. -/
-def MapServiceAt {Space Work : Type} (storage : Reserve Space) (row : Answer) (route : PortMap)
-    (mapTicket : Position → NativeDraft → Work) (solveTicket : NativeDraft → Work)
-    (pending : Nat → List Work) (tick : Nat) (position : Position) (draft : NativeDraft) : Prop :=
-  ∃ done after updated,
-    rwlog_answers.assemble.map storage row route position draft = .ok (.Ok done, after, updated) ∧
-    (if done then solveTicket updated else mapTicket after updated) ∈ pending (tick + 1)
+def AssemblyServiceAt {Pos Work : Type} (assemble : AssemblyStep Pos)
+    (ticket : Pos → NativeDraft → Work) (solveTicket : NativeDraft → Work)
+    (pending : Nat → List Work) (tick : Nat) (position : Pos) (draft : NativeDraft) : Prop :=
+  ∃ done after updated, assemble position draft = .ok (.Ok done, after, updated) ∧
+    (if done then solveTicket updated else ticket after updated) ∈ pending (tick + 1)
+
+private theorem assembly_submitted_at_drain {Pos Work : Type} {assemble : AssemblyStep Pos}
+    {compiled : Pos → NativeDraft → NativeDraft → Prop}
+    (done : ∀ {position after draft updated}, assemble position draft = .ok (.Ok true, after, updated) →
+      compiled position draft updated)
+    (next : ∀ {position after draft updated ready}, assemble position draft = .ok (.Ok false, after, updated) →
+      compiled after updated ready → compiled position draft ready)
+    {first : Pos} {initial : NativeDraft}
+    {ticket : Pos → NativeDraft → Work} {solveTicket : NativeDraft → Work}
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {start final : Nat} (time : start ≤ final)
+    (queued : ticket first initial ∈ (waiting start).map (·.work))
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (service : ∀ tick position draft, start ≤ tick → tick < final →
+      offered tick = some (ticket position draft) →
+      AssemblyServiceAt assemble ticket solveTicket (fun tick => (waiting tick).map (·.work)) tick position draft)
+    (owner : Work → Option Usize) (target : Usize)
+    (owns : ∀ position draft, owner (ticket position draft) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
+    ∃ tick, start < tick ∧ tick ≤ final ∧ ∃ ready,
+      compiled first initial ready ∧ solveTicket ready ∈ (waiting tick).map (·.work) := by
+  let tracked : Work → Prop := fun job => ∃ position draft, job = ticket position draft ∧
+    ∀ ready, compiled position draft ready →
+      compiled first initial ready
+  let submitted : Nat → Prop := fun bound => ∃ tick, start < tick ∧ tick ≤ bound ∧ ∃ ready,
+    compiled first initial ready ∧
+    solveTicket ready ∈ (waiting tick).map (·.work)
+  refine tracked_at_drain (tracked := tracked) (accepted := submitted) time
+    ⟨_, queued, first, initial, rfl, fun _ exactDraft => exactDraft⟩ fifo ?_ ?_ ?_
+  · rintro tick afterStart before job offeredJob ⟨position, draft, rfl, compiledPrefix⟩
+    obtain ⟨finished, after, updated, stepped, successor⟩ :=
+      service tick position draft afterStart before offeredJob
+    cases finished with
+    | false =>
+      refine Or.inr ⟨ticket after updated, successor, after, updated, rfl, ?_⟩
+      exact fun ready tail => compiledPrefix ready (next stepped tail)
+    | true =>
+      exact Or.inl ⟨tick + 1, by omega, Nat.le_refl _, updated, compiledPrefix updated (done stepped), successor⟩
+  · rintro tick _ ⟨atTick, since, bound, retained⟩
+    exact ⟨atTick, since, Nat.le_succ_of_le bound, retained⟩
+  · rintro _ present ⟨position, draft, rfl, _⟩
+    exact owned_absent owner target idle (owns position draft) present
+
+abbrev MapServiceAt {Space Work : Type} (storage : Reserve Space) (row : Answer) (route : PortMap) :=
+  AssemblyServiceAt (Work := Work) (rwlog_answers.assemble.map storage row route)
 
 /-- A scope assembly started by delivery has submitted its actual completed
 draft by a boundary with no work owned by its destination. -/
@@ -489,27 +537,7 @@ theorem scope_assembly_at_drain {Space Work : Type} {storage : Reserve Space}
     ∃ tick, start < tick ∧ tick ≤ final ∧ ∃ ready,
       Compiled storage row route firstPosition initial ready ∧
       solveTicket ready ∈ (waiting tick).map (·.work) := by
-  let tracked : Work → Prop := fun job => ∃ position draft, job = mapTicket position draft ∧
-    ∀ ready, Compiled storage row route position draft ready →
-      Compiled storage row route firstPosition initial ready
-  let submitted : Nat → Prop := fun bound => ∃ tick, start < tick ∧ tick ≤ bound ∧ ∃ ready,
-    Compiled storage row route firstPosition initial ready ∧
-    solveTicket ready ∈ (waiting tick).map (·.work)
-  refine tracked_at_drain (tracked := tracked) (accepted := submitted) time
-    ⟨_, queued, firstPosition, initial, rfl, fun _ exactDraft => exactDraft⟩ fifo ?_ ?_ ?_
-  · rintro tick afterStart before job offeredJob ⟨position, draft, rfl, compiledPrefix⟩
-    obtain ⟨done, after, updated, stepped, successor⟩ :=
-      service tick position draft afterStart before offeredJob
-    cases done with
-    | false =>
-      refine Or.inr ⟨mapTicket after updated, successor, after, updated, rfl, ?_⟩
-      exact fun ready tail => compiledPrefix ready (.next stepped tail)
-    | true =>
-      exact Or.inl ⟨tick + 1, by omega, Nat.le_refl _, updated, compiledPrefix updated (.done stepped), successor⟩
-  · rintro tick _ ⟨atTick, since, bound, retained⟩
-    exact ⟨atTick, since, Nat.le_succ_of_le bound, retained⟩
-  · rintro _ present ⟨position, draft, rfl, _⟩
-    exact owned_absent owner target idle (owns position draft) present
+  exact assembly_submitted_at_drain Compiled.done Compiled.next time queued fifo service owner target owns idle
 
 def scopedConsumer (target : Usize) : PortMap → delivery.Consumer
   | .Hide count => .Hide target count
@@ -731,14 +759,86 @@ theorem ScopedPublicationRun.covers_at_drain {Work : Type}
     (fun atTick path phase before offeredJob => run.publishService atTick row path phase before offeredJob)
     grows (fun path phase => owned_absent owner target idle (run.publishes row path phase)) covers
 
+open RwLogAnswers.JoinAssembly (InputsAt decodedDraft)
+
+/-- From the Transport restriction callback, follow the join with the
+actual installed key row until its surviving result reaches reduction. -/
+theorem ScopedPublicationRun.restriction_seeds_at_drain {Space S Reg Matching Read Work : Type}
+    {storage : Reserve Space} (reserves : Reserves storage)
+    {key : Key} {left right : Answer}
+    (built : rwlog_answers.assemble.restriction storage key.first key.second = .ok (.Ok right))
+    {initial : NativeDraft}
+    (empty : initial.terms.columns.val = [] ∧ initial.equations.val = [] ∧
+      initial.terms.constraints.val = [])
+    (lhs : RwLogAnswers.Row) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (inputs : InputsAt left right lhs (inputRow right term) term)
+    (ground : ∀ cell ∈ RuntimeDemand.cells key, ∀ witness : Assignment,
+      (term (RwLogAnswers.ScopeAssembly.localView cell.2)).bind witness = identify cell.2)
+    (native : DraftSolver S Reg Matching Read Answer)
+    (model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer)
+    (interp : Interp) (law : RwLogAnswers.SolveFlow.SolverAtInterp native model interp)
+    {state : Nat → S} {joinTicket : RwLogAnswers.JoinSelect.Position → NativeDraft → Work}
+    {solveTicket : NativeDraft → SolvePhase Reg Matching Read → Work}
+    (beginSolve : NativeDraft → SolvePhase Reg Matching Read)
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {ready : Nat → S → Option Answer → Prop} {event final : Nat} (beforeSeal : event < final)
+    (queued : joinTicket RwLogAnswers.JoinAssembly.firstPosition initial ∈ (waiting (event + 1)).map (·.work))
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (joins : ∀ tick position draft, event < tick → tick < final →
+      offered tick = some (joinTicket position draft) →
+      AssemblyServiceAt (rwlog_answers.assemble.join storage left right) joinTicket
+        (fun draft => solveTicket draft (beginSolve draft))
+        (fun tick => (waiting tick).map (·.work)) tick position draft)
+    (solves : ∀ tick draft phase, event < tick → tick < final →
+      RwLogAnswers.JoinAssembly.Compiled storage left right RwLogAnswers.JoinAssembly.firstPosition initial draft →
+      offered tick = some (solveTicket draft phase) →
+      SolveServiceAt native (state tick) (solveTicket draft) (fun tick => (waiting tick).map (·.work)) ready tick phase ∧
+      RwLogAnswers.SolveFlow.PhaseAt model (decodedDraft term draft) (state tick) phase)
+    {owner : Work → Option Usize} {target : Usize} {external : Assignment}
+    {observed : Nat → Set Assignment}
+    (valid : lhs.ValidInterp interp external)
+    (keyed : DemandSemantics.Holds (decodeBindings identify key) external)
+    (run : ScopedPublicationRun waiting offered owner target final external observed)
+    (reduces : ∀ tick after row, event < tick → tick < final → ready tick after (some row) →
+      (model.decode after row).ValidInterp interp external →
+      ScopedPublicationQueued run.ticket ((waiting (tick + 1)).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting (tick + 1)).map (·.work), run.tracked job)
+    (ownsJoin : ∀ position draft, owner (joinTicket position draft) = some target)
+    (ownsSolve : ∀ draft phase, owner (solveTicket draft phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
+    ∃ tick, event < tick ∧ tick ≤ final ∧
+      (ScopedPublicationQueued run.ticket ((waiting tick).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting tick).map (·.work), run.tracked job) := by
+  have rightSpec := RuntimeKeyRestriction.restriction_spec storage reserves key.first key.second
+  rw [built, WP.spec_ok] at rightSpec
+  obtain ⟨assembledAt, afterEvent, byFinal, draft, compiled, assembled⟩ :=
+    assembly_submitted_at_drain RwLogAnswers.JoinAssembly.Compiled.done RwLogAnswers.JoinAssembly.Compiled.next
+      (show event + 1 ≤ final by omega) queued fifo
+      (fun tick position draft since before atHead => joins tick position draft (by omega) before atHead)
+      owner target ownsJoin idle
+  have live tick phase (since : assembledAt ≤ tick) (before : tick < final)
+      (atHead : offered tick = some (solveTicket draft phase)) :=
+    solves tick draft phase (by omega) before compiled atHead
+  obtain ⟨tick, since, before, phase, after, value, atHead, stepped, handedOff⟩ :=
+    solve_value_at_drain byFinal assembled fifo (fun tick phase since before atHead =>
+      (live tick phase since before atHead).1) owner target (ownsSolve draft) idle
+  have meaning := RuntimeKeyRestriction.ready_restricted reserves (rightSpec right rfl) compiled
+    empty lhs term identify inputs ground native model interp law (live tick phase since before atHead).2 .start
+  rw [stepped, WP.spec_ok] at meaning
+  have supports := (meaning value rfl external).mpr ⟨valid, keyed⟩
+  cases value with
+  | none => exact False.elim supports
+  | some row =>
+    exact ⟨tick + 1, by omega, by omega, reduces tick after row (by omega) before handedOff supports⟩
+
 def ScopeKeyAt (route : PortMap) (key : DemandSemantics.Bindings) (external : Assignment) : Prop :=
   match route with
   | .Hide _ => True
   | .Transport _ _ => DemandSemantics.Holds key external
 
 /-- Supply the ready receipt from `relayed_scope_solver_handoff`. A
-transported assignment must satisfy the target key. The ready callback
-provides the first restriction, reduction or publication obligation. -/
+transported assignment must satisfy the target key. Following the ready
+callback through any restriction reaches reduction or publication. -/
 theorem scoped_payload_at_drain {S Reg Matching Read Work : Type}
     {model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer} {interp : Interp}
     {row : Answer} {route : PortMap} {term : NativeView → Pat}
@@ -755,8 +855,9 @@ theorem scoped_payload_at_drain {S Reg Matching Read Work : Type}
     (run : ScopedPublicationRun waiting offered owner target final external observed)
     (continues : ∀ tick after candidate, event < tick → tick < final → ready tick after (some candidate) →
       (model.decode after candidate).ValidInterp interp external → ScopeKeyAt route key external →
-      ScopedPublicationQueued run.ticket ((waiting (tick + 1)).map (·.work)) run.decode external ∨
-        ∃ job ∈ (waiting (tick + 1)).map (·.work), run.tracked job)
+      ∃ queuedAt, tick < queuedAt ∧ queuedAt ≤ final ∧
+        (ScopedPublicationQueued run.ticket ((waiting queuedAt).map (·.work)) run.decode external ∨
+          ∃ job ∈ (waiting queuedAt).map (·.work), run.tracked job))
     (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
     (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
     (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
@@ -766,7 +867,7 @@ theorem scoped_payload_at_drain {S Reg Matching Read Work : Type}
   cases value with
   | none => exact False.elim observedCandidate
   | some candidate =>
-    exact run.covers_at_drain (show tick + 1 ≤ final by omega)
-      (continues tick after candidate since before delivered observedCandidate keyed) fifo grows idle
+    obtain ⟨_, _, byFinal, queued⟩ := continues tick after candidate since before delivered observedCandidate keyed
+    exact run.covers_at_drain byFinal queued fifo grows idle
 
 end RwLogVerified.RuntimePublication

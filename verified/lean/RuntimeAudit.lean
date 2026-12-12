@@ -531,6 +531,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePublication.scoped_payload_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.scoped_payload_at_drain
 
+/-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain
+
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced
 
@@ -665,6 +668,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.Runtime.Sorts.Filter.step_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.step_row_spec
+
+/-- info: 'RwLogVerified.Runtime.Sorts.Filter.check_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.check_row_spec
 
 /-- info: 'RwLogVerified.RuntimePublication.native_key_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.native_key_denotation

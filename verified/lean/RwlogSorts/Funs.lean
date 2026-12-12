@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace rwlog_sorts
 
 /-- [rwlog_sorts::filter::step]:
-    Source: 'sorts/src/filter.rs', lines 28:0-48:1
+    Source: 'sorts/src/filter.rs', lines 71:0-91:1
     Visibility: public -/
 def filter.step
   {Error : Type _} {Poll : Type _} (GuardPollInst : filter.GuardPoll Poll
@@ -65,6 +65,54 @@ def filter.step
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
           filter.FilterStep (core.convert.FromSame Error) residual
       ok (r1, cursor, guards, poll1)
+
+/-- [rwlog_sorts::filter::check_row]:
+    Source: 'sorts/src/filter.rs', lines 47:0-67:1
+    Visibility: public -/
+def filter.check_row
+  {Buffer : Type _} {Error : Type _} {Poll : Type _} (GuardBufferInst :
+  filter.GuardBuffer Buffer) (GuardPollInst : filter.GuardPoll Poll Error)
+  (cursor : filter.Cursor) (guards : alloc.vec.Vec Std.Usize) (poll : Poll)
+  (width : Std.Usize) (visible : Std.Usize) :
+  Result ((core.result.Result filter.CheckedRow Error) × filter.Cursor ×
+    (alloc.vec.Vec Std.Usize) × Poll)
+  := do
+  let (s, deref_mut_back) ← lift (alloc.vec.Vec.deref_mut guards)
+  let (r, cursor1, s1, poll1) ← filter.step GuardPollInst cursor s poll
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | filter.FilterStep.Pending =>
+      let guards1 := deref_mut_back s1
+      ok (core.result.Result.Ok filter.CheckedRow.Pending, cursor1, guards1,
+        poll1)
+    | filter.FilterStep.Done kept =>
+      let guards1 := deref_mut_back s1
+      let guards2 ← GuardBufferInst.truncate guards1 kept
+      if width = visible
+      then
+        ok (core.result.Result.Ok filter.CheckedRow.Retain, cursor1, guards2,
+          poll1)
+      else
+        let b ← alloc.vec.Vec.is_empty guards2
+        if b
+        then
+          ok (core.result.Result.Ok filter.CheckedRow.Visible, cursor1,
+            guards2, poll1)
+        else
+          ok (core.result.Result.Ok filter.CheckedRow.Project, cursor1,
+            guards2, poll1)
+    | filter.FilterStep.Refuted =>
+      let guards1 := deref_mut_back s1
+      ok (core.result.Result.Ok filter.CheckedRow.Refuted, cursor1, guards1,
+        poll1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        filter.CheckedRow (core.convert.FromSame Error) residual
+    let guards1 := deref_mut_back s1
+    ok (r1, cursor1, guards1, poll1)
 
 /-- [rwlog_sorts::grouping::record]:
     Source: 'sorts/src/grouping.rs', lines 47:0-80:1

@@ -46,6 +46,9 @@ retained answers once the receiving table has no owned work.
 native assembly and solving. `scoped_payload_at_drain` carries a satisfying
 assignment through the queued continuations to publication at the same
 idle boundary. Transport coverage also requires the destination key.
+`restriction_seeds_at_drain` follows that key's actual restriction row
+through the queued join and solve. The surviving row preserves every
+assignment satisfying both the original row and the installed key.
 `RuntimeComponent.sealed_walk_dispatch` follows its final visit into the
 same scheduler call that clears the request and invokes the physical seal.
 `ComponentSeal.root_exact` proves exactness for the starting demand under
@@ -176,6 +179,9 @@ allocation to matching to readback.
 It resumes a pending job with its original identifier and restriction flag.
 On completion it retires the kernel and sends a surviving row to the key
 restriction or reduction step selected by the runtime.
+`Filter.check_row_spec` checks the live compacted guard vector and its
+handoff. A completed filter retains the row's source meaning and chooses
+whether to keep the width, shrink an empty guard buffer, or run projection.
 The primitive term scan preserves its captured variable scope across
 arena appends. Each pending step decreases the remaining frontier work
 and the work for descriptors the scan has yet to visit.
