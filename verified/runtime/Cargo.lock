@@ -26,6 +26,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rwlog_certificate"
+version = "0.1.0"
+dependencies = [
+ "rwlog_term",
+]
+
+[[package]]
 name = "rwlog_graph"
 version = "0.1.0"
 dependencies = [

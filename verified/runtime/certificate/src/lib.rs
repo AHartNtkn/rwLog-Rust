@@ -1,0 +1,127 @@
+//! Checks symbolic substitution witnesses over the runtime's immutable term arena.
+//!
+//! A witness can share intermediate applications. Its references must point
+//! backward and every use of a template slot consults the same substitution.
+
+use rwlog_term::{Node, TermId};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageReason {
+    Slot,
+    Symbol,
+    Application { function: usize, argument: usize },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub template: TermId,
+    pub output: TermId,
+    pub reason: ImageReason,
+}
+
+fn check_image(nodes: &[Node], slots: &[TermId], images: &[Image], index: usize) -> bool {
+    let Some(&image) = images.get(index) else {
+        return false;
+    };
+    let Some(&template) = nodes.get(image.template) else {
+        return false;
+    };
+    let Some(&output) = nodes.get(image.output) else {
+        return false;
+    };
+
+    match image.reason {
+        ImageReason::Slot => match template {
+            Node::Var(slot) => match slots.get(slot) {
+                Some(&binding) => binding == image.output,
+                None => false,
+            },
+            _ => false,
+        },
+        ImageReason::Symbol => match (template, output) {
+            (Node::Sym(expected), Node::Sym(actual)) => expected == actual,
+            _ => false,
+        },
+        ImageReason::Application { function, argument } => {
+            if function >= index || argument >= index {
+                return false;
+            }
+            let Some(&function) = images.get(function) else {
+                return false;
+            };
+            let Some(&argument) = images.get(argument) else {
+                return false;
+            };
+            match (template, output) {
+                (Node::App(f, x), Node::App(g, y)) => {
+                    function.template == f
+                        && function.output == g
+                        && argument.template == x
+                        && argument.output == y
+                }
+                _ => false,
+            }
+        }
+    }
+}
+
+/// Check a batch with one substitution, including the intermediate images.
+/// Callers use the checked image indices to identify the required conclusions.
+pub fn check_images(nodes: &[Node], slots: &[TermId], images: &[Image]) -> bool {
+    let mut index = 0;
+    while index < images.len() {
+        if !check_image(nodes, slots, images, index) {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_shared_symbolic_images_and_rejects_corrupt_links() {
+        let nodes = [
+            Node::Var(0),
+            Node::Sym(0),
+            Node::Sym(1),
+            Node::App(1, 0),
+            Node::App(1, 2),
+            Node::App(2, 1),
+        ];
+        let mut certificate = [
+            Image {
+                template: 0,
+                output: 2,
+                reason: ImageReason::Slot,
+            },
+            Image {
+                template: 1,
+                output: 1,
+                reason: ImageReason::Symbol,
+            },
+            Image {
+                template: 3,
+                output: 4,
+                reason: ImageReason::Application {
+                    function: 1,
+                    argument: 0,
+                },
+            },
+        ];
+        assert!(check_images(&nodes, &[2], &certificate));
+        assert!(!check_images(&nodes, &[1], &certificate));
+        assert!(!check_images(&nodes, &[], &certificate));
+        certificate[2].output = 5;
+        assert!(!check_images(&nodes, &[2], &certificate));
+        certificate[2].output = 4;
+        certificate[2].reason = ImageReason::Application {
+            function: 2,
+            argument: 0,
+        };
+        assert!(!check_images(&nodes, &[2], &certificate));
+    }
+}
