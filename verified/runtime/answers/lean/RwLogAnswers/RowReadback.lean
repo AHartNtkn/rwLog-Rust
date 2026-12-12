@@ -117,6 +117,7 @@ structure SinkAt {K S Row : Type} (native : readback.RowSink S K Row) (recorded 
 
 def ServiceAt {K S Row : Type} (recorded : S → Recorded) (width : S → Nat)
     (reified : S → K → Usize → Prop) (payload : Row → Recorded × Nat)
+    (reify : S → K → Result (core.result.Result (Option Usize) AnswerError × S))
     (columns : List (Usize × K)) (constraints : List K) (sink : S)
     (cursor : RowCursor) (out : core.result.Result (Option Row) AnswerError × S × RowCursor) : Prop :=
   match out.1 with
@@ -124,11 +125,15 @@ def ServiceAt {K S Row : Type} (recorded : S → Recorded) (width : S → Nat)
   | .Ok (some row) => ReadAt columns constraints cursor none ∧
       out.2.2 = cursor ∧ payload row = (recorded sink, width sink)
   | .Ok none => width sink ≤ width out.2.1 ∧ (
-    (out.2.2 = cursor ∧ recorded out.2.1 = recorded sink) ∨
+    (out.2.2 = cursor ∧ recorded out.2.1 = recorded sink ∧
+      ∃ item, ReadAt columns constraints cursor (some item) ∧
+        reify sink item.root = .ok (.Ok none, out.2.1)) ∨
       ∃ item value resolved, ReadAt columns constraints cursor (some item) ∧ out.2.2 = item.after ∧
         reified resolved item.root value ∧ recorded resolved = recorded sink ∧
         width resolved = width out.2.1 ∧
-        WriteAt item.destination value (width resolved) (recorded sink) (recorded out.2.1))
+        WriteAt item.destination value (width resolved) (recorded sink) (recorded out.2.1) ∧
+        remainingRoots columns.length constraints.length item.after + 1 =
+          remainingRoots columns.length constraints.length cursor)
 
 /-- The extracted row driver reads its exact next root, writes its decoded
 handle at the selected destination, and retains its cursor across a pause.
@@ -139,16 +144,23 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
     (live : S → Prop) (laws : SinkAt native recorded width reified payload live) (columns : Slice (Usize × K))
     (constraints : Slice K) (sink : S) (cursor : RowCursor) (valid : live sink) :
     readback.service_row copy native sink columns constraints cursor ⦃ out =>
-      ServiceAt recorded width reified payload columns.val constraints.val sink cursor out ∧
+      ServiceAt recorded width reified payload native.reify columns.val constraints.val sink cursor out ∧
         (out.1 = .Ok none → live out.2.1) ⦄ := by
   unfold readback.service_row
-  step with next_root_spec copy columns constraints cursor as ⟨next, read⟩
+  step with WP.spec_and (next_root_spec copy columns constraints cursor)
+    (next_root_progress_spec copy columns constraints cursor) as ⟨next, read, moved⟩
   cases next with
   | none =>
     step with laws.finish sink valid as ⟨row, updated, copied⟩
     exact ⟨⟨read, rfl, copied⟩, fun impossible => by cases impossible⟩
   | some item =>
-    step with laws.reify sink item.root valid as ⟨outcome, resolved, h⟩
+    have observed := laws.reify sink item.root valid
+    have returned : native.reify sink item.root ⦃ out => native.reify sink item.root = .ok out ⦄ := by
+      cases run : native.reify sink item.root using Result.cases with
+      | ret out => exact (WP.spec_ok _).mpr rfl
+      | vis effect next => exact ((WP.spec_vis _ _).mp (run ▸ observed)).elim
+      | div => exact (WP.spec_div.mp (run ▸ observed)).elim
+    step with WP.spec_and observed returned as ⟨outcome, resolved, h, ran⟩
     cases outcome with
     | Err error =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
@@ -157,7 +169,8 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
       obtain ⟨active, framed, grows, reads⟩ := h
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       cases memo with
-      | none => exact (WP.spec_ok _).mpr ⟨⟨grows, Or.inl ⟨rfl, framed⟩⟩, fun _ => active⟩
+      | none =>
+        exact (WP.spec_ok _).mpr ⟨⟨grows, Or.inl ⟨rfl, framed, item, read, ran⟩⟩, fun _ => active⟩
       | some term =>
         have relates := reads term rfl
         cases dest : item.destination with
@@ -169,7 +182,7 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
             refine ⟨⟨committed.2.1.symm ▸ grows,
-              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_⟩⟩,
+              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_, moved⟩⟩,
               fun _ => committed.1⟩
             simpa only [dest, ← framed] using committed.2.2
         | Column slot =>
@@ -180,7 +193,7 @@ theorem service_row_spec {K S Row : Type} (copy : core.marker.Copy K)
           | Ok complete =>
             simp only [bind_ok, WP.spec_ok, ServiceAt]
             refine ⟨⟨committed.2.1.symm ▸ grows,
-              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_⟩⟩,
+              Or.inr ⟨item, term, resolved, read, rfl, relates, framed, committed.2.1.symm, ?_, moved⟩⟩,
               fun _ => committed.1⟩
             simpa only [dest, ← framed] using committed.2.2
 
@@ -290,7 +303,7 @@ theorem service_row_prefix_spec {K S Row : Type} (copy : core.marker.Copy K)
     cases result with
     | none =>
       refine ⟨?_, unfinished rfl⟩
-      rcases h.2 with ⟨same, frame⟩ | ⟨item, value, resolved, selected, advanced, decoded, _, _, written⟩
+      rcases h.2 with ⟨same, frame, _⟩ | ⟨item, value, resolved, selected, advanced, decoded, _, _, written, _⟩
       · change after = cursor at same
         change recorded updated = recorded sink at frame
         simpa only [same, frame] using previous
@@ -335,8 +348,8 @@ theorem service_row_scope {K S Row : Type} (copy : core.marker.Copy K)
   | Ok ready =>
     cases ready with
     | none =>
-      obtain ⟨growth, frame | ⟨item, value, resolved, _, _, decoded, _, finalWidth, written⟩⟩ := h
-      · have same : recorded updated = recorded sink := frame.2
+      obtain ⟨growth, frame | ⟨item, value, resolved, _, _, decoded, _, finalWidth, written, _⟩⟩ := h
+      · have same : recorded updated = recorded sink := frame.2.1
         exact ⟨same.symm ▸ covered, by simpa only [same] using fits.trans growth⟩
       · change width resolved = width updated at finalWidth
         cases dest : item.destination with

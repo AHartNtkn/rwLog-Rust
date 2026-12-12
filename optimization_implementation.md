@@ -111,6 +111,10 @@ that job, including arena appends between offers. A refutation rules out
 the conjunction of the captured rows. A solved match hands the verified
 binding vector to the readback ticket under the scheduler callback
 contract.
+`RuntimeReadStore.pending_row_decreases` checks the remaining readback
+work against the native row and stack receipts. Each pending step writes
+a column or constraint root, or uses up work on the current root under
+its captured binding scope.
 
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table

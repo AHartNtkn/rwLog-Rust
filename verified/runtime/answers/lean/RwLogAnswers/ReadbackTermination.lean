@@ -207,6 +207,30 @@ theorem Receipt.decreases {S : Type} {memo : S → View → Option Usize} {obser
     refine ⟨earlier valid, ?_⟩
     simp [stackWeight, frameWeight]
 
+/-- A suspended native readback retains scoped frames and strictly
+reduces the work for its current root, including its first visit. -/
+theorem pending_stack_decreases {S : Type} (copy : core.marker.Copy View)
+    {store : readback.ReadStore S View} {memo : S → View → Option Usize}
+    {observed : S → View → readback.Root View → Prop}
+    (laws : StoreLaws store memo observed)
+    {nodes : Slice Node} {env : Slice (Option View)} {symbol : Nat → Sym}
+    {allowed : Finset View} {rank : View → Nat} (capture : CapturedViews nodes env symbol allowed rank)
+    (inspected : ∀ state key head, key ∈ allowed → observed state key head → RootAt nodes env key head)
+    {root : View} {pending next : alloc.vec.Vec (readback.Frame View)} {state after : S}
+    (valid : StackScoped allowed (startupStack pending.val root))
+    (ran : readback.service copy store pending state root = .ok (.Ok none, next, after)) :
+    StackScoped allowed (startupStack next.val root) ∧
+      stackWeight rank (startupStack next.val root) < stackWeight rank (startupStack pending.val root) := by
+  have served := service_receipt copy laws pending state root
+  rw [ran, WP.spec_ok] at served
+  obtain ⟨receipt, nonempty⟩ := served
+  have shape : startupStack next.val root = next.val := by
+    cases frames : next.val
+    · exact (nonempty frames).elim
+    · rfl
+  rw [shape]
+  exact receipt.decreases capture inspected valid
+
 inductive ServicePauses {S : Type} (copy : core.marker.Copy View) (store : readback.ReadStore S View)
     (root : View) (start : alloc.vec.Vec (readback.Frame View)) (initial : S) :
     Nat → alloc.vec.Vec (readback.Frame View) → S → Prop where
@@ -245,21 +269,15 @@ theorem service_eventually_returns {S : Type} (copy : core.marker.Copy View)
   cases result with
   | Err error => exact ⟨used, pending, next, current, after, _, served, ran, trivial⟩
   | Ok output =>
-    obtain ⟨receipt, returned⟩ := exactResult
+    obtain ⟨_, returned⟩ := exactResult
     cases output with
     | some handle =>
       exact ⟨used, pending, next, current, after, _, served, ran, returned⟩
     | none =>
-      have nonempty : next.val ≠ [] := returned
-      have shape : startupStack next.val root = next.val := by
-        cases frames : next.val
-        · exact (nonempty frames).elim
-        · rfl
-      obtain ⟨scopeAfter, less⟩ := receipt.decreases capture inspected valid
-      rw [← shape] at scopeAfter less
+      obtain ⟨scopeAfter, less⟩ := pending_stack_decreases copy laws capture inspected valid ran
       exact service_eventually_returns copy laws capture inspected root (served.next ran) scopeAfter
 termination_by stackWeight rank (startupStack pending.val root)
-decreasing_by simpa only [shape] using less
+decreasing_by exact less
 
 theorem ServicePauses.account {S : Type} {copy : core.marker.Copy View} {store : readback.ReadStore S View}
     {memo : S → View → Option Usize} {observed : S → View → readback.Root View → Prop}

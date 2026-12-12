@@ -33,6 +33,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeMatchService.solved_read_ticket' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.solved_read_ticket
 
+/-- info: 'RwLogVerified.RuntimeReadStore.pending_row_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.pending_row_decreases
+
 /-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
 

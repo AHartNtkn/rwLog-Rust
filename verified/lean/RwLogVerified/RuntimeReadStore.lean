@@ -1,6 +1,8 @@
 import RwLogAnswers.JobMemo
 import RwLogAnswers.ReadbackTermination
+import RwLogAnswers.RowReadback
 import RwLogVerified.RuntimeRowArena
+import Mathlib.Order.Prod.Lex.Basic
 
 /-! The native readback adapter classifies the actual binding hop and
 updates the memo at the original and resolved scoped handles. -/
@@ -13,6 +15,50 @@ open RuntimeRowArena (viewOf)
 open RwLogAnswers (MemoAt Reifies finish_cached)
 open RwLogAnswers.JoinAssembly (NativeView)
 open RwLogAnswers.ReadbackFlow (IfOk Writes RootAt)
+
+/-- Row readback uses the current root and its suspended reifier stack.
+Writing a root decreases the remaining columns and guards. A pause on
+that root decreases the reifier work under the captured binding scope. -/
+theorem pending_row_decreases {S Store Row : Type}
+    {native : readback.RowSink S NativeView Row} {recorded : S → RwLogAnswers.RowReadback.Recorded}
+    {width : S → Nat} {reified : S → NativeView → Usize → Prop}
+    {payload : Row → RwLogAnswers.RowReadback.Recorded × Nat}
+    {store : readback.ReadStore Store View} {memo : Store → View → Option Usize}
+    {observed : Store → View → readback.Root View → Prop}
+    (copy : core.marker.Copy View) (laws : RwLogAnswers.ReadbackFlow.StoreLaws store memo observed)
+    {nodes : Slice Node} {env : Slice (Option View)} {symbol : Nat → Sym}
+    {allowed : Finset View} {rank : View → Nat}
+    (capture : RwLogAnswers.OccursBudget.CapturedViews nodes env symbol allowed rank)
+    (inspected : ∀ state key head, key ∈ allowed → observed state key head → RootAt nodes env key head)
+    {columns : List (Usize × NativeView)} {constraints : List NativeView} {before after : S}
+    {cursor next : readback.RowCursor}
+    (frames : S → alloc.vec.Vec (readback.Frame View)) (storage : S → Store)
+    (root : readback.RowCursor → View)
+    (reify : ∀ item, RwLogAnswers.RowReadback.ReadAt columns constraints cursor (some item) →
+      native.reify before item.root = .ok (.Ok none, after) →
+      RwLogAnswers.ReadbackFlow.StackScoped allowed
+        (RwLogAnswers.ReadbackFlow.startupStack (frames before).val (root cursor)) ∧
+      readback.service copy store (frames before) (storage before) (root cursor) =
+        .ok (.Ok none, frames after, storage after))
+    (step : RwLogAnswers.RowReadback.ServiceAt recorded width reified payload native.reify
+      columns constraints before cursor (.Ok none, after, next)) :
+    let work := fun atCursor state => toLex
+      (RwLogAnswers.RowReadback.remainingRoots columns.length constraints.length atCursor,
+        RwLogAnswers.ReadbackFlow.stackWeight rank
+          (RwLogAnswers.ReadbackFlow.startupStack (frames state).val (root atCursor)))
+    work next after < (work cursor before : Nat ×ₗ Nat) := by
+  rcases step.2 with ⟨rfl, _, item, selected, ran⟩ | ⟨item, _, _, _, moved, _, _, _, _, decreased⟩
+  · obtain ⟨validStack, serviced⟩ := reify item selected ran
+    have progressed := RwLogAnswers.ReadbackFlow.pending_stack_decreases copy laws capture
+      inspected validStack serviced
+    exact Prod.Lex.lt_iff.mpr (.inr ⟨rfl, progressed.2⟩)
+  · change next = item.after at moved
+    subst next
+    apply Prod.Lex.lt_iff.mpr
+    left
+    change RwLogAnswers.RowReadback.remainingRoots columns.length constraints.length item.after <
+      RwLogAnswers.RowReadback.remainingRoots columns.length constraints.length cursor
+    omega
 
 def answerView (view : View) : NativeView := ⟨view.term, view.offset⟩
 
