@@ -46,8 +46,10 @@ remaining backend capabilities are tracked below.
   order and resolve closure dependencies by binary search in the checker.
 - [x] Share one public advance budget across the native optimizer and the
   protected reference, with a retained reservation across calls.
-- [ ] Make certificate admission and publication preparation resumable under
-  the same budget. The gate currently checks an offer in one call.
+- [x] Check family emptiness summaries during circuit validation so
+  publication and empty-operand checks read one earlier summary.
+- [ ] Resume certificate admission under the same budget. The gate currently
+  checks an offer in one call.
 - [x] Check ground membership through one family operation for finite tables,
   unary recurrences, and their compositions.
 - [ ] Extend exact family operations to additional symbolic formats and
@@ -89,7 +91,8 @@ successful sequence of advances that spends twice the reference plan's
 credits reaches completion, with earlier completion allowed by a checked
 family.
 `FamilyCertificate.check_exact` proves that circuit composition preserves
-the denotations of the checked source subdemands. `TableCertificate.exact_pairs`
+the denotations of the checked source subdemands and that a family published
+without an answer slot is empty. `TableCertificate.exact_pairs`
 establishes recursive table exactness from the actual closure checker. It
 uses the least fixed point for the upper inclusion and ordered derivations
 for the lower inclusion. `GroundCertificate` ties the atomic guard decisions

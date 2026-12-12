@@ -22,7 +22,10 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       (fun state => state.status = .Complete) started.protected)
     (exactness : ∀ claim, family.check (scopeOf started) claim = .ok true →
       ∃ final, final + 1 = claim.entries.val.length ∧
-        FamilyCertificate.pairs spell claim.table claim.entries.val final = P.pairs root) :
+        FamilyCertificate.pairs spell claim.table claim.entries.val final = P.pairs root ∧
+        (∀ id : Usize, ∃ size, family.publication_size claim id = .ok size ∧
+          (size = 1#usize ∨ (size = 0#usize ∧
+            FamilyCertificate.pairs spell claim.table claim.entries.val id.val = ∅)))) :
     PublicContract P root Run (observedPairs spell P.sorts.interp)
       (fun state => state.status = .ok .Complete) started := by
   have protected_run {after credits} (actual : Run started credits after) :
@@ -39,9 +42,9 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
           else ∅) = P.pairs root := by
     obtain ⟨_, admitted, _, known⟩ := actual.protected_service noFamily unpublished
     obtain ⟨claim, familyAt, rootAt, _, size, emitted, endAt⟩ := known exact seen
-    obtain ⟨final, last, exactPairs⟩ := exactness claim (admitted claim familyAt)
+    obtain ⟨final, last, exactPairs, publication⟩ := exactness claim (admitted claim familyAt)
     have same : exact.root.val = final := by omega
-    obtain ⟨width, readWidth, valid⟩ := FamilyCertificate.publication_size spell claim exact.root
+    obtain ⟨width, readWidth, valid⟩ := publication exact.root
     obtain rfl := Result.ok_injective (emitted.symm.trans readWidth)
     refine ⟨claim, familyAt, ?_⟩
     rcases valid with one | ⟨zero, empty⟩
@@ -145,8 +148,6 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
   have groundAt : GroundCertificate.ScopeAt (Gate.inputTape input claims) scope spell
       (DirectReference.sourceProgram raw).sorts :=
     ⟨checked.input.instructions.symm, terms, checked.input.guards.symm, checked.input.spells, checked.distinct, sortsAt⟩
-  obtain ⟨final, last, exactPairs⟩ := FamilyCertificate.check_exact checked.accepted
-    groundAt checked.bodies.symm checked.root approved
-  exact ⟨final, last, exactPairs⟩
+  exact FamilyCertificate.check_exact checked.accepted groundAt checked.bodies.symm checked.root approved
 
 end RwLogVerified.FamilyGate

@@ -35,7 +35,7 @@ impl Rule {
     }
 
     fn assemble(&self, optimizer: &Optimizer) -> Option<FamilyNode> {
-        let get = |instruction| optimizer.family_at(instruction).map(|(id, _)| id);
+        let get = |instruction| optimizer.family_at(instruction);
         match *self {
             Self::Union(left, right) => Some(FamilyNode::Union(get(left)?, get(right)?)),
             Self::Meet(left, right) => Some(FamilyNode::Meet(get(left)?, get(right)?)),
@@ -65,7 +65,7 @@ enum Work {
 enum DemandState {
     Active,
     Unsupported,
-    Ready { id: FamilyId, empty: bool },
+    Ready(FamilyId),
 }
 
 pub(crate) struct Optimizer {
@@ -113,7 +113,7 @@ impl Optimizer {
 
     fn finish(&mut self, root: usize, table: Option<TableClaim>) -> Option<FamilyClaim> {
         // The family checker takes the final circuit entry as its root.
-        let (root, _) = self.family_at(root)?;
+        let root = self.family_at(root)?;
         if root.0 + 1 != self.entries.len() {
             return None;
         }
@@ -242,16 +242,16 @@ impl Optimizer {
         Some(())
     }
 
-    fn family_at(&self, instruction: usize) -> Option<(FamilyId, bool)> {
+    fn family_at(&self, instruction: usize) -> Option<FamilyId> {
         match self.demands.get(&instruction)? {
-            DemandState::Ready { id, empty } => Some((*id, *empty)),
+            DemandState::Ready(id) => Some(*id),
             _ => None,
         }
     }
 
     fn empty_family(&self, instruction: usize) -> Option<FamilyId> {
-        let (id, empty) = self.family_at(instruction)?;
-        empty.then_some(id)
+        let id = self.family_at(instruction)?;
+        self.entries[id.0].empty.then_some(id)
     }
 
     fn add_family(
@@ -263,20 +263,18 @@ impl Optimizer {
         let keys = column_keys(&self.entries, node)?;
         let empty = match node {
             FamilyNode::Empty => true,
-            FamilyNode::Alias(child) | FamilyNode::Converse(child) => self
-                .empty_family(self.entries[child.0].instruction)
-                .is_some(),
+            FamilyNode::Alias(child) | FamilyNode::Converse(child) => self.entries[child.0].empty,
             FamilyNode::Table(demand) => self.saturation.as_ref()?.is_empty(demand),
             _ => false,
         };
         let id = FamilyId(self.entries.len());
-        self.demands
-            .insert(instruction, DemandState::Ready { id, empty });
+        self.demands.insert(instruction, DemandState::Ready(id));
         self.entries.push(ClaimEntry {
             instruction,
             node,
             keys,
             empty_from,
+            empty,
         });
         Some(())
     }

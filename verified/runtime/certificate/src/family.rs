@@ -40,6 +40,7 @@ pub struct ClaimEntry {
     pub node: FamilyNode,
     pub keys: ColumnKeys,
     pub empty_from: Option<FamilyId>,
+    pub empty: bool,
 }
 
 /// The final entry must cover the query. Links refer to earlier entries.
@@ -231,13 +232,35 @@ fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Clai
     }
 }
 
+fn node_empty(claim: &FamilyClaim, index: usize, node: FamilyNode) -> bool {
+    match node {
+        FamilyNode::Empty => true,
+        FamilyNode::Table(demand) => match &claim.table {
+            Some(snapshot) => match table::rows(snapshot, demand) {
+                Some(rows) => rows.is_empty(),
+                None => false,
+            },
+            None => false,
+        },
+        FamilyNode::Alias(child) | FamilyNode::Converse(child) if child.0 < index => {
+            match claim.entries.get(child.0) {
+                Some(entry) => entry.empty,
+                None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
     if !source_valid(scope, claim, index, entry) {
         return false;
     }
     match column_keys(&claim.entries, entry.node) {
         Some(keys) => {
-            same_key(entry.keys.left, keys.left) && same_key(entry.keys.right, keys.right)
+            same_key(entry.keys.left, keys.left)
+                && same_key(entry.keys.right, keys.right)
+                && entry.empty == node_empty(claim, index, entry.node)
         }
         None => false,
     }
@@ -273,29 +296,12 @@ fn circuit_valid(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
     }
 }
 
-/// Skip the answer slot when the compiled representation certifies an empty
-/// result. Alias and converse preserve emptiness, so follow shared bodies.
-pub(crate) fn publication_size(claim: &FamilyClaim, mut id: FamilyId) -> usize {
-    while let Some(entry) = claim.entries.get(id.0) {
-        match entry.node {
-            FamilyNode::Empty => return 0,
-            FamilyNode::Table(demand) => {
-                if let Some(snapshot) = &claim.table {
-                    if let Some(rows) = table::rows(snapshot, demand) {
-                        if rows.is_empty() {
-                            return 0;
-                        }
-                    }
-                }
-                return 1;
-            }
-            FamilyNode::Alias(child) | FamilyNode::Converse(child) if child.0 < id.0 => {
-                id = child;
-            }
-            _ => return 1,
-        }
+/// Skip the answer slot when an earlier checked entry certifies emptiness.
+pub(crate) fn publication_size(claim: &FamilyClaim, id: FamilyId) -> usize {
+    match claim.entries.get(id.0) {
+        Some(entry) if entry.empty => 0,
+        _ => 1,
     }
-    1
 }
 
 /// Observe ground pairs of the finite table and singleton formats.

@@ -3899,7 +3899,7 @@ def rwlog_term.direct.Unifier.into_bindings
   ok self.state.bindings
 
 /-- [rwlog_certificate::family::covers]:
-    Source: 'certificate/src/family.rs', lines 51:0-59:1 -/
+    Source: 'certificate/src/family.rs', lines 52:0-60:1 -/
 def family.covers
   (entries : Slice family.ClaimEntry) (index : Std.Usize)
   (child : family.FamilyId) (instruction : Std.Usize) :
@@ -3916,7 +3916,7 @@ def family.covers
     | some entry => ok (entry.instruction = instruction)
 
 /-- [rwlog_certificate::family::same_key]:
-    Source: 'certificate/src/family.rs', lines 76:0-82:1 -/
+    Source: 'certificate/src/family.rs', lines 77:0-83:1 -/
 def family.same_key
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -3928,7 +3928,7 @@ def family.same_key
               | some b => ok (a = b)
 
 /-- [rwlog_certificate::family::or_key]:
-    Source: 'certificate/src/family.rs', lines 61:0-67:1 -/
+    Source: 'certificate/src/family.rs', lines 62:0-68:1 -/
 def family.or_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3939,7 +3939,7 @@ def family.or_key
   else ok none
 
 /-- [rwlog_certificate::family::and_key]:
-    Source: 'certificate/src/family.rs', lines 69:0-74:1 -/
+    Source: 'certificate/src/family.rs', lines 70:0-75:1 -/
 def family.and_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3949,7 +3949,7 @@ def family.and_key
   | some _ => ok first
 
 /-- [rwlog_certificate::family::column_keys]:
-    Source: 'certificate/src/family.rs', lines 87:0-162:1
+    Source: 'certificate/src/family.rs', lines 88:0-163:1
     Visibility: public -/
 def family.column_keys
   (entries : Slice family.ClaimEntry) (node : family.FamilyNode) :
@@ -4031,6 +4031,63 @@ def family.column_keys
           then ok (some { left1.keys with right := right1.keys.right })
           else ok none
 
+/-- [rwlog_certificate::family::publication_size]:
+    Source: 'certificate/src/family.rs', lines 300:0-305:1 -/
+def family.publication_size
+  (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
+  let s := alloc.vec.Vec.deref claim.entries
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) s id
+  match o with
+  | none => ok 1#usize
+  | some entry => if entry.empty
+                  then ok 0#usize
+                  else ok 1#usize
+
+/-- [rwlog_certificate::family::empty_operand]:
+    Source: 'certificate/src/family.rs', lines 165:0-179:1 -/
+def family.empty_operand
+  (claim : family.FamilyClaim) (index : Std.Usize)
+  (instruction : Option source.Instruction) (child : family.FamilyId) :
+  Result Bool
+  := do
+  match instruction with
+  | none => ok false
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok false
+    | source.Instruction.Span _ _ _ => ok false
+    | source.Instruction.Or _ _ => ok false
+    | source.Instruction.And left right =>
+      let s := alloc.vec.Vec.deref claim.entries
+      let b ← family.covers s index child left
+      if b
+      then let i1 ← family.publication_size claim child
+           ok (i1 = 0#usize)
+      else
+        let s1 := alloc.vec.Vec.deref claim.entries
+        let b1 ← family.covers s1 index child right
+        if b1
+        then let i1 ← family.publication_size claim child
+             ok (i1 = 0#usize)
+        else ok false
+    | source.Instruction.Seq left right =>
+      let s := alloc.vec.Vec.deref claim.entries
+      let b ← family.covers s index child left
+      if b
+      then let i1 ← family.publication_size claim child
+           ok (i1 = 0#usize)
+      else
+        let s1 := alloc.vec.Vec.deref claim.entries
+        let b1 ← family.covers s1 index child right
+        if b1
+        then let i1 ← family.publication_size claim child
+             ok (i1 = 0#usize)
+        else ok false
+    | source.Instruction.Conv _ => ok false
+    | source.Instruction.Call _ => ok false
+
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
     Source: 'certificate/src/table.rs', lines 230:4-243:1 -/
 @[rust_loop_body]
@@ -4095,107 +4152,6 @@ def table.rows
     | none => ok none
     | some entry => let s2 := alloc.vec.Vec.deref entry.rows
                     ok (some s2)
-
-/-- [rwlog_certificate::family::publication_size]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 279:4-299:1 -/
-@[rust_loop_body]
-def family.publication_size_loop.body
-  (claim : family.FamilyClaim) (id : family.FamilyId) :
-  Result (ControlFlow family.FamilyId Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref claim.entries
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      family.ClaimEntry) s id
-  match o with
-  | none => ok (done 1#usize)
-  | some entry =>
-    match entry.node with
-    | family.FamilyNode.Empty => ok (done 0#usize)
-    | family.FamilyNode.Pair _ _ => ok (done 1#usize)
-    | family.FamilyNode.Recurrence _ => ok (done 1#usize)
-    | family.FamilyNode.Table demand =>
-      match claim.table with
-      | none => ok (done 1#usize)
-      | some snapshot =>
-        let o1 ← table.rows snapshot demand
-        match o1 with
-        | none => ok (done 1#usize)
-        | some rows =>
-          let b ← core.slice.Slice.is_empty rows
-          if b
-          then ok (done 0#usize)
-          else ok (done 1#usize)
-    | family.FamilyNode.Union _ _ => ok (done 1#usize)
-    | family.FamilyNode.Meet _ _ => ok (done 1#usize)
-    | family.FamilyNode.Converse child =>
-      if child < id
-      then ok (cont child)
-      else ok (done 1#usize)
-    | family.FamilyNode.Alias child =>
-      if child < id
-      then ok (cont child)
-      else ok (done 1#usize)
-    | family.FamilyNode.Join _ _ _ => ok (done 1#usize)
-
-/-- [rwlog_certificate::family::publication_size]: loop 0:
-    Source: 'certificate/src/family.rs', lines 279:4-299:1 -/
-@[rust_loop]
-def family.publication_size_loop
-  (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
-  loop
-    (fun id1 => family.publication_size_loop.body claim id1)
-    id
-
-/-- [rwlog_certificate::family::publication_size]:
-    Source: 'certificate/src/family.rs', lines 278:0-299:1 -/
-@[reducible]
-def family.publication_size
-  (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
-  family.publication_size_loop claim id
-
-/-- [rwlog_certificate::family::empty_operand]:
-    Source: 'certificate/src/family.rs', lines 164:0-178:1 -/
-def family.empty_operand
-  (claim : family.FamilyClaim) (index : Std.Usize)
-  (instruction : Option source.Instruction) (child : family.FamilyId) :
-  Result Bool
-  := do
-  match instruction with
-  | none => ok false
-  | some i =>
-    match i with
-    | source.Instruction.Zero => ok false
-    | source.Instruction.Span _ _ _ => ok false
-    | source.Instruction.Or _ _ => ok false
-    | source.Instruction.And left right =>
-      let s := alloc.vec.Vec.deref claim.entries
-      let b ← family.covers s index child left
-      if b
-      then let i1 ← family.publication_size claim child
-           ok (i1 = 0#usize)
-      else
-        let s1 := alloc.vec.Vec.deref claim.entries
-        let b1 ← family.covers s1 index child right
-        if b1
-        then let i1 ← family.publication_size claim child
-             ok (i1 = 0#usize)
-        else ok false
-    | source.Instruction.Seq left right =>
-      let s := alloc.vec.Vec.deref claim.entries
-      let b ← family.covers s index child left
-      if b
-      then let i1 ← family.publication_size claim child
-           ok (i1 = 0#usize)
-      else
-        let s1 := alloc.vec.Vec.deref claim.entries
-        let b1 ← family.covers s1 index child right
-        if b1
-        then let i1 ← family.publication_size claim child
-             ok (i1 = 0#usize)
-        else ok false
-    | source.Instruction.Conv _ => ok false
-    | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::source::APPLICATION]
     Source: 'certificate/src/source.rs', lines 11:0-11:30
@@ -4726,7 +4682,7 @@ def ground.seed
     | source.Instruction.Call _ => ok ground.Seed.Unsupported
 
 /-- [rwlog_certificate::family::source_valid]:
-    Source: 'certificate/src/family.rs', lines 180:0-232:1 -/
+    Source: 'certificate/src/family.rs', lines 181:0-233:1 -/
 def family.source_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -4917,8 +4873,52 @@ def family.source_valid
       | source.Instruction.Conv _ => ok false
       | source.Instruction.Call _ => ok false
 
+/-- [rwlog_certificate::family::node_empty]:
+    Source: 'certificate/src/family.rs', lines 235:0-253:1 -/
+def family.node_empty
+  (claim : family.FamilyClaim) (index : Std.Usize) (node : family.FamilyNode) :
+  Result Bool
+  := do
+  match node with
+  | family.FamilyNode.Empty => ok true
+  | family.FamilyNode.Pair _ _ => ok false
+  | family.FamilyNode.Recurrence _ => ok false
+  | family.FamilyNode.Table demand =>
+    match claim.table with
+    | none => ok false
+    | some snapshot =>
+      let o ← table.rows snapshot demand
+      match o with
+      | none => ok false
+      | some rows => core.slice.Slice.is_empty rows
+  | family.FamilyNode.Union _ _ => ok false
+  | family.FamilyNode.Meet _ _ => ok false
+  | family.FamilyNode.Converse child =>
+    if child < index
+    then
+      let s := alloc.vec.Vec.deref claim.entries
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          family.ClaimEntry) s child
+      match o with
+      | none => ok false
+      | some entry => ok entry.empty
+    else ok false
+  | family.FamilyNode.Alias child =>
+    if child < index
+    then
+      let s := alloc.vec.Vec.deref claim.entries
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          family.ClaimEntry) s child
+      match o with
+      | none => ok false
+      | some entry => ok entry.empty
+    else ok false
+  | family.FamilyNode.Join _ _ _ => ok false
+
 /-- [rwlog_certificate::family::entry_valid]:
-    Source: 'certificate/src/family.rs', lines 234:0-244:1 -/
+    Source: 'certificate/src/family.rs', lines 255:0-267:1 -/
 def family.entry_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) (index : Std.Usize)
   (entry : family.ClaimEntry) :
@@ -4934,7 +4934,13 @@ def family.entry_valid
     | some keys =>
       let b1 ← family.same_key entry.keys.left keys.left
       if b1
-      then family.same_key entry.keys.right keys.right
+      then
+        let b2 ← family.same_key entry.keys.right keys.right
+        if b2
+        then
+          let b3 ← family.node_empty claim index entry.node
+          ok (entry.empty = b3)
+        else ok false
       else ok false
   else ok false
 
@@ -5584,7 +5590,7 @@ def table.check
   else ok false
 
 /-- [rwlog_certificate::family::circuit_valid]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 263:4-274:1 -/
+    Source: 'certificate/src/family.rs', lines 286:4-297:1 -/
 @[rust_loop_body]
 def family.circuit_valid_loop.body
   (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
@@ -5626,7 +5632,7 @@ def family.circuit_valid_loop.body
     else ok (done false)
 
 /-- [rwlog_certificate::family::circuit_valid]: loop 0:
-    Source: 'certificate/src/family.rs', lines 263:4-274:1 -/
+    Source: 'certificate/src/family.rs', lines 286:4-297:1 -/
 @[rust_loop]
 def family.circuit_valid_loop
   (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
@@ -5644,7 +5650,7 @@ def family.circuit_valid_loop
     (index, last)
 
 /-- [rwlog_certificate::family::circuit_valid]:
-    Source: 'certificate/src/family.rs', lines 256:0-274:1 -/
+    Source: 'certificate/src/family.rs', lines 279:0-297:1 -/
 def family.circuit_valid
   (scope : ground.Scope) (claim : family.FamilyClaim) : Result Bool := do
   let i := alloc.vec.Vec.len claim.entries
@@ -5657,7 +5663,7 @@ def family.circuit_valid
       claim.entries claim.table claim.entries 0#usize none
 
 /-- [rwlog_certificate::family::check]:
-    Source: 'certificate/src/family.rs', lines 248:0-254:1 -/
+    Source: 'certificate/src/family.rs', lines 271:0-277:1 -/
 def family.check
   (scope : ground.Scope) (claim : family.FamilyClaim) : Result Bool := do
   let tables_valid ←
@@ -5686,7 +5692,7 @@ def table.row_at
     | some entry => ok (some entry.pair)
 
 /-- [rwlog_certificate::family::ground_pair]:
-    Source: 'certificate/src/family.rs', lines 302:0-314:1 -/
+    Source: 'certificate/src/family.rs', lines 308:0-320:1 -/
 def family.ground_pair
   (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
