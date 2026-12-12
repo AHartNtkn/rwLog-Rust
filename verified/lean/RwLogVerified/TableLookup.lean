@@ -115,6 +115,13 @@ private theorem find_spec (entries : Slice table.DemandRows) (demand : Usize) :
   intro index entry _ stored _
   exact ⟨Nat.zero_le _, (List.getElem?_eq_some_iff.mp stored).choose⟩
 
+theorem find_entry_at {snapshot : table.TableClaim} {demand index : Usize}
+    (executed : table.find_demand snapshot.demands.deref demand = .ok (some index)) :
+    ∃ entry, snapshot.demands.val[index.val]? = some entry ∧ entry.demand = demand := by
+  have found := find_spec snapshot.demands.deref demand
+  rw [executed, WP.spec_ok] at found
+  simpa only [Hit, deref_list] using found.1
+
 private def RowsAt (snapshot : table.TableClaim) (demand : Usize) (result : Option (Slice table.Row)) : Prop :=
   (match result with
     | none => True

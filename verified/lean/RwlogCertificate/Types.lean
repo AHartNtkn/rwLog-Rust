@@ -652,11 +652,43 @@ inductive ground.Seed where
 | Empty : ground.Seed
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
+/-- [rwlog_certificate::table::CheckState]
+    Source: 'certificate/src/table.rs', lines 40:0-67:1 -/
+@[discriminant isize]
+inductive table.CheckState where
+| Initial : table.CheckState
+| Fact : Std.Usize → table.CheckState
+| Row : Std.Usize → Std.Usize → table.CheckState
+| Closure : Std.Usize → table.CheckState
+| Copy :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Option Std.Usize →
+  Bool →
+  table.CheckState
+| Meet :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  table.CheckState
+| Join :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  Option Std.Usize →
+  table.CheckState
+| Accepted : table.CheckState
+| Rejected : table.CheckState
+
 /-- [rwlog_certificate::family::CheckState]
-    Source: 'certificate/src/family.rs', lines 275:0-280:1 -/
+    Source: 'certificate/src/family.rs', lines 275:0-281:1 -/
 @[discriminant isize]
 inductive family.CheckState where
 | Table : family.CheckState
+| TableProgress : table.CheckState → family.CheckState
 | Entries : Std.Usize → family.CheckState
 | Accepted : family.CheckState
 | Rejected : family.CheckState

@@ -1,4 +1,4 @@
-//! Closure certificates for tabled demands over ground symbol pairs.
+//! Closure certificates for tabled demands over checked ground term handles.
 
 use crate::ground::{self, Scope, Seed};
 use crate::source::Instruction;
@@ -34,6 +34,36 @@ pub struct TableClaim {
     pub facts: Vec<Fact>,
     /// Sorted by source instruction. Absent demands are outside the closed graph.
     pub demands: Vec<DemandRows>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum CheckState {
+    Initial,
+    Fact(usize),
+    Row(usize, usize),
+    Closure(usize),
+    Copy {
+        demand: usize,
+        source: usize,
+        row: usize,
+        next: Option<usize>,
+        converse: bool,
+    },
+    Meet {
+        demand: usize,
+        first: usize,
+        second: usize,
+        row: usize,
+    },
+    Join {
+        demand: usize,
+        left: usize,
+        right: usize,
+        row: usize,
+        bucket: Option<usize>,
+    },
+    Accepted,
+    Rejected,
 }
 
 pub fn dependencies(scope: Scope<'_>, demand: usize) -> Option<(Option<usize>, Option<usize>)> {
@@ -150,80 +180,6 @@ pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
     }
 }
 
-fn rows_valid(rows: &[Row], demand: usize, facts: &[Fact]) -> bool {
-    let mut i = 0;
-    let mut last = None;
-    while i < rows.len() {
-        let row = rows[i];
-        let Some(fact) = facts.get(row.fact) else {
-            return false;
-        };
-        if fact.demand != demand || !equal(row.pair, fact.pair) {
-            return false;
-        }
-        if let Some(previous) = last {
-            if !less(previous, row.pair) {
-                return false;
-            }
-        }
-        last = Some(row.pair);
-        i += 1;
-    }
-    true
-}
-
-fn copy_covers(output: &[Row], input: &[Row], converse: bool) -> bool {
-    let mut i = 0;
-    while i < input.len() {
-        let pair = input[i].pair;
-        let pair = if converse { (pair.1, pair.0) } else { pair };
-        if !contains(output, pair) {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-fn meet_covers(output: &[Row], first: &[Row], second: &[Row]) -> bool {
-    let mut i = 0;
-    while i < first.len() {
-        let pair = first[i].pair;
-        if contains(second, pair) && !contains(output, pair) {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-fn join_bucket(output: &[Row], second: &[Row], from: usize, middle: usize) -> bool {
-    let mut j = lower_bound(second, (middle, 0));
-    while j < second.len() {
-        let (key, to) = second[j].pair;
-        if key != middle {
-            return true;
-        }
-        if !contains(output, (from, to)) {
-            return false;
-        }
-        j += 1;
-    }
-    true
-}
-
-fn join_covers(output: &[Row], first: &[Row], second: &[Row]) -> bool {
-    let mut i = 0;
-    while i < first.len() {
-        let (from, middle) = first[i].pair;
-        if !join_bucket(output, second, from, middle) {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 fn find_demand(demands: &[DemandRows], demand: usize) -> Option<usize> {
     let mut first = 0;
     let mut end = demands.len();
@@ -252,100 +208,247 @@ pub(crate) fn rows(snapshot: &TableClaim, demand: usize) -> Option<&[Row]> {
     }
 }
 
-fn closed(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, output: &[Row]) -> bool {
+fn begin_copy(snapshot: &TableClaim, demand: usize, source: usize, converse: bool) -> CheckState {
+    let Some(source) = find_demand(&snapshot.demands, source) else {
+        return CheckState::Rejected;
+    };
+    CheckState::Copy {
+        demand,
+        source,
+        row: 0,
+        next: None,
+        converse,
+    }
+}
+
+fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> CheckState {
+    let Some(entry) = snapshot.demands.get(demand) else {
+        return CheckState::Accepted;
+    };
     let input = scope.input;
-    let Some(&instruction) = input.instructions.get(demand) else {
-        return false;
+    let Some(&instruction) = input.instructions.get(entry.demand) else {
+        return CheckState::Rejected;
     };
     match instruction {
-        Instruction::Zero => true,
-        Instruction::Span { .. } => match ground::seed(scope, demand) {
-            Seed::Pair(a, b) => contains(output, (a, b)),
-            Seed::Empty => true,
-            Seed::Unsupported => false,
+        Instruction::Zero => CheckState::Closure(demand + 1),
+        Instruction::Span { .. } => match ground::seed(scope, entry.demand) {
+            Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => CheckState::Closure(demand + 1),
+            Seed::Empty => CheckState::Closure(demand + 1),
+            _ => CheckState::Rejected,
         },
-        Instruction::Conv { body } => match rows(snapshot, body) {
-            Some(body) => copy_covers(output, body, true),
-            None => false,
-        },
+        Instruction::Conv { body } => begin_copy(snapshot, demand, body, true),
         Instruction::Call { definition } => {
             let Some(&body) = input.bodies.get(definition) else {
-                return false;
+                return CheckState::Rejected;
             };
-            match rows(snapshot, body) {
-                Some(body) => copy_covers(output, body, false),
-                None => false,
-            }
+            begin_copy(snapshot, demand, body, false)
         }
         Instruction::Or { left, right }
         | Instruction::And { left, right }
         | Instruction::Seq { left, right } => {
-            let Some(left) = rows(snapshot, left) else {
-                return false;
+            let Some(left) = find_demand(&snapshot.demands, left) else {
+                return CheckState::Rejected;
             };
-            let Some(right) = rows(snapshot, right) else {
-                return false;
+            let Some(right) = find_demand(&snapshot.demands, right) else {
+                return CheckState::Rejected;
             };
             match instruction {
-                Instruction::Or { .. } => {
-                    copy_covers(output, left, false) && copy_covers(output, right, false)
-                }
+                Instruction::Or { .. } => CheckState::Copy {
+                    demand,
+                    source: left,
+                    row: 0,
+                    next: Some(right),
+                    converse: false,
+                },
                 Instruction::And { .. } => {
-                    if left.len() <= right.len() {
-                        meet_covers(output, left, right)
+                    let (first, second) = if snapshot.demands[left].rows.len()
+                        <= snapshot.demands[right].rows.len()
+                    {
+                        (left, right)
                     } else {
-                        meet_covers(output, right, left)
+                        (right, left)
+                    };
+                    CheckState::Meet {
+                        demand,
+                        first,
+                        second,
+                        row: 0,
                     }
                 }
-                Instruction::Seq { .. } => join_covers(output, left, right),
-                _ => false,
+                Instruction::Seq { .. } => CheckState::Join {
+                    demand,
+                    left,
+                    right,
+                    row: 0,
+                    bucket: None,
+                },
+                _ => CheckState::Rejected,
             }
         }
     }
 }
 
-fn facts_valid(scope: Scope<'_>, facts: &[Fact]) -> bool {
-    let mut i = 0;
-    while i < facts.len() {
-        if !derived(scope, facts, i, facts[i]) {
-            return false;
+fn check_row(snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
+    let Some(entry) = snapshot.demands.get(demand) else {
+        return CheckState::Closure(0);
+    };
+    if index == 0 && demand > 0 {
+        if snapshot.demands[demand - 1].demand >= entry.demand {
+            return CheckState::Rejected;
         }
-        i += 1;
     }
-    true
+    let Some(row) = entry.rows.get(index) else {
+        return CheckState::Row(demand + 1, 0);
+    };
+    let Some(fact) = snapshot.facts.get(row.fact) else {
+        return CheckState::Rejected;
+    };
+    if fact.demand != entry.demand || !equal(row.pair, fact.pair) {
+        return CheckState::Rejected;
+    }
+    if index > 0 {
+        if !less(entry.rows[index - 1].pair, row.pair) {
+            return CheckState::Rejected;
+        }
+    }
+    CheckState::Row(demand, index + 1)
 }
 
-fn all_rows_valid(snapshot: &TableClaim) -> bool {
-    let mut i = 0;
-    while i < snapshot.demands.len() {
-        let entry = &snapshot.demands[i];
-        if !rows_valid(&entry.rows, entry.demand, &snapshot.facts) {
-            return false;
+fn check_copy(
+    snapshot: &TableClaim,
+    demand: usize,
+    source: usize,
+    row: usize,
+    next: Option<usize>,
+    converse: bool,
+) -> CheckState {
+    let Some(&input) = snapshot.demands[source].rows.get(row) else {
+        return match next {
+            Some(source) => CheckState::Copy {
+                demand,
+                source,
+                row: 0,
+                next: None,
+                converse,
+            },
+            None => CheckState::Closure(demand + 1),
+        };
+    };
+    let (left, right) = input.pair;
+    let pair = if converse {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    if !contains(&snapshot.demands[demand].rows, pair) {
+        return CheckState::Rejected;
+    }
+    CheckState::Copy {
+        demand,
+        source,
+        row: row + 1,
+        next,
+        converse,
+    }
+}
+
+fn check_meet(
+    snapshot: &TableClaim,
+    demand: usize,
+    first: usize,
+    second: usize,
+    row: usize,
+) -> CheckState {
+    let Some(input) = snapshot.demands[first].rows.get(row) else {
+        return CheckState::Closure(demand + 1);
+    };
+    if contains(&snapshot.demands[second].rows, input.pair) {
+        if !contains(&snapshot.demands[demand].rows, input.pair) {
+            return CheckState::Rejected;
         }
-        if i > 0 {
-            if snapshot.demands[i - 1].demand >= entry.demand {
-                return false;
+    }
+    CheckState::Meet {
+        demand,
+        first,
+        second,
+        row: row + 1,
+    }
+}
+
+fn check_join(
+    snapshot: &TableClaim,
+    demand: usize,
+    left: usize,
+    right: usize,
+    row: usize,
+    bucket: Option<usize>,
+) -> CheckState {
+    let Some(&input) = snapshot.demands[left].rows.get(row) else {
+        return CheckState::Closure(demand + 1);
+    };
+    let (from, middle) = input.pair;
+    let position = match bucket {
+        None => lower_bound(&snapshot.demands[right].rows, (middle, 0)),
+        Some(position) => position,
+    };
+    if let Some(candidate) = snapshot.demands[right].rows.get(position) {
+        if candidate.pair.0 == middle {
+            if !contains(&snapshot.demands[demand].rows, (from, candidate.pair.1)) {
+                return CheckState::Rejected;
             }
+            return CheckState::Join {
+                demand,
+                left,
+                right,
+                row,
+                bucket: Some(position + 1),
+            };
         }
-        i += 1;
     }
-    true
+    CheckState::Join {
+        demand,
+        left,
+        right,
+        row: row + 1,
+        bucket: None,
+    }
 }
 
-fn all_closed(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
-    let mut i = 0;
-    while i < snapshot.demands.len() {
-        let entry = &snapshot.demands[i];
-        if !closed(scope, snapshot, entry.demand, &entry.rows) {
-            return false;
-        }
-        i += 1;
+/// Check one fact, row, or closure obligation. A join retains its bucket cursor.
+pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckState) -> CheckState {
+    match state {
+        CheckState::Initial => CheckState::Fact(0),
+        CheckState::Fact(index) => match snapshot.facts.get(index) {
+            Some(&fact) if derived(scope, &snapshot.facts, index, fact) => {
+                CheckState::Fact(index + 1)
+            }
+            Some(_) => CheckState::Rejected,
+            None => CheckState::Row(0, 0),
+        },
+        CheckState::Row(demand, row) => check_row(snapshot, demand, row),
+        CheckState::Closure(demand) => begin_closure(scope, snapshot, demand),
+        CheckState::Copy {
+            demand,
+            source,
+            row,
+            next,
+            converse,
+        } => check_copy(snapshot, demand, source, row, next, converse),
+        CheckState::Meet {
+            demand,
+            first,
+            second,
+            row,
+        } => check_meet(snapshot, demand, first, second, row),
+        CheckState::Join {
+            demand,
+            left,
+            right,
+            row,
+            bucket,
+        } => check_join(snapshot, demand, left, right, row, bucket),
+        CheckState::Accepted | CheckState::Rejected => state,
     }
-    true
-}
-
-pub(crate) fn check(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
-    facts_valid(scope, &snapshot.facts) && all_rows_valid(snapshot) && all_closed(scope, snapshot)
 }
 
 pub(crate) fn row_at(snapshot: &TableClaim, demand: usize, index: usize) -> Option<Pair> {

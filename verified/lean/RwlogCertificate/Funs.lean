@@ -4065,7 +4065,7 @@ def family.column_keys
           else ok none
 
 /-- [rwlog_certificate::family::publication_size]:
-    Source: 'certificate/src/family.rs', lines 337:0-342:1 -/
+    Source: 'certificate/src/family.rs', lines 347:0-352:1 -/
 def family.publication_size
   (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
   let s := alloc.vec.Vec.deref claim.entries
@@ -4122,7 +4122,7 @@ def family.empty_operand
     | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 230:4-243:1 -/
+    Source: 'certificate/src/table.rs', lines 186:4-199:1 -/
 @[rust_loop_body]
 def table.find_demand_loop.body
   (demands : Slice table.DemandRows) (demand : Std.Usize) (first : Std.Usize)
@@ -4145,7 +4145,7 @@ def table.find_demand_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_demand]: loop 0:
-    Source: 'certificate/src/table.rs', lines 230:4-243:1 -/
+    Source: 'certificate/src/table.rs', lines 186:4-199:1 -/
 @[rust_loop]
 def table.find_demand_loop
   (demands : Slice table.DemandRows) (demand : Std.Usize) (first : Std.Usize)
@@ -4158,7 +4158,7 @@ def table.find_demand_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_demand]:
-    Source: 'certificate/src/table.rs', lines 227:0-243:1 -/
+    Source: 'certificate/src/table.rs', lines 183:0-199:1 -/
 def table.find_demand
   (demands : Slice table.DemandRows) (demand : Std.Usize) :
   Result (Option Std.Usize)
@@ -4167,7 +4167,7 @@ def table.find_demand
   table.find_demand_loop demands demand 0#usize «end»
 
 /-- [rwlog_certificate::table::rows]:
-    Source: 'certificate/src/table.rs', lines 245:0-253:1 -/
+    Source: 'certificate/src/table.rs', lines 201:0-209:1 -/
 def table.rows
   (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result (Option (Slice table.Row))
@@ -4885,7 +4885,7 @@ def family.entry_valid
   else ok false
 
 /-- [rwlog_certificate::table::less]:
-    Source: 'certificate/src/table.rs', lines 128:0-130:1 -/
+    Source: 'certificate/src/table.rs', lines 158:0-160:1 -/
 def table.less
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4899,7 +4899,7 @@ def table.less
        else ok false
 
 /-- [rwlog_certificate::table::lower_bound]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 135:4-142:5 -/
+    Source: 'certificate/src/table.rs', lines 165:4-172:5 -/
 @[rust_loop_body]
 def table.lower_bound_loop.body
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
@@ -4920,7 +4920,7 @@ def table.lower_bound_loop.body
   else ok (done first)
 
 /-- [rwlog_certificate::table::lower_bound]: loop 0:
-    Source: 'certificate/src/table.rs', lines 135:4-142:5 -/
+    Source: 'certificate/src/table.rs', lines 165:4-172:5 -/
 @[rust_loop]
 def table.lower_bound_loop
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
@@ -4932,7 +4932,7 @@ def table.lower_bound_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::lower_bound]:
-    Source: 'certificate/src/table.rs', lines 132:0-144:1 -/
+    Source: 'certificate/src/table.rs', lines 162:0-174:1 -/
 def table.lower_bound
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Std.Usize
@@ -4941,7 +4941,7 @@ def table.lower_bound
   table.lower_bound_loop rows pair 0#usize «end»
 
 /-- [rwlog_certificate::table::equal]:
-    Source: 'certificate/src/table.rs', lines 59:0-61:1 -/
+    Source: 'certificate/src/table.rs', lines 89:0-91:1 -/
 def table.equal
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4953,7 +4953,7 @@ def table.equal
   else ok false
 
 /-- [rwlog_certificate::table::contains]:
-    Source: 'certificate/src/table.rs', lines 146:0-151:1 -/
+    Source: 'certificate/src/table.rs', lines 176:0-181:1 -/
 def table.contains
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -4966,411 +4966,390 @@ def table.contains
   | none => ok false
   | some row => table.equal row.pair pair
 
-/-- [rwlog_certificate::table::join_bucket]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 202:4-213:1 -/
-@[rust_loop_body]
-def table.join_bucket_loop.body
-  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
-  (middle : Std.Usize) (j : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
+/-- [rwlog_certificate::table::check_join]:
+    Source: 'certificate/src/table.rs', lines 378:0-415:1 -/
+def table.check_join
+  (snapshot : table.TableClaim) (demand : Std.Usize) (left : Std.Usize)
+  (right : Std.Usize) (row : Std.Usize) (bucket : Option Std.Usize) :
+  Result table.CheckState
   := do
-  let i := Slice.len second
-  if j < i
-  then
-    let r ← Slice.index_usize second j
-    let (key, _) := r.pair
-    let (_, «to») := r.pair
-    if key != middle
-    then ok (done true)
-    else
-      let b ← table.contains output («from», «to»)
-      if b
-      then let j1 ← j + 1#usize
-           ok (cont j1)
-      else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::join_bucket]: loop 0:
-    Source: 'certificate/src/table.rs', lines 202:4-213:1 -/
-@[rust_loop]
-def table.join_bucket_loop
-  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
-  (middle : Std.Usize) (j : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun j1 => table.join_bucket_loop.body output second «from» middle j1)
-    j
-
-/-- [rwlog_certificate::table::join_bucket]:
-    Source: 'certificate/src/table.rs', lines 200:0-213:1 -/
-def table.join_bucket
-  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
-  (middle : Std.Usize) :
-  Result Bool
-  := do
-  let j ← table.lower_bound second (middle, 0#usize)
-  table.join_bucket_loop output second «from» middle j
-
-/-- [rwlog_certificate::table::join_covers]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 217:4-225:1 -/
-@[rust_loop_body]
-def table.join_covers_loop.body
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len first
-  if i < i1
-  then
-    let r ← Slice.index_usize first i
-    let («from», _) := r.pair
-    let (_, middle) := r.pair
-    let b ← table.join_bucket output second «from» middle
-    if b
-    then let i2 ← i + 1#usize
-         ok (cont i2)
-    else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::join_covers]: loop 0:
-    Source: 'certificate/src/table.rs', lines 217:4-225:1 -/
-@[rust_loop]
-def table.join_covers_loop
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => table.join_covers_loop.body output first second i1)
-    i
-
-/-- [rwlog_certificate::table::join_covers]:
-    Source: 'certificate/src/table.rs', lines 215:0-225:1 -/
-@[reducible]
-def table.join_covers
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) :
-  Result Bool
-  := do
-  table.join_covers_loop output first second 0#usize
-
-/-- [rwlog_certificate::table::meet_covers]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 190:4-198:1 -/
-@[rust_loop_body]
-def table.meet_covers_loop.body
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len first
-  if i < i1
-  then
-    let r ← Slice.index_usize first i
-    let b ← table.contains second r.pair
-    if b
-    then
-      let b1 ← table.contains output r.pair
-      if b1
-      then let i2 ← i + 1#usize
-           ok (cont i2)
-      else ok (done false)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::meet_covers]: loop 0:
-    Source: 'certificate/src/table.rs', lines 190:4-198:1 -/
-@[rust_loop]
-def table.meet_covers_loop
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => table.meet_covers_loop.body output first second i1)
-    i
-
-/-- [rwlog_certificate::table::meet_covers]:
-    Source: 'certificate/src/table.rs', lines 188:0-198:1 -/
-@[reducible]
-def table.meet_covers
-  (output : Slice table.Row) (first : Slice table.Row)
-  (second : Slice table.Row) :
-  Result Bool
-  := do
-  table.meet_covers_loop output first second 0#usize
-
-/-- [rwlog_certificate::table::copy_covers]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 177:4-186:1 -/
-@[rust_loop_body]
-def table.copy_covers_loop.body
-  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len input
-  if i < i1
-  then
-    let r ← Slice.index_usize input i
-    let pair ←
-      if converse
-      then let (i2, i3) := r.pair
-           ok (i3, i2)
-      else ok r.pair
-    let b ← table.contains output pair
-    if b
-    then let i2 ← i + 1#usize
-         ok (cont i2)
-    else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::copy_covers]: loop 0:
-    Source: 'certificate/src/table.rs', lines 177:4-186:1 -/
-@[rust_loop]
-def table.copy_covers_loop
-  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => table.copy_covers_loop.body output input converse i1)
-    i
-
-/-- [rwlog_certificate::table::copy_covers]:
-    Source: 'certificate/src/table.rs', lines 175:0-186:1 -/
-@[reducible]
-def table.copy_covers
-  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool) :
-  Result Bool
-  := do
-  table.copy_covers_loop output input converse 0#usize
-
-/-- [rwlog_certificate::table::closed]:
-    Source: 'certificate/src/table.rs', lines 255:0-305:1 -/
-def table.closed
-  (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
-  (output : Slice table.Row) :
-  Result Bool
-  := do
-  let s := alloc.vec.Vec.deref scope.input.instructions
+  let dr ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      table.DemandRows) snapshot.demands left
+  let s := alloc.vec.Vec.deref dr.rows
   let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      source.Instruction) s demand
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row) s
+      row
   match o with
-  | none => ok false
-  | some instruction =>
-    match instruction with
-    | source.Instruction.Zero => ok true
-    | source.Instruction.Span _ _ _ =>
-      let s1 ← ground.seed scope demand
-      match s1 with
-      | ground.Seed.Unsupported => ok false
-      | ground.Seed.Empty => ok true
-      | ground.Seed.Pair a b => table.contains output (a, b)
-    | source.Instruction.Or left right =>
-      let o1 ← table.rows snapshot left
-      match o1 with
-      | none => ok false
-      | some left1 =>
-        let o2 ← table.rows snapshot right
-        match o2 with
-        | none => ok false
-        | some right1 =>
-          let b ← table.copy_covers output left1 false
-          if b
-          then table.copy_covers output right1 false
-          else ok false
-    | source.Instruction.And left right =>
-      let o1 ← table.rows snapshot left
-      match o1 with
-      | none => ok false
-      | some left1 =>
-        let o2 ← table.rows snapshot right
-        match o2 with
-        | none => ok false
-        | some right1 =>
-          let i := Slice.len left1
-          let i1 := Slice.len right1
-          if i <= i1
-          then table.meet_covers output left1 right1
-          else table.meet_covers output right1 left1
-    | source.Instruction.Seq left right =>
-      let o1 ← table.rows snapshot left
-      match o1 with
-      | none => ok false
-      | some left1 =>
-        let o2 ← table.rows snapshot right
-        match o2 with
-        | none => ok false
-        | some right1 => table.join_covers output left1 right1
-    | source.Instruction.Conv body =>
-      let o1 ← table.rows snapshot body
-      match o1 with
-      | none => ok false
-      | some body1 => table.copy_covers output body1 true
-    | source.Instruction.Call definition =>
-      let s1 := alloc.vec.Vec.deref scope.input.bodies
-      let o1 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          s1 definition
-      match o1 with
-      | none => ok false
-      | some body =>
-        let o2 ← table.rows snapshot body
-        match o2 with
-        | none => ok false
-        | some body1 => table.copy_covers output body1 false
-
-/-- [rwlog_certificate::table::all_closed]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 337:4-345:1 -/
-@[rust_loop_body]
-def table.all_closed_loop.body
-  (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
-  (i1 : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i2 := alloc.vec.Vec.len snapshot.demands
-  if i1 < i2
-  then
-    let entry ←
+  | none => let i ← demand + 1#usize
+            ok (table.CheckState.Closure i)
+  | some input =>
+    let («from», middle) := input.pair
+    let position ←
+      match bucket with
+      | none =>
+        do
+        let dr1 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            table.DemandRows) snapshot.demands right
+        let s1 := alloc.vec.Vec.deref dr1.rows
+        table.lower_bound s1 (middle, 0#usize)
+      | some position1 => ok position1
+    let dr1 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        table.DemandRows) snapshot.demands i1
-    let s := alloc.vec.Vec.deref entry.rows
-    let b ←
-      table.closed { input := i, automaton := a } snapshot entry.demand s
-    if b
-    then let i3 ← i1 + 1#usize
-         ok (cont i3)
-    else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::all_closed]: loop 0:
-    Source: 'certificate/src/table.rs', lines 337:4-345:1 -/
-@[rust_loop]
-def table.all_closed_loop
-  (i : machine.Input) (a : ground.Automaton) (snapshot : table.TableClaim)
-  (i1 : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i2 => table.all_closed_loop.body i a snapshot i2)
-    i1
-
-/-- [rwlog_certificate::table::all_closed]:
-    Source: 'certificate/src/table.rs', lines 335:0-345:1 -/
-@[reducible]
-def table.all_closed
-  (scope : ground.Scope) (snapshot : table.TableClaim) : Result Bool := do
-  table.all_closed_loop scope.input scope.automaton snapshot 0#usize
-
-/-- [rwlog_certificate::table::rows_valid]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 156:4-173:1 -/
-@[rust_loop_body]
-def table.rows_valid_loop.body
-  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact)
-  (i : Std.Usize) (last : Option (Std.Usize × Std.Usize)) :
-  Result (ControlFlow (Std.Usize × (Option (Std.Usize × Std.Usize))) Bool)
-  := do
-  let i1 := Slice.len rows
-  if i < i1
-  then
-    let row ← Slice.index_usize rows i
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Fact)
-        facts row.fact
-    match o with
-    | none => ok (done false)
-    | some fact =>
-      if fact.demand != demand
-      then ok (done false)
-      else
-        let b ← table.equal row.pair fact.pair
+        table.DemandRows) snapshot.demands right
+    let s1 := alloc.vec.Vec.deref dr1.rows
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row) s1
+        position
+    match o1 with
+    | none =>
+      let i ← row + 1#usize
+      ok (table.CheckState.Join demand left right i none)
+    | some candidate =>
+      let (i, i1) := candidate.pair
+      if i = middle
+      then
+        let dr2 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            table.DemandRows) snapshot.demands demand
+        let s2 := alloc.vec.Vec.deref dr2.rows
+        let b ← table.contains s2 («from», i1)
         if b
         then
-          match last with
-          | none => let i2 ← i + 1#usize
-                    ok (cont (i2, some row.pair))
-          | some previous =>
-            let b1 ← table.less previous row.pair
-            if b1
-            then let i2 ← i + 1#usize
-                 ok (cont (i2, some row.pair))
-            else ok (done false)
-        else ok (done false)
-  else ok (done true)
+          let i2 ← position + 1#usize
+          ok (table.CheckState.Join demand left right row (some i2))
+        else ok table.CheckState.Rejected
+      else
+        let i2 ← row + 1#usize
+        ok (table.CheckState.Join demand left right i2 none)
 
-/-- [rwlog_certificate::table::rows_valid]: loop 0:
-    Source: 'certificate/src/table.rs', lines 156:4-173:1 -/
-@[rust_loop]
-def table.rows_valid_loop
-  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact)
-  (i : Std.Usize) (last : Option (Std.Usize × Std.Usize)) :
-  Result Bool
+/-- [rwlog_certificate::table::check_meet]:
+    Source: 'certificate/src/table.rs', lines 355:0-376:1 -/
+def table.check_meet
+  (snapshot : table.TableClaim) (demand : Std.Usize) (first : Std.Usize)
+  (second : Std.Usize) (row : Std.Usize) :
+  Result table.CheckState
   := do
-  loop
-    (fun (i1, last1) => table.rows_valid_loop.body rows demand facts i1 last1)
-    (i, last)
-
-/-- [rwlog_certificate::table::rows_valid]:
-    Source: 'certificate/src/table.rs', lines 153:0-173:1 -/
-@[reducible]
-def table.rows_valid
-  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact) :
-  Result Bool
-  := do
-  table.rows_valid_loop rows demand facts 0#usize none
-
-/-- [rwlog_certificate::table::all_rows_valid]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 320:4-333:1 -/
-@[rust_loop_body]
-def table.all_rows_valid_loop.body
-  (snapshot : table.TableClaim) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := alloc.vec.Vec.len snapshot.demands
-  if i < i1
-  then
-    let entry ←
+  let dr ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      table.DemandRows) snapshot.demands first
+  let s := alloc.vec.Vec.deref dr.rows
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row) s
+      row
+  match o with
+  | none => let i ← demand + 1#usize
+            ok (table.CheckState.Closure i)
+  | some input =>
+    let dr1 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        table.DemandRows) snapshot.demands i
-    let s := alloc.vec.Vec.deref entry.rows
-    let s1 := alloc.vec.Vec.deref snapshot.facts
-    let b ← table.rows_valid s entry.demand s1
+        table.DemandRows) snapshot.demands second
+    let s1 := alloc.vec.Vec.deref dr1.rows
+    let b ← table.contains s1 input.pair
     if b
     then
-      if i > 0#usize
+      let dr2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          table.DemandRows) snapshot.demands demand
+      let s2 := alloc.vec.Vec.deref dr2.rows
+      let b1 ← table.contains s2 input.pair
+      if b1
       then
-        let i2 ← i - 1#usize
+        let i ← row + 1#usize
+        ok (table.CheckState.Meet demand first second i)
+      else ok table.CheckState.Rejected
+    else
+      let i ← row + 1#usize
+      ok (table.CheckState.Meet demand first second i)
+
+/-- [rwlog_certificate::table::check_copy]:
+    Source: 'certificate/src/table.rs', lines 317:0-353:1 -/
+def table.check_copy
+  (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
+  (row : Std.Usize) (next : Option Std.Usize) (converse : Bool) :
+  Result table.CheckState
+  := do
+  let dr ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      table.DemandRows) snapshot.demands source
+  let s := alloc.vec.Vec.deref dr.rows
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row) s
+      row
+  match o with
+  | none =>
+    match next with
+    | none => let i ← demand + 1#usize
+              ok (table.CheckState.Closure i)
+    | some source1 =>
+      ok (table.CheckState.Copy demand source1 0#usize none converse)
+  | some input =>
+    let (left, right) := input.pair
+    let (i, i1) ← if converse
+                    then ok (right, left)
+                    else ok input.pair
+    let dr1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        table.DemandRows) snapshot.demands demand
+    let s1 := alloc.vec.Vec.deref dr1.rows
+    let b ← table.contains s1 (i, i1)
+    if b
+    then
+      let i2 ← row + 1#usize
+      ok (table.CheckState.Copy demand source i2 next converse)
+    else ok table.CheckState.Rejected
+
+/-- [rwlog_certificate::table::check_row]:
+    Source: 'certificate/src/table.rs', lines 291:0-315:1 -/
+def table.check_row
+  (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
+  Result table.CheckState
+  := do
+  let s := alloc.vec.Vec.deref snapshot.demands
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      table.DemandRows) s demand
+  match o with
+  | none => ok (table.CheckState.Closure 0#usize)
+  | some entry =>
+    if index = 0#usize
+    then
+      if demand > 0#usize
+      then
+        let i ← demand - 1#usize
         let dr ←
           alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            table.DemandRows) snapshot.demands i2
+            table.DemandRows) snapshot.demands i
         if dr.demand >= entry.demand
-        then ok (done false)
-        else let i3 ← i + 1#usize
-             ok (cont i3)
-      else let i2 ← i + 1#usize
-           ok (cont i2)
-    else ok (done false)
-  else ok (done true)
+        then ok table.CheckState.Rejected
+        else
+          let s1 := alloc.vec.Vec.deref entry.rows
+          let o1 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              table.Row) s1 index
+          match o1 with
+          | none =>
+            let i1 ← demand + 1#usize
+            ok (table.CheckState.Row i1 0#usize)
+          | some row =>
+            let s2 := alloc.vec.Vec.deref snapshot.facts
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                table.Fact) s2 row.fact
+            match o2 with
+            | none => ok table.CheckState.Rejected
+            | some fact =>
+              if fact.demand != entry.demand
+              then ok table.CheckState.Rejected
+              else
+                let b ← table.equal row.pair fact.pair
+                if b
+                then
+                  if index > 0#usize
+                  then
+                    let i1 ← index - 1#usize
+                    let r ←
+                      alloc.vec.Vec.index
+                        (core.slice.index.SliceIndexUsizeSlice table.Row)
+                        entry.rows i1
+                    let b1 ← table.less r.pair row.pair
+                    if b1
+                    then
+                      let i2 ← index + 1#usize
+                      ok (table.CheckState.Row demand i2)
+                    else ok table.CheckState.Rejected
+                  else
+                    let i1 ← index + 1#usize
+                    ok (table.CheckState.Row demand i1)
+                else ok table.CheckState.Rejected
+      else
+        let s1 := alloc.vec.Vec.deref entry.rows
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            table.Row) s1 index
+        match o1 with
+        | none =>
+          let i ← demand + 1#usize
+          ok (table.CheckState.Row i 0#usize)
+        | some row =>
+          let s2 := alloc.vec.Vec.deref snapshot.facts
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              table.Fact) s2 row.fact
+          match o2 with
+          | none => ok table.CheckState.Rejected
+          | some fact =>
+            if fact.demand != entry.demand
+            then ok table.CheckState.Rejected
+            else
+              let b ← table.equal row.pair fact.pair
+              if b
+              then
+                if index > 0#usize
+                then
+                  let i ← index - 1#usize
+                  let r ←
+                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                      table.Row) entry.rows i
+                  let b1 ← table.less r.pair row.pair
+                  if b1
+                  then
+                    let i1 ← index + 1#usize
+                    ok (table.CheckState.Row demand i1)
+                  else ok table.CheckState.Rejected
+                else
+                  let i ← index + 1#usize
+                  ok (table.CheckState.Row demand i)
+              else ok table.CheckState.Rejected
+    else
+      let s1 := alloc.vec.Vec.deref entry.rows
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row)
+          s1 index
+      match o1 with
+      | none => let i ← demand + 1#usize
+                ok (table.CheckState.Row i 0#usize)
+      | some row =>
+        let s2 := alloc.vec.Vec.deref snapshot.facts
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            table.Fact) s2 row.fact
+        match o2 with
+        | none => ok table.CheckState.Rejected
+        | some fact =>
+          if fact.demand != entry.demand
+          then ok table.CheckState.Rejected
+          else
+            let b ← table.equal row.pair fact.pair
+            if b
+            then
+              if index > 0#usize
+              then
+                let i ← index - 1#usize
+                let r ←
+                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                    table.Row) entry.rows i
+                let b1 ← table.less r.pair row.pair
+                if b1
+                then
+                  let i1 ← index + 1#usize
+                  ok (table.CheckState.Row demand i1)
+                else ok table.CheckState.Rejected
+              else let i ← index + 1#usize
+                   ok (table.CheckState.Row demand i)
+            else ok table.CheckState.Rejected
 
-/-- [rwlog_certificate::table::all_rows_valid]: loop 0:
-    Source: 'certificate/src/table.rs', lines 320:4-333:1 -/
-@[rust_loop]
-def table.all_rows_valid_loop
-  (snapshot : table.TableClaim) (i : Std.Usize) : Result Bool := do
-  loop
-    (fun i1 => table.all_rows_valid_loop.body snapshot i1)
-    i
+/-- [rwlog_certificate::table::begin_copy]:
+    Source: 'certificate/src/table.rs', lines 211:0-222:1 -/
+def table.begin_copy
+  (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
+  (converse : Bool) :
+  Result table.CheckState
+  := do
+  let s := alloc.vec.Vec.deref snapshot.demands
+  let o ← table.find_demand s source
+  match o with
+  | none => ok table.CheckState.Rejected
+  | some source1 =>
+    ok (table.CheckState.Copy demand source1 0#usize none converse)
 
-/-- [rwlog_certificate::table::all_rows_valid]:
-    Source: 'certificate/src/table.rs', lines 318:0-333:1 -/
-@[reducible]
-def table.all_rows_valid (snapshot : table.TableClaim) : Result Bool := do
-  table.all_rows_valid_loop snapshot 0#usize
+/-- [rwlog_certificate::table::begin_closure]:
+    Source: 'certificate/src/table.rs', lines 224:0-289:1 -/
+def table.begin_closure
+  (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize) :
+  Result table.CheckState
+  := do
+  let s := alloc.vec.Vec.deref snapshot.demands
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      table.DemandRows) s demand
+  match o with
+  | none => ok table.CheckState.Accepted
+  | some entry =>
+    let s1 := alloc.vec.Vec.deref scope.input.instructions
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        source.Instruction) s1 entry.demand
+    match o1 with
+    | none => ok table.CheckState.Rejected
+    | some instruction =>
+      match instruction with
+      | source.Instruction.Zero =>
+        let i ← demand + 1#usize
+        ok (table.CheckState.Closure i)
+      | source.Instruction.Span _ _ _ =>
+        let s2 ← ground.seed scope entry.demand
+        match s2 with
+        | ground.Seed.Unsupported => ok table.CheckState.Rejected
+        | ground.Seed.Empty =>
+          let i ← demand + 1#usize
+          ok (table.CheckState.Closure i)
+        | ground.Seed.Pair a b =>
+          let s3 := alloc.vec.Vec.deref entry.rows
+          let b1 ← table.contains s3 (a, b)
+          if b1
+          then let i ← demand + 1#usize
+               ok (table.CheckState.Closure i)
+          else ok table.CheckState.Rejected
+      | source.Instruction.Or left right =>
+        let s2 := alloc.vec.Vec.deref snapshot.demands
+        let o2 ← table.find_demand s2 left
+        match o2 with
+        | none => ok table.CheckState.Rejected
+        | some left1 =>
+          let s3 := alloc.vec.Vec.deref snapshot.demands
+          let o3 ← table.find_demand s3 right
+          match o3 with
+          | none => ok table.CheckState.Rejected
+          | some _ => ok (table.CheckState.Copy demand left1 0#usize o3 false)
+      | source.Instruction.And left right =>
+        let s2 := alloc.vec.Vec.deref snapshot.demands
+        let o2 ← table.find_demand s2 left
+        match o2 with
+        | none => ok table.CheckState.Rejected
+        | some left1 =>
+          let s3 := alloc.vec.Vec.deref snapshot.demands
+          let o3 ← table.find_demand s3 right
+          match o3 with
+          | none => ok table.CheckState.Rejected
+          | some right1 =>
+            let dr ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                table.DemandRows) snapshot.demands left1
+            let i := alloc.vec.Vec.len dr.rows
+            let dr1 ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                table.DemandRows) snapshot.demands right1
+            let i1 := alloc.vec.Vec.len dr1.rows
+            if i <= i1
+            then ok (table.CheckState.Meet demand left1 right1 0#usize)
+            else ok (table.CheckState.Meet demand right1 left1 0#usize)
+      | source.Instruction.Seq left right =>
+        let s2 := alloc.vec.Vec.deref snapshot.demands
+        let o2 ← table.find_demand s2 left
+        match o2 with
+        | none => ok table.CheckState.Rejected
+        | some left1 =>
+          let s3 := alloc.vec.Vec.deref snapshot.demands
+          let o3 ← table.find_demand s3 right
+          match o3 with
+          | none => ok table.CheckState.Rejected
+          | some right1 =>
+            ok (table.CheckState.Join demand left1 right1 0#usize none)
+      | source.Instruction.Conv body =>
+        table.begin_copy snapshot demand body true
+      | source.Instruction.Call definition =>
+        let s2 := alloc.vec.Vec.deref scope.input.bodies
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            Std.Usize) s2 definition
+        match o2 with
+        | none => ok table.CheckState.Rejected
+        | some body => table.begin_copy snapshot demand body false
 
 /-- [rwlog_certificate::table::earlier]:
-    Source: 'certificate/src/table.rs', lines 63:0-71:1 -/
+    Source: 'certificate/src/table.rs', lines 93:0-101:1 -/
 def table.earlier
   (facts : Slice table.Fact) (index : Std.Usize) (premise : Std.Usize) :
   Result (Option table.Fact)
@@ -5386,7 +5365,7 @@ def table.earlier
     | some _ => ok o
 
 /-- [rwlog_certificate::table::derived]:
-    Source: 'certificate/src/table.rs', lines 73:0-126:1 -/
+    Source: 'certificate/src/table.rs', lines 103:0-156:1 -/
 def table.derived
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) :
@@ -5478,60 +5457,43 @@ def table.derived
           | source.Instruction.Conv _ => ok false
           | source.Instruction.Call _ => ok false
 
-/-- [rwlog_certificate::table::facts_valid]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 309:4-316:1 -/
-@[rust_loop_body]
-def table.facts_valid_loop.body
-  (i : machine.Input) (a : ground.Automaton) (facts : Slice table.Fact)
-  (i1 : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
+/-- [rwlog_certificate::table::check_step]:
+    Source: 'certificate/src/table.rs', lines 418:0-452:1 -/
+def table.check_step
+  (scope : ground.Scope) (snapshot : table.TableClaim)
+  (state : table.CheckState) :
+  Result table.CheckState
   := do
-  let i2 := Slice.len facts
-  if i1 < i2
-  then
-    let f ← Slice.index_usize facts i1
-    let b ← table.derived { input := i, automaton := a } facts i1 f
-    if b
-    then let i3 ← i1 + 1#usize
-         ok (cont i3)
-    else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::table::facts_valid]: loop 0:
-    Source: 'certificate/src/table.rs', lines 309:4-316:1 -/
-@[rust_loop]
-def table.facts_valid_loop
-  (i : machine.Input) (a : ground.Automaton) (facts : Slice table.Fact)
-  (i1 : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i2 => table.facts_valid_loop.body i a facts i2)
-    i1
-
-/-- [rwlog_certificate::table::facts_valid]:
-    Source: 'certificate/src/table.rs', lines 307:0-316:1 -/
-@[reducible]
-def table.facts_valid
-  (scope : ground.Scope) (facts : Slice table.Fact) : Result Bool := do
-  table.facts_valid_loop scope.input scope.automaton facts 0#usize
-
-/-- [rwlog_certificate::table::check]:
-    Source: 'certificate/src/table.rs', lines 347:0-349:1 -/
-def table.check
-  (scope : ground.Scope) (snapshot : table.TableClaim) : Result Bool := do
-  let s := alloc.vec.Vec.deref snapshot.facts
-  let b ← table.facts_valid scope s
-  if b
-  then
-    let b1 ← table.all_rows_valid snapshot
-    if b1
-    then table.all_closed scope snapshot
-    else ok false
-  else ok false
+  match state with
+  | table.CheckState.Initial => ok (table.CheckState.Fact 0#usize)
+  | table.CheckState.Fact index =>
+    let s := alloc.vec.Vec.deref snapshot.facts
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Fact) s
+        index
+    match o with
+    | none => ok (table.CheckState.Row 0#usize 0#usize)
+    | some fact =>
+      let s1 := alloc.vec.Vec.deref snapshot.facts
+      let b ← table.derived scope s1 index fact
+      if b
+      then let i ← index + 1#usize
+           ok (table.CheckState.Fact i)
+      else ok table.CheckState.Rejected
+  | table.CheckState.Row demand row => table.check_row snapshot demand row
+  | table.CheckState.Closure demand =>
+    table.begin_closure scope snapshot demand
+  | table.CheckState.Copy demand source row next converse =>
+    table.check_copy snapshot demand source row next converse
+  | table.CheckState.Meet demand first second row =>
+    table.check_meet snapshot demand first second row
+  | table.CheckState.Join demand left right row bucket =>
+    table.check_join snapshot demand left right row bucket
+  | table.CheckState.Accepted => ok table.CheckState.Accepted
+  | table.CheckState.Rejected => ok table.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check_step]:
-    Source: 'certificate/src/family.rs', lines 282:0-316:1 -/
+    Source: 'certificate/src/family.rs', lines 283:0-326:1 -/
 def family.check_step
   (scope : ground.Scope) (claim : family.FamilyClaim)
   (state : family.CheckState) :
@@ -5548,13 +5510,29 @@ def family.check_step
       if i > i1
       then ok family.CheckState.Rejected
       else
-        match claim.table with
-        | none => ok (family.CheckState.Entries 0#usize)
-        | some snapshot =>
-          let b1 ← table.check scope snapshot
-          if b1
-          then ok (family.CheckState.Entries 0#usize)
-          else ok family.CheckState.Rejected
+        let b1 := core.option.Option.is_some claim.table
+        if b1
+        then ok (family.CheckState.TableProgress table.CheckState.Initial)
+        else ok (family.CheckState.Entries 0#usize)
+  | family.CheckState.TableProgress progress =>
+    match claim.table with
+    | none => ok family.CheckState.Rejected
+    | some snapshot =>
+      let cs ← table.check_step scope snapshot progress
+      match cs with
+      | table.CheckState.Initial =>
+        ok (family.CheckState.TableProgress table.CheckState.Initial)
+      | table.CheckState.Fact _ => ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Row _ _ => ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Closure _ => ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Copy _ _ _ _ _ =>
+        ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Meet _ _ _ _ =>
+        ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Join _ _ _ _ _ =>
+        ok (family.CheckState.TableProgress cs)
+      | table.CheckState.Accepted => ok (family.CheckState.Entries 0#usize)
+      | table.CheckState.Rejected => ok family.CheckState.Rejected
   | family.CheckState.Entries index =>
     let s := alloc.vec.Vec.deref claim.entries
     let o ←
@@ -5579,7 +5557,7 @@ def family.check_step
   | family.CheckState.Rejected => ok family.CheckState.Rejected
 
 /-- [rwlog_certificate::family::check]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 325:4-334:1 -/
+    Source: 'certificate/src/family.rs', lines 335:4-344:1 -/
 @[rust_loop_body]
 def family.check_loop.body
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5592,13 +5570,14 @@ def family.check_loop.body
     let state1 ← family.check_step { input := i, automaton := a } claim state
     match state1 with
     | family.CheckState.Table => ok (cont (family.CheckState.Table, budget1))
+    | family.CheckState.TableProgress _ => ok (cont (state1, budget1))
     | family.CheckState.Entries _ => ok (cont (state1, budget1))
     | family.CheckState.Accepted => ok (done family.CheckState.Accepted)
     | family.CheckState.Rejected => ok (done family.CheckState.Rejected)
   else ok (done state)
 
 /-- [rwlog_certificate::family::check]: loop 0:
-    Source: 'certificate/src/family.rs', lines 325:4-334:1 -/
+    Source: 'certificate/src/family.rs', lines 335:4-344:1 -/
 @[rust_loop]
 def family.check_loop
   (i : machine.Input) (a : ground.Automaton) (claim : family.FamilyClaim)
@@ -5610,7 +5589,7 @@ def family.check_loop
     (state, budget)
 
 /-- [rwlog_certificate::family::check]:
-    Source: 'certificate/src/family.rs', lines 319:0-334:1 -/
+    Source: 'certificate/src/family.rs', lines 329:0-344:1 -/
 @[reducible]
 def family.check
   (scope : ground.Scope) (claim : family.FamilyClaim)
@@ -5620,7 +5599,7 @@ def family.check
   family.check_loop scope.input scope.automaton claim state budget
 
 /-- [rwlog_certificate::table::row_at]:
-    Source: 'certificate/src/table.rs', lines 351:0-359:1 -/
+    Source: 'certificate/src/table.rs', lines 454:0-462:1 -/
 def table.row_at
   (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -5637,7 +5616,7 @@ def table.row_at
     | some entry => ok (some entry.pair)
 
 /-- [rwlog_certificate::family::ground_pair]:
-    Source: 'certificate/src/family.rs', lines 345:0-357:1 -/
+    Source: 'certificate/src/family.rs', lines 355:0-367:1 -/
 def family.ground_pair
   (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -10024,6 +10003,8 @@ def query.Query.check_offer
               admission :=
                 (some { admission with progress := family.CheckState.Table })
           }
+      | family.CheckState.TableProgress _ =>
+        ok { self with admission := (some { admission with progress := cs }) }
       | family.CheckState.Entries _ =>
         ok { self with admission := (some { admission with progress := cs }) }
       | family.CheckState.Accepted =>

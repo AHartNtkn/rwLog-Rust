@@ -1,0 +1,359 @@
+import RwLogVerified.TableClosure
+
+/-! Invariants for the live fact, row, and closure phases of the table checker. -/
+
+namespace RwLogVerified.TableCheck
+
+open Aeneas Aeneas.Std Result rwlog_certificate
+open SourceCertificate (returnedBind)
+open TableScan (Before Sorted RowProof RowsAt equal_eval less_eval read_vec read_slice row_read)
+open Runtime.Term (deref_list)
+
+private def Prefix {α : Type} (entries : List α) (good : Nat → α → Prop) (stop : Nat) : Prop :=
+  ∀ i entry, i < stop → entries[i]? = some entry → good i entry
+
+private theorem prefix_initial {α : Type} (entries : List α) (good : Nat → α → Prop) :
+    Prefix entries good 0 := by
+  intro i _ inside
+  omega
+
+private theorem prefix_push {α : Type} {entries : List α} {good : Nat → α → Prop}
+    {i : Nat} {entry : α} (checked : Prefix entries good i)
+    (read : entries[i]? = some entry) (valid : good i entry) : Prefix entries good (i + 1) := by
+  intro j candidate inside found
+  by_cases previous : j < i
+  · exact checked j candidate previous found
+  · obtain rfl : j = i := by omega
+    obtain rfl := Option.some.inj (read.symm.trans found)
+    exact valid
+
+private def Adjacent {α : Type} (rel : α → α → Prop)
+    (entries : List α) (i : Nat) (entry : α) : Prop :=
+  ∀ earlier, 0 < i → entries[i - 1]? = some earlier → rel earlier entry
+
+private theorem adjacent_sorted {α : Type} {rel : α → α → Prop}
+    (trans : ∀ {a b c}, rel a b → rel b c → rel a c) {entries : List α}
+    (checked : ∀ i entry, entries[i]? = some entry → Adjacent rel entries i entry) :
+    entries.Pairwise rel := by
+  apply List.pairwise_iff_getElem.mpr
+  intro first second left right earlier
+  induction second using Nat.strong_induction_on with
+  | h second ih =>
+    have previous : second - 1 < entries.length := by omega
+    have edge := checked second _ (List.getElem?_eq_getElem right)
+      _ (by omega) (List.getElem?_eq_getElem previous)
+    by_cases consecutive : first = second - 1
+    · subst first
+      exact edge
+    · exact trans (ih (second - 1) (by omega) previous (by omega)) edge
+
+private def FactsPrefix (scope : ground.Scope) (snapshot : table.TableClaim) (stop : Nat) : Prop :=
+  ∀ (i : Usize) fact, i.val < stop → snapshot.facts.val[i.val]? = some fact →
+    table.derived scope snapshot.facts.deref i fact = .ok true
+
+private def FactsAt (scope : ground.Scope) (snapshot : table.TableClaim) : Prop :=
+  ∀ (i : Usize) fact, snapshot.facts.val[i.val]? = some fact →
+    table.derived scope snapshot.facts.deref i fact = .ok true
+
+private theorem facts_initial (scope : ground.Scope) (snapshot : table.TableClaim) :
+    FactsPrefix scope snapshot 0 := by
+  intro i _ inside
+  omega
+
+private theorem facts_push {scope : ground.Scope} {snapshot : table.TableClaim}
+    {i : Usize} {fact : table.Fact} (checked : FactsPrefix scope snapshot i.val)
+    (read : snapshot.facts.val[i.val]? = some fact)
+    (valid : table.derived scope snapshot.facts.deref i fact = .ok true) :
+    FactsPrefix scope snapshot (i.val + 1) := by
+  intro j candidate inside recorded
+  by_cases previous : j.val < i.val
+  · exact checked j candidate previous recorded
+  · obtain rfl : j = i := UScalar.eq_of_val_eq (by omega)
+    obtain rfl := Option.some.inj (read.symm.trans recorded)
+    exact valid
+
+private theorem facts_done {scope : ground.Scope} {snapshot : table.TableClaim} {i : Usize}
+    (checked : FactsPrefix scope snapshot i.val)
+    (noMore : snapshot.facts.val[i.val]? = none) : FactsAt scope snapshot := by
+  intro j fact read
+  have endAt := List.getElem?_eq_none_iff.mp noMore
+  have inside := (List.getElem?_eq_some_iff.mp read).choose
+  exact checked j fact (by omega) read
+
+private def DemandOrder (a b : table.DemandRows) : Prop := a.demand.val < b.demand.val
+
+private def RowOrder (a b : table.Row) : Prop := Before a.pair b.pair
+
+private def RowGood (snapshot : table.TableClaim) (entry : table.DemandRows)
+    (j : Nat) (row : table.Row) : Prop :=
+  RowProof snapshot.facts.val entry.demand row ∧ Adjacent RowOrder entry.rows.val j row
+
+private def EntryGood (snapshot : table.TableClaim) (demand : Nat) (entry : table.DemandRows) : Prop :=
+  Adjacent DemandOrder snapshot.demands.val demand entry ∧
+    Sorted entry.rows.val ∧ ∀ row ∈ entry.rows.val, RowProof snapshot.facts.val entry.demand row
+
+private def DemandPrefix (snapshot : table.TableClaim) (demand : Nat) : Prop :=
+  Prefix snapshot.demands.val (EntryGood snapshot) demand
+
+private def InDemand (snapshot : table.TableClaim) (demand index : Nat) : Prop :=
+  ∀ entry, snapshot.demands.val[demand]? = some entry →
+    (0 < index → Adjacent DemandOrder snapshot.demands.val demand entry) ∧
+    Prefix entry.rows.val (RowGood snapshot entry) index
+
+private theorem row_initial (snapshot : table.TableClaim) (demand : Nat) :
+    InDemand snapshot demand 0 := by
+  intro entry _
+  exact ⟨fun positive => (Nat.lt_irrefl 0 positive).elim, prefix_initial _ _⟩
+
+private theorem entry_done {snapshot : table.TableClaim} {entry : table.DemandRows}
+    {demand index : Nat} (order : Adjacent DemandOrder snapshot.demands.val demand entry)
+    (checked : Prefix entry.rows.val (RowGood snapshot entry) index)
+    (noMore : entry.rows.val[index]? = none) : EntryGood snapshot demand entry := by
+  have complete (j : Nat) (row : table.Row) (read : entry.rows.val[j]? = some row) :
+      RowGood snapshot entry j row := by
+    have endAt := List.getElem?_eq_none_iff.mp noMore
+    have fits := (List.getElem?_eq_some_iff.mp read).choose
+    exact checked j row (by omega) read
+  refine ⟨order, adjacent_sorted (rel := RowOrder) (fun ab bc => TableScan.before_trans ab bc) (fun i row read => (complete i row read).2), ?_⟩
+  intro row member
+  obtain ⟨j, inside, stored⟩ := List.mem_iff_getElem.mp member
+  exact (complete j row (List.getElem?_eq_some_iff.mpr ⟨inside, stored⟩)).1
+
+private theorem rows_done {snapshot : table.TableClaim} {demand : Nat}
+    (checked : DemandPrefix snapshot demand) (noMore : snapshot.demands.val[demand]? = none) :
+    RowsAt snapshot := by
+  have complete (i : Nat) (entry : table.DemandRows)
+      (read : snapshot.demands.val[i]? = some entry) : EntryGood snapshot i entry := by
+    have endAt := List.getElem?_eq_none_iff.mp noMore
+    have fits := (List.getElem?_eq_some_iff.mp read).choose
+    exact checked i entry (by omega) read
+  exact ⟨adjacent_sorted (rel := DemandOrder) (fun ab bc => Nat.lt_trans ab bc)
+    (fun i entry read => (complete i entry read).1), fun i entry read => (complete i entry read).2⟩
+
+private theorem value_added {i next : Usize} (executed : (i + 1#usize : Result Usize) = .ok next) :
+    next.val = i.val + 1 := by
+  have exactNext := UScalar.add_equiv i 1#usize
+  rw [executed] at exactNext
+  exact exactNext.2.1
+
+private theorem value_subtracted {i previous : Usize} (executed : (i - 1#usize : Result Usize) = .ok previous) :
+    previous.val = i.val - 1 := by
+  have exactPrevious := UScalar.sub_equiv i 1#usize
+  rw [executed] at exactPrevious
+  have sum := exactPrevious.2.1
+  change i.val = previous.val + 1 at sum
+  omega
+
+/-- Only admitted facts, rows and completed coverage are carried between
+checker steps. A rejected certificate has no admissible readout. -/
+def At (scope : ground.Scope) (snapshot : table.TableClaim) (state : table.CheckState) : Prop :=
+  match state with
+  | .Initial | .Rejected => True
+  | .Fact i => FactsPrefix scope snapshot i.val
+  | .Row demand row => FactsAt scope snapshot ∧ DemandPrefix snapshot demand.val ∧
+      InDemand snapshot demand.val row.val
+  | .Closure _ | .Copy .. | .Meet .. | .Join .. | .Accepted =>
+      FactsAt scope snapshot ∧ RowsAt snapshot ∧ TableClosure.At scope snapshot state
+
+theorem initial (scope : ground.Scope) (snapshot : table.TableClaim) :
+    At scope snapshot .Initial := trivial
+
+theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : At scope snapshot .Accepted) : TableScan.Accepted scope snapshot :=
+  ⟨checked.1, checked.2.1.ordered, fun _ _ found => checked.2.1.lookup found, checked.2.2⟩
+
+private theorem fact_step {scope : ground.Scope} {snapshot : table.TableClaim}
+    {i : Usize} {after : table.CheckState} (checked : FactsPrefix scope snapshot i.val)
+    (executed : table.check_step scope snapshot (.Fact i) = .ok after) :
+    At scope snapshot after := by
+  unfold table.check_step at executed
+  simp only [read_vec, bind_ok] at executed
+  cases read : snapshot.facts.val[i.val]? with
+  | none =>
+    simp only [read] at executed
+    obtain rfl := (Result.ok_injective executed).symm
+    exact ⟨facts_done checked read, prefix_initial _ _, row_initial _ _⟩
+  | some fact =>
+    simp only [read] at executed
+    obtain ⟨valid, run, remaining⟩ := returnedBind executed
+    cases valid with
+    | false =>
+      have stopped : after = .Rejected := (Result.ok_injective (by simpa using remaining)).symm
+      rw [stopped]
+      trivial
+    | true =>
+      simp only [ite_true] at remaining
+      obtain ⟨next, added, finish⟩ := returnedBind remaining
+      obtain rfl := (Result.ok_injective finish).symm
+      show FactsPrefix scope snapshot next.val
+      rw [value_added added]
+      exact facts_push checked read run
+
+private theorem move_closure {scope : ground.Scope} {snapshot : table.TableClaim}
+    {before after : table.CheckState} (facts : FactsAt scope snapshot) (rows : RowsAt snapshot)
+    (checked : TableClosure.At scope snapshot before)
+    (executed : table.check_step scope snapshot before = .ok after) : At scope snapshot after := by
+  have next := TableClosure.step_preserves rows checked executed
+  cases after <;> first
+    | exact ⟨facts, rows, next⟩
+    | trivial
+
+private theorem rejected {scope : ground.Scope} {snapshot : table.TableClaim} {after : table.CheckState}
+    (executed : (ok table.CheckState.Rejected : Result table.CheckState) = .ok after) :
+    At scope snapshot after := by
+  obtain rfl := (Result.ok_injective executed).symm
+  trivial
+
+private theorem indexed_vec_read {α : Type} {entries : alloc.vec.Vec α} {i : Usize} {entry : α}
+    (executed : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) entries i = .ok entry) :
+    entries.val[i.val]? = some entry := by
+  rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize] at executed
+  exact row_read executed
+
+private theorem row_step {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand index : Usize} {after : table.CheckState} (facts : FactsAt scope snapshot)
+    (previous : DemandPrefix snapshot demand.val) (current : InDemand snapshot demand.val index.val)
+    (executed : table.check_row snapshot demand index = .ok after) : At scope snapshot after := by
+  unfold table.check_row at executed
+  simp only [read_vec, bind_ok] at executed
+  cases entryAt : snapshot.demands.val[demand.val]? with
+  | none =>
+    simp only [entryAt] at executed
+    obtain rfl := (Result.ok_injective executed).symm
+    exact ⟨facts, rows_done previous entryAt, TableClosure.initial scope snapshot⟩
+  | some entry =>
+    simp only [entryAt] at executed
+    obtain ⟨orderAfterFirst, rows⟩ := current entry entryAt
+    have inspect (ordered : Adjacent DemandOrder snapshot.demands.val demand.val entry)
+        (remaining : (do
+          let observed ← core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row)
+            entry.rows.deref index
+          match observed with
+          | none =>
+            let next ← demand + 1#usize
+            ok (table.CheckState.Row next 0#usize)
+          | some row =>
+            let evidence ← core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Fact)
+              snapshot.facts.deref row.fact
+            match evidence with
+            | none => ok table.CheckState.Rejected
+            | some fact =>
+              if fact.demand != entry.demand then ok table.CheckState.Rejected
+              else
+                let same ← table.equal row.pair fact.pair
+                if same then
+                  if index > 0#usize then
+                    let prior ← index - 1#usize
+                    let earlier ← alloc.vec.Vec.index
+                      (core.slice.index.SliceIndexUsizeSlice table.Row) entry.rows prior
+                    let ascending ← table.less earlier.pair row.pair
+                    if ascending then
+                      let next ← index + 1#usize
+                      ok (table.CheckState.Row demand next)
+                    else ok table.CheckState.Rejected
+                  else
+                    let next ← index + 1#usize
+                    ok (table.CheckState.Row demand next)
+                else ok table.CheckState.Rejected) = .ok after) : At scope snapshot after := by
+      simp only [bind_tc_eq, read_vec, bind_ok] at remaining
+      cases rowAt : entry.rows.val[index.val]? with
+      | none =>
+        simp only [rowAt] at remaining
+        obtain ⟨next, added, done⟩ := returnedBind remaining
+        obtain rfl := (Result.ok_injective done).symm
+        refine ⟨facts, ?_, row_initial _ _⟩
+        rw [value_added added]
+        exact prefix_push previous entryAt (entry_done ordered rows rowAt)
+      | some row =>
+        simp only [rowAt] at remaining
+        cases factAt : snapshot.facts.val[row.fact.val]? with
+        | none => exact rejected (by simpa only [factAt] using remaining)
+        | some fact =>
+          simp only [factAt] at remaining
+          by_cases correctDemand : fact.demand = entry.demand
+          · simp only [correctDemand, bne_self_eq_false, Bool.false_eq_true, ite_false,
+              equal_eval, bind_ok] at remaining
+            by_cases correctPair : row.pair = fact.pair
+            · simp only [decide_eq_true correctPair, ite_true] at remaining
+              have proof : RowProof snapshot.facts.val entry.demand row :=
+                ⟨fact, factAt, correctDemand, correctPair.symm⟩
+              have advance (ascending : Adjacent RowOrder entry.rows.val index.val row)
+                  (step : (do let next ← index + 1#usize
+                              ok (table.CheckState.Row demand next)) = .ok after) :
+                  At scope snapshot after := by
+                obtain ⟨next, added, done⟩ := returnedBind step
+                obtain rfl := (Result.ok_injective done).symm
+                refine ⟨facts, previous, ?_⟩
+                intro observed stored
+                obtain rfl := Option.some.inj (entryAt.symm.trans stored)
+                refine ⟨fun _ => ordered, ?_⟩
+                rw [value_added added]
+                exact prefix_push rows rowAt ⟨proof, ascending⟩
+              by_cases positive : index > 0#usize
+              · simp only [positive, ite_true] at remaining
+                obtain ⟨prior, shifted, readEarlier⟩ := returnedBind remaining
+                obtain ⟨earlier, read, comparison⟩ := returnedBind readEarlier
+                rw [less_eval, bind_ok] at comparison
+                by_cases ascending : Before earlier.pair row.pair
+                · simp only [ascending, decide_true, ite_true] at comparison
+                  apply advance ?_ comparison
+                  intro value _ stored
+                  have previousAt := indexed_vec_read read
+                  rw [value_subtracted shifted, stored] at previousAt
+                  obtain rfl := Option.some.inj previousAt
+                  exact ascending
+                · exact rejected (by simpa [ascending] using comparison)
+              · simp only [positive, ite_false] at remaining
+                apply advance ?_ remaining
+                intro _ hasPrevious _
+                exact (positive (by scalar_tac)).elim
+            · exact rejected (by simpa [correctPair] using remaining)
+          · exact rejected (by simpa [correctDemand] using remaining)
+    by_cases first : index = 0#usize
+    · simp only [first, ite_true] at executed
+      by_cases hasPrevious : demand > 0#usize
+      · simp only [hasPrevious, ite_true] at executed
+        obtain ⟨prior, shifted, earlier⟩ := returnedBind executed
+        obtain ⟨previousEntry, read, comparison⟩ := returnedBind earlier
+        by_cases unsorted : previousEntry.demand ≥ entry.demand
+        · exact rejected (by simpa only [unsorted, ite_true] using comparison)
+        · simp only [unsorted, ite_false] at comparison
+          apply inspect ?_ (by
+            simp only [bind_tc_eq, read_vec, bind_ok, first]
+            with_unfolding_all exact comparison)
+          intro value _ stored
+          have earlierAt := indexed_vec_read read
+          rw [value_subtracted shifted, stored] at earlierAt
+          obtain rfl := Option.some.inj earlierAt
+          unfold DemandOrder
+          scalar_tac
+      · simp only [hasPrevious, ite_false] at executed
+        apply inspect ?_ (by
+          simp only [bind_tc_eq, read_vec, bind_ok, first]
+          with_unfolding_all exact executed)
+        intro _ positive _
+        exact (hasPrevious (by scalar_tac)).elim
+    · simp only [first, ite_false] at executed
+      exact inspect (orderAfterFirst (by scalar_tac))
+        (by
+          simp only [bind_tc_eq, read_vec, bind_ok]
+          with_unfolding_all exact executed)
+
+/-- Every successful extracted checker step retains admission evidence. -/
+theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
+    {before after : table.CheckState} (checked : At scope snapshot before)
+    (executed : table.check_step scope snapshot before = .ok after) :
+    At scope snapshot after := by
+  cases before
+  case Initial =>
+    have first : after = .Fact 0#usize := (Result.ok_injective executed).symm
+    rw [first]
+    exact facts_initial _ _
+  case Fact i => exact fact_step checked executed
+  case Row demand index =>
+    exact row_step checked.1 checked.2.1 checked.2.2
+      (by simpa only [table.check_step] using executed)
+  case Rejected => exact rejected executed
+  all_goals exact move_closure checked.1 checked.2.1 checked.2.2 executed
+
+end RwLogVerified.TableCheck

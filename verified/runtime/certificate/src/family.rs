@@ -274,6 +274,7 @@ fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Claim
 #[derive(Clone, Copy)]
 pub(crate) enum CheckState {
     Table,
+    TableProgress(table::CheckState),
     Entries(usize),
     Accepted,
     Rejected,
@@ -288,12 +289,21 @@ fn check_step(scope: Scope<'_>, claim: &FamilyClaim, state: CheckState) -> Check
             if claim.entries.len() > scope.input.instructions.len() {
                 return CheckState::Rejected;
             }
-            if let Some(snapshot) = &claim.table {
-                if !table::check(scope, snapshot) {
-                    return CheckState::Rejected;
-                }
+            if claim.table.is_some() {
+                CheckState::TableProgress(table::CheckState::Initial)
+            } else {
+                CheckState::Entries(0)
             }
-            CheckState::Entries(0)
+        }
+        CheckState::TableProgress(progress) => {
+            let Some(snapshot) = &claim.table else {
+                return CheckState::Rejected;
+            };
+            match table::check_step(scope, snapshot, progress) {
+                table::CheckState::Accepted => CheckState::Entries(0),
+                table::CheckState::Rejected => CheckState::Rejected,
+                next => CheckState::TableProgress(next),
+            }
         }
         CheckState::Entries(index) => {
             let Some(&entry) = claim.entries.get(index) else {

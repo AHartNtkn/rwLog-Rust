@@ -5,7 +5,7 @@ row and a closed valuation for the demanded graph. -/
 namespace RwLogVerified.TableCertificate
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
-open TableScan (Pair Has Accepted selected read_vec read_slice rows_eval equal_eval)
+open TableScan (Pair Has Accepted selected read_vec read_slice equal_eval)
 open SourceCertificate (SourceAt ExprAt RawProgram RawExpr SpanAt sourceRel sourceSpan returnedBind)
 open DirectReference (sourceProgram source_call_body lookup_member)
 
@@ -292,46 +292,35 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
             have shape := Option.some.inj (atInstruction.symm.trans record)
             simp [shape] at rightOk
 
-private theorem selected_rows {snapshot : table.TableClaim} {demand : Usize}
-    {proceed : Slice table.Row → Result Bool}
-    (closed : Std.bind (table.rows snapshot demand) (fun
-      | none => .ok false
-      | some rows => proceed rows) = .ok true) :
-    ∃ rows, selected snapshot demand = some rows ∧ proceed rows = .ok true := by
-  rw [rows_eval, bind_ok] at closed
-  cases seen : selected snapshot demand with
-  | none => simp [seen] at closed
-  | some rows => exact ⟨rows, rfl, by simpa [seen] using closed⟩
-
 private theorem copied {key : Nat → GTerm} {output input : Slice table.Row}
-    (sorted : TableScan.Sorted output.val) (covered : table.copy_covers output input false = .ok true) :
+    (covered : ∀ pair, Has input.val pair → Has output.val pair) :
     decodedRows key input ⊆ decodedRows key output := by
   rintro point ⟨pair, found, meaning⟩
-  exact ⟨pair, TableScan.copy_accepted sorted covered found, meaning⟩
+  exact ⟨pair, covered pair found, meaning⟩
 
 private theorem reversed {key : Nat → GTerm} {output input : Slice table.Row}
-    (sorted : TableScan.Sorted output.val) (covered : table.copy_covers output input true = .ok true) :
+    (covered : ∀ pair, Has input.val pair → Has output.val (pair.2, pair.1)) :
     (decodedRows key input).inv ⊆ decodedRows key output := by
   rintro point ⟨pair, found, meaning⟩
-  exact ⟨pair.swap, TableScan.copy_accepted sorted covered found, by
+  exact ⟨pair.swap, covered pair found, by
     simpa [decode, Prod.swap_swap] using congrArg Prod.swap meaning⟩
 
 private theorem intersected {key : Nat → GTerm} {output left right : Slice table.Row}
-    (distinct : Function.Injective key) (outSorted : TableScan.Sorted output.val)
-    (rightSorted : TableScan.Sorted right.val) (covered : table.meet_covers output left right = .ok true) :
+    (distinct : Function.Injective key)
+    (covered : ∀ pair, Has left.val pair → Has right.val pair → Has output.val pair) :
     decodedRows key left ∩ decodedRows key right ⊆ decodedRows key output := by
   rintro point ⟨⟨a, here, aAt⟩, ⟨b, there, bAt⟩⟩
   obtain rfl : a = b := decode_injective distinct (aAt.trans bAt.symm)
-  exact ⟨a, TableScan.meet_accepted outSorted rightSorted covered here there, aAt⟩
+  exact ⟨a, covered a here there, aAt⟩
 
 private theorem joined {key : Nat → GTerm} {output left right : Slice table.Row}
-    (distinct : Function.Injective key) (outSorted : TableScan.Sorted output.val)
-    (rightSorted : TableScan.Sorted right.val) (covered : table.join_covers output left right = .ok true) :
+    (distinct : Function.Injective key)
+    (covered : ∀ a b, Has left.val a → Has right.val b → a.2 = b.1 → Has output.val (a.1, b.2)) :
     (decodedRows key left).comp (decodedRows key right) ⊆ decodedRows key output := by
   rintro point ⟨middle, ⟨a, here, aAt⟩, ⟨b, there, bAt⟩⟩
   have middleAt : a.2 = b.1 := UScalar.eq_of_val_eq (distinct
     ((congrArg Prod.snd aAt).trans (congrArg Prod.fst bAt).symm))
-  refine ⟨(a.1, b.2), TableScan.join_accepted outSorted rightSorted covered here there middleAt, ?_⟩
+  refine ⟨(a.1, b.2), covered a b here there middleAt, ?_⟩
   have firstAt := congrArg (fun p : GTerm × GTerm => p.1) aAt
   have secondAt := congrArg (fun p : GTerm × GTerm => p.2) bAt
   exact Prod.ext firstAt secondAt
@@ -357,71 +346,49 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   induction typed generalizing output with
   | zero => simp [sourceRel, denoteAt]
   | span instruction shape =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
-    obtain ⟨candidate, tested, rest⟩ := returnedBind closed
+    obtain ⟨candidate, tested, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
     cases candidate with
-    | Unsupported => simp at rest
+    | Unsupported => exact covered.elim
     | Empty =>
       rw [GroundCertificate.empty_meaning groundAt (.span instruction shape) tested]
       exact Set.empty_subset _
     | Pair a b =>
       have same := GroundCertificate.pair_meaning groundAt (.span instruction shape) tested
         (upper raw tape snapshot key)
-      have member := (TableScan.contains_at sorted rest).mp rfl
       rw [same]
-      exact fun point pointAt => ⟨(a, b), member, (Set.mem_singleton_iff.mp pointAt).symm⟩
+      exact fun point pointAt => ⟨(a, b), covered, (Set.mem_singleton_iff.mp pointAt).symm⟩
   | or instruction _ _ _ _ left right =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
-    obtain ⟨a, aAt, next⟩ := selected_rows closed
-    obtain ⟨b, bAt, done⟩ := selected_rows next
-    obtain ⟨accepted, copiedLeft, copiedRight⟩ := returnedBind done
-    cases accepted with
-    | false => simp at copiedRight
-    | true =>
-      apply Set.union_subset
-      · exact (left aAt).trans (copied sorted copiedLeft)
-      · exact (right bAt).trans (copied sorted (by simpa using copiedRight))
+    obtain ⟨a, b, aAt, bAt, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
+    apply Set.union_subset
+    · exact (left aAt).trans (copied fun pair held => covered pair (.inl held))
+    · exact (right bAt).trans (copied fun pair held => covered pair (.inr held))
   | and instruction _ _ _ _ left right =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
-    obtain ⟨a, aAt, next⟩ := selected_rows closed
-    obtain ⟨b, bAt, done⟩ := selected_rows next
+    obtain ⟨a, b, aAt, bAt, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
     intro point member
     change point ∈ _ ∩ _ at member
-    have both := And.intro (left aAt member.1) (right bAt member.2)
-    split at done
-    · exact intersected groundAt.key_injective sorted (verified.rows _ _ bAt).1 done both
-    · exact intersected groundAt.key_injective sorted (verified.rows _ _ aAt).1 done ⟨both.2, both.1⟩
+    exact intersected groundAt.key_injective covered ⟨left aAt member.1, right bAt member.2⟩
   | seq instruction _ _ _ _ left right =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
-    obtain ⟨a, aAt, next⟩ := selected_rows closed
-    obtain ⟨b, bAt, joinedRows⟩ := selected_rows next
+    obtain ⟨a, b, aAt, bAt, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
     rintro point ⟨middle, earlier, later⟩
-    exact joined groundAt.key_injective sorted (verified.rows _ _ bAt).1 joinedRows
-      ⟨middle, left aAt earlier, right bAt later⟩
+    exact joined groundAt.key_injective covered ⟨middle, left aAt earlier, right bAt later⟩
   | conv instruction _ _ body =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
-    obtain ⟨rows, found, copiedRows⟩ := selected_rows closed
-    exact fun point member => reversed sorted copiedRows (body found member)
+    obtain ⟨rows, found, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
+    exact fun point member => reversed covered (body found member)
   | @call demand definition symbol spelling instruction named spelled =>
-    have sorted := (verified.rows _ _ selectedHere).1
-    have closed := verified.closure _ _ selectedHere
     obtain ⟨body, address, declared, bodyAt, _⟩ :=
       sourceAt.resolve_call (.call instruction named spelled) instruction
-    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction, ← bodies, bodyAt] at closed
-    obtain ⟨rows, found, copiedRows⟩ := selected_rows closed
+    obtain ⟨resolved, rows, resolvedAt, found, covered⟩ :=
+      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
+    have same : resolved = address := Option.some.inj (resolvedAt.symm.trans (bodies ▸ bodyAt))
+    subst resolved
     intro point member
     have tableMember := member definition.val body address rows declared bodyAt found
-    exact copied sorted copiedRows tableMember
+    exact copied covered tableMember
 
 private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
@@ -452,9 +419,8 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (typed : ExprAt tape demand expr)
-    (accepted : table.check scope snapshot = .ok true) (present : (selected snapshot demand).isSome) :
+    (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
     pairs key snapshot demand = (sourceProgram raw).pairs (sourceRel expr) := by
-  have verified := TableScan.accepted accepted
   cases found : selected snapshot demand with
   | none => simp [found] at present
   | some rows =>

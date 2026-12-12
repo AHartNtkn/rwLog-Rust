@@ -41,8 +41,8 @@ remaining backend capabilities are tracked below.
 - [ ] Extend incremental tabling to recursive symbolic families and reduce
   constraints on terms that contain variables.
 - [x] Resume demand discovery, indexed delivery and table export across
-  public advances. Check each late offer on the bound source before it can
-  affect publication or completion.
+  public advances. Resume fact, row, and closure checks over each late offer
+  on the bound source before it can affect publication or completion.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
 - [x] Share one public advance budget across the native optimizer and the
@@ -146,8 +146,10 @@ Rust regression checks that padding the program with 1,024 unused definitions
 leaves the optimizer's charged graph work unchanged. The gate allocates slots
 from one budget and retains the next reserved turn across calls. The native
 optimizer resumes only with granted graph slots. The extracted checker uses
-those reservations to resume admission of a pending offer. When no graph
-work remains, the protected reference can use the full budget.
+those reservations to resume admission of a pending offer. A table-check step
+handles one fact, row, or closure obligation and can pause inside a matching
+join bucket. A step can include binary probes and a source guard scan.
+When no graph work remains, the protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |

@@ -236,7 +236,7 @@ private theorem Finish.preserves {before after : query.Query} {out : query.Advan
         | Rejected =>
           obtain rfl := (Result.ok_injective kept).symm
           exact ⟨rfl, rfl, rfl, ⟨certified.1, by simp⟩, fun _ same => same⟩
-        | Table | Entries _ =>
+        | Table | TableProgress _ | Entries _ =>
           obtain rfl := (Result.ok_injective kept).symm
           refine ⟨rfl, rfl, rfl, ⟨certified.1, ?_⟩, fun _ same => same⟩
           intro candidate atCandidate

@@ -83,7 +83,7 @@ private theorem absent_not_member {tape : source.SourceTape} {scope : ground.Sco
     cases found : TableScan.selected snapshot address with
     | none => simp [TableCertificate.pairs, found]
     | some rows =>
-      have verified := TableScan.accepted (FamilyCertificate.checked_table checked held)
+      have verified := FamilyCertificate.checked_table checked held
       rw [selected_exact scopeAt verified found lkey rkey]
       rintro ⟨a, b, gotLeft, gotRight, _⟩
       rcases absent with absentLeft | absentRight
@@ -158,7 +158,7 @@ theorem table_exact {tape : source.SourceTape} {scope : ground.Scope}
               apply finish returned rightCache retains room
               intro bit output
               obtain rfl := Option.some.inj output
-              have accepted := TableScan.accepted (FamilyCertificate.checked_table checked held)
+              have accepted := FamilyCertificate.checked_table checked held
               rw [TableScan.contains_at (accepted.rows _ _ selected).1 found]
               simpa [observedPairs, held] using (selected_exact scopeAt accepted selected leftKey rightKey).symm
 

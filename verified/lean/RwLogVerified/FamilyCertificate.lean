@@ -1,4 +1,5 @@
 import RwLogVerified.TableCertificate
+import RwLogVerified.TableCheck
 
 /-! Exactness of the concrete family circuit, checked against its source subdemands. -/
 namespace RwLogVerified.FamilyCertificate
@@ -499,7 +500,7 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     (groundAt : GroundCertificate.ScopeAt tape scope spell decode (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (entriesAt : claim.entries.deref = entries)
-    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true)
+    (tableAt : ∀ snapshot, claim.table = some snapshot → TableScan.Accepted scope snapshot)
     (found : entries.val[index.val]? = some ⟨instruction, node, keys, emptyFrom, empty⟩)
     (typed : ExprAt tape instruction expr)
     (checked : family.source_valid scope claim index ⟨instruction, node, keys, emptyFrom, empty⟩ = .ok true)
@@ -646,7 +647,7 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     | _ => simp_all
 
 private def TableChecked (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
-  ∀ {snapshot}, claim.table = some snapshot → table.check scope snapshot = .ok true
+  ∀ {snapshot}, claim.table = some snapshot → TableScan.Accepted scope snapshot
 
 private def EntriesChecked (scope : ground.Scope) (claim : family.FamilyClaim) (limit : Nat) : Prop :=
   ∀ {index : Usize} {entry}, index.val < limit → claim.entries.val[index.val]? = some entry →
@@ -659,6 +660,8 @@ private def LastRoot (scope : ground.Scope) (claim : family.FamilyClaim) : Prop 
 /-- Checks that have already succeeded for a fixed source and immutable claim. -/
 def CheckedPrefix (scope : ground.Scope) (claim : family.FamilyClaim) : family.CheckState → Prop
   | .Table | .Rejected => True
+  | .TableProgress state => 0 < claim.entries.val.length ∧
+      ∃ snapshot, claim.table = some snapshot ∧ TableCheck.At scope snapshot state
   | .Entries index => index.val < claim.entries.val.length ∧ TableChecked scope claim ∧
       EntriesChecked scope claim index.val
   | .Accepted => TableChecked scope claim ∧ EntriesChecked scope claim claim.entries.val.length ∧
@@ -666,7 +669,7 @@ def CheckedPrefix (scope : ground.Scope) (claim : family.FamilyClaim) : family.C
 
 theorem checked_table {scope : ground.Scope} {claim : family.FamilyClaim} {snapshot : table.TableClaim}
     (accepted : CheckedPrefix scope claim .Accepted) (held : claim.table = some snapshot) :
-    table.check scope snapshot = .ok true := accepted.1 held
+    TableScan.Accepted scope snapshot := accepted.1 held
 
 private theorem checked_source_entry {scope : ground.Scope} {claim : family.FamilyClaim}
     {id : Usize} {entry : family.ClaimEntry} (accepted : CheckedPrefix scope claim .Accepted)
@@ -785,6 +788,11 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
       CheckedPrefix scope claim after := by
     obtain rfl := (Result.ok_injective done).symm
     trivial
+  have first (notEmpty : 0 < claim.entries.val.length) (checked : TableChecked scope claim)
+      (done : (.ok (.Entries 0#usize) : Result family.CheckState) = .ok after) :
+      CheckedPrefix scope claim after := by
+    obtain rfl := (Result.ok_injective done).symm
+    exact ⟨notEmpty, checked, fun before => (Nat.not_lt_zero _ before).elim⟩
   cases state with
   | Table =>
     by_cases empty : claim.entries.val.length = 0
@@ -792,26 +800,32 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
       simpa [family.check_step, alloc.vec.Vec.is_empty, empty] using ran
     · simp only [family.check_step, alloc.vec.Vec.is_empty, empty, decide_false, bind_ok,
         Bool.false_eq_true, ite_false] at ran
-      have first (checked : TableChecked scope claim)
-          (done : (.ok (.Entries 0#usize) : Result family.CheckState) = .ok after) :
-          CheckedPrefix scope claim after := by
-        obtain rfl := (Result.ok_injective done).symm
-        exact ⟨Nat.pos_of_ne_zero empty, checked, fun before => (Nat.not_lt_zero _ before).elim⟩
       split at ran
       · exact rejected ran
       · cases held : claim.table with
-        | none => exact first (by simp [TableChecked, held]) (by simpa only [held] using ran)
+        | none =>
+          exact first (Nat.pos_of_ne_zero empty) (by simp [TableChecked, held])
+            (by simpa [core.option.Option.is_some, held] using ran)
         | some snapshot =>
-          simp only [held] at ran
-          obtain ⟨valid, checked, returned⟩ := returnedBind ran
-          cases valid with
-          | false => exact rejected (by simpa using returned)
-          | true =>
-            apply first ?_ (by simpa using returned)
-            intro selected seen
-            have same := Option.some.inj (held.symm.trans seen)
-            subst selected
-            exact checked
+          have done : family.CheckState.TableProgress .Initial = after := Result.ok_injective
+            (by simpa [core.option.Option.is_some, held] using ran)
+          subst after
+          exact ⟨Nat.pos_of_ne_zero empty, snapshot, held, TableCheck.initial scope snapshot⟩
+  | TableProgress state =>
+    obtain ⟨notEmpty, snapshot, held, verified⟩ := prior
+    simp only [family.check_step, held] at ran
+    obtain ⟨next, step, rest⟩ := returnedBind ran
+    have nextAt := TableCheck.step_preserves verified step
+    cases next with
+    | Accepted =>
+      apply first notEmpty ?_ rest
+      intro selected seen
+      obtain rfl := Option.some.inj (held.symm.trans seen)
+      exact TableCheck.accepted nextAt
+    | Rejected => exact rejected rest
+    | _ =>
+      obtain rfl := (Result.ok_injective rest).symm
+      exact ⟨notEmpty, snapshot, held, nextAt⟩
   | Entries index =>
     obtain ⟨inside, tableAt, entriesAt⟩ := prior
     simp only [family.check_step, read_vec, bind_ok] at ran
@@ -845,10 +859,17 @@ private theorem check_step_preserves {scope : ground.Scope} {claim : family.Fami
   | Accepted => exact (Result.ok_injective ran) ▸ prior
   | Rejected => exact (Result.ok_injective ran) ▸ prior
 
-/-- Each budgeted call preserves the certified portion of its claim. -/
-theorem check_preserves {scope : ground.Scope} {claim : family.FamilyClaim}
+inductive CheckSteps (scope : ground.Scope) (claim : family.FamilyClaim) :
+    family.CheckState → Nat → family.CheckState → Prop where
+  | zero (state) : CheckSteps scope claim state 0 state
+  | step {state next after count} : family.check_step scope claim state = .ok next →
+      CheckSteps scope claim next count after → CheckSteps scope claim state (count + 1) after
+
+/-- The checker advances at most once per reserved credit and retains the validated prefix. -/
+theorem check_budget {scope : ground.Scope} {claim : family.FamilyClaim}
     {state after : family.CheckState} {work : Usize} (prior : CheckedPrefix scope claim state)
-    (ran : family.check scope claim state work = .ok after) : CheckedPrefix scope claim after := by
+    (ran : family.check scope claim state work = .ok after) :
+    CheckedPrefix scope claim after ∧ ∃ count ≤ work.val, CheckSteps scope claim state count after := by
   unfold family.check at ran
   generalize sized : work.val = remaining
   induction remaining using Nat.strong_induction_on generalizing state work with
@@ -867,14 +888,23 @@ theorem check_preserves {scope : ground.Scope} {claim : family.FamilyClaim}
       have consumed : work.val = budget.val + 1 := decrement.2.1
       have less : budget.val < remaining := by omega
       cases next with
-      | Table | Entries _ =>
+      | Table | TableProgress _ | Entries _ =>
         obtain rfl := (Result.ok_injective returned).symm
-        exact ih budget.val less nextAt (by simpa only [family.check_loop] using rest) rfl
+        obtain ⟨valid, count, bound, trace⟩ :=
+          ih budget.val less nextAt (by simpa only [family.check_loop] using rest) rfl
+        exact ⟨valid, count + 1, by omega, .step ranStep trace⟩
       | Accepted | Rejected =>
         obtain rfl := (Result.ok_injective returned).symm
-        exact (Result.ok_injective rest) ▸ nextAt
+        obtain rfl := (Result.ok_injective rest).symm
+        exact ⟨nextAt, 1, by omega, .step ranStep (.zero _)⟩
     · obtain rfl := (Result.ok_injective tick).symm
-      exact (Result.ok_injective rest) ▸ prior
+      obtain rfl := (Result.ok_injective rest).symm
+      exact ⟨prior, 0, Nat.zero_le _, .zero _⟩
+
+theorem check_preserves {scope : ground.Scope} {claim : family.FamilyClaim}
+    {state after : family.CheckState} {work : Usize} (prior : CheckedPrefix scope claim state)
+    (ran : family.check scope claim state work = .ok after) : CheckedPrefix scope claim after :=
+  (check_budget prior ran).1
 
 private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {decode : Nat → GTerm}
