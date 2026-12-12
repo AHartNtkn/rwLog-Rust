@@ -74,3 +74,9 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.Portfolio.reference_reservation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Portfolio.reference_reservation
+
+/-- info: 'RwLogVerified.SourceCertificate.check_source_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.check_source_sound
+
+/-- info: 'RwLogVerified.SourceCertificate.SourceAt.resolve_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.SourceAt.resolve_call

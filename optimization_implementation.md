@@ -9,7 +9,8 @@ The public Rust evaluator still needs an end-to-end proof.
 - [x] Use unmodified pinned Charon and Aeneas, with reproducible generated
   files and an audit restricted to standard Lean axioms.
 - [x] Replace completion cuts with a protected reference policy.
-- [x] Check the raw source tape against typed input in public startup.
+- [x] Check the raw source tape against typed input in public startup and
+  prove its query and declaration correspondence.
 - [x] Discard graph-engine rows and completion notices that lack a
   certificate. Continue servicing the protected policy after the graph is
   discarded.
@@ -45,8 +46,9 @@ The third unit checks typed source against the raw tape. It uses one thin
 UTF-8 view, `String::as_bytes`, defined over the stock Lean String model.
 The checked spelling theorem identifies the exact source string at a
 claimed ID. The raw-term bridge proves equality of the checked term
-records. Whole-tape denotation and dense scope conversion still need
-proofs on the direct reference path.
+records. `SourceCertificate.check_source_sound` identifies the query and
+each original declaration on an accepted tape, with exact call resolution.
+Dense scope conversion and sort installation remain separate obligations.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains

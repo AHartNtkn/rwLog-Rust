@@ -1,4 +1,4 @@
-import RwlogCertificate.Funs
+import RwLogVerified.Images
 import RwlogSourceCertificate.Funs
 
 open Aeneas Aeneas.Std Result
@@ -124,5 +124,703 @@ theorem check_source_term_records_spec (nodes : Slice Node) (records : Slice Ter
   · have lengths : records.val.length ≤ nodes.val.length := by scalar_tac
     simpa only [lengths, true_and, show (0#usize).val = 0 from rfl] using
       source_term_record_loop nodes records lengths 0#usize (Nat.zero_le _)
+
+abbrev RawTerm := rwlog_graph.source.SourceTerm
+abbrev RawSpan := rwlog_graph.source.Span
+abbrev RawExpr := rwlog_graph.source.Expr
+abbrev RawProgram := rwlog_graph.source.SourceProgram
+
+/-- A raw input term occupies a tape position. Application links point
+backward, and variables retain the exact raw ID from the typed input. -/
+inductive TermAt (symbols : Slice String) (records : Slice TermRecord) :
+    Usize → RawTerm → Prop
+  | var {atId slot} (record : records.val[atId.val]? = some (0#u8, slot, 0#usize)) :
+      TermAt symbols records atId (.Var slot)
+  | sym {atId id spelling}
+      (record : records.val[atId.val]? = some (1#u8, id, 0#usize))
+      (spelled : symbols.val[id.val]? = some spelling) :
+      TermAt symbols records atId (.Sym spelling)
+  | app {atId left right fn arg}
+      (record : records.val[atId.val]? = some (2#u8, left, right))
+      (leftBefore : left < atId) (rightBefore : right < atId)
+      (function : TermAt symbols records left fn) (argument : TermAt symbols records right arg) :
+      TermAt symbols records atId (.App fn arg)
+
+private theorem termRecord_injective : Function.Injective termRecord := by
+  intro left right equal
+  cases left <;> cases right <;> simp [termRecord] at equal ⊢ <;> simp_all
+
+private theorem node_read {nodes : Slice Node} {records : Slice TermRecord}
+    (checked : RecordsBetween nodes records 0 records.val.length)
+    {id : Usize} {node : Node} (record : records.val[id.val]? = some (termRecord node)) :
+    nodes.val[id.val]? = some node := by
+  have inside := (List.getElem?_eq_some_iff.mp record).choose
+  obtain ⟨actual, observed, stored⟩ := checked id.val (Nat.zero_le _) inside
+  have same := termRecord_injective (Option.some.inj (stored.symm.trans record))
+  exact same ▸ observed
+
+/-- Interpret the exact typed input with its original variable numbering. -/
+def rawPattern : RawTerm → RwLog.Pat
+  | .Var raw => .var raw.val
+  | .Sym spelling => .sym spelling
+  | .App fn arg => .app (rawPattern fn) (rawPattern arg)
+
+/-- A checked source term denotes the same pattern in the checked raw witness
+prefix. This uses the original variable numbering. -/
+theorem TermAt.interpret {symbols : Slice String} {records : Slice TermRecord} {nodes : Slice Node}
+    {spell : Usize → RwLog.Sym} {terms : Usize → RwLog.Pat} {position : Usize} {input : RawTerm}
+    (matched : TermAt symbols records position input)
+    (checked : RecordsBetween nodes records 0 records.val.length)
+    (meaning : Images.ArenaAt nodes spell terms)
+    (names : ∀ id raw, symbols.val[id.val]? = some raw → spell id = raw) :
+    terms position = rawPattern input := by
+  induction matched with
+  | var record => exact meaning.var (node_read checked (node := .Var _) record)
+  | sym record nameAt =>
+    rw [meaning.sym (node_read checked (node := .Sym _) record), names _ _ nameAt]
+    rfl
+  | app record _ _ _ _ function argument =>
+    rw [meaning.app (node_read checked (node := .App _ _) record), function, argument]
+    rfl
+
+private theorem returnedBind {α β : Type} {m : Result α} {k : α → Result β} {output : β}
+    (returned : Std.bind m k = .ok output) :
+    ∃ value, m = .ok value ∧ k value = .ok output := by
+  induction m using Result.cases with
+  | ret value => exact ⟨value, rfl, by simpa only [Std.bind_ok] using returned⟩
+  | vis effect resume => simp [Std.bind_vis] at returned
+  | div => simp [Std.bind_div] at returned
+
+private def LoopEvidence {State : Type} (rank : State → Nat) (holds : State → Prop)
+    (state : State) : ControlFlow State Bool → Prop
+  | .done answer => answer = true → holds state
+  | .cont next => rank next < rank state ∧ (holds next → holds state)
+
+private theorem acceptedLoop {State : Type} (body : State → Result (ControlFlow State Bool))
+    (rank : State → Nat) (holds : State → Prop)
+    (transfer : ∀ state result, body state = .ok result → LoopEvidence rank holds state result)
+    {state : State} (accepted : loop body state = .ok true) : holds state := by
+  suffices ∀ size state, rank state = size → loop body state = .ok true → holds state
+    from this (rank state) state rfl accepted
+  intro size
+  induction size using Nat.strong_induction_on with
+  | h size ih =>
+    intro state ranked accepted
+    rw [loop.eq_1] at accepted
+    obtain ⟨outcome, receipt, finish⟩ := returnedBind accepted
+    have transferred := transfer state outcome receipt
+    cases outcome with
+    | done valid => exact transferred (Result.ok_injective finish)
+    | cont next =>
+      have ⟨decreases, lift⟩ := transferred
+      exact lift (ih (rank next) (by omega) next rfl finish)
+
+private theorem getOptional {α : Type} (slice : Slice α) (id : Usize) :
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) slice id =
+      .ok slice.val[id.val]? := rfl
+
+private def pendingWeight {T : Type} [SizeOf T] : (p : Option (source.Pending T)) → Nat
+  | none => 0
+  | some (.mk input _ next) => sizeOf input + pendingWeight next
+termination_by p => sizeOf p
+
+private def PendingAt {T : Type} (represents : Usize → T → Prop) :
+    (p : Option (source.Pending T)) → Prop
+  | none => True
+  | some (.mk input atId next) => represents atId input ∧ PendingAt represents next
+termination_by p => sizeOf p
+
+private abbrev Worklist (T : Type) := Option (source.Pending T) × Bool
+
+private def WorklistAt {T : Type} (represents : Usize → T → Prop) (state : Worklist T) : Prop :=
+  state.2 = true ∧ PendingAt represents state.1
+
+private theorem termLoopStep (symbols : Slice String) (records : Slice TermRecord)
+    (current : Worklist RawTerm) (outcome : ControlFlow (Worklist RawTerm) Bool)
+    (returned : source.shape_term_loop.body symbols records current.1 current.2 =
+      .ok outcome) :
+    LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (TermAt symbols records))
+      current outcome := by
+  obtain ⟨pending, valid⟩ := current
+  cases pending with
+  | none =>
+    have same : .done valid = outcome := Result.ok_injective returned
+    subst outcome
+    exact fun success => ⟨success, (PendingAt.eq_1 _).mpr trivial⟩
+  | some pending =>
+    obtain ⟨input, position, rest⟩ := pending
+    simp only [source.shape_term_loop.body, source.Pending.position, source.Pending.input,
+      source.Pending.next, getOptional, Std.bind_ok] at returned
+    have popDecreases : pendingWeight rest < pendingWeight (some (.mk input position rest)) := by
+      rw [pendingWeight]
+      cases input <;>
+        simp only [rwlog_graph.source.SourceTerm.Var.sizeOf_spec,
+          rwlog_graph.source.SourceTerm.Sym.sizeOf_spec,
+          rwlog_graph.source.SourceTerm.App.sizeOf_spec] <;> omega
+    by_cases checking : valid = true
+    · rw [ite_eq_left checking] at returned
+      cases selected : records.val[position.val]? with
+      | none =>
+        rw [selected] at returned
+        cases Result.ok_injective returned
+        exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+      | some record =>
+        obtain ⟨tag, first, second⟩ := record
+        rw [selected] at returned
+        dsimp only [Prod.casesOn] at returned
+        cases input with
+        | Var raw =>
+          change (if tag = 0#u8 then
+            if first = raw then Result.ok (ControlFlow.cont (rest, decide (second = 0#usize)))
+            else Result.ok (ControlFlow.cont (rest, false)) else Result.ok (ControlFlow.cont (rest, false))) = .ok outcome at returned
+          split at returned
+          · rename_i tagged
+            split at returned
+            · rename_i reads
+              cases Result.ok_injective returned
+              refine ⟨popDecreases, ?_⟩
+              rintro ⟨zero, validRest⟩
+              have equality : second = 0#usize := of_decide_eq_true zero
+              exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr
+                ⟨.var (by simpa [tagged, reads, equality] using selected), validRest⟩⟩
+            · cases Result.ok_injective returned
+              exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+          · cases Result.ok_injective returned
+            exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+        | Sym raw =>
+          change (if tag = 1#u8 then
+            if second = 0#usize then Std.bind (source.spelled symbols first raw)
+              (fun accepted => .ok (.cont (rest, accepted)))
+            else .ok (.cont (rest, false)) else .ok (.cont (rest, false))) = .ok outcome at returned
+          split at returned
+          · rename_i tagged
+            split at returned
+            · rename_i zero
+              obtain ⟨matched, spelling, finish⟩ := returnedBind returned
+              cases Result.ok_injective finish
+              refine ⟨popDecreases, ?_⟩
+              rintro ⟨success, validRest⟩
+              change matched = true at success
+              exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr
+                ⟨.sym (by simpa [tagged, zero] using selected) (spelled_at (success ▸ spelling)),
+                  validRest⟩⟩
+            · cases Result.ok_injective returned
+              exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+          · cases Result.ok_injective returned
+            exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+        | App fn arg =>
+          change (if tag = 2#u8 then if first < position then if second < position then
+            Std.bind (source.visit arg second rest) (fun latter =>
+              Std.bind (source.visit fn first (some latter)) (fun former =>
+                .ok (.cont (some former, true))))
+            else .ok (.cont (rest, false)) else .ok (.cont (rest, false))
+            else .ok (.cont (rest, false))) = .ok outcome at returned
+          split at returned
+          · rename_i tagged
+            split at returned
+            · rename_i earlierLeft
+              split at returned
+              · rename_i earlierRight
+                simp only [source.visit, source.Pending.input, source.Pending.position,
+                  source.Pending.next, Std.bind_ok] at returned
+                cases Result.ok_injective returned
+                refine ⟨?_, ?_⟩
+                · change pendingWeight (some (.mk fn first (some (.mk arg second rest)))) <
+                    pendingWeight (some (.mk (.App fn arg) position rest))
+                  simp only [pendingWeight, rwlog_graph.source.SourceTerm.App.sizeOf_spec]
+                  omega
+                · rintro ⟨_, visited⟩
+                  simp only [PendingAt] at visited
+                  exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr
+                    ⟨.app (by simpa [tagged] using selected) earlierLeft earlierRight
+                      visited.1 visited.2.1, visited.2.2⟩⟩
+              · cases Result.ok_injective returned
+                exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+            · cases Result.ok_injective returned
+              exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+          · cases Result.ok_injective returned
+            exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
+    · rw [ite_eq_right checking] at returned
+      cases Result.ok_injective returned
+      exact ⟨popDecreases, fun future => (checking future.1).elim⟩
+
+theorem shape_term_sound {tape : source.SourceTape} {input : RawTerm} {atId : Usize}
+    (accepted : source.shape_term tape input atId = .ok true) :
+    TermAt tape.symbols tape.terms atId input := by
+  have run : loop (fun state => source.shape_term_loop.body tape.symbols tape.terms state.1 state.2)
+      (some (.mk input atId none), true) = .ok true := by
+    simpa only [source.shape_term, source.visit, source.Pending.input, source.Pending.position,
+      source.Pending.next, Std.bind_ok, source.shape_term_loop] using accepted
+  have exactPending := acceptedLoop
+    (fun state => source.shape_term_loop.body tape.symbols tape.terms state.1 state.2)
+    (fun state => pendingWeight state.1)
+    (WorklistAt (TermAt tape.symbols tape.terms))
+    (termLoopStep tape.symbols tape.terms) run
+  simpa [WorklistAt, PendingAt] using exactPending
+
+private theorem useSpec {α : Type} {m : Result α} {value : α} {post : α → Prop}
+    (spec : m ⦃ observed => post observed ⦄) (returned : m = .ok value) : post value := by
+  simpa only [returned, WP.spec_ok] using spec
+
+private theorem useSliceIndex {α : Type} {slice : Slice α} {i : Usize} {value : α}
+    (inside : i.val < slice.val.length)
+    (returned : Slice.index_usize slice i = .ok value) : slice.val[i.val]? = some value := by
+  have exactValue := useSpec (Slice.index_usize_spec slice i inside) returned
+  rw [List.getElem?_eq_getElem inside, exactValue]
+
+private theorem useVecIndex {α : Type} {vector : alloc.vec.Vec α} {i : Usize} {value : α}
+    (inside : i.val < vector.val.length)
+    (returned : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) vector i = .ok value) :
+    vector.val[i.val]? = some value := by
+  change alloc.vec.Vec.index_usize vector i = .ok value at returned
+  have exactValue := useSpec (alloc.vec.Vec.index_usize_spec vector i inside) returned
+  rw [List.getElem?_eq_getElem inside, exactValue]
+
+/-- Bounds and exact length of a contiguous claim within a flat tape. -/
+def WindowAt (window : source.Window) (length limit : Nat) : Prop :=
+  window.first.val ≤ window.end.val ∧ window.end.val ≤ limit ∧
+    window.end.val - window.first.val = length
+
+private theorem covers_sound {window : source.Window} {count limit : Usize}
+    (accepted : source.covers window count limit = .ok true) :
+    WindowAt window count.val limit.val := by
+  unfold source.covers at accepted
+  split at accepted
+  · rename_i ordered
+    split at accepted
+    · rename_i bounded
+      obtain ⟨span, subtracted, finished⟩ := returnedBind accepted
+      have spanLength := (useSpec (Usize.sub_spec ordered) subtracted).1
+      have exactLength := of_decide_eq_true (Result.ok_injective finished)
+      exact ⟨ordered, bounded, by simpa only [exactLength] using spanLength.symm⟩
+    · simp at accepted
+  · simp at accepted
+
+private def GuardsAt (tape : source.SourceTape) (guards : source.Window)
+    (raw : alloc.vec.Vec RawTerm) (start : Nat) : Prop :=
+  ∀ j guard, start ≤ j → raw.val[j]? = some guard →
+    ∃ term, tape.guards.val[guards.first.val + j]? = some term ∧
+      TermAt tape.symbols tape.terms term guard
+
+/-- A span matches both endpoints and each guard in the original order. -/
+structure SpanAt (tape : source.SourceTape) (input : RawSpan) (left right : Usize)
+    (guards : source.Window) : Prop where
+  lhs : TermAt tape.symbols tape.terms left input.l
+  rhs : TermAt tape.symbols tape.terms right input.r
+  window : WindowAt guards input.c.val.length tape.guards.val.length
+  terms : GuardsAt tape guards input.c 0
+
+private theorem spanLoopStep (tape : source.SourceTape) (raw : alloc.vec.Vec RawTerm)
+    (guards : source.Window) (covers : WindowAt guards raw.val.length tape.guards.val.length)
+    (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
+    (returned : source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root raw guards state.1 state.2 = .ok outcome) :
+    LoopEvidence (fun state => raw.val.length - state.1.val)
+      (fun state => state.2 = true ∧ GuardsAt tape guards raw state.1.val) state outcome := by
+  obtain ⟨cursor, valid⟩ := state
+  simp only [source.shape_span_loop.body] at returned
+  split at returned
+  · rename_i checking
+    split at returned
+    · rename_i inside
+      have cursorBound : cursor.val < raw.val.length := by scalar_tac
+      obtain ⟨guard, guardCall, afterGuard⟩ := returnedBind returned
+      obtain ⟨pos, addCall, afterAdd⟩ := returnedBind afterGuard
+      obtain ⟨term, termCall, afterTerm⟩ := returnedBind afterAdd
+      obtain ⟨matched, shapeCall, afterShape⟩ := returnedBind afterTerm
+      obtain ⟨next, nextCall, finish⟩ := returnedBind afterShape
+      cases Result.ok_injective finish
+      have posFits : guards.first.val + cursor.val ≤ Usize.max := by
+        have max : guards.end.val ≤ Usize.max := by scalar_tac
+        rcases covers with ⟨ordered, _, length⟩
+        omega
+      have position := useSpec (Usize.add_spec (x := guards.first) (y := cursor) posFits) addCall
+      have inTape : pos.val < tape.guards.val.length := by
+        rcases covers with ⟨_, bound, length⟩
+        omega
+      have nextFits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have nextValue := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) nextFits) nextCall
+      change next.val = cursor.val + 1 at nextValue
+      refine ⟨by dsimp; omega, ?_⟩
+      intro ⟨success, remainder⟩
+      change matched = true at success
+      refine ⟨checking, ?_⟩
+      intro j input here read
+      change cursor.val ≤ j at here
+      by_cases later : next.val ≤ j
+      · exact remainder j input later read
+      · have same : j = cursor.val := by omega
+        subst j
+        have guardAt := useVecIndex cursorBound guardCall
+        have sameGuard := Option.some.inj (guardAt.symm.trans read)
+        subst input
+        have termAt := useSliceIndex inTape termCall
+        rw [position] at termAt
+        exact ⟨term, termAt, shape_term_sound (success ▸ shapeCall)⟩
+    · rename_i finished
+      cases Result.ok_injective returned
+      refine fun success => ⟨success, ?_⟩
+      intro j input lower read
+      change cursor.val ≤ j at lower
+      have inside : j < raw.val.length := (List.getElem?_eq_some_iff.mp read).choose
+      have : raw.val.length ≤ cursor.val := by scalar_tac
+      exact (by omega : False).elim
+  · rename_i rejected
+    cases Result.ok_injective returned
+    exact fun success => (rejected success).elim
+
+theorem shape_span_sound {tape : source.SourceTape} {input : RawSpan}
+    {left right : Usize} {guards : source.Window}
+    (accepted : source.shape_span tape input left right guards = .ok true) :
+    SpanAt tape input left right guards := by
+  unfold source.shape_span at accepted
+  obtain ⟨cover, coverCall, checked⟩ := returnedBind accepted
+  split at checked
+  · cases cover
+    · contradiction
+    have window := covers_sound coverCall
+    obtain ⟨lhs, leftCall, afterLeft⟩ := returnedBind checked
+    cases lhs
+    · simp at afterLeft
+    simp only [ite_true] at afterLeft
+    obtain ⟨rhs, rightCall, afterRight⟩ := returnedBind afterLeft
+    cases rhs
+    · simp at afterRight
+    simp only [ite_true] at afterRight
+    have run : loop (fun state => source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
+        tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+        tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+        tape.exclusions tape.root input.c guards state.1 state.2) (0#usize, true) = .ok true := afterRight
+    have inOrder := acceptedLoop _ (fun state => input.c.val.length - state.1.val)
+      (fun state => state.2 = true ∧ GuardsAt tape guards input.c state.1.val)
+      (spanLoopStep tape input.c guards
+        (by simpa only [alloc.vec.Vec.len_val, Slice.len_val] using window)) run
+    exact ⟨shape_term_sound leftCall, shape_term_sound rightCall,
+      by simpa only [alloc.vec.Vec.len_val, Slice.len_val] using window, inOrder.2⟩
+  · simp at checked
+
+/-- The tape instruction at this position decodes to the typed expression.
+Calls retain an exact checked declaration position without following it
+recursively through the source AST. -/
+inductive ExprAt (tape : source.SourceTape) : Usize → RawExpr → Prop
+  | zero {position} (record : tape.expressions.val[position.val]? = some .Zero) :
+      ExprAt tape position .Zero
+  | span {position input left right guards}
+      (record : tape.expressions.val[position.val]? = some (.Span left right guards))
+      (matched : SpanAt tape input left right guards) : ExprAt tape position (.Span input)
+  | or {position left right lhs rhs}
+      (record : tape.expressions.val[position.val]? = some (.Or left right))
+      (leftBefore : left < position) (rightBefore : right < position)
+      (leftAt : ExprAt tape left lhs) (rightAt : ExprAt tape right rhs) :
+      ExprAt tape position (.Or lhs rhs)
+  | and {position left right lhs rhs}
+      (record : tape.expressions.val[position.val]? = some (.And left right))
+      (leftBefore : left < position) (rightBefore : right < position)
+      (leftAt : ExprAt tape left lhs) (rightAt : ExprAt tape right rhs) :
+      ExprAt tape position (.And lhs rhs)
+  | seq {position left right lhs rhs}
+      (record : tape.expressions.val[position.val]? = some (.Seq left right))
+      (leftBefore : left < position) (rightBefore : right < position)
+      (leftAt : ExprAt tape left lhs) (rightAt : ExprAt tape right rhs) :
+      ExprAt tape position (.Seq lhs rhs)
+  | conv {position body input}
+      (record : tape.expressions.val[position.val]? = some (.Conv body))
+      (before : body < position) (bodyAt : ExprAt tape body input) :
+      ExprAt tape position (.Conv input)
+  | call {position definition symbol spelling}
+      (record : tape.expressions.val[position.val]? = some (.Call definition))
+      (named : tape.definitions.names.val[definition.val]? = some symbol)
+      (spelled : tape.symbols.val[symbol.val]? = some spelling) :
+      ExprAt tape position (.Call spelling)
+
+private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExpr)
+    (outcome : ControlFlow (Worklist RawExpr) Bool)
+    (returned : source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+    LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape)) state outcome := by
+  obtain ⟨pending, valid⟩ := state
+  cases pending with
+  | none =>
+    have same : .done valid = outcome := Result.ok_injective returned
+    subst outcome
+    exact fun success => ⟨success, (PendingAt.eq_1 _).mpr trivial⟩
+  | some pending =>
+    obtain ⟨input, position, rest⟩ := pending
+    simp only [source.shape_expr_loop.body, source.Pending.position, source.Pending.input,
+      source.Pending.next, getOptional, Std.bind_ok] at returned
+    have pop (accepted : Bool) (matched : accepted = true → valid = true ∧ ExprAt tape position input) :
+        LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
+          (some (.mk input position rest), valid) (.cont (rest, accepted)) := by
+      refine ⟨?_, ?_⟩
+      · change pendingWeight rest < pendingWeight (some (.mk input position rest))
+        rw [pendingWeight]
+        cases input <;> simp only [rwlog_graph.source.Expr.Zero.sizeOf_spec,
+          rwlog_graph.source.Expr.Span.sizeOf_spec, rwlog_graph.source.Expr.Or.sizeOf_spec,
+          rwlog_graph.source.Expr.And.sizeOf_spec, rwlog_graph.source.Expr.Seq.sizeOf_spec,
+          rwlog_graph.source.Expr.Conv.sizeOf_spec, rwlog_graph.source.Expr.Call.sizeOf_spec] <;> omega
+      · rintro ⟨success, retained⟩
+        exact ⟨(matched success).1, (PendingAt.eq_2 _ _ _ _).mpr ⟨(matched success).2, retained⟩⟩
+    have refuse :
+        LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
+          (some (.mk input position rest), valid) (.cont (rest, false)) :=
+      pop false (fun rejected => (Bool.false_ne_true rejected).elim)
+    by_cases checking : valid = true
+    · rw [ite_eq_left checking] at returned
+      cases selected : tape.expressions.val[position.val]? with
+      | none =>
+        rw [selected] at returned
+        cases Result.ok_injective returned
+        exact refuse
+      | some record =>
+        rw [selected] at returned
+        have pair (lhs rhs : RawExpr) (left right : Usize)
+            (nodes : sizeOf input = 1 + sizeOf lhs + sizeOf rhs)
+            (assemble : left < position → right < position →
+              ExprAt tape left lhs → ExprAt tape right rhs → ExprAt tape position input)
+            (run : (if left < position then if right < position then
+              Std.bind (source.visit rhs right rest) (fun latter =>
+                Std.bind (source.visit lhs left (some latter)) (fun former =>
+                  .ok (.cont (some former, true))))
+              else .ok (.cont (rest, false)) else .ok (.cont (rest, false))) = .ok outcome) :
+            LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
+              (some (.mk input position rest), valid) outcome := by
+          split at run
+          · rename_i leftBefore
+            split at run
+            · rename_i rightBefore
+              simp only [source.visit, source.Pending.input, source.Pending.position,
+                source.Pending.next, Std.bind_ok] at run
+              cases Result.ok_injective run
+              refine ⟨?_, ?_⟩
+              · change pendingWeight (some (.mk lhs left (some (.mk rhs right rest)))) <
+                  pendingWeight (some (.mk input position rest))
+                simp only [pendingWeight, nodes]
+                omega
+              · rintro ⟨_, visited⟩
+                simp only [PendingAt] at visited
+                exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr
+                  ⟨assemble leftBefore rightBefore visited.1 visited.2.1, visited.2.2⟩⟩
+            · cases Result.ok_injective run
+              exact refuse
+          · cases Result.ok_injective run
+            exact refuse
+        cases input <;> cases record
+        all_goals try (cases Result.ok_injective returned; exact refuse)
+        · cases Result.ok_injective returned
+          exact pop true (fun _ => ⟨checking, .zero selected⟩)
+        · rename_i input left right guards
+          obtain ⟨matched, spanCall, finish⟩ := returnedBind returned
+          cases Result.ok_injective finish
+          exact pop matched (fun accepted => ⟨checking, .span selected (shape_span_sound (accepted ▸ spanCall))⟩)
+        · rename_i lhs rhs left right
+          exact pair lhs rhs left right (rwlog_graph.source.Expr.Or.sizeOf_spec lhs rhs) (.or selected) returned
+        · rename_i lhs rhs left right
+          exact pair lhs rhs left right (rwlog_graph.source.Expr.And.sizeOf_spec lhs rhs) (.and selected) returned
+        · rename_i lhs rhs left right
+          exact pair lhs rhs left right (rwlog_graph.source.Expr.Seq.sizeOf_spec lhs rhs) (.seq selected) returned
+        · rename_i input body
+          change (if body < position then Std.bind (source.visit input body rest) (fun visited =>
+            .ok (.cont (some visited, true))) else .ok (.cont (rest, false))) = .ok outcome at returned
+          split at returned
+          · rename_i before
+            simp only [source.visit, source.Pending.input, source.Pending.position,
+              source.Pending.next, Std.bind_ok] at returned
+            cases Result.ok_injective returned
+            refine ⟨?_, ?_⟩
+            · change pendingWeight (some (.mk input body rest)) <
+                pendingWeight (some (.mk (.Conv input) position rest))
+              simp only [pendingWeight, rwlog_graph.source.Expr.Conv.sizeOf_spec]
+              omega
+            · rintro ⟨_, visited⟩
+              simp only [PendingAt] at visited
+              exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr ⟨.conv selected before visited.1, visited.2⟩⟩
+          · cases Result.ok_injective returned
+            exact refuse
+        · rename_i raw definition
+          change (match tape.definitions.names.val[definition.val]? with
+            | none => Result.ok (ControlFlow.cont (rest, false))
+            | some symbol => Std.bind (source.spelled tape.symbols symbol raw)
+                (fun accepted => Result.ok (ControlFlow.cont (rest, accepted)))) =
+              .ok outcome at returned
+          cases nameAt : tape.definitions.names.val[definition.val]? with
+          | none =>
+            rw [nameAt] at returned
+            cases Result.ok_injective returned
+            exact refuse
+          | some symbol =>
+            simp only [nameAt] at returned
+            obtain ⟨matched, spellingCall, finish⟩ := returnedBind returned
+            cases Result.ok_injective finish
+            exact pop matched (fun accepted =>
+              ⟨checking, .call selected nameAt (spelled_at (accepted ▸ spellingCall))⟩)
+    · rw [ite_eq_right checking] at returned
+      cases Result.ok_injective returned
+      exact pop valid (fun success => (checking success).elim)
+
+theorem shape_expr_sound {tape : source.SourceTape} {input : RawExpr} {position : Usize}
+    (accepted : source.shape_expr tape input position = .ok true) : ExprAt tape position input := by
+  have run : loop (fun state => source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root state.1 state.2) (some (.mk input position none), true) = .ok true := by
+    simpa only [source.shape_expr, source.visit, source.Pending.input, source.Pending.position,
+      source.Pending.next, Std.bind_ok, source.shape_expr_loop] using accepted
+  have exactPending := acceptedLoop _ (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
+    (exprLoopStep tape) run
+  simpa [WorklistAt, PendingAt] using exactPending
+
+/-- The tape retains both the spelling and exact body of a typed declaration. -/
+def DefinitionAt (tape : source.SourceTape) (position : Nat) (spelling : String) (body : RawExpr) : Prop :=
+  ∃ symbol entry, tape.definitions.names.val[position]? = some symbol ∧
+    tape.symbols.val[symbol.val]? = some spelling ∧ tape.bodies.val[position]? = some entry ∧
+    ExprAt tape entry body
+
+private def DefinitionsFrom (program : RawProgram) (tape : source.SourceTape) (first : Nat) : Prop :=
+  ∀ j spelling body, first ≤ j → program.defs.val[j]? = some (spelling, body) →
+    DefinitionAt tape j spelling body
+
+private theorem defsLoopStep (program : RawProgram) (tape : source.SourceTape)
+    (names : tape.definitions.names.val.length = program.defs.val.length)
+    (bodies : tape.bodies.val.length = program.defs.val.length)
+    (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
+    (returned : source.shape_defs_loop.body program tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+    LoopEvidence (fun state => program.defs.val.length - state.1.val)
+      (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val) state outcome := by
+  obtain ⟨cursor, valid⟩ := state
+  simp only [source.shape_defs_loop.body] at returned
+  split at returned
+  · rename_i checking
+    split at returned
+    · have cursorBound : cursor.val < program.defs.val.length := by scalar_tac
+      obtain ⟨⟨spelling, body⟩, definitionCall, afterDefinition⟩ := returnedBind returned
+      change Std.bind (Slice.index_usize tape.definitions.names cursor) _ = .ok outcome at afterDefinition
+      obtain ⟨symbol, symbolCall, afterSymbol⟩ := returnedBind afterDefinition
+      obtain ⟨matched, spellCall, afterSpell⟩ := returnedBind afterSymbol
+      obtain ⟨bodyMatched, bodyCall, afterBody⟩ := returnedBind afterSpell
+      obtain ⟨next, nextCall, finish⟩ := returnedBind afterBody
+      cases Result.ok_injective finish
+      have nextFits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have nextValue := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) nextFits) nextCall
+      change next.val = cursor.val + 1 at nextValue
+      refine ⟨by dsimp; omega, ?_⟩
+      intro ⟨success, rest⟩
+      change bodyMatched = true at success
+      refine ⟨checking, ?_⟩
+      intro j spellingAt input here read
+      change cursor.val ≤ j at here
+      by_cases later : next.val ≤ j
+      · exact rest j spellingAt input later read
+      · have same : j = cursor.val := by omega
+        subst j
+        have definitionAt := useVecIndex cursorBound definitionCall
+        have exactDefinition := Option.some.inj (definitionAt.symm.trans read)
+        obtain ⟨exactName, exactBody⟩ := Prod.mk.inj exactDefinition
+        subst spellingAt
+        subst input
+        have successCall := success ▸ bodyCall
+        cases matched
+        · simp at successCall
+        · simp only [ite_true] at successCall
+          obtain ⟨entry, entryCall, expressionCall⟩ := returnedBind successCall
+          exact ⟨symbol, entry, useSliceIndex (by omega) symbolCall, spelled_at spellCall,
+            useSliceIndex (by omega) entryCall, shape_expr_sound expressionCall⟩
+    · cases Result.ok_injective returned
+      refine fun success => ⟨success, ?_⟩
+      intro j spelling body lower read
+      change cursor.val ≤ j at lower
+      have inside : j < program.defs.val.length := (List.getElem?_eq_some_iff.mp read).choose
+      have : program.defs.val.length ≤ cursor.val := by scalar_tac
+      exact (by omega : False).elim
+  · rename_i rejected
+    cases Result.ok_injective returned
+    exact fun success => (rejected success).elim
+
+private theorem shape_defs_sound {program : RawProgram} {tape : source.SourceTape}
+    (names : tape.definitions.names.val.length = program.defs.val.length)
+    (bodies : tape.bodies.val.length = program.defs.val.length)
+    (accepted : source.shape_defs program tape = .ok true) :
+    DefinitionsFrom program tape 0 := by
+  have run : loop (fun state => source.shape_defs_loop.body program tape.symbols tape.sorted_symbols
+      tape.terms tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
+  have checked := acceptedLoop _ (fun state => program.defs.val.length - state.1.val)
+    (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val)
+    (defsLoopStep program tape names bodies) run
+  exact checked.2
+
+/-- Acceptance relates the query and every declaration to the same checked tape. -/
+structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.SourceTape) : Prop where
+  names : tape.definitions.names.val.length = program.defs.val.length
+  bodies : tape.bodies.val.length = program.defs.val.length
+  declarations : ∀ j spelling body, program.defs.val[j]? = some (spelling, body) →
+    DefinitionAt tape j spelling body
+  queryAt : ExprAt tape tape.root query
+
+private theorem acceptedCheck {check next : Result Bool}
+    (returned : Std.bind check (fun accepted => if accepted then next else .ok false) = .ok true) :
+    check = .ok true ∧ next = .ok true := by
+  obtain ⟨valid, checkCall, continued⟩ := returnedBind returned
+  cases valid
+  · simp at continued
+  · exact ⟨checkCall, continued⟩
+
+theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (accepted : source.check_source program query tape = .ok true) :
+    SourceAt program query tape := by
+  simp (config := { zetaHave := true }) only [source.check_source] at accepted
+  split at accepted
+  · rename_i names
+    split at accepted
+    · rename_i bodies
+      split at accepted
+      · split at accepted
+        · obtain ⟨_, afterSymbols⟩ := acceptedCheck accepted
+          obtain ⟨_, afterDefinitions⟩ := acceptedCheck afterSymbols
+          obtain ⟨_, afterSorts⟩ := acceptedCheck afterDefinitions
+          obtain ⟨defsCall, afterDefs⟩ := acceptedCheck afterSorts
+          obtain ⟨_, afterSortCheck⟩ := acceptedCheck afterDefs
+          have nameLength : tape.definitions.names.val.length = program.defs.val.length := by scalar_tac
+          have bodyLength : tape.bodies.val.length = program.defs.val.length := by scalar_tac
+          exact ⟨nameLength, bodyLength, fun j spelling body read =>
+            shape_defs_sound nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
+            shape_expr_sound afterSortCheck⟩
+        · simp at accepted
+      · simp at accepted
+    · simp at accepted
+  · simp at accepted
+
+/-- A checked call instruction selects the typed definition with that exact
+spelling and the tape entry for its body. -/
+theorem SourceAt.resolve_call {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (sourceAt : SourceAt program query tape) {position definition : Usize} {spelling : String}
+    (typed : ExprAt tape position (.Call spelling))
+    (read : tape.expressions.val[position.val]? = some (.Call definition)) :
+    ∃ body entry, program.defs.val[definition.val]? = some (spelling, body) ∧
+      tape.bodies.val[definition.val]? = some entry ∧ ExprAt tape entry body := by
+  cases typed with
+  | call instruction named spelled =>
+    have exactDefinition := source.Instruction.Call.inj (Option.some.inj (instruction.symm.trans read))
+    rw [exactDefinition] at named
+    have inNames := (List.getElem?_eq_some_iff.mp named).choose
+    have inDefs := sourceAt.names ▸ inNames
+    cases found : program.defs.val[definition.val]? with
+    | none => simp [List.getElem?_eq_getElem inDefs] at found
+    | some declared =>
+      obtain ⟨actual, body⟩ := declared
+      obtain ⟨symbol, entry, gotName, spelledName, stored, bodyAt⟩ :=
+        sourceAt.declarations definition.val actual body found
+      have sameSymbol := Option.some.inj (named.symm.trans gotName)
+      subst symbol
+      have sameSpelling := Option.some.inj (spelledName.symm.trans spelled)
+      subst actual
+      exact ⟨body, entry, rfl, stored, bodyAt⟩
 
 end RwLogVerified.SourceCertificate
