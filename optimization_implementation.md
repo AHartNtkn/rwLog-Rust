@@ -128,10 +128,11 @@ operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
 `AnswerFamily::contains` takes a ground term arena and a fuel budget.
 It handles composite nodes, reuses the checked index to resolve ground terms,
-and searches finite tables by canonical handle. The gate
-retains the checked sort automaton and evaluates each ground source DAG node
-once. A false compound ground guard can certify an empty span with variable
-endpoints. Ground DAG endpoints with accepted guards supply singleton pairs.
+and searches finite tables by canonical handle. The gate retains the checked
+sort automaton, evaluates each ground source DAG node once, and indexes the
+source guard decisions at startup. A false compound ground guard can certify
+an empty span with variable endpoints. Ground DAG endpoints with accepted
+guards supply singleton pairs.
 `AnswerFamily::ground_pair` returns source handles for singletons and tables.
 `AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit
@@ -148,7 +149,8 @@ from one budget and retains the next reserved turn across calls. The native
 optimizer resumes only with granted graph slots. The extracted checker uses
 those reservations to resume admission of a pending offer. A table-check step
 handles one fact, row, or closure obligation and can pause inside a matching
-join bucket. A step can include binary probes and a source guard scan.
+join bucket. A step can include binary probes. A span guard window takes one
+indexed lookup regardless of its length.
 When no graph work remains, the protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |

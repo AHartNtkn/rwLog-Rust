@@ -214,17 +214,19 @@ private theorem cached_states {tape : source.SourceTape} {automaton : ground.Aut
     CacheAt tape (TreeAutomataNative.model nm machine valid) result.val :=
   cached_states_loop atoms applications width rfl (by intro _ _ _ impossible; simp at impossible) ran
 
-theorem empty_member {automaton : ground.Automaton} {S : Sorts}
+theorem empty_member {input : machine.Input} {automaton : ground.Automaton} {S : Sorts}
     {sortId argument : Usize} {answer : Bool} {label : String} {value : GTerm}
-    (empty : ground.empty = .ok automaton) (declared : S = [])
+    (empty : ground.empty input = .ok automaton) (declared : S = [])
     (ran : ground.member automaton sortId argument = .ok (some answer)) :
     answer = true ↔ S.Mem label value := by
-  obtain rfl := (Result.ok_injective empty).symm
+  unfold ground.empty at empty
+  obtain ⟨_, _, returned⟩ := returnedBind empty
+  obtain rfl := (Result.ok_injective returned).symm
   have no : ¬ S.Mem label value := by
     intro h
     cases h <;> simp_all
   have answerAt : answer = false := by
-    simpa [ground.member, ground.empty, TableScan.read_vec, alloc.vec.Vec.new] using ran.symm
+    simpa [ground.member, TableScan.read_vec, alloc.vec.Vec.new] using ran.symm
   simp [answerAt, no]
 
 theorem prepared_member {input : machine.Input} {tape : source.SourceTape}
@@ -255,7 +257,8 @@ theorem prepared_member {input : machine.Input} {tape : source.SourceTape}
   obtain ⟨atoms, atomRun, named⟩ := returnedBind prepared
   obtain ⟨nameIndex, indexRun, collected⟩ := returnedBind named
   obtain ⟨members, memberRun, walked⟩ := returnedBind collected
-  obtain ⟨states, stateRun, returned⟩ := returnedBind walked
+  obtain ⟨states, stateRun, cached⟩ := returnedBind walked
+  obtain ⟨_, _, returned⟩ := returnedBind cached
   obtain rfl := (Result.ok_injective returned).symm
   let machine := SortMutualAutomata.TableOf certificate.states
   have distinct : (owned.symbols.val.map (·.symbol)).Nodup := by

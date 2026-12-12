@@ -1,6 +1,7 @@
 import RwLogVerified.RecurrenceCertificate
 import RwLogVerified.TableScan
 import RwLogVerified.SourceIndex
+import RwLogVerified.GuardPrefix
 
 /-! Exact interpretation of the ground guard decisions used by family and table certificates. -/
 
@@ -20,17 +21,12 @@ structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
   key_injective : Function.Injective key
   keys : ∀ i, scope.input.term_ground.val[i]? = some true ↔
     SourceIndex.GroundAt scope.input.terms.val spell i (key i)
+  guard_index : GuardPrefix.IndexAt scope
   key_at : ∀ i term, SourceIndex.GroundAt scope.input.terms.val spell i term → key i = term
   member : ∀ {sortId argument : Usize} {label : String} {term : RawTerm} {answer : Bool},
     tape.symbols.val[sortId.val]? = some label → TermAt tape.symbols tape.terms argument term →
     ground.member scope.automaton sortId argument = .ok (some answer) →
     ∀ σ : Nat → GTerm, answer = true ↔ S.Mem label ((rawPattern term).bind σ)
-
-private theorem advance_one {i next : Usize} (run : (i + 1#usize : Result Usize) = .ok next) :
-    next.val = i.val + 1 := by
-  have addition := UScalar.add_equiv i 1#usize
-  rw [run] at addition
-  exact addition.2.1
 
 private theorem symbol_read {input : machine.Input} {position id : Usize}
     (checked : ground.symbol input position = .ok (some id)) :
@@ -105,110 +101,35 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
     (typed : SourceCertificate.SpanAt tape span left right window)
     {out : Bool} (run : ground.guards_hold scope window = .ok (some out)) (σ : Nat → GTerm) :
     out = true ↔ ∀ c ∈ (sourceSpan span).c, c.bind σ ∈ S.interp := by
-  unfold ground.guards_hold at run
   have ordered := typed.window.1
-  have bounded := typed.window.2.1
   have width := typed.window.2.2
-  split at run
-  · simp at run
-  dsimp only at run
-  split at run
-  · simp at run
-  let good (i : Usize) := ∀ (j : Nat) (guard : RawTerm),
-    i.val ≤ window.first.val + j → span.c.val[j]? = some guard → (rawPattern guard).bind σ ∈ S.interp
-  have suffix (i : Usize) (unresolved : Bool) (lower : window.first.val ≤ i.val)
-      (checked : ground.guards_hold_loop scope.input.terms scope.input.instructions scope.input.guards
-        scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
-        scope.automaton window.end i unresolved = .ok (some out)) :
-      (unresolved = true → out = false) ∧ (out = true ↔ good i) := by
-    generalize remain : window.end.val - i.val = size
-    induction size using Nat.strong_induction_on generalizing i unresolved with
-    | h size ih =>
-      unfold ground.guards_hold_loop loop at checked
-      obtain ⟨tick, ran, rest⟩ := returnedBind checked
-      change ground.guards_hold_loop.body scope.input.terms scope.input.instructions scope.input.guards
-        scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
-        scope.automaton window.end i unresolved = .ok tick at ran
-      unfold ground.guards_hold_loop.body at ran
-      split at ran
-      · rename_i before
-        have inside : i.val < window.end.val := by scalar_tac
-        let j := i.val - window.first.val
-        have offset : window.first.val + j = i.val := by omega
-        have existsGuard : j < span.c.val.length := by omega
-        have found : span.c.val[j]? = some span.c.val[j] := List.getElem?_eq_getElem existsGuard
-        obtain ⟨handle, read, termAt⟩ := typed.terms j _ (Nat.zero_le _) found
-        obtain ⟨actual, readGuard, tail⟩ := returnedBind ran
-        rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize] at readGuard
-        have observed := row_read readGuard
-        change scope.input.guards.val[i.val]? = some actual at observed
-        rw [← sourceAt.guards, ← offset] at observed
-        obtain rfl := Option.some.inj (observed.symm.trans read)
-        obtain ⟨verdict, verified, transition⟩ := returnedBind tail
-        cases verdict with
-        | none =>
-          obtain ⟨next, moved, continued⟩ := returnedBind transition
-          obtain rfl := (Result.ok_injective continued).symm
-          have after := advance_one moved
-          obtain ⟨negative, checkedSuffix⟩ :=
-            ih (window.end.val - next.val) (by omega) next true (by omega) rest rfl
-          have output := negative rfl
-          refine ⟨fun _ => output, ?_⟩
-          rw [output, Bool.false_eq_true, false_iff]
-          intro all
-          exact Bool.false_ne_true (output ▸ checkedSuffix.mpr (by
-            intro k guard atIndex selected
-            exact all k guard (by omega) selected))
-        | some decision =>
-          have decisionAt := guard_correct sourceAt termAt verified σ
-          cases decision with
-          | false =>
-            obtain rfl := (Result.ok_injective transition).symm
-            have output : out = false := (Option.some.inj (Result.ok_injective rest)).symm
-            refine ⟨fun _ => output, ?_⟩
-            rw [output, Bool.false_eq_true, false_iff]
-            intro all
-            exact Bool.false_ne_true (decisionAt.mpr (all j _ offset.ge found))
-          | true =>
-            obtain ⟨next, moved, continued⟩ := returnedBind transition
-            obtain rfl := (Result.ok_injective continued).symm
-            have after := advance_one moved
-            obtain ⟨negative, checkedSuffix⟩ :=
-              ih (window.end.val - next.val) (by omega) next unresolved (by omega) rest rfl
-            refine ⟨negative, ?_⟩
-            rw [checkedSuffix]
-            refine ⟨?_, ?_⟩
-            · intro all k guard atIndex selected
-              by_cases same : k = j
-              · subst k
-                obtain rfl := Option.some.inj (selected.symm.trans found)
-                exact decisionAt.mp rfl
-              · exact all k guard (by omega) selected
-            · intro all k guard atIndex selected
-              exact all k guard (by omega) selected
-      · rename_i finished
-        cases unresolved with
-        | true =>
-          obtain rfl := (Result.ok_injective ran).symm
-          simp at rest
-        | false =>
-          obtain rfl := (Result.ok_injective ran).symm
-          have output : out = true := (Option.some.inj (Result.ok_injective rest)).symm
-          refine ⟨by simp, ?_⟩
-          rw [output]
-          simp only [eq_self, true_iff]
-          intro j guard atIndex selected
-          have within := (List.getElem?_eq_some_iff.mp selected).choose
-          have beyond : window.end.val ≤ i.val := by scalar_tac
-          omega
-  rw [(suffix window.first false (Nat.le_refl _) run).2]
-  constructor
-  · intro hold c member
-    obtain ⟨g, stored, rfl⟩ := List.mem_map.mp member
-    obtain ⟨i, read⟩ := List.mem_iff_getElem?.mp stored
-    exact hold i g (by omega) read
-  · intro hold i c _ read
-    exact hold (rawPattern c) (List.mem_map.mpr ⟨c, List.mem_of_getElem? read, rfl⟩)
+  have decision {i : Nat} {g : RawTerm} {id : Usize} {verdict : Bool}
+      (stored : span.c.val[i]? = some g)
+      (read : scope.input.guards.val[window.first.val + i]? = some id)
+      (checked : ground.guard scope id = .ok (some verdict)) :
+      verdict = true ↔ (rawPattern g).bind σ ∈ S.interp := by
+    obtain ⟨handle, found, termAt⟩ := typed.terms i g (Nat.zero_le _) stored
+    rw [← sourceAt.guards] at read
+    obtain rfl := Option.some.inj (read.symm.trans found)
+    exact guard_correct sourceAt termAt checked σ
+  rcases GuardPrefix.window_exact sourceAt.guard_index run with ⟨rfl, all⟩ | ⟨rfl, i, id, lo, hi, read, bad⟩
+  · simp only [eq_self, true_iff]
+    intro guard member
+    obtain ⟨g, original, rfl⟩ := List.mem_map.mp member
+    obtain ⟨j, stored⟩ := List.mem_iff_getElem?.mp original
+    have inside := (List.getElem?_eq_some_iff.mp stored).choose
+    obtain ⟨handle, found, passed⟩ := all (window.first.val + j) (by omega) (by omega)
+    exact (decision stored found passed).mp rfl
+  · simp only [Bool.false_eq_true, false_iff]
+    intro all
+    let j := i - window.first.val
+    have offset : window.first.val + j = i := by omega
+    have inside : j < span.c.val.length := by omega
+    have stored : span.c.val[j]? = some span.c.val[j] := List.getElem?_eq_getElem inside
+    have member : rawPattern span.c.val[j] ∈ (sourceSpan span).c := by
+      exact List.mem_map.mpr ⟨_, List.mem_of_getElem? stored, rfl⟩
+    rw [← offset] at read
+    exact Bool.false_ne_true ((decision stored read bad).mpr (all _ member))
 
 private theorem seed_receipt {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
     {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)

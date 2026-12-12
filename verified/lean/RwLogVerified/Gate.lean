@@ -644,7 +644,8 @@ theorem finish_sorts {pending : gate.PendingStartup}
     {witness : Option (sort_wellformed.OwnedCertificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
     (run : pending.finish witness = .ok (.Ok started)) :
     started.protected = pending.query ∧
-      ((pending.encoded.declarations.val = [] ∧ ground.empty = .ok started.automaton) ∨
+      ((pending.encoded.declarations.val = [] ∧
+        ground.empty pending.query.reference.input = .ok started.automaton) ∨
         (pending.encoded.declarations.val ≠ [] ∧ ∃ owned column certificate limits,
           witness = some (owned, limits) ∧ owned.columns.val[0]? = some column ∧
           owned.view column.member.deref = .ok certificate ∧
@@ -655,6 +656,7 @@ theorem finish_sorts {pending : gate.PendingStartup}
   simp only [bind_ok] at run
   split at run
   · rename_i empty
+    simp only [gate.Query.input, machine.Reference.impl.input, bind_ok] at run
     obtain ⟨automaton, created, packed⟩ := returnedBind run
     obtain rfl := (core.result.Result.Ok.inj (Result.ok_injective packed)).symm
     exact ⟨rfl, .inl ⟨List.length_eq_zero_iff.mp (of_decide_eq_true empty), created⟩⟩
@@ -716,7 +718,8 @@ theorem startup_checked_sorts {Reader : Type}
         (SortEncode.typedSorts structureAt.program) ∧
       (SortEncode.typedSorts structureAt.program).WellFormed ∧
       pending.symbol_count = claims.symbols.len ∧
-      ((pending.encoded.declarations.val = [] ∧ ground.empty = .ok started.automaton) ∨
+      ((pending.encoded.declarations.val = [] ∧
+        ground.empty started.protected.reference.input = .ok started.automaton) ∨
         ∃ owned column certificate limits,
           witness = some (owned, limits) ∧ owned.columns.val[0]? = some column ∧
           owned.view column.member.deref = .ok certificate ∧
@@ -732,7 +735,8 @@ theorem startup_checked_sorts {Reader : Type}
     ⟨nonempty, candidate, column, certificate, limits, proposed, found, opened, checked, prepared⟩
   · obtain ⟨nm, distinct, names⟩ := sourceAt.name_decoding
     have sortsAt := SortEncode.encode_source_sorts names owned encoded
-    refine ⟨nm, distinct, names, sortsAt, ?_, symbols, .inl ⟨empty, created⟩⟩
+    refine ⟨nm, distinct, names, sortsAt, ?_, symbols,
+      .inl ⟨empty, by simpa only [released] using created⟩⟩
     unfold Runtime.Sorts.SortDecision.SortsAt at sortsAt
     rw [Runtime.Term.deref_list, empty] at sortsAt
     rw [← sortsAt]

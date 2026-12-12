@@ -23,17 +23,24 @@ pub struct Automaton {
     names: Vec<Option<usize>>,
     members: Vec<Vec<bool>>,
     states: Vec<Option<usize>>,
+    guard_prefix: Vec<(usize, usize)>,
 }
 
-pub(crate) fn empty() -> Automaton {
-    Automaton {
+pub(crate) fn empty(input: &Input) -> Automaton {
+    let mut automaton = Automaton {
         atoms: Vec::new(),
         applications: Vec::new(),
         width: 0,
         names: Vec::new(),
         members: Vec::new(),
         states: Vec::new(),
-    }
+        guard_prefix: Vec::new(),
+    };
+    automaton.guard_prefix = guard_prefix(Scope {
+        input,
+        automaton: &automaton,
+    });
+    automaton
 }
 
 fn term_state(
@@ -139,8 +146,13 @@ pub(crate) fn prepare(
         names: declaration_index(declarations, symbol_count),
         members: member_columns(certificate.columns),
         states: Vec::new(),
+        guard_prefix: Vec::new(),
     };
     automaton.states = source_states(&input.terms, &automaton);
+    automaton.guard_prefix = guard_prefix(Scope {
+        input,
+        automaton: &automaton,
+    });
     automaton
 }
 
@@ -184,21 +196,39 @@ fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {
     }
 }
 
+/// Retain one-based positions so zero denotes no such guard in the prefix.
+fn guard_prefix(scope: Scope<'_>) -> Vec<(usize, usize)> {
+    let mut prefix = Vec::new();
+    let mut last_false = 0;
+    let mut last_unresolved = 0;
+    let mut index = 0;
+    while index < scope.input.guards.len() {
+        let handle = scope.input.guards[index];
+        index += 1;
+        match guard(scope, handle) {
+            Some(true) => (),
+            Some(false) => last_false = index,
+            None => last_unresolved = index,
+        }
+        prefix.push((last_false, last_unresolved));
+    }
+    prefix
+}
+
 fn guards_hold(scope: Scope<'_>, window: Window) -> Option<bool> {
     if window.first > window.end || window.end > scope.input.guards.len() {
         return None;
     }
-    let mut index = window.first;
-    let mut unresolved = false;
-    while index < window.end {
-        match guard(scope, scope.input.guards[index]) {
-            Some(true) => (),
-            Some(false) => return Some(false),
-            None => unresolved = true,
-        }
-        index += 1;
+    if window.first == window.end {
+        return Some(true);
     }
-    if unresolved {
+    let Some(&(last_false, last_unresolved)) = scope.automaton.guard_prefix.get(window.end - 1)
+    else {
+        return None;
+    };
+    if window.first < last_false {
+        Some(false)
+    } else if window.first < last_unresolved {
         None
     } else {
         Some(true)

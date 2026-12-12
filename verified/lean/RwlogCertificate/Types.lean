@@ -626,7 +626,7 @@ structure machine.Input where
   term_ground : alloc.vec.Vec Bool
 
 /-- [rwlog_certificate::ground::Automaton]
-    Source: 'certificate/src/ground.rs', lines 19:0-26:1
+    Source: 'certificate/src/ground.rs', lines 19:0-27:1
     Visibility: public -/
 structure ground.Automaton where
   atoms : alloc.vec.Vec Std.Usize
@@ -635,6 +635,7 @@ structure ground.Automaton where
   names : alloc.vec.Vec (Option Std.Usize)
   members : alloc.vec.Vec (alloc.vec.Vec Bool)
   states : alloc.vec.Vec (Option Std.Usize)
+  guard_prefix : alloc.vec.Vec (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::ground::Scope]
     Source: 'certificate/src/ground.rs', lines 14:0-17:1
@@ -644,7 +645,7 @@ structure ground.Scope where
   automaton : ground.Automaton
 
 /-- [rwlog_certificate::ground::Seed]
-    Source: 'certificate/src/ground.rs', lines 148:0-152:1
+    Source: 'certificate/src/ground.rs', lines 160:0-164:1
     Visibility: public -/
 @[discriminant isize]
 inductive ground.Seed where
@@ -1007,7 +1008,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 108:0-117:1
+    Source: 'certificate/src/gate.rs', lines 109:0-118:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -1020,7 +1021,7 @@ structure gate.SourceClaims where
   exclusions : Slice (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::gate::CheckedStructure]
-    Source: 'certificate/src/gate.rs', lines 120:0-123:1
+    Source: 'certificate/src/gate.rs', lines 121:0-124:1
     Visibility: public -/
 structure gate.CheckedStructure where
   program : rwlog_graph.source.SourceProgram

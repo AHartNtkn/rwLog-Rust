@@ -152,6 +152,10 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
   obtain ⟨sourceProgramAt, _, _⟩ := Gate.checked_structure_source structureRun
   obtain ⟨nm, unique, names, sourceSorts, _, count, installed⟩ :=
     Gate.startup_checked_sorts bytesAt pendingRun finished
+  have guardIndex : GuardPrefix.IndexAt scope := by
+    rcases installed with ⟨_, empty⟩ | ⟨owned, column, certificate, limits, _, _, _, prepared, _, _⟩
+    · exact GuardPrefix.empty_index empty
+    · exact GuardPrefix.prepared_index prepared
   have sortsAt : Runtime.Sorts.SortDecision.SortsAt nm pending.encoded.declarations.deref
       (DirectReference.sourceProgram raw).sorts := by
     change Runtime.Sorts.SortDecision.SortsAt nm pending.encoded.declarations.deref (SortEncode.typedSorts raw)
@@ -161,7 +165,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     refine ⟨checked.input.instructions.symm, terms, checked.input.guards.symm,
       checked.input.spells, checked.distinct, decodeInj,
       by simpa only [scope, retained] using groundKeys,
-      by simpa only [scope, retained] using exactKeys, ?_⟩
+      guardIndex, by simpa only [scope, retained] using exactKeys, ?_⟩
     intro sortId argument label term answer spelled typed read σ
     rcases installed with ⟨emptyDecl, emptyMachine⟩ | ⟨owned, column, certificate, limits,
       _, _, opened, stored, accepted, _⟩

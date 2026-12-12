@@ -66,9 +66,10 @@ impl PendingStartup {
         witness: Option<(sort_wellformed::OwnedCertificate, sort_wellformed::Limits)>,
     ) -> Result<AdmittedSource, SortStartupError> {
         if self.encoded.declarations.is_empty() {
+            let automaton = ground::empty(self.query.input());
             return Ok(AdmittedSource {
                 protected: self.query,
-                automaton: ground::empty(),
+                automaton,
             });
         }
         let Some((certificate, limits)) = witness else {
