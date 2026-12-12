@@ -62,6 +62,9 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeDirectory.demand_active_directory' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDirectory.demand_active_directory
 
+/-- info: 'RwLogVerified.NativeDirectory.engine_subscribe_at' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDirectory.engine_subscribe_at
+
 /-- info: 'RwLogVerified.NativeGroundKey.restriction_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeGroundKey.restriction_denotation
 
@@ -73,6 +76,12 @@ import RwlogValidationSource.Funs
 
 /-- info: 'rwlog_engine.start_blank_zero_complete' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start_blank_zero_complete
+
+/-- info: 'rwlog_engine.try_close_ordinary' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.try_close_ordinary
+
+/-- info: 'rwlog_engine.InputRead.exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.InputRead.exact
 
 /-- info: 'RwLogVerified.NativeEquation.observed_equation_at_readback_end' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquation.observed_equation_at_readback_end

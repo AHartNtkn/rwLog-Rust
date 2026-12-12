@@ -1,6 +1,5 @@
-import RwlogEngine.Funs
+import RwLogVerified.NativeObservation
 import RwLogVerified.RuntimeReductionMeaning
-import RwLogVerified.NativeHeadIndex
 
 open Aeneas Aeneas.Std Result RwLog
 
@@ -147,7 +146,7 @@ section Ready
 open RwLogAnswers.ScopeAssembly (inputRow localView)
 open RwLogAnswers.RowReadback (ColumnsScoped nativeRecorded)
 open RuntimeRowArena (Captured decode meaning)
-open NativeHeadIndex (portableNodes)
+open NativeObservation (rowFields termSlice)
 
 abbrev Answer := rwlog_native_answers.Answer
 abbrev Arena := rwlog_native_graph.arena.Arena
@@ -158,23 +157,18 @@ abbrev Prepared := rwlog.validation.PreparedSorts
 abbrev Ground := rwlog.validation.GroundStates Index
 abbrev Outcome := core.result.Result (rwlog_engine.rwlog_agenda.reduction.ReductionStep RowReduction Answer) Error × Ground
 
-/-- Physical row fields are shared by the native and standalone answer models. -/
-def sourceRow (row : Answer) : rwlog_answers.Answer :=
-  ⟨row.width, row.visible_width, row.columns, row.constraints⟩
-
-abbrev nodes (arena : Arena) := portableNodes arena.nodes.deref
 abbrev termAt (arena : Arena) (names : Nat → Sym) (row : Answer) :=
-  fun handle => decode (nodes arena) names row.width.val (localView handle)
+  fun handle => decode (termSlice arena) names row.width.val (localView handle)
 abbrev columnAt (arena : Arena) (names : Nat → Sym) (row : Answer) :=
-  (inputRow (sourceRow row) (decode (nodes arena) names row.width.val)).columns
+  (inputRow (rowFields row) (decode (termSlice arena) names row.width.val)).columns
 
 /-- A refuted candidate denotes the empty relation. A ready row retains the
     candidate's exact relation and its valid arena handles at the returned width. -/
 def ReadyAt (source : Sorts) (arena : Arena) (names : Nat → Sym) (original : Answer) : Option Answer → Prop
-  | none => ∀ external, ¬ meaning source.interp (nodes arena) names (sourceRow original) external
-  | some emitted => Captured (nodes arena) names (sourceRow emitted) ∧ ∀ external,
-      meaning source.interp (nodes arena) names (sourceRow emitted) external ↔
-        meaning source.interp (nodes arena) names (sourceRow original) external
+  | none => ∀ external, ¬ meaning source.interp (termSlice arena) names (rowFields original) external
+  | some emitted => Captured (termSlice arena) names (rowFields emitted) ∧ ∀ external,
+      meaning source.interp (termSlice arena) names (rowFields emitted) external ↔
+        meaning source.interp (termSlice arena) names (rowFields original) external
 
 def StepAt (source : Sorts) (arena : Arena) (names : Nat → Sym) (original : Answer) (out : Outcome) : Prop :=
   match out.1 with
@@ -199,21 +193,21 @@ private theorem take_ground (states : Ground) :
     std.collections.hash.map.HashMapKVRandomStateGlobal.new]
 
 private theorem projected {source : Sorts} {arena : Arena} {names : Nat → Sym} {original : Answer}
-    (captured : Captured (nodes arena) names (sourceRow original))
-    (columns : ColumnsScoped (nodes arena) names (nativeRecorded (sourceRow original)))
+    (captured : Captured (termSlice arena) names (rowFields original))
+    (columns : ColumnsScoped (termSlice arena) names (nativeRecorded (rowFields original)))
     (fits : original.visible_width.val ≤ original.width.val) (kept : alloc.vec.Vec Usize)
     (confined : ∀ handle ∈ kept.val, handle ∈ original.constraints.val ∧
       ∀ slot ∈ (termAt arena names original handle).vars, slot < original.visible_width.val)
     (equiv : ∀ external, (⟨columnAt arena names original, kept.val.map (termAt arena names original)⟩ :
       RwLogAnswers.Row).Valid source external ↔
-      (inputRow (sourceRow original) (decode (nodes arena) names original.width.val)).Valid source external) :
+      (inputRow (rowFields original) (decode (termSlice arena) names original.width.val)).Valid source external) :
     ReadyAt source arena names original (some { original with width := original.visible_width, constraints := kept }) := by
   have exactProjection := RuntimeRowArena.project_visible_exact columns fits captured kept source confined equiv
   rw [rwlog_answers.Answer.project_visible, WP.spec_ok] at exactProjection
   exact ⟨exactProjection.1, exactProjection.2.2⟩
 
 private theorem retained {source : Sorts} {arena : Arena} {names : Nat → Sym} {original : Answer}
-    (captured : Captured (nodes arena) names (sourceRow original)) (kept : alloc.vec.Vec Usize)
+    (captured : Captured (termSlice arena) names (rowFields original)) (kept : alloc.vec.Vec Usize)
     (compact : CompactedAt source (termAt arena names original) (columnAt arena names original)
       original.constraints.val kept.val) :
     ReadyAt source arena names original (some { original with constraints := kept }) :=
@@ -231,8 +225,8 @@ private theorem empty_index :
 theorem step_check (source : Sorts) (prepared : Prepared) (arena : Arena) (names : Nat → Sym)
     (original : Answer) (guards : alloc.vec.Vec Usize) (cursor : NativeCursor) (job : Option Constraint)
     (ground : Ground) (probe : Runtime.Sorts.Filter.Probe poller source (termAt arena names original))
-    (captured : Captured (nodes arena) names (sourceRow original))
-    (columns : ColumnsScoped (nodes arena) names (nativeRecorded (sourceRow original)))
+    (captured : Captured (termSlice arena) names (rowFields original))
+    (columns : ColumnsScoped (termSlice arena) names (nativeRecorded (rowFields original)))
     (fits : original.visible_width.val ≤ original.width.val)
     (scan : ScanAt source (termAt arena names original) original.constraints.val (cursorOf cursor) guards.val)
     (active : ProbeAt probe ⟨prepared, arena, job, ground⟩ (cursorOf cursor) guards.val) :
@@ -313,8 +307,8 @@ def Projects (source : Sorts) (prepared : Prepared) (arena : Arena) (names : Nat
 theorem step_project (source : Sorts) (prepared : Prepared) (arena : Arena) (names : Nat → Sym)
     (original : Answer) (guards : alloc.vec.Vec Usize) (cursor : Projection Index) (job : Option Constraint)
     (ground : Ground)
-    (captured : Captured (nodes arena) names (sourceRow original))
-    (columns : ColumnsScoped (nodes arena) names (nativeRecorded (sourceRow original)))
+    (captured : Captured (termSlice arena) names (rowFields original))
+    (columns : ColumnsScoped (termSlice arena) names (nativeRecorded (rowFields original)))
     (fits : original.visible_width.val ≤ original.width.val)
     (compact : CompactedAt source (termAt arena names original) (columnAt arena names original)
       original.constraints.val guards.val)

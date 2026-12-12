@@ -1,5 +1,6 @@
 import RwlogEngine.Start
 import RwlogNativeAnswers.StorageLaw
+import RwLogVerified.NativeObservation
 import RwLogVerified.RuntimeRegistry
 
 open Aeneas Aeneas.Std Result rwlog_engine
@@ -15,7 +16,7 @@ abbrev Tables := alloc.vec.Vec engine.Table
 abbrev Queue := List StartupTicket
 abbrev Outcome := Option Usize × Tables × Directory × Usize × Queue × U64
 
-private instance : DecidableEq GroundKey := fun left right =>
+instance : DecidableEq GroundKey := fun left right =>
   decidable_of_iff (left.first = right.first ∧ left.second = right.second) (by cases left; cases right; simp)
 
 private instance : DecidableEq Demand := fun left right =>
@@ -33,7 +34,7 @@ private theorem binding_eq (lhs rhs : Option (Usize × Usize)) :
       obtain ⟨rightSlot, rightTerm⟩ := rhs
       by_cases same : leftSlot = rightSlot <;> simp [rwlog_graph.demand.same_binding, same]
 
-private theorem key_eq (lhs rhs : GroundKey) :
+theorem key_eq (lhs rhs : GroundKey) :
     rwlog_graph.demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq lhs rhs = .ok (decide (lhs = rhs)) := by
   obtain ⟨first, second⟩ := lhs
   obtain ⟨otherFirst, otherSecond⟩ := rhs
@@ -59,7 +60,7 @@ private abbrev agenda :=
 private abbrev activation :=
   rwlog_engine.rwlog_agenda.producer.Work.Insts.Rwlog_agendaRegistryActivateWork rwlog_native_answers.AnswerJob
     (rwlog_engine.rwlog_agenda.publication.RowPublication (alloc.sync.Arc rwlog_native_answers.Answer))
-    (rwlog_engine.rwlog_agenda.reduction.ReductionJob row_constraints.RowReduction) rwlog_term.view.JoinHead
+    (rwlog_engine.rwlog_agenda.reduction.ReductionJob row_constraints.RowReduction) rwlog_engine.rwlog_term.view.JoinHead
 private abbrev copyDemand := rwlog_graph.activation.Demand.Insts.CoreMarkerCopy
 private abbrev eqDemand := rwlog_graph.activation.Demand.Insts.CoreCmpEq
 
@@ -279,6 +280,261 @@ theorem demand_active_directory (demand : Demand) (tables : Tables) (ids : Direc
       tables.val <+: out.2.1.val ⦄ :=
   WP.spec_mono (demand_active_spec demand tables ids activations pending ticket) fun _ receipt =>
     ⟨receipt, receipt.directory before, receipt.keeps_tables⟩
+
+section Subscribe
+
+abbrev Consumer := rwlog_engine.rwlog_agenda.delivery.Consumer
+abbrev Readers := alloc.vec.Vec (rwlog_engine.rwlog_agenda.delivery.Reader Consumer)
+abbrev Debt := rwlog_engine.rwlog_agenda.Outstanding
+abbrev Registration := rwlog_engine.rwlog_agenda.registry.Registration
+abbrev DeliveryError := rwlog_engine.rwlog_agenda.delivery.DeliveryError
+abbrev Subscription := core.result.Result Registration DeliveryError × Tables × Directory × Debt × Queue × U64
+
+private abbrev deliveryWork :=
+  rwlog_engine.rwlog_agenda.producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork rwlog_native_answers.AnswerJob
+    (rwlog_engine.rwlog_agenda.publication.RowPublication (alloc.sync.Arc rwlog_native_answers.Answer))
+    (rwlog_engine.rwlog_agenda.reduction.ReductionJob row_constraints.RowReduction) rwlog_engine.rwlog_term.view.JoinHead
+
+private theorem schedule_suffix (pending : Queue) (ticket : U64) (work : StartupWork) {out : Option U64 × Queue}
+    (returned : rwlog_engine.rwlog_agenda.queue.schedule agenda pending ticket work = .ok out) :
+    out.2 = pending ∨ out.2 = pending ++ [⟨ticket, work⟩] := by
+  unfold rwlog_engine.rwlog_agenda.queue.schedule at returned
+  simp only [lift, Std.bind_ok] at returned
+  cases added : U64.checked_add ticket 1#u64 with
+  | none =>
+    rw [added] at returned
+    cases Result.ok_injective returned
+    exact Or.inl rfl
+  | some next =>
+    simp [added, alloc.collections.vec_deque.VecDequeTGlobal.Insts.Rwlog_agendaQueueFifo.append,
+      alloc.collections.vec_deque.VecDeque.push_back] at returned
+    cases returned
+    exact Or.inr rfl
+
+private theorem register_suffix (readers : Readers) (retained source : Usize) (consumer : Consumer)
+    (debt : Usize) (pending : Queue) (ticket : U64)
+    {out : core.result.Result rwlog_engine.rwlog_agenda.delivery.Registered DeliveryError × Readers × Usize × Queue × U64}
+    (returned : rwlog_engine.rwlog_agenda.delivery.register_active deliveryWork agenda readers retained source
+      consumer debt pending ticket = .ok out) :
+    out.2.2.2.1 = pending ∨ ∃ reader,
+      out.2.2.2.1 = pending ++ [⟨ticket, .Consume source reader⟩] := by
+  unfold rwlog_engine.rwlog_agenda.delivery.register_active at returned
+  obtain ⟨blocked, _, rule⟩ := returnedBind returned
+  cases blocked with
+  | true =>
+    cases Result.ok_injective rule
+    exact Or.inl rfl
+  | false =>
+    obtain ⟨⟨status, afterReaders⟩, _, registered⟩ := returnedBind rule
+    cases status with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at registered
+      cases registered
+      exact Or.inl rfl
+    | Ok observation =>
+      by_cases queued : observation.queued = true
+      · simp [core.result.Result.Insts.CoreOpsTry.branch, queued] at registered
+        change Std.bind (deliveryWork.consume source observation.reader) _ = _ at registered
+        obtain ⟨work, selectedWork, withWork⟩ := returnedBind registered
+        obtain ⟨⟨allocated, after⟩, scheduled, withTicket⟩ := returnedBind withWork
+        have selected : work = .Consume source observation.reader := by
+          exact (Result.ok_injective selectedWork).symm
+        have retainedAgenda := schedule_suffix pending ticket work scheduled
+        subst work
+        have readersOnly : after = pending ∨ ∃ reader, after = pending ++ [⟨ticket, .Consume source reader⟩] :=
+          retainedAgenda.imp_right fun queued => ⟨observation.reader, queued⟩
+        cases allocated <;> simp [core.option.Option.ok_or,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at withTicket <;>
+          cases withTicket <;> exact readersOnly
+      · simp [core.result.Result.Insts.CoreOpsTry.branch, queued] at registered
+        cases registered
+        exact Or.inl rfl
+
+/-- Reader registration either leaves the queue or appends the one native
+    Consume ticket for the selected table. -/
+def ReaderTailAt (source : Option Usize) (before : Queue) (ticket : U64) (after : Queue) : Prop :=
+  after = before ∨ ∃ table reader, source = some table ∧ after = before ++ [⟨ticket, .Consume table reader⟩]
+
+theorem ReaderTailAt.keeps {source : Option Usize} {before after : Queue} {ticket : U64}
+    (receipt : ReaderTailAt source before ticket after) : before <+: after := by
+  rcases receipt with same | ⟨table, reader, _, appended⟩
+  · rw [same]
+  · exact ⟨[⟨ticket, .Consume table reader⟩], appended.symm⟩
+
+/-- Reader registration can change a captured table's reader vector. It
+    preserves the installed identities, directory, and exact activation prefix. -/
+def SubscribedAt (demand : Demand) (tables : Tables) (ids : Directory) (before : Debt)
+    (pending : Queue) (ticket : U64) (out : Subscription) : Prop :=
+  ∃ captured : Outcome, DemandAt demand tables ids before.activations pending ticket captured ∧
+    out.2.1.val.map engine.Table.demand = captured.2.1.val.map engine.Table.demand ∧
+    out.2.2.1 = captured.2.2.1 ∧
+    ReaderTailAt captured.1 captured.2.2.2.2.1 captured.2.2.2.2.2 out.2.2.2.2.1 ∧
+    ∀ registered, out.1 = .Ok registered → captured.1 = some registered.source
+
+theorem registry_subscribe_at (demand : Demand) (consumer : Consumer)
+    (tables : Tables) (ids : Directory) (debt : Debt) (pending : Queue) (ticket : U64)
+    (before : DirectoryAt tables ids) {out : Subscription}
+    (returned : rwlog_engine.rwlog_agenda.registry.subscribe copyDemand entries
+      engine.Table.Insts.Rwlog_agendaRegistryTableReaders directory activation deliveryWork agenda
+      demand consumer tables ids debt pending ticket = .ok out) :
+    SubscribedAt demand tables ids debt pending ticket out := by
+  unfold rwlog_engine.rwlog_agenda.registry.subscribe at returned
+  obtain ⟨⟨slot, openedTables, openedIds, owed, queued, cursor⟩, allocated, rest⟩ := returnedBind returned
+  have allocatedAt := demand_active_spec demand tables ids debt.activations pending ticket
+  rw [allocated, WP.spec_ok] at allocatedAt
+  refine ⟨(slot, openedTables, openedIds, owed, queued, cursor), allocatedAt, ?_⟩
+  cases slot with
+  | none =>
+    cases Result.ok_injective rest
+    exact ⟨rfl, rfl, Or.inl rfl, by simp⟩
+  | some source =>
+    have sourceAt := allocatedAt.resolved before (slot := source) rfl
+    have bound := (List.getElem?_eq_some_iff.mp sourceAt.2).1
+    simp only [List.length_map] at bound
+    have inside : ¬ source ≥ openedTables.len := by scalar_tac
+    change (if source ≥ openedTables.len then
+      Result.ok (.Err .Invalid, openedTables, openedIds, { debt with activations := owed }, queued, cursor) else _) =
+        .ok out at rest
+    rw [ite_eq_right inside] at rest
+    obtain ⟨⟨table, write⟩, read, remainder⟩ := returnedBind rest
+    have indexed : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice engine.Table) openedTables source =
+        .ok openedTables.val[source.val] := by
+      change openedTables.index_usize source = _
+      simp [alloc.vec.Vec.index_usize, bound]
+    have sliceIndex : Slice.index_mut_usize openedTables.slice source =
+        .ok (openedTables.val[source.val], openedTables.slice.set source) := by
+      unfold Slice.index_mut_usize
+      change Std.bind (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice engine.Table) openedTables source) _ = _
+      rw [indexed, Std.bind_ok]
+    have actualIndex : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice engine.Table) openedTables source =
+        .ok (openedTables.val[source.val], openedTables.set source) := by
+      unfold alloc.vec.Vec.index_mut
+      change Std.bind (Slice.index_mut_usize openedTables.slice source) _ = _
+      rw [sliceIndex, Std.bind_ok]
+      rfl
+    rw [actualIndex] at read
+    cases Result.ok_injective read
+    simp only [engine.Table.Insts.Rwlog_agendaRegistryTableReaders.retained,
+      engine.Table.Insts.Rwlog_agendaRegistryTableReaders.readers_mut, Std.bind_ok] at remainder
+    obtain ⟨⟨status, nextReaders, deliveries, afterAgenda, nextTicket⟩, ran, finished⟩ := returnedBind remainder
+    have inherited := register_suffix _ _ _ _ _ _ _ ran
+    have onlyReader : ReaderTailAt (some source) queued cursor afterAgenda :=
+      inherited.imp_right fun ⟨id, appended⟩ => ⟨source, id, rfl, appended⟩
+    have sameKeys : ((openedTables.set source { openedTables.val[source.val] with readers := nextReaders }).val.map
+        engine.Table.demand) = openedTables.val.map engine.Table.demand := by
+      have selectedKey : (openedTables.val.map engine.Table.demand)[source.val]'(by simpa using bound) =
+          openedTables.val[source.val].demand := by simp
+      rw [alloc.vec.Vec.set_val_eq, List.map_set]
+      change (openedTables.val.map engine.Table.demand).set source.val openedTables.val[source.val].demand = _
+      rw [← selectedKey, List.set_getElem_self]
+    cases status with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at finished
+      cases finished
+      exact ⟨sameKeys, rfl, onlyReader, by simp⟩
+    | Ok registered =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch] at finished
+      cases finished
+      refine ⟨sameKeys, rfl, onlyReader, ?_⟩
+      intro observed selected
+      cases selected
+      rfl
+
+theorem DemandAt.keeps_agenda {demand : Demand} {tables : Tables} {ids : Directory} {activations : Usize}
+    {pending : Queue} {ticket : U64} {out : Outcome}
+    (receipt : DemandAt demand tables ids activations pending ticket out) : pending <+: out.2.2.2.2.1 := by
+  cases receipt with
+  | known | refused => exact List.prefix_rfl
+  | fresh => exact ⟨_, rfl⟩
+
+/-- The production wrapper preserves every previous demand address, even when
+    reader admission fails after the producer's activation has been enqueued. -/
+theorem engine_subscribe_at (state : NativeEngine) (instruction : Usize) (key : GroundKey)
+    (consumer : Consumer) (before : DirectoryAt state.tables state.table_ids)
+    {diagnostic : core.result.Result Registration engine.EngineError} {next : NativeEngine}
+    (returned : engine.Engine.subscribe nativeStorage state instruction key consumer = .ok (diagnostic, next)) :
+    DirectoryAt next.tables next.table_ids ∧
+    state.tables.val.map engine.Table.demand <+: next.tables.val.map engine.Table.demand ∧
+    state.pending <+: next.pending ∧
+    ∀ registration, diagnostic = .Ok registration →
+      lookup ⟨instruction, key⟩ next.table_ids = some registration.source ∧
+      (next.tables.val.map engine.Table.demand)[registration.source.val]? = some ⟨instruction, key⟩ := by
+  unfold engine.Engine.subscribe at returned
+  obtain ⟨checked, _, continuation⟩ := returnedBind returned
+  cases checked with
+  | Err invalid =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at continuation
+    obtain ⟨rfl, rfl⟩ := continuation
+    exact ⟨before, List.prefix_rfl, List.prefix_rfl, by simp⟩
+  | Ok accepted =>
+    cases accepted
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at continuation
+    obtain ⟨⟨outcome, tables, ids, owed, pending, ticket⟩, registered, forward⟩ := returnedBind continuation
+    have actual := registry_subscribe_at ⟨instruction, key⟩ consumer state.tables state.table_ids
+      state.outstanding state.pending state.next_ticket before registered
+    obtain ⟨captured, allocation, keys, maps, agenda, resolved⟩ := actual
+    change tables.val.map engine.Table.demand = captured.2.1.val.map engine.Table.demand at keys
+    change ids = captured.2.2.1 at maps
+    obtain ⟨result, didMap, packed⟩ := returnedBind forward
+    cases Result.ok_injective packed
+    have directory := allocation.directory before
+    have paired : DirectoryAt tables ids := by
+      unfold DirectoryAt at directory ⊢
+      rw [keys, maps]
+      exact directory
+    obtain ⟨suffix, previous⟩ := allocation.keeps_tables
+    refine ⟨paired, ⟨suffix.map engine.Table.demand, ?_⟩, allocation.keeps_agenda.trans agenda.keeps, ?_⟩
+    · rw [keys, ← previous, List.map_append]
+    · intro registration success
+      have observed : outcome = .Ok registration := by
+        rw [success] at didMap
+        cases outcome with
+        | Ok val => simpa using Result.ok_injective didMap
+        | Err error =>
+          unfold core.result.Result.map_err at didMap
+          obtain ⟨_, _, impossible⟩ := returnedBind didMap
+          cases Result.ok_injective impossible
+      have source := resolved registration observed
+      obtain ⟨found, table⟩ := allocation.resolved before source
+      change lookup ⟨instruction, key⟩ ids = some registration.source ∧
+        (tables.val.map engine.Table.demand)[registration.source.val]? = some ⟨instruction, key⟩
+      rw [maps, keys]
+      exact ⟨found, table⟩
+
+end Subscribe
+
+/-- Observe the table reached by the actual demand directory. -/
+def demandDenotation (M : RwLog.Interp) (names : Nat → RwLog.Sym) (query : Query)
+    (demand : Demand) : Set RwLogAnswers.Assignment :=
+  fun σ => ∃ slot, lookup demand query.engine.table_ids = some slot ∧
+    NativeObservation.tableDenotation M names query slot σ
+
+theorem demandDenotation_at_table (M : RwLog.Interp) (names : Nat → RwLog.Sym)
+    {query : Query} {slot : Usize} {table : engine.Table}
+    (directory : DirectoryAt query.engine.tables query.engine.table_ids)
+    (present : query.engine.tables.val[slot.val]? = some table) :
+    demandDenotation M names query table.demand = NativeObservation.tableDenotation M names query slot := by
+  have found : lookup table.demand query.engine.table_ids = some slot := by
+    apply (directory table.demand slot).mpr
+    simp [List.getElem?_map, present]
+  apply Set.ext
+  intro σ
+  change (∃ address, lookup table.demand query.engine.table_ids = some address ∧
+    NativeObservation.tableDenotation M names query address σ) ↔ _
+  rw [found]
+  exact ⟨fun ⟨address, same, row⟩ => (Option.some.inj same).symm ▸ row, fun row => ⟨slot, rfl, row⟩⟩
+
+theorem rootDenotation_at_demand (M : RwLog.Interp) (names : Nat → RwLog.Sym)
+    {query : Query} {slot : Usize} {table : engine.Table}
+    (directory : DirectoryAt query.engine.tables query.engine.table_ids)
+    (root : query.engine.root = some slot)
+    (present : query.engine.tables.val[slot.val]? = some table) :
+    NativeObservation.rootDenotation M names query = demandDenotation M names query table.demand := by
+  rw [NativeObservation.rootDenotation_at_table M names root,
+    demandDenotation_at_table M names directory present]
 
 end
 end RwLogVerified.NativeDirectory

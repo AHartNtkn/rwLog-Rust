@@ -1,4 +1,4 @@
-import RwlogEngine.Funs
+import RwLogVerified.NativeObservation
 import RwlogNativeAnswers.StorageLaw
 import RwLogVerified.RuntimeJoinIndex
 
@@ -317,13 +317,7 @@ section HeadRead
 
 abbrev NativeNode := rwlog_native_graph.rwlog_term.view.Node
 
-def portableNode : NativeNode → rwlog_term.view.Node
-  | .Var id => .Var id
-  | .Sym symbol => .Sym symbol
-  | .App left right => .App left right
-
-def portableNodes (nodes : Slice NativeNode) : Slice rwlog_term.view.Node :=
-  Slice.from (nodes.val.map portableNode) (by simp)
+open NativeObservation (termNode termNodes)
 
 def portableHead : Head → rwlog_term.view.JoinHead
   | .Open => .Open
@@ -335,7 +329,7 @@ open RwLogVerified.Runtime.Term (slice_get_list joinHeadAt joinHeadOfNode TermAt
 private theorem checked_head_portable (nodes : Slice NativeNode) (columns : Slice (Usize × Usize))
     (slot : Usize) (candidate : Option Usize) :
     rwlog_engine.rwlog_term.view.checked_join_head nodes columns slot candidate ⦃ head =>
-      portableHead head = joinHeadAt (portableNodes nodes) columns slot candidate ⦄ := by
+      portableHead head = joinHeadAt (termNodes nodes) columns slot candidate ⦄ := by
   unfold rwlog_engine.rwlog_term.view.checked_join_head
   cases candidate with
   | none => exact (WP.spec_ok _).mpr rfl
@@ -348,9 +342,9 @@ private theorem checked_head_portable (nodes : Slice NativeNode) (columns : Slic
       by_cases equal : found = slot
       · subst found
         cases stored : nodes.val[term.val]? with
-        | none => simp [joinHeadAt, joinHeadOfNode, portableNodes, portableHead, selected, stored]
+        | none => simp [joinHeadAt, joinHeadOfNode, termNodes, portableHead, selected, stored]
         | some node =>
-          cases node <;> simp [joinHeadAt, joinHeadOfNode, portableNodes, portableHead, portableNode, selected, stored]
+          cases node <;> simp [joinHeadAt, joinHeadOfNode, termNodes, portableHead, termNode, selected, stored]
       · have unequal : found.val ≠ slot.val := fun same => equal (UScalar.val_eq_imp _ _ same)
         simp [joinHeadAt, joinHeadOfNode, portableHead, selected, unequal]
 
@@ -360,7 +354,7 @@ theorem head_key_spec (row : rwlog_native_answers.Answer) (slot : Usize)
     (arena : rwlog_native_graph.arena.Arena) (candidate : Option Usize)
     (lookup : row.column_index slot = .ok candidate) :
     rwlog_engine.join_index.head_key row slot arena ⦃ head =>
-      portableHead head = joinHeadAt (portableNodes arena.nodes.deref) row.columns.deref slot candidate ⦄ := by
+      portableHead head = joinHeadAt (termNodes arena.nodes.deref) row.columns.deref slot candidate ⦄ := by
   unfold rwlog_engine.join_index.head_key
   simp only [lookup, rwlog_native_graph.arena.Arena.impl.nodes, Std.bind_ok]
   exact checked_head_portable arena.nodes.deref row.columns.deref slot candidate
@@ -372,15 +366,15 @@ theorem head_key_fits (row : rwlog_native_answers.Answer) (slot : Usize)
     (lookup : row.column_index slot = .ok candidate) (names : Nat → Sym)
     (witness : Nat → GTerm) (value : GTerm)
     (columns : ∀ (index term : Usize), row.columns.val[index.val]? = some (slot, term) →
-      ∃ pattern, TermAt (portableNodes arena.nodes.deref) names row.width.val ⟨term, 0#usize⟩ pattern ∧
+      ∃ pattern, TermAt (termNodes arena.nodes.deref) names row.width.val ⟨term, 0#usize⟩ pattern ∧
         pattern.bind witness = value) :
     rwlog_engine.join_index.head_key row slot arena ⦃ head =>
       RuntimeJoinIndex.Fits names (portableHead head) value ⦄ := by
   apply WP.spec_mono (head_key_spec row slot arena candidate lookup)
   intro head observed
-  have classified := RuntimeJoinIndex.checked_head_fits_spec (portableNodes arena.nodes.deref)
+  have classified := RuntimeJoinIndex.checked_head_fits_spec (termNodes arena.nodes.deref)
     row.columns.deref names row.width.val slot candidate witness value (by simpa only [RwLogVerified.Runtime.Term.deref_list] using columns)
-  have expected := RwLogVerified.Runtime.Term.checked_join_head_spec (portableNodes arena.nodes.deref)
+  have expected := RwLogVerified.Runtime.Term.checked_join_head_spec (termNodes arena.nodes.deref)
     row.columns.deref slot candidate
   obtain ⟨found, reads⟩ := WP.spec_exists (WP.spec_and classified expected)
   rw [observed, ← reads.2]

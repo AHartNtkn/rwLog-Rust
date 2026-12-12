@@ -9,13 +9,20 @@ open Aeneas Aeneas.Std RwLog
 open RuntimeRowArena (Captured decode meaning)
 open rwlog_engine (Query)
 
-private def termNode : rwlog_native_graph.rwlog_term.view.Node → Runtime.Term.Node
+def termNode : rwlog_native_graph.rwlog_term.view.Node → Runtime.Term.Node
   | .Var slot => .Var slot
   | .Sym symbol => .Sym symbol
   | .App left right => .App left right
 
+def termNodes (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) : Slice Runtime.Term.Node :=
+  Slice.from (nodes.val.map termNode) (by simp)
+
 def termSlice (arena : rwlog_native_graph.arena.Arena) : Slice Runtime.Term.Node :=
-  Slice.from (arena.nodes.val.map termNode) (by simp)
+  termNodes arena.nodes.deref
+
+theorem termSlice_values (arena : rwlog_native_graph.arena.Arena) :
+    (termSlice arena).val = arena.nodes.val.map termNode := by
+  simp only [termSlice, termNodes, Slice.from_val, alloc.vec.Vec.deref]
 
 def rowFields (row : rwlog_native_answers.Answer) : rwlog_answers.Answer :=
   ⟨row.width, row.visible_width, row.columns, row.constraints⟩
@@ -28,6 +35,25 @@ noncomputable def answerDenotation (M : Interp) (names : Nat → Sym)
 def rootDenotation (M : Interp) (names : Nat → Sym) (query : Query) :
     Set RwLogAnswers.Assignment :=
   fun σ => ∃ row ∈ query.rootRows, answerDenotation M names query row σ
+
+/-- The retained rows at an address of the actual query's demand table. -/
+def tableRows (query : Query) (slot : Usize) : List rwlog_native_answers.Answer :=
+  (query.engine.tables.val[slot.val]?.map fun table => table.rows.val).getD []
+
+def tableDenotation (M : Interp) (names : Nat → Sym) (query : Query) (slot : Usize) :
+    Set RwLogAnswers.Assignment :=
+  fun σ => ∃ row ∈ tableRows query slot, answerDenotation M names query row σ
+
+theorem tableRows_read {query : Query} {slot : Usize} {table : rwlog_engine.engine.Table}
+    (present : query.engine.tables.val[slot.val]? = some table) :
+    tableRows query slot = table.rows.val := by
+  simp [tableRows, present]
+
+theorem rootDenotation_at_table (M : Interp) (names : Nat → Sym) {query : Query} {slot : Usize}
+    (root : query.engine.root = some slot) :
+    rootDenotation M names query = tableDenotation M names query slot := by
+  funext σ
+  simp [rootDenotation, tableDenotation, Query.rootRows, tableRows, root]
 
 /-- The semantic relation of a snapshot is read from its actual public answer slice. -/
 theorem answers_denotation (M : Interp) (names : Nat → Sym) (query : Query)
@@ -52,7 +78,7 @@ private theorem termSlice_prefix {before after : rwlog_native_graph.arena.Arena}
     RwLogAnswers.PrefixAt (termSlice before) (termSlice after) := by
   obtain ⟨tail, appended⟩ := extension
   apply RwLogAnswers.PrefixAt.of_append (tail.map termNode)
-  simp [termSlice, ← appended]
+  simp only [termSlice_values, ← appended, List.map_append]
 
 theorem answerDenotation_stable {M : Interp} {names : Nat → Sym} {query next : Query}
     {row : rwlog_native_answers.Answer}

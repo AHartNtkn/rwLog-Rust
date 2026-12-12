@@ -8,6 +8,7 @@ import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.GraphCompletionPorts
 import RwLogVerified.NativeBlankPlan
 import RwLogVerified.NativeCompilerStorage
+import RwLogVerified.NativeCompletion
 import RwLogVerified.NativeDirectory
 import RwLogVerified.NativeEmpty
 import RwLogVerified.NativeEquation

@@ -70,9 +70,9 @@ proves that freezing the actual bucket slices retains exactly the compatible
 row IDs, with each candidate present once.
 `NativePublication.root_append_denotation` proves that the concrete root
 publication adds exactly the offered row's denotation. The dispatch proof
-connects that append to the actual key traversal and published row ID. Publishing only to a
-different table preserves the root buffer. A rejected publication preserves
-the retained rows, including at the ticket-capacity limit.
+connects that append to the actual key traversal and published row ID.
+Publishing only to a different table preserves the root buffer. A rejected
+publication preserves the retained rows, including at the ticket-capacity limit.
 `NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
@@ -85,12 +85,19 @@ under the corresponding capacity and readback invariants.
 `NativeDirectory.demand_active_directory` proves that the concrete demand
 operation preserves a unique table per key. A fresh demand appends one
 table and one activation ticket while preserving prior table addresses.
+`engine_subscribe_at` preserves that directory through reader admission,
+including when the reader cannot be admitted after allocation. The demand
+observation reads the row denotation at the physical slot selected by the key.
 `Query.advance_trace` relates each returned credit to a concrete FIFO pump
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
 actual dispatch, including dispatch failures and retirement.
 `Query.advance_runs_trace` realizes a finite sequence of these steps from
 its starting snapshot with the corresponding budget.
+`try_close_ordinary` ties a newly closed ordinary table to the actual
+source tables and reader cursors. The physical reads establish either
+drained inputs or a closed empty join side. The semantic closure proof
+still needs exact delivery, source settlement, and recursive completion.
 `start_blank_zero_complete` proves that `start` on a blank source program
 with a `Zero` query, followed by one `advance` credit, reports complete
 with an empty public answer slice equal to the reference relation. The

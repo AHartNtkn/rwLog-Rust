@@ -1,5 +1,4 @@
 import RwLogVerified.NativeReduction
-import RwLogVerified.NativeObservation
 
 open Aeneas Aeneas.Std Result RwLog
 
@@ -32,19 +31,6 @@ private abbrev guardWork :=
 
 private abbrev rootJob (handle : Usize) : Constraint :=
   ⟨.Head (.Root handle), alloc.vec.Vec.new _⟩
-
-/-- The reducer and publication observe the same native arena. -/
-theorem source_term_slice (arena : Arena) :
-    NativeReduction.nodes arena = NativeObservation.termSlice arena := by
-  apply Slice.ext
-  simp only [NativeObservation.termSlice, NativeReduction.nodes, NativeHeadIndex.portableNodes,
-    Slice.from_val, deref_list]
-  apply List.map_congr_left
-  intro node _
-  cases node <;> rfl
-
-/-- The reducer and publication observe the same native row. -/
-theorem source_row_fields (row : Answer) : NativeReduction.sourceRow row = NativeObservation.rowFields row := rfl
 
 private theorem credit_spent : (1#usize - 1#usize : Result Usize) = .ok 0#usize := by
   rfl
@@ -123,8 +109,7 @@ theorem poll_atom (source : Sorts) (state : Poll) (names : Nat → Sym) (width :
   · have readTerm : TermAt (NativeObservation.termSlice state.arena) names width
       ⟨handle, 0#usize⟩ (.sym (names symbol.val)) := by
       apply TermAt.sym
-      rw [← source_term_slice state.arena]
-      simp [HeadAt, NativeReduction.nodes, NativeHeadIndex.portableNodes, NativeHeadIndex.portableNode, deref_list, read]
+      simp [HeadAt, NativeObservation.termSlice_values, NativeObservation.termNode, read]
     rw [decode_eq (view := localView handle) readTerm]
     intro substitution
     exact ⟨fun held => (RuntimeValidation.impossible_rigid_atom source (names symbol.val) substitution held).elim,
@@ -163,11 +148,11 @@ theorem poll_atom_from_idle (source : Sorts) (state : Poll) (names : Nat → Sym
   cases state
   simp_all
 
-private theorem read_node (arena : Arena) (handle : Usize) (node : NativeHeadIndex.NativeNode)
+private theorem read_node (arena : Arena) (handle : Usize)
+    (node : rwlog_native_graph.rwlog_term.view.Node)
     (stored : arena.nodes.val[handle.val]? = some node) :
-    (NativeObservation.termSlice arena).val[handle.val]? = some (NativeHeadIndex.portableNode node) := by
-  rw [← source_term_slice arena]
-  simp [NativeReduction.nodes, NativeHeadIndex.portableNodes, deref_list, stored]
+    (NativeObservation.termSlice arena).val[handle.val]? = some (NativeObservation.termNode node) := by
+  simp [NativeObservation.termSlice_values, stored]
 
 /-- An empty prepared column refutes a unary guard before attempting its ground
     argument. The source argument may contain locals. The three physical
