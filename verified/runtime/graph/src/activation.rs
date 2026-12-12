@@ -3,7 +3,7 @@
 use crate::constructors;
 use crate::demand::{into_call, into_hidden_body, Slots};
 use crate::plan::{activation_from, pair_from};
-use crate::{CompletionProbe, GroundKey, Instruction};
+use crate::{GroundKey, Instruction};
 use rwlog_term::TermId;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -154,50 +154,6 @@ pub(crate) fn activation_at(
     })
 }
 
-pub enum Prepared {
-    Install(Activation),
-    Probe(CompletionProbe),
-}
-
-fn read_probe(probes: &[Option<CompletionProbe>], pc: usize) -> Option<CompletionProbe> {
-    if pc < probes.len() {
-        probes[pc]
-    } else {
-        None
-    }
-}
-
-/// Resolve the effective instruction and select the registration path.
-/// A resumed demand runs the selected instruction without opening another probe.
-pub(crate) fn prepare(
-    nodes: &[Instruction],
-    constructor_empty: &[bool],
-    mandatory: &[Option<GroundKey>],
-    slots: &[Slots],
-    probes: &[Option<CompletionProbe>],
-    demand: Demand,
-    resolved: Option<usize>,
-) -> Result<Prepared, ActivationError> {
-    let instruction = match resolved {
-        Some(instruction) => instruction,
-        None => demand.instruction,
-    };
-    let event = activation_at(
-        nodes,
-        constructor_empty,
-        mandatory,
-        slots,
-        instruction,
-        demand.key,
-    )?;
-    if resolved.is_none() && matches!(event, Activation::Join(..)) {
-        if let Some(probe) = read_probe(probes, demand.instruction) {
-            return Ok(Prepared::Probe(probe));
-        }
-    }
-    Ok(Prepared::Install(event))
-}
-
 pub trait ActivationSink<Reader, Error> {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), Error>;
     fn equation(&mut self, target: usize, left: TermId, right: TermId) -> Result<(), Error>;
@@ -243,36 +199,17 @@ pub fn install<S: ActivationSink<Reader, Error>, Reader, Error>(
 }
 
 pub trait ActivationHost<Reader, Error>: ActivationSink<Reader, Error> {
-    fn prepare_activation(
-        &self,
-        target: usize,
-        resolved: Option<usize>,
-    ) -> Result<(Demand, Prepared), Error>;
-    fn install_probe(
-        &mut self,
-        target: usize,
-        key: GroundKey,
-        probe: CompletionProbe,
-    ) -> Result<Reader, Error>;
+    fn prepare_activation(&self, target: usize) -> Result<(Demand, Activation), Error>;
     fn record_inputs(&mut self, target: usize, installed: &Installed<Reader>);
     fn retire_activation(&mut self) -> Result<(), Error>;
 }
 
-/// Serve either a fresh activation or its selected continuation. A probe
-/// leaves the original activation outstanding until the continuation runs.
+/// Install an activation's inputs and retire its scheduled work.
 pub fn service_activation<Host: ActivationHost<Reader, Error>, Reader, Error>(
     host: &mut Host,
     target: usize,
-    resolved: Option<usize>,
 ) -> Result<(Option<Reader>, Option<Reader>), Error> {
-    let (demand, prepared) = host.prepare_activation(target, resolved)?;
-    let event = match prepared {
-        Prepared::Install(event) => event,
-        Prepared::Probe(probe) => {
-            let reader = host.install_probe(target, demand.key, probe)?;
-            return Ok((Some(reader), None));
-        }
-    };
+    let (demand, event) = host.prepare_activation(target)?;
     let installed = install(host, target, demand.key, event)?;
     host.record_inputs(target, &installed);
     host.retire_activation()?;

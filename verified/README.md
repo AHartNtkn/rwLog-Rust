@@ -14,13 +14,11 @@ value. Column and constraint term IDs can be inspected through
 query resumes.
 
 The compiler interns terms and resolves recursive calls on one relational
-graph. A conjunction can infer ground restrictions for either operand. The
-agenda routes those restrictions through calls and scoped nodes, with each
-normalized demand retaining its own answers. One queue delivers row deltas,
-pairs compatible rows, resumes substitutions and constraints, and publishes
-new rows. `Pending`, `Complete`, and runtime failure are
-distinct. Completion returns an empty emission range when no new rows
-were published in that call.
+graph. The graph policy routes restrictions through calls and scoped nodes,
+retains answers per demand, and delivers row deltas. A protected reference
+policy independently resumes the pinned epoch algorithm. Both policies use
+the same term arena, constraint reducer and published answer prefix.
+`Pending`, `Complete`, and runtime failure are distinct.
 
 Build and run the recursive counting example from the repository root. The
 argument is the number of answers to display.
@@ -37,8 +35,10 @@ Stock Charon and Aeneas extract two verification units. The certificate
 crate checks shared term substitutions and row witnesses. The second unit
 checks sort admissibility during source validation. Both use read-only
 inputs and require no custom standard-library models.
-`rwlog::start` and `Query::advance` still use the existing graph engine, so
-their output and completion remain unverified. The
+Lean proves the checked substitution and row-inclusion contracts, and the
+sort checker's finite-intersection contract under source decoding.
+`Query::advance` checks appended arena records before publication or
+completion. Its end-to-end result and completion proofs remain open. The
 [implementation manifest](../optimization_implementation.md) records the
 status of the checker and the live query path.
 

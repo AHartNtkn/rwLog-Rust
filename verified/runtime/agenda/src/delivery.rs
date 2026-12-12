@@ -105,9 +105,6 @@ pub fn consume_payload<Route: Copy, Row: Clone>(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Consumer {
-    Probe {
-        target: usize,
-    },
     Forward {
         target: usize,
     },
@@ -131,8 +128,7 @@ pub enum Consumer {
 impl Consumer {
     pub fn target(self) -> usize {
         match self {
-            Self::Probe { target }
-            | Self::Forward { target }
+            Self::Forward { target }
             | Self::Transport { target, .. }
             | Self::Hide { target, .. }
             | Self::JoinLeft { target }
@@ -181,7 +177,6 @@ fn submit<Row, Error, Sink: RelaySink<Row, Error>>(
         return Ok(None);
     }
     match route {
-        Consumer::Probe { .. } => (),
         Consumer::Forward { target } => sink.forward(target, row)?,
         Consumer::Transport {
             target,

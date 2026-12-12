@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "rwlog_agenda",
  "rwlog_answers",
+ "rwlog_certificate",
  "rwlog_graph",
  "rwlog_sorts",
  "rwlog_term",

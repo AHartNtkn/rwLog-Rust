@@ -9,8 +9,8 @@ use rwlog_agenda::candidates::{
 };
 use rwlog_agenda::completion::{
     begin_component, can_close, component_dependencies, quiet_inputs, registered_progress,
-    resolve_probe, service_component, ComponentError, ComponentGraph, ComponentProbe, Input,
-    InputProgress, LocalProbe, ProbeResult, ReaderFrontier, ReaderFrontiers, RootPhase,
+    service_component, ComponentError, ComponentGraph, ComponentProbe, Input, InputProgress,
+    ProbeResult, ReaderFrontier, ReaderFrontiers,
 };
 use rwlog_agenda::component_request::WaitingRoots;
 use rwlog_agenda::delivery::{
@@ -23,10 +23,10 @@ use rwlog_agenda::queue::{offer, Fifo, Offer, Ticketed};
 use rwlog_agenda::reduction::{ReductionJob, ReductionStep};
 pub use rwlog_agenda::registry::Registration;
 use rwlog_agenda::registry::{self, DemandMap, TableEntry, TableReaders, TableRows};
-use rwlog_agenda::{consume_cursor, JoinStep, Outstanding};
+use rwlog_agenda::{JoinStep, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::activation::{Activation, ActivationError, Demand, Prepared, Route, Subscription};
-use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
+use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
+use rwlog_graph::{Arena, GroundKey, Plan};
 use rwlog_term::{JoinHead, TermId};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -80,7 +80,6 @@ pub struct Advance {
 #[derive(Clone, Copy)]
 enum Inputs {
     Independent,
-    Probe { input: Input, without_calls: usize },
     Forward([Option<Input>; 2]),
     Join([Input; 2]),
 }
@@ -89,16 +88,10 @@ impl Inputs {
     fn readers(self) -> [Option<Input>; 2] {
         match self {
             Self::Independent => [None, None],
-            Self::Probe { input, .. } => [Some(input), None],
             Self::Forward(inputs) => inputs,
             Self::Join([left, right]) => [Some(left), Some(right)],
         }
     }
-}
-
-struct CompletionSearch {
-    layers: CompletionLayers,
-    phase: RootPhase,
 }
 
 /// Exact parameters of a popped agenda entry. A publication entry retains
@@ -108,10 +101,6 @@ struct CompletionSearch {
 pub(crate) enum TaskTag {
     Activate {
         node: usize,
-    },
-    ResumeActivation {
-        node: usize,
-        instruction: usize,
     },
     Publish {
         node: usize,
@@ -142,13 +131,6 @@ pub(crate) enum TaskTag {
         limit: usize,
     },
     Closure,
-    CheckClose {
-        node: usize,
-    },
-    BuildCompletion,
-    CopyCompletion {
-        node: usize,
-    },
     Join {
         target: usize,
         arrived: RowId,
@@ -182,7 +164,6 @@ pub(crate) enum StepEffect {
     },
     NotifiedClose,
     CheckedClosure,
-    CheckedCompletion,
     Consumed {
         row: RowId,
         reader: usize,
@@ -282,9 +263,6 @@ pub(crate) type Work = producer::Work<AnswerJob, Publication, Reduction, JoinHea
 fn task_tag(work: &Work) -> TaskTag {
     match *work {
         Work::Activate { node } => TaskTag::Activate { node },
-        Work::ResumeActivation { node, instruction } => {
-            TaskTag::ResumeActivation { node, instruction }
-        }
         Work::Kernel { node, id, .. } => TaskTag::Kernel { node, job: id },
         Work::Publish { node, ref state } => TaskTag::Publish {
             node,
@@ -326,9 +304,6 @@ fn task_tag(work: &Work) -> TaskTag {
             limit,
         },
         Work::Closure => TaskTag::Closure,
-        Work::CheckClose { node } => TaskTag::CheckClose { node },
-        Work::BuildCompletion => TaskTag::BuildCompletion,
-        Work::CopyCompletion { node } => TaskTag::CopyCompletion { node },
     }
 }
 
@@ -371,15 +346,10 @@ pub(crate) struct Engine<S: EngineStorage = StdStorage> {
     closure_waiting: S::Waiting,
     // Held through service so a retry joins the same waiting list.
     closure_scheduled: bool,
-    completion: Option<CompletionSearch>,
     first_ticket: u64,
     next_ticket: u64,
     outstanding: Outstanding,
     failure: Option<EngineError>,
-}
-
-fn builds_completion(phase: RootPhase) -> bool {
-    matches!(phase, RootPhase::Build)
 }
 
 fn missing_owner(outstanding: usize) -> EngineError {
@@ -427,7 +397,6 @@ impl<S: EngineStorage> ComponentGraph for Engine<S> {
             self,
             table.producer.closed,
             table.producer.outstanding,
-            matches!(table.inputs, Inputs::Probe { .. }),
             left,
             right,
         )
@@ -500,23 +469,19 @@ impl<S: EngineStorage> Engine<S> {
         self.subscribe(demand.instruction, demand.key, consumer)
     }
 
-    fn prepare_activation(
-        &self,
-        node: usize,
-        resolved: Option<usize>,
-    ) -> Result<(Demand, Prepared), EngineError> {
+    fn prepare_activation(&self, node: usize) -> Result<(Demand, Activation), EngineError> {
         let demand = self
             .tables
             .get(node)
             .ok_or(EngineError::InvalidTask)?
             .demand;
-        let prepared =
-            self.plan
-                .prepare_activation(demand, resolved)
-                .map_err(|error| match error {
-                    ActivationError::InvalidPlan => EngineError::InvalidPlan,
-                    ActivationError::Capacity => EngineError::Capacity,
-                })?;
+        let prepared = self
+            .plan
+            .prepare_activation(demand)
+            .map_err(|error| match error {
+                ActivationError::InvalidPlan => EngineError::InvalidPlan,
+                ActivationError::Capacity => EngineError::Capacity,
+            })?;
         Ok((demand, prepared))
     }
 }
@@ -630,7 +595,7 @@ impl<S: EngineStorage> PairSink<JoinHead, Arc<Answer>, EngineError> for Engine<S
 impl<S: EngineStorage> RelaySink<Arc<Answer>, EngineError> for Engine<S> {
     fn closed(&self, target: usize) -> Result<bool, EngineError> {
         let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
-        Ok(table.producer.closed || self.completion_took_over(target))
+        Ok(table.producer.closed)
     }
 
     fn forward(&mut self, target: usize, row: Arc<Answer>) -> Result<(), EngineError> {
@@ -689,41 +654,6 @@ impl<S: EngineStorage> Engine<S> {
             .closed)
     }
 
-    fn local_probe(&self, table: usize) -> Result<Option<LocalProbe>, EngineError> {
-        let table = &self.tables[table];
-        let Inputs::Probe {
-            input,
-            without_calls,
-        } = table.inputs
-        else {
-            return Ok(None);
-        };
-        let (closed, retained) = registry::source_progress(&self.tables, input.source)?;
-        Ok(Some(LocalProbe {
-            closed,
-            empty: retained == 0,
-            original: table.demand.instruction,
-            retained: without_calls,
-        }))
-    }
-
-    fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), EngineError> {
-        let Some(owner) = self.tables.get_mut(table) else {
-            return Err(EngineError::InvalidTask);
-        };
-        producer::resume_activation(
-            table,
-            instruction,
-            &mut owner.inputs,
-            Inputs::Independent,
-            &mut owner.producer,
-            &mut self.pending,
-            &mut self.closure_probe,
-            &mut self.next_ticket,
-        )
-        .map_err(producer_error)
-    }
-
     fn inputs(&self, table: usize) -> Result<(bool, InputProgress, InputProgress), EngineError> {
         let table = &self.tables[table];
         let [left, right] = table.inputs.readers();
@@ -746,61 +676,8 @@ impl<S: EngineStorage> Engine<S> {
         )
         .map_err(producer_error)
     }
-    fn source_progress(&self, source: usize) -> Result<(bool, usize), EngineError> {
-        registry::source_progress(&self.tables, source).map_err(EngineError::from)
-    }
-
-    fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, EngineError> {
-        let Some(search) = self.completion.as_mut() else {
-            return Err(EngineError::InvalidTask);
-        };
-        let progress = self
-            .plan
-            .extend_completion(&mut search.layers)
-            .ok_or(EngineError::Capacity)?;
-        Ok(match progress {
-            LayerProgress::Working => None,
-            LayerProgress::Ready(probe) => Some((probe.with_call, probe.without_calls)),
-        })
-    }
-
-    fn watch(&mut self, root: usize, instruction: usize) -> Result<usize, EngineError> {
-        let key = self.tables[root].demand.key;
-        Ok(self.subscribe_probe(instruction, key, root)?.source)
-    }
-
-    fn schedule_build(&mut self) -> Result<(), EngineError> {
-        self.push(Work::BuildCompletion)
-    }
-
-    fn schedule_copy(&mut self, root: usize) -> Result<(), EngineError> {
-        self.push(Work::CopyCompletion { node: root })
-    }
-
-    fn publish_from(
-        &mut self,
-        root: usize,
-        source: usize,
-        index: usize,
-    ) -> Result<(), EngineError> {
-        let row = self
-            .answer(RowId {
-                node: source,
-                index,
-            })
-            .ok_or(EngineError::InvalidTask)?
-            .clone();
-        self.start_publication(root, row)
-    }
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
         let root = plan.root_instruction();
-        let completion = match plan.completion_layers() {
-            Some(layers) => Some(CompletionSearch {
-                layers,
-                phase: RootPhase::Build,
-            }),
-            None => None,
-        };
         let mut engine = Self {
             plan,
             sorts,
@@ -812,7 +689,6 @@ impl<S: EngineStorage> Engine<S> {
             closure_probe: None,
             closure_waiting: S::Waiting::default(),
             closure_scheduled: false,
-            completion,
             first_ticket: 0,
             next_ticket: 0,
             outstanding: Outstanding::default(),
@@ -827,7 +703,6 @@ impl<S: EngineStorage> Engine<S> {
                 instruction: root,
                 key: GroundKey::default(),
             },
-            engine.completion.is_some(),
             &mut engine.tables,
             &mut engine.table_ids,
             &mut engine.outstanding,
@@ -844,6 +719,10 @@ impl<S: EngineStorage> Engine<S> {
 
     pub fn arena(&self) -> &Arena {
         self.plan.arena()
+    }
+
+    pub(crate) fn reference_parts(&mut self) -> (&mut Arena, &PreparedSorts) {
+        (self.plan.arena_mut(), &self.sorts)
     }
 
     pub fn answers(&self) -> &[Arc<Answer>] {
@@ -954,8 +833,7 @@ impl<S: EngineStorage> Engine<S> {
 
     fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
         match work {
-            Work::Activate { node } => self.activate(node, None),
-            Work::ResumeActivation { node, instruction } => self.activate(node, Some(instruction)),
+            Work::Activate { node } => self.activate(node),
             Work::Kernel {
                 node,
                 id,
@@ -977,12 +855,6 @@ impl<S: EngineStorage> Engine<S> {
                 limit,
             } => self.close_readers(source, next, limit),
             Work::Closure => self.service_closure(),
-            Work::CheckClose { node } => {
-                self.try_close(node)?;
-                Ok(StepEffect::NotifiedClose)
-            }
-            Work::BuildCompletion => self.build_completion(),
-            Work::CopyCompletion { node } => self.copy_completion(node),
         }
     }
 
@@ -990,14 +862,6 @@ impl<S: EngineStorage> Engine<S> {
         registry::query_progress(&self.tables, self.root)
             .expect("root table is in the registry")
             .0
-    }
-
-    fn completion_took_over(&self, node: usize) -> bool {
-        self.root == Some(node)
-            && self
-                .completion
-                .as_ref()
-                .is_some_and(|search| search.phase.owns_publication())
     }
 
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
@@ -1034,78 +898,19 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
-        if self.sealed(node)? || (self.root == Some(node) && self.observe_completion(node)?) {
+        if self.sealed(node)? {
             return Ok(());
         }
         let pending = self.tables[node].producer.outstanding;
         if pending != 0 {
             return Ok(());
         }
-        if let Some(probe) = self.local_probe(node)? {
-            if let Some(instruction) =
-                resolve_probe(probe.closed, probe.empty, probe.original, probe.retained)
-            {
-                self.resume_activation(node, instruction)?;
-            }
+        let (join, left, right) = self.inputs(node)?;
+        if can_close(pending, join, left, right) {
+            self.seal_table(node)?;
         } else {
-            let (join, left, right) = self.inputs(node)?;
-            if can_close(pending, join, left, right) {
-                self.seal_table(node)?;
-            } else {
-                self.request_component(node)?;
-            }
+            self.request_component(node)?;
         }
-        Ok(())
-    }
-
-    fn observe_completion(&mut self, node: usize) -> Result<bool, EngineError> {
-        let Some(search) = &self.completion else {
-            return Ok(false);
-        };
-        let phase = match search.phase {
-            RootPhase::Test { source, retained } => {
-                let (closed, rows) = self.source_progress(source)?;
-                if !closed {
-                    search.phase
-                } else if rows == 0 {
-                    RootPhase::Read {
-                        source: self.watch(node, retained)?,
-                    }
-                } else {
-                    self.schedule_build()?;
-                    RootPhase::Build
-                }
-            }
-            RootPhase::Read { source } => {
-                let (closed, limit) = self.source_progress(source)?;
-                if !closed {
-                    search.phase
-                } else {
-                    self.schedule_copy(node)?;
-                    RootPhase::Copy {
-                        source,
-                        next: 0,
-                        limit,
-                    }
-                }
-            }
-            RootPhase::Drain => {
-                if self.tables[node].producer.outstanding == 0 {
-                    self.seal_table(node)?;
-                }
-                RootPhase::Drain
-            }
-            RootPhase::Build | RootPhase::Copy { .. } => search.phase,
-        };
-        self.set_completion_phase(phase)?;
-        Ok(phase.owns_publication())
-    }
-
-    fn set_completion_phase(&mut self, phase: RootPhase) -> Result<(), EngineError> {
-        let Some(search) = self.completion.as_mut() else {
-            return Err(EngineError::InvalidTask);
-        };
-        search.phase = phase;
         Ok(())
     }
 
@@ -1145,26 +950,6 @@ impl<S: EngineStorage> Engine<S> {
             &mut self.table_ids,
             &mut self.outstanding,
             &mut self.pending,
-            &mut self.next_ticket,
-        )
-        .map_err(EngineError::from)
-    }
-
-    fn subscribe_probe(
-        &mut self,
-        instruction: usize,
-        key: GroundKey,
-        target: usize,
-    ) -> Result<Registration, EngineError> {
-        self.check_node(instruction)?;
-        producer::subscribe_probe(
-            Demand { instruction, key },
-            target,
-            &mut self.tables,
-            &mut self.table_ids,
-            &mut self.outstanding,
-            &mut self.pending,
-            &mut self.closure_probe,
             &mut self.next_ticket,
         )
         .map_err(EngineError::from)
@@ -1238,20 +1023,6 @@ impl<S: EngineStorage> Engine<S> {
             &mut self.next_ticket,
         )
         .map_err(producer_error)
-    }
-
-    fn register_probe(
-        &mut self,
-        node: usize,
-        key: GroundKey,
-        probe: CompletionProbe,
-    ) -> Result<Registration, EngineError> {
-        let registration = self.subscribe_probe(probe.with_call, key, node)?;
-        self.tables[node].inputs = Inputs::Probe {
-            input: registration.into(),
-            without_calls: probe.without_calls,
-        };
-        Ok(registration)
     }
 
     fn arrive(
@@ -1336,22 +1107,8 @@ impl<S: EngineStorage> Engine<S> {
             .map_err(EngineError::from)
     }
 
-    fn activate(
-        &mut self,
-        node: usize,
-        resolved: Option<usize>,
-    ) -> Result<StepEffect, EngineError> {
-        let (demand, prepared) = self.prepare_activation(node, resolved)?;
-        let event = match prepared {
-            Prepared::Install(event) => event,
-            Prepared::Probe(probe) => {
-                let source = self.register_probe(node, demand.key, probe)?;
-                return Ok(StepEffect::Activated {
-                    node,
-                    registrations: [Some(source), None],
-                });
-            }
-        };
+    fn activate(&mut self, node: usize) -> Result<StepEffect, EngineError> {
+        let (demand, event) = self.prepare_activation(node)?;
         let registrations = match event {
             Activation::Empty => [None, None],
             Activation::Unit => {
@@ -1594,72 +1351,6 @@ impl<S: EngineStorage> Engine<S> {
         }
         Ok(())
     }
-
-    fn build_completion(&mut self) -> Result<StepEffect, EngineError> {
-        let phase = self
-            .completion
-            .as_ref()
-            .ok_or(EngineError::InvalidTask)?
-            .phase;
-        let root = self.root.ok_or(EngineError::InvalidTask)?;
-        if !builds_completion(phase) {
-            return Err(EngineError::InvalidTask);
-        }
-        let next = match self.extend_layer()? {
-            None => {
-                self.schedule_build()?;
-                RootPhase::Build
-            }
-            Some((upper, retained)) => RootPhase::Test {
-                source: self.watch(root, upper)?,
-                retained,
-            },
-        };
-        self.set_completion_phase(next)?;
-        Ok(StepEffect::CheckedCompletion)
-    }
-
-    fn copy_completion(&mut self, root: usize) -> Result<StepEffect, EngineError> {
-        if self.root != Some(root) {
-            return Err(EngineError::InvalidTask);
-        }
-        let search = self.completion.as_ref().ok_or(EngineError::InvalidTask)?;
-        let RootPhase::Copy {
-            source,
-            next,
-            limit,
-        } = search.phase
-        else {
-            return Err(EngineError::InvalidTask);
-        };
-        let root_demand = self
-            .tables
-            .get(root)
-            .ok_or(EngineError::InvalidTask)?
-            .demand;
-        let source_demand = self
-            .tables
-            .get(source)
-            .ok_or(EngineError::InvalidTask)?
-            .demand;
-        if !search.layers.accepts_copy(root_demand, source_demand) {
-            return Err(EngineError::InvalidTask);
-        }
-        let mut next_phase = RootPhase::Drain;
-        if let Some(cursor) = consume_cursor(next, limit) {
-            self.publish_from(root, source, cursor.row)?;
-            if cursor.more {
-                self.schedule_copy(root)?;
-                next_phase = RootPhase::Copy {
-                    source,
-                    next: cursor.next,
-                    limit,
-                };
-            }
-        }
-        self.set_completion_phase(next_phase)?;
-        Ok(StepEffect::CheckedCompletion)
-    }
 }
 
 #[cfg(test)]
@@ -1716,31 +1407,6 @@ mod tests {
     }
 
     #[test]
-    fn copy_requires_a_retained_instruction_from_the_compiled_layer() {
-        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
-        let root = engine.root.unwrap();
-        engine.completion = Some(CompletionSearch {
-            layers: CompletionLayers::default(),
-            phase: RootPhase::Copy {
-                source: root,
-                next: 0,
-                limit: 0,
-            },
-        });
-        let before = engine.next_ticket;
-
-        assert!(matches!(
-            engine.copy_completion(root),
-            Err(EngineError::InvalidTask)
-        ));
-        assert_eq!(engine.next_ticket, before);
-        assert!(matches!(
-            engine.completion.unwrap().phase,
-            RootPhase::Copy { source, next: 0, limit: 0 } if source == root
-        ));
-    }
-
-    #[test]
     fn an_exhausted_ticket_counter_preserves_the_demand_registry() {
         let mut engine = engine(vec![Instruction::Unit, Instruction::Unit], 0, Arena::new());
         let key = GroundKey::default();
@@ -1762,7 +1428,7 @@ mod tests {
             engine.next_ticket,
         );
         assert!(matches!(offered, Offer::Ready(Work::Activate { node }) if node == root));
-        engine.activate(root, None).unwrap();
+        engine.activate(root).unwrap();
         producer::retire(&mut engine.tables[root].producer.outstanding).unwrap();
     }
 
@@ -1771,7 +1437,7 @@ mod tests {
         let mut engine = engine(vec![Instruction::Empty], 0, Arena::new());
         let root = engine.root.unwrap();
         engine
-            .subscribe(0, GroundKey::default(), Consumer::Probe { target: root })
+            .subscribe(0, GroundKey::default(), Consumer::Forward { target: root })
             .unwrap();
         let before = engine.next_ticket;
         assert_eq!(engine.seal_table(root), Err(EngineError::InvalidTask));

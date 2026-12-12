@@ -2,21 +2,17 @@
 
 use crate::candidates::JoinWork;
 use crate::completion::{check_table, note_row_work, ComponentProbe, TableClosure};
-use crate::delivery::{Consumer, DeliveryError, DeliveryWork};
+use crate::delivery::DeliveryWork;
 use crate::publication::{PublishPhase, RowPublication};
 use crate::queue::{schedule, Fifo, Ticketed};
 use crate::reduction::ReductionJob;
-use crate::registry::{self, ActivateWork, DemandMap, Registration, TableEntry, TableReaders};
+use crate::registry::{self, ActivateWork, DemandMap, TableEntry};
 use crate::Outstanding;
 
 /// Tickets share one scheduler and carry the state needed for the next dispatch.
 pub enum Work<Job, Publish, Reduce, Key> {
     Activate {
         node: usize,
-    },
-    ResumeActivation {
-        node: usize,
-        instruction: usize,
     },
     Kernel {
         node: usize,
@@ -48,31 +44,20 @@ pub enum Work<Job, Publish, Reduce, Key> {
         limit: usize,
     },
     Closure,
-    CheckClose {
-        node: usize,
-    },
-    BuildCompletion,
-    CopyCompletion {
-        node: usize,
-    },
 }
 
 impl<Job, Publish, Reduce, Key> Work<Job, Publish, Reduce, Key> {
     pub fn owner(&self) -> Option<usize> {
         match self {
             Self::Activate { node }
-            | Self::ResumeActivation { node, .. }
             | Self::Kernel { node, .. }
             | Self::Publish { node, .. }
-            | Self::Reduce { node, .. }
-            | Self::CopyCompletion { node } => Some(*node),
+            | Self::Reduce { node, .. } => Some(*node),
             Self::Join(join) => Some(join.arrival.target),
             Self::Wake { .. }
             | Self::Consume { .. }
             | Self::CloseReaders { .. }
-            | Self::Closure
-            | Self::CheckClose { .. }
-            | Self::BuildCompletion => None,
+            | Self::Closure => None,
         }
     }
 }
@@ -151,37 +136,9 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
     Ok(())
 }
 
-/// Replace the local probe inputs after admitting its continuation.
-/// A failed admission preserves the original inputs.
-pub fn resume_activation<Inputs, Job, Publish, Reduce, Key, Queue>(
-    node: usize,
-    instruction: usize,
-    inputs: &mut Inputs,
-    independent: Inputs,
-    owner: &mut Producer,
-    storage: &mut Queue,
-    probe: &mut Option<ComponentProbe>,
-    first_unused: &mut u64,
-) -> Result<(), ProducerError>
-where
-    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
-{
-    admit(
-        storage,
-        probe,
-        first_unused,
-        Work::ResumeActivation { node, instruction },
-        Some(owner),
-    )?;
-    *inputs = independent;
-    Ok(())
-}
-
-/// Install the root and its activation, then append the optional layer build.
-/// A failed build leaves the installed root and its activation intact.
+/// Install the root and queue its initial activation.
 pub fn start_query<Key, Table, Index, Job, Publish, Reduce, JoinKey, Queue>(
     key: Key,
-    build: bool,
     tables: &mut Vec<Table>,
     ids: &mut Index,
     outstanding: &mut Outstanding,
@@ -204,12 +161,6 @@ where
     ) else {
         return (None, Err(ProducerError::Capacity));
     };
-    if build {
-        let Some(next) = schedule(pending, *ticket, Work::BuildCompletion) else {
-            return (Some(root), Err(ProducerError::Capacity));
-        };
-        *ticket = next;
-    }
     (Some(root), Ok(()))
 }
 
@@ -318,64 +269,6 @@ where
     )
 }
 
-/// A subscription to a closed source must still check its new consumer.
-pub fn notify_closed_source<Job, Publish, Reduce, Key, Queue>(
-    source_closed: bool,
-    target: usize,
-    storage: &mut Queue,
-    probe: &mut Option<ComponentProbe>,
-    first_unused: &mut u64,
-) -> Result<(), ProducerError>
-where
-    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
-{
-    if source_closed {
-        admit(
-            storage,
-            probe,
-            first_unused,
-            Work::CheckClose { node: target },
-            None,
-        )
-    } else {
-        Ok(())
-    }
-}
-
-/// Register a probe and notify it immediately if its keyed source is closed.
-pub fn subscribe_probe<Job, Publish, Reduce, Key, Demand, Table, Index, Queue>(
-    demand: Demand,
-    target: usize,
-    tables: &mut Vec<Table>,
-    ids: &mut Index,
-    outstanding: &mut Outstanding,
-    pending: &mut Queue,
-    probe: &mut Option<ComponentProbe>,
-    ticket: &mut u64,
-) -> Result<Registration, DeliveryError>
-where
-    Demand: Copy,
-    Table: TableEntry<Demand> + TableReaders,
-    Index: DemandMap<Demand>,
-    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
-{
-    let registration = registry::subscribe(
-        demand,
-        Consumer::Probe { target },
-        tables,
-        ids,
-        outstanding,
-        pending,
-        ticket,
-    )?;
-    let closed = tables[registration.source].closed();
-    match notify_closed_source(closed, target, pending, probe, ticket) {
-        Ok(()) => Ok(registration),
-        Err(ProducerError::Invalid) => Err(DeliveryError::Invalid),
-        Err(ProducerError::Capacity) => Err(DeliveryError::Capacity),
-    }
-}
-
 /// A handler keeps the running item charged while it queues successors.
 pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
     let Some(remaining) = outstanding.checked_sub(1) else {
@@ -386,7 +279,7 @@ pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
 }
 
 pub trait Service<Job, Publish, Reduce, Key, Effect, Error> {
-    fn activate(&mut self, node: usize, instruction: Option<usize>) -> Result<Effect, Error>;
+    fn activate(&mut self, node: usize) -> Result<Effect, Error>;
     fn kernel(
         &mut self,
         node: usize,
@@ -401,22 +294,18 @@ pub trait Service<Job, Publish, Reduce, Key, Effect, Error> {
     fn consume(&mut self, source: usize, reader: usize) -> Result<Effect, Error>;
     fn close_readers(&mut self, source: usize, next: usize, limit: usize) -> Result<Effect, Error>;
     fn service_closure(&mut self) -> Result<Effect, Error>;
-    fn build_completion(&mut self) -> Result<Effect, Error>;
-    fn copy_completion(&mut self, node: usize) -> Result<Effect, Error>;
     fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer>;
 }
 
 fn dispatch<Job, Publish, Reduce, Key, Host, Effect, Error>(
     host: &mut Host,
     work: Work<Job, Publish, Reduce, Key>,
-    notified_close: Effect,
 ) -> Result<Effect, Error>
 where
-    Host: Service<Job, Publish, Reduce, Key, Effect, Error> + TableClosure<Error>,
+    Host: Service<Job, Publish, Reduce, Key, Effect, Error>,
 {
     match work {
-        Work::Activate { node } => host.activate(node, None),
-        Work::ResumeActivation { node, instruction } => host.activate(node, Some(instruction)),
+        Work::Activate { node } => host.activate(node),
         Work::Kernel {
             node,
             id,
@@ -438,12 +327,6 @@ where
             limit,
         } => host.close_readers(source, next, limit),
         Work::Closure => host.service_closure(),
-        Work::CheckClose { node } => {
-            check_table(host, node)?;
-            Ok(notified_close)
-        }
-        Work::BuildCompletion => host.build_completion(),
-        Work::CopyCompletion { node } => host.copy_completion(node),
     }
 }
 
@@ -453,13 +336,12 @@ pub fn service<Job, Publish, Reduce, Key, Host, Effect, Error>(
     host: &mut Host,
     work: Work<Job, Publish, Reduce, Key>,
     invalid: Error,
-    notified_close: Effect,
 ) -> Result<Effect, Error>
 where
     Host: Service<Job, Publish, Reduce, Key, Effect, Error> + TableClosure<Error>,
 {
     let owner = work.owner();
-    let effect = dispatch(host, work, notified_close)?;
+    let effect = dispatch(host, work)?;
     if let Some(owner) = owner {
         let Some(cell) = host.producer_mut(owner) else {
             return Err(invalid);

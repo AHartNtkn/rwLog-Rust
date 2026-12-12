@@ -1,15 +1,11 @@
 use rwlog_term::{Node, TermId};
 
-use crate::activation::{prepare, ActivationError, Demand, Prepared};
+use crate::activation::{activation_at, Activation, ActivationError, Demand};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
-use crate::cut_scope::Ports;
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::native_storage::{empty_text, text_view, Index};
 use crate::sort_lowering::lower_sorts;
-use crate::{
-    Arena, CompletionLayers, CompletionProbe, Expr, GroundKey, LayerProgress, SortDef,
-    SourceProgram, SymbolId,
-};
+use crate::{Arena, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
@@ -46,8 +42,6 @@ pub struct Plan {
     mandatory: Vec<Option<GroundKey>>,
     constructor_empty: Vec<bool>,
     slots: Vec<Slots>,
-    completion_probes: Vec<Option<CompletionProbe>>,
-    completion_ports: Vec<Option<Ports>>,
 }
 
 impl Plan {
@@ -76,43 +70,15 @@ impl Plan {
         self.join_slots.get(&node)
     }
 
-    pub fn prepare_activation(
-        &self,
-        demand: Demand,
-        resolved: Option<usize>,
-    ) -> Result<Prepared, ActivationError> {
-        prepare(
+    pub fn prepare_activation(&self, demand: Demand) -> Result<Activation, ActivationError> {
+        activation_at(
             &self.nodes,
             &self.constructor_empty,
             &self.mandatory,
             &self.slots,
-            &self.completion_probes,
-            demand,
-            resolved,
+            demand.instruction,
+            demand.key,
         )
-    }
-
-    pub fn completion_layers(&self) -> Option<CompletionLayers> {
-        if self.completion_ports.is_empty() {
-            None
-        } else {
-            Some(CompletionLayers::default())
-        }
-    }
-
-    /// Append a bounded cut step to the production tape. Derived instructions
-    /// may use conservative metadata without changing activation semantics.
-    pub fn extend_completion(&mut self, layers: &mut CompletionLayers) -> Option<LayerProgress> {
-        let layer = layers.step(&mut self.nodes, &self.completion_ports, self.root);
-        self.mandatory
-            .resize(self.nodes.len(), Some(GroundKey::EMPTY));
-        self.constructor_empty.resize(self.nodes.len(), false);
-        self.slots.resize(self.nodes.len(), Slots::Unknown);
-        let Some(layer) = layer else {
-            return None;
-        };
-        inherit_join_slots(&mut self.join_slots, &layer.joins);
-        Some(layer.progress)
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -138,25 +104,8 @@ impl Plan {
             index += 1;
         }
         let mut adapter = Adapter { store: compiler };
-        let (mut nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
-        let mut compiler = adapter.store;
-        let source_has_cycle = if has_named_calls(&nodes) {
-            crate::cut_scope::has_cycle(&nodes)
-        } else {
-            false
-        };
-        let completion_ports = if source_has_cycle {
-            compiler.arena.prepare_ports(&nodes)
-        } else {
-            Vec::new()
-        };
-        let completion_probes = if let Some(cut) = crate::open_calls::build(&nodes) {
-            inherit_join_slots(&mut compiler.join_slots, &cut.join_origins);
-            nodes.extend_from_slice(&cut.instructions);
-            cut.probes
-        } else {
-            Vec::new()
-        };
+        let (nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
+        let compiler = adapter.store;
         let (term_slots, mandatory) = source_metadata(compiler.arena.nodes(), &nodes);
         let constructor_empty = crate::constructors::empty_nodes(compiler.arena.nodes(), &nodes);
         let slots = node_slots(&nodes, &term_slots, &compiler.span_ports);
@@ -169,31 +118,7 @@ impl Plan {
             mandatory,
             constructor_empty,
             slots,
-            completion_probes,
-            completion_ports,
         }
-    }
-}
-
-fn has_named_calls(nodes: &[Instruction]) -> bool {
-    let mut index = 0;
-    while index < nodes.len() {
-        if let Instruction::Call { .. } = nodes[index] {
-            return true;
-        }
-        index += 1;
-    }
-    false
-}
-
-fn inherit_join_slots(slots: &mut Index<usize, usize>, origins: &[(usize, usize)]) {
-    let mut index = 0;
-    while index < origins.len() {
-        let (derived, source) = origins[index];
-        if let Some(slot) = slots.get(&source) {
-            slots.insert(derived, slot);
-        }
-        index += 1;
     }
 }
 

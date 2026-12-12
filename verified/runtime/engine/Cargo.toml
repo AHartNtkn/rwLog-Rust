@@ -9,4 +9,5 @@ rwlog_agenda = { path = "../agenda" }
 rwlog_term = { path = "../term" }
 rwlog_graph = { path = "../graph" }
 rwlog_answers = { path = "../answers" }
+rwlog_certificate = { path = "../certificate" }
 rwlog_sorts = { path = "../sorts" }

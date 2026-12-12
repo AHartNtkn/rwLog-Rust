@@ -9,10 +9,12 @@ The public Rust evaluator still needs an end-to-end proof.
 Two non-overlapping Rust checking units use stock extraction. The certificate
 crate checks arena suffixes, shared substitutions and witnesses for row
 subsumption, intersection and composition. It reads slices and allocates
-nothing. Lean's `RwLogVerified.Images.check_images_spec` proves that every
-accepted image denotes the same substitution applied to its template, given
-the arena's term interpretation. The row and arena checks still need their
-semantic proofs and public observation integration.
+nothing. Lean's `RwLogVerified.Images.check_images_spec` interprets every
+accepted image as a symbolic substitution under the arena interpretation.
+The three `RwLogVerified.Rows` theorems check inclusion in the general span,
+intersection, or composition specified by each accepted witness. Publication
+and completion in `Query::advance` now check the arena's appended node
+records. The row witnesses still need to gate public results.
 
 The existing `rwlog_sorts::sort_wellformed::check_prepared` is the other unit.
 `SortWellFormedNative.check_prepared_spec` proves the finite-intersection
@@ -39,28 +41,33 @@ and when it completes. The stock checker has yet to replace that trust.
 
 | Source directory | Live responsibility |
 | --- | --- |
-| `verified/runtime/engine/src/` | Public startup and observations, source and sort validation, engine, join index, row constraints |
-| `verified/runtime/graph/src/` | Source syntax, symbol and term arena, graph compilation, demand propagation, and completion layers |
+| `verified/runtime/engine/src/` | Public startup, shared publication, graph engine, protected reference, source and sort input validation, join index, row constraints |
+| `verified/runtime/graph/src/` | Source syntax, symbol and term arena, graph compilation, demand propagation, and ordinary recursive closure |
 | `verified/runtime/term/src/` | Term views, unification, occurs checks, ground inspection, and binding traversal. The node datatype is shared with the extracted checker. |
 | `verified/runtime/answers/src/` | Join and equation answer jobs, transport, readback, and row assembly |
 | `verified/runtime/agenda/src/` | Demand table and publication, delivery, join scheduling, and lifecycle obligations |
 | `verified/runtime/sorts/src/` | Sort input encoding, projection, constraint checking, and sort-certificate search. The exact admissibility checker is extracted. |
 
-The stock boundary will check source and plan evidence, derivations,
-exact-family certificates, and completion evidence before those results
-affect public observations. Rust's indexes, caches, planning and speculative
-work can produce proposals. A protected reference execution within the single
-query interface supplies the completeness and termination-preservation path
-from reference execution. Its service, emitted spans and completion must be
-proved for that public interface. Capacity and failed validation are distinct
-from a completion certificate.
+The public query alternates graph and reference service. The reference
+has its own epoch depth, normalization continuation, and constraint-checking
+state. Both policies reuse the term arena and publish to one deduplicated
+answer prefix. The protected reference replaces the completion-layer graph
+builder and its specialized scheduling. Ordinary table and component closure
+remain available to the graph policy.
+
+The remaining boundary must connect source and plan evidence, derivation
+and exact-family certificates, and completion evidence to public observations.
+Finite reference coverage and completion need an exact Rust-to-Lean round
+bridge and a proof of service through the public query. A policy's
+`Complete` currently reaches the public result through the native wrapper and
+the arena check. General honest completion remains open.
 
 ## Acceptance status
 
 | Requirement | Status |
 | --- | --- |
 | M01 and ACASE01 | Lean reference bridge in place. General public Rust soundness, point completeness, symbolic coverage, honest completion, and termination preservation are open. |
-| M02–M04, M06, M10–M12 | Single runnable Rust source entry with shared graph, term arena and table engine. Certificate-checked observations and protected service remain open. |
+| M02–M04, M06, M10–M12 | Single runnable Rust source entry with shared graph, term arena and table engine. Protected reference service and shared publication run through the public query. Their semantic and service proofs remain open. |
 | M05 | The Rust public family currently holds rows. The common exact-family interface is open. |
 | M20 | Two stock checker extractions and the reference and checker axiom audits build with Lake. Whole-query certificate correctness remains open. |
 | Remaining modules, fragments and acceptance cases | No end-to-end implementation claim. |
