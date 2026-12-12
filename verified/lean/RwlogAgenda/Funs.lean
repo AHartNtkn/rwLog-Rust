@@ -2846,7 +2846,7 @@ def publication.descend
     | some child => ok (core.result.Result.Ok child, leaves, edges)
 
 /-- [rwlog_agenda::publication::next_cell]:
-    Source: 'agenda/src/publication.rs', lines 267:0-295:1
+    Source: 'agenda/src/publication.rs', lines 269:0-297:1
     Visibility: public -/
 def publication.next_cell
   (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
