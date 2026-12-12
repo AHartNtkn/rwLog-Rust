@@ -81,6 +81,9 @@ closure check use the host service after that time.
 builder, the two watched seals, and the physical upper snapshot. Under
 the continued-service and snapshot contracts, the root seals or starts
 copying a retained layer at or before the pinned final unfold depth.
+The build and observation proofs use the controller's input and output
+within each dispatch. They track the registered reader through the
+phase update and establish that the copy ticket is in the resulting FIFO.
 
 The extracted publication cursor decreases its remaining key work on
 each requeue and preserves existing trie paths. A queued publication
@@ -124,6 +127,10 @@ contract.
 FIFO offer for each admitted pair and the match ticket carrying both
 retained operands. The proof follows the original opposite-prefix
 cursor as the index grows.
+The retained operands feed the same native assembly job. Its FIFO
+proof establishes the completed draft from the successive column and
+constraint reads, and the register allocation proof delivers the full
+empty vector to the queued matcher.
 `RuntimeReadStore.pending_row_decreases` checks the remaining readback
 work against the native row and stack receipts. Each pending step writes
 a column or constraint root, or uses up work on the current root under

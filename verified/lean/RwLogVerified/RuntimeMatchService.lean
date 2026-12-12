@@ -1,4 +1,6 @@
 import RwLogAnswers.JoinedMatchProgress
+import RwLogAnswers.JoinSlots
+import RwLogVerified.RuntimeJoinService
 import RwLogVerified.RuntimeRowArena
 import RwLog.Runtime.SchedulerInvariant
 
@@ -136,12 +138,154 @@ theorem MatchRun.draft_match_is_serviced
   exact ⟨tick, before, after, status, remaining, by omega, offered, resumed, paid, result, handoff⟩
 
 open JoinAssembly (NativeAnswer NativeDraft NativeView Compiled Reserves InputsAt firstPosition decodedDraft)
+open JoinSelect (Position InRange remaining)
+
+/-- The dispatched answer job assembles the same two captured rows and
+preserves its draft across offers. The last assembly step hands the
+finished draft to allocation or readback on the same queue. -/
+structure AssemblyRun {Space : Type} (storage : rwlog_answers.assemble.Reserve Space)
+    (left right : NativeAnswer) (pending : Nat → List Work) (offered : Nat → Option Work)
+    (select : Work → Option (Position × NativeDraft))
+    (handoff : Work → NativeDraft → Prop) : Prop where
+  fifo : Continues pending offered
+  service : ∀ tick work position draft, offered tick = some work →
+    select work = some (position, draft) →
+    ∃ finished next updated,
+      rwlog_answers.assemble.join storage left right position draft = .ok (.Ok finished, next, updated) ∧
+      if finished then ∃ work ∈ pending (tick + 1), handoff work updated
+      else ∃ work ∈ pending (tick + 1), select work = some (next, updated)
+
+theorem AssemblyRun.assembles_draft {Space : Type} {storage : rwlog_answers.assemble.Reserve Space}
+    {left right : NativeAnswer} {select : Work → Option (Position × NativeDraft)}
+    {handoff : Work → NativeDraft → Prop}
+    (run : AssemblyRun storage left right pending offered select handoff) (reserves : Reserves storage)
+    {start : Nat} {work : Work} {position : Position} {draft : NativeDraft}
+    (queued : work ∈ pending start) (selected : select work = some (position, draft))
+    (initial : InRange left.columns.val.length right.columns.val.length left.constraints.val.length
+      right.constraints.val.length position) :
+    ∃ tick finished continued, start < tick ∧ Compiled storage left right position draft finished ∧
+      continued ∈ pending tick ∧ handoff continued finished := by
+  let workLeft := remaining left.columns.val.length right.columns.val.length
+    left.constraints.val.length right.constraints.val.length
+  have finish (fuel : Nat) : ∀ start work position draft, workLeft position = fuel →
+      work ∈ pending start → select work = some (position, draft) →
+      InRange left.columns.val.length right.columns.val.length left.constraints.val.length
+        right.constraints.val.length position →
+      ∃ tick finished continued, start < tick ∧ Compiled storage left right position draft finished ∧
+        continued ∈ pending tick ∧ handoff continued finished := by
+    induction fuel using Nat.strong_induction_on with
+    | h fuel smaller =>
+      intro start work position draft measured queued decoded valid
+      obtain ⟨offset, waiting⟩ := List.getElem?_of_mem queued
+      let tick := start + offset
+      obtain ⟨finished, next, updated, ran, result⟩ := run.service tick work position draft
+        (services_position run.fifo start offset waiting) decoded
+      cases finished with
+      | true =>
+        obtain ⟨continued, present, handed⟩ := result
+        exact ⟨tick + 1, updated, continued, by omega, .done ran, present, handed⟩
+      | false =>
+        obtain ⟨successor, present, retained⟩ := result
+        have step := JoinAssembly.join_progress storage reserves left right position draft valid
+        rw [ran, WP.spec_ok] at step
+        obtain ⟨_, nextValid, reduced⟩ := step
+        have fewer : workLeft next < fuel := measured ▸ reduced
+        obtain ⟨reached, finished, continued, later, assembled, waiting, handed⟩ :=
+          smaller _ fewer (tick + 1) successor next updated rfl present retained nextValid
+        exact ⟨reached, finished, continued, by omega, .next ran assembled, waiting, handed⟩
+  exact finish _ start work position draft rfl queued selected initial
+
+/-- The kernel queued by an admitted pair assembles exactly the retained
+operands read by the join dispatch. -/
+theorem submitted_pair_assembles {Space : Type} {storage : rwlog_answers.assemble.Reserve Space}
+    {origin : RuntimeJoinService.JoinOrigin} {tick : Nat} {opposite : Usize}
+    {readRow : Nat → RuntimeJoinService.RowAddress → Option NativeAnswer}
+    {kernel : Work → Usize → NativeAnswer → NativeAnswer → Prop}
+    (select : NativeAnswer → NativeAnswer → Work → Option (Position × NativeDraft))
+    (handoff : Work → NativeDraft → Prop) (reserves : Reserves storage)
+    (runs : ∀ work left right, kernel work origin.target left right →
+      AssemblyRun storage left right pending offered (select left right) handoff)
+    (starts : ∀ work left right, kernel work origin.target left right →
+      ∃ draft, select left right work = some (firstPosition, draft) ∧
+        draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
+    (submitted : RuntimeJoinService.SubmittedAt origin pending readRow kernel tick opposite) :
+    ∃ later left right initial finished continued, tick + 1 < later ∧
+      readRow tick (origin.rows opposite).1 = some left ∧ readRow tick (origin.rows opposite).2 = some right ∧
+      (initial.terms.columns.val = [] ∧ initial.equations.val = [] ∧ initial.terms.constraints.val = []) ∧
+      Compiled storage left right firstPosition initial finished ∧
+      continued ∈ pending later ∧ handoff continued finished := by
+  obtain ⟨left, right, work, leftAt, rightAt, job, queued⟩ := submitted
+  obtain ⟨draft, selected, empty⟩ := starts work left right job
+  obtain ⟨later, finished, continued, afterQueue, assembled, ready, next⟩ :=
+    (runs work left right job).assembles_draft reserves queued selected (by simp [InRange, firstPosition])
+  exact ⟨later, left, right, draft, finished, continued, afterQueue, leftAt, rightAt, empty, assembled, ready, next⟩
 
 /-- The answer and term crates expose separate Lean types for the same Rust
 view. This projects the term crate's fields from the saved equation vector. -/
 def matchEquations (draft : NativeDraft) : Vec Equation :=
   Vec.from (draft.equations.val.map (fun (left, right) =>
     (RuntimeRowArena.viewOf left, RuntimeRowArena.viewOf right))) (by simp)
+
+/-- Each allocation offer pads the current draft with one empty register
+or moves the whole vector into the match ticket. -/
+structure AllocationRun {Space : Type} (allocator : rwlog_answers.slots.AllocateSlot Space View)
+    (impl : unify.OccursMemo M) (draft : NativeDraft) (pending : Nat → List Work) (offered : Nat → Option Work)
+    (allocate : Work → Option (Vec (Option View))) (matchTicket : KernelState M → Work) : Prop where
+  fifo : Continues pending offered
+  service : ∀ tick work bindings, offered tick = some work → allocate work = some bindings →
+    ∃ ready after,
+      rwlog_answers.slots.prepare allocator bindings draft.width = .ok (.Ok ready, after) ∧
+      if ready then ∃ started, unify.Unification.with_memo impl after (matchEquations draft) = .ok started ∧
+        matchTicket started ∈ pending (tick + 1)
+      else ∃ continued ∈ pending (tick + 1), allocate continued = some after
+
+theorem AllocationRun.match_is_queued {Space : Type}
+    {allocator : rwlog_answers.slots.AllocateSlot Space View} {draft : NativeDraft}
+    {allocate : Work → Option (Vec (Option View))}
+    (run : AllocationRun allocator impl draft pending offered allocate matchTicket)
+    (allocates : JoinSlots.Allocates allocator)
+    {start : Nat} {work : Work} {bindings : Vec (Option View)}
+    (queued : work ∈ pending start) (decoded : allocate work = some bindings)
+    (fits : bindings.val.length ≤ draft.width.val) (empty : ∀ entry ∈ bindings.val, entry = none) :
+    ∃ tick registers matching, start < tick ∧ registers.val.length = draft.width.val ∧
+      (∀ v, slot registers.val v = none) ∧
+      unify.Unification.with_memo impl registers (matchEquations draft) = .ok matching ∧
+      matchTicket matching ∈ pending tick := by
+  have finish (fuel : Nat) : ∀ start work bindings,
+      draft.width.val - bindings.val.length = fuel → work ∈ pending start →
+      allocate work = some bindings → bindings.val.length ≤ draft.width.val →
+      (∀ entry ∈ bindings.val, entry = none) →
+      ∃ tick registers matching, start < tick ∧ registers.val.length = draft.width.val ∧
+        (∀ v, slot registers.val v = none) ∧
+        unify.Unification.with_memo impl registers (matchEquations draft) = .ok matching ∧
+        matchTicket matching ∈ pending tick := by
+    induction fuel using Nat.strong_induction_on with
+    | h fuel smaller =>
+      intro start work bindings measured queued decoded inRange empty
+      obtain ⟨offset, waiting⟩ := List.getElem?_of_mem queued
+      let tick := start + offset
+      obtain ⟨ready, after, ran, result⟩ := run.service tick work bindings
+        (services_position run.fifo start offset waiting) decoded
+      have stepped := JoinSlots.prepare_spec allocates bindings draft.width inRange
+      rw [ran, WP.spec_ok] at stepped
+      cases ready with
+      | true =>
+        obtain ⟨matching, compiled, present⟩ := result
+        obtain ⟨kept, length⟩ := stepped
+        have clean : ∀ entry ∈ after.val, entry = none := by simpa [kept] using empty
+        exact ⟨tick + 1, after, matching, by omega, length, JoinSlots.all_empty_slots clean, compiled, present⟩
+      | false =>
+        obtain ⟨continued, present, retained⟩ := result
+        obtain ⟨added, beforeFull⟩ := stepped
+        have size : after.val.length = bindings.val.length + 1 := by simp [added]
+        have clean : ∀ entry ∈ after.val, entry = none := by
+          rw [added]
+          intro entry mem
+          exact (List.mem_append.mp mem).elim (empty entry) List.mem_singleton.mp
+        obtain ⟨finishTick, registers, matching, later, width, clean, compiled, present⟩ :=
+          smaller _ (by omega) (tick + 1) continued after rfl present retained (by omega) clean
+        exact ⟨finishTick, registers, matching, by omega, width, clean, compiled, present⟩
+  exact finish _ start work bindings rfl queued decoded fits empty
 
 /-- Start from the real compiled join draft and the actual empty register
 vector moved into its matching phase. A refutation excludes the conjunction
