@@ -1,7 +1,9 @@
 # Optimization implementation
 
 The [specification](optimization_specification.md) defines the acceptance
-criteria. ACASE01 remains open for general well-formed source queries.
+criteria. The extracted protected gate satisfies the reference contract for
+accepted typed sources under the stated capacity bounds. The native facade
+and optimized-result boundary remain open.
 
 ## ACASE01 burn-down
 
@@ -15,8 +17,9 @@ criteria. ACASE01 remains open for general well-formed source queries.
 - [x] Relate checked source structure and sort encoding to the fixed
   source interpretation, using the sort validator's actual success cases.
 - [ ] Account for the remaining native startup and public readout adapters.
-- [ ] Prove the whole public trace, including finite coverage, honest
-  completion and preservation of reference termination.
+- [x] Prove the extracted gate trace, including finite coverage, honest
+  completion and preservation of pinned reference termination. The theorem
+  covers arbitrary successful budgets on the live protected-only path.
 - [ ] Check graph answer and completion claims inside the extracted gate.
   Keep protected service independent of the native optimizer's progress.
 
@@ -43,8 +46,11 @@ finite normalization, observation and restart of pinned rounds. The Cartesian
 cursor preserves ordered coverage using the exact per-pair fusion result.
 `finish_protected_prefix` proves the ordered sequence through a requested
 depth or earlier pinned completion on actual extracted steps.
-The direct unifier proves exact matching and finite execution under arena
-and stack bounds.
+`checked_public_contract` relates successful extracted startup, source
+structure and sort evidence to all successful protected-only service traces.
+Its progress assumptions concern native arena, stack, depth and publication
+capacity. `read_published_span` verifies the extracted row accessor. The
+native facade still converts those rows into the public Rust readout.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the

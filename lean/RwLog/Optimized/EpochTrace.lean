@@ -560,6 +560,62 @@ private theorem run_halted {st : State} {n : Nat} (h : runtime.Halts st n) (extr
       simp only [hs] at h
       exact congrArg (fun r => (answers ++ r.1, r.2)) (ih h)
 
+/-- Observe the consecutive pinned rounds through `start + fuel`. The step
+count includes the last round's completion test. -/
+theorem through_rounds (P : Program) (q : Rel) (start fuel : Nat)
+    (earlier : ∀ k, start ≤ k → k < start + fuel → roundFinal P q k = false) :
+    ∃ steps, fuel + 1 ≤ steps ∧
+      runtime.run (State.start P q start) steps =
+        ((List.range' start (fuel + 1)).flatMap (roundSpans P q),
+          if roundFinal P q (start + fuel) then some (roundSpans P q (start + fuel)) else none) := by
+  induction fuel generalizing start with
+  | zero =>
+    refine ⟨(roundSpans P q start).length + 1, by omega, ?_⟩
+    have scanned := run_queue (State.start P q start) 1
+    simp only [State.start] at scanned
+    change runtime.run ⟨P, q, start, roundSpans P q start⟩ ((roundSpans P q start).length + 1) = _
+    rw [scanned, show 1 = 0 + 1 from rfl, run_empty]
+    by_cases final : roundFinal P q start = true
+    · simp [final, List.range'_succ]
+    · simp [Bool.eq_false_iff.mpr final, Runtime.run, List.range'_succ]
+  | succ fuel ih =>
+    have openRound := earlier start le_rfl (by omega)
+    obtain ⟨steps, spent, observed⟩ := ih (start + 1) (fun k lo hi => earlier k (by omega) (by omega))
+    refine ⟨(roundSpans P q start).length + 1 + steps, by omega, ?_⟩
+    rw [run_start_next openRound, observed, show start + (fuel + 1) = start + 1 + fuel by omega]
+    simp only [List.range'_succ (n := fuel + 1), List.flatMap_cons]
+
+private theorem emitted_mono {state : State} {n m : Nat} (more : n ≤ m) :
+    runtime.emitted state n <+: runtime.emitted state m := by
+  induction n generalizing state m with
+  | zero => exact List.nil_prefix
+  | succ n ih =>
+    cases m with
+    | zero => omega
+    | succ m =>
+      cases result : step state with
+      | done => simp [Runtime.emitted, Runtime.run, runtime, result]
+      | emit seen next =>
+        have prefixProof := ih (state := next) (m := m) (by omega)
+        obtain ⟨tail, exactList⟩ := prefixProof
+        refine ⟨tail, ?_⟩
+        simp only [Runtime.emitted, Runtime.run, runtime, result] at exactList ⊢
+        rw [List.append_assoc, exactList]
+
+/-- The pinned emitted list through any shorter prefix is included in the
+selected prefix. A completed prefix includes every reference emission. -/
+theorem emissions_covered {state : State} {n steps : Nat}
+    (time : n ≤ steps ∨ runtime.Halts state steps) :
+    runtime.emitted state n <+: runtime.emitted state steps := by
+  by_cases before : n ≤ steps
+  · exact emitted_mono before
+  · have done := time.resolve_left before
+    have after : steps ≤ n := by omega
+    obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le after
+    have stable := congrArg Prod.fst (run_halted done extra)
+    change runtime.emitted state (steps + extra) = runtime.emitted state steps at stable
+    rw [stable]
+
 private theorem run_halted_eq {st : State} {n m : Nat}
     (hn : runtime.Halts st n) (hm : runtime.Halts st m) :
     runtime.run st n = runtime.run st m := by

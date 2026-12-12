@@ -1,6 +1,6 @@
 import RwLogVerified.DirectReference.CrossPair
 import RwLogVerified.DirectReference.LeafVisit
-import RwLogVerified.DirectReference.ProtectedTrace
+import RwLogVerified.DirectReference.PublicContract
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.Arena
@@ -125,9 +125,6 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.DirectReference.read_span_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_span_finishes
 
-/-- info: 'RwLogVerified.DirectReference.step_enter_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_enter_pinned_round
-
 /-- info: 'RwLogVerified.Gate.start_sorts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_sorts
 
@@ -152,9 +149,6 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.Gate.startup_checked_well_formed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.startup_checked_well_formed
 
-/-- info: 'RwLogVerified.DirectReference.advance_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.advance_pinned_round
-
 /-- info: 'RwLogVerified.DirectReference.concrete_pair_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.concrete_pair_finishes
 
@@ -169,3 +163,9 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.finish_protected_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.finish_protected_prefix
+
+/-- info: 'RwLogVerified.DirectReference.checked_public_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.checked_public_contract
+
+/-- info: 'RwLogVerified.DirectReference.gate_direct_equivalence' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.gate_direct_equivalence
