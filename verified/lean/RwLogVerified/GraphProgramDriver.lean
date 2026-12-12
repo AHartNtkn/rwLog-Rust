@@ -202,21 +202,22 @@ theorem decodePlan_nodes_extend (before after : Vec Instruction) (root : Usize) 
   rw [decode]
   exact kept.map _
 
-/-- Finite completion layers extend the native tape without changing any
-source instruction or definition root. -/
-theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots : Roots)
-    (term : Usize → Pat) (sorts : Sorts) {P : Program} {q : Rel}
-    (kept : before.val <+: after.val) (compiled : (decodePlan before root roots term sorts).SourceAt P q) :
-    (decodePlan after root roots term sorts).SourceAt P q := by
-  let original := decodePlan before root roots term sorts
-  let next := decodePlan after root roots term sorts
+/-- Source instructions and definition roots remain encoded after a tape
+append if the new term readout agrees on the previously issued instructions. -/
+theorem decodePlan_extend_readout (before after : Vec Instruction) (root : Usize) (roots : Roots)
+    (earlier later : Usize → Pat) (sorts : Sorts) {P : Program} {q : Rel}
+    (kept : before.val <+: after.val)
+    (same : ∀ instruction ∈ before.val, decodeInstruction earlier instruction = decodeInstruction later instruction)
+    (compiled : (decodePlan before root roots earlier sorts).SourceAt P q) :
+    (decodePlan after root roots later sorts).SourceAt P q := by
+  let original := decodePlan before root roots earlier sorts
+  let next := decodePlan after root roots later sorts
+  obtain ⟨suffix, appended⟩ := decodePlan_nodes_extend before after root roots earlier later sorts kept same
+  change original.nodes.toList ++ suffix = next.nodes.toList at appended
   have preserved (pc : Nat) (instruction : DecodedInstruction)
       (had : original.nodes[pc]? = some instruction) : next.nodes[pc]? = some instruction := by
-    have retained := decodePlan_nodes_extend before after root roots term term sorts kept (by simp)
     have stored : original.nodes.toList[pc]? = some instruction := by simpa using had
-    obtain ⟨suffix, appended⟩ := retained
     have found : next.nodes.toList[pc]? = some instruction := by
-      change original.nodes.toList ++ suffix = next.nodes.toList at appended
       rw [← appended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
     simpa using found
   have transfer {pc : Nat} {graph : Graph} (encoded : original.Encoded pc graph) :
@@ -231,6 +232,14 @@ theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots
     | both read left right ihLeft ihRight => exact .both (preserved _ _ read) ihLeft ihRight
     | hide read inside ih => exact .hide (preserved _ _ read) ih
   exact ⟨compiled.sorts_eq, transfer compiled.root, fun decl => transfer (compiled.bodies decl)⟩
+
+/-- Finite completion layers extend the native tape without changing any
+source instruction or definition root. -/
+theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots : Roots)
+    (term : Usize → Pat) (sorts : Sorts) {P : Program} {q : Rel}
+    (kept : before.val <+: after.val) (compiled : (decodePlan before root roots term sorts).SourceAt P q) :
+    (decodePlan after root roots term sorts).SourceAt P q :=
+  decodePlan_extend_readout before after root roots term term sorts kept (by simp) compiled
 
 private theorem decodes_tape (nodes : Vec Instruction) (root : Usize) (roots : Roots) (term : Usize → Pat)
     (sorts : Sorts) : DecodesTape (decodePlan nodes root roots term sorts) term nodes.val := by

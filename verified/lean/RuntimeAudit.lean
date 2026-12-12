@@ -318,6 +318,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.service_of_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_of_pulse
 
+/-- info: 'RwLogVerified.RuntimeAdvance.OfferReadout.installs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.OfferReadout.installs
+
 /-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.laws
 
@@ -557,6 +560,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.step_tape_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.step_tape_prefix
+
+/-- info: 'RwLogVerified.GraphProgramDriver.decodePlan_extend_readout' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphProgramDriver.decodePlan_extend_readout
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.described_layers_layout' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.described_layers_layout
@@ -1034,6 +1040,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
+
+/-- info: 'RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_rows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_rows
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.PublicationWrites.row_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationWrites.row_source
 
 /-- info: 'RwLogVerified.RuntimeRowArena.join_inputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.join_inputs

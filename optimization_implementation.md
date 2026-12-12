@@ -101,6 +101,11 @@ Completion layer construction preserves the native instruction prefix,
 including a refusal after emitting an instruction. The advance proof
 derives the decoded prefix from that native extension, the tape fields
 preserved by other operations, and the interpretation of existing operands.
+The public report carries the initial source encoding forward across that
+prefix. For each retained row, it follows the physical dispatch back to
+the old table or to the exact payload of the publication ticket at the
+front of the FIFO. The latter case uses the pending ticket's semantic
+provenance and the interpretation of its captured terms.
 
 `RuntimeSnapshot.empty_activation_seals` follows the sole activation
 charge of an independent Empty table to its native seal. Under the

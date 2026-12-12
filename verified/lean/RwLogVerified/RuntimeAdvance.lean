@@ -331,16 +331,23 @@ theorem service_of_pulse {S Work Effect Error Row Status : Type}
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
     (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
     (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :
-    ServiceAt service valid (PumpStep pump dispatched stopped queue rows) (fun state => queue state = [] ∨ stopped state)
+    ServiceAt service valid (fun before after => valid before ∧ PumpStep pump dispatched stopped queue rows before after)
+      (fun state => queue state = [] ∨ stopped state)
       rows status := by
   refine ⟨?_, count, observe, ?_⟩
   swap
   · intro _ _ step
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, added, appended⟩ := step
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, added, appended⟩ := step
     exact ⟨added, appended.symm⟩
   intro state healthy
   rw [usesPulse]
-  exact pulse_spec laws state invalid healthy
+  apply WP.spec_mono (pulse_spec laws state invalid healthy)
+  rintro ⟨pulse, after⟩ checked
+  cases pulse with
+  | none => exact checked
+  | some credit =>
+    cases credit
+    exact ⟨checked.1, healthy, checked.2⟩
 
 abbrev AgendaAt {S Work Effect Error : Type} (service : RuntimeProducer.ServiceView S Work Effect Error)
     (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
@@ -378,6 +385,24 @@ structure OfferReadout {S Work Effect Error Row : Type} (pump : queue.Pump S Wor
   framesCount : ∀ state updated next target,
     service.outstanding (install state updated next) target = service.outstanding state target
   keepsGood : ∀ state updated next, wellFormed state → wellFormed (install state updated next)
+
+/-- The checked offer installs only the storage and service frontier returned
+by the native FIFO. This exposes its write to other state projections. -/
+theorem OfferReadout.installs {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed : S → Prop}
+    (readout : OfferReadout pump service pending first allocated rows wellFormed)
+    {before after : S} {event : queue.Offer Work} (called : pump.offer before = .ok (event, after)) :
+    ∃ updated next, after = readout.install before updated next := by
+  have installs : pump.offer before ⦃ out => ∃ updated next, out.2 = readout.install before updated next ⦄ := by
+    rw [readout.offer]
+    apply WP.spec_bind (RuntimeQueue.offer_spec readout.native readout.view readout.fifo
+      (readout.storage before) (first before) (allocated before))
+    rintro ⟨_, updated, next⟩ _
+    exact (WP.spec_ok _).mpr ⟨updated, next, rfl⟩
+  rw [called, WP.spec_ok] at installs
+  exact installs
 
 theorem OfferReadout.offers {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
     {service : RuntimeProducer.ServiceView S Work Effect Error}
@@ -644,15 +669,9 @@ theorem TapeWrites.step_prefix {pump : queue.Pump S Work Effect Error}
     (readout.rootDispatch.tape before).val <+: (readout.rootDispatch.tape after).val := by
   obtain ⟨_, head, running, result, serviced, _, offered, _, routed, returned, _, _⟩ := step
   have offeredFrame : readout.rootDispatch.tape running = readout.rootDispatch.tape before := by
-    have frame : pump.offer before ⦃ out =>
-        readout.rootDispatch.tape out.2 = readout.rootDispatch.tape before ⦄ := by
-      rw [readout.offer.offer]
-      apply WP.spec_bind (RuntimeQueue.offer_spec readout.offer.native readout.offer.view readout.offer.fifo
-        (readout.offer.storage before) (first before) (allocated before))
-      rintro ⟨_, updated, next⟩ _
-      exact (WP.spec_ok _).mpr (writes.offer before updated next)
-    rw [offered, WP.spec_ok] at frame
-    exact frame
+    obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
+    rw [installed]
+    exact writes.offer before updated next
   have closePrefix {prior next : S} {owner : Usize} {reply : core.result.Result Unit Error}
       (checked : service.checked prior owner reply next) :
       (readout.rootDispatch.tape prior).val <+: (readout.rootDispatch.tape next).val := by
