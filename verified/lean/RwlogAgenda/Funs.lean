@@ -370,6 +370,218 @@ def completion.resolve_probe
       else ok (completion.ProbeAction.Activate original)
   else ok completion.ProbeAction.Wait
 
+/-- [rwlog_agenda::completion::{rwlog_agenda::completion::RootPhase}::owns_publication]:
+    Source: 'agenda/src/completion.rs', lines 89:4-91:5
+    Visibility: public -/
+def completion.RootPhase.owns_publication
+  (self : completion.RootPhase) : Result Bool := do
+  match self with
+  | completion.RootPhase.Build => ok false
+  | completion.RootPhase.Test _ _ => ok false
+  | completion.RootPhase.Read _ => ok false
+  | completion.RootPhase.Copy _ _ _ => ok true
+  | completion.RootPhase.Drain => ok true
+
+/-- [rwlog_agenda::completion::build_root]:
+    Source: 'agenda/src/completion.rs', lines 108:0-128:1
+    Visibility: public -/
+def completion.build_root
+  {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
+  C Error) (host : C) (root : Std.Usize) (phase : completion.RootPhase)
+  (invalid : Error) :
+  Result ((core.result.Result completion.RootPhase Error) × C)
+  := do
+  match phase with
+  | completion.RootPhase.Build =>
+    let (r, host1) ← RootCompletionInst.extend_layer host
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | none =>
+        let (r1, host2) ← RootCompletionInst.schedule_build host1
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          ok (core.result.Result.Ok completion.RootPhase.Build, host2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              completion.RootPhase (core.convert.FromSame Error) residual
+          ok (r2, host2)
+      | some p =>
+        let (upper, retained) := p
+        let (r1, host2) ← RootCompletionInst.watch host1 root upper
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          ok (core.result.Result.Ok (completion.RootPhase.Test val1 retained),
+            host2)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              completion.RootPhase (core.convert.FromSame Error) residual
+          ok (r2, host2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          completion.RootPhase (core.convert.FromSame Error) residual
+      ok (r1, host1)
+  | completion.RootPhase.Test _ _ => ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Read _ => ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Copy _ _ _ =>
+    ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Drain => ok (core.result.Result.Err invalid, host)
+
+/-- [rwlog_agenda::completion::observe_root]:
+    Source: 'agenda/src/completion.rs', lines 131:0-170:1
+    Visibility: public -/
+def completion.observe_root
+  {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
+  C Error) (host : C) (root : Std.Usize) (phase : completion.RootPhase) :
+  Result ((core.result.Result completion.RootPhase Error) × C)
+  := do
+  match phase with
+  | completion.RootPhase.Build =>
+    ok (core.result.Result.Ok completion.RootPhase.Build, host)
+  | completion.RootPhase.Test source retained =>
+    let r ← RootCompletionInst.source_progress host source
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (closed, rows) := val
+      if closed
+      then
+        if rows = 0#usize
+        then
+          let (r1, host1) ← RootCompletionInst.watch host root retained
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            ok (core.result.Result.Ok (completion.RootPhase.Read val1), host1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                completion.RootPhase (core.convert.FromSame Error) residual
+            ok (r2, host1)
+        else
+          let (r1, host1) ← RootCompletionInst.schedule_build host
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok completion.RootPhase.Build, host1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                completion.RootPhase (core.convert.FromSame Error) residual
+            ok (r2, host1)
+      else ok (core.result.Result.Ok phase, host)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          completion.RootPhase (core.convert.FromSame Error) residual
+      ok (r1, host)
+  | completion.RootPhase.Read source =>
+    let r ← RootCompletionInst.source_progress host source
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (closed, limit) := val
+      if closed
+      then
+        let b ← RootCompletionInst.ordinary_gate_pending host root
+        if b
+        then ok (core.result.Result.Ok phase, host)
+        else
+          let (r1, host1) ← RootCompletionInst.schedule_copy host root
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (completion.RootPhase.Copy source 0#usize
+              limit), host1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                completion.RootPhase (core.convert.FromSame Error) residual
+            ok (r2, host1)
+      else ok (core.result.Result.Ok phase, host)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          completion.RootPhase (core.convert.FromSame Error) residual
+      ok (r1, host)
+  | completion.RootPhase.Copy _ _ _ => ok (core.result.Result.Ok phase, host)
+  | completion.RootPhase.Drain =>
+    let i ← RootCompletionInst.rows_pending host root
+    if i = 0#usize
+    then
+      let (r, host1) ← RootCompletionInst.«seal» host root
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok completion.RootPhase.Drain, host1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            completion.RootPhase (core.convert.FromSame Error) residual
+        ok (r1, host1)
+    else ok (core.result.Result.Ok completion.RootPhase.Drain, host)
+
+/-- [rwlog_agenda::consume_cursor]:
+    Source: 'agenda/src/lib.rs', lines 20:0-30:1
+    Visibility: public -/
+def consume_cursor
+  (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
+  if next >= length
+  then ok none
+  else
+    let after ← next + 1#usize
+    ok (some { row := next, next := after, more := (after < length) })
+
+/-- [rwlog_agenda::completion::copy_root]:
+    Source: 'agenda/src/completion.rs', lines 173:0-200:1
+    Visibility: public -/
+def completion.copy_root
+  {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
+  C Error) (host : C) (root : Std.Usize) (phase : completion.RootPhase)
+  (invalid : Error) :
+  Result ((core.result.Result completion.RootPhase Error) × C)
+  := do
+  match phase with
+  | completion.RootPhase.Build => ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Test _ _ => ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Read _ => ok (core.result.Result.Err invalid, host)
+  | completion.RootPhase.Copy source next limit =>
+    let o ← consume_cursor next limit
+    match o with
+    | none => ok (core.result.Result.Ok completion.RootPhase.Drain, host)
+    | some cursor =>
+      let (r, host1) ←
+        RootCompletionInst.publish_from host root source cursor.row
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        if cursor.more
+        then
+          let (r1, host2) ← RootCompletionInst.schedule_copy host1 root
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (completion.RootPhase.Copy source
+              cursor.next limit), host2)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                completion.RootPhase (core.convert.FromSame Error) residual
+            ok (r2, host2)
+        else ok (core.result.Result.Ok completion.RootPhase.Drain, host1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            completion.RootPhase (core.convert.FromSame Error) residual
+        ok (r1, host1)
+  | completion.RootPhase.Drain => ok (core.result.Result.Err invalid, host)
+
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
     Source: 'agenda/src/lib.rs', lines 92:4-99:5
     Visibility: public -/
@@ -430,7 +642,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::query_lifecycle]:
-    Source: 'agenda/src/completion.rs', lines 72:0-85:1
+    Source: 'agenda/src/completion.rs', lines 204:0-217:1
     Visibility: public -/
 def completion.query_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -452,7 +664,7 @@ def completion.query_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::begin_component]:
-    Source: 'agenda/src/completion.rs', lines 119:0-141:1
+    Source: 'agenda/src/completion.rs', lines 251:0-273:1
     Visibility: public -/
 def completion.begin_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
@@ -477,7 +689,7 @@ def completion.begin_component
   else ok (core.result.Result.Err completion.ComponentError.Capacity, graph)
 
 /-- [rwlog_agenda::completion::note_row_work]:
-    Source: 'agenda/src/completion.rs', lines 143:0-147:1
+    Source: 'agenda/src/completion.rs', lines 275:0-279:1
     Visibility: public -/
 def completion.note_row_work
   (probe : completion.ComponentProbe) (marked : Std.U64) :
@@ -488,7 +700,7 @@ def completion.note_row_work
   else ok probe
 
 /-- [rwlog_agenda::completion::discover]:
-    Source: 'agenda/src/completion.rs', lines 149:0-168:1 -/
+    Source: 'agenda/src/completion.rs', lines 281:0-300:1 -/
 def completion.discover
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
   (graph : Graph) (probe : completion.ComponentProbe)
@@ -523,7 +735,7 @@ def completion.discover
       ok (core.result.Result.Err error, graph1, probe)
 
 /-- [rwlog_agenda::completion::service_component]:
-    Source: 'agenda/src/completion.rs', lines 172:0-198:1
+    Source: 'agenda/src/completion.rs', lines 304:0-330:1
     Visibility: public -/
 def completion.service_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
@@ -574,17 +786,6 @@ def completion.service_component
             ok (core.result.Result.Err error, graph1, probe1)
       | core.result.Result.Err error =>
         ok (core.result.Result.Err error, graph, { probe with next := v })
-
-/-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 20:0-30:1
-    Visibility: public -/
-def consume_cursor
-  (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
-  if next >= length
-  then ok none
-  else
-    let after ← next + 1#usize
-    ok (some { row := next, next := after, more := (after < length) })
 
 /-- [rwlog_agenda::delivery::consume_reader]:
     Source: 'agenda/src/delivery.rs', lines 362:0-384:1

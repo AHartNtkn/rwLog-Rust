@@ -66,9 +66,13 @@ def jobWork : Job → Nat
   | .Visit expression _ _ => work expression
   | .Choice | .Both _ | .Hide => 1
 
+/-- The expression's work budget also reserves room to lift either endpoint under
+the two local slots used by a completed call. -/
 def JobFit (job : Job) : Prop := match job with
   | .Visit expression left right =>
-    left.val + slotDemand expression ≤ Usize.max ∧ right.val + slotDemand expression ≤ Usize.max ∧ termsFit expression
+    left.val + slotDemand expression ≤ Usize.max ∧ right.val + slotDemand expression ≤ Usize.max ∧
+      termsFit expression ∧ left.val + work expression + 1 ≤ Usize.max ∧
+      right.val + work expression + 1 ≤ Usize.max
   | .Choice | .Both _ | .Hide => True
 
 def JobsFit (jobs : List Job) : Prop := ∀ job ∈ jobs, JobFit job
@@ -127,6 +131,7 @@ structure TapeAt (tape : Tape) : Prop where
   call_count : tape.calls.val.length ≤ tape.nodes.val.length
   ordered : Postorder tape.nodes.val
   call_sites : CallSitesAt tape.calls.val tape.nodes.val
+  call_offsets_fit : CallOffsetsFit tape.nodes.val
 
 /-- A root can be read using any term decoder that respects the actual adapter state. -/
 structure OpenAt {S : Type} (rep : S → Usize → Pat → Prop) (state : S) (tape : Tape)
@@ -167,11 +172,14 @@ theorem TapeAt.extend_nodes {tape : Tape} (known : TapeAt tape) (nodes : Vec Ins
   call_count := known.call_count.trans ext.length_le
   ordered := ordered
   call_sites := fun pc target left right read => known.call_sites pc target left right (calls pc target left right read)
+  call_offsets_fit := fun pc target left right read =>
+    known.call_offsets_fit pc target left right (calls pc target left right read)
 
 private theorem appended_call_at {tape : Tape} (known : TapeAt tape) (after : Tape)
     (address left right : Usize) (decl : Name) (addr : address.val = tape.nodes.val.length)
     (nodesAppended : after.nodes.val = tape.nodes.val ++ [.Call 0#usize left right])
-    (callsAppended : after.calls.val = tape.calls.val ++ [⟨address, decl⟩]) :
+    (callsAppended : after.calls.val = tape.calls.val ++ [⟨address, decl⟩])
+    (leftFits : left.val + 2 ≤ Usize.max) (rightFits : right.val + 2 ≤ Usize.max) :
     TapeAt after ∧ ∀ term, OpenEncoded term after.nodes.val after.calls.val address.val (.call decl left.val right.val) := by
   have nodesPrefix : tape.nodes.val <+: after.nodes.val := ⟨_, nodesAppended.symm⟩
   have callsPrefix : tape.calls.val <+: after.calls.val := ⟨_, callsAppended.symm⟩
@@ -187,7 +195,7 @@ private theorem appended_call_at {tape : Tape} (known : TapeAt tape) (after : Ta
     rw [List.getElem?_eq_getElem h] at read
     exact Option.some.inj read
   refine ⟨⟨prefix_lookup nodesPrefix known.empty, ?_, by rw [nodesLen, callsLen]; exact Nat.succ_le_succ known.call_count,
-    known.ordered.snoc nodesAppended trivial, ?_⟩, ?_⟩
+    known.ordered.snoc nodesAppended trivial, ?_, ?_⟩, ?_⟩
   · constructor
     · intro i hi
       by_cases prior : i < tape.calls.val.length
@@ -224,6 +232,15 @@ private theorem appended_call_at {tape : Tape} (known : TapeAt tape) (after : Ta
       refine ⟨tape.calls.val.length, inside, inside, ?_⟩
       rw [freshAt tape.calls.val.length inside le_rfl]
       exact last.symm
+  · intro pc target leftSlot rightSlot read
+    by_cases older : pc < tape.nodes.val.length
+    · rw [nodesAppended, List.getElem?_append_left older] at read
+      exact known.call_offsets_fit pc target leftSlot rightSlot read
+    · have pcInside := (List.getElem?_eq_some_iff.mp read).1
+      have last : pc = address.val := by omega
+      have same := Option.some.inj ((last ▸ read).symm.trans newNode)
+      obtain ⟨_, rfl, rfl⟩ := plan.Instruction.Call.inj same
+      exact ⟨leftFits, rightFits⟩
   · intro term
     have hi : tape.calls.val.length < after.calls.val.length := by omega
     have hit := freshAt tape.calls.val.length hi (Nat.le_refl _)
@@ -344,7 +361,7 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
       cases head with
       | Visit expression left right =>
         have canFit := slot_demand_positive expression
-        obtain ⟨leftScope, rightScope, termsScope⟩ := headScope
+        obtain ⟨leftScope, rightScope, termsScope, leftWork, rightWork⟩ := headScope
         cases expression with
         | Zero =>
           cases toFinish with
@@ -414,8 +431,10 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             step with stack_push_spec currentResults root produced producedAt pushRoom as ⟨nextResults, nextResultsAt⟩
             let nextTape : Tape := ⟨grown, nextCalls⟩
             have tapeStep : TapeExtends currentTape nextTape := ⟨⟨_, appended.symm⟩, ⟨_, callsEq.symm⟩⟩
+            simp only [work] at leftWork rightWork
             have ⟨nextAt, openCall⟩ := appended_call_at validTape nextTape root left right decl emitted
               (by simpa only [lowering.EMPTY] using appended) callsEq
+              (by omega) (by omega)
             have grew : grown.val.length = currentTape.nodes.val.length + 1 := by simp [appended]
             have m := stack_work_eq suffixAt
             refine ⟨⟨tail, root :: produced, _, suffixAt, nextResultsAt, validSink, arena,
@@ -436,9 +455,11 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have leftMax := Nat.le_max_left (slotDemand a) (slotDemand b)
             have rightMax := Nat.le_max_right (slotDemand a) (slotDemand b)
             simp only [slotDemand] at leftScope rightScope
+            simp only [work] at leftWork rightWork
             have nextScopes : JobsFit (.Visit a left right :: .Visit b left right :: .Choice :: tail) := by
               simp only [jobs_fit_cons, JobFit]
-              exact ⟨⟨by omega, by omega, termsScope.1⟩, ⟨by omega, by omega, termsScope.2⟩, trivial, tailScopes⟩
+              exact ⟨⟨by omega, by omega, termsScope.1, by omega, by omega⟩,
+                ⟨by omega, by omega, termsScope.2, by omega, by omega⟩, trivial, tailScopes⟩
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
@@ -459,9 +480,11 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have leftMax := Nat.le_max_left (slotDemand a) (slotDemand b)
             have rightMax := Nat.le_max_right (slotDemand a) (slotDemand b)
             simp only [slotDemand] at leftScope rightScope
+            simp only [work] at leftWork rightWork
             have nextScopes : JobsFit (.Visit a left right :: .Visit b left right :: .Both left :: tail) := by
               simp only [jobs_fit_cons, JobFit]
-              exact ⟨⟨by omega, by omega, termsScope.1⟩, ⟨by omega, by omega, termsScope.2⟩, trivial, tailScopes⟩
+              exact ⟨⟨by omega, by omega, termsScope.1, by omega, by omega⟩,
+                ⟨by omega, by omega, termsScope.2, by omega, by omega⟩, trivial, tailScopes⟩
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
@@ -482,9 +505,11 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             have leftMax := Nat.le_max_left (slotDemand a) (slotDemand b)
             have rightMax := Nat.le_max_right (slotDemand a) (slotDemand b)
             simp only [slotDemand] at leftScope rightScope
+            simp only [work] at leftWork rightWork
             have nextScopes : JobsFit (.Visit a leftChild 0#usize :: .Visit b 0#usize rightChild :: .Both 0#usize :: .Hide :: tail) := by
               simp only [jobs_fit_cons, JobFit, show (0#usize).val = 0 from rfl, Nat.zero_add]
-              exact ⟨⟨by omega, by omega, termsScope.1⟩, ⟨by omega, by omega, termsScope.2⟩, trivial, trivial, tailScopes⟩
+              exact ⟨⟨by omega, by omega, termsScope.1, by omega, by omega⟩,
+                ⟨by omega, by omega, termsScope.2, by omega, by omega⟩, trivial, trivial, tailScopes⟩
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
@@ -504,7 +529,8 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
             simp only [visit]
             have nextScopes : JobsFit (.Visit body right left :: tail) := by
               simp only [jobs_fit_cons, JobFit]
-              exact ⟨⟨rightScope, leftScope, termsScope⟩, tailScopes⟩
+              simp only [work] at leftWork rightWork
+              exact ⟨⟨rightScope, leftScope, termsScope, by omega, by omega⟩, tailScopes⟩
             have m := stack_work_eq suffixAt
             simp only [sum_work_cons, jobWork, work] at m workRoom workBefore
             simp only [jobNodes, requiredNodes] at tapeSize
@@ -633,8 +659,9 @@ theorem compile_expression_spec {S : Type} (adapter : driver.PlanAdapter S) (val
   have firstScope : JobsFit [first] := by
     rw [jobs_fit_cons]
     refine ⟨?_, ?_⟩
-    · change 0 + slotDemand query ≤ Usize.max ∧ 1 + slotDemand query ≤ Usize.max ∧ termsFit query
-      exact ⟨by omega, slots, terms⟩
+    · change 0 + slotDemand query ≤ Usize.max ∧ 1 + slotDemand query ≤ Usize.max ∧
+        termsFit query ∧ 0 + work query + 1 ≤ Usize.max ∧ 1 + work query + 1 ≤ Usize.max
+      exact ⟨by omega, slots, terms, by omega, by omega⟩
     · intro _ noJob
       exact (List.not_mem_nil noJob).elim
   have enough : 0 < Usize.max := by omega

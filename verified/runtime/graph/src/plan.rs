@@ -131,15 +131,7 @@ impl Plan {
                 .as_ref()
                 .map_or_else(|| crate::cut_scope::has_cycle(&nodes), |cut| cut.has_cycle);
         let completion_ports = if source_has_cycle {
-            nodes[..source_count]
-                .iter()
-                .map(|&instruction| match instruction {
-                    Instruction::Call { left, right, .. } => {
-                        Ports::encode(&mut compiler.arena, left, right)
-                    }
-                    _ => None,
-                })
-                .collect()
+            compiler.arena.prepare_ports(&nodes[..source_count])
         } else {
             Vec::new()
         };

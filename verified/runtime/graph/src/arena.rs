@@ -61,6 +61,27 @@ impl Arena {
         intern_scoped(&mut self.nodes, &mut self.ids, &mut self.widths, node)
     }
 
+    pub(crate) fn intern_ports(
+        &mut self,
+        left: usize,
+        right: usize,
+    ) -> Option<crate::cut_scope::Ports> {
+        crate::cut_scope::intern_ports(
+            &mut self.nodes,
+            &mut self.ids,
+            &mut self.widths,
+            left,
+            right,
+        )
+    }
+
+    pub(crate) fn prepare_ports(
+        &mut self,
+        source: &[crate::Instruction],
+    ) -> Vec<Option<crate::cut_scope::Ports>> {
+        crate::cut_scope::prepare_ports(&mut self.nodes, &mut self.ids, &mut self.widths, source)
+    }
+
     /// The least dense binding width that can address every slot in this term.
     pub fn scope_width(&self, term: TermId) -> Option<usize> {
         self.widths.get(term).copied().flatten()

@@ -1,6 +1,6 @@
 //! Check a table's own work and the latest prefix of each registered input.
 
-use crate::{checked_lifecycle, Lifecycle, Outstanding};
+use crate::{checked_lifecycle, consume_cursor, Lifecycle, Outstanding};
 
 #[derive(Clone, Copy)]
 pub enum InputProgress {
@@ -64,6 +64,138 @@ pub fn resolve_probe(
         ProbeAction::Continue
     } else {
         ProbeAction::Activate(original)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum RootPhase {
+    Build,
+    Test {
+        source: usize,
+        retained: usize,
+    },
+    Read {
+        source: usize,
+    },
+    Copy {
+        source: usize,
+        next: usize,
+        limit: usize,
+    },
+    Drain,
+}
+
+impl RootPhase {
+    pub fn owns_publication(self) -> bool {
+        matches!(self, Self::Copy { .. } | Self::Drain)
+    }
+}
+
+/// Operations on the same graph, demand tables and agenda as the root query.
+pub trait RootCompletion<Error> {
+    fn source_progress(&self, source: usize) -> Result<(bool, usize), Error>;
+    fn ordinary_gate_pending(&self, root: usize) -> bool;
+    fn rows_pending(&self, root: usize) -> usize;
+    fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, Error>;
+    fn watch(&mut self, root: usize, instruction: usize) -> Result<usize, Error>;
+    fn schedule_build(&mut self) -> Result<(), Error>;
+    fn schedule_copy(&mut self, root: usize) -> Result<(), Error>;
+    fn publish_from(&mut self, root: usize, source: usize, index: usize) -> Result<(), Error>;
+    fn seal(&mut self, root: usize) -> Result<(), Error>;
+}
+
+/// Advance one build ticket and watch the upper producer when its layer is ready.
+pub fn build_root<C: RootCompletion<Error>, Error>(
+    host: &mut C,
+    root: usize,
+    phase: RootPhase,
+    invalid: Error,
+) -> Result<RootPhase, Error> {
+    match phase {
+        RootPhase::Build => {}
+        _ => return Err(invalid),
+    }
+    match host.extend_layer()? {
+        None => {
+            host.schedule_build()?;
+            Ok(RootPhase::Build)
+        }
+        Some((upper, retained)) => {
+            let source = host.watch(root, upper)?;
+            Ok(RootPhase::Test { source, retained })
+        }
+    }
+}
+
+/// Read the current table frontiers, scheduling just the next required work.
+pub fn observe_root<C: RootCompletion<Error>, Error>(
+    host: &mut C,
+    root: usize,
+    phase: RootPhase,
+) -> Result<RootPhase, Error> {
+    match phase {
+        RootPhase::Test { source, retained } => {
+            let (closed, rows) = host.source_progress(source)?;
+            if !closed {
+                Ok(phase)
+            } else if rows == 0 {
+                let source = host.watch(root, retained)?;
+                Ok(RootPhase::Read { source })
+            } else {
+                host.schedule_build()?;
+                Ok(RootPhase::Build)
+            }
+        }
+        RootPhase::Read { source } => {
+            let (closed, limit) = host.source_progress(source)?;
+            if !closed || host.ordinary_gate_pending(root) {
+                Ok(phase)
+            } else {
+                host.schedule_copy(root)?;
+                Ok(RootPhase::Copy {
+                    source,
+                    next: 0,
+                    limit,
+                })
+            }
+        }
+        RootPhase::Drain => {
+            if host.rows_pending(root) == 0 {
+                host.seal(root)?;
+            }
+            Ok(RootPhase::Drain)
+        }
+        RootPhase::Build | RootPhase::Copy { .. } => Ok(phase),
+    }
+}
+
+/// Relay one member of a sealed producer's captured prefix to normal publication.
+pub fn copy_root<C: RootCompletion<Error>, Error>(
+    host: &mut C,
+    root: usize,
+    phase: RootPhase,
+    invalid: Error,
+) -> Result<RootPhase, Error> {
+    match phase {
+        RootPhase::Copy {
+            source,
+            next,
+            limit,
+        } => {
+            if let Some(cursor) = consume_cursor(next, limit) {
+                host.publish_from(root, source, cursor.row)?;
+                if cursor.more {
+                    host.schedule_copy(root)?;
+                    return Ok(RootPhase::Copy {
+                        source,
+                        next: cursor.next,
+                        limit,
+                    });
+                }
+            }
+            Ok(RootPhase::Drain)
+        }
+        _ => Err(invalid),
     }
 }
 

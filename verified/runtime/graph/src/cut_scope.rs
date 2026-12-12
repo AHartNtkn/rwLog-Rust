@@ -1,6 +1,10 @@
 //! Scope-preserving graph sharing for completion probes across named calls.
 
-use crate::{lowering::emit, Arena, Instruction};
+use crate::{
+    interning::{intern_scoped, NodeIndex},
+    lowering::emit,
+    Arena, Instruction,
+};
 use rwlog_term::{Node, TermId};
 
 struct Order {
@@ -67,17 +71,6 @@ pub(crate) struct Ports {
 }
 
 impl Ports {
-    pub(crate) fn encode(arena: &mut Arena, left: usize, right: usize) -> Option<Self> {
-        let left = left.checked_add(2)?;
-        let right = right.checked_add(2)?;
-        Some(Self {
-            inner_left: arena.intern(Node::Var(0)),
-            outer_left: arena.intern(Node::Var(left)),
-            inner_right: arena.intern(Node::Var(1)),
-            outer_right: arena.intern(Node::Var(right)),
-        })
-    }
-
     pub(crate) fn link(self, nodes: &mut Vec<Instruction>, body: usize) -> usize {
         link(
             nodes,
@@ -90,6 +83,54 @@ impl Ports {
     }
 }
 
+pub(crate) fn intern_ports<Index: NodeIndex>(
+    nodes: &mut Vec<Node>,
+    ids: &mut Index,
+    widths: &mut Vec<Option<usize>>,
+    left: usize,
+    right: usize,
+) -> Option<Ports> {
+    let Some(left) = left.checked_add(2) else {
+        return None;
+    };
+    let Some(right) = right.checked_add(2) else {
+        return None;
+    };
+    Some(Ports {
+        inner_left: intern_scoped(nodes, ids, widths, Node::Var(0)),
+        outer_left: intern_scoped(nodes, ids, widths, Node::Var(left)),
+        inner_right: intern_scoped(nodes, ids, widths, Node::Var(1)),
+        outer_right: intern_scoped(nodes, ids, widths, Node::Var(right)),
+    })
+}
+
+fn prepare_at<Index: NodeIndex>(
+    nodes: &mut Vec<Node>,
+    ids: &mut Index,
+    widths: &mut Vec<Option<usize>>,
+    source: Instruction,
+) -> Option<Ports> {
+    match source {
+        Instruction::Call { left, right, .. } => intern_ports(nodes, ids, widths, left, right),
+        _ => None,
+    }
+}
+
+pub(crate) fn prepare_ports<Index: NodeIndex>(
+    nodes: &mut Vec<Node>,
+    ids: &mut Index,
+    widths: &mut Vec<Option<usize>>,
+    source: &[Instruction],
+) -> Vec<Option<Ports>> {
+    let mut ports = Vec::with_capacity(source.len());
+    let mut pc = 0;
+    while pc < source.len() {
+        ports.push(prepare_at(nodes, ids, widths, source[pc]));
+        pc += 1;
+    }
+    ports
+}
+
 /// Share the callee at a fresh two-slot prefix and connect that prefix to the caller.
 pub(crate) fn enter_call(
     nodes: &mut Vec<Instruction>,
@@ -98,7 +139,7 @@ pub(crate) fn enter_call(
     right: usize,
     body: usize,
 ) -> Option<usize> {
-    Some(Ports::encode(arena, left, right)?.link(nodes, body))
+    Some(arena.intern_ports(left, right)?.link(nodes, body))
 }
 
 fn link(

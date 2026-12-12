@@ -24,6 +24,11 @@ def CallSitesAt (calls : List Fixup) (nodes : List Instruction) : Prop :=
   ∀ (pc : Nat) (target left right : Usize), nodes[pc]? = some (.Call target left right) →
     Written calls calls.length pc
 
+/-- Each actual call stores caller endpoints that can move under a fresh two-slot binder. -/
+def CallOffsetsFit (source : List Instruction) : Prop :=
+  ∀ (pc : Nat) (target left right : Usize), source[pc]? = some (.Call target left right) →
+    left.val + 2 ≤ Usize.max ∧ right.val + 2 ≤ Usize.max
+
 def Target := Name → Option Usize
 
 /-- All visited addresses carry their first-match target; every other address is unchanged. -/
@@ -54,6 +59,16 @@ theorem ResolvedPrefix.preserves_postorder {target : Target} {calls : List Fixup
     cases Option.some.inj stored
     exact trivial
   · exact ordered pc instruction ((resolved.unchanged pc written).symm.trans read)
+
+theorem ResolvedPrefix.preserves_call_offsets {target : Target} {calls : List Fixup}
+    {before after : List Instruction} {position : Nat} (resolved : ResolvedPrefix target calls before after position)
+    (records : FixupsAt calls before) (fits : CallOffsetsFit before) : CallOffsetsFit after := by
+  intro pc callTarget left right read
+  by_cases written : Written calls position pc
+  · obtain ⟨old, next, oldLeft, oldRight, atOld, atNext⟩ := resolved.changed_call records written
+    obtain ⟨_, rfl, rfl⟩ := plan.Instruction.Call.inj (Option.some.inj (read.symm.trans atNext))
+    exact fits pc old left right atOld
+  · exact fits pc callTarget left right ((resolved.unchanged pc written).symm.trans read)
 
 theorem ResolvedPrefix.preserves_empty {target : Target} {calls : List Fixup} {before after : List Instruction}
     {position : Nat} (resolved : ResolvedPrefix target calls before after position) (records : FixupsAt calls before)

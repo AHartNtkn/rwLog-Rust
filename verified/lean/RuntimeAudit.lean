@@ -288,14 +288,38 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphCompletionLayers.compiled_layer_final' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.compiled_layer_final
 
+/-- info: 'RwLogVerified.GraphCompletionPorts.prepare_ports_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionPorts.prepare_ports_spec
+
+/-- info: 'RwLogVerified.GraphCompletionPorts.PreparedPrefix.call_ports_at_of_storage' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionPorts.PreparedPrefix.call_ports_at_of_storage
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.RecordedLayer.ready_producers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.RecordedLayer.ready_producers
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.activation_within' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.activation_within
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
+
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
 
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec
 
-/-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_layer_spec
+/-- info: 'RwLogVerified.RuntimeOpenCalls.observe_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.observe_layer_spec
+
+/-- info: 'RwLogVerified.RuntimeRootCompletion.build_root_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootCompletion.build_root_spec
+
+/-- info: 'RwLogVerified.RuntimeRootCompletion.copy_root_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootCompletion.copy_root_spec
+
+/-- info: 'RwLogVerified.RuntimeRootCompletion.owns_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootCompletion.owns_publication_spec
 
 /-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec

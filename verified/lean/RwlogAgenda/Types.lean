@@ -110,6 +110,45 @@ inductive completion.ProbeAction where
 | Continue : completion.ProbeAction
 | Activate : Std.Usize → completion.ProbeAction
 
+/-- [rwlog_agenda::completion::RootPhase]
+    Source: 'agenda/src/completion.rs', lines 71:0-86:1
+    Visibility: public -/
+@[discriminant isize]
+inductive completion.RootPhase where
+| Build : completion.RootPhase
+| Test : Std.Usize → Std.Usize → completion.RootPhase
+| Read : Std.Usize → completion.RootPhase
+| Copy : Std.Usize → Std.Usize → Std.Usize → completion.RootPhase
+| Drain : completion.RootPhase
+
+/-- Trait declaration: [rwlog_agenda::completion::RootCompletion]
+    Source: 'agenda/src/completion.rs', lines 95:0-105:1
+    Visibility: public -/
+structure completion.RootCompletion (Self : Type _) (Error : Type _) where
+  source_progress : Self → Std.Usize → Result (core.result.Result (Bool ×
+    Std.Usize) Error)
+  ordinary_gate_pending : Self → Std.Usize → Result Bool
+  rows_pending : Self → Std.Usize → Result Std.Usize
+  extend_layer : Self → Result ((core.result.Result (Option (Std.Usize ×
+    Std.Usize)) Error) × Self)
+  watch : Self → Std.Usize → Std.Usize → Result ((core.result.Result
+    Std.Usize Error) × Self)
+  schedule_build : Self → Result ((core.result.Result Unit Error) × Self)
+  schedule_copy : Self → Std.Usize → Result ((core.result.Result Unit
+    Error) × Self)
+  publish_from : Self → Std.Usize → Std.Usize → Std.Usize → Result
+    ((core.result.Result Unit Error) × Self)
+  «seal» : Self → Std.Usize → Result ((core.result.Result Unit Error) ×
+    Self)
+
+/-- [rwlog_agenda::CursorStep]
+    Source: 'agenda/src/lib.rs', lines 13:0-17:1
+    Visibility: public -/
+structure CursorStep where
+  row : Std.Usize
+  next : Std.Usize
+  more : Bool
+
 /-- [rwlog_agenda::Lifecycle]
     Source: 'agenda/src/lib.rs', lines 113:0-118:1
     Visibility: public -/
@@ -132,7 +171,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
-    Source: 'agenda/src/completion.rs', lines 87:0-90:1
+    Source: 'agenda/src/completion.rs', lines 219:0-222:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ComponentError where
@@ -140,7 +179,7 @@ inductive completion.ComponentError where
 | Capacity : completion.ComponentError
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
-    Source: 'agenda/src/completion.rs', lines 94:0-102:1
+    Source: 'agenda/src/completion.rs', lines 226:0-234:1
     Visibility: public -/
 structure completion.ComponentGraph (Self : Type _) where
   quiet_dependencies : Self → Std.Usize → Result (core.result.Result
@@ -154,7 +193,7 @@ structure completion.ComponentGraph (Self : Type _) where
     (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_agenda::completion::ComponentProbe]
-    Source: 'agenda/src/completion.rs', lines 104:0-109:1
+    Source: 'agenda/src/completion.rs', lines 236:0-241:1
     Visibility: public -/
 structure completion.ComponentProbe where
   root : Std.Usize
@@ -163,7 +202,7 @@ structure completion.ComponentProbe where
   dirty : Bool
 
 /-- [rwlog_agenda::completion::ProbeResult]
-    Source: 'agenda/src/completion.rs', lines 111:0-116:1
+    Source: 'agenda/src/completion.rs', lines 243:0-248:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ProbeResult where
@@ -186,14 +225,6 @@ inductive delivery.DeliveryError where
 structure delivery.DeliveryWork (Self : Type _) where
   consume : Std.Usize → Std.Usize → Result Self
   wake : Std.Usize → Std.Usize → Std.Usize → Result Self
-
-/-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 13:0-17:1
-    Visibility: public -/
-structure CursorStep where
-  row : Std.Usize
-  next : Std.Usize
-  more : Bool
 
 /-- [rwlog_agenda::delivery::Consumed]
     Source: 'agenda/src/delivery.rs', lines 356:0-359:1

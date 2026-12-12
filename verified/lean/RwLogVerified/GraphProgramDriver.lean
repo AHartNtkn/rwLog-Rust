@@ -207,6 +207,7 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
       ∃ roots, valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧
         footprint out.2.1 ≤ footprint state + arenaOf defs + arenaNeeded query ∧
         Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧ CallTargetsAt out.1.1.val ∧
+        CallOffsetsFit out.1.1.val ∧
         ∀ term, DecodesTerms rep out.2.1 term → ∀ sorts,
           (decodePlan out.1.1 out.1.2 roots term sorts).SourceAt ⟨decodeDefs defs, sorts⟩ (decodeExpr query) ⦄ := by
   obtain ⟨terms, slots, workQuery⟩ := queryFits
@@ -218,7 +219,7 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
   let tape : Tape := ⟨nodes, Vec.new Fixup⟩
   have initialCount : tape.nodes.val.length = 1 := by simp [tape, initial, Vec.new]
   have initialAt : TapeAt tape := by
-    refine ⟨?_, ?_, by simp [tape, Vec.new], ?_, ?_⟩
+    refine ⟨?_, ?_, by simp [tape, Vec.new], ?_, ?_, ?_⟩
     · simp [tape, initial, Vec.new]
     · constructor
       · intro i inside
@@ -227,6 +228,8 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
         simp [tape, Vec.new] at inside
     · have start : Postorder [] := by simp [Postorder]
       exact start.snoc (instruction := .Empty) (by simpa [tape, Vec.new] using initial) trivial
+    · intro pc target left right stored
+      cases pc <;> simp [tape, Vec.new, initial] at stored
     · intro pc target left right stored
       cases pc <;> simp [tape, Vec.new, initial] at stored
   step with compile_program_loop_spec adapter valid rep scope footprint correct state definitions defs tape
@@ -252,7 +255,8 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
   refine ⟨roots, validFinal, afterDefs.trans afterQuery, by omega,
     patchedAt.preserves_postorder completeAt.fixups completeAt.ordered,
     patchedAt.preserves_empty completeAt.fixups completeAt.empty,
-    patchedAt.targets_in_bounds completeAt.fixups completeAt.call_sites directoryInBounds, ?_⟩
+    patchedAt.targets_in_bounds completeAt.fixups completeAt.call_sites directoryInBounds,
+    patchedAt.preserves_call_offsets completeAt.fixups completeAt.call_offsets_fit, ?_⟩
   intro term known sorts
   have resolvedDirectory (decl : Name) :
       ((roots.lookup decl).getD 0#usize).val = ((decodeRoots roots).lookup decl).getD 0 := by

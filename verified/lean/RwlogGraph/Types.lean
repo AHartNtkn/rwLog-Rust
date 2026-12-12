@@ -280,7 +280,7 @@ structure constructors.ConstructorIndex (Self : Type _) where
   intern : Self → constructors.Constructor → Result (Std.Usize × Self)
 
 /-- [rwlog_graph::cut_scope::Ports]
-    Source: 'graph/src/cut_scope.rs', lines 62:0-67:1 -/
+    Source: 'graph/src/cut_scope.rs', lines 66:0-71:1 -/
 structure cut_scope.Ports where
   inner_left : Std.Usize
   outer_left : Std.Usize

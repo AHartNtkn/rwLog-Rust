@@ -17,39 +17,85 @@ abbrev Builder := open_calls.Builder
 def tape (original : List Instruction) (state : Builder) : List Instruction :=
   original ++ state.cut.instructions.val
 
-def At (term : Usize → Pat) (M : Interp) (nodes : List Instruction) (pc : Usize)
-    (meaning : Assignment → Prop) : Prop :=
-  ∀ plan, DecodesTape plan term nodes → ∀ depth σ,
+def LeafInstruction : Instruction → Prop
+  | .Empty | .Unit | .Equation _ _ | .Domain _ => True
+  | _ => False
+
+/-- A finite producer uses only non-call instructions whose operands precede
+their parent. The address is therefore a rank for all reachable dependencies. -/
+inductive FiniteAt (nodes : List Instruction) : Nat → Prop where
+  | leaf {pc : Nat} {code : Instruction} (read : nodes[pc]? = some code)
+      (terminal : LeafInstruction code) : FiniteAt nodes pc
+  | choice {pc : Nat} {left right : Usize} (read : nodes[pc]? = some (.Choice left right))
+      (leftPrior : left.val < pc) (rightPrior : right.val < pc)
+      (first : FiniteAt nodes left.val) (second : FiniteAt nodes right.val) : FiniteAt nodes pc
+  | both {pc : Nat} {left right : Usize} (read : nodes[pc]? = some (.Both left right))
+      (leftPrior : left.val < pc) (rightPrior : right.val < pc)
+      (first : FiniteAt nodes left.val) (second : FiniteAt nodes right.val) : FiniteAt nodes pc
+  | hide {pc : Nat} {count body : Usize} (read : nodes[pc]? = some (.Hide count body))
+      (bodyPrior : body.val < pc) (inside : FiniteAt nodes body.val) : FiniteAt nodes pc
+
+theorem FiniteAt.in_bounds {nodes : List Instruction} {pc : Nat} (finite : FiniteAt nodes pc) :
+    pc < nodes.length := by
+  cases finite with
+  | leaf read _ | choice read _ _ _ _ | both read _ _ _ _ | hide read _ _ =>
+    exact (List.getElem?_eq_some_iff.mp read).1
+
+theorem FiniteAt.extend {before after : List Instruction} {pc : Nat}
+    (finite : FiniteAt before pc) (keeps : before <+: after) : FiniteAt after pc := by
+  have retained {index : Nat} {code : Instruction} (read : before[index]? = some code) :
+      after[index]? = some code := by
+    obtain ⟨extra, rfl⟩ := keeps
+    rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp read).1, read]
+  induction finite with
+  | leaf read terminal => exact .leaf (retained read) terminal
+  | choice read l r _ _ first second => exact .choice (retained read) l r first second
+  | both read l r _ _ first second => exact .both (retained read) l r first second
+  | hide read prior _ inside => exact .hide (retained read) prior inside
+
+structure At (term : Usize → Pat) (M : Interp) (nodes : List Instruction) (pc : Usize)
+    (meaning : Assignment → Prop) : Prop where
+  finite : FiniteAt nodes pc.val
+  exact_at : ∀ plan, DecodesTape plan term nodes → ∀ depth σ,
     plan.DerivesWithin M depth pc.val σ ↔ meaning σ
+
+instance {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
+    {meaning : Assignment → Prop} : CoeFun (At term M nodes pc meaning) (fun _ =>
+      ∀ plan, DecodesTape plan term nodes → ∀ depth σ, plan.DerivesWithin M depth pc.val σ ↔ meaning σ) where
+  coe := At.exact_at
 
 theorem At.extend {term : Usize → Pat} {M : Interp} {old next : List Instruction}
     {pc : Usize} {meaning : Assignment → Prop} (atAddress : At term M old pc meaning)
     (keepsTape : old <+: next) : At term M next pc meaning := by
+  refine ⟨atAddress.finite.extend keepsTape, ?_⟩
   intro plan reads
-  apply atAddress plan
+  apply atAddress.exact_at plan
   intro i instruction stored
   obtain ⟨extra, rfl⟩ := keepsTape
   exact reads i instruction ((List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1).trans stored)
 
-private theorem At.congr {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
+theorem At.congr {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
     {first second : Assignment → Prop} (atAddress : At term M nodes pc first)
     (same : ∀ σ, first σ ↔ second σ) : At term M nodes pc second :=
-  fun plan reads depth σ => (atAddress plan reads depth σ).trans (same σ)
+  ⟨atAddress.finite, fun plan reads depth σ => (atAddress plan reads depth σ).trans (same σ)⟩
 
 theorem empty_at {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
     (stored : nodes[pc.val]? = some .Empty) : At term M nodes pc (fun _ => False) := by
+  refine ⟨.leaf stored trivial, ?_⟩
   intro plan reads depth σ
   have empty := reads _ _ stored
   exact ⟨fun seen => by cases seen <;> simp_all [GraphLowering.decodeInstruction], False.elim⟩
 
 theorem unit_at {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
     (stored : nodes[pc.val]? = some .Unit) : At term M nodes pc (fun _ => True) :=
-  fun _plan reads _ _ => ⟨fun _ => trivial, fun _ => .unit (reads _ _ stored)⟩
+  ⟨.leaf stored trivial, fun _plan reads _ _ => ⟨fun _ => trivial, fun _ => .unit (reads _ _ stored)⟩⟩
 
 private theorem choice_at {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc left right : Usize}
     {lhs rhs : Assignment → Prop} (stored : nodes[pc.val]? = some (.Choice left right))
+    (leftPrior : left.val < pc.val) (rightPrior : right.val < pc.val)
     (first : At term M nodes left lhs) (second : At term M nodes right rhs) :
     At term M nodes pc (fun σ => lhs σ ∨ rhs σ) := by
+  refine ⟨.choice stored leftPrior rightPrior first.finite second.finite, ?_⟩
   intro plan reads depth σ
   have instruction := reads _ _ stored
   constructor
@@ -68,8 +114,10 @@ private theorem choice_at {term : Usize → Pat} {M : Interp} {nodes : List Inst
 
 private theorem both_at {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc left right : Usize}
     {lhs rhs : Assignment → Prop} (stored : nodes[pc.val]? = some (.Both left right))
+    (leftPrior : left.val < pc.val) (rightPrior : right.val < pc.val)
     (first : At term M nodes left lhs) (second : At term M nodes right rhs) :
     At term M nodes pc (fun σ => lhs σ ∧ rhs σ) := by
+  refine ⟨.both stored leftPrior rightPrior first.finite second.finite, ?_⟩
   intro plan reads depth σ
   have instruction := reads _ _ stored
   constructor
@@ -84,8 +132,10 @@ private theorem both_at {term : Usize → Pat} {M : Interp} {nodes : List Instru
 
 private theorem hide_at {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc count body : Usize}
     {child : Assignment → Prop} (stored : nodes[pc.val]? = some (.Hide count body))
+    (bodyPrior : body.val < pc.val)
     (inside : At term M nodes body child) :
     At term M nodes pc (fun σ => ∃ localValues : Fin count.val → GTerm, child (σ.enter localValues)) := by
+  refine ⟨.hide stored bodyPrior inside.finite, ?_⟩
   intro plan reads depth σ
   have instruction := reads _ _ stored
   constructor
@@ -122,6 +172,13 @@ private theorem Emitted.at_tape {original : List Instruction} {builder after : B
   have atEnd : address.val = (tape original builder).length := by simp [tape, emits.atEnd, base]
   rw [grown, atEnd, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
   exact ⟨⟨[instruction], rfl⟩, rfl⟩
+
+private theorem Emitted.earlier_of_finite {original : List Instruction} {before after : Builder}
+    {code : Instruction} {address : Usize} {pc : Nat} (emits : Emitted before code address after)
+    (base : before.base.val = original.length) (finite : FiniteAt (tape original before) pc) :
+    pc < address.val := by
+  rw [emits.atEnd, base, ← List.length_append]
+  exact finite.in_bounds
 
 structure Grows (before after : Builder) (bound : Nat) : Prop where
   base : after.base = before.base
@@ -169,21 +226,18 @@ theorem choice_spec {original : List Instruction} {term : Usize → Pat} {M : In
   unfold open_calls.Builder.choice
   by_cases lzero : left = open_calls.EMPTY
   · rw [ite_eq_left lzero, WP.spec_ok]
-    refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
-    dsimp only
+    refine ⟨Grows.same _ _, rvalue.finite, fun plan reads depth σ => ?_⟩
     rw [← lvalue plan reads depth σ, lzero, empty_here empty builder plan reads depth σ, false_or]
     exact rvalue plan reads depth σ
   · rw [ite_eq_right lzero]
     by_cases same : left = right
     · rw [ite_eq_left same, WP.spec_ok]
-      refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
-      dsimp only
+      refine ⟨Grows.same _ _, rvalue.finite, fun plan reads depth σ => ?_⟩
       rw [← lvalue plan reads depth σ, same, ← rvalue plan reads depth σ, or_self]
     · rw [ite_eq_right same]
       by_cases rzero : right = open_calls.EMPTY
       · rw [ite_eq_left rzero, WP.spec_ok]
-        refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
-        dsimp only
+        refine ⟨Grows.same _ _, lvalue.finite, fun plan reads depth σ => ?_⟩
         rw [← rvalue plan reads depth σ, rzero, empty_here empty builder plan reads depth σ, or_false]
         exact lvalue plan reads depth σ
       · rw [ite_eq_right rzero]
@@ -191,7 +245,8 @@ theorem choice_spec {original : List Instruction} {term : Usize → Pat} {M : In
         rintro ⟨address, after⟩ ⟨written, origins, probes⟩
         have ⟨previous, stored⟩ := written.at_tape base
         exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins], probes⟩,
-          choice_at stored (lvalue.extend previous) (rvalue.extend previous)⟩
+          choice_at stored (written.earlier_of_finite base lvalue.finite)
+            (written.earlier_of_finite base rvalue.finite) (lvalue.extend previous) (rvalue.extend previous)⟩
 
 theorem both_spec {original : List Instruction} {term : Usize → Pat} {M : Interp}
     (builder : Builder) (origin left right : Usize) (lhs rhs : Assignment → Prop)
@@ -205,14 +260,12 @@ theorem both_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
   unfold open_calls.Builder.both
   by_cases lzero : left = open_calls.EMPTY
   · rw [ite_eq_left lzero, WP.spec_ok]
-    refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
-    dsimp only
+    refine ⟨Grows.same _ _, (empty_here empty builder).finite, fun plan reads depth σ => ?_⟩
     rw [← lvalue plan reads depth σ, lzero, empty_here empty builder plan reads depth σ, false_and]
   · rw [ite_eq_right lzero]
     by_cases rzero : right = open_calls.EMPTY
     · rw [ite_eq_left rzero, WP.spec_ok]
-      refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
-      dsimp only
+      refine ⟨Grows.same _ _, (empty_here empty builder).finite, fun plan reads depth σ => ?_⟩
       rw [← rvalue plan reads depth σ, rzero, empty_here empty builder plan reads depth σ, and_false]
     · rw [ite_eq_right rzero]
       step with emit_spec builder (.Both left right) room as ⟨address, after, written, origins, probes⟩
@@ -221,7 +274,8 @@ theorem both_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
       have ⟨previous, stored⟩ := written.at_tape base
       refine ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions],
         by simp [appended, origins], probes⟩, ?_⟩
-      exact both_at stored (lvalue.extend previous) (rvalue.extend previous)
+      exact both_at stored (written.earlier_of_finite base lvalue.finite)
+        (written.earlier_of_finite base rvalue.finite) (lvalue.extend previous) (rvalue.extend previous)
 
 theorem hide_spec {original : List Instruction} {term : Usize → Pat} {M : Interp}
     (builder : Builder) (count body : Usize) (child : Assignment → Prop)
@@ -234,7 +288,7 @@ theorem hide_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
   unfold open_calls.Builder.hide
   by_cases zero : body = open_calls.EMPTY
   · rw [ite_eq_left zero, WP.spec_ok]
-    refine ⟨Grows.same _ _, fun plan reads depth σ => ?_⟩
+    refine ⟨Grows.same _ _, (empty_here empty builder).finite, fun plan reads depth σ => ?_⟩
     have refuted (τ : Assignment) : ¬ child τ := by
       rw [← bvalue plan reads depth τ, zero, empty_here empty builder plan reads depth τ]
       simp
@@ -245,7 +299,7 @@ theorem hide_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
     rintro ⟨address, after⟩ ⟨written, origins, probes⟩
     have ⟨previous, stored⟩ := written.at_tape base
     exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins], probes⟩,
-      hide_at stored (bvalue.extend previous)⟩
+      hide_at stored (written.earlier_of_finite base bvalue.finite) (bvalue.extend previous)⟩
 
 structure SplitAt (term : Usize → Pat) (M : Interp) (nodes : List Instruction)
     (graph : Graph) (partition : open_calls.Split) : Prop where
@@ -271,6 +325,7 @@ private theorem terminal_at {term : Usize → Pat} {M : Interp} {nodes : List In
   | empty => exact empty_at stored
   | unit => exact unit_at stored
   | equation left right =>
+    refine ⟨.leaf stored trivial, ?_⟩
     intro plan reads depth σ
     have instruction := reads _ _ stored
     constructor
@@ -282,6 +337,7 @@ private theorem terminal_at {term : Usize → Pat} {M : Interp} {nodes : List In
       | _ => simp_all [GraphLowering.decodeInstruction]
     · exact fun matched => .equation instruction matched
   | domain guard =>
+    refine ⟨.leaf stored trivial, ?_⟩
     intro plan reads depth σ
     have instruction := reads _ _ stored
     constructor
@@ -310,7 +366,9 @@ structure LinksPorts (before after : List Instruction) (root body innerLeft oute
     after[first.val]? = some (.Equation innerLeft outerLeft) ∧
     after[second.val]? = some (.Equation innerRight outerRight) ∧
     after[ports.val]? = some (.Both first second) ∧ after[joined.val]? = some (.Both ports body) ∧
-    after[root.val]? = some (.Hide 2#usize joined)
+    after[root.val]? = some (.Hide 2#usize joined) ∧
+    first.val < ports.val ∧ second.val < ports.val ∧ ports.val < joined.val ∧
+    before.length ≤ joined.val ∧ joined.val < root.val
 
 /-- The live scope linker keeps a callee's two endpoint variables local and
 connects them to the original caller slots, including coincident endpoints. -/
@@ -345,7 +403,7 @@ theorem link_spec (nodes : alloc.vec.Vec Instruction) (innerLeft outerLeft inner
   have finalSize : linked.val.length = four.val.length + 1 := by simp [appendRoot]
   exact ⟨firstRead.1.trans keepsOne, by omega, first, second, pair, inside,
     retained keepsOne firstRead.2, retained keepsTwo secondRead.2, retained keepsThree pairRead.2,
-    retained rootRead.1 insideRead.2, rootRead.2⟩
+    retained rootRead.1 insideRead.2, rootRead.2, by omega, by omega, by omega, by omega, by omega⟩
 
 def throughPorts (left right : Nat) (meaning : Assignment → Prop) (σ : Assignment) : Prop :=
   ∃ χ : Fin 2 → GTerm, (σ.enter χ) 0 = σ left ∧ (σ.enter χ) 1 = σ right ∧ meaning (σ.enter χ)
@@ -357,11 +415,14 @@ theorem LinksPorts.meaning {before after : List Instruction} {root body innerLef
       term innerRight = .var 1 ∧ term outerRight = .var (right + 2))
     (bodyAt : At term M before body meaning) : At term M after root (throughPorts left right meaning) := by
   obtain ⟨il, ol, ir, or⟩ := ports
-  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope⟩ := linked.layout
+  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope,
+    firstPrior, secondPrior, portsPrior, bodyBound, joinedPrior⟩ := linked.layout
   have l := terminal_at (term := term) (M := M) (.equation innerLeft outerLeft) lhs
   have r := terminal_at (term := term) (M := M) (.equation innerRight outerRight) rhs
-  have combined := both_at bothBody (both_at bothPorts l r) (bodyAt.extend linked.keeps)
-  apply (hide_at scope combined).congr
+  have bodyPrior := bodyAt.finite.in_bounds.trans_le bodyBound
+  have combined := both_at bothBody portsPrior bodyPrior
+    (both_at bothPorts firstPrior secondPrior l r) (bodyAt.extend linked.keeps)
+  apply (hide_at scope joinedPrior combined).congr
   intro σ
   simp only [Graph.holds, il, ol, ir, or, Term.bind, throughPorts]
   constructor
@@ -378,7 +439,7 @@ theorem LinksPorts.encoded {before after : List Instruction} {root body innerLef
     (reads : DecodesTape plan term after) (bodyAt : plan.Encoded body.val callee) :
     plan.Encoded root.val (callScope left right callee) := by
   obtain ⟨il, ol, ir, or⟩ := ports
-  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope⟩ := linked.layout
+  obtain ⟨first, second, pair, joined, lhs, rhs, bothPorts, bothBody, scope, _⟩ := linked.layout
   refine .hide (reads _ _ scope) (.both (reads _ _ bothBody)
     (.both (reads _ _ bothPorts) (.equation ?_) (.equation ?_)) bodyAt)
   · simpa only [GraphLowering.decodeInstruction, il, ol] using reads _ _ lhs
@@ -667,15 +728,17 @@ private theorem pure_source_at {term : Usize → Pat} {M : Interp} {graphs : Nat
       | call read => simp [read, CallFree] at noCalls
       | choice leftPrior rightPrior read =>
         rw [read] at noCalls ⊢
-        exact choice_at localRead (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
+        exact choice_at localRead (exactIndex.symm ▸ leftPrior) (exactIndex.symm ▸ rightPrior)
+          (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
           (previous _ rightPrior _ rfl (rightPrior.trans inTape) noCalls.2)
       | both leftPrior rightPrior read =>
         rw [read] at noCalls ⊢
-        exact both_at localRead (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
+        exact both_at localRead (exactIndex.symm ▸ leftPrior) (exactIndex.symm ▸ rightPrior)
+          (previous _ leftPrior _ rfl (leftPrior.trans inTape) noCalls.1)
           (previous _ rightPrior _ rfl (rightPrior.trans inTape) noCalls.2)
       | hide bodyPrior read =>
         rw [read] at noCalls ⊢
-        exact hide_at localRead (previous _ bodyPrior _ rfl (bodyPrior.trans inTape) noCalls)
+        exact hide_at localRead (exactIndex.symm ▸ bodyPrior) (previous _ bodyPrior _ rfl (bodyPrior.trans inTape) noCalls)
   exact known address.val address rfl inside free
 
 theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph} {original nodes : List Instruction}

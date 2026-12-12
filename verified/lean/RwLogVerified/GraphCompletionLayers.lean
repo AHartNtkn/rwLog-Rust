@@ -144,7 +144,9 @@ private theorem lift_variant_spec (nodes : alloc.vec.Vec Instruction) (term : Us
     subst body
     rw [WP.spec_ok]
     refine ⟨List.prefix_refl _, by omega, ?_⟩
-    intro meaning known plan reads depth σ
+    intro meaning known
+    refine ⟨empty.finite, ?_⟩
+    intro plan reads depth σ
     refine ⟨fun found => ((empty plan reads depth σ).mp found).elim, ?_⟩
     rintro ⟨χ, _, _, witness⟩
     exact ((empty plan reads depth _).mp ((known plan reads depth _).mpr witness)).elim
@@ -202,9 +204,9 @@ theorem lift_split_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pa
       SplitAt term M after (callScope left right g) ⟨all, clean, openPart⟩ := by
     have upper := (allLifted _ known.all).extend (prefixTwo.trans keep)
     have finite := (cleanLifted _ known.withoutCalls).extend keep
-    exact ⟨fun plan reads depth σ => (upper plan reads depth σ).trans (through_ports_holds M ⊤ left right g σ),
-      fun plan reads depth σ => (finite plan reads depth σ).trans (through_ports_holds M ⊥ left right g σ),
-      fun plan reads depth σ => (marked plan reads depth σ).trans (through_ports_possible M left right g σ)⟩
+    exact ⟨upper.congr (through_ports_holds M ⊤ left right g),
+      finite.congr (through_ports_holds M ⊥ left right g),
+      marked.congr (through_ports_possible M left right g)⟩
   split
   · rename_i equal
     have marked := allLifted (Possible M g) (by simpa only [equal] using known.withCall)
@@ -814,6 +816,16 @@ def RecordedLayer (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph) (
       ∃ partition, after.previous.val[root.val]? = some partition ∧
         probe.without_calls = partition.without_calls ∧ probe.with_call = partition.with_call ∧
         SplitAt term M nodes (graphs root.val) partition
+
+/-- Both addresses passed to the scheduler by a finished layer have finite
+producer dependencies in the real tape, including every reused source cell. -/
+theorem RecordedLayer.ready_producers {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph}
+    {nodes : List Instruction} {index root : Usize} {count : Nat}
+    {before after : open_calls.CompletionLayers} {probe : open_calls.CompletionProbe}
+    (ready : RecordedLayer term M graphs nodes index root count before after (.Ready probe)) :
+    FiniteAt nodes probe.with_call.val ∧ FiniteAt nodes probe.without_calls.val := by
+  obtain ⟨_, _, _, partition, _, retained, upper, exactAt⟩ := ready
+  exact ⟨upper.symm ▸ exactAt.withCall.finite, retained.symm ▸ exactAt.withoutCalls.finite⟩
 
 private theorem append_known {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {graphs : Nat → Graph}
     {known : List open_calls.Split} {split : open_calls.Split} (before : KnownSplits term M nodes graphs known)
