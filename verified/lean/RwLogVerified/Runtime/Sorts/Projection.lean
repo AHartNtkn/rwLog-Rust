@@ -849,4 +849,86 @@ theorem step_mixed_exact {I D : Type} (storage : grouping.GroupIndex I) (view : 
       rw [← atSlot, ← atSort, ← sound term input raw column read]
       exact guards _ (List.mem_map.mpr ⟨term, input, rfl⟩)
 
+def CheckHandoff {Index : Type} (empty : Index → Prop) (cursor : filter.Cursor)
+    (checked : filter.CheckedRow) (progress : reduction.ReductionProgress Index) : Prop :=
+  match checked with
+  | .Pending => progress = .Pending (.Check cursor)
+  | .Refuted => progress = .Refuted
+  | .Retain => progress = .Retain
+  | .Visible => progress = .Visible (Vec.new Usize)
+  | .Project => ∃ index project, empty index ∧ projection.begin index = .ok project ∧
+      progress = .Pending (.Project project)
+
+def projectionHandoff {Index : Type} (project : State Index)
+    (checked : projection.ProjectStep) : reduction.ReductionProgress Index :=
+  match checked with
+  | .Pending => .Pending (.Project project)
+  | .KeepOriginal => .Retain
+  | .Projected => .Visible project.kept
+  | .Empty => .Refuted
+
+/-- The live reducer hands the checked guard slice to a fresh projection.
+A finished projection yields that same cursor's retained guards. -/
+theorem reduction_step_spec {Buffer Error Poll Index Decoder : Type}
+    (buffer : filter.GuardBuffer Buffer) (conversion : core.convert.From Error grouping.GroupingError)
+    (nativePoll : filter.GuardPoll Poll Error) (storage : grouping.GroupIndex Index)
+    (initial : core.default.Default Index) (nativeDecoder : projection.UnaryGuard Decoder)
+    (phase : reduction.ReductionPhase Index) (guards : Vec Usize) (poll : Poll) (decoder : Decoder)
+    (width visible : Usize) (members : Slice (Vec Bool)) (states : Usize)
+    (checkModel : core.result.Result filter.CheckedRow Error × filter.Cursor × Vec Usize × Poll → Prop)
+    (projectModel : Answer × State Index → Prop) (empty : Index → Prop)
+    (check : ∀ cursor, phase = .Check cursor →
+      filter.check_row buffer nativePoll cursor guards poll width visible ⦃ checkModel ⦄)
+    (project : ∀ cursor, phase = .Project cursor →
+      projection.step storage nativeDecoder cursor decoder guards.deref width visible members states ⦃ projectModel ⦄)
+    (fresh : initial.default ⦃ empty ⦄)
+    (convertError : ∀ invalid, conversion.from invalid ⦃ _ => True ⦄) :
+    reduction.step buffer conversion nativePoll storage initial nativeDecoder phase guards poll decoder
+      (width, visible) (members, states) ⦃ (result, retained, afterPoll) =>
+      ∀ progress, result = .Ok progress →
+        match phase with
+        | .Check _ => ∃ status cursor, checkModel (.Ok status, cursor, retained, afterPoll) ∧
+            CheckHandoff empty cursor status progress
+        | .Project _ => ∃ status next, projectModel (.Ok status, next) ∧
+            retained = guards ∧ afterPoll = poll ∧ progress = projectionHandoff next status ⦄ := by
+  unfold reduction.step
+  cases phase with
+  | Check cursor =>
+    step with check cursor rfl as ⟨result, next, retained, afterPoll, checked⟩
+    cases result with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok status =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      cases status with
+      | Pending | Refuted | Retain | Visible =>
+        apply (WP.spec_ok _).mpr
+        intro progress returned
+        cases returned
+        exact ⟨_, next, checked, rfl⟩
+      | Project =>
+        step with fresh as ⟨index, newIndex⟩
+        unfold projection.begin
+        simp only [Std.bind_ok, WP.spec_ok]
+        intro progress returned
+        cases returned
+        exact ⟨.Project, next, checked, index, _, newIndex, rfl, rfl⟩
+  | Project cursor =>
+    step with project cursor rfl as ⟨result, next, interpreted⟩
+    cases result with
+    | Err invalid =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+      have converted : (do let code ← conversion.from invalid; ok (core.result.Result.Err code)) ⦃
+          out => ∃ code, out = (.Err code : core.result.Result (reduction.ReductionProgress Index) Error) ⦄ := by
+        step with convertError invalid as ⟨code⟩
+        exact ⟨code, rfl⟩
+      step with converted as ⟨outcome, code, failed⟩
+      simp [failed]
+    | Ok status =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      cases status <;> apply (WP.spec_ok _).mpr <;> intro progress returned <;>
+        cases returned <;> exact ⟨_, next, interpreted, rfl, rfl, rfl⟩
+
 end RwLogVerified.Runtime.Sorts.Projection

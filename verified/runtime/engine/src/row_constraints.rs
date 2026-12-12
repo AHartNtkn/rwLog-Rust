@@ -4,20 +4,18 @@ use std::collections::HashMap;
 
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
-use rwlog_sorts::filter::{self, CheckedRow, Cursor, GuardPoll, GuardStep, VecGuards};
+use rwlog_sorts::filter::{Cursor, GuardPoll, GuardStep, VecGuards};
 use rwlog_sorts::grouping::GroupingError;
-use rwlog_sorts::projection::{self, ProjectStep, Projection, UnaryGuard};
+use rwlog_sorts::projection::{self, UnaryGuard};
+use rwlog_sorts::reduction::{self, ReductionPhase, ReductionProgress};
 use rwlog_term::{unary_local, TermId};
 
 use crate::validation::{ConstraintError, ConstraintJob, GroundStates, PreparedSorts};
 
 pub(crate) struct RowReduction {
-    phase: Phase,
-}
-
-enum Phase {
-    Check(Check),
-    Project(Project),
+    row: Answer,
+    phase: ReductionPhase<HashMap<usize, usize>>,
+    current: Option<ConstraintJob>,
 }
 
 pub(crate) enum ReductionStep {
@@ -25,15 +23,13 @@ pub(crate) enum ReductionStep {
     Ready(Option<Answer>),
 }
 
-struct Check {
-    row: Answer,
-    cursor: Cursor,
-    current: Option<ConstraintJob>,
-}
-
-struct Project {
-    row: Answer,
-    projection: Projection<HashMap<usize, usize>>,
+impl From<GroupingError> for ConstraintError {
+    fn from(error: GroupingError) -> Self {
+        match error {
+            GroupingError::Invalid => Self::Malformed,
+            GroupingError::Capacity => Self::Capacity,
+        }
+    }
 }
 
 struct GuardDecoder<'a> {
@@ -76,29 +72,13 @@ impl GuardPoll<ConstraintError> for GuardCheck<'_> {
 impl RowReduction {
     pub(crate) fn new(row: Answer) -> Self {
         Self {
-            phase: Phase::Check(Check {
-                row,
-                cursor: Cursor::default(),
-                current: None,
-            }),
+            row,
+            phase: ReductionPhase::Check(Cursor::default()),
+            current: None,
         }
     }
 
     pub(crate) fn step(
-        self,
-        sorts: &PreparedSorts,
-        arena: &Arena,
-        states: &mut GroundStates,
-    ) -> Result<ReductionStep, ConstraintError> {
-        match self.phase {
-            Phase::Check(check) => check.step(sorts, arena, states),
-            Phase::Project(project) => project.step(sorts, arena),
-        }
-    }
-}
-
-impl Check {
-    fn step(
         mut self,
         sorts: &PreparedSorts,
         arena: &Arena,
@@ -110,63 +90,23 @@ impl Check {
             current: &mut self.current,
             states,
         };
-        match filter::check_row::<VecGuards, _, _>(
-            &mut self.cursor,
+        match reduction::step::<VecGuards, _, _, _, _>(
+            self.phase,
             &mut self.row.constraints,
             &mut poll,
-            self.row.width,
-            self.row.visible_width,
-        )? {
-            CheckedRow::Pending => Ok(ReductionStep::Pending(RowReduction {
-                phase: Phase::Check(self),
-            })),
-            CheckedRow::Refuted => Ok(ReductionStep::Ready(None)),
-            CheckedRow::Retain => Ok(ReductionStep::Ready(Some(self.row))),
-            CheckedRow::Visible => Ok(ReductionStep::Ready(Some(
-                self.row.project_visible(Vec::new()),
-            ))),
-            CheckedRow::Project => Ok(ReductionStep::Pending(RowReduction {
-                phase: Phase::Project(Project::new(self.row)),
-            })),
-        }
-    }
-}
-
-impl Project {
-    fn new(row: Answer) -> Self {
-        Self {
-            row,
-            projection: projection::begin(HashMap::new()),
-        }
-    }
-
-    fn step(
-        mut self,
-        sorts: &PreparedSorts,
-        arena: &Arena,
-    ) -> Result<ReductionStep, ConstraintError> {
-        let (members, states) = sorts.membership_table();
-        match projection::step(
-            &mut self.projection,
             &GuardDecoder { sorts, arena },
-            &self.row.constraints,
-            self.row.width,
-            self.row.visible_width,
-            members,
-            states,
-        )
-        .map_err(|error| match error {
-            GroupingError::Invalid => ConstraintError::Malformed,
-            GroupingError::Capacity => ConstraintError::Capacity,
-        })? {
-            ProjectStep::Pending => Ok(ReductionStep::Pending(RowReduction {
-                phase: Phase::Project(self),
-            })),
-            ProjectStep::KeepOriginal => Ok(ReductionStep::Ready(Some(self.row))),
-            ProjectStep::Projected => Ok(ReductionStep::Ready(Some(
-                self.row.project_visible(self.projection.kept),
-            ))),
-            ProjectStep::Empty => Ok(ReductionStep::Ready(None)),
+            (self.row.width, self.row.visible_width),
+            sorts.membership_table(),
+        )? {
+            ReductionProgress::Pending(phase) => {
+                self.phase = phase;
+                Ok(ReductionStep::Pending(self))
+            }
+            ReductionProgress::Refuted => Ok(ReductionStep::Ready(None)),
+            ReductionProgress::Retain => Ok(ReductionStep::Ready(Some(self.row))),
+            ReductionProgress::Visible(guards) => {
+                Ok(ReductionStep::Ready(Some(self.row.project_visible(guards))))
+            }
         }
     }
 }

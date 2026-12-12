@@ -196,6 +196,26 @@ inductive projection.ProjectStep where
 | Projected : projection.ProjectStep
 | Empty : projection.ProjectStep
 
+/-- [rwlog_sorts::reduction::ReductionPhase]
+    Source: 'sorts/src/reduction.rs', lines 7:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reduction.ReductionPhase (Index : Type _) where
+| Check : filter.Cursor → reduction.ReductionPhase Index
+| Project : projection.Projection Index → reduction.ReductionPhase Index
+
+/-- [rwlog_sorts::reduction::ReductionProgress]
+    Source: 'sorts/src/reduction.rs', lines 12:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reduction.ReductionProgress (Index : Type _) where
+| Pending :
+  reduction.ReductionPhase Index →
+  reduction.ReductionProgress Index
+| Retain : reduction.ReductionProgress Index
+| Visible : alloc.vec.Vec Std.Usize → reduction.ReductionProgress Index
+| Refuted : reduction.ReductionProgress Index
+
 /-- [rwlog_sorts::sort_automata::Shape]
     Source: 'sorts/src/sort_automata.rs', lines 9:0-13:1
     Visibility: public -/

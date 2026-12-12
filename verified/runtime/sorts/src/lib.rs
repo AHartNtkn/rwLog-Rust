@@ -4,6 +4,7 @@ pub mod filter;
 pub mod grouping;
 pub mod guard;
 pub mod projection;
+pub mod reduction;
 
 pub mod sort_automata;
 pub mod sort_decision;

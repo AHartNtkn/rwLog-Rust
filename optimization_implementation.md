@@ -186,6 +186,9 @@ whether to keep the width, shrink an empty guard buffer, or run projection.
 compacted row because the new guard vector is an ordered subsequence.
 `project_visible_exact` transfers the resulting guard meaning through the
 native write of the smaller row.
+`reduction_step_spec` checks the shared Rust reducer's phase dispatch.
+It ties the compacted buffer to the initial projection and carries the
+projection cursor's exact output guards to the visible row operation.
 The primitive term scan preserves its captured variable scope across
 arena appends. Each pending step decreases the remaining frontier work
 and the work for descriptors the scan has yet to visit.

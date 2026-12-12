@@ -528,6 +528,85 @@ def projection.step
                 grouping.GroupingError) residual
             ok (r1, { project with groups := v, index := t })
 
+/-- [rwlog_sorts::reduction::step]:
+    Source: 'sorts/src/reduction.rs', lines 20:0-68:1
+    Visibility: public -/
+def reduction.step
+  {Buffer : Type _} {Error : Type _} {Poll : Type _} {Index : Type _} {Decoder
+  : Type _} (filterGuardBufferInst : filter.GuardBuffer Buffer)
+  (coreconvertFromErrorGroupingErrorInst : core.convert.From Error
+  grouping.GroupingError) (filterGuardPollInst : filter.GuardPoll Poll Error)
+  (groupingGroupIndexInst : grouping.GroupIndex Index) (coredefaultDefaultInst
+  : core.default.Default Index) (projectionUnaryGuardInst :
+  projection.UnaryGuard Decoder) (phase : reduction.ReductionPhase Index)
+  (guards : alloc.vec.Vec Std.Usize) (poll : Poll) (decoder : Decoder)
+  (scope : (Std.Usize × Std.Usize))
+  (membership : ((Slice (alloc.vec.Vec Bool)) × Std.Usize)) :
+  Result ((core.result.Result (reduction.ReductionProgress Index) Error) ×
+    (alloc.vec.Vec Std.Usize) × Poll)
+  := do
+  let (members, states) := membership
+  let (width, visible) := scope
+  match phase with
+  | reduction.ReductionPhase.Check cursor =>
+    let (r, cursor1, guards1, poll1) ←
+      filter.check_row filterGuardBufferInst filterGuardPollInst cursor guards
+        poll width visible
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | filter.CheckedRow.Pending =>
+        ok (core.result.Result.Ok (reduction.ReductionProgress.Pending
+          (reduction.ReductionPhase.Check cursor1)), guards1, poll1)
+      | filter.CheckedRow.Refuted =>
+        ok (core.result.Result.Ok reduction.ReductionProgress.Refuted, guards1,
+          poll1)
+      | filter.CheckedRow.Retain =>
+        ok (core.result.Result.Ok reduction.ReductionProgress.Retain, guards1,
+          poll1)
+      | filter.CheckedRow.Visible =>
+        ok (core.result.Result.Ok (reduction.ReductionProgress.Visible
+          (alloc.vec.Vec.new Std.Usize)), guards1, poll1)
+      | filter.CheckedRow.Project =>
+        let t ← coredefaultDefaultInst.default
+        let p ← projection.begin t
+        ok (core.result.Result.Ok (reduction.ReductionProgress.Pending
+          (reduction.ReductionPhase.Project p)), guards1, poll1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (reduction.ReductionProgress Index) (core.convert.FromSame Error)
+          residual
+      ok (r1, guards1, poll1)
+  | reduction.ReductionPhase.Project project =>
+    let s := alloc.vec.Vec.deref guards
+    let (r, project1) ←
+      projection.step groupingGroupIndexInst projectionUnaryGuardInst project
+        decoder s width visible members states
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | projection.ProjectStep.Pending =>
+        ok (core.result.Result.Ok (reduction.ReductionProgress.Pending
+          (reduction.ReductionPhase.Project project1)), guards, poll)
+      | projection.ProjectStep.KeepOriginal =>
+        ok (core.result.Result.Ok reduction.ReductionProgress.Retain, guards,
+          poll)
+      | projection.ProjectStep.Projected =>
+        ok (core.result.Result.Ok (reduction.ReductionProgress.Visible
+          project1.kept), guards, poll)
+      | projection.ProjectStep.Empty =>
+        ok (core.result.Result.Ok reduction.ReductionProgress.Refuted, guards,
+          poll)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (reduction.ReductionProgress Index)
+          coreconvertFromErrorGroupingErrorInst residual
+      ok (r1, guards, poll)
+
 /-- [rwlog_sorts::sort_automata::symbol_position]: loop body 0:
     Source: 'sorts/src/sort_automata.rs', lines 41:4-46:5 -/
 @[rust_loop_body]

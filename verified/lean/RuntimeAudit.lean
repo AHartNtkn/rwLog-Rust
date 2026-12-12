@@ -672,6 +672,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Sorts.Filter.check_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Filter.check_row_spec
 
+/-- info: 'RwLogVerified.Runtime.Sorts.Projection.reduction_step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.reduction_step_spec
+
 /-- info: 'RwLogVerified.RuntimePublication.native_key_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.native_key_denotation
 
