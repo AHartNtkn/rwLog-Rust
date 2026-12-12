@@ -540,96 +540,188 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
           rfl
     | _ => simp_all
 
-private def LastEntry (entries : Slice family.ClaimEntry) (index : Nat) (last : Option Usize) : Prop :=
-  (index = 0 ∧ last = none) ∨
-    ∃ prev entry, prev + 1 = index ∧ entries.val[prev]? = some entry ∧ last = some entry.instruction
+private def TableChecked (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
+  ∀ {snapshot}, claim.table = some snapshot → table.check scope snapshot = .ok true
 
-private theorem checked_loop {scope : ground.Scope} {tape : source.SourceTape}
+private def EntriesChecked (scope : ground.Scope) (claim : family.FamilyClaim) (limit : Nat) : Prop :=
+  ∀ {index : Usize} {entry}, index.val < limit → claim.entries.val[index.val]? = some entry →
+    family.entry_valid scope claim index entry = .ok true
+
+private def LastRoot (scope : ground.Scope) (claim : family.FamilyClaim) : Prop :=
+  ∃ (index : Usize) (entry : family.ClaimEntry), index.val + 1 = claim.entries.val.length ∧
+    claim.entries.val[index.val]? = some entry ∧ entry.instruction = scope.input.root
+
+/-- Checks that have already succeeded for a fixed source and immutable claim. -/
+def CheckedPrefix (scope : ground.Scope) (claim : family.FamilyClaim) : family.CheckState → Prop
+  | .Table | .Rejected => True
+  | .Entries index => index.val < claim.entries.val.length ∧ TableChecked scope claim ∧
+      EntriesChecked scope claim index.val
+  | .Accepted => TableChecked scope claim ∧ EntriesChecked scope claim claim.entries.val.length ∧
+      LastRoot scope claim
+
+theorem checked_table {scope : ground.Scope} {claim : family.FamilyClaim} {snapshot : table.TableClaim}
+    (accepted : CheckedPrefix scope claim .Accepted) (held : claim.table = some snapshot) :
+    table.check scope snapshot = .ok true := accepted.1 held
+
+private theorem extend_entries {scope : ground.Scope} {claim : family.FamilyClaim}
+    {index : Usize} {entry : family.ClaimEntry} (prior : EntriesChecked scope claim index.val)
+    (read : claim.entries.val[index.val]? = some entry)
+    (checked : family.entry_valid scope claim index entry = .ok true) :
+    EntriesChecked scope claim (index.val + 1) := by
+  intro earlier value before stored
+  by_cases previous : earlier.val < index.val
+  · exact prior previous stored
+  · have same : earlier = index := UScalar.eq_of_val_eq (by omega)
+    subst earlier
+    have sameEntry := Option.some.inj (stored.symm.trans read)
+    subst value
+    exact checked
+
+private theorem check_step_preserves {scope : ground.Scope} {claim : family.FamilyClaim}
+    {state after : family.CheckState} (prior : CheckedPrefix scope claim state)
+    (ran : family.check_step scope claim state = .ok after) : CheckedPrefix scope claim after := by
+  have rejected (done : (.ok .Rejected : Result family.CheckState) = .ok after) :
+      CheckedPrefix scope claim after := by
+    obtain rfl := (Result.ok_injective done).symm
+    trivial
+  cases state with
+  | Table =>
+    by_cases empty : claim.entries.val.length = 0
+    · apply rejected
+      simpa [family.check_step, alloc.vec.Vec.is_empty, empty] using ran
+    · simp only [family.check_step, alloc.vec.Vec.is_empty, empty, decide_false, bind_ok,
+        Bool.false_eq_true, ite_false] at ran
+      have first (checked : TableChecked scope claim)
+          (done : (.ok (.Entries 0#usize) : Result family.CheckState) = .ok after) :
+          CheckedPrefix scope claim after := by
+        obtain rfl := (Result.ok_injective done).symm
+        exact ⟨Nat.pos_of_ne_zero empty, checked, fun before => (Nat.not_lt_zero _ before).elim⟩
+      split at ran
+      · exact rejected ran
+      · cases held : claim.table with
+        | none => exact first (by simp [TableChecked, held]) (by simpa only [held] using ran)
+        | some snapshot =>
+          simp only [held] at ran
+          obtain ⟨valid, checked, returned⟩ := returnedBind ran
+          cases valid with
+          | false => exact rejected (by simpa using returned)
+          | true =>
+            apply first ?_ (by simpa using returned)
+            intro selected seen
+            have same := Option.some.inj (held.symm.trans seen)
+            subst selected
+            exact checked
+  | Entries index =>
+    obtain ⟨inside, tableAt, entriesAt⟩ := prior
+    simp only [family.check_step, read_vec, bind_ok] at ran
+    cases read : claim.entries.val[index.val]? with
+    | none => exact rejected (by simpa only [read] using ran)
+    | some entry =>
+      simp only [read] at ran
+      obtain ⟨valid, checked, rest⟩ := returnedBind ran
+      cases valid with
+      | false => exact rejected (by simpa using rest)
+      | true =>
+        simp only [ite_true] at rest
+        obtain ⟨next, moved, returned⟩ := returnedBind rest
+        have advance := UScalar.add_equiv index 1#usize
+        rw [moved] at advance
+        have one : next.val = index.val + 1 := advance.2.1
+        have extended : EntriesChecked scope claim (index.val + 1) := extend_entries entriesAt read checked
+        by_cases last : next = claim.entries.len
+        · have all : index.val + 1 = claim.entries.val.length := by rw [← one, last]; rfl
+          by_cases root : entry.instruction = scope.input.root
+          · have reached : family.CheckState.Accepted = after := Result.ok_injective
+                (by simpa [last, root] using returned)
+            subst after
+            exact ⟨tableAt, all ▸ extended, index, entry, all, read, root⟩
+          · exact rejected (by simpa [last, root] using returned)
+        · have mismatch : next.val ≠ claim.entries.val.length := fun same => last (UScalar.eq_of_val_eq same)
+          have reached : family.CheckState.Entries next = after := Result.ok_injective
+              (by simpa [last] using returned)
+          subst after
+          exact ⟨by omega, tableAt, one.symm ▸ extended⟩
+  | Accepted => exact (Result.ok_injective ran) ▸ prior
+  | Rejected => exact (Result.ok_injective ran) ▸ prior
+
+/-- Each budgeted call preserves the certified portion of its claim. -/
+theorem check_preserves {scope : ground.Scope} {claim : family.FamilyClaim}
+    {state after : family.CheckState} {work : Usize} (prior : CheckedPrefix scope claim state)
+    (ran : family.check scope claim state work = .ok after) : CheckedPrefix scope claim after := by
+  unfold family.check at ran
+  generalize sized : work.val = remaining
+  induction remaining using Nat.strong_induction_on generalizing state work with
+  | h remaining ih =>
+    unfold family.check_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨event, tick, rest⟩ := returnedBind ran
+    unfold family.check_loop.body at tick
+    dsimp only at tick
+    split at tick
+    · obtain ⟨budget, spent, sequence⟩ := returnedBind tick
+      obtain ⟨next, ranStep, returned⟩ := returnedBind sequence
+      have nextAt := check_step_preserves prior ranStep
+      have decrement := UScalar.sub_equiv work 1#usize
+      rw [spent, Result.match.ok] at decrement
+      have consumed : work.val = budget.val + 1 := decrement.2.1
+      have less : budget.val < remaining := by omega
+      cases next with
+      | Table | Entries _ =>
+        obtain rfl := (Result.ok_injective returned).symm
+        exact ih budget.val less nextAt (by simpa only [family.check_loop] using rest) rfl
+      | Accepted | Rejected =>
+        obtain rfl := (Result.ok_injective returned).symm
+        exact (Result.ok_injective rest) ▸ nextAt
+    · obtain rfl := (Result.ok_injective tick).symm
+      exact (Result.ok_injective rest) ▸ prior
+
+private theorem accepted_entries {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
-    (root : scope.input.root = tape.root) (claim : family.FamilyClaim)
-    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true) (index : Usize)
-    (last : Option Usize) (inside : index.val ≤ claim.entries.val.length)
-    (prior : AgreeBefore tape raw spell claim.table claim.entries.deref index.val)
-    (priorKeys : KeyedBefore spell claim.table claim.entries.deref index.val)
-    (priorEmpty : EmptyBefore spell claim.table claim.entries.val index.val)
-    (lastAt : LastEntry claim.entries.deref index.val last)
-    (accepted : family.circuit_valid_loop scope.input.terms scope.input.instructions scope.input.guards scope.input.bodies
-      scope.input.root scope.sorts claim.entries claim.table claim.entries index last = .ok true) :
-    ∃ final, final + 1 = claim.entries.val.length ∧
-      pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
-      EmptyBefore spell claim.table claim.entries.val claim.entries.val.length := by
-  generalize remaining : claim.entries.val.length - index.val = rank
-  induction rank using Nat.strong_induction_on generalizing index last with
-  | h rank ih =>
-    unfold family.circuit_valid_loop at accepted
-    rw [loop.eq_1] at accepted
-    simp only [family.circuit_valid_loop.body, read_vec, bind_ok] at accepted
-    cases read : claim.entries.val[index.val]? with
-    | none =>
-      have atEnd := List.getElem?_eq_none_iff.mp read
-      rcases lastAt with ⟨_, rfl⟩ | ⟨prev, entry, next, recorded, rfl⟩
-      · simp [read] at accepted
-      · have foundRoot : entry.instruction = scope.input.root := by simpa [read] using accepted
-        have exactPairs := prior (by omega : prev < index.val) recorded
-          (by rw [foundRoot, root]; exact sourceAt.queryAt)
-        rw [Runtime.Term.deref_list] at exactPairs
-        have full : index.val = claim.entries.val.length := by omega
-        exact ⟨prev, by omega, exactPairs, full ▸ priorEmpty⟩
-    | some entry =>
-      simp only [read, Std.bind_assoc] at accepted
-      obtain ⟨valid, tested, next⟩ := returnedBind accepted
-      cases valid with
-      | false => simp at next
-      | true =>
-        simp only [ite_true, Std.bind_assoc, bind_ok] at next
-        obtain ⟨cursor, increased, stepped⟩ := returnedBind next
-        have advance := UScalar.add_equiv index 1#usize
-        rw [increased] at advance
-        have plusOne : cursor.val = index.val + 1 := advance.2.1
-        have existsEntry : index.val < claim.entries.val.length := by
-          by_contra h
-          rw [List.getElem?_eq_none_iff.mpr (by omega)] at read
-          contradiction
-        obtain ⟨source, metadata, emptiness⟩ := entry_receipts tested
-        have keyed : KeyedBefore spell claim.table claim.entries.deref cursor.val := by
-          intro prev value before atEntry
-          by_cases earlier : prev < index.val
-          · exact priorKeys earlier atEntry
-          · have equal : prev = index.val := by omega
-            subst prev
-            rw [Runtime.Term.deref_list] at atEntry
-            have same := Option.some.inj (atEntry.symm.trans read)
-            subst value
-            exact entry_keys (by rwa [Runtime.Term.deref_list]) metadata priorKeys
-        have empty : EmptyBefore spell claim.table claim.entries.val cursor.val := by
-          intro prev value before atEntry bit
-          by_cases earlier : prev < index.val
-          · exact priorEmpty earlier atEntry bit
-          · have equal : prev = index.val := by omega
-            subst prev
-            have same := Option.some.inj (atEntry.symm.trans read)
-            subst value
-            exact empty_accepted priorEmpty read (bit ▸ emptiness)
-        have agrees : AgreeBefore tape raw spell claim.table claim.entries.deref cursor.val := by
-          intro prev value expression before atEntry typed
-          by_cases earlier : prev < index.val
-          · exact prior earlier atEntry typed
-          · have equal : prev = index.val := by omega
-            subst prev
-            rw [Runtime.Term.deref_list] at atEntry
-            have same := Option.some.inj (atEntry.symm.trans read)
-            subst value
-            cases entry
-            exact entry_exact sourceAt groundAt bodies rfl tableAt
-              (by rwa [Runtime.Term.deref_list]) typed source metadata priorKeys priorEmpty prior
-        have endAt : LastEntry claim.entries.deref cursor.val (some entry.instruction) :=
-          .inr ⟨index.val, entry, plusOne.symm, by rwa [Runtime.Term.deref_list], rfl⟩
-        apply ih (claim.entries.val.length - cursor.val) (by omega) cursor (some entry.instruction)
-          (by omega) agrees keyed empty endAt ?_ rfl
-        simpa only [family.circuit_valid_loop, family.circuit_valid_loop.body, read_vec, bind_ok] using stepped
+    {claim : family.FamilyClaim} (tableAt : TableChecked scope claim)
+    (tested : EntriesChecked scope claim claim.entries.val.length) (limit : Nat)
+    (inside : limit ≤ claim.entries.val.length) :
+    AgreeBefore tape raw spell claim.table claim.entries.deref limit ∧
+      KeyedBefore spell claim.table claim.entries.deref limit ∧
+      EmptyBefore spell claim.table claim.entries.val limit := by
+  induction limit with
+  | zero =>
+    exact ⟨fun before => (Nat.not_lt_zero _ before).elim, fun before => (Nat.not_lt_zero _ before).elim,
+      fun before => (Nat.not_lt_zero _ before).elim⟩
+  | succ index ih =>
+    have here : index < claim.entries.val.length := by omega
+    let cursor := Usize.ofNatCore index (here.trans claim.entries.len.hmax)
+    obtain ⟨entry, read⟩ : ∃ entry, claim.entries.val[cursor.val]? = some entry :=
+      ⟨_, List.getElem?_eq_getElem here⟩
+    obtain ⟨prior, known, knownEmpty⟩ := ih (by omega)
+    obtain ⟨source, metadata, emptiness⟩ := entry_receipts (tested (index := cursor) here read)
+    have atEntry : claim.entries.deref.val[cursor.val]? = some entry := by
+      simpa only [Runtime.Term.deref_list] using read
+    have last {earlier : Nat} {value : family.ClaimEntry} (before : earlier < index + 1)
+        (stored : claim.entries.val[earlier]? = some value) :
+        earlier < index ∨ (earlier = index ∧ value = entry) := by
+      by_cases previous : earlier < index
+      · exact .inl previous
+      · have same : earlier = index := by omega
+        subst earlier
+        exact .inr ⟨rfl, Option.some.inj (stored.symm.trans read)⟩
+    refine ⟨?_, ?_, ?_⟩
+    · intro earlier value expression before stored typed
+      rcases last before (by simpa only [Runtime.Term.deref_list] using stored) with earlierAt | ⟨rfl, rfl⟩
+      · exact prior earlierAt stored typed
+      · cases value
+        exact entry_exact sourceAt groundAt bodies rfl (fun _ => tableAt)
+          atEntry typed source metadata known knownEmpty prior
+    · intro earlier value before stored
+      rcases last before (by simpa only [Runtime.Term.deref_list] using stored) with earlierAt | ⟨rfl, rfl⟩
+      · exact known earlierAt stored
+      · exact entry_keys atEntry metadata known
+    · intro earlier value before stored bit
+      rcases last before stored with earlierAt | ⟨rfl, rfl⟩
+      · exact knownEmpty earlierAt stored bit
+      · exact empty_accepted knownEmpty read (bit ▸ emptiness)
 
 /-- The accepted last node is exact for the actual root, and every cached
 zero-width entry denotes an empty relation. -/
@@ -639,41 +731,20 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
     (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (root : scope.input.root = tape.root)
-    (accepted : family.check scope claim = .ok true) :
+    (accepted : CheckedPrefix scope claim .Accepted) :
     ∃ final, final + 1 = claim.entries.val.length ∧
       pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
       ∀ id : Usize, ∃ size, family.publication_size claim id = .ok size ∧
         (size = 1#usize ∨ (size = 0#usize ∧ pairs spell claim.table claim.entries.val id.val = ∅)) := by
-  unfold family.check at accepted
-  have run (valid : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true)
-      (accepted : family.circuit_valid scope claim = .ok true) :
-      ∃ final, final + 1 = claim.entries.val.length ∧
-        pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
-        EmptyBefore spell claim.table claim.entries.val claim.entries.val.length := by
-    unfold family.circuit_valid at accepted
-    dsimp only at accepted
-    split at accepted
-    · simp at accepted
-    · exact checked_loop sourceAt groundAt bodies root claim valid 0#usize none
-        (Nat.zero_le _) (fun h => (Nat.not_lt_zero _ h).elim) (fun h => (Nat.not_lt_zero _ h).elim)
-        (fun h => (Nat.not_lt_zero _ h).elim) (.inl ⟨rfl, rfl⟩) accepted
-  have checkedCircuit : ∃ final, final + 1 = claim.entries.val.length ∧
-      pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) ∧
-      EmptyBefore spell claim.table claim.entries.val claim.entries.val.length := by
-    cases held : claim.table with
-    | none =>
-      have checked := run (by intro snapshot seen; rw [held] at seen; cases seen) (by simpa [held] using accepted)
-      simpa only [held] using checked
-    | some snapshot =>
-      simp only [held] at accepted
-      obtain ⟨good, checked, rest⟩ := returnedBind accepted
-      cases good with
-      | false => simp at rest
-      | true =>
-        have circuit := run (by intro other seen; cases Option.some.inj (held.symm.trans seen); exact checked)
-          (by simpa using rest)
-        simpa only [held] using circuit
-  obtain ⟨final, last, exactPairs, cached⟩ := checkedCircuit
-  exact ⟨final, last, exactPairs, publication_size_checked cached⟩
+  obtain ⟨tableAt, tested, cursor, entry, last, read, instruction⟩ := accepted
+  obtain ⟨agreed, _, cached⟩ := accepted_entries sourceAt groundAt bodies tableAt tested
+    claim.entries.val.length le_rfl
+  have typed : ExprAt tape entry.instruction query := by
+    rw [instruction, root]
+    exact sourceAt.queryAt
+  have exactPairs := agreed (by omega : cursor.val < claim.entries.val.length)
+    (by simpa only [Runtime.Term.deref_list] using read) typed
+  rw [Runtime.Term.deref_list] at exactPairs
+  exact ⟨cursor.val, last, exactPairs, publication_size_checked cached⟩
 
 end RwLogVerified.FamilyCertificate

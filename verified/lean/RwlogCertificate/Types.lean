@@ -625,6 +625,15 @@ inductive ground.Seed where
 | Empty : ground.Seed
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
+/-- [rwlog_certificate::family::CheckState]
+    Source: 'certificate/src/family.rs', lines 270:0-275:1 -/
+@[discriminant isize]
+inductive family.CheckState where
+| Table : family.CheckState
+| Entries : Std.Usize → family.CheckState
+| Accepted : family.CheckState
+| Rejected : family.CheckState
+
 /-- [rwlog_certificate::family_membership::Port]
     Source: 'certificate/src/family_membership.rs', lines 10:0-13:1 -/
 @[discriminant isize]
@@ -1043,13 +1052,27 @@ structure query.PublishedFamily where
   index : Std.Usize
   «end» : Std.Usize
 
+/-- [rwlog_certificate::query::Admission]
+    Source: 'certificate/src/query.rs', lines 23:0-26:1 -/
+structure query.Admission where
+  claim : family.FamilyClaim
+  progress : family.CheckState
+
+/-- [rwlog_certificate::query::Advance]
+    Source: 'certificate/src/query.rs', lines 28:0-31:1
+    Visibility: public -/
+structure query.Advance where
+  report : gate.Advance
+  optimizer_slots : Std.Usize
+
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 23:0-28:1
+    Source: 'certificate/src/query.rs', lines 33:0-39:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query
   declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
   family : Option family.FamilyClaim
   exact : Option query.PublishedFamily
+  admission : Option query.Admission
 
 end rwlog_certificate

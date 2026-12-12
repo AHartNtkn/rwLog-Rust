@@ -266,34 +266,66 @@ fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Claim
     }
 }
 
-/// Validate a source-sized circuit, using one indexed check per operand.
-/// The proposed storage is retained only after successful checking.
-pub(crate) fn check(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
-    let tables_valid = match &claim.table {
-        Some(snapshot) => table::check(scope, snapshot),
-        None => true,
-    };
-    tables_valid && circuit_valid(scope, claim)
+#[derive(Clone, Copy)]
+pub(crate) enum CheckState {
+    Table,
+    Entries(usize),
+    Accepted,
+    Rejected,
 }
 
-fn circuit_valid(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
-    let entries = &claim.entries;
-    if entries.len() > scope.input.instructions.len() {
-        return false;
-    }
-    let mut index = 0;
-    let mut last = None;
-    while let Some(&entry) = entries.get(index) {
-        if !entry_valid(scope, claim, index, entry) {
-            return false;
+fn check_step(scope: Scope<'_>, claim: &FamilyClaim, state: CheckState) -> CheckState {
+    match state {
+        CheckState::Table => {
+            if claim.entries.is_empty() {
+                return CheckState::Rejected;
+            }
+            if claim.entries.len() > scope.input.instructions.len() {
+                return CheckState::Rejected;
+            }
+            if let Some(snapshot) = &claim.table {
+                if !table::check(scope, snapshot) {
+                    return CheckState::Rejected;
+                }
+            }
+            CheckState::Entries(0)
         }
-        last = Some(entry.instruction);
-        index += 1;
+        CheckState::Entries(index) => {
+            let Some(&entry) = claim.entries.get(index) else {
+                return CheckState::Rejected;
+            };
+            if !entry_valid(scope, claim, index, entry) {
+                return CheckState::Rejected;
+            }
+            let next = index + 1;
+            if next != claim.entries.len() {
+                CheckState::Entries(next)
+            } else if entry.instruction == scope.input.root {
+                CheckState::Accepted
+            } else {
+                CheckState::Rejected
+            }
+        }
+        CheckState::Accepted | CheckState::Rejected => state,
     }
-    match last {
-        Some(instruction) => instruction == scope.input.root,
-        None => false,
+}
+
+/// Check the table snapshot, then validate one circuit entry per unit of budget.
+pub(crate) fn check(
+    scope: Scope<'_>,
+    claim: &FamilyClaim,
+    mut state: CheckState,
+    mut budget: usize,
+) -> CheckState {
+    while budget > 0 {
+        budget -= 1;
+        state = check_step(scope, claim, state);
+        match state {
+            CheckState::Accepted | CheckState::Rejected => return state,
+            _ => (),
+        }
     }
+    state
 }
 
 /// Skip the answer slot when an earlier checked entry certifies emptiness.

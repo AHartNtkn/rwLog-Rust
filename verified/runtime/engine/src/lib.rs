@@ -91,14 +91,15 @@ impl Query {
     /// Advance the query using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
         let claim = if work > 0 { self.offer.take() } else { None };
-        let step = self.checked.advance(work, self.optimizer.is_some(), claim);
+        let checked = self.checked.advance(work, self.optimizer.is_some(), claim);
+        let step = checked.report;
         if step.status != Status::Pending {
             self.optimizer = None;
             self.offer = None;
-        } else if step.graph_slots > 0 {
+        } else if checked.optimizer_slots > 0 {
             if let Some(optimizer) = &mut self.optimizer {
                 if let Poll::Ready(candidate) =
-                    optimizer.poll(self.checked.scope(), step.graph_slots)
+                    optimizer.poll(self.checked.scope(), checked.optimizer_slots)
                 {
                     self.optimizer = None;
                     self.offer = candidate;

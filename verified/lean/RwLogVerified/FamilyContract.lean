@@ -18,9 +18,10 @@ def observedPairs (spell : Nat → Sym) (M : Interp) (state : query.Query) : PRe
 private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym)
     (formed : P.WellFormed root) (started : query.Query)
     (noFamily : started.family = none) (unpublished : started.exact = none)
+    (noAdmission : started.admission = none)
     (old : PublicContract P root Gate.PublicRun (fun state => publishedPairs spell state P.sorts.interp)
       (fun state => state.status = .Complete) started.protected)
-    (exactness : ∀ claim, family.check (scopeOf started) claim = .ok true →
+    (exactness : ∀ claim, FamilyCertificate.CheckedPrefix (scopeOf started) claim .Accepted →
       ∃ final, final + 1 = claim.entries.val.length ∧
         FamilyCertificate.pairs spell claim.table claim.entries.val final = P.pairs root ∧
         (∀ id : Usize, ∃ size, family.publication_size claim id = .ok size ∧
@@ -30,7 +31,7 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       (fun state => state.status = .ok .Complete) started := by
   have protected_run {after credits} (actual : Run started credits after) :
       ∃ used, Gate.PublicRun started.protected used after.protected := by
-    obtain ⟨_, _, ⟨used, trace, _⟩, _⟩ := actual.protected_service noFamily unpublished
+    obtain ⟨_, _, ⟨used, trace, _⟩, _⟩ := actual.protected_service noFamily unpublished noAdmission
     exact ⟨used, trace⟩
   have prefix_sound {after credits} (actual : Run started credits after) :
       publishedPairs spell after.protected P.sorts.interp ⊆ P.pairs root := by
@@ -40,7 +41,7 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       ∃ claim, after.family = some claim ∧
         (if exact.index < exact.end then FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val
           else ∅) = P.pairs root := by
-    obtain ⟨_, admitted, _, known⟩ := actual.protected_service noFamily unpublished
+    obtain ⟨_, admitted, _, known⟩ := actual.protected_service noFamily unpublished noAdmission
     obtain ⟨claim, familyAt, rootAt, _, size, emitted, endAt⟩ := known exact seen
     obtain ⟨final, last, exactPairs, publication⟩ := exactness claim (admitted claim familyAt)
     have same : exact.root.val = final := by omega
@@ -76,8 +77,8 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       ∃ after spent, Run started spent after ∧
         publishedPairs spell target P.sorts.interp ⊆ observedPairs spell P.sorts.interp after ∧
         (target.status = .Complete → after.status = .ok .Complete) := by
-    obtain ⟨total, trace⟩ := follow_protected noFamily unpublished ran
-    exact ⟨⟨target, started.declarations, none, none⟩, total, trace, by simp [observedPairs],
+    obtain ⟨total, trace⟩ := follow_protected noFamily unpublished noAdmission ran
+    exact ⟨⟨target, started.declarations, none, none, none⟩, total, trace, by simp [observedPairs],
       fun done => by simp [query.Query.status, core.option.Option.is_some, gate.Query.impl.status, done]⟩
   have complete (point) (member : point ∈ P.pairs root) :
       ∃ after spent, Run started spent after ∧ point ∈ observedPairs spell P.sorts.interp after := by
@@ -130,7 +131,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     DirectReference.checked_public_contract bytesAt structureRun pendingRun finished
   obtain ⟨formed, sourceRun⟩ := Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
   obtain rfl := created_family created
-  refine ⟨spell, fun room => compose_contract _ _ spell formed _ rfl rfl (contract room) ?_⟩
+  refine ⟨spell, fun room => compose_contract _ _ spell formed _ rfl rfl rfl (contract room) ?_⟩
   intro claim approved
   have terms : (Gate.inputTape input claims).terms.val = base.protected.reference.input.terms.val := by
     rw [← Runtime.Term.deref_list, checked.input.terms]

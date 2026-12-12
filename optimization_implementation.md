@@ -48,8 +48,10 @@ remaining backend capabilities are tracked below.
   protected reference, with a retained reservation across calls.
 - [x] Check family emptiness summaries during circuit validation so
   publication and empty-operand checks read one earlier summary.
-- [ ] Resume certificate admission under the same budget. The gate currently
-  checks an offer in one call.
+- [x] Resume circuit admission under the graph reservation. Each slot checks
+  one circuit entry, and the optimizer receives only its own granted slots.
+- [ ] Resume table validation across graph slots. The current table phase
+  checks a sparse snapshot in one slot.
 - [x] Check ground membership through one family operation for finite tables,
   unary recurrences, and their compositions.
 - [ ] Extend exact family operations to additional symbolic formats and
@@ -86,7 +88,9 @@ capacity. `checked_family_contract` extends these results to the live
 `query::Query` shell. It covers offers at every advance and uses the same
 fixed interpretation for spans and family circuits.
 `advance_budget` bounds the reserved graph slots and total charged slots
-by the caller's budget. `Run.complete_after_reference` proves that any
+by the caller's budget. `FamilyCertificate.check_preserves` carries the
+validated source prefix across circuit admission calls.
+`Run.complete_after_reference` proves that any
 successful sequence of advances that spends twice the reference plan's
 credits reaches completion, with earlier completion allowed by a checked
 family.
@@ -133,9 +137,9 @@ entries in instruction order and the gate checks that order. A public-path
 Rust regression checks that padding the program with 1,024 unused definitions
 leaves the optimizer's charged graph work unchanged. The gate allocates slots
 from one budget and retains the next reserved turn across calls. The native
-optimizer resumes only with granted graph slots. An offer it prepares can
-be checked on the next positive-budget advance. When the optimizer has
-finished, the protected reference can use the full budget.
+optimizer resumes only with granted graph slots. The extracted checker uses
+those reservations to resume admission of a pending offer. When no graph
+work remains, the protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |

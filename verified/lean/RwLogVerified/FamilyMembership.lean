@@ -255,13 +255,10 @@ private def SortedTables (claim : family.FamilyClaim) : Prop :=
     TableScan.selected snapshot address = some rows → TableScan.Sorted rows.val
 
 private theorem tables_sorted {scope : ground.Scope} {claim : family.FamilyClaim}
-    (checked : family.check scope claim = .ok true) : SortedTables claim := by
+    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted) : SortedTables claim := by
   intro snapshot held address rows present
-  simp only [family.check, held] at checked
-  obtain ⟨accepted, tableAt, circuit⟩ := returnedBind checked
-  cases accepted with
-  | false => simp at circuit
-  | true => exact ((TableScan.accepted tableAt).rows address rows present).1
+  have tableAt := FamilyCertificate.checked_table checked held
+  exact ((TableScan.accepted tableAt).rows address rows present).1
 
 private theorem table_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
     {claim : family.FamilyClaim} {demand : Demand} {address : Usize} {out : Bool}
@@ -567,7 +564,7 @@ theorem contains_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback
     {scope : ground.Scope} {claim : family.FamilyClaim} {fuel root left right : Usize} {out : Bool}
     (apart : Function.Injective spell)
     (l : PortAt nodes spell terms (.Term left)) (r : PortAt nodes spell terms (.Term right))
-    (checked : family.check scope claim = .ok true)
+    (checked : FamilyCertificate.CheckedPrefix scope claim .Accepted)
     (ran : family_membership.contains claim nodes root left right fuel = .ok (some out)) :
     out = true ↔ (terms left, terms right) ∈ pairs spell claim.table claim.entries.val root.val := by
   have empty : StackAt (⟨alloc.vec.Vec.new (Option Branch), 0#usize⟩ :
@@ -583,12 +580,13 @@ theorem public_contains_exact {started after : query.Query} {credits : Nat}
     {claim : family.FamilyClaim}
     (trace : FamilyGate.Run started credits after)
     (noFamily : started.family = none) (unpublished : started.exact = none)
+    (noAdmission : started.admission = none)
     (apart : Function.Injective spell)
     (l : PortAt nodes spell terms (.Term left)) (r : PortAt nodes spell terms (.Term right))
     (settled : after.exact = some exact) (stored : after.family = some claim)
     (ran : after.contains id nodes (left, right) fuel = .ok (some out)) :
     out = true ↔ (terms left, terms right) ∈ pairs spell claim.table claim.entries.val id.val := by
-  obtain ⟨_, certified, _, _⟩ := trace.protected_service noFamily unpublished
+  obtain ⟨_, certified, _, _⟩ := trace.protected_service noFamily unpublished noAdmission
   exact contains_exact apart l r (certified claim stored)
     (by simpa [query.Query.contains, core.option.Option.is_some, settled, stored] using ran)
 

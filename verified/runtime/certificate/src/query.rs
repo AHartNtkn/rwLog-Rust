@@ -3,7 +3,7 @@
 
 use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
-use crate::gate::{AdmittedSource, Advance, Query as Protected, Status};
+use crate::gate::{AdmittedSource, Advance as ProtectedAdvance, Query as Protected, Status};
 use crate::ground::{Declarations, Scope};
 use rwlog_term::Node;
 
@@ -20,11 +20,22 @@ struct PublishedFamily {
     end: usize,
 }
 
+struct Admission {
+    claim: FamilyClaim,
+    progress: family::CheckState,
+}
+
+pub struct Advance {
+    pub report: ProtectedAdvance,
+    pub optimizer_slots: usize,
+}
+
 pub struct Query {
     protected: Protected,
     declarations: Declarations,
     family: Option<FamilyClaim>,
     exact: Option<PublishedFamily>,
+    admission: Option<Admission>,
 }
 
 impl Query {
@@ -34,6 +45,7 @@ impl Query {
             declarations: source.declarations,
             family: None,
             exact: None,
+            admission: None,
         }
     }
 
@@ -44,12 +56,30 @@ impl Query {
         }
     }
 
-    fn admit(&mut self, work: usize, proposal: Option<FamilyClaim>) {
-        if work > 0 && self.family.is_none() {
+    fn stage(&mut self, work: usize, proposal: Option<FamilyClaim>) {
+        if work > 0 && self.family.is_none() && self.admission.is_none() {
             if let Some(claim) = proposal {
-                if family::check(self.scope(), &claim) {
-                    self.family = Some(claim);
-                }
+                self.admission = Some(Admission {
+                    claim,
+                    progress: family::CheckState::Table,
+                });
+            }
+        }
+    }
+
+    fn check_offer(&mut self, slots: usize) {
+        if slots == 0 {
+            return;
+        }
+        let Some(mut admission) = self.admission.take() else {
+            return;
+        };
+        match family::check(self.scope(), &admission.claim, admission.progress, slots) {
+            family::CheckState::Accepted => self.family = Some(admission.claim),
+            family::CheckState::Rejected => (),
+            progress => {
+                admission.progress = progress;
+                self.admission = Some(admission);
             }
         }
     }
@@ -60,13 +90,27 @@ impl Query {
         graph_available: bool,
         proposal: Option<FamilyClaim>,
     ) -> Advance {
-        self.admit(work, proposal);
-        self.service(work, graph_available)
+        self.stage(work, proposal);
+        let checking = self.admission.is_some();
+        let report = self.service(work, graph_available || checking);
+        let optimizer_slots = if !matches!(report.status, Status::Pending) {
+            self.admission = None;
+            0
+        } else if checking {
+            self.check_offer(report.graph_slots);
+            0
+        } else {
+            report.graph_slots
+        };
+        Advance {
+            report,
+            optimizer_slots,
+        }
     }
 
-    fn service(&mut self, work: usize, graph_available: bool) -> Advance {
+    fn service(&mut self, work: usize, graph_available: bool) -> ProtectedAdvance {
         if let Some(exact) = self.exact {
-            return Advance {
+            return ProtectedAdvance {
                 status: Status::Complete,
                 spent: 0,
                 first: exact.end,
@@ -82,7 +126,7 @@ impl Query {
                     let size = family::publication_size(checked, root);
                     if let Some(end) = index.checked_add(size) {
                         self.exact = Some(PublishedFamily { root, index, end });
-                        return Advance {
+                        return ProtectedAdvance {
                             status: Status::Complete,
                             spent: 1,
                             first: index,
