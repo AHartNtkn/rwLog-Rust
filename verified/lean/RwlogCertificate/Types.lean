@@ -835,7 +835,7 @@ structure gate.AdmittedSource where
   declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
 
 /-- [rwlog_certificate::gate::SortStartupError]
-    Source: 'certificate/src/gate.rs', lines 60:0-64:1
+    Source: 'certificate/src/gate.rs', lines 51:0-55:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.SortStartupError where
@@ -872,7 +872,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 96:0-105:1
+    Source: 'certificate/src/gate.rs', lines 87:0-96:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -885,7 +885,7 @@ structure gate.SourceClaims where
   exclusions : Slice (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::gate::CheckedStructure]
-    Source: 'certificate/src/gate.rs', lines 108:0-111:1
+    Source: 'certificate/src/gate.rs', lines 99:0-102:1
     Visibility: public -/
 structure gate.CheckedStructure where
   program : rwlog_graph.source.SourceProgram
@@ -978,7 +978,7 @@ inductive readback.TermStep where
 | Malformed : readback.TermStep
 
 /-- [rwlog_certificate::query::ExactAnswer]
-    Source: 'certificate/src/query.rs', lines 10:0-13:1
+    Source: 'certificate/src/query.rs', lines 11:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive query.ExactAnswer where
@@ -986,17 +986,18 @@ inductive query.ExactAnswer where
 | Family : family.FamilyId → query.ExactAnswer
 
 /-- [rwlog_certificate::query::PublishedFamily]
-    Source: 'certificate/src/query.rs', lines 16:0-20:1 -/
+    Source: 'certificate/src/query.rs', lines 17:0-21:1 -/
 structure query.PublishedFamily where
   root : family.FamilyId
   index : Std.Usize
   «end» : Std.Usize
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 22:0-26:1
+    Source: 'certificate/src/query.rs', lines 23:0-28:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query
+  declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
   family : Option family.FamilyClaim
   exact : Option query.PublishedFamily
 

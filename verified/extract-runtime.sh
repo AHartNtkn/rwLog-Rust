@@ -73,7 +73,6 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::gate::check_structure \
   --start-from rwlog_certificate::gate::PendingStartup::sorts \
   --start-from rwlog_certificate::gate::PendingStartup::finish \
-  --start-from rwlog_certificate::gate::AdmittedSource::scope \
   --start-from rwlog_certificate::gate::Query::advance \
   --start-from rwlog_certificate::gate::Query::status \
   --start-from rwlog_certificate::gate::Query::answer \

@@ -1,7 +1,7 @@
 //! Owns required service and the public answer prefix.
 
 use crate::answer::SpanReadout;
-use crate::ground::{Declarations, Scope};
+use crate::ground::Declarations;
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{
@@ -45,16 +45,7 @@ pub struct PendingStartup {
 /// A source whose own structure, tape, and declaration order were checked.
 pub struct AdmittedSource {
     pub(crate) protected: Query,
-    declarations: Declarations,
-}
-
-impl AdmittedSource {
-    pub fn scope(&self) -> Scope<'_> {
-        Scope {
-            input: self.protected.input(),
-            sorts: &self.declarations,
-        }
-    }
+    pub(crate) declarations: Declarations,
 }
 
 pub enum SortStartupError {

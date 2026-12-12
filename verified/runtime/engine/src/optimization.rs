@@ -6,9 +6,11 @@ use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
+use rwlog_certificate::table::TableClaim;
 use std::collections::HashMap;
+use std::task::Poll;
 
-use crate::table::Saturation;
+use crate::table::{Saturation, TableExport};
 
 enum Rule {
     Union(usize, usize),
@@ -54,52 +56,95 @@ enum Work {
     Assemble(usize, Rule),
 }
 
-pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
-    let input = scope.input;
-    let mut pending = vec![Work::Demand(input.root)];
-    // An occupied entry without a family marks an active dependency. A cyclic
-    // component needs a backend certificate before it can close.
-    let mut demands: HashMap<usize, Option<FamilyId>> = HashMap::new();
-    let mut entries = Vec::new();
-    let mut saturation: Option<Saturation> = None;
-    while let Some(work) = pending.pop() {
-        let (instruction, node) = match work {
-            Work::Assemble(instruction, rule) => {
-                if demands.get(&instruction).is_some_and(Option::is_some) {
-                    continue;
+pub(crate) struct Optimizer {
+    pending: Vec<Work>,
+    // An occupied entry without a family marks an active dependency.
+    demands: HashMap<usize, Option<FamilyId>>,
+    entries: Vec<ClaimEntry>,
+    saturation: Option<Saturation>,
+    awaiting_table: Option<usize>,
+    export: Option<TableExport>,
+}
+
+impl Optimizer {
+    pub(crate) fn new(root: usize) -> Self {
+        Self {
+            pending: vec![Work::Demand(root)],
+            demands: HashMap::new(),
+            entries: Vec::new(),
+            saturation: None,
+            awaiting_table: None,
+            export: None,
+        }
+    }
+
+    pub(crate) fn poll(&mut self, scope: Scope<'_>, work: usize) -> Poll<Option<FamilyClaim>> {
+        for _ in 0..work {
+            if let Some(export) = &mut self.export {
+                if let Some(table) = export.tick() {
+                    return Poll::Ready(self.finish(scope.input.root, Some(table)));
                 }
-                let node = if saturation
-                    .as_ref()
-                    .is_some_and(|run| run.contains_demand(instruction))
-                {
+                continue;
+            }
+            if self.tick(scope).is_none() {
+                return Poll::Ready(None);
+            }
+            if self.pending.is_empty() && self.awaiting_table.is_none() {
+                if let Some(saturation) = self.saturation.take() {
+                    self.export = Some(saturation.export());
+                } else {
+                    return Poll::Ready(self.finish(scope.input.root, None));
+                }
+            }
+        }
+        Poll::Pending
+    }
+
+    fn finish(&mut self, root: usize, table: Option<TableClaim>) -> Option<FamilyClaim> {
+        // The family checker takes the final circuit entry as its root.
+        if self.demands.get(&root).copied().flatten()?.0 + 1 != self.entries.len() {
+            return None;
+        }
+        Some(FamilyClaim {
+            entries: std::mem::take(&mut self.entries),
+            table,
+        })
+    }
+
+    fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
+        if let Some(instruction) = self.awaiting_table {
+            if self.saturation.as_mut()?.tick(scope)? {
+                self.awaiting_table = None;
+                self.add_family(instruction, FamilyNode::Table(instruction))?;
+            }
+            return Some(());
+        }
+        let input = scope.input;
+        let (instruction, node) = match self.pending.pop()? {
+            Work::Assemble(instruction, rule) => {
+                if self.demands.get(&instruction).is_some_and(Option::is_some) {
+                    return Some(());
+                }
+                let node = if self.has_table(instruction) {
                     FamilyNode::Table(instruction)
-                } else if let Some(node) = rule.assemble(&demands, &entries) {
+                } else if let Some(node) = rule.assemble(&self.demands, &self.entries) {
                     node
                 } else {
-                    // A composition with several possible separator keys
-                    // uses the same indexed closure as a recursive demand.
-                    solve_table(&mut saturation, scope, instruction)?
+                    return self.request_table(input, instruction);
                 };
                 (instruction, node)
             }
             Work::Demand(instruction) => {
-                if demands.get(&instruction).is_some_and(Option::is_some) {
-                    continue;
+                if self.demands.get(&instruction).is_some_and(Option::is_some) {
+                    return Some(());
                 }
-                if saturation
-                    .as_ref()
-                    .is_some_and(|run| run.contains_demand(instruction))
-                {
-                    let node = FamilyNode::Table(instruction);
-                    add_family(&mut demands, &mut entries, instruction, node)?;
-                    continue;
+                if self.has_table(instruction) {
+                    return self.add_family(instruction, FamilyNode::Table(instruction));
                 }
-                if demands.contains_key(&instruction) {
-                    let node = solve_table(&mut saturation, scope, instruction)?;
-                    add_family(&mut demands, &mut entries, instruction, node)?;
-                    continue;
+                if self.demands.contains_key(&instruction) {
+                    return self.request_table(input, instruction);
                 }
-                demands.insert(instruction, None);
+                self.demands.insert(instruction, None);
                 let expression = *input.instructions.get(instruction)?;
                 let rule = match expression {
                     Instruction::Or { left, right } => Some(Rule::Union(left, right)),
@@ -109,8 +154,8 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
                     _ => None,
                 };
                 if let Some(rule) = rule {
-                    schedule(&mut pending, instruction, rule);
-                    continue;
+                    schedule(&mut self.pending, instruction, rule);
+                    return Some(());
                 }
                 let node = match expression {
                     Instruction::Zero => FamilyNode::Empty,
@@ -124,11 +169,11 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
                             FamilyNode::Recurrence(claim)
                         } else {
                             schedule(
-                                &mut pending,
+                                &mut self.pending,
                                 instruction,
                                 Rule::Alias(*input.bodies.get(definition)?),
                             );
-                            continue;
+                            return Some(());
                         }
                     }
                     _ => return None,
@@ -136,46 +181,35 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
                 (instruction, node)
             }
         };
-        add_family(&mut demands, &mut entries, instruction, node)?;
+        self.add_family(instruction, node)
     }
-    // The family checker takes the final circuit entry as its root.
-    if demands.get(&input.root).copied().flatten()?.0 + 1 != entries.len() {
-        return None;
+
+    fn has_table(&self, instruction: usize) -> bool {
+        self.saturation
+            .as_ref()
+            .is_some_and(|run| run.contains_demand(instruction))
     }
-    Some(FamilyClaim {
-        entries,
-        table: saturation.map(Saturation::certificate),
-    })
-}
 
-fn solve_table(
-    saturation: &mut Option<Saturation>,
-    scope: Scope<'_>,
-    instruction: usize,
-) -> Option<FamilyNode> {
-    let run = saturation.get_or_insert_with(|| {
-        let size = scope.input.instructions.len();
-        Saturation::new(size, size.saturating_mul(128))
-    });
-    run.solve(scope, instruction)
-        .ok()?
-        .then_some(FamilyNode::Table(instruction))
-}
+    fn request_table(&mut self, input: &Input, instruction: usize) -> Option<()> {
+        let run = self
+            .saturation
+            .get_or_insert_with(|| Saturation::new(input.instructions.len()));
+        run.request(instruction);
+        self.awaiting_table = Some(instruction);
+        Some(())
+    }
 
-fn add_family(
-    demands: &mut HashMap<usize, Option<FamilyId>>,
-    entries: &mut Vec<ClaimEntry>,
-    instruction: usize,
-    node: FamilyNode,
-) -> Option<()> {
-    let keys = column_keys(entries, node)?;
-    demands.insert(instruction, Some(FamilyId(entries.len())));
-    entries.push(ClaimEntry {
-        instruction,
-        node,
-        keys,
-    });
-    Some(())
+    fn add_family(&mut self, instruction: usize, node: FamilyNode) -> Option<()> {
+        let keys = column_keys(&self.entries, node)?;
+        self.demands
+            .insert(instruction, Some(FamilyId(self.entries.len())));
+        self.entries.push(ClaimEntry {
+            instruction,
+            node,
+            keys,
+        });
+        Some(())
+    }
 }
 
 fn schedule(pending: &mut Vec<Work>, instruction: usize, rule: Rule) {

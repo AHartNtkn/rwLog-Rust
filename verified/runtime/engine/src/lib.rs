@@ -16,6 +16,9 @@ pub use validation::{ValidationBudget, ValidationError};
 
 use rwlog_certificate::gate::Status;
 use rwlog_certificate::query::Query as CheckedQuery;
+use std::task::Poll;
+
+use optimization::Optimizer;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EngineError {
@@ -47,6 +50,7 @@ pub struct Advance {
 pub struct Query {
     checked: CheckedQuery,
     symbols: Vec<String>,
+    optimizer: Option<Optimizer>,
 }
 
 /// Validate the source and give the checked integer tape to the reference.
@@ -59,7 +63,12 @@ pub fn start(
         let structure = validation::validate_structure(&program, &query)?;
         let (checked, symbols) =
             source_tape::start(&program, &query, structure, validation_budget)?;
-        Ok(Query { checked, symbols })
+        let optimizer = Some(Optimizer::new(checked.scope().input.root));
+        Ok(Query {
+            checked,
+            symbols,
+            optimizer,
+        })
     })();
     source_tape::release(program, query);
     result
@@ -76,7 +85,22 @@ fn engine_status(status: Status) -> EngineStatus {
 impl Query {
     /// Advance the query using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let step = self.checked.advance(work);
+        // The optimizer advances from its saved state. The protected gate
+        // still receives the entire budget when it has no accepted offer.
+        let claim = match self.optimizer.as_mut() {
+            Some(optimizer) => match optimizer.poll(self.checked.scope(), work) {
+                Poll::Pending => None,
+                Poll::Ready(candidate) => {
+                    self.optimizer = None;
+                    candidate
+                }
+            },
+            None => None,
+        };
+        let step = self.checked.advance(work, claim);
+        if step.status != Status::Pending {
+            self.optimizer = None;
+        }
         Advance {
             status: engine_status(step.status),
             spent: step.spent,

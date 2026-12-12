@@ -140,6 +140,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.RecurrenceMembership.contains_ground' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceMembership.contains_ground
 
+/-- info: 'RwLogVerified.FamilyGate.Run.complete_after_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.complete_after_reference
+
 /-- info: 'RwLogVerified.FamilyGate.Run.protected_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.protected_service
 

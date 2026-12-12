@@ -103,4 +103,21 @@ theorem ReferenceRun.keeps_row {before after : machine.Reference} {credits : Nat
     ConcreteRowAt spell after id span :=
   known.kept run.heap_extends.2
 
+theorem advance_keeps_input {before after : gate.Query} {work : Usize} {available : Bool}
+    {out : gate.Advance} (run : before.advance work available = .ok (out, after)) :
+    after.reference.input = before.reference.input := by
+  obtain ⟨events, service, _, _, _⟩ := advance_trace run
+  have stable {first last : State} {schedule : List (Option machine.Step)}
+      (trace : Service work available first schedule last) :
+      (stateQuery last).reference.input = (stateQuery first).reference.input := by
+    induction trace with
+    | stop => rfl
+    | @more start middle final event events within served time graph next ih =>
+      cases served with
+      | tick pending choose ran published status =>
+        cases event with
+        | none => exact ih.trans (congrArg machine.Reference.input ran)
+        | some outcome => exact ih.trans (reference_step_heap_extends ran).1
+  exact stable service
+
 end RwLogVerified.Gate

@@ -1,6 +1,7 @@
 import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.PublicContract
 import RwLogVerified.FamilyCertificate
+import RwLogVerified.DirectReference.ReferenceHeap
 
 /-! Observable events of the extracted public family gate. -/
 namespace RwLogVerified.FamilyGate
@@ -12,7 +13,7 @@ inductive Observation (before : query.Query) (work : Usize) (out : gate.Advance)
     (after : query.Query) : Prop where
   | delegated {next : gate.Query} (waiting : before.exact = none)
       (executed : before.protected.advance work false = .ok (out, next))
-      (kept : after = ⟨next, before.family, none⟩)
+      (kept : after = ⟨next, before.declarations, before.family, none⟩)
   | published {claim : family.FamilyClaim} {exact : query.PublishedFamily} {size : Usize}
       (waiting : before.exact = none) (available : before.family = some claim)
       (root : exact.root.val + 1 = claim.entries.val.length)
@@ -29,7 +30,7 @@ private theorem delegated {before after : query.Query} {work : Usize} {out : gat
     {finish : gate.Advance × gate.Query → Result (gate.Advance × query.Query)}
     (waiting : before.exact = none)
     (executed : Std.bind (before.protected.advance work false) finish = .ok (out, after))
-    (keeps : ∀ report next, finish (report, next) = .ok (report, ⟨next, before.family, none⟩)) :
+    (keeps : ∀ report next, finish (report, next) = .ok (report, ⟨next, before.declarations, before.family, none⟩)) :
     Observation before work out after := by
   obtain ⟨⟨report, next⟩, ran, returned⟩ := returnedBind executed
   rw [keeps] at returned
@@ -39,8 +40,8 @@ private theorem delegated {before after : query.Query} {work : Usize} {out : gat
 /-- The only source of an exact family publication is a stored checked family.
 Otherwise the call runs the actual protected cursor or observes completion. -/
 theorem observation {before after : query.Query} {work : Usize} {out : gate.Advance}
-    (executed : before.advance work = .ok (out, after)) : Observation before work out after := by
-  unfold query.Query.advance at executed
+    (executed : before.service work = .ok (out, after)) : Observation before work out after := by
+  unfold query.Query.service at executed
   cases had : before.exact with
   | some exact =>
     simp only [had] at executed
@@ -93,38 +94,41 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
     · simp only [active, ite_false] at executed
       exact delegated had executed (by intro _ _; rfl)
 
-/-- The source offered by the native compiler is consumed at checked startup.
-A returned family is exactly an offered circuit accepted on the live tape. -/
-theorem created_family {base : gate.AdmittedSource} {offer : Option family.FamilyClaim} {started : query.Query}
-    (created : query.Query.new base offer = .ok started) :
-    started.protected = base.protected ∧ started.exact = none ∧
-      ∀ claim, started.family = some claim → offer = some claim ∧
-        family.check ⟨base.protected.reference.input, base.declarations.deref⟩ claim = .ok true := by
-  unfold query.Query.new at created
-  cases offer with
-  | none =>
-    obtain rfl := Result.ok_injective created
-    simp
-  | some offered =>
-    simp only [gate.AdmittedSource.scope, gate.Query.input, machine.Reference.impl.input, bind_ok] at created
-    obtain ⟨accepted, checked, returned⟩ := returnedBind created
-    cases accepted with
-    | false =>
-      simp at returned
-      subst started
-      simp
-    | true =>
-      simp at returned
-      subst started
-      refine ⟨rfl, rfl, ?_⟩
-      intro claim retained
-      cases Option.some.inj retained
-      exact ⟨rfl, checked⟩
+def scopeOf (state : query.Query) : ground.Scope :=
+  ⟨state.protected.reference.input, state.declarations.deref⟩
+
+theorem created_family {base : gate.AdmittedSource} {started : query.Query}
+    (created : query.Query.new base = .ok started) :
+    started = ⟨base.protected, base.declarations, none, none⟩ :=
+  (Result.ok_injective created).symm
+
+private theorem admitted {before after : query.Query} {work : Usize} {proposal : Option family.FamilyClaim}
+    (run : before.admit work proposal = .ok after) :
+    after = before ∨ ∃ claim, before.family = none ∧
+      family.check (scopeOf before) claim = .ok true ∧
+      after = {before with family := some claim} := by
+  unfold query.Query.admit at run
+  split at run
+  · cases stored : before.family with
+    | some _ =>
+      exact .inl (by simpa [stored, core.option.Option.is_none] using run.symm)
+    | none =>
+      simp only [stored, core.option.Option.is_none] at run
+      cases proposal with
+      | none => exact .inl (Result.ok_injective run).symm
+      | some claim =>
+        simp only [query.Query.scope, gate.Query.input, machine.Reference.impl.input, bind_ok] at run
+        obtain ⟨accepted, checked, returned⟩ := returnedBind run
+        cases accepted with
+        | false => exact .inl (Result.ok_injective returned).symm
+        | true => exact .inr ⟨claim, rfl, checked, (Result.ok_injective returned).symm⟩
+  · exact .inl (Result.ok_injective run).symm
 
 inductive Run (started : query.Query) : Nat → query.Query → Prop where
   | start : Run started 0 started
   | advance {before after : query.Query} {credits : Nat} {work : Usize} {out : gate.Advance}
-      (previous : Run started credits before) (executed : before.advance work = .ok (out, after)) :
+      {proposal : Option family.FamilyClaim}
+      (previous : Run started credits before) (executed : before.advance work proposal = .ok (out, after)) :
       Run started (credits + out.spent.val) after
 
 private theorem append_call {first middle final : gate.Query} {used : Nat} {work : Usize} {out : gate.Advance}
@@ -136,42 +140,63 @@ private theorem append_call {first middle final : gate.Query} {used : Nat} {work
 
 private def familyCharge (state : query.Query) : Nat := if state.exact.isSome then 1 else 0
 
-/-- The family is immutable. Each credit goes either to protected execution
-or to the one publication that settles the query. -/
+/-- A public run preserves its source and accepts only checked families.
+Its protected calls form a native prefix under every sequence of offers. -/
 theorem Run.protected_service {started after : query.Query} {credits : Nat}
-    (trace : Run started credits after) :
-    after.family = started.family ∧
-    (∃ calls, Gate.PublicRun started.protected calls after.protected ∧
-      calls + familyCharge after = credits + familyCharge started) ∧
-    (∀ exact, after.exact = some exact → started.exact = none →
+    (trace : Run started credits after) (noFamily : started.family = none) (unpublished : started.exact = none) :
+    scopeOf after = scopeOf started ∧
+    (∀ claim, after.family = some claim → family.check (scopeOf started) claim = .ok true) ∧
+    (∃ calls, Gate.PublicRun started.protected calls after.protected ∧ calls + familyCharge after = credits) ∧
+    (∀ exact, after.exact = some exact →
       ∃ claim, after.family = some claim ∧ exact.root.val + 1 = claim.entries.val.length ∧
         exact.index = after.protected.published.len ∧
         ∃ size, family.publication_size claim exact.root = .ok size ∧ exact.end.val = exact.index.val + size.val) := by
   induction trace with
   | start =>
-    refine ⟨rfl, ⟨0, .stop _, rfl⟩, ?_⟩
-    intro exact seen none
-    rw [none] at seen
-    cases seen
-  | advance _ executed ih =>
-    obtain ⟨familyAt, ⟨calls, trace, charged⟩, exactAt⟩ := ih
-    cases observation executed with
+    refine ⟨rfl, ?_, ⟨0, .stop _, by simp [familyCharge, unpublished]⟩, ?_⟩
+    · simp [noFamily]
+    · simp [unpublished]
+  | @advance before after credits work out proposal prior executed ih =>
+    obtain ⟨scopeAt, certified, ⟨calls, trace, charged⟩, exactAt⟩ := ih
+    obtain ⟨prepared, accepted, serviced⟩ := returnedBind executed
+    have main : prepared.protected = before.protected ∧ prepared.declarations = before.declarations ∧
+        prepared.exact = before.exact ∧
+        (∀ claim, prepared.family = some claim → family.check (scopeOf started) claim = .ok true) ∧
+        (∀ claim, before.family = some claim → prepared.family = some claim) := by
+      rcases admitted accepted with rfl | ⟨claim, empty, checked, rfl⟩
+      · exact ⟨rfl, rfl, rfl, certified, fun _ kept => kept⟩
+      · refine ⟨rfl, rfl, rfl, ?_, ?_⟩
+        · intro stored atFamily
+          obtain rfl := Option.some.inj atFamily
+          rwa [scopeAt] at checked
+        · simp [empty]
+    obtain ⟨atProtected, declarations, previous, admittedAt, retains⟩ := main
+    have stable : scopeOf prepared = scopeOf started := by
+      simpa only [scopeOf, atProtected, declarations] using scopeAt
+    have traceAt : Gate.PublicRun started.protected calls prepared.protected := atProtected.symm ▸ trace
+    have chargeAt : calls + familyCharge prepared = credits := by
+      simpa only [familyCharge, previous] using charged
+    cases observation serviced with
     | delegated waiting ran kept =>
       rw [kept]
-      refine ⟨familyAt, ⟨_, append_call trace ran, ?_⟩, by simp⟩
-      simp [familyCharge, waiting] at charged ⊢
-      omega
+      refine ⟨?_, admittedAt, ⟨_, append_call traceAt ran, ?_⟩, by simp⟩
+      · simpa only [scopeOf, Gate.advance_keeps_input ran] using stable
+      · simp [familyCharge, waiting] at chargeAt ⊢
+        omega
     | published waiting available root index emits endAt kept report =>
       rw [kept, report]
-      refine ⟨familyAt, ⟨calls, trace, ?_⟩, ?_⟩
-      · simp [familyCharge, waiting] at charged ⊢
+      refine ⟨stable, admittedAt, ⟨calls, traceAt, ?_⟩, ?_⟩
+      · simp [familyCharge, waiting] at chargeAt ⊢
         omega
-      · intro selected read _
+      · intro selected read
         cases Option.some.inj read
         exact ⟨_, available, root, index, _, emits, endAt⟩
-    | settled _ kept report =>
+    | settled already kept report =>
       rw [kept, report]
-      exact ⟨familyAt, ⟨calls, trace, by simpa using charged⟩, exactAt⟩
+      refine ⟨stable, admittedAt, ⟨calls, traceAt, by simpa using chargeAt⟩, ?_⟩
+      intro exact read
+      obtain ⟨claim, stored, root, atIndex, size, emits, endAt⟩ := exactAt exact (previous ▸ read)
+      exact ⟨claim, retains claim stored, root, atProtected.symm ▸ atIndex, size, emits, endAt⟩
 
 theorem settled_status {state : query.Query} {exact : query.PublishedFamily}
     (available : state.exact = some exact) : state.status = .ok .Complete := by
@@ -180,6 +205,23 @@ theorem settled_status {state : query.Query} {exact : query.PublishedFamily}
 theorem protected_status {state : query.Query}
     (nothing : state.exact = none) : state.status = .ok state.protected.status := by
   simp [query.Query.status, nothing, core.option.Option.is_some, gate.Query.impl.status]
+
+/-- Even with arbitrary optimizer offers, a successful public run cannot
+stay pending past the credits needed by the protected reference. -/
+theorem Run.complete_after_reference {started after : query.Query} {credits steps : Nat}
+    {rows : List Usize} {final : machine.Reference}
+    (run : Run started credits after) (noFamily : started.family = none)
+    (unpublished : started.exact = none) (pending : started.protected.status = .Pending)
+    (planned : Gate.ReferenceRun started.protected.reference steps rows .Complete final)
+    (enough : steps ≤ credits) : after.status = .ok .Complete := by
+  cases familyAt : after.exact with
+  | some exact => exact settled_status familyAt
+  | none =>
+    obtain ⟨_, _, ⟨calls, trace, charged⟩, _⟩ := run.protected_service noFamily unpublished
+    have fits : steps ≤ calls := by simp [familyCharge, familyAt] at charged; omega
+    obtain ⟨_, _, _, completed | remaining⟩ := trace.compare pending planned (.inr rfl)
+    · rw [protected_status familyAt, completed.2.2.1]
+    · omega
 
 theorem read_accepted {state : query.Query} {exact : query.PublishedFamily}
     (available : state.exact = some exact) (emitted : exact.index < exact.end) :
@@ -209,72 +251,39 @@ theorem read_table_pair {state : query.Query} {exact : query.PublishedFamily}
 
 private theorem delegate {state : query.Query} {work : Usize}
     (nothing : state.exact = none) (noFamily : state.family = none) :
-    state.advance work = (do
+    state.advance work none = (do
       let (out, after) ← state.protected.advance work false
-      ok (out, query.Query.mk after none none)) := by
-  unfold query.Query.advance
+      ok (out, ⟨after, state.declarations, none, none⟩)) := by
+  have same : state.admit work none = .ok state := by
+    unfold query.Query.admit
+    split <;> simp [noFamily, core.option.Option.is_none]
+  simp only [query.Query.advance, same, bind_ok]
+  unfold query.Query.service
   rw [nothing]
   by_cases available : 0#usize < work
   · cases status : state.protected.status <;>
       simp [available, noFamily, status, gate.Query.impl.status]
   · simp [available, noFamily]
 
-/-- Any protected run lifts through the public gate after a declined offer. -/
+/-- Protected service remains a possible public run without optimizer offers. -/
 theorem follow_protected {started : query.Query} {credits : Nat} {target : gate.Query}
     (noFamily : started.family = none) (nothing : started.exact = none)
     (plan : Gate.PublicRun started.protected credits target) :
-    Run started credits ⟨target, none, none⟩ := by
+    Run started credits ⟨target, started.declarations, none, none⟩ := by
   have extend {current : query.Query} {initial spent : Nat} {target : gate.Query}
       (trace : Run started initial current) (noFamily : current.family = none) (nothing : current.exact = none)
-      (plan : Gate.PublicRun current.protected spent target) : Run started (initial + spent) ⟨target, none, none⟩ := by
+      (sameSorts : current.declarations = started.declarations)
+      (plan : Gate.PublicRun current.protected spent target) :
+      Run started (initial + spent) ⟨target, started.declarations, none, none⟩ := by
     generalize atHere : current.protected = base at plan
     induction plan generalizing current initial with
     | stop _ => cases current; simp_all
     | @more before middle final work report trailing taken suffix ih =>
-      let next : query.Query := ⟨middle, none, none⟩
-      have executed : current.advance work = .ok (report, next) := by
-        simp [delegate nothing noFamily, atHere, taken, next]
-      have rest := ih (Run.advance trace executed) rfl rfl (current := next) rfl
+      let next : query.Query := ⟨middle, started.declarations, none, none⟩
+      have executed : current.advance work none = .ok (report, next) := by
+        simp [delegate nothing noFamily, atHere, taken, next, sameSorts]
+      have rest := ih (Run.advance trace executed) rfl rfl rfl (current := next) rfl
       simpa only [Nat.add_assoc] using rest
-  simpa only [Nat.zero_add] using extend (Run.start (started := started)) noFamily nothing plan
-
-/-- Positive service exposes an already checked circuit as a single family. -/
-theorem publish_startup {started : query.Query} {claim : family.FamilyClaim} {final : Nat}
-    (available : started.family = some claim) (unpublished : started.exact = none)
-    (pending : started.protected.status = .Pending) (empty : started.protected.published.val = [])
-    (last : final + 1 = claim.entries.val.length) :
-    ∃ after exact, Run started 1 after ∧ after.exact = some exact ∧ exact.root.val = final := by
-  have noRows : started.protected.published.len = 0#usize := UScalar.eq_of_val_eq (by simp [empty])
-  have indexEnd (size : Usize) : Usize.checked_add 0#usize size = some size := by
-    have step := Usize.checked_add_bv_spec 0#usize size
-    cases result : Usize.checked_add 0#usize size with
-    | none => rw [result] at step; scalar_tac
-    | some endIndex =>
-      rw [result] at step
-      congr 1
-      exact UScalar.eq_of_val_eq (by have moved := step.2.1; scalar_tac)
-  have active : 0#usize < 1#usize := by scalar_tac
-  have lengthAt : claim.entries.len.val = claim.entries.val.length := rfl
-  have cut := Usize.checked_sub_bv_spec claim.entries.len 1#usize
-  cases cursor : Usize.checked_sub claim.entries.len 1#usize with
-  | none =>
-    rw [cursor] at cut
-    change claim.entries.len.val < 1 at cut
-    omega
-  | some root =>
-    rw [cursor] at cut
-    have rootAt : root.val = claim.entries.len.val - 1 := cut.2.1
-    obtain ⟨size, emits, _⟩ := FamilyCertificate.publication_size (fun _ => "") claim root
-    let exactFamily : query.PublishedFamily := ⟨root, 0#usize, size⟩
-    let after : query.Query := {started with exact := some exactFamily}
-    let report : gate.Advance := ⟨.Complete, 1#usize, 0#usize, size, 1#usize⟩
-    have taken : started.advance 1#usize = .ok (report, after) := by
-      simp [after, report, exactFamily, query.Query.advance, gate.Query.impl.status, gate.Query.published_len,
-        unpublished, available, pending, active, noRows, indexEnd, lift, cursor, emits]
-    have used : report.spent.val = 1 := rfl
-    refine ⟨after, exactFamily, ?_, rfl, ?_⟩
-    · simpa only [Nat.zero_add, used] using Run.advance (Run.start (started := started)) taken
-    · change root.val = final
-      omega
+  simpa only [Nat.zero_add] using extend (Run.start (started := started)) noFamily nothing rfl plan
 
 end RwLogVerified.FamilyGate

@@ -1,9 +1,10 @@
-//! The public family gate. Source checking and family preparation precede
-//! service. Only a checked exact family can replace the protected result.
+//! The public family gate. Only an accepted exact family can settle the
+//! query ahead of the protected lane.
 
 use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
 use crate::gate::{AdmittedSource, Advance, Query as Protected, Status};
+use crate::ground::{Declarations, Scope};
 use rwlog_term::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,26 +22,44 @@ struct PublishedFamily {
 
 pub struct Query {
     protected: Protected,
+    declarations: Declarations,
     family: Option<FamilyClaim>,
     exact: Option<PublishedFamily>,
 }
 
 impl Query {
-    pub fn new(source: AdmittedSource, proposal: Option<FamilyClaim>) -> Self {
-        let mut family = None;
-        if let Some(claim) = proposal {
-            if family::check(source.scope(), &claim) {
-                family = Some(claim);
-            }
-        }
+    pub fn new(source: AdmittedSource) -> Self {
         Self {
             protected: source.protected,
-            family,
+            declarations: source.declarations,
+            family: None,
             exact: None,
         }
     }
 
-    pub fn advance(&mut self, work: usize) -> Advance {
+    pub fn scope(&self) -> Scope<'_> {
+        Scope {
+            input: self.protected.input(),
+            sorts: &self.declarations,
+        }
+    }
+
+    fn admit(&mut self, work: usize, proposal: Option<FamilyClaim>) {
+        if work > 0 && self.family.is_none() {
+            if let Some(claim) = proposal {
+                if family::check(self.scope(), &claim) {
+                    self.family = Some(claim);
+                }
+            }
+        }
+    }
+
+    pub fn advance(&mut self, work: usize, proposal: Option<FamilyClaim>) -> Advance {
+        self.admit(work, proposal);
+        self.service(work)
+    }
+
+    fn service(&mut self, work: usize) -> Advance {
         if let Some(exact) = self.exact {
             return Advance {
                 status: Status::Complete,
