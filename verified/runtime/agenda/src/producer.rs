@@ -151,6 +151,32 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
     Ok(())
 }
 
+/// Replace the local probe inputs after admitting its continuation.
+/// A failed admission preserves the original inputs.
+pub fn resume_activation<Inputs, Job, Publish, Reduce, Key, Queue>(
+    node: usize,
+    instruction: usize,
+    inputs: &mut Inputs,
+    independent: Inputs,
+    owner: &mut Producer,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    first_unused: &mut u64,
+) -> Result<(), ProducerError>
+where
+    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
+{
+    admit(
+        storage,
+        probe,
+        first_unused,
+        Work::ResumeActivation { node, instruction },
+        Some(owner),
+    )?;
+    *inputs = independent;
+    Ok(())
+}
+
 /// Install the root and its activation, then append the optional layer build.
 /// A failed build leaves the installed root and its activation intact.
 pub fn start_query<Key, Table, Index, Job, Publish, Reduce, JoinKey, Queue>(

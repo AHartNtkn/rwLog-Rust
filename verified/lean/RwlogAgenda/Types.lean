@@ -20,8 +20,39 @@ set_option maxRecDepth 2048
 
 namespace rwlog_agenda
 
+/-- [rwlog_agenda::Outstanding]
+    Source: 'agenda/src/lib.rs', lines 84:0-91:1
+    Visibility: public -/
+structure Outstanding where
+  activations : Std.Usize
+  deliveries : Std.Usize
+  pairs : Std.Usize
+  kernels : Std.Usize
+  reductions : Std.Usize
+  publications : Std.Usize
+
+/-- [rwlog_agenda::advance::QueryState]
+    Source: 'agenda/src/advance.rs', lines 5:0-11:1
+    Visibility: public -/
+structure advance.QueryState where
+  queued : Bool
+  outstanding : Outstanding
+  first_ticket : Std.U64
+  next_ticket : Std.U64
+  root_closed : Bool
+
+/-- [rwlog_agenda::Lifecycle]
+    Source: 'agenda/src/lib.rs', lines 115:0-120:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Lifecycle where
+| Pending : Lifecycle
+| Complete : Lifecycle
+| Failed : Lifecycle
+| Unscheduled : Lifecycle
+
 /-- Trait declaration: [rwlog_agenda::advance::Service]
-    Source: 'agenda/src/advance.rs', lines 3:0-9:1
+    Source: 'agenda/src/advance.rs', lines 39:0-45:1
     Visibility: public -/
 structure advance.Service (Self : Type _) (Self_Status : Type _) where
   rows : Self → Result Std.Usize
@@ -29,7 +60,7 @@ structure advance.Service (Self : Type _) (Self_Status : Type _) where
   status : Self → Result Self_Status
 
 /-- [rwlog_agenda::advance::Report]
-    Source: 'agenda/src/advance.rs', lines 11:0-16:1
+    Source: 'agenda/src/advance.rs', lines 47:0-52:1
     Visibility: public -/
 structure advance.Report (Status : Type _) where
   status : Status
@@ -68,7 +99,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 34:0-38:1
+    Source: 'agenda/src/lib.rs', lines 35:0-39:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -252,33 +283,12 @@ structure completion.RootCompletion (Self : Type _) (Error : Type _) where
     Self)
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 14:0-18:1
+    Source: 'agenda/src/lib.rs', lines 15:0-19:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
   next : Std.Usize
   more : Bool
-
-/-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 114:0-119:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Lifecycle where
-| Pending : Lifecycle
-| Complete : Lifecycle
-| Failed : Lifecycle
-| Unscheduled : Lifecycle
-
-/-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 83:0-90:1
-    Visibility: public -/
-structure Outstanding where
-  activations : Std.Usize
-  deliveries : Std.Usize
-  pairs : Std.Usize
-  kernels : Std.Usize
-  reductions : Std.Usize
-  publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
     Source: 'agenda/src/completion.rs', lines 357:0-360:1
@@ -341,6 +351,71 @@ structure completion.ComponentAgenda (Self : Type _) (Error : Type _) where
     × Self)
   clear_component_ticket : Self → Result Self
 
+/-- Trait declaration: [rwlog_agenda::component_request::WaitingRoots]
+    Source: 'agenda/src/component_request.rs', lines 8:0-11:1
+    Visibility: public -/
+structure component_request.WaitingRoots (Self : Type _) where
+  reserve_one : Self → Result (Bool × Self)
+  push_root : Self → Std.Usize → Result Self
+
+/-- [rwlog_agenda::queue::Ticketed]
+    Source: 'agenda/src/queue.rs', lines 22:0-25:1
+    Visibility: public -/
+structure queue.Ticketed (T : Type _) where
+  ticket : Std.U64
+  work : T
+
+/-- Trait declaration: [rwlog_agenda::queue::Fifo]
+    Source: 'agenda/src/queue.rs', lines 7:0-10:1
+    Visibility: public -/
+structure queue.Fifo (Self : Type _) (T : Type _) where
+  append : Self → T → Result Self
+  take_front : Self → Result ((Option T) × Self)
+
+/-- [rwlog_agenda::producer::ProducerError]
+    Source: 'agenda/src/producer.rs', lines 115:0-118:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer.ProducerError where
+| Invalid : producer.ProducerError
+| Capacity : producer.ProducerError
+
+/-- [rwlog_agenda::producer::Work]
+    Source: 'agenda/src/producer.rs', lines 13:0-58:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
+  (Key : Type _) where
+| Activate : Std.Usize → producer.Work Job Publish Reduce Key
+| ResumeActivation :
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Kernel :
+  Std.Usize →
+  Std.U64 →
+  Job →
+  Bool →
+  producer.Work Job Publish Reduce Key
+| Publish : Std.Usize → Publish → producer.Work Job Publish Reduce Key
+| Reduce : Std.Usize → Reduce → producer.Work Job Publish Reduce Key
+| Join : candidates.JoinWork Key → producer.Work Job Publish Reduce Key
+| Wake :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Consume : Std.Usize → Std.Usize → producer.Work Job Publish Reduce Key
+| CloseReaders :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Closure : producer.Work Job Publish Reduce Key
+| CheckClose : Std.Usize → producer.Work Job Publish Reduce Key
+| BuildCompletion : producer.Work Job Publish Reduce Key
+| CopyCompletion : Std.Usize → producer.Work Job Publish Reduce Key
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 8:0-11:1
     Visibility: public -/
@@ -371,20 +446,6 @@ structure delivery.Delivered (Route : Type _) (Row : Type _) where
   consumed : delivery.Consumed
   route : Route
   row : Row
-
-/-- [rwlog_agenda::queue::Ticketed]
-    Source: 'agenda/src/queue.rs', lines 22:0-25:1
-    Visibility: public -/
-structure queue.Ticketed (T : Type _) where
-  ticket : Std.U64
-  work : T
-
-/-- Trait declaration: [rwlog_agenda::queue::Fifo]
-    Source: 'agenda/src/queue.rs', lines 7:0-10:1
-    Visibility: public -/
-structure queue.Fifo (Self : Type _) (T : Type _) where
-  append : Self → T → Result Self
-  take_front : Self → Result ((Option T) × Self)
 
 /-- [rwlog_agenda::delivery::Reader]
     Source: 'agenda/src/delivery.rs', lines 276:0-280:1
@@ -474,42 +535,6 @@ structure delivery.Committed where
   updated : Outstanding
   publication : delivery.Publication
 
-/-- [rwlog_agenda::producer::Work]
-    Source: 'agenda/src/producer.rs', lines 13:0-58:1
-    Visibility: public -/
-@[discriminant isize]
-inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
-  (Key : Type _) where
-| Activate : Std.Usize → producer.Work Job Publish Reduce Key
-| ResumeActivation :
-  Std.Usize →
-  Std.Usize →
-  producer.Work Job Publish Reduce Key
-| Kernel :
-  Std.Usize →
-  Std.U64 →
-  Job →
-  Bool →
-  producer.Work Job Publish Reduce Key
-| Publish : Std.Usize → Publish → producer.Work Job Publish Reduce Key
-| Reduce : Std.Usize → Reduce → producer.Work Job Publish Reduce Key
-| Join : candidates.JoinWork Key → producer.Work Job Publish Reduce Key
-| Wake :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  producer.Work Job Publish Reduce Key
-| Consume : Std.Usize → Std.Usize → producer.Work Job Publish Reduce Key
-| CloseReaders :
-  Std.Usize →
-  Std.Usize →
-  Std.Usize →
-  producer.Work Job Publish Reduce Key
-| Closure : producer.Work Job Publish Reduce Key
-| CheckClose : Std.Usize → producer.Work Job Publish Reduce Key
-| BuildCompletion : producer.Work Job Publish Reduce Key
-| CopyCompletion : Std.Usize → producer.Work Job Publish Reduce Key
-
 /-- Trait declaration: [rwlog_agenda::registry::ActivateWork]
     Source: 'agenda/src/registry.rs', lines 72:0-74:1
     Visibility: public -/
@@ -523,14 +548,6 @@ structure producer.Producer where
   closed : Bool
   outstanding : Std.Usize
   mark : Std.U64
-
-/-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 115:0-118:1
-    Visibility: public -/
-@[discriminant isize]
-inductive producer.ProducerError where
-| Invalid : producer.ProducerError
-| Capacity : producer.ProducerError
 
 /-- [rwlog_agenda::registry::Resolved]
     Source: 'agenda/src/registry.rs', lines 35:0-38:1
@@ -601,7 +618,7 @@ structure registry.Registration where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 362:0-381:1
+    Source: 'agenda/src/producer.rs', lines 388:0-407:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where

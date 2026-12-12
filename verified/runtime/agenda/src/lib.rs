@@ -3,6 +3,7 @@
 pub mod advance;
 pub mod candidates;
 pub mod completion;
+pub mod component_request;
 pub mod delivery;
 pub mod producer;
 pub mod publication;

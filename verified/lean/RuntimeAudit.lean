@@ -321,6 +321,27 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.laws
 
+/-- info: 'RwLogVerified.RuntimeQuery.query_status_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQuery.query_status_spec
+
+/-- info: 'RwLogVerified.RuntimeQuery.Readout.count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQuery.Readout.count
+
+/-- info: 'RwLogVerified.RuntimeQuery.Readout.observe' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQuery.Readout.observe
+
+/-- info: 'RwLogVerified.RuntimeQuery.Readout.complete_seals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeQuery.Readout.complete_seals
+
+/-- info: 'RwLogVerified.RuntimeResumeActivation.Readout.resume_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeResumeActivation.Readout.resume_steps
+
+/-- info: 'RwLogVerified.RuntimeComponentRequest.Readout.component_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentRequest.Readout.component_frame
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.seal_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.seal_frame
+
 /-- info: 'RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative
 

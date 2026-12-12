@@ -120,12 +120,12 @@ for kernel in "${kernels[@]}"; do
       queue::schedule queue::offer queue::pulse checked_lifecycle \
       completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready completion::resolve_probe \
       completion::registered_progress completion::quiet_inputs completion::component_dependencies \
-      completion::check_table \
+      completion::check_table component_request::request \
       completion::build_root completion::observe_root completion::copy_root completion::RootPhase::owns_publication \
       completion::begin_component completion::advance_component completion::service_component_ticket completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
-      advance::advance publication::next_cell publication::descend publication::advance_key publication::publish_leaf publication::service_publication \
-      registry::demand_active registry::subscribe registry::source_progress registry::retained_row producer::Work::owner producer::admit producer::start_query producer::start_kernel producer::start_publication producer::start_reduction reduction::service_reduction producer::notify_closed_source producer::subscribe_probe producer::retire producer::service \
+      advance::advance advance::query_status publication::next_cell publication::descend publication::advance_key publication::publish_leaf publication::service_publication \
+      registry::demand_active registry::subscribe registry::source_progress registry::query_progress registry::retained_row producer::Work::owner producer::admit producer::resume_activation producer::start_query producer::start_kernel producer::start_publication producer::start_reduction reduction::service_reduction producer::notify_closed_source producer::subscribe_probe producer::retire producer::service \
       candidates::admit_delivery candidates::service_pair candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts reduction::step sort_input::encode grouping::record projection::begin projection::step projection::in_scope guard::step guard::classify guard::column_empty guard::ground_sort \

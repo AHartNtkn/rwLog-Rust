@@ -132,7 +132,7 @@ private theorem Readout.publish_frame (readout : Readout storage first allocated
     rintro out ⟨fields, _, called⟩
     exact storage.started_publication fields called
 
-private theorem Readout.seal_frame (readout : Readout storage first allocated rows)
+theorem Readout.seal_frame (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) :
     readout.host.«seal» before root ⦃ out => Frame service pending first allocated rows before out.2 ⦄ := by
   apply WP.spec_mono (readout.sealRoot before root)

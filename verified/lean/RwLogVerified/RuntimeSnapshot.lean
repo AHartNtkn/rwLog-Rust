@@ -1,6 +1,7 @@
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeAdvance
+import RwLogVerified.RuntimeQuery
 import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeRowArena
 
@@ -401,8 +402,8 @@ theorem observe_arena_stable {M : Interp} {names : Nat → Sym} {identify : Usiz
 def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer) : RwLog.PRel :=
   {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts.interp nodes names) rows σ}
 
-/-- The public emission range consists of the new root rows. Earlier
-emissions retain their meaning as the native arena and instruction tape grow. -/
+/-- The public emission range consists of the new root rows. A completed
+report observes the saved relation at the same root slot used by the pump. -/
 theorem advance_root_report {State Job ReductionState Key Effect Error Status : Type}
     {service : rwlog_agenda.advance.Service State Status}
     {pump : rwlog_agenda.queue.Pump State
@@ -413,11 +414,10 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     {wellFormed failed closed : State → Prop}
     {pending : State → List (rwlog_agenda.queue.Ticketed
       (RuntimeConsume.Work Job NativeAnswer (rwlog_agenda.reduction.ReductionJob ReductionState) Key))}
-    {first allocated : State → U64} {rows : State → List NativeAnswer} {status : State → Status}
+    {first allocated : State → U64} {rows : State → List NativeAnswer}
     (readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid)
+    (observations : RuntimeQuery.Readout service readout.rootDispatch wellFormed closed)
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
-    (count : ∀ state, wellFormed state → service.rows state ⦃ total => total.val = (rows state).length ⦄)
-    (readStatus : ∀ state, wellFormed state → service.status state ⦃ result => result = status state ⦄)
     {P : Program} {query : Rel} (plan : State → DecodedPlan)
     (compiled : ∀ state, wellFormed state → (plan state).SourceAt P query)
     (arena : State → Slice Node) (tables : State → List TableRead)
@@ -430,6 +430,9 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     (readRoot : ∀ state, wellFormed state → ∀ σ,
       ObservesRows (meaning P.sorts.interp (arena state) names) (rows state) σ ↔
         Observes P.sorts.interp names identify (arena state) (tables state) ⟨(plan state).root, []⟩ σ)
+    (settled : ∀ state, wellFormed state → closed state →
+      Saved (plan := plan state) (M := P.sorts.interp) ⟨(plan state).root, []⟩
+        (fun _ => Observes P.sorts.interp names identify (arena state) (tables state)))
     (publication : ∀ before after, RuntimeAdvance.NativeStep physical invalid (fun state => failed state ∨ closed state) pending rows before after →
       PublicationStep (plan after) P.sorts.interp
       (Observes P.sorts.interp names identify (arena before) (tables before))
@@ -444,13 +447,17 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       rows final = rows state ++ emitted ∧
       rootPairs P.sorts (arena final) names (rows final) =
         rootPairs P.sorts (arena state) names (rows state) ∪ rootPairs P.sorts (arena final) names emitted ∧
-      rootPairs P.sorts (arena final) names (rows final) ⊆ P.pairs query ⦄ := by
+      rootPairs P.sorts (arena final) names (rows final) ⊆ P.pairs query ∧
+      (report.status = observations.render (.Ok true) →
+        rootPairs P.sorts (arena final) names (rows final) = P.pairs query ∧
+          (P.WellFormed query →
+            rootPairs P.sorts (arena final) names (rows final) = EpochTrace.runtime.allEmittedPairs P query)) ⦄ := by
   let offered := RuntimeAdvance.NativeStep physical invalid (fun state => failed state ∨ closed state) pending rows
   let valid := RuntimeAdvance.BoundaryAt physical pending first allocated wellFormed failed
   have runtime := RuntimeAdvance.service_of_pulse readout.laws invalid usesPulse
-    (fun state good => count state good.1) (fun state good => readStatus state good.1)
+    (fun state good => observations.count state good.1) (fun state good => observations.observe state good.1)
   refine WP.spec_mono (RuntimeAdvance.advance_spec runtime state work initial) ?_
-  rintro ⟨report, final⟩ ⟨healthy, _, run, _, _, start, finish, added, append, _⟩
+  rintro ⟨report, final⟩ ⟨healthy, _, run, _, readStatus, start, finish, added, append, _⟩
   have arena_prefix {n : Nat} {before after : State} (path : RuntimeAdvance.Runs offered n before after) :
       RwLogAnswers.PrefixAt (arena before) (arena after) := by
     induction path with
@@ -472,11 +479,16 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       obtain ⟨depth, requested, derivation⟩ := previous sound demand σ available
       exact ⟨depth, requested, DecodedPlan.DerivesWithin.extend _ derivation (extendsTape _ _ pulse)⟩
   have finalSupport := after_run run initialSupport
+  have finalSource := compiled final healthy.1
+  have sound : Supported (plan final) (plan final).sorts.interp
+      (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
+    rw [finalSource.sorts_eq]
+    exact fun _ => finalSupport
   change valid final ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
     (Observes P.sorts.interp names identify (arena final) (tables final)) ∧
     rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
   rw [emitted]
-  refine ⟨healthy, finalSupport, append, ?_, ?_⟩
+  refine ⟨healthy, finalSupport, append, ?_, ?_, ?_⟩
   · apply Set.ext
     intro pair
     rw [append]
@@ -491,12 +503,23 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
           (meaning_stable extension (captured state initial.1 row prior) σ).mp validRow⟩
       · exact ⟨σ, left, right, row, List.mem_append.mpr (.inr fresh), validRow⟩
   · rintro pair ⟨σ, left, right, observed⟩
-    have finalSource := compiled final healthy.1
-    have sound : Supported (plan final) (plan final).sorts.interp
+    exact root_report_sound finalSource sound 0 ⟨σ, left, right, (readRoot final healthy.1 σ).mp observed⟩
+  · intro complete
+    have sealed : closed final := observations.complete_seals (readStatus.symm.trans complete)
+    have saved : Saved (plan := plan final) (M := (plan final).sorts.interp) ⟨(plan final).root, []⟩
         (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
       rw [finalSource.sorts_eq]
-      exact fun _ => finalSupport
-    exact root_report_sound finalSource sound 0 ⟨σ, left, right, (readRoot final healthy.1 σ).mp observed⟩
+      exact settled final healthy.1 sealed
+    have exactReport := RuntimeCompletion.saved_report_exact finalSource _ sound saved
+    have exactPairs : rootPairs P.sorts (arena final) names (rows final) = P.pairs query := by
+      rw [← exactReport]
+      ext pair
+      constructor
+      · rintro ⟨σ, left, right, observed⟩
+        exact ⟨σ, left, right, (readRoot final healthy.1 σ).mp observed⟩
+      · rintro ⟨σ, left, right, observed⟩
+        exact ⟨σ, left, right, (readRoot final healthy.1 σ).mpr observed⟩
+    exact ⟨exactPairs, fun sourceValid => exactPairs.trans (EpochTrace.allEmittedPairs_eq_pairs sourceValid).symm⟩
 
 section Independent
 

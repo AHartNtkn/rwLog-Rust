@@ -3,15 +3,15 @@
 use crate::join_index::{head_key, HeadIndex, IndexError};
 use crate::row_constraints::RowReduction;
 use crate::validation::{GroundStates, PreparedSorts};
-use rwlog_agenda::advance::{advance, Service};
+use rwlog_agenda::advance::{advance, query_status, QueryState, Service};
 use rwlog_agenda::candidates::{
     admit_delivery, service_pair, ArrivalSink, JoinArrival, JoinWork, PairSink, RowId,
 };
 use rwlog_agenda::completion::{
-    build_root, check_table, component_dependencies, copy_root, observe_root, query_lifecycle,
-    quiet_inputs, registered_progress, service_component_ticket, ComponentAgenda, ComponentError,
-    ComponentGraph, ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe,
-    ReaderFrontier, ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
+    build_root, check_table, component_dependencies, copy_root, observe_root, quiet_inputs,
+    registered_progress, service_component_ticket, ComponentAgenda, ComponentError, ComponentGraph,
+    ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe, ReaderFrontier,
+    ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
     consume_active, consume_payload, seal_active, service_close_readers, service_wake, Arrival,
@@ -29,7 +29,7 @@ use rwlog_agenda::reduction::{
 };
 pub use rwlog_agenda::registry::Registration;
 use rwlog_agenda::registry::{self, TableEntry, TableReaders, TableRows};
-use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
+use rwlog_agenda::{JoinStep, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
 };
@@ -368,7 +368,7 @@ impl Service for Engine {
     type Status = EngineStatus;
 
     fn rows(&self) -> usize {
-        self.answers().len()
+        registry::query_progress(&self.tables, self.root).map_or(0, |(_, retained)| retained)
     }
 
     fn pump_one(&mut self) -> Option<()> {
@@ -849,12 +849,18 @@ impl TableClosure<EngineError> for Engine {
     }
 
     fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), EngineError> {
-        self.push(Work::ResumeActivation {
-            node: table,
+        let owner = self.tables.get_mut(table).ok_or(EngineError::InvalidTask)?;
+        producer::resume_activation(
+            table,
             instruction,
-        })?;
-        self.tables[table].inputs = Inputs::Independent;
-        Ok(())
+            &mut owner.inputs,
+            Inputs::Independent,
+            &mut owner.producer,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 
     fn inputs(&self, table: usize) -> Result<(bool, InputProgress, InputProgress), EngineError> {
@@ -871,18 +877,17 @@ impl TableClosure<EngineError> for Engine {
     fn request_component(&mut self, table: usize) -> Result<(), EngineError> {
         let source = &self.tables[table];
         let [left, right] = source.inputs.readers();
-        if !source.closure_requested && quiet_inputs(self, left, right)?.is_some() {
-            self.closure_waiting
-                .try_reserve(1)
-                .map_err(|_| EngineError::Capacity)?;
-            if !self.closure_scheduled {
-                self.push(Work::Closure)?;
-                self.closure_scheduled = true;
-            }
-            self.closure_waiting.push_back(table);
-            self.tables[table].closure_requested = true;
-        }
-        Ok(())
+        let quiet = !source.closure_requested && quiet_inputs(self, left, right)?.is_some();
+        rwlog_agenda::component_request::request(
+            table,
+            quiet,
+            &mut self.tables[table].closure_requested,
+            &mut self.closure_scheduled,
+            &mut self.closure_waiting,
+            &mut self.pending,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 }
 
@@ -1015,21 +1020,21 @@ impl Engine {
     }
 
     pub fn status(&self) -> EngineStatus {
-        let queued = !self.pending.is_empty();
-        match query_lifecycle(
-            queued,
-            self.outstanding,
-            self.failure.is_some(),
-            self.first_ticket,
-            self.next_ticket,
-            self.root_closed(),
+        match query_status(
+            QueryState {
+                queued: !self.pending.is_empty(),
+                outstanding: self.outstanding,
+                first_ticket: self.first_ticket,
+                next_ticket: self.next_ticket,
+                root_closed: self.root_closed(),
+            },
+            self.failure,
+            EngineError::InvalidTask,
+            EngineError::UnscheduledWork,
         ) {
-            Lifecycle::Failed => {
-                EngineStatus::Failed(self.failure.unwrap_or(EngineError::InvalidTask))
-            }
-            Lifecycle::Pending => EngineStatus::Pending,
-            Lifecycle::Complete => EngineStatus::Complete,
-            Lifecycle::Unscheduled => EngineStatus::Failed(EngineError::UnscheduledWork),
+            Ok(false) => EngineStatus::Pending,
+            Ok(true) => EngineStatus::Complete,
+            Err(error) => EngineStatus::Failed(error),
         }
     }
 
@@ -1063,8 +1068,9 @@ impl Engine {
     }
 
     fn root_closed(&self) -> bool {
-        self.root
-            .is_some_and(|root| self.tables[root].producer.closed)
+        registry::query_progress(&self.tables, self.root)
+            .expect("root table is in the registry")
+            .0
     }
 
     fn completion_took_over(&self, node: usize) -> bool {

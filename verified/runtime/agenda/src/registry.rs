@@ -129,6 +129,17 @@ pub fn source_progress<Table: TableReaders>(
     Ok((table.closed(), table.retained()))
 }
 
+/// Read the root slot installed by startup. A failed startup can leave it absent.
+pub fn query_progress<Table: TableReaders>(
+    tables: &[Table],
+    root: Option<usize>,
+) -> Result<(bool, usize), DeliveryError> {
+    match root {
+        Some(source) => source_progress(tables, source),
+        None => Ok((false, 0)),
+    }
+}
+
 /// Find or allocate the keyed producer and register the reader on that table.
 /// Both the first activation and any catch-up use the shared FIFO.
 pub fn subscribe<

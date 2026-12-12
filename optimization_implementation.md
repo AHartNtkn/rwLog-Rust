@@ -79,8 +79,18 @@ before retiring the activation charge. A completion watch holds that
 charge until the demand resumes. A component visit carries its stamp and
 any successor closure ticket. Root completion accounts for both a newly
 installed watch and a queued retained-row publication.
+Resuming a local activation admits its owned ticket before replacing the
+probe input. Requests for component closure reserve space and share one
+visit ticket. The scheduler derives the closure accounting for both
+operations and uses the same seal receipt for component and root closure.
 A failed dispatch keeps the queue and rows already written before the
 failure is latched.
+
+Public count and status reads use the root slot from that same registry.
+`RuntimeSnapshot.advance_root_report` obtains the emission range from
+those native reads. Given the saved relation at the root seal and the
+host trace contracts, a complete report gives the source answer relation
+and agrees with the pinned evaluator on well-formed queries.
 
 `RuntimeSnapshot.empty_activation_seals` follows the sole activation
 charge of an independent Empty table to its native seal. Under the

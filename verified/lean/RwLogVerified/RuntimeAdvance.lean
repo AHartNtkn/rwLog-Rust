@@ -9,6 +9,8 @@ import RwLogVerified.RuntimeReduction
 import RwLogVerified.RuntimeWake
 import RwLogVerified.RuntimeActivationDispatch
 import RwLogVerified.RuntimeComponentDispatch
+import RwLogVerified.RuntimeComponentRequest
+import RwLogVerified.RuntimeResumeActivation
 import RwLogVerified.RuntimeRootDispatch
 import RwLog.Runtime.SchedulerInvariant
 
@@ -426,6 +428,8 @@ structure PumpReadout (pump : queue.Pump S Work Effect Error)
   activation : RuntimeActivationDispatch.Readout service pending first allocated rows consume.storage
     (RuntimeActivationDispatch.RegistryPort.ofNative rootDispatch.subscription rootDispatch.watchError)
   component : RuntimeComponentDispatch.Readout service pending first allocated rows consume.storage closing invalid wellFormed
+  componentRequest : RuntimeComponentRequest.Readout service pending first allocated rows consume.storage
+  resume : RuntimeResumeActivation.Readout consume.storage first allocated rows
   closeReaders : RuntimeCloseReaders.Readout service pending first allocated rows consume.storage closing invalid wellFormed
   kernel : RuntimeKernel.Readout service pending first allocated rows consume.storage
   pair : RuntimePair.Readout service pending first allocated rows consume.storage
@@ -437,14 +441,8 @@ structure PumpReadout (pump : queue.Pump S Work Effect Error)
   retireFrame : ∀ state target remaining after, service.installed state target remaining after →
     pending after = pending state ∧ first after = first state ∧ allocated after = allocated state ∧
       rows after = rows state
-  localChecks : RuntimeRelay.LocalClosureAgendaAt service.closure pending first allocated
-    (RuntimeConsume.rowWork service)
-  resumeRows : ∀ state target instruction result after, service.closure.resume state target instruction result after →
-    rows after = rows state
-  sealRows : ∀ state target result after, service.closure.sealTable state target result after →
-    rows after = rows state
-  componentRows : ∀ state target result after, service.closure.component state target result after →
-    rows after = rows state
+  closureSeal : ∀ state target result after, service.closure.sealTable state target result after →
+    rootDispatch.host.«seal» state target = .ok (result, after)
 
 namespace PumpReadout
 
@@ -454,11 +452,20 @@ variable {pump : queue.Pump S (RuntimeConsume.Work Job Row (reduction.ReductionJ
   {first allocated : S → U64}
   {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
 
+private theorem sealFrame (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
+    {before after : S} {target : Usize} {result : core.result.Result Unit Error}
+    (sealed : service.closure.sealTable before target result after) :
+    RuntimeConsume.Frame service pending first allocated rows before after := by
+  have native := readout.rootDispatch.seal_frame before target
+  rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at native
+  exact native
+
 private theorem checks (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid) :
-    RuntimeRelay.ClosureAgendaAt service.closure pending first allocated (RuntimeConsume.rowWork service) := by
-  refine ⟨readout.localChecks, ?_⟩
-  intro before table result after observed
-  exact (readout.rootDispatch.observe_steps observed).1
+    RuntimeRelay.ClosureAgendaAt service.closure pending first allocated (RuntimeConsume.rowWork service) where
+  activation := fun _ _ _ _ _ resumed => (readout.resume.resume_steps resumed).1.1
+  sealTable := fun _ _ _ _ sealed => (readout.sealFrame sealed).1
+  component := fun _ _ _ _ requested => (readout.componentRequest.component_frame requested).1
+  root := fun _ _ _ _ observed => (readout.rootDispatch.observe_steps observed).1
 
 private theorem closeRows
     (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
@@ -472,9 +479,9 @@ private theorem closeRows
     apply Eq.trans _ (readout.rootDispatch.observe_steps reported).2
     cases decision with
     | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => rfl
-    | resume _ _ _ scheduled => exact readout.resumeRows _ _ _ _ _ scheduled
-    | sealedReady _ _ _ sealed => exact readout.sealRows _ _ _ _ sealed
-    | component _ _ _ _ requested => exact readout.componentRows _ _ _ _ requested
+    | resume _ _ _ scheduled => exact (readout.resume.resume_steps scheduled).1.2
+    | sealedReady _ _ _ sealed => exact (readout.sealFrame sealed).2
+    | component _ _ _ _ requested => exact (readout.componentRequest.component_frame requested).2
 
 end PumpReadout
 
@@ -520,7 +527,7 @@ private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Erro
     exact ⟨RuntimeRelay.closure_agenda_steps readout.checks ran, kept.symm ▸ List.prefix_rfl⟩
   | Closure =>
     obtain ⟨agenda, kept⟩ := readout.component.closure_steps readout.handler.check readout.checks readout.closeRows
-      readout.sealRows ready dispatched
+      (fun _ _ _ _ sealed => (readout.sealFrame sealed).2) ready dispatched
     exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
   | BuildCompletion =>
     obtain ⟨agenda, kept⟩ := readout.rootDispatch.build_steps dispatched

@@ -133,7 +133,7 @@ private theorem Readout.advance_spec (readout : Readout service pending first al
       | Sealed root =>
         obtain ⟨released, freed, sealed⟩ := effect
         exact frame_trans (readout.release stamped root released freed).frame
-          ⟨RuntimeRelay.seal_agenda_steps checks sealed, sealRows released root result after sealed⟩
+          ⟨checks.sealTable _ _ _ _ sealed, sealRows released root result after sealed⟩
 
 /-- A closure ticket accounts for its visit, table check or seal, and its
 optional successor. Errors keep the native steps already performed. -/
