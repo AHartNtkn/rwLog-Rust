@@ -14,8 +14,9 @@ use rwlog_agenda::completion::{
     ReaderFrontier, ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
-    close_notice, consume_active, consume_payload, seal_active, service_wake, Arrival, Consumer,
-    Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead, RelaySink,
+    consume_active, consume_payload, seal_active, service_close_readers, service_wake, Arrival,
+    CloseReadersHost, Consumer, Delivered, DeliveryError, Publication as Published, Reader,
+    RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{
@@ -709,6 +710,26 @@ impl RelaySink<Arc<Answer>, EngineError> for Engine {
 
     fn check_target(&mut self, target: usize) -> Result<(), EngineError> {
         self.try_close(target)
+    }
+}
+
+impl CloseReadersHost<EngineError> for Engine {
+    fn closed_readers(&self, source: usize) -> Result<(&[Reader<Consumer>], bool), EngineError> {
+        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+        Ok((&table.readers, table.producer.closed))
+    }
+
+    fn resume_close_readers(
+        &mut self,
+        source: usize,
+        next: usize,
+        limit: usize,
+    ) -> Result<(), EngineError> {
+        self.push(Work::CloseReaders {
+            source,
+            next,
+            limit,
+        })
     }
 }
 
@@ -1451,17 +1472,7 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         next: usize,
         limit: usize,
     ) -> Result<StepEffect, EngineError> {
-        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        let (target, resume) = close_notice(&table.readers, table.producer.closed, next, limit)
-            .ok_or(EngineError::InvalidTask)?;
-        self.try_close(target)?;
-        if let Some(after) = resume {
-            self.push(Work::CloseReaders {
-                source,
-                next: after,
-                limit,
-            })?;
-        }
+        service_close_readers(self, source, next, limit, EngineError::InvalidTask)?;
         Ok(StepEffect::NotifiedClose)
     }
 

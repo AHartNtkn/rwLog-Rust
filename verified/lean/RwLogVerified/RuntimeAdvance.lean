@@ -1,9 +1,12 @@
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeConsume
+import RwLogVerified.RuntimeCloseReaders
 import RwLogVerified.RuntimeKernel
+import RwLogVerified.RuntimePair
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimeReduction
+import RwLogVerified.RuntimeWake
 import RwLog.Runtime.SchedulerInvariant
 
 namespace RwLogVerified.RuntimeAdvance
@@ -416,24 +419,26 @@ structure PumpReadout (pump : queue.Pump S Work Effect Error)
   latch : ∀ state error, wellFormed state → pump.fail state error ⦃ out =>
     wellFormed out.2 ∧ failed out.2 ∧ pending out.2 = pending state ∧ rows out.2 = rows state ⦄
   consume : RuntimeConsume.Readout service pending first allocated rows
+  closeReaders : RuntimeCloseReaders.Readout service pending first allocated rows consume.storage closing invalid wellFormed
   kernel : RuntimeKernel.Readout service pending first allocated rows consume.storage
+  pair : RuntimePair.Readout service pending first allocated rows consume.storage
   reduction : RuntimeReduction.Readout service pending first allocated rows consume.storage
   deliveryWork : delivery.DeliveryWork Work
+  wake : RuntimeWake.Readout consume.storage deliveryWork first allocated rows
   publication : RuntimePublication.PublicationReadout service pending deliveryWork consume.storage.fifo
   publicationAgenda : RuntimePublication.PublicationAgendaReadout consume.storage publication first allocated rows
   otherDispatch : ∀ state work result after, (match work with
-      | .Consume _ _ | .Kernel _ _ _ _ | .Reduce _ _ | .Publish _ _ => False
+      | .Consume _ _ | .Kernel _ _ _ _ | .Reduce _ _ | .Publish _ _
+      | .Wake _ _ _ | .CloseReaders _ _ _ | .CheckClose _ | .Join _ => False
       | _ => True) →
     service.dispatched state work result after →
-    Relation.ReflTransGen (RuntimeRelay.AgendaStep pending first allocated
-      (fun s target => ((service.outstanding s target).map UScalar.val).getD 0)) state after ∧
+    Relation.ReflTransGen (RuntimeConsume.Step service pending first allocated) state after ∧
     rows state <+: rows after
   retireFrame : ∀ state target remaining after, service.installed state target remaining after →
     pending after = pending state ∧ first after = first state ∧ allocated after = allocated state ∧
       rows after = rows state
   closeRows : ∀ state target result after, service.checked state target result after → rows after = rows state
-  checks : RuntimeRelay.ClosureAgendaAt service.closure pending first allocated
-    (fun s target => ((service.outstanding s target).map UScalar.val).getD 0)
+  checks : RuntimeRelay.ClosureAgendaAt service.closure pending first allocated (RuntimeConsume.rowWork service)
 
 private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Error}
     {service : RuntimeProducer.ServiceView S Work Effect Error}
@@ -441,7 +446,7 @@ private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Erro
     {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
     (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
     {before after : S} {work : Work} {result : core.result.Result Effect Error}
-    (dispatched : service.dispatched before work result after) :
+    (ready : wellFormed before) (dispatched : service.dispatched before work result after) :
     Relation.ReflTransGen (RuntimeConsume.Step service pending first allocated) before after ∧
       rows before <+: rows after := by
   cases work with
@@ -451,10 +456,24 @@ private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Erro
   | Kernel target id job enforce =>
     obtain ⟨agenda, kept⟩ := readout.kernel.kernel_steps dispatched
     exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
+  | Join pair =>
+    obtain ⟨agenda, kept⟩ := readout.pair.join_steps dispatched
+    exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
   | Reduce target job =>
     obtain ⟨agenda, kept⟩ := readout.reduction.reduce_steps dispatched
     exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
   | Publish target held => exact readout.publicationAgenda.dispatch_agenda dispatched
+  | Wake source next limit =>
+    obtain ⟨agenda, kept⟩ := readout.wake.dispatch_agenda dispatched
+    exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
+  | CloseReaders source next limit =>
+    obtain ⟨agenda, kept⟩ := readout.closeReaders.dispatch_agenda readout.handler.check readout.checks readout.closeRows
+      ready dispatched
+    exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
+  | CheckClose target =>
+    obtain ⟨checked, ran, _⟩ := (readout.handler.notice before target result after).mp dispatched
+    have kept := readout.closeRows before target checked after ran
+    exact ⟨RuntimeRelay.closure_agenda_steps readout.checks ran, kept.symm ▸ List.prefix_rfl⟩
   | _ => exact readout.otherDispatch before _ result after trivial dispatched
 
 theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
@@ -478,8 +497,8 @@ theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
     rw [readout.runs]
     apply WP.spec_mono (RuntimeProducer.service_spec readout.handler state work invalid ready.1 (readout.owns work))
     rintro ⟨result, after⟩ ⟨well, ran⟩
-    have ⟨appended, retained⟩ := ran.appends pending rows (fun s job result done routed => by
-      obtain ⟨agenda, kept⟩ := readout.dispatch_steps routed
+    have ⟨appended, retained⟩ := ran.appends pending rows (fun result done routed => by
+      obtain ⟨agenda, kept⟩ := readout.dispatch_steps ready.1 routed
       exact ⟨RuntimeRelay.agenda_steps_prefix agenda, kept⟩)
       (fun s target remaining done installed => by
       obtain ⟨queue, _, _, keepRows⟩ := readout.retireFrame s target remaining done installed
@@ -496,7 +515,7 @@ theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
         have prior := ready.2
         rw [AgendaAt, classified] at prior
         simpa only [RuntimeRelay.AgendaAccounting, classified] using
-          RuntimeRelay.agenda_steps_accounted (readout.dispatch_steps routed).1 prior
+          RuntimeRelay.agenda_steps_accounted (readout.dispatch_steps ready.1 routed).1 prior
       · intro s target remaining done installed
         obtain ⟨queue, start, stop, _⟩ := readout.retireFrame s target remaining done installed
         exact ⟨queue, start, stop⟩

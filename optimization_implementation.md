@@ -274,11 +274,18 @@ A suspended answer or reduction keeps its job ID and receives a fresh
 agenda ticket. A finished answer starts key restriction, constraint reduction,
 or publication through checked admission. A finished reduction pays its
 global reduction charge before admitting a surviving row to publication.
+The wake handler accounts for the exact consume and follow-up wake tickets
+at the allocation frontier. Its capacity check rejects the wake before
+any append. A close notice checks the selected consumer through the common
+closure controller and only resumes the sealed prefix after a successful
+check. The advance proof uses the same closure receipt for direct checks.
 `RuntimeJoinService.service_pair_spec` checks the live pair dispatch.
 It reads both retained operands from the captured source tables, decreases
 the pair debt once, submits those operands to the matcher, and enqueues
 the exact remaining cursor. `PairServiced.cursor_service_at` supplies
 the cursor trace step under the host row and queue projections.
+`RuntimePair.Readout.join_steps` carries those admissions into advance,
+including when a later admission fails after the match was already queued.
 `PairServiced.accounts_admissions` derives the exact ordered matcher and
 cursor tickets and keeps the running join charged until retirement.
 `RuntimeJoinService.JoinRun.admitted_pair_is_submitted` identifies the

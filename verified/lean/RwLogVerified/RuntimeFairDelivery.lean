@@ -42,6 +42,33 @@ def WakeServiceAt {Route Work Queue : Type} (readers : Vec (Reader Route)) (rows
       (view out.2.2.1).map (fun entry => project entry.work) =
       (view pending).map (fun entry => project entry.work) ++ wakes source.val next.val limit.val record
 
+/-- Exact posts of the native queue writes, including both ticket values
+when one wake admits a reader and advances its scanner. -/
+inductive WakeAgendaAt {Work : Type} (construct : delivery.DeliveryWork Work)
+    (source next limit : Usize) (before after : List (queue.Ticketed Work)) (ticket issued : U64) : Prop where
+  | stable : after = before → issued = ticket → WakeAgendaAt construct source next limit before after ticket issued
+  | consume (work : Work) : construct.consume source next = .ok work →
+      after = before ++ [⟨ticket, work⟩] → issued.val = ticket.val + 1 →
+      WakeAgendaAt construct source next limit before after ticket issued
+  | wake (cursor : Usize) (work : Work) : construct.wake source cursor limit = .ok work →
+      after = before ++ [⟨ticket, work⟩] → issued.val = ticket.val + 1 →
+      WakeAgendaAt construct source next limit before after ticket issued
+  | both (cursor : Usize) (consume wake : Work) (middle : U64) :
+      construct.consume source next = .ok consume → construct.wake source cursor limit = .ok wake →
+      after = before ++ [⟨ticket, consume⟩] ++ [⟨middle, wake⟩] →
+      middle.val = ticket.val + 1 → issued.val = middle.val + 1 →
+      WakeAgendaAt construct source next limit before after ticket issued
+
+private theorem with_result {T : Type} {call : Result T} {P : T → Prop}
+    (checked : call ⦃ value => P value ⦄) :
+    call ⦃ value => P value ∧ call = .ok value ⦄ := by
+  cases returned : call using Result.cases with
+  | ret value =>
+    rw [returned, WP.spec_ok] at checked
+    exact (WP.spec_ok _).mpr ⟨checked, rfl⟩
+  | vis effect next => exact ((WP.spec_vis _ _).mp (returned ▸ checked)).elim
+  | div => exact (WP.spec_div.mp (returned ▸ checked)).elim
+
 /-- The live wake changes the reader and appends exactly its reader and
 scanner successors in the order used by the FIFO service proof. -/
 theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
@@ -50,7 +77,8 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
     (law : RuntimeQueue.FifoAt queueLaw view)
     (readers : Vec (Reader Route)) (rows source next limit : Usize) (pending : Queue) (ticket : U64) :
     delivery.service_wake construct queueLaw readers rows source next limit pending ticket ⦃ out =>
-      WakeServiceAt readers rows source next limit view project pending ticket out ⦄ := by
+      WakeServiceAt readers rows source next limit view project pending ticket out ∧
+      WakeAgendaAt construct source next limit (view pending) (view out.2.2.1) ticket out.2.2.2 ⦄ := by
   unfold delivery.service_wake
   step with wake_reader_checked_spec readers rows next limit ticket as ⟨outcome, installed, checked⟩
   cases outcome with
@@ -60,14 +88,14 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
       | Invalid => exact checked.2.1
       | Capacity => exact checked.1
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, same, WP.spec_ok]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WakeServiceAt, same, WP.spec_ok, WakeAgendaAt.stable]
   | Ok record =>
     obtain ⟨receipt, budget⟩ := checked
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
     · rename_i armed
       have positive : 1 ≤ wakeCount record.armed record.successor := by simp [wakeCount, armed]
-      step with constructs.consume source next as ⟨consume, consumeTag⟩
+      step with with_result (constructs.consume source next) as ⟨consume, consumeTag, actualConsume⟩
       step with RuntimeQueue.schedule_spec queueLaw view law pending ticket consume as ⟨t1, q1, scheduled⟩
       cases t1 with
       | none =>
@@ -80,9 +108,10 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
         split
         · rename_i done
           rw [WP.spec_ok]
-          exact ⟨receipt, by simp [consumeQueue, wakes, armed, done, consumeTag]⟩
+          exact ⟨⟨receipt, by simp [consumeQueue, wakes, armed, done, consumeTag]⟩,
+            .consume consume actualConsume consumeQueue nextTicket⟩
         · rename_i after more
-          step with constructs.wake source after limit as ⟨wake, wakeTag⟩
+          step with with_result (constructs.wake source after limit) as ⟨wake, wakeTag, actualWake⟩
           step with RuntimeQueue.schedule_spec queueLaw view law q1 issued wake as ⟨t2, q2, scanner⟩
           cases t2 with
           | none =>
@@ -92,14 +121,17 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
           | some resumed =>
             have wakeQueue : view q2 = view q1 ++ [⟨issued, wake⟩] := scanner.2
             simp only [Std.bind_ok, WP.spec_ok]
-            exact ⟨receipt, by simp [wakeQueue, consumeQueue, wakes, armed, more, consumeTag, wakeTag,
-              List.append_assoc]⟩
+            exact ⟨⟨receipt, by simp [wakeQueue, consumeQueue, wakes, armed, more, consumeTag, wakeTag,
+              List.append_assoc]⟩,
+              .both after consume wake issued actualConsume actualWake (wakeQueue.trans (by rw [consumeQueue]))
+                nextTicket scanner.1⟩
     · rename_i idle
       split
       · rename_i done
-        simp [WakeServiceAt, WP.spec_ok, wakes, idle, done, receipt]
+        rw [WP.spec_ok]
+        exact ⟨⟨receipt, by simp [wakes, idle, done]⟩, .stable rfl rfl⟩
       · rename_i after more
-        step with constructs.wake source after limit as ⟨wake, wakeTag⟩
+        step with with_result (constructs.wake source after limit) as ⟨wake, wakeTag, actualWake⟩
         step with RuntimeQueue.schedule_spec queueLaw view law pending ticket wake as ⟨t1, q1, scanner⟩
         cases t1 with
         | none =>
@@ -109,7 +141,8 @@ theorem service_wake_spec {Route Work Queue : Type} (construct : delivery.Delive
         | some resumed =>
           have wakeQueue : view q1 = view pending ++ [⟨ticket, wake⟩] := scanner.2
           simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-          exact ⟨receipt, by simp [wakeQueue, wakes, idle, more, wakeTag]⟩
+          exact ⟨⟨receipt, by simp [wakeQueue, wakes, idle, more, wakeTag]⟩,
+            .wake after wake actualWake wakeQueue scanner.1⟩
 
 theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
@@ -126,7 +159,7 @@ theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.Del
   rintro ⟨outcome, after, queued, issued⟩ checked record produced
   change outcome = .Ok record at produced
   subst outcome
-  obtain ⟨receipt, successors⟩ := checked
+  obtain ⟨receipt, successors⟩ := checked.1
   change (view queued).map (fun entry => project entry.work) =
     (view pending).map (fun entry => project entry.work) ++ wakes source.val next.val limit.val record at successors
   change Healthy (snapshot rows.val after.val source.val ((view queued).map (fun entry => project entry.work)))
@@ -311,14 +344,7 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
       split
       · rename_i nonempty
         have positive : 0 < limit.val := by scalar_tac
-        have execute : construct.wake source 0#usize limit ⦃ wake =>
-            construct.wake source 0#usize limit = .ok wake ⦄ := by
-          have checked := constructs.wake source 0#usize limit
-          cases called : construct.wake source 0#usize limit using Result.cases with
-          | ret wake => exact (WP.spec_ok _).mpr rfl
-          | vis effect next => exact ((WP.spec_vis _ _).mp (called ▸ checked)).elim
-          | div => exact (WP.spec_div.mp (called ▸ checked)).elim
-        step with WP.spec_and (constructs.wake source 0#usize limit) execute as ⟨wake, tag, actualWake⟩
+        step with with_result (constructs.wake source 0#usize limit) as ⟨wake, tag, actualWake⟩
         step with RuntimeQueue.schedule_spec queueLaw view law pending ticket wake as ⟨issued, queued, scheduled⟩
         cases issued with
         | none =>

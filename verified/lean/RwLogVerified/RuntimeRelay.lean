@@ -204,6 +204,12 @@ inductive AgendaStep (pending : State → List (queue.Ticketed (producer.Work Jo
       pending after = pending before ++ [⟨allocated before, work⟩] →
       (∀ table, rowWork after table = rowWork before table + if workOwner work = some table then 1 else 0) →
       AgendaStep pending first allocated rowWork before after
+  | batch {before after} (suffix : List (queue.Ticketed (producer.Work Job Publish Reduce Key))) :
+      first after = first before →
+      RuntimeQueue.Contiguous (allocated before).val (allocated after).val suffix →
+      pending after = pending before ++ suffix →
+      (∀ table, rowWork after table = rowWork before table + queuedFor workOwner table suffix) →
+      AgendaStep pending first allocated rowWork before after
   | sealTable {before after source readers count closed sealed} :
       SealAt producer.Work.CloseReaders source readers count closed (pending before) (pending after)
         (allocated before) (allocated after) (.Ok ()) sealed →
@@ -280,6 +286,11 @@ theorem AgendaStep.accounted {before after : State} {running : Option Usize}
     intro table
     rw [writes table, charge table, appended]
     simp [Owed, queuedFor, Nat.add_left_comm, Nat.add_comm]
+  | batch suffix sameFirst issued appended writes =>
+    refine ⟨by rw [sameFirst, appended]; exact aligned.concat issued, ?_⟩
+    intro table
+    rw [writes table, charge table, appended]
+    simp [Owed, queuedFor, List.countP_append, Nat.add_left_comm, Nat.add_comm]
   | sealTable receipt sameFirst sameWork =>
     exact ⟨by rw [sameFirst]; exact receipt.preserves_contiguous aligned,
       fun table => (sameWork table).trans ((charge table).trans (receipt.preserves_owed table running).symm)⟩
@@ -302,6 +313,7 @@ theorem agenda_steps_prefix {before after : State}
     cases effect with
     | stable _ _ same _ => exact same.symm ▸ List.prefix_rfl
     | enqueue _ _ _ appended _ => rw [appended]; exact List.prefix_append _ _
+    | batch _ _ _ appended _ => rw [appended]; exact List.prefix_append _ _
     | sealTable receipt _ _ => exact receipt.queue_prefix
 
 /-- The closure callbacks expose the ticket writes they actually make.

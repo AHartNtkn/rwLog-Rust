@@ -87,6 +87,14 @@ theorem Contiguous.append {T : Type} {first last : Nat} {entries : List (queue.T
   | empty n => exact .cons current (.empty (n + 1))
   | cons exactHead _ ih => exact .cons exactHead (ih current)
 
+theorem Contiguous.concat {T : Type} {first middle last : Nat}
+    {entries suffix : List (queue.Ticketed T)}
+    (aligned : Contiguous first middle entries) (appended : Contiguous middle last suffix) :
+    Contiguous first last (entries ++ suffix) := by
+  induction aligned with
+  | empty => exact appended
+  | cons exactHead _ ih => exact .cons exactHead (ih appended)
+
 private theorem Contiguous.head_tail {T : Type} {first last : Nat} {head : queue.Ticketed T}
     {tail : List (queue.Ticketed T)} (aligned : Contiguous first last (head :: tail)) :
     head.ticket.val = first ∧ Contiguous (first + 1) last tail := by

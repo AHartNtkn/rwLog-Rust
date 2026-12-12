@@ -125,7 +125,7 @@ theorem StorageAt.owned (storage : StorageAt service pending)
         | some found => rfl
       · simpa only [Option.some.injEq, Ne.symm here, ite_false] using fields.2.2 table here
 
-private theorem StorageAt.unowned (storage : StorageAt service pending)
+theorem StorageAt.unowned (storage : StorageAt service pending)
     {before after : S} {task : (Work Job Row Reduce Key)} (owner : workOwner task = none)
     (sameFirst : first after = first before) (sameRows : rows after = rows before)
     (sameCounts : ∀ table, rowWork service after table = rowWork service before table)

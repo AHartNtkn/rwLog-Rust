@@ -1,5 +1,6 @@
 //! Local mutations for the scheduler's retained rows and reader prefixes.
 
+use crate::completion::{check_table, TableClosure};
 use crate::queue::{schedule, Fifo, Ticketed};
 use crate::{consume_cursor, resume_prefix, CursorStep, Outstanding};
 
@@ -55,6 +56,36 @@ pub fn close_notice(
         return None;
     }
     Some((readers[next].route.target(), resume_prefix(next, limit)))
+}
+
+pub trait CloseReadersHost<Error> {
+    fn closed_readers(&self, source: usize) -> Result<(&[Reader<Consumer>], bool), Error>;
+    fn resume_close_readers(
+        &mut self,
+        source: usize,
+        next: usize,
+        limit: usize,
+    ) -> Result<(), Error>;
+}
+
+/// Check one reader's target and resume the sealed prefix on the shared agenda.
+pub fn service_close_readers<Error, Host>(
+    host: &mut Host,
+    source: usize,
+    next: usize,
+    limit: usize,
+    invalid: Error,
+) -> Result<(), Error>
+where
+    Host: CloseReadersHost<Error> + TableClosure<Error>,
+{
+    let (readers, closed) = host.closed_readers(source)?;
+    let (target, resume) = close_notice(readers, closed, next, limit).ok_or(invalid)?;
+    check_table(host, target)?;
+    if let Some(after) = resume {
+        host.resume_close_readers(source, after, limit)?;
+    }
+    Ok(())
 }
 
 /// Consume one row through the registered route and retain its payload.

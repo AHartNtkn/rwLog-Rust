@@ -327,6 +327,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.closure_agenda_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_agenda_steps
 
+/-- info: 'RwLogVerified.RuntimeCloseReaders.Readout.dispatch_agenda' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCloseReaders.Readout.dispatch_agenda
+
+/-- info: 'RwLogVerified.RuntimeWake.Readout.dispatch_agenda' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeWake.Readout.dispatch_agenda
+
+/-- info: 'RwLogVerified.RuntimePair.Readout.join_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePair.Readout.join_steps
+
 /-- info: 'RwLogVerified.RuntimeComponent.input_ready_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.input_ready_spec
 

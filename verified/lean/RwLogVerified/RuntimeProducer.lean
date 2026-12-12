@@ -364,8 +364,9 @@ structure ServiceLaws {S Job Publish Reduce Key Effect Error : Type}
       let after := release (some { producer with outstanding := remaining })
       valid after ∧ view.installed state owner remaining after ∧ CountUpdate view state after owner remaining ⦄
   check : RuntimeCompletion.ClosureLaws closing view.closure valid
-  notice : ∀ state node result after, view.checked state node result after →
-    view.dispatched state (.CheckClose node) (afterCheck notified result) after
+  notice : ∀ state node reported after,
+    view.dispatched state (.CheckClose node) reported after ↔
+      ∃ result, view.checked state node result after ∧ afterCheck notified result = reported
 
 /-- A service receipt records which callbacks ran, including the exact
 intermediate host states for a successful dispatch and its retirement. -/
@@ -449,10 +450,10 @@ theorem dispatch_spec {S Effect Error : Type}
       simp only [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
-      exact ⟨safe, laws.notice state node (.Err error) after checked⟩
+      exact ⟨safe, (laws.notice state node (.Err error) after).mpr ⟨.Err error, checked, rfl⟩⟩
     | Ok done =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, WP.spec_ok]
-      exact ⟨safe, laws.notice state node (.Ok done) after checked⟩
+      exact ⟨safe, (laws.notice state node (.Ok notified) after).mpr ⟨.Ok done, checked, rfl⟩⟩
 
 /-- Each live handler runs once. An owned handler stays charged until its
 dispatch has finished queuing successors. The closure check sees exactly
@@ -514,8 +515,8 @@ theorem ServiceStep.appends {S Work Entry Effect Error Row : Type}
     {view : ServiceView S Work Effect Error} {state final : S} {work : Work}
     {error : Error} {result : core.result.Result Effect Error}
     (receipt : ServiceStep view state work error result final) (agenda : S → List Entry) (rows : S → List Row)
-    (ran : ∀ before work result after, view.dispatched before work result after →
-      agenda before <+: agenda after ∧ rows before <+: rows after)
+    (ran : ∀ result after, view.dispatched state work result after →
+      agenda state <+: agenda after ∧ rows state <+: rows after)
     (installed : ∀ before owner remaining after, view.installed before owner remaining after →
       agenda after = agenda before ∧ rows after = rows before)
     (checked : ∀ before owner result after, view.checked before owner result after →
@@ -523,9 +524,9 @@ theorem ServiceStep.appends {S Work Entry Effect Error Row : Type}
     agenda state <+: agenda final ∧ rows state <+: rows final := by
   cases receipt with
   | dispatchFailed workAt | unowned _ workAt | missingOwner _ workAt _ | underflow _ workAt _ _ =>
-    exact ran _ _ _ _ workAt
+    exact ran _ _ workAt
   | retired _ workAt _ _ stored _ closeAt =>
-    obtain ⟨nextAgenda, nextRows⟩ := ran _ _ _ _ workAt
+    obtain ⟨nextAgenda, nextRows⟩ := ran _ _ workAt
     obtain ⟨sameAgenda, sameRows⟩ := installed _ _ _ _ stored
     obtain ⟨closeAgenda, closeRows⟩ := checked _ _ _ _ closeAt
     exact ⟨nextAgenda.trans (sameAgenda ▸ closeAgenda), (closeRows.trans sameRows).symm ▸ nextRows⟩
