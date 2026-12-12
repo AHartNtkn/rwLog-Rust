@@ -240,6 +240,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeComponent.watched_work_invalidates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.watched_work_invalidates
 
+/-- info: 'RwLogVerified.RuntimeComponent.quiet_read_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.quiet_read_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.sealed_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.sealed_component_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.ComponentSeal.root_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.ComponentSeal.root_exact
+
 /-- info: 'RwLog.Runtime.ScopedEngineCorrect.component_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.component_exact
 

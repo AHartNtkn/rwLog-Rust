@@ -83,20 +83,24 @@ private structure DiscoveryAt {G : Type} (marks : G → Usize → U64)
   next : after.next.val = before.next.val ++ added (marks beforeGraph) before.stamp dependency
   marked : ∀ target, marks afterGraph target = if dependency = some target then before.stamp else marks beforeGraph target
 
-private theorem discover_spec {G : Type} (native : completion.ComponentGraph G)
+def StampFrame {G Snapshot : Type} (native : completion.ComponentGraph G) (readout : G → Snapshot) : Prop :=
+  ∀ graph node token, native.stamp graph node token ⦃ out => readout out.2 = readout graph ⦄
+
+private theorem discover_spec {G Snapshot : Type} (native : completion.ComponentGraph G)
     (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
-    (law : GraphAt native marks observed) (graph : G) (probe : ComponentProbe) (dependency : Option Usize) :
+    (law : GraphAt native marks observed) (readout : G → Snapshot) (frame : StampFrame native readout)
+    (graph : G) (probe : ComponentProbe) (dependency : Option Usize) :
     completion.discover native graph probe dependency ⦃ (outcome, updated, after) =>
-      outcome = .Ok () → DiscoveryAt marks graph updated probe after dependency ⦄ := by
+      outcome = .Ok () → DiscoveryAt marks graph updated probe after dependency ∧ readout updated = readout graph ⦄ := by
   unfold completion.discover
   cases dependency with
   | none =>
     apply (WP.spec_ok _).mpr
     intro _
-    exact ⟨rfl, rfl, rfl, by simp [added], by simp⟩
+    exact ⟨⟨rfl, rfl, rfl, by simp [added], by simp⟩, rfl⟩
   | some source =>
-    refine WP.spec_bind (law.stamp graph source probe.stamp) ?_
-    rintro ⟨marked, updated⟩ receipt
+    refine WP.spec_bind (WP.spec_and (law.stamp graph source probe.stamp) (frame graph source probe.stamp)) ?_
+    rintro ⟨marked, updated⟩ ⟨receipt, retained⟩
     cases marked with
     | Err => simp [WP.spec_ok]
     | Ok fresh =>
@@ -107,7 +111,7 @@ private theorem discover_spec {G : Type} (native : completion.ComponentGraph G)
           by_contra missing
           exact Bool.noConfusion (changes.1.mpr missing)
         exact (WP.spec_ok _).mpr fun _ =>
-          ⟨rfl, rfl, rfl, by simp [added, seen], fun target => by simpa [eq_comm] using changes.2 target⟩
+          ⟨⟨rfl, rfl, rfl, by simp [added, seen], fun target => by simpa [eq_comm] using changes.2 target⟩, retained⟩
       | true =>
         have notSeen := changes.1.mp rfl
         change (if probe.next.len = core.num.Usize.MAX then _ else _) ⦃ _ => _ ⦄
@@ -128,7 +132,7 @@ private theorem discover_spec {G : Type} (native : completion.ComponentGraph G)
             intro _
             have freshWord : (marks graph source).val ≠ probe.stamp.val :=
               fun same => notSeen (UScalar.val_eq_imp _ _ same)
-            refine ⟨rfl, rfl, rfl, ?_, fun target => by simpa [eq_comm] using changes.2 target⟩
+            refine ⟨⟨rfl, rfl, rfl, ?_, fun target => by simpa [eq_comm] using changes.2 target⟩, retained⟩
             simpa [added, freshWord] using pushed
           · simp [WP.spec_ok]
 
@@ -160,45 +164,48 @@ private def ServiceAt {G : Type} (marks : G → Usize → U64) (observed : G →
 /-- The actual walk either services the top stamped table and records its
 two edges, declines a busy dependency, or retries after a watched mutation.
 A successful seal has exhausted its entire stack. -/
-theorem service_component_spec {G : Type} (native : completion.ComponentGraph G)
+theorem service_component_with_frame_spec {G Snapshot : Type} (native : completion.ComponentGraph G)
     (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
-    (law : GraphAt native marks observed) (graph : G) (probe : ComponentProbe) :
-    completion.service_component native graph probe ⦃ out => ServiceAt marks observed graph probe out ⦄ := by
+    (law : GraphAt native marks observed) (readout : G → Snapshot) (frame : StampFrame native readout)
+    (graph : G) (probe : ComponentProbe) :
+    completion.service_component native graph probe ⦃ out =>
+      ServiceAt marks observed graph probe out ∧
+        ∀ event, out.1 = .Ok event → readout out.2.1 = readout graph ⦄ := by
   unfold completion.service_component
   split
   · rename_i dirty
-    exact (WP.spec_ok _).mpr ⟨dirty, rfl, rfl, rfl⟩
+    exact (WP.spec_ok _).mpr ⟨⟨dirty, rfl, rfl, rfl⟩, fun _ _ => rfl⟩
   · rename_i clean
     have cleanFlag : probe.dirty = false := Bool.eq_false_of_not_eq_true clean
     refine WP.spec_bind (law.pop probe.next) ?_
     rintro ⟨top, tail⟩ stacked
     cases top with
-    | none => exact (WP.spec_ok _).mpr trivial
+    | none => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
     | some node =>
       refine WP.spec_bind (law.read graph node) ?_
       intro nextDeps read
       cases nextDeps with
-      | Err => exact (WP.spec_ok _).mpr trivial
+      | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
       | Ok deps =>
         have dependency := read deps rfl
         cases deps with
-        | none => exact (WP.spec_ok _).mpr ⟨rfl, node, stacked, dependency.symm⟩
+        | none => exact (WP.spec_ok _).mpr ⟨⟨rfl, node, stacked, dependency.symm⟩, fun _ _ => rfl⟩
         | some pair =>
           obtain ⟨left, right⟩ := pair
-          refine WP.spec_bind (discover_spec native marks observed law graph { probe with next := tail } left) ?_
+          refine WP.spec_bind (discover_spec native marks observed law readout frame graph { probe with next := tail } left) ?_
           rintro ⟨addedLeft, between, staged⟩ discoverLeft
           cases addedLeft with
-          | Err => exact (WP.spec_ok _).mpr trivial
+          | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
           | Ok accepted =>
             cases accepted
-            have first := discoverLeft rfl
-            refine WP.spec_bind (discover_spec native marks observed law between staged right) ?_
+            obtain ⟨first, firstFrame⟩ := discoverLeft rfl
+            refine WP.spec_bind (discover_spec native marks observed law readout frame between staged right) ?_
             rintro ⟨addedRight, updated, after⟩ discoverRight
             cases addedRight with
-            | Err => exact (WP.spec_ok _).mpr trivial
+            | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
             | Ok accepted =>
               cases accepted
-              have second := discoverRight rfl
+              obtain ⟨second, secondFrame⟩ := discoverRight rfl
               have visited : Visited marks observed graph updated probe after := by
                 refine ⟨cleanFlag, second.sameRoot.trans first.sameRoot, second.sameStamp.trans first.sameStamp,
                   second.sameFlag.trans (first.sameFlag.trans cleanFlag), node, tail.val, left, right,
@@ -211,10 +218,17 @@ theorem service_component_spec {G : Type} (native : completion.ComponentGraph G)
               | true =>
                 have done : after.next.val = [] := List.length_eq_zero_iff.mp (by
                   simpa [Vec.length] using tested.symm)
-                exact (WP.spec_ok _).mpr ⟨visited, visited.sameRoot, done⟩
+                exact (WP.spec_ok _).mpr ⟨⟨visited, visited.sameRoot, done⟩, fun _ _ => secondFrame.trans firstFrame⟩
               | false =>
                 have ready : after.next.val ≠ [] := by simpa [Vec.length] using tested.symm
-                exact (WP.spec_ok _).mpr ⟨visited, ready⟩
+                exact (WP.spec_ok _).mpr ⟨⟨visited, ready⟩, fun _ _ => secondFrame.trans firstFrame⟩
+
+theorem service_component_spec {G : Type} (native : completion.ComponentGraph G)
+    (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
+    (law : GraphAt native marks observed) (graph : G) (probe : ComponentProbe) :
+    completion.service_component native graph probe ⦃ out => ServiceAt marks observed graph probe out ⦄ := by
+  exact WP.spec_mono (service_component_with_frame_spec native marks observed law (fun _ => ())
+    (fun _ _ _ => WP.spec_mono (law.stamp _ _ _) (fun _ _ => rfl)) graph probe) (fun _ effect => effect.1)
 
 private theorem mem_added (marks : Usize → U64) (token : U64) (dependency : Option Usize) (node : Usize) :
     node ∈ added marks token dependency ↔ dependency = some node ∧ marks node ≠ token := by
@@ -265,5 +279,349 @@ theorem watched_work_invalidates {G : Type} {marks : G → Usize → U64} {graph
   refine ⟨known, fun found => ?_⟩
   have marked := (known node).mpr found
   simp [marked]
+
+abbrev InputRegistration := completion.Input
+
+/-- The non-stamp table fields observed by the live dependency reader. -/
+structure TableSnapshot where
+  closed : Usize → Bool
+  rowWork : Usize → Usize
+  rows : Usize → Usize
+  probing : Usize → Bool
+  inputs : Usize → Option InputRegistration × Option InputRegistration
+  cursor : InputRegistration → Usize
+
+def registered (tables : TableSnapshot) (node : Usize) : List InputRegistration :=
+  (tables.inputs node).1.toList ++ (tables.inputs node).2.toList
+
+def InputCurrent (tables : TableSnapshot) (input : InputRegistration) : Prop :=
+  tables.cursor input = tables.rows input.source ∧
+    (tables.closed input.source = true ∨ tables.rowWork input.source = 0#usize)
+
+def openSource (tables : TableSnapshot) : Option InputRegistration → Option Usize
+  | none => none
+  | some input => if tables.closed input.source then none else some input.source
+
+/-- The native reader skips closed tables. On an open table it checks the
+local producer count and both registered reader frontiers. -/
+def QuietReadAt (tables : TableSnapshot) (node : Usize) (edges : Dependencies) : Prop :=
+  if tables.closed node then edges = (none, none) else
+    tables.rowWork node = 0#usize ∧ tables.probing node = false ∧
+      (∀ input ∈ registered tables node, InputCurrent tables input) ∧
+      edges = (openSource tables (tables.inputs node).1, openSource tables (tables.inputs node).2)
+
+def readerFrontier (tables : TableSnapshot) (input : InputRegistration) : completion.ReaderFrontier :=
+  ⟨tables.closed input.source, tables.rowWork input.source, tables.cursor input, tables.rows input.source⟩
+
+private theorem quiet_input_decodes {Error : Type} {tables : TableSnapshot}
+    {read : InputRegistration → core.result.Result completion.ReaderFrontier Error}
+    {input : Option InputRegistration} {source : Option Usize}
+    (physical : ∀ registration ∈ input.toList, read registration = .Ok (readerFrontier tables registration))
+    (checked : RuntimeCompletion.QuietInput read input source) :
+    source = openSource tables input ∧ ∀ registration ∈ input.toList, InputCurrent tables registration := by
+  cases input with
+  | none => exact ⟨checked, by simp⟩
+  | some registration =>
+    obtain ⟨frontier, exactRead, ready, selected⟩ := checked
+    obtain rfl := core.result.Result.Ok.inj (exactRead.symm.trans (physical registration (by simp)))
+    refine ⟨selected, ?_⟩
+    intro input present
+    obtain rfl := Option.some.inj (Option.mem_toList.mp present)
+    exact ready
+
+/-- Instantiate the aggregate walk's read receipt using the extracted
+input reader and the same physical table snapshot. -/
+theorem quiet_read_spec {G Error : Type} (native : completion.ReaderFrontiers G Error)
+    (graph : G) (tables : TableSnapshot) (node : Usize)
+    (read : InputRegistration → core.result.Result completion.ReaderFrontier Error)
+    (frontiers : ∀ input, native.reader_frontier graph input ⦃ out => out = read input ⦄)
+    (registeredRead : ∀ input ∈ registered tables node, read input = .Ok (readerFrontier tables input)) :
+    completion.component_dependencies native graph (tables.closed node) (tables.rowWork node)
+      (tables.probing node) (tables.inputs node).1 (tables.inputs node).2 ⦃ outcome =>
+        ∀ deps, outcome = .Ok (some deps) → QuietReadAt tables node deps ⦄ := by
+  apply WP.spec_mono (RuntimeCompletion.component_dependencies_spec native graph read frontiers (tables.closed node)
+    (tables.rowWork node) (tables.probing node) (tables.inputs node).1 (tables.inputs node).2)
+  intro outcome observed deps returned
+  have checked := observed deps.1 deps.2 returned
+  cases closed : tables.closed node
+  · simp only [closed, Bool.false_eq_true, ite_false] at checked
+    simp only [QuietReadAt, closed, Bool.false_eq_true, ite_false]
+    obtain ⟨idle, ordinary, left, right⟩ := checked
+    obtain ⟨leftEdge, leftReaders⟩ := quiet_input_decodes
+      (fun input present => registeredRead input (List.mem_append_left _ present)) left
+    obtain ⟨rightEdge, rightReaders⟩ := quiet_input_decodes
+      (fun input present => registeredRead input (List.mem_append_right _ present)) right
+    refine ⟨idle, ordinary, ?_, Prod.ext leftEdge rightEdge⟩
+    intro input present
+    rcases List.mem_append.mp present with inLeft | inRight
+    · exact leftReaders input inLeft
+    · exact rightReaders input inRight
+  · simp only [QuietReadAt, closed, ite_true]
+    have exactEdges : deps.1 = none ∧ deps.2 = none := by simpa only [closed, ite_true] using checked
+    exact Prod.ext exactEdges.1 exactEdges.2
+
+/-- The table reads and mark writes use the same graph. A mark write
+cannot change any reader frontier or row count. -/
+structure QuietHost {G : Type} (native : completion.ComponentGraph G)
+    (observed : G → Usize → Option Dependencies) (view : G → TableSnapshot) : Prop where
+  read : ∀ graph node edges, observed graph node = some edges → QuietReadAt (view graph) node edges
+  markFrame : StampFrame native view
+  sealedIdle : ∀ graph node, (view graph).closed node = true → (view graph).rowWork node = 0#usize
+
+def CheckedTable (tables : TableSnapshot) (marked : Usize → U64) (stamp : U64) (node : Usize) : Prop :=
+  tables.closed node = false → tables.rowWork node = 0#usize ∧ tables.probing node = false ∧
+    ∀ input ∈ registered tables node, InputCurrent tables input ∧
+      (tables.closed input.source = false → marked input.source = stamp)
+
+structure CheckedAt {G : Type} (marks : G → Usize → U64) (view : G → TableSnapshot)
+    (graph : G) (probe : ComponentProbe) (checked : Set Usize) : Prop where
+  ledger : Ledger marks graph probe checked
+  root : marks graph probe.root = probe.stamp
+  current : ∀ node ∈ checked, CheckedTable (view graph) (marks graph) probe.stamp node
+
+/-- Effects of the host work between two calls on the same active walk.
+The admitted set records successful producer admissions in this interval.
+Dirty walks can still exist, but the next visit cannot succeed on one. -/
+structure Interleave {G : Type} (marks : G → Usize → U64) (view : G → TableSnapshot)
+    (before after : G) (probe next : ComponentProbe) (admitted : Set Usize) : Prop where
+  root : next.root = probe.root
+  stamp : next.stamp = probe.stamp
+  stack : next.next.val = probe.next.val
+  marksSame : ∀ node, marks after node = marks before node
+  invalidated : ∀ node ∈ admitted, marks before node = probe.stamp → next.dirty = true
+  sealed : ∀ node, (view before).closed node = true →
+    (view after).closed node = true ∧ (view after).rows node = (view before).rows node
+  idle : ∀ node, node ∉ admitted → (view before).rowWork node = 0#usize →
+    (view after).rowWork node = 0#usize ∧ (view after).rows node = (view before).rows node
+  layout : ∀ node, node ∉ admitted → (view before).rowWork node = 0#usize →
+    (view after).inputs node = (view before).inputs node ∧ (view after).probing node = (view before).probing node
+  cursor : ∀ node input, input ∈ registered (view before) node → input ∈ registered (view after) node →
+    ((view before).cursor input).val ≤ ((view after).cursor input).val ∧
+      ((view after).cursor input).val ≤ ((view after).rows input.source).val
+
+private theorem Visited.keeps_mark {G : Type} {marks : G → Usize → U64}
+    {observed : G → Usize → Option Dependencies} {graph updated : G} {before after : ComponentProbe}
+    (visited : Visited marks observed graph updated before after) {node : Usize}
+    (earlier : marks graph node = before.stamp) : marks updated node = after.stamp := by
+  obtain ⟨_, _, _, _, _, _, _, _, writes⟩ := visited.read
+  obtain ⟨left, right⟩ := writes node
+  rw [visited.sameStamp, right, left, earlier]
+  simp
+
+private theorem read_dependencies {tables : TableSnapshot} {node : Usize}
+    {deps : Dependencies} (read : QuietReadAt tables node deps) (live : tables.closed node = false)
+    {input : InputRegistration} (found : input ∈ registered tables node)
+    (openInput : tables.closed input.source = false) :
+    deps.1 = some input.source ∨ deps.2 = some input.source := by
+  simp only [QuietReadAt, live, Bool.false_eq_true, ite_false] at read
+  rw [read.2.2.2]
+  simp only [registered, List.mem_append, Option.mem_toList] at found
+  rcases found with left | right
+  · exact .inl (by simp [openSource, left, openInput])
+  · exact .inr (by simp [openSource, right, openInput])
+
+private theorem Visited.checked {G : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {observed : G → Usize → Option Dependencies} {view : G → TableSnapshot}
+    {graph updated : G} {before after : ComponentProbe} {checked : Set Usize}
+    (host : QuietHost native observed view) (visited : Visited marks observed graph updated before after)
+    (framed : view updated = view graph) (recorded : CheckedAt marks view graph before checked) :
+    ∃ node, CheckedAt marks view updated after (insert node checked) := by
+  obtain ⟨node, left, right, read, ledger, marked⟩ := visited.ledger recorded.ledger
+  refine ⟨node, ledger, ?_, ?_⟩
+  · rw [visited.sameRoot]
+    exact visited.keeps_mark recorded.root
+  · intro target member
+    rw [framed]
+    intro live
+    rcases Set.mem_insert_iff.mp member with rfl | prior
+    · have fact := host.read graph target (left, right) read
+      have openRead := fact
+      simp only [QuietReadAt, live, Bool.false_eq_true, ite_false] at openRead
+      refine ⟨openRead.1, openRead.2.1, fun input linked => ⟨openRead.2.2.1 input linked, ?_⟩⟩
+      intro sourceOpen
+      exact marked input.source (read_dependencies fact live linked sourceOpen)
+    · obtain ⟨idle, notProbe, readers⟩ := recorded.current target prior live
+      exact ⟨idle, notProbe, fun input linked => ⟨(readers input linked).1,
+        fun sourceOpen => visited.keeps_mark ((readers input linked).2 sourceOpen)⟩⟩
+
+private theorem Interleave.checked {G : Type} {marks : G → Usize → U64} {view : G → TableSnapshot}
+    {before after : G} {probe next : ComponentProbe} {admitted checked : Set Usize}
+    (frame : Interleave marks view before after probe next admitted)
+    (clean : next.dirty = false) (recorded : CheckedAt marks view before probe checked) :
+    CheckedAt marks view after next checked := by
+  have quiet (node : Usize) (marked : marks before node = probe.stamp) : node ∉ admitted := by
+    intro newWork
+    have dirty := frame.invalidated node newWork marked
+    rw [clean] at dirty
+    cases dirty
+  refine ⟨?_, ?_, ?_⟩
+  · intro node
+    rw [frame.marksSame, frame.stamp, frame.stack]
+    exact recorded.ledger node
+  · rw [frame.marksSame, frame.root, frame.stamp]
+    exact recorded.root
+  · intro node studied openAfter
+    have openBefore : (view before).closed node = false := by
+      cases was : (view before).closed node
+      · rfl
+      · exact (Bool.noConfusion (openAfter.symm.trans (frame.sealed node was).1))
+    have notAdded := quiet node ((recorded.ledger node).mpr (.inr studied))
+    obtain ⟨wasIdle, _, oldReaders⟩ := recorded.current node studied openBefore
+    obtain ⟨sameInputs, sameMode⟩ := frame.layout node notAdded wasIdle
+    refine ⟨(frame.idle node notAdded wasIdle).1, sameMode.trans (recorded.current node studied openBefore).2.1, ?_⟩
+    intro input present
+    have oldInput : input ∈ registered (view before) node := by
+      simpa only [registered, sameInputs] using present
+    obtain ⟨⟨oldCursor, sourceIdle⟩, sourceMarked⟩ := oldReaders input oldInput
+    have ⟨stableRows, readySource⟩ : (view after).rows input.source = (view before).rows input.source ∧
+        ((view after).closed input.source = true ∨ (view after).rowWork input.source = 0#usize) := by
+      cases oldClosed : (view before).closed input.source
+      · have idle : (view before).rowWork input.source = 0#usize :=
+          sourceIdle.resolve_left (by simp [oldClosed])
+        obtain ⟨work, sameRows⟩ := frame.idle input.source (quiet input.source (sourceMarked oldClosed)) idle
+        exact ⟨sameRows, .inr work⟩
+      · exact ⟨(frame.sealed input.source oldClosed).2, .inl (frame.sealed input.source oldClosed).1⟩
+    obtain ⟨advances, bounded⟩ := frame.cursor node input oldInput present
+    have cursorAt : (view after).cursor input = (view after).rows input.source := by
+      apply UScalar.eq_of_val_eq
+      rw [oldCursor, ← stableRows] at advances
+      exact Nat.le_antisymm bounded advances
+    refine ⟨⟨cursorAt, readySource⟩, ?_⟩
+    intro sourceOpen
+    have previouslyOpen : (view before).closed input.source = false := by
+      cases oldClosed : (view before).closed input.source
+      · rfl
+      · exact (Bool.noConfusion (sourceOpen.symm.trans (frame.sealed input.source oldClosed).1))
+    rw [frame.marksSame, frame.stamp]
+    exact sourceMarked previouslyOpen
+
+/-- The aggregate transcript contains only actual successful native
+visits from the same walk. Busy, dirty, and capacity outcomes end the
+attempt without a seal receipt. -/
+inductive SuccessfulWalk {G : Type} (native : completion.ComponentGraph G)
+    (marks : G → Usize → U64) (view : G → TableSnapshot) :
+    G → ComponentProbe → Usize → G → ComponentProbe → Prop where
+  | sealed {graph updated before after root} :
+      completion.service_component native graph before = .ok (.Ok (.Sealed root), updated, after) →
+      SuccessfulWalk native marks view graph before root updated after
+  | visit {graph updated resume final before after next finished root admitted} :
+      completion.service_component native graph before = .ok (.Ok .Pending, updated, after) →
+      Interleave marks view updated resume after next admitted →
+      SuccessfulWalk native marks view resume next root final finished →
+      SuccessfulWalk native marks view graph before root final finished
+
+private theorem SuccessfulWalk.clean {G : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {observed : G → Usize → Option Dependencies} {view : G → TableSnapshot}
+    {graph final : G} {before after : ComponentProbe} {root : Usize}
+    (law : GraphAt native marks observed) (run : SuccessfulWalk native marks view graph before root final after) :
+    before.dirty = false := by
+  have step := service_component_spec native marks observed law graph before
+  cases run with
+  | sealed ran => rw [ran, WP.spec_ok] at step; exact step.1.clean
+  | visit ran _ _ => rw [ran, WP.spec_ok] at step; exact step.1.clean
+
+private theorem SuccessfulWalk.checked {G : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {observed : G → Usize → Option Dependencies} {view : G → TableSnapshot}
+    {graph final : G} {before after : ComponentProbe} {root : Usize}
+    (law : GraphAt native marks observed) (host : QuietHost native observed view)
+    (run : SuccessfulWalk native marks view graph before root final after)
+    {prior : Set Usize} (recorded : CheckedAt marks view graph before prior) :
+    ∃ checked, CheckedAt marks view final after checked ∧
+      after.next.val = [] ∧ root = after.root ∧ root = before.root ∧ after.stamp = before.stamp := by
+  induction run generalizing prior with
+  | @sealed graph updated before after root ran =>
+    have nativeStep := service_component_with_frame_spec native marks observed law view host.markFrame graph before
+    rw [ran, WP.spec_ok] at nativeStep
+    obtain ⟨⟨visited, reported, done⟩, framed⟩ := nativeStep
+    obtain ⟨node, retained⟩ := visited.checked host (framed _ rfl) recorded
+    exact ⟨insert node prior, retained, done, reported.trans visited.sameRoot.symm, reported, visited.sameStamp⟩
+  | @visit graph updated resume final before after next finished root admitted ran frame continues ih =>
+    have nativeStep := service_component_with_frame_spec native marks observed law view host.markFrame graph before
+    rw [ran, WP.spec_ok] at nativeStep
+    obtain ⟨⟨visited, _⟩, framed⟩ := nativeStep
+    obtain ⟨node, retained⟩ := visited.checked host (framed _ rfl) recorded
+    have resumed := frame.checked (continues.clean law) retained
+    obtain ⟨done, current, empty, rootAt, rootBefore, stamp⟩ := ih resumed
+    exact ⟨done, current, empty, rootAt, (rootBefore.trans frame.root).trans visited.sameRoot,
+      (stamp.trans frame.stamp).trans visited.sameStamp⟩
+
+/-- The checked members are exactly the tables marked by the fresh native
+walk. Every open input of an open checked table belongs to those members. -/
+structure ComponentSeal (tables : TableSnapshot) (marked : Usize → U64)
+    (root : Usize) (stamp : U64) (checked : Set Usize) : Prop where
+  membership : ∀ node, node ∈ checked ↔ marked node = stamp
+  root : root ∈ checked
+  idle : ∀ node ∈ checked, tables.rowWork node = 0#usize
+  readers : ∀ node ∈ checked, tables.closed node = false → tables.probing node = false ∧
+    ∀ input ∈ registered tables node, InputCurrent tables input ∧
+      (tables.closed input.source = true ∨ input.source ∈ checked)
+
+/-- A successful native walk consumes the original root and all of its
+discovered open dependencies, with every retained open input up to date
+at the final graph. No receipt is issued for a rejected walk. -/
+theorem sealed_component_spec {G : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {observed : G → Usize → Option Dependencies} {view : G → TableSnapshot}
+    (law : GraphAt native marks observed) (host : QuietHost native observed view)
+    {initial graph final : G} {probe after : ComponentProbe} {root reported : Usize} {stamp : U64}
+    (fresh : ∀ node, marks initial node ≠ stamp)
+    (began : completion.begin_component native initial root stamp = .ok (.Ok probe, graph))
+    (walk : SuccessfulWalk native marks view graph probe reported final after) :
+    reported = root ∧ ∃ checked, ComponentSeal (view final) (marks final) root stamp checked := by
+  have nativeBegin := begin_component_spec native marks observed law initial root stamp
+  rw [began, WP.spec_ok] at nativeBegin
+  obtain ⟨beganRoot, beganStamp, beganStack, _, beganMarks⟩ := nativeBegin probe rfl
+  have initialChecked : CheckedAt marks view graph probe ∅ := by
+    refine ⟨?_, ?_, by simp⟩
+    · intro node
+      rw [beganStamp, beganStack, beganMarks]
+      by_cases atRoot : node = root
+      · simp [atRoot]
+      · simp [atRoot, fresh node]
+    · simp [beganRoot, beganStamp, beganMarks]
+  obtain ⟨checked, verified, empty, atRoot, rootBefore, stampAt⟩ := walk.checked law host initialChecked
+  have rootEq := rootBefore.trans beganRoot
+  have stampEq := stampAt.trans beganStamp
+  have exactMarks (node : Usize) : node ∈ checked ↔ marks final node = stamp := by
+    simpa only [empty, List.not_mem_nil, false_or, stampEq] using (verified.ledger node).symm
+  refine ⟨rootEq, checked, exactMarks, (exactMarks root).mpr ?_, ?_, ?_⟩
+  · rw [← rootEq, atRoot, ← stampEq]
+    exact verified.root
+  · intro node found
+    cases live : (view final).closed node
+    · exact (verified.current node found live).1
+    · exact host.sealedIdle final node live
+  · intro node found live
+    obtain ⟨_, notProbe, current⟩ := verified.current node found live
+    refine ⟨notProbe, fun input registered => ⟨(current input registered).1, ?_⟩⟩
+    cases openInput : (view final).closed input.source
+    · exact .inr ((exactMarks input.source).mpr (((current input registered).2 openInput).trans stampEq))
+    · exact .inl rfl
+
+open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
+/-- Give the component's registered producers their denotations. Active
+members use local operator progress with the checked cursors. Previously
+sealed inputs use their retained exact answers. -/
+theorem ComponentSeal.root_exact
+    {tables : TableSnapshot} {marked : Usize → U64} {root : Usize} {stamp : U64} {checked : Set Usize}
+    (sealed : ComponentSeal tables marked root stamp checked)
+    {plan : DecodedPlan} {M : Interp} {P : Program} {rows : Demand → Assignment → Prop}
+    (demandOf : Usize → Demand)
+    (saved : ∀ id, tables.closed id = true → Saved (plan := plan) (M := M) (demandOf id) (fun _ => rows))
+    (localProgress : Progress plan M
+      (fun demand => ∃ id ∈ checked, tables.closed id = false ∧ demandOf id = demand)
+      (fun _ => rows)
+      (fun demand => ∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demandOf id = demand))
+    (bodies : ∀ relation, plan.Encoded (plan.body relation) (compileGraph (P.body relation)))
+    (sound : Supported plan M (fun _ => rows))
+    {pc : Nat} {graph : Graph} (encoded : plan.Encoded pc graph) (key : DemandSemantics.Bindings)
+    (address : demandOf root = ⟨pc, key⟩) (σ : Assignment) :
+    rows ⟨pc, key⟩ σ ↔ ∃ depth, Allowed plan M ⟨pc, key⟩ depth σ := by
+  apply component_exact localProgress ?_ bodies sound encoded key ⟨root, .inl sealed.root, address⟩ σ
+  rintro demand ⟨id, member, rfl⟩
+  cases live : tables.closed id with
+  | true => exact .inr (saved id live)
+  | false =>
+    have active : id ∈ checked := member.resolve_right (by simp [live])
+    exact .inl ⟨id, active, live, rfl⟩
 
 end RwLogVerified.RuntimeComponent

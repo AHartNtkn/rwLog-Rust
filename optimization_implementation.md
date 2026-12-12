@@ -34,9 +34,14 @@ open table to have zero row-producing work and no unresolved local probe.
 including the dependency reads and exact stack transition.
 `Visited.ledger` connects the stack to the stamped table slots, and
 `watched_work_invalidates` checks invalidation of queued and visited slots.
-`ScopedEngineCorrect.component_exact` proves exactness of a settled dependency
-component under the source support, work-handler, and completed-boundary
-contracts. The engine-to-contract refinement for the whole trace remains open.
+`RuntimeComponent.sealed_component_spec` follows a successful native walk
+from its fresh stamp to exhaustion of the stack. Under the host stability
+contracts, every checked table still open at that point has current input
+cursors and every one of its open inputs belongs to the checked set.
+`ComponentSeal.root_exact` proves exactness for the starting demand under
+source support, operator progress within the checked set, and exact retained
+answers at previously sealed inputs. The engine-to-contract refinement for
+the whole trace remains open.
 
 The native answer-job and snapshot proofs share one interpretation parameter.
 The same results cover the program's actual sorts and the universal guard
