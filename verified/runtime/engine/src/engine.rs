@@ -10,14 +10,14 @@ use rwlog_agenda::completion::{
     ComponentGraph, ComponentProbe, InputProgress, ProbeResult, RootCompletion, RootPhase,
 };
 use rwlog_agenda::delivery::{
-    consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
-    DeliveryWork, Publication as Published, Reader, RelaySink,
+    close_notice, consume_payload, register_active, relay, service_wake, Arrival, Consumer,
+    DeliveryError, DeliveryWork, Publication as Published, Reader, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
-use rwlog_agenda::{resume_prefix, Lifecycle, Outstanding};
+use rwlog_agenda::{Lifecycle, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
     install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
@@ -1022,12 +1022,10 @@ impl Engine {
         limit: usize,
     ) -> Result<StepEffect, EngineError> {
         let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        if !table.closed || next >= limit || limit > table.readers.len() {
-            return Err(EngineError::InvalidTask);
-        }
-        let target = table.readers[next].route.target();
+        let (target, resume) = close_notice(&table.readers, table.closed, next, limit)
+            .ok_or(EngineError::InvalidTask)?;
         self.try_close(target)?;
-        if let Some(after) = resume_prefix(next, limit) {
+        if let Some(after) = resume {
             self.enqueue(TaskTag::CloseReaders {
                 source,
                 next: after,

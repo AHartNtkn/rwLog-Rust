@@ -20,6 +20,19 @@ pub struct Delivered<Route, Row> {
     pub row: Row,
 }
 
+/// Read one consumer in the snapshot captured when its producer sealed.
+pub fn close_notice(
+    readers: &[Reader<Consumer>],
+    closed: bool,
+    next: usize,
+    limit: usize,
+) -> Option<(usize, Option<usize>)> {
+    if !closed || next >= limit || limit > readers.len() {
+        return None;
+    }
+    Some((readers[next].route.target(), resume_prefix(next, limit)))
+}
+
 /// Consume one row through the registered route and retain its payload.
 pub fn consume_payload<Route: Copy, Row: Clone>(
     readers: &mut Vec<Reader<Route>>,

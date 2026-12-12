@@ -125,14 +125,20 @@ open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
 table denotation, so the physical form of retained answers is immaterial. -/
 theorem query_completion_exact {P : Program} {query : Rel} {plan : DecodedPlan}
     (compiled : plan.SourceAt P query) (observed : Demand → Assignment → Prop)
-    {active : Demand → Prop} (rootActive : active ⟨plan.root, []⟩)
     (sound : Supported plan plan.sorts.interp (fun _ => observed))
     (queued : Bool) (count : Outstanding) (failed : Bool) (first next : U64) (closedRoot : Bool)
-    (settled : closedRoot = true → Progress plan plan.sorts.interp active (fun _ => observed)) :
+    (settled : closedRoot = true →
+      Saved (plan := plan) (M := plan.sorts.interp) ⟨plan.root, []⟩ (fun _ => observed)) :
     completion.query_lifecycle queued count failed first next closedRoot ⦃ status =>
       status = .Complete → rootReport plan (fun _ => observed) 0 = P.pairs query ⦄ := by
   refine WP.spec_mono (query_lifecycle_spec queued count failed first next closedRoot) ?_
   intro status ⟨complete, _, _⟩ finished
-  exact completed_report_exact compiled observed sound (settled (complete.mp finished).1) rootActive
+  obtain ⟨_, saved⟩ := settled (complete.mp finished).1
+  refine le_antisymm (root_report_sound compiled sound 0) ?_
+  intro pair found
+  obtain ⟨span, derived, witnessed⟩ := mem_pairs_iff_derives.mp found
+  obtain ⟨depth, stage⟩ := plan.root_symbolic_stage compiled derived
+  obtain ⟨σ, lhs, rhs, source⟩ := stage witnessed
+  exact ⟨σ, lhs, rhs, saved depth σ ⟨by simp [DemandSemantics.Holds], source⟩⟩
 
 end RwLogVerified.RuntimeCompletion

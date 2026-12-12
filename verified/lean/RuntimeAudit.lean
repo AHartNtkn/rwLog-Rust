@@ -303,6 +303,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 
+/-- info: 'RwLogVerified.RuntimeRelay.close_notice_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.close_notice_spec
+
+/-- info: 'RwLogVerified.RuntimeLayerService.BuildRun.pending_layer_reaches_test' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.BuildRun.pending_layer_reaches_test
+
+/-- info: 'RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader
+
 /-- info: 'RwLogVerified.RuntimeLayerSupport.projected_top' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.projected_top
 

@@ -17,6 +17,47 @@ theorem target_spec (route : delivery.Consumer) :
     delivery.Consumer.target route ⦃ id => id = target route ⦄ := by
   cases route <;> rw [delivery.Consumer.target, WP.spec_ok] <;> rfl
 
+def CloseNoticeAt (readers : Slice (Reader delivery.Consumer)) (closed : Bool)
+    (next limit : Usize) (result : Option (Usize × Option Usize)) : Prop :=
+  match result with
+  | none => closed = false ∨ limit.val ≤ next.val ∨ readers.val.length < limit.val
+  | some (node, resume) =>
+      closed = true ∧ next.val < limit.val ∧ limit.val ≤ readers.val.length ∧
+      (∃ reader, readers.val[next.val]? = some reader ∧ node = target reader.route) ∧
+      match resume with
+      | none => next.val + 1 = limit.val
+      | some after => after.val = next.val + 1 ∧ after.val < limit.val
+
+/-- A close ticket checks the original installed consumer and moves by
+one position in the captured reader prefix. -/
+theorem close_notice_spec (readers : Slice (Reader delivery.Consumer)) (closed : Bool)
+    (next limit : Usize) :
+    delivery.close_notice readers closed next limit ⦃ result =>
+      CloseNoticeAt readers closed next limit result ⦄ := by
+  unfold delivery.close_notice
+  cases closed with
+  | false => simp [WP.spec_ok, CloseNoticeAt]
+  | true =>
+    simp only [↓reduceIte]
+    split
+    · rename_i bound
+      exact (WP.spec_ok _).mpr (Or.inr (Or.inl (by scalar_tac)))
+    · rename_i scheduled
+      have index : next.val < limit.val := by scalar_tac
+      split
+      · rename_i outside
+        exact (WP.spec_ok _).mpr (Or.inr (Or.inr (by scalar_tac)))
+      · rename_i within
+        have fits : limit.val ≤ readers.val.length := by scalar_tac
+        have inside := index.trans_le fits
+        step with Slice.index_usize_spec readers next inside as ⟨reader, found⟩
+        step with target_spec reader.route as ⟨node, named⟩
+        step with RuntimeAgenda.resume_prefix_spec next limit as ⟨resume, moved⟩
+        refine ⟨rfl, index, fits, ⟨reader, List.getElem?_eq_some_iff.mpr ⟨inside, found.symm⟩, named⟩, ?_⟩
+        cases resume with
+        | none => omega
+        | some => exact moved
+
 structure Effects (S Row : Type) where
   closed : S → Usize → Bool
   forward : S → Usize → Row → S → Prop

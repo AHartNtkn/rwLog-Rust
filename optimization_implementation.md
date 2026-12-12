@@ -41,6 +41,14 @@ answers, joins, scope transfer, ground restrictions, solver readback, and the
 meaning of retained table rows. `RuntimeLayerSupport.copy_publication` checks
 the publication receipt for a copied row at its captured source index.
 
+Under continued healthy FIFO service, a queued layer build reaches its
+upper-table test in finitely many dispatches. The native closure notice
+reads one route from the sealed producer's captured reader prefix and
+advances to the next route. The same FIFO service proof gives each
+captured reader a finite horizon for its closure check. The public status
+proof uses a complete retained root observation, which can come from
+ordinary closure or publication of an exact finite layer.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion

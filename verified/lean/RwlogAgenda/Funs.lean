@@ -783,8 +783,57 @@ def completion.service_component
       | core.result.Result.Err error =>
         ok (core.result.Result.Err error, graph, { probe with next := v })
 
+/-- [rwlog_agenda::resume_prefix]:
+    Source: 'agenda/src/lib.rs', lines 69:0-79:1
+    Visibility: public -/
+def resume_prefix
+  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
+  if next >= limit
+  then ok none
+  else
+    let after ← next + 1#usize
+    if after < limit
+    then ok (some after)
+    else ok none
+
+/-- [rwlog_agenda::delivery::{rwlog_agenda::delivery::Consumer}::target]:
+    Source: 'agenda/src/delivery.rs', lines 77:4-86:5
+    Visibility: public -/
+def delivery.Consumer.target
+  (self : delivery.Consumer) : Result Std.Usize := do
+  match self with
+  | delivery.Consumer.Probe target => ok target
+  | delivery.Consumer.Forward target => ok target
+  | delivery.Consumer.Transport target _ _ => ok target
+  | delivery.Consumer.Hide target _ => ok target
+  | delivery.Consumer.JoinLeft target => ok target
+  | delivery.Consumer.JoinRight target => ok target
+
+/-- [rwlog_agenda::delivery::close_notice]:
+    Source: 'agenda/src/delivery.rs', lines 24:0-34:1
+    Visibility: public -/
+def delivery.close_notice
+  (readers : Slice (delivery.Reader delivery.Consumer)) (closed : Bool)
+  (next : Std.Usize) (limit : Std.Usize) :
+  Result (Option (Std.Usize × (Option Std.Usize)))
+  := do
+  if closed
+  then
+    if next >= limit
+    then ok none
+    else
+      let i := Slice.len readers
+      if limit > i
+      then ok none
+      else
+        let r ← Slice.index_usize readers next
+        let i1 ← delivery.Consumer.target r.route
+        let o ← resume_prefix next limit
+        ok (some (i1, o))
+  else ok none
+
 /-- [rwlog_agenda::delivery::consume_reader]:
-    Source: 'agenda/src/delivery.rs', lines 362:0-384:1
+    Source: 'agenda/src/delivery.rs', lines 375:0-397:1
     Visibility: public -/
 def delivery.consume_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -822,7 +871,7 @@ def delivery.consume_reader
       ok (core.result.Result.Err delivery.DeliveryError.Invalid, readers1)
 
 /-- [rwlog_agenda::delivery::consume_payload]:
-    Source: 'agenda/src/delivery.rs', lines 24:0-36:1
+    Source: 'agenda/src/delivery.rs', lines 37:0-49:1
     Visibility: public -/
 def delivery.consume_payload
   {Route : Type _} {Row : Type _} (coremarkerCopyInst : core.marker.Copy Route)
@@ -851,21 +900,8 @@ def delivery.consume_payload
         delivery.DeliveryError) residual
     ok (r1, readers1)
 
-/-- [rwlog_agenda::delivery::{rwlog_agenda::delivery::Consumer}::target]:
-    Source: 'agenda/src/delivery.rs', lines 64:4-73:5
-    Visibility: public -/
-def delivery.Consumer.target
-  (self : delivery.Consumer) : Result Std.Usize := do
-  match self with
-  | delivery.Consumer.Probe target => ok target
-  | delivery.Consumer.Forward target => ok target
-  | delivery.Consumer.Transport target _ _ => ok target
-  | delivery.Consumer.Hide target _ => ok target
-  | delivery.Consumer.JoinLeft target => ok target
-  | delivery.Consumer.JoinRight target => ok target
-
 /-- [rwlog_agenda::delivery::submit]:
-    Source: 'agenda/src/delivery.rs', lines 104:0-132:1 -/
+    Source: 'agenda/src/delivery.rs', lines 117:0-145:1 -/
 def delivery.submit
   {Row : Type _} {Error : Type _} {Sink : Type _} (RelaySinkInst :
   delivery.RelaySink Sink Row Error) (sink : Sink) (target : Std.Usize)
@@ -946,7 +982,7 @@ def delivery.submit
     ok (r1, sink)
 
 /-- [rwlog_agenda::delivery::relay]:
-    Source: 'agenda/src/delivery.rs', lines 136:0-158:1
+    Source: 'agenda/src/delivery.rs', lines 149:0-171:1
     Visibility: public -/
 def delivery.relay
   {Row : Type _} {Error : Type _} {Sink : Type _} (RelaySinkInst :
@@ -1007,21 +1043,8 @@ def queue.schedule
         queue.Ticketed T)
     ok (o, storage1)
 
-/-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 69:0-79:1
-    Visibility: public -/
-def resume_prefix
-  (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
-  if next >= limit
-  then ok none
-  else
-    let after ← next + 1#usize
-    if after < limit
-    then ok (some after)
-    else ok none
-
 /-- [rwlog_agenda::delivery::wake_ticket_count]:
-    Source: 'agenda/src/delivery.rs', lines 310:0-314:1 -/
+    Source: 'agenda/src/delivery.rs', lines 323:0-327:1 -/
 def delivery.wake_ticket_count
   (armed : Bool) (successor : Option Std.Usize) : Result Std.U64 := do
   let consume ← if armed
@@ -1034,7 +1057,7 @@ def delivery.wake_ticket_count
   consume + continue_scan
 
 /-- [rwlog_agenda::delivery::wake_reader_checked]:
-    Source: 'agenda/src/delivery.rs', lines 317:0-342:1 -/
+    Source: 'agenda/src/delivery.rs', lines 330:0-355:1 -/
 def delivery.wake_reader_checked
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
   (rows : Std.Usize) (next : Std.Usize) (limit : Std.Usize) (ticket : Std.U64)
@@ -1070,7 +1093,7 @@ def delivery.wake_reader_checked
         ok (core.result.Result.Ok { armed, successor }, readers1)
 
 /-- [rwlog_agenda::delivery::service_wake]:
-    Source: 'agenda/src/delivery.rs', lines 161:0-180:1
+    Source: 'agenda/src/delivery.rs', lines 174:0-193:1
     Visibility: public -/
 def delivery.service_wake
   {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
@@ -1144,7 +1167,7 @@ def delivery.service_wake
     ok (r1, readers1, pending, ticket)
 
 /-- [rwlog_agenda::delivery::blocks_registration]:
-    Source: 'agenda/src/delivery.rs', lines 196:0-198:1 -/
+    Source: 'agenda/src/delivery.rs', lines 209:0-211:1 -/
 def delivery.blocks_registration
   (retained : Std.Usize) (ticket : Std.U64) : Result Bool := do
   if ticket = core.num.U64.MAX
@@ -1152,7 +1175,7 @@ def delivery.blocks_registration
   else ok false
 
 /-- [rwlog_agenda::delivery::register]:
-    Source: 'agenda/src/delivery.rs', lines 223:0-247:1
+    Source: 'agenda/src/delivery.rs', lines 236:0-260:1
     Visibility: public -/
 def delivery.register
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
@@ -1177,7 +1200,7 @@ def delivery.register
         { reader, queued := (retained > 0#usize), debt := debt1 }, readers1)
 
 /-- [rwlog_agenda::delivery::register_active]:
-    Source: 'agenda/src/delivery.rs', lines 201:0-220:1
+    Source: 'agenda/src/delivery.rs', lines 214:0-233:1
     Visibility: public -/
 def delivery.register_active
   {Route : Type _} {Work : Type _} {Queue : Type _} (DeliveryWorkInst :
@@ -1223,7 +1246,7 @@ def delivery.register_active
       ok (r1, readers1, debt, pending, ticket)
 
 /-- [rwlog_agenda::delivery::commit_publication]:
-    Source: 'agenda/src/delivery.rs', lines 263:0-302:1
+    Source: 'agenda/src/delivery.rs', lines 276:0-315:1
     Visibility: public -/
 def delivery.commit_publication
   {Row : Type _} (rows : alloc.vec.Vec Row) (leaf : Option Std.Usize)
@@ -1263,7 +1286,7 @@ def delivery.commit_publication
         }, rows, leaf)
 
 /-- [rwlog_agenda::delivery::wake_reader]:
-    Source: 'agenda/src/delivery.rs', lines 346:0-353:1
+    Source: 'agenda/src/delivery.rs', lines 359:0-366:1
     Visibility: public -/
 def delivery.wake_reader
   {Route : Type _} (readers : alloc.vec.Vec (delivery.Reader Route))
