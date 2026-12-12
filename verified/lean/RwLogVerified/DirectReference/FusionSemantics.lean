@@ -1,7 +1,7 @@
 import RwLogVerified.DirectReference.CrossExecution
 import RwLogVerified.DirectReference.ReadSpanFinish
 import RwLogVerified.DirectReference.ReadBank
-import RwLogVerified.SpanRefutation
+import RwLog.SpanLayer.Bridge
 
 /-! Correctness of the native scoped fusion equations and of the span they
 select from the solved bank. -/
@@ -10,6 +10,45 @@ namespace RwLogVerified.DirectReference
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate rwlog_certificate.rwlog_term
 open Runtime.Term (Node View TermAt EqsSat DecisionAt eq_sat_exact)
+
+private def referenceFusion (meet : Bool) (left right : Span) : Option Span :=
+  if meet then left.meet right else left.compose right
+
+private theorem reference_denotation (meet : Bool) (left right : Span) (M : Interp) :
+    ((referenceFusion meet left right).map (Span.denAt M)).getD ∅ =
+      if meet then left.denAt M ∩ right.denAt M else PRel.comp (left.denAt M) (right.denAt M) := by
+  cases meet
+  · exact left.compose_denAt M right
+  · exact left.meet_denAt M right
+
+/-- A uniformly exact candidate ensures the reference retains the product
+and produces a span with the same denotation in every interpretation. -/
+private theorem reference_of_exact (meet : Bool) (left right actual : Span)
+    (exact : ∀ M, actual.denAt M =
+      if meet then left.denAt M ∩ right.denAt M else PRel.comp (left.denAt M) (right.denAt M)) :
+    ∃ reference, referenceFusion meet left right = some reference ∧
+      ∀ M, actual.denAt M = reference.denAt M := by
+  have same (M : Interp) := (exact M).trans (reference_denotation meet left right M).symm
+  cases fused : referenceFusion meet left right with
+  | none =>
+    have impossible : actual.denAt Set.univ = ∅ := by simpa [fused] using same Set.univ
+    exact (Set.not_nonempty_empty (impossible ▸ actual.denAt_univ_nonempty)).elim
+  | some row =>
+    exact ⟨row, rfl, fun M => by simpa [fused] using same M⟩
+
+/-- The reference drops a product exactly when its boundary equations have
+no finite-term solution under the unrestricted interpretation. -/
+private theorem reference_none_iff (meet : Bool) (left right : Span) :
+    referenceFusion meet left right = none ↔
+      (if meet then left.denAt Set.univ ∩ right.denAt Set.univ
+        else PRel.comp (left.denAt Set.univ) (right.denAt Set.univ)) = ∅ := by
+  rw [← reference_denotation meet left right Set.univ]
+  cases referenceFusion meet left right with
+  | none => simp
+  | some row =>
+    simp only [Option.some_ne_none, Option.map_some, Option.getD_some, false_iff]
+    intro empty
+    exact Set.not_nonempty_empty (empty ▸ row.denAt_univ_nonempty)
 
 private theorem RowSpanAt.guard_scoped {nodes : Slice Node} {spell : Nat → Sym} {guards : List Usize}
     {row : machine.Row} {span : Span} (known : RowSpanAt nodes spell guards row span)
@@ -293,10 +332,10 @@ theorem solved_fusion_pinned {state : machine.Reference} {input : machine.MatchI
   cases op : input.pair.operation with
   | Union => exact (kind op).elim
   | Compose =>
-    exact SpanRefutation.reference_of_exact false pinnedA pinnedB dense
+    exact reference_of_exact false pinnedA pinnedB dense
       (fun M => by simpa [fusionDenotation, op] using exactFusion M)
   | Meet =>
-    exact SpanRefutation.reference_of_exact true pinnedA pinnedB dense
+    exact reference_of_exact true pinnedA pinnedB dense
       (fun M => by simpa [fusionDenotation, op] using exactFusion M)
 
 /-- The native reader installed by a successful match finishes the same
@@ -359,8 +398,8 @@ theorem match_refuted_prunes {state : machine.Reference} {input : machine.MatchI
   cases choose : input.pair.operation with
   | Union => exact (kind choose).elim
   | Compose =>
-    exact (SpanRefutation.reference_none_iff false pinnedA pinnedB).mpr (by simpa [fusionDenotation, choose] using empty)
+    exact (reference_none_iff false pinnedA pinnedB).mpr (by simpa [fusionDenotation, choose] using empty)
   | Meet =>
-    exact (SpanRefutation.reference_none_iff true pinnedA pinnedB).mpr (by simpa [fusionDenotation, choose] using empty)
+    exact (reference_none_iff true pinnedA pinnedB).mpr (by simpa [fusionDenotation, choose] using empty)
 
 end RwLogVerified.DirectReference

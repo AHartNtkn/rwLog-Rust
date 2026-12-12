@@ -6,4 +6,3 @@ publish.workspace = true
 
 [dependencies]
 rwlog_sorts = { path = "../sorts" }
-rwlog_term = { path = "../term" }

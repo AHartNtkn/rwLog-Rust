@@ -73,7 +73,7 @@ build audits the exposed theorems.
 
 `rwlog::start` checks the typed source and the ordered sort declarations.
 `Query::advance` runs the extracted gate with the protected lane enabled.
-The native graph engine currently runs in its own tests. The live compiler
+The live compiler
 uses an instruction-indexed demand map to share completed subexpressions.
 It composes singleton pairs and unary recurrence families through union,
 intersection, and converse. The gate verifies the source instruction

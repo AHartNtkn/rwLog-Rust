@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace rwlog_certificate
 
 /-- [rwlog_graph::lowering::Stack]
-    Source: 'graph/src/lowering.rs', lines 26:0-26:26
+    Source: 'graph/src/lowering.rs', lines 2:0-2:26
     Name pattern: [rwlog_graph::lowering::Stack] -/
 @[rust_type "rwlog_graph::lowering::Stack"]
 structure rwlog_graph.lowering.Stack (T : Type _) where
@@ -906,75 +906,6 @@ inductive readback.TermStep where
 | Ready : Std.Usize → readback.TermStep
 | Malformed : readback.TermStep
 
-/-- [rwlog_certificate::refutation::EqualityReason]
-    Source: 'certificate/src/refutation.rs', lines 50:0-59:1
-    Visibility: public -/
-@[discriminant isize]
-inductive refutation.EqualityReason where
-| Input : Std.Usize → refutation.EqualityReason
-| Symmetry : Std.Usize → refutation.EqualityReason
-| Transitivity : Std.Usize → Std.Usize → refutation.EqualityReason
-| Function : Std.Usize → refutation.EqualityReason
-| Argument : Std.Usize → refutation.EqualityReason
-| Reflexivity : refutation.EqualityReason
-| Symbol : refutation.EqualityReason
-| Application : Std.Usize → Std.Usize → refutation.EqualityReason
-
-/-- [rwlog_certificate::refutation::ScopedTerm]
-    Source: 'certificate/src/refutation.rs', lines 7:0-10:1
-    Visibility: public -/
-structure refutation.ScopedTerm where
-  term : Std.Usize
-  scope : Std.Usize
-
-/-- [rwlog_certificate::refutation::Equation]
-    Source: 'certificate/src/refutation.rs', lines 13:0-16:1
-    Visibility: public -/
-structure refutation.Equation where
-  left : refutation.ScopedTerm
-  right : refutation.ScopedTerm
-
-/-- [rwlog_certificate::refutation::EqualityStep]
-    Source: 'certificate/src/refutation.rs', lines 62:0-65:1
-    Visibility: public -/
-structure refutation.EqualityStep where
-  equation : refutation.Equation
-  reason : refutation.EqualityReason
-
-/-- [rwlog_certificate::generality::Derivation]
-    Source: 'certificate/src/generality.rs', lines 10:0-15:1
-    Visibility: public -/
-structure generality.Derivation where
-  equations : Slice refutation.Equation
-  original_count : Std.Usize
-  result_scope : Std.Usize
-  tape : Slice refutation.EqualityStep
-
-/-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 22:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ImageReason where
-| Slot : ImageReason
-| Symbol : ImageReason
-| Application : Std.Usize → Std.Usize → ImageReason
-
-/-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 29:0-33:1
-    Visibility: public -/
-structure Image where
-  template : Std.Usize
-  output : Std.Usize
-  reason : ImageReason
-
-/-- [rwlog_certificate::generality::ScopeImages]
-    Source: 'certificate/src/generality.rs', lines 18:0-22:1
-    Visibility: public -/
-structure generality.ScopeImages where
-  scope : Std.Usize
-  images : Slice Image
-  proofs : Slice Std.Usize
-
 /-- [rwlog_certificate::query::ExactAnswer]
     Source: 'certificate/src/query.rs', lines 10:0-13:1
     Visibility: public -/
@@ -1007,53 +938,5 @@ inductive recurrence.Membership where
 | Outside : recurrence.Membership
 | Malformed : recurrence.Membership
 | Limit : recurrence.Membership
-
-/-- [rwlog_certificate::refutation::Move]
-    Source: 'certificate/src/refutation.rs', lines 198:0-202:1
-    Visibility: public -/
-@[discriminant isize]
-inductive refutation.Move where
-| Equal : Std.Usize → refutation.Move
-| Function : refutation.Move
-| Argument : refutation.Move
-
-/-- [rwlog_certificate::refutation::Link]
-    Source: 'certificate/src/refutation.rs', lines 205:0-208:1
-    Visibility: public -/
-structure refutation.Link where
-  next : refutation.ScopedTerm
-  movement : refutation.Move
-
-/-- [rwlog_certificate::rows::Span]
-    Source: 'certificate/src/rows.rs', lines 9:0-13:1
-    Visibility: public -/
-structure rows.Span where
-  left : Std.Usize
-  right : Std.Usize
-  guards : Slice Std.Usize
-
-/-- [rwlog_certificate::rows::GuardImage]
-    Source: 'certificate/src/rows.rs', lines 17:0-20:1
-    Visibility: public -/
-structure rows.GuardImage where
-  image : Std.Usize
-  result_guard : Std.Usize
-
-/-- [rwlog_certificate::rows::RowImages]
-    Source: 'certificate/src/rows.rs', lines 23:0-29:1
-    Visibility: public -/
-structure rows.RowImages where
-  slots : Slice Std.Usize
-  images : Slice Image
-  left : Std.Usize
-  right : Std.Usize
-  guards : Slice rows.GuardImage
-
-/-- [rwlog_certificate::rows::GuardBacklink]
-    Source: 'certificate/src/rows.rs', lines 117:0-120:1
-    Visibility: public -/
-structure rows.GuardBacklink where
-  right : Bool
-  premise_guard : Std.Usize
 
 end rwlog_certificate

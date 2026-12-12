@@ -6,8 +6,6 @@ import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.FamilyContract
 import RwLogVerified.RecurrenceMembership
-import RwLogVerified.Arena
-import RwLogVerified.CheckedFusion
 import RwLogVerified.DirectReference.CrossRun
 import RwLogVerified.DirectReference.CrossWork
 import RwLogVerified.DirectReference.GuardCursor
@@ -21,76 +19,15 @@ import RwLogVerified.DirectReference.ReadBank
 import RwLogVerified.DirectReference.ReadFamily
 import RwLogVerified.Gate
 import RwLogVerified.DirectTerm.Termination
-import RwLogVerified.GuardCoverage
-import RwLogVerified.Generality
-import RwLogVerified.Images
 import RwLogVerified.Portfolio
-import RwLogVerified.Refutation
-import RwLogVerified.Rows
-import RwLogVerified.SpanFusion
-import RwLogVerified.SpanRefutation
 import RwLogVerified.SortCertificate.SortWellFormedNative
 import RwLogVerified.SourceCertificate
-
-/-- info: 'RwLogVerified.Images.check_images_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms RwLogVerified.Images.check_images_spec
 
 /-- info: 'RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.SortWellFormedNative.check_prepared_spec
 
-/-- info: 'RwLogVerified.Rows.check_subsumption_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Rows.check_subsumption_spec
-
-/-- info: 'RwLogVerified.Rows.check_intersection_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Rows.check_intersection_spec
-
-/-- info: 'RwLogVerified.Rows.check_composition_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Rows.check_composition_spec
-
-/-- info: 'RwLogVerified.Arena.check_arena_suffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Arena.check_arena_suffix_spec
-
-/-- info: 'RwLogVerified.Refutation.check_clash_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Refutation.check_clash_sound
-
-/-- info: 'RwLogVerified.Refutation.check_occurs_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Refutation.check_occurs_sound
-
-/-- info: 'RwLogVerified.GuardCoverage.intersection_coverage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardCoverage.intersection_coverage_spec
-
-/-- info: 'RwLogVerified.GuardCoverage.composition_coverage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardCoverage.composition_coverage_spec
-
-/-- info: 'RwLogVerified.SpanRefutation.clash_prunes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.clash_prunes
-
-/-- info: 'RwLogVerified.SpanRefutation.occurs_prunes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.occurs_prunes
-
-/-- info: 'RwLogVerified.SpanFusion.intersection_exact_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanFusion.intersection_exact_spec
-
-/-- info: 'RwLogVerified.SpanFusion.composition_exact_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanFusion.composition_exact_spec
-
-/-- info: 'RwLogVerified.Generality.check_generality_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Generality.check_generality_spec
-
 /-- info: 'RwLogVerified.SourceCertificate.spelled_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.spelled_at
-
-/-- info: 'RwLogVerified.SourceCertificate.check_source_term_records_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.check_source_term_records_spec
-
-/-- info: 'RwLogVerified.CheckedFusion.intersection_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CheckedFusion.intersection_exact
-
-/-- info: 'RwLogVerified.CheckedFusion.composition_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CheckedFusion.composition_exact
-
-/-- info: 'RwLogVerified.SpanRefutation.reference_of_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.reference_of_exact
 
 /-- info: 'RwLogVerified.Portfolio.reference_reservation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Portfolio.reference_reservation

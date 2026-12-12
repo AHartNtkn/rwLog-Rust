@@ -7,13 +7,7 @@ use rwlog_certificate::gate::{
     check_structure, CheckedStructure, PendingStartup, Query as Protected, SortStartupError,
 };
 use rwlog_graph::source_structure::{DefinitionNames, StructureError};
-#[cfg(test)]
-use rwlog_graph::SymbolId;
-#[cfg(test)]
-use rwlog_graph::{Arena, Plan};
 use rwlog_graph::{Expr, SourceProgram};
-#[cfg(test)]
-use rwlog_sorts::guard;
 use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
@@ -25,8 +19,6 @@ use rwlog_sorts::{
     tree_cardinality::{self, Production, StateWitness},
     tree_cardinality_synth,
 };
-#[cfg(test)]
-use rwlog_term::TermId;
 
 /// Resource limits for deciding source sort admissibility.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,8 +66,6 @@ pub(crate) trait ValidationMap<K>: Sized {
     fn empty() -> Self;
     fn lookup(&self, key: &K) -> Option<usize>;
     fn write(&mut self, key: K, value: usize);
-    #[cfg(test)]
-    fn reserve_entry(&mut self) -> bool;
 }
 
 impl<K: Eq + Hash> ValidationMap<K> for HashMap<K, usize> {
@@ -89,11 +79,6 @@ impl<K: Eq + Hash> ValidationMap<K> for HashMap<K, usize> {
 
     fn write(&mut self, key: K, value: usize) {
         self.insert(key, value);
-    }
-
-    #[cfg(test)]
-    fn reserve_entry(&mut self) -> bool {
-        self.try_reserve(1).is_ok()
     }
 }
 
@@ -306,16 +291,6 @@ fn true_flags(count: usize) -> Vec<bool> {
         result.push(true);
     }
     result
-}
-
-#[cfg(test)]
-fn encode_plan_sorts(plan: &Plan, work: &mut Work) -> Result<sort_input::Input, ValidationError> {
-    sort_input::encode(
-        plan.sort_declarations(),
-        plan.arena().symbol_count(),
-        &mut work.0,
-    )
-    .map_err(sort_input_error)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -574,31 +549,6 @@ impl<I> ReachableTable<I> {
     }
 }
 
-#[cfg(test)]
-fn tracked_root_index<M: ValidationMap<u32>>(symbols: &[SymbolRow]) -> M {
-    let mut roots = M::empty();
-    let mut index = 0;
-    while index < symbols.len() {
-        roots.write(symbols[index].symbol, symbols[index].destination);
-        index += 1;
-    }
-    roots
-}
-
-#[cfg(test)]
-fn take_members(columns: &mut [DeclarationColumn]) -> (Vec<Vec<bool>>, Vec<bool>) {
-    let mut members = Vec::with_capacity(columns.len());
-    let mut empty = Vec::with_capacity(columns.len());
-    let mut index = 0;
-    while index < columns.len() {
-        let member = std::mem::replace(&mut columns[index].member, Vec::new());
-        empty.push(guard::column_empty(&member));
-        members.push(member);
-        index += 1;
-    }
-    (members, empty)
-}
-
 fn checked_sort_error(error: CheckError) -> ValidationError {
     match error {
         CheckError::Capacity => ValidationError::SortBudgetExceeded,
@@ -607,47 +557,6 @@ fn checked_sort_error(error: CheckError) -> ValidationError {
         }
     }
 }
-
-/// Ground membership data retained from the checked source sort certificate.
-#[cfg(test)]
-pub(crate) struct PreparedSorts<M = HashMap<u32, usize>> {
-    roots: M,
-    names: M,
-    disequality: Option<SymbolId>,
-    members: Vec<Vec<bool>>,
-    empty: Vec<bool>,
-    applications: Vec<usize>,
-    width: usize,
-}
-
-#[cfg(test)]
-impl<M: ValidationMap<u32>> PreparedSorts<M> {
-    fn empty(disequality: Option<SymbolId>) -> Self {
-        Self {
-            roots: M::empty(),
-            names: M::empty(),
-            disequality,
-            members: Vec::new(),
-            empty: Vec::new(),
-            applications: singleton_state(),
-            width: 1,
-        }
-    }
-}
-
-#[cfg(test)]
-fn singleton_state() -> Vec<usize> {
-    let mut states = Vec::with_capacity(1);
-    states.push(0);
-    states
-}
-
-#[cfg(test)]
-mod constraints;
-#[cfg(test)]
-use constraints::ConstraintStep;
-#[cfg(test)]
-pub(crate) use constraints::{ConstraintError, ConstraintJob, GroundStates};
 
 pub(crate) fn sort_input_error(error: InputError) -> ValidationError {
     match error {
@@ -692,39 +601,6 @@ pub(crate) fn validate_sorts(
     pending
         .finish(Some((witness.certificate(), limits)))
         .map_err(sort_startup_error)
-}
-
-#[cfg(test)]
-/// Retain the checked automaton for the graph fixtures.
-pub(crate) fn prepare_sorts(
-    plan: &Plan,
-    budget: ValidationBudget,
-) -> Result<PreparedSorts, ValidationError> {
-    let disequality = plan.arena().symbol_id("!=");
-    if plan.sort_declarations().is_empty() {
-        return Ok(PreparedSorts::empty(disequality));
-    }
-    let mut work = Work(budget.max_sort_work);
-    let encoded = encode_plan_sorts(plan, &mut work)?;
-    let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
-    let (mut witness, limits) =
-        sort_witness::<_, HashMap<SortState, usize>>(&source, budget.max_sort_states, &mut work)?;
-    if !sort_wellformed::check_prepared(source.declarations, witness.certificate(), limits)
-        .map_err(certificate_error)?
-    {
-        return Err(ValidationError::IllFormedSorts);
-    }
-    let roots = tracked_root_index(&witness.symbols);
-    let (members, empty) = take_members(&mut witness.columns);
-    Ok(PreparedSorts {
-        roots,
-        names: source.first_name,
-        disequality,
-        members,
-        empty,
-        applications: witness.applications,
-        width: witness.shapes.len(),
-    })
 }
 
 fn charge_sort_check<M>(
@@ -871,385 +747,5 @@ pub(crate) fn validate_structure<'source>(
             Err(ValidationError::UndefinedCall(name.clone()))
         }
         Err(StructureError::NonFirstOrderSpan) => Err(ValidationError::NonFirstOrderSpan),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rwlog_graph::{SourceSortDef, SourceTerm, Span};
-    use rwlog_term::Node;
-
-    fn sorts(rows: Vec<(String, SourceSortDef)>) -> SourceProgram {
-        SourceProgram {
-            defs: Vec::new(),
-            sorts: rows,
-        }
-    }
-
-    fn row(name: &str, cases: &[(&str, &[Option<&str>])]) -> (String, SourceSortDef) {
-        (
-            name.into(),
-            SourceSortDef {
-                cases: cases
-                    .iter()
-                    .map(|(constructor, children)| {
-                        (
-                            (*constructor).into(),
-                            children
-                                .iter()
-                                .map(|child| child.map(str::to_owned))
-                                .collect(),
-                        )
-                    })
-                    .collect(),
-                rest: None,
-            },
-        )
-    }
-
-    fn sym(arena: &mut Arena, name: &str) -> TermId {
-        let code = arena.intern_symbol(name);
-        arena.intern(Node::Sym(code))
-    }
-
-    fn app(arena: &mut Arena, left: TermId, right: TermId) -> TermId {
-        arena.intern(Node::App(left, right))
-    }
-
-    fn result(sorts: &PreparedSorts, arena: &Arena, constraint: TermId) -> ConstraintStep {
-        let mut job = sorts.start_constraint(constraint);
-        let mut states = GroundStates::default();
-        assert_eq!(
-            job.advance(sorts, arena, &mut states, &mut 0),
-            Ok(ConstraintStep::Pending)
-        );
-        for _ in 0..50 {
-            let mut budget = 1;
-            let value = job.advance(sorts, arena, &mut states, &mut budget).unwrap();
-            assert_eq!(budget, 0);
-            if value != ConstraintStep::Pending {
-                assert_eq!(job.advance(sorts, arena, &mut states, &mut 0), Ok(value));
-                return value;
-            }
-        }
-        panic!("constraint job should finish with one-credit slices")
-    }
-
-    #[test]
-    fn validates_every_definition_and_rejects_only_non_first_order_shapes() {
-        let p = SourceProgram {
-            defs: vec![
-                ("転送".into(), Expr::Call("".into())),
-                ("".into(), Expr::Zero),
-            ],
-            sorts: Vec::new(),
-        };
-        assert!(validate_structure(&p, &Expr::Call("転送".into())).is_ok());
-
-        let mut p = p;
-        p.defs
-            .push(("never called".into(), Expr::Call("absent".into())));
-        assert!(matches!(validate_structure(&p, &Expr::Zero),
-            Err(ValidationError::UndefinedCall(name)) if name == "absent"));
-        p.defs.pop();
-        p.defs.push(("転送".into(), Expr::Zero));
-        assert!(matches!(validate_structure(&p, &Expr::Zero),
-            Err(ValidationError::DuplicateDefinition(name)) if name == "転送"));
-        p.defs.pop();
-
-        let source = |c| {
-            Expr::Span(Span {
-                l: SourceTerm::Var(8),
-                r: SourceTerm::Var(8),
-                c: vec![c],
-            })
-        };
-        assert!(
-            validate_structure(&p, &source(SourceTerm::Sym("unsupported atom".into()))).is_ok()
-        );
-        assert!(matches!(
-            validate_structure(&p, &source(SourceTerm::Var(8))),
-            Err(ValidationError::NonFirstOrderSpan)
-        ));
-        let applied_var = SourceTerm::App(
-            Box::new(SourceTerm::Var(8)),
-            Box::new(SourceTerm::Sym("x".into())),
-        );
-        let nested = SourceTerm::App(Box::new(SourceTerm::Sym("s".into())), Box::new(applied_var));
-        assert!(matches!(
-            validate_structure(&p, &source(nested)),
-            Err(ValidationError::NonFirstOrderSpan)
-        ));
-    }
-
-    #[test]
-    fn scans_nested_sibling_branches_with_the_shared_stack() {
-        let program = SourceProgram {
-            defs: vec![("定義".into(), Expr::Zero)],
-            sorts: Vec::new(),
-        };
-        let query = |right| {
-            (0..256).fold(right, |body, _| {
-                Expr::And(
-                    Box::new(Expr::Conv(Box::new(Expr::Call("定義".into())))),
-                    Box::new(body),
-                )
-            })
-        };
-        assert!(validate_structure(&program, &query(Expr::Zero)).is_ok());
-        assert_eq!(
-            validate_structure(&program, &query(Expr::Call("欠落".into()))).map(|_| ()),
-            Err(ValidationError::UndefinedCall("欠落".into()))
-        );
-    }
-
-    #[test]
-    fn rejects_finite_intersection_of_two_individually_infinite_sorts() {
-        let a = row("A", &[("x", &[]), ("y", &[]), ("extend_a", &[Some("A")])]);
-        let b = row("B", &[("x", &[]), ("y", &[]), ("extend_b", &[Some("B")])]);
-        let budget = ValidationBudget::default();
-        let compile = |rows| Plan::compile(sorts(rows), Expr::Zero);
-        assert!(prepare_sorts(&compile(vec![a.clone()]), budget).is_ok());
-        assert!(prepare_sorts(&compile(vec![b.clone()]), budget).is_ok());
-        let both = compile(vec![a, b]);
-        assert!(matches!(
-            prepare_sorts(&both, budget),
-            Err(ValidationError::IllFormedSorts)
-        ));
-        assert!(matches!(
-            prepare_sorts(
-                &both,
-                ValidationBudget {
-                    max_sort_states: 1,
-                    max_sort_work: 0,
-                }
-            ),
-            Err(ValidationError::SortBudgetExceeded)
-        ));
-    }
-
-    #[test]
-    fn certificate_reuses_plan_symbol_ids_and_keeps_term_only_roots_in_the_default_class() {
-        let mut declared = row("域 \0", &[("κεφαλή", &[Some("未宣言")])]);
-        declared.1.rest = Some((vec![("🚫".into(), 0)], Some("域 \0".into())));
-        let query = Expr::Span(Span {
-            l: SourceTerm::Sym("term-only 🧩".into()),
-            r: SourceTerm::Sym("!=".into()),
-            c: Vec::new(),
-        });
-        let plan = Plan::compile(sorts(vec![declared]), query);
-        let encoded = encode_plan_sorts(&plan, &mut Work(64)).unwrap();
-        let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
-        let id = |name| plan.arena.symbol_id(name).unwrap();
-        let code = |name| u32::try_from(id(name)).unwrap();
-        let declaration = &source.declarations[0];
-        let default = declaration.default.as_ref().unwrap();
-        assert_eq!(declaration.name, code("域 \0"));
-        assert_eq!(declaration.cases[0].constructor, code("κεφαλή"));
-        assert_eq!(declaration.cases[0].children, [Some(code("未宣言"))]);
-        assert_eq!(default.excluded, [(code("🚫"), 0)]);
-        assert_eq!(default.child_sort, Some(code("域 \0")));
-        let prepared = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
-        assert_eq!(prepared.sort_column(id("域 \0")), Some(0));
-        assert_eq!(prepared.disequality, Some(id("!=")));
-        assert_ne!(prepared.atom_state(id("κεφαλή")), 0);
-        assert_eq!(prepared.atom_state(id("term-only 🧩")), 0);
-    }
-
-    #[test]
-    fn ordered_sort_input_keeps_its_original_charge_and_error_order() {
-        let mut first = row("順序", &[("head", &[None, Some("missing")])]);
-        first.1.rest = Some((vec![("head".into(), 5), ("excluded".into(), 0)], None));
-        let mut plan = Plan::compile(sorts(vec![first, row("順序", &[])]), Expr::Zero);
-        let mut exact = Work(7);
-        let encoded = encode_plan_sorts(&plan, &mut exact)
-            .ok()
-            .expect("exact budget");
-        assert_eq!(exact.0, 0);
-        assert_eq!(encoded.case_count, 1);
-        assert_eq!(encoded.exclusion_count, 2);
-        assert_eq!(encoded.overflow_arity, 6);
-        let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
-        assert_eq!(source.first_name[&source.declarations[0].name], 0);
-        assert_eq!(source.declarations[0].name, source.declarations[1].name);
-        assert!(matches!(
-            encode_plan_sorts(&plan, &mut Work(6)),
-            Err(ValidationError::SortBudgetExceeded)
-        ));
-
-        plan.sorts[0].0 = plan.arena.symbol_count();
-        assert!(matches!(
-            encode_plan_sorts(&plan, &mut Work(1)),
-            Err(ValidationError::SortBudgetExceeded)
-        ));
-        assert!(matches!(
-            encode_plan_sorts(&plan, &mut Work(2)),
-            Err(ValidationError::SortCertificateRejected)
-        ));
-    }
-
-    #[test]
-    fn sort_certificate_rejects_ids_outside_the_checker_word() {
-        let Ok(wide) = SymbolId::try_from(u64::from(u32::MAX) + 1) else {
-            return;
-        };
-        let mut plan = Plan::compile(sorts(vec![row("S", &[])]), Expr::Zero);
-        plan.sorts[0].0 = wide;
-        assert!(matches!(
-            prepare_sorts(&plan, ValidationBudget::default()),
-            Err(ValidationError::SortBudgetExceeded)
-        ));
-    }
-
-    #[test]
-    fn uses_first_ranked_case_and_first_declared_sort_before_defaults() {
-        let mut selected = row("S", &[("gate", &[Some("undeclared")]), ("gate", &[None])]);
-        selected.1.rest = Some((vec![("🚫".into(), 0)], None));
-        let shadowed = row("S", &[("🚫", &[])]);
-        let mut plan = Plan::compile(sorts(vec![selected, shadowed]), Expr::Zero);
-        let fresh = sym(&mut plan.arena, "untracked símbol");
-        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
-        let arena = &mut plan.arena;
-        let s = sym(arena, "S");
-        let gate = sym(arena, "gate");
-        let none = sym(arena, "🚫");
-        let gate_applied = app(arena, gate, fresh);
-        let none_applied = app(arena, none, fresh);
-        for (term, holds) in [
-            (gate_applied, false),
-            (gate, true),
-            (none, false),
-            (none_applied, true),
-            (fresh, true),
-        ] {
-            let constraint = app(arena, s, term);
-            assert_eq!(
-                result(&checker, arena, constraint),
-                ConstraintStep::Holds(holds)
-            );
-        }
-    }
-
-    #[test]
-    fn observes_mutual_defaults_one_dag_step_at_a_time() {
-        let mut s = row("S", &[("seed", &[])]);
-        s.1.rest = Some((
-            vec![("bad", 0)]
-                .into_iter()
-                .map(|(key, n)| (key.to_owned(), n))
-                .collect(),
-            Some("T".into()),
-        ));
-        let t = row("T", &[("node", &[Some("S")])]);
-        let mut plan = Plan::compile(sorts(vec![s, t]), Expr::Zero);
-        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
-        let arena = &mut plan.arena;
-        let s = sym(arena, "S");
-        let t = sym(arena, "T");
-        let node = sym(arena, "node");
-        let seed = sym(arena, "seed");
-        let bad = sym(arena, "bad");
-        let first = app(arena, node, seed);
-        let second = app(arena, node, first);
-        for (sort, term, holds) in [
-            (s, first, false),
-            (t, first, true),
-            (s, second, true),
-            (s, bad, false),
-        ] {
-            let constraint = app(arena, sort, term);
-            assert_eq!(
-                result(&checker, arena, constraint),
-                ConstraintStep::Holds(holds)
-            );
-        }
-        let variable = arena.intern(Node::Var(31));
-        let constraint = app(arena, s, variable);
-        assert_eq!(
-            result(&checker, arena, constraint),
-            ConstraintStep::Residual
-        );
-    }
-
-    #[test]
-    fn a_second_guard_job_reuses_ground_states_across_pauses() {
-        let program = sorts(vec![(
-            "All".into(),
-            SourceSortDef {
-                cases: Vec::new(),
-                rest: Some((Vec::new(), None)),
-            },
-        )]);
-        let mut plan = Plan::compile(program, Expr::Zero);
-        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
-        let sort = sym(&mut plan.arena, "All");
-        let leaf = sym(&mut plan.arena, "leaf");
-        let pair = app(&mut plan.arena, leaf, leaf);
-        let root = app(&mut plan.arena, pair, pair);
-        let guard = app(&mut plan.arena, sort, root);
-        let mut states = GroundStates::default();
-
-        let mut first = checker.start_constraint(guard);
-        assert_eq!(
-            first.advance(&checker, &plan.arena, &mut states, &mut 4),
-            Ok(ConstraintStep::Pending),
-        );
-
-        // Start before the first walk finishes. Only the root visit and final
-        // observation remain after the first job publishes its cached states.
-        let mut second = checker.start_constraint(guard);
-        assert_eq!(
-            second.advance(&checker, &plan.arena, &mut states, &mut 2),
-            Ok(ConstraintStep::Pending),
-        );
-        assert_eq!(
-            first.advance(&checker, &plan.arena, &mut states, &mut 32),
-            Ok(ConstraintStep::Holds(true)),
-        );
-        assert_eq!(
-            second.advance(&checker, &plan.arena, &mut states, &mut 2),
-            Ok(ConstraintStep::Holds(true)),
-        );
-    }
-
-    #[test]
-    fn checks_disequalities_and_rigid_false_heads_without_dropping_open_cases() {
-        let mut plan = Plan::compile(SourceProgram::default(), Expr::Zero);
-        let equals = sym(&mut plan.arena, "!=");
-        let checker = prepare_sorts(&plan, ValidationBudget::default()).unwrap();
-        let arena = &mut plan.arena;
-        let x = arena.intern(Node::Var(0));
-        let a = sym(arena, "a");
-        let b = sym(arena, "b");
-        let ax = app(arena, a, x);
-        let ax_left = app(arena, equals, ax);
-        let a_left = app(arena, equals, a);
-        let unknown_head = app(arena, a, x);
-        let false_binary = app(arena, unknown_head, b);
-        let false_unary = app(arena, a, x);
-        let false_identity = app(arena, ax_left, ax);
-        let open_disequality = app(arena, a_left, x);
-        let true_disequality = app(arena, a_left, b);
-        assert_eq!(
-            result(&checker, arena, false_binary),
-            ConstraintStep::Holds(false)
-        );
-        assert_eq!(
-            result(&checker, arena, false_unary),
-            ConstraintStep::Holds(false)
-        );
-        assert_eq!(
-            result(&checker, arena, false_identity),
-            ConstraintStep::Holds(false)
-        );
-        assert_eq!(
-            result(&checker, arena, true_disequality),
-            ConstraintStep::Holds(true)
-        );
-        assert_eq!(
-            result(&checker, arena, open_disequality),
-            ConstraintStep::Residual
-        );
     }
 }

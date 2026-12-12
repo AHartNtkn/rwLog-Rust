@@ -1,12 +1,6 @@
 //! Source queries serviced by the extracted protected cursor.
 
-#[cfg(test)]
-mod engine;
-#[cfg(test)]
-mod join_index;
 mod optimization;
-#[cfg(test)]
-mod row_constraints;
 mod source_tape;
 mod validation;
 

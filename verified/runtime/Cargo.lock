@@ -6,23 +6,9 @@ version = 4
 name = "rwlog"
 version = "0.1.0"
 dependencies = [
- "rwlog_agenda",
- "rwlog_answers",
  "rwlog_certificate",
  "rwlog_graph",
  "rwlog_sorts",
- "rwlog_term",
-]
-
-[[package]]
-name = "rwlog_agenda"
-version = "0.1.0"
-
-[[package]]
-name = "rwlog_answers"
-version = "0.1.0"
-dependencies = [
- "rwlog_graph",
  "rwlog_term",
 ]
 
@@ -40,7 +26,6 @@ name = "rwlog_graph"
 version = "0.1.0"
 dependencies = [
  "rwlog_sorts",
- "rwlog_term",
 ]
 
 [[package]]
