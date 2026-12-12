@@ -1,6 +1,7 @@
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.Runtime.Sorts.Grouping
+import Mathlib.Order.Prod.Lex.Basic
 
 /-! The extracted row projection keeps its source constraints while scanning.
 It either retains the whole row or finishes every grouped witness check. -/
@@ -229,6 +230,53 @@ theorem step_spec {I D : Type} (storage : grouping.GroupIndex I) (view : I → U
             refine ⟨next, ⟨rfl, rfl, rfl, rfl⟩, by simp [Nat.not_lt_of_ge hidden], directoryAt, ?_⟩
             intro target
             simpa [GroupsAt, hidden] using columnsAt rfl target
+
+/-- A scan advances the term cursor. After the scan, each pending membership
+check advances the group, state, or guard cursor in that order. -/
+def remainingWork {I : Type} (state : State I) : Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat :=
+  toLex (Usize.max - state.next.val, toLex (Usize.max - state.group.val,
+    toLex (Usize.max - state.state.val, Usize.max - state.guard.val)))
+
+private theorem reverse_cursor {current next : Usize} (advanced : next.val = current.val + 1) :
+    Usize.max - next.val < Usize.max - current.val := by
+  scalar_tac
+
+theorem pending_work_decreases {I : Type} {view : I → Usize → Option Usize}
+    {decode : Usize → Option (Usize × Usize)} {confined : Usize → Bool}
+    {before after : State I} {constraints : Slice Usize} {width visible : Usize}
+    {members : Slice (Vec Bool)} {states : Usize}
+    (stepped : StepAt view decode confined before constraints width visible members states
+      (.Ok .Pending, after)) : remainingWork after < remainingWork before := by
+  have scan (next : after.next.val = before.next.val + 1) :
+      remainingWork after < remainingWork before :=
+    Prod.Lex.lt_iff.mpr (.inl (reverse_cursor next))
+  unfold StepAt at stepped
+  split at stepped
+  · split at stepped
+    · split at stepped <;> simp at stepped
+    · obtain ⟨observed, receipt, follow⟩ := stepped
+      cases observed with
+      | Continue state guard =>
+        obtain ⟨_, rfl⟩ := follow
+        simp [remainingWork, Prod.Lex.lt_iff]
+        rcases receipt.2 with ⟨moved, _⟩ | ⟨same, moved⟩
+        · exact .inl (reverse_cursor moved)
+        · exact .inr ⟨by rw [same], reverse_cursor moved⟩
+      | Witness =>
+        obtain ⟨next, moved, _, rfl⟩ := follow
+        simp [remainingWork, Prod.Lex.lt_iff, reverse_cursor moved]
+      | Empty => cases follow.1
+      | Invalid => exact receipt.elim
+  · split at stepped
+    · split at stepped
+      · obtain ⟨next, kept, _, moved, _, rfl⟩ := stepped
+        exact scan moved
+      · obtain ⟨next, moved, eq⟩ := stepped
+        cases eq
+        exact scan moved
+    · split at stepped
+      · cases stepped
+      · exact scan stepped.2.next
 
 def keepTerm (decode : Usize → Option (Usize × Usize)) (confined : Usize → Bool)
     (visible : Nat) (term : Usize) : Bool :=

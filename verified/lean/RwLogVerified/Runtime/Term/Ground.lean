@@ -45,6 +45,38 @@ def Extends {S : Type} (index : S → Usize → Option Usize) (storage updated :
 def frameTerm : ground.GroundFrame → Usize
   | .Visit id | .Apply id _ _ => id
 
+private def frameWeight : ground.GroundFrame → Nat
+  | .Visit id => 3 ^ (id.val + 1)
+  | .Apply .. => 1
+
+/-- Visiting an application can expand into two older visits and one
+constant-cost apply frame. The weight uses immutable term identifiers. -/
+def remainingWork (frames : List ground.GroundFrame) : Nat :=
+  (frames.map frameWeight).sum
+
+private theorem work_pop (tail : List ground.GroundFrame) (frame : ground.GroundFrame) :
+    remainingWork tail < remainingWork (tail ++ [frame]) := by
+  have positive : 0 < frameWeight frame := by cases frame <;> simp [frameWeight]
+  simp only [remainingWork, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, Nat.add_zero]
+  omega
+
+private theorem work_expand (tail : List ground.GroundFrame) (id left right : Usize)
+    (leftOlder : left.val < id.val) (rightOlder : right.val < id.val) :
+    remainingWork (tail ++ [.Apply id left right, .Visit right, .Visit left]) <
+      remainingWork (tail ++ [.Visit id]) := by
+  have leftWeight : 3 ^ (left.val + 1) ≤ 3 ^ id.val :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  have rightWeight : 3 ^ (right.val + 1) ≤ 3 ^ id.val :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  have positive : 1 < 3 ^ id.val := by
+    calc
+      1 < 3 ^ (1 : Nat) := by decide
+      _ ≤ 3 ^ id.val := Nat.pow_le_pow_right (by decide) (by omega)
+  simp only [remainingWork, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, Nat.add_zero, frameWeight, Nat.pow_succ 3 id.val]
+  omega
+
 def Covered {S : Type} (index : S → Usize → Option Usize) (storage : S)
     (frames : List ground.GroundFrame) (id : Usize) : Prop :=
   (∃ state, index storage id = some state) ∨ ∃ frame ∈ frames, frameTerm frame = id
@@ -62,7 +94,8 @@ def StepAt {S : Type} (nodes : Slice Node) (atom : Usize → Option Usize)
     match out.1 with
     | .Done => before = [] ∧ out.2.2.val = []
     | .Open => ∃ id slot, before = out.2.2.val ++ [.Visit id] ∧ nodes.val[id.val]? = some (.Var slot)
-    | .Pending => CoveragePreserved index before storage out.2.1 out.2.2.val
+    | .Pending => CoveragePreserved index before storage out.2.1 out.2.2.val ∧
+      remainingWork out.2.2.val < remainingWork before
     | .Invalid | .Capacity => True
 
 private theorem aligned_tail {nodes : Slice Node} {before after : List ground.GroundFrame} {top : ground.GroundFrame}
@@ -136,7 +169,8 @@ private theorem record_spec {S : Type} {native : ground.Storage S} {index : S �
   obtain ⟨faithful, preserved⟩ := write_sound sound miss exactState changed
   split
   · rename_i success
-    refine (WP.spec_ok _).mpr ⟨faithful, preserved, aligned, carry taken preserved (fun _ member => member) ?_⟩
+    refine (WP.spec_ok _).mpr ⟨faithful, preserved, aligned,
+      carry taken preserved (fun _ member => member) ?_, taken ▸ work_pop tail.val top⟩
     apply Or.inl
     exact ⟨state, by rw [exactId, changed]; simp [success]⟩
   · exact (WP.spec_ok _).mpr ⟨faithful, preserved, aligned, trivial⟩
@@ -164,7 +198,8 @@ theorem step_spec {S M : Type} (native : ground.Storage S) (machineImpl : ground
       cases cached with
       | some state =>
         exact (WP.spec_ok _).mpr ⟨sound, unchanged, lower,
-          carry taken unchanged (fun _ member => member) (.inl ⟨state, readCache.symm⟩)⟩
+          carry taken unchanged (fun _ member => member) (.inl ⟨state, readCache.symm⟩),
+          taken ▸ work_pop _ _⟩
       | none =>
         simp only [Option.isSome_none, Bool.false_eq_true, ite_false, slice_get_list, Std.bind_ok]
         cases read : nodes.val[id.val]? with
@@ -199,10 +234,12 @@ theorem step_spec {S M : Type} (native : ground.Storage S) (machineImpl : ground
                     rw [addedThird, addedSecond, addedFirst, same]
                     simp only [List.append_assoc, List.cons_append, List.nil_append]
                   refine ⟨sound, unchanged, by rw [layout]; exact aligned_expand lower read olderLeft olderRight, ?_⟩
-                  change CoveragePreserved index frames.val storage storage third.val
+                  change CoveragePreserved index frames.val storage storage third.val ∧
+                    remainingWork third.val < remainingWork frames.val
                   rw [layout]
-                  exact carry taken unchanged (fun _ member => List.mem_append_left _ member)
-                    (.inr ⟨.Apply id left right, List.mem_append_right _ (by simp), rfl⟩)
+                  exact ⟨carry taken unchanged (fun _ member => List.mem_append_left _ member)
+                    (.inr ⟨.Apply id left right, List.mem_append_right _ (by simp), rfl⟩),
+                    taken ▸ work_expand _ _ _ _ olderLeft olderRight⟩
                 · exact (WP.spec_ok _).mpr ⟨sound, unchanged, by rwa [same], trivial⟩
               · exact (WP.spec_ok _).mpr ⟨sound, unchanged, lower, trivial⟩
             · exact (WP.spec_ok _).mpr ⟨sound, unchanged, lower, trivial⟩
@@ -212,7 +249,8 @@ theorem step_spec {S M : Type} (native : ground.Storage S) (machineImpl : ground
       cases cached with
       | some state =>
         exact (WP.spec_ok _).mpr ⟨sound, unchanged, lower,
-          carry taken unchanged (fun _ member => member) (.inl ⟨state, readCache.symm⟩)⟩
+          carry taken unchanged (fun _ member => member) (.inl ⟨state, readCache.symm⟩),
+          taken ▸ work_pop _ _⟩
       | none =>
         simp only [Option.isSome_none, Bool.false_eq_true, ite_false]
         step with storageAt.find storage left as ⟨lhs, readLeft⟩
@@ -292,7 +330,7 @@ theorem step_covered_roots {S M : Type} (native : ground.Storage S) (machineImpl
       exact ⟨state, retained, exactly.1 id state retained⟩
     · cases impossible
   | Pending =>
-    exact fun id required => exactly.2.2.2 id (covered id required)
+    exact fun id required => exactly.2.2.2.1 id (covered id required)
   | _ => trivial
 
 end RwLogVerified.Runtime.Term.Ground

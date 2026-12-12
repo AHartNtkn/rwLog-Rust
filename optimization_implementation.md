@@ -81,6 +81,14 @@ have stopped submitting work and its queued jobs spawn only strictly
 smaller work for that producer. Applying this result to the live host
 requires a rank and successor proof for each remaining job.
 
+The native ground-state traversal now proves a strict decrease in the
+weight of its pending frames on each credit that leaves work. The weight
+depends on term identifiers, so it survives later arena appends.
+`Projection.pending_work_decreases` checks the priority order of the
+projection cursors, and `Filter.pending_work_decreases` reduces filter
+progress to either consuming a constraint or decreasing the active guard
+job's rank. The latter premise still needs the host guard-phase proof.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion

@@ -1,5 +1,6 @@
 import RwLogAnswers.Model
 import RwLogVerified.Runtime.Guard
+import Mathlib.Order.Prod.Lex.Basic
 
 /-! The live row scan preserves the denotation of its retained prefix. It
 leaves unread handles untouched, including the handle of a paused guard job. -/
@@ -107,12 +108,16 @@ private theorem advanced {source : Sorts} {termAt : Usize → Pat}
 
 def ResultAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
     {termAt : Usize → Pat} (probe : Probe native source termAt) (original : List Usize)
+    (before : filter.Cursor) (poller : P)
     (out : core.result.Result filter.FilterStep Error × filter.Cursor × Slice Usize × P) : Prop :=
   match out.1 with
   | .Err _ => True
   | .Ok .Pending =>
     ScanAt source termAt original out.2.1 out.2.2.1.val ∧
-      ProbeAt probe out.2.2.2 out.2.1 out.2.2.1.val
+      ProbeAt probe out.2.2.2 out.2.1 out.2.2.1.val ∧
+      (out.2.1.next.val = before.next.val + 1 ∨
+        out.2.1 = before ∧ ∃ id, original[before.next.val]? = some id ∧
+          native.poll poller id = .ok (.Ok .Pending, out.2.2.2))
   | .Ok (.Done kept) => ∀ subst, Holds source termAt subst (out.2.2.1.val.take kept.val) ↔
     Holds source termAt subst original
   | .Ok .Refuted => ∀ subst, ¬ Holds source termAt subst original
@@ -124,7 +129,7 @@ theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source 
     (cursor : filter.Cursor) (guards : Slice Usize) (p : P)
     (scan : ScanAt source termAt original cursor guards.val)
     (active : ProbeAt probe p cursor guards.val) :
-    filter.step native cursor guards p ⦃ out => ResultAt probe original out ⦄ := by
+    filter.step native cursor guards p ⦃ out => ResultAt probe original cursor p out ⦄ := by
   unfold filter.step
   dsimp only
   split
@@ -148,7 +153,13 @@ theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source 
       · rw [found] at previous
         obtain rfl := Option.some.inj previous
         exact .inr job
-    step with probe.poll p id atId as ⟨result, nextPoll, observed⟩
+    have polled := probe.poll p id atId
+    have returned : native.poll p id ⦃ out => native.poll p id = .ok out ⦄ := by
+      cases run : native.poll p id using Result.cases with
+      | ret out => exact (WP.spec_ok _).mpr rfl
+      | vis effect next => exact ((WP.spec_vis _ _).mp (run ▸ polled)).elim
+      | div => exact (WP.spec_div.mp (run ▸ polled)).elim
+    step with WP.spec_and polled returned as ⟨result, nextPoll, observed, receipt⟩
     cases result with
     | Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
@@ -158,14 +169,15 @@ theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source 
       cases observation with
       | Pending =>
         rw [WP.spec_ok]
-        exact ⟨scan, .inr ⟨id, found, observed⟩⟩
+        exact ⟨scan, .inr ⟨id, found, observed⟩,
+          .inr ⟨rfl, id, original_lookup scan found, receipt⟩⟩
       | Residual =>
         step with Slice.update_spec guards cursor.kept id write as ⟨still, changed⟩
         step with Usize.add_spec (x := cursor.kept) (y := 1#usize) (by scalar_tac)
           as ⟨kept, grew⟩
         step with Usize.add_spec (x := cursor.next) (y := 1#usize) (by scalar_tac)
           as ⟨next, moved⟩
-        refine ⟨?_, .inl observed⟩
+        refine ⟨?_, .inl observed, .inl moved⟩
         rw [changed, Slice.set_val_eq]
         exact advanced scan found next (by scalar_tac) (some kept) (by simp) (by
           intro count same
@@ -183,7 +195,29 @@ theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source 
           simp only [ite_true]
           step with Usize.add_spec (x := cursor.next) (y := 1#usize) (by scalar_tac)
             as ⟨next, moved⟩
-          exact ⟨advanced scan found next (by scalar_tac) none (fun _ => observed.2) (by simp), .inl observed.1⟩
+          exact ⟨advanced scan found next (by scalar_tac) none (fun _ => observed.2) (by simp),
+            .inl observed.1, .inl moved⟩
+
+/-- An unfinished scan either moves to the next constraint or advances the
+native guard job for the same constraint. -/
+theorem pending_work_decreases {P Error Rank : Type} [LT Rank]
+    {native : filter.GuardPoll P Error} {source : Sorts} {termAt : Usize → Pat}
+    {probe : Probe native source termAt} {original : List Usize}
+    {before after : filter.Cursor} {poller next : P} {guards : Slice Usize}
+    (rank : P → Rank)
+    (guardWork : ∀ id, native.poll poller id = .ok (.Ok .Pending, next) → rank next < rank poller)
+    (stepped : ResultAt probe original before poller (.Ok .Pending, after, guards, next)) :
+    toLex (original.length - after.next.val, rank next) <
+      (toLex (original.length - before.next.val, rank poller) : Nat ×ₗ Rank) := by
+  rcases stepped.2.2 with moved | ⟨rfl, id, _, polled⟩
+  · have afterBound : after.next.val ≤ original.length :=
+      stepped.1.length_eq ▸ stepped.1.read_le
+    change after.next.val = before.next.val + 1 at moved
+    apply Prod.Lex.lt_iff.mpr
+    left
+    change original.length - after.next.val < original.length - before.next.val
+    omega
+  · exact Prod.Lex.lt_iff.mpr (.inr ⟨rfl, guardWork id polled⟩)
 
 private theorem holds_mapped (source : Sorts) (termAt : Usize → Pat) (subst : Nat → GTerm)
     (ids : List Usize) : Holds source termAt subst ids ↔
@@ -209,7 +243,7 @@ theorem step_span_spec {P Error : Type} (native : filter.GuardPoll P Error) (sou
         ({ span with c := (out.2.2.1.val.take kept.val).map termAt } : Span).denAt source.interp =
           span.denAt source.interp
       | .Ok .Refuted => span.denAt source.interp = ∅
-      | _ => ResultAt probe original out ⦄ := by
+      | _ => ResultAt probe original cursor p out ⦄ := by
   refine WP.spec_mono (step_exact native source termAt probe original cursor guards p scan active) ?_
   rintro ⟨outcome, next, remaining, state⟩ checked
   cases outcome with
@@ -256,7 +290,7 @@ theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (sour
         (⟨columns, (out.2.2.1.val.take kept.val).map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
           (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
       | .Ok .Refuted => ∀ external, ¬ (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
-      | _ => ResultAt probe original out ⦄ := by
+      | _ => ResultAt probe original cursor p out ⦄ := by
   refine WP.spec_mono (step_exact native source termAt probe original cursor guards p scan active) ?_
   rintro ⟨outcome, next, remaining, state⟩ checked
   cases outcome with
