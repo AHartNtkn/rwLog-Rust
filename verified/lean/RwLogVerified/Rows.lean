@@ -77,16 +77,32 @@ private theorem guard_loop_spec (premise output : Slice Usize) (images : Slice I
       exact (WP.spec_ok _).mpr (by simpa [last] using earlier)
   · exact ⟨by simp, by simp [GuardPrefix]⟩
 
-private structure InstanceAt (term : Usize → Pat) (premise output : rows.Span) (σ : Nat → Pat) : Prop where
-  left : term output.left = (term premise.left).bind σ
-  right : term output.right = (term premise.right).bind σ
-  guards : ∀ source ∈ premise.guards.val,
-    ∃ target ∈ output.guards.val, term target = (term source).bind σ
+/-- The exact checked effect of a row witness. A guard link identifies both the
+premise and result occurrences and their symbolic substitution equality. -/
+structure RowAt (term : Usize → Pat) (premise output : rows.Span) (witness : rows.RowImages) : Prop where
+  left : term output.left = (term premise.left).bind (substitution witness.slots term)
+  right : term output.right = (term premise.right).bind (substitution witness.slots term)
+  guardCount : witness.guards.val.length = premise.guards.val.length
+  guardAt : ∀ (i : Nat) (link : rows.GuardImage), witness.guards.val[i]? = some link →
+    ∃ source target, premise.guards.val[i]? = some source ∧
+      output.guards.val[link.result_guard.val]? = some target ∧
+      term target = (term source).bind (substitution witness.slots term)
 
-private theorem check_row_spec (nodes : Slice Node) (premise output : rows.Span) (witness : rows.RowImages)
+theorem RowAt.guards {term : Usize → Pat} {premise output : rows.Span} {witness : rows.RowImages}
+    (checked : RowAt term premise output witness) (source : Usize) (present : source ∈ premise.guards.val) :
+    ∃ target ∈ output.guards.val, term target = (term source).bind (substitution witness.slots term) := by
+  obtain ⟨i, sourceAt⟩ := List.mem_iff_getElem?.mp present
+  have inside := (List.getElem?_eq_some_iff.mp sourceAt).1
+  have bounded : i < witness.guards.val.length := by rwa [checked.guardCount]
+  obtain ⟨recorded, target, read, found, image⟩ := checked.guardAt i _ (List.getElem?_eq_getElem bounded)
+  have same := Option.some.inj (read.symm.trans sourceAt)
+  subst recorded
+  exact ⟨target, List.mem_of_getElem? found, image⟩
+
+theorem check_row_spec (nodes : Slice Node) (premise output : rows.Span) (witness : rows.RowImages)
     {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) :
     rows.check_row nodes premise output witness ⦃ accepted =>
-      accepted = true → InstanceAt term premise output (substitution witness.slots term) ⦄ := by
+      accepted = true → RowAt term premise output witness ⦄ := by
   unfold rows.check_row
   refine WP.spec_bind (Images.check_images_spec nodes witness.slots witness.images arena) fun accepted checked => ?_
   cases accepted with
@@ -114,14 +130,14 @@ private theorem check_row_spec (nodes : Slice Node) (premise output : rows.Span)
             rw [← exactSource, ← exactOutput]
             exact checked rfl i.val raw found
           intro _ linked yes
-          refine ⟨image _ _ _ (matchedLeft rfl), image _ _ _ (matchedRight rfl), ?_⟩
-          intro source member
-          obtain ⟨i, foundSource⟩ := List.mem_iff_getElem?.mp member
-          have inside := (List.getElem?_eq_some_iff.mp foundSource).1
-          obtain ⟨read, link, target, found, _, foundTarget, checkedImage⟩ := linked yes i inside
-          have same := Option.some.inj (found.symm.trans foundSource)
-          subst read
-          exact ⟨target, List.mem_of_getElem? foundTarget, image _ _ _ checkedImage⟩
+          refine ⟨image _ _ _ (matchedLeft rfl), image _ _ _ (matchedRight rfl), count, ?_⟩
+          intro i link observed
+          have inside := (List.getElem?_eq_some_iff.mp observed).1
+          rw [count] at inside
+          obtain ⟨source, chosen, target, read, sameLink, foundTarget, checkedImage⟩ := linked yes i inside
+          have same := Option.some.inj (sameLink.symm.trans observed)
+          subst chosen
+          exact ⟨source, target, read, foundTarget, image _ _ _ checkedImage⟩
         · simp [size, WP.spec_ok]
 
 private theorem decode_member {M : Interp} {term : Usize → Pat} {row : rows.Span} {pair : GTerm × GTerm} :
@@ -139,12 +155,12 @@ private theorem decode_member {M : Interp} {term : Usize → Pat} {row : rows.Sp
 
 /-- Grounding an admitted row instance realizes the premise using the composed
 substitution. Each required guard comes from the result's asserted store. -/
-private theorem InstanceAt.realize {term : Usize → Pat} {premise output : rows.Span} {σ : Nat → Pat}
-    (verified : InstanceAt term premise output σ) (M : Interp) (values : Nat → GTerm)
+private theorem RowAt.realize {term : Usize → Pat} {premise output : rows.Span} {witness : rows.RowImages}
+    (verified : RowAt term premise output witness) (M : Interp) (values : Nat → GTerm)
     (holds : ∀ guard ∈ output.guards.val, (term guard).bind values ∈ M) :
     ((term output.left).bind values, (term output.right).bind values) ∈ (decode term premise).denAt M := by
   apply decode_member.mpr
-  refine ⟨fun slot => (σ slot).bind values, ?_, ?_, ?_⟩
+  refine ⟨fun slot => (substitution witness.slots term slot).bind values, ?_, ?_, ?_⟩
   · change (term output.left).bind values = _
     rw [verified.left, Term.bind_bind]
   · change (term output.right).bind values = _
@@ -153,8 +169,8 @@ private theorem InstanceAt.realize {term : Usize → Pat} {premise output : rows
     obtain ⟨target, found, exactImage⟩ := verified.guards source present
     simpa only [exactImage, Term.bind_bind] using holds target found
 
-private theorem InstanceAt.included {term : Usize → Pat} {premise output : rows.Span} {σ : Nat → Pat}
-    (verified : InstanceAt term premise output σ) (M : Interp) :
+private theorem RowAt.included {term : Usize → Pat} {premise output : rows.Span} {witness : rows.RowImages}
+    (verified : RowAt term premise output witness) (M : Interp) :
     (decode term output).denAt M ⊆ (decode term premise).denAt M := by
   rintro ⟨left, right⟩ member
   obtain ⟨values, exactLeft, exactRight, holds⟩ := decode_member.mp member
@@ -170,21 +186,47 @@ theorem check_subsumption_spec (nodes : Slice Node) (general result : rows.Span)
       (decode term result).denAt M ⊆ (decode term general).denAt M ⦄ :=
   WP.spec_mono (check_row_spec nodes general result witness arena) fun _ verified yes => (verified yes).included M
 
+private theorem checked_both (nodes : Slice Node) (left right leftOutput rightOutput : rows.Span)
+    (leftWitness rightWitness : rows.RowImages)
+    {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) :
+    (Std.bind (rows.check_row nodes left leftOutput leftWitness) fun accepted =>
+      if accepted then rows.check_row nodes right rightOutput rightWitness else .ok false) ⦃ accepted =>
+      accepted = true → RowAt term left leftOutput leftWitness ∧ RowAt term right rightOutput rightWitness ⦄ := by
+  refine WP.spec_bind (check_row_spec nodes left leftOutput leftWitness arena) fun accepted leftSound => ?_
+  cases accepted with
+  | false => simp [WP.spec_ok]
+  | true =>
+    simp only [ite_true]
+    apply WP.spec_mono (check_row_spec nodes right rightOutput rightWitness arena)
+    intro _ rightSound yes
+    exact ⟨leftSound rfl, rightSound yes⟩
+
+theorem check_intersection_rows (nodes : Slice Node) (left right result : rows.Span)
+    (leftWitness rightWitness : rows.RowImages)
+    {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) :
+    rows.check_intersection nodes left right result leftWitness rightWitness ⦃ accepted => accepted = true →
+      RowAt term left result leftWitness ∧ RowAt term right result rightWitness ⦄ :=
+  checked_both nodes left right result result leftWitness rightWitness arena
+
+theorem check_composition_rows (nodes : Slice Node) (left right result : rows.Span) (middle : Usize)
+    (leftWitness rightWitness : rows.RowImages)
+    {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) :
+    rows.check_composition nodes left right result middle leftWitness rightWitness ⦃ accepted => accepted = true →
+      RowAt term left {result with right := middle} leftWitness ∧
+        RowAt term right {result with left := middle} rightWitness ⦄ :=
+  checked_both nodes left right {result with right := middle} {result with left := middle}
+    leftWitness rightWitness arena
+
 /-- Both independently checked instances contain the same result endpoints. -/
 theorem check_intersection_spec (nodes : Slice Node) (left right result : rows.Span)
     (leftWitness rightWitness : rows.RowImages)
     {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) (M : Interp) :
     rows.check_intersection nodes left right result leftWitness rightWitness ⦃ accepted => accepted = true →
       (decode term result).denAt M ⊆ (decode term left).denAt M ∩ (decode term right).denAt M ⦄ := by
-  unfold rows.check_intersection
-  refine WP.spec_bind (check_row_spec nodes left result leftWitness arena) fun accepted leftSound => ?_
-  cases accepted with
-  | false => simp [WP.spec_ok]
-  | true =>
-    simp only [ite_true]
-    apply WP.spec_mono (check_row_spec nodes right result rightWitness arena)
-    intro _ rightSound yes _ member
-    exact ⟨(leftSound rfl).included M member, (rightSound yes).included M member⟩
+  apply WP.spec_mono (check_intersection_rows nodes left right result leftWitness rightWitness arena)
+  intro _ checked yes _ member
+  obtain ⟨leftAt, rightAt⟩ := checked yes
+  exact ⟨leftAt.included M member, rightAt.included M member⟩
 
 /-- Independent substitutions realize the two premises at one shared ground
 middle value, obtained from the result valuation. -/
@@ -193,20 +235,14 @@ theorem check_composition_spec (nodes : Slice Node) (left right result : rows.Sp
     {spell : Usize → Sym} {term : Usize → Pat} (arena : ArenaAt nodes spell term) (M : Interp) :
     rows.check_composition nodes left right result middle leftWitness rightWitness ⦃ accepted => accepted = true →
       (decode term result).denAt M ⊆ PRel.comp ((decode term left).denAt M) ((decode term right).denAt M) ⦄ := by
-  unfold rows.check_composition
-  refine WP.spec_bind (check_row_spec nodes left {result with right := middle} leftWitness arena)
-    fun accepted leftSound => ?_
-  cases accepted with
-  | false => simp [WP.spec_ok]
-  | true =>
-    simp only [ite_true]
-    apply WP.spec_mono (check_row_spec nodes right {result with left := middle} rightWitness arena)
-    intro _ rightSound yes pair member
-    obtain ⟨values, exactLeft, exactRight, holds⟩ := decode_member.mp member
-    refine ⟨(term middle).bind values, ?_, ?_⟩
-    · rw [exactLeft]
-      exact (leftSound rfl).realize M values holds
-    · rw [exactRight]
-      exact (rightSound yes).realize M values holds
+  apply WP.spec_mono (check_composition_rows nodes left right result middle leftWitness rightWitness arena)
+  intro _ checked yes pair member
+  obtain ⟨leftAt, rightAt⟩ := checked yes
+  obtain ⟨values, exactLeft, exactRight, holds⟩ := decode_member.mp member
+  refine ⟨(term middle).bind values, ?_, ?_⟩
+  · rw [exactLeft]
+    exact leftAt.realize M values holds
+  · rw [exactRight]
+    exact rightAt.realize M values holds
 
 end RwLogVerified.Rows

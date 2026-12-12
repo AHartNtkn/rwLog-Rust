@@ -1,7 +1,7 @@
 //! Reference span fusion and substitution receipts from the shared solved readback.
 
 use super::{append_checked, at, insert, Answer, AnswerError, AnswerJob, Draft, Phase, Reifier};
-use rwlog_certificate::{rows, Image, ImageReason};
+use rwlog_certificate::{refutation, rows, Image, ImageReason};
 use rwlog_graph::Arena;
 use rwlog_term::{Equation, Node, TermId};
 use std::collections::HashMap;
@@ -33,15 +33,26 @@ impl SpanOperation {
         right: &Answer,
     ) -> Result<[Option<Equation>; 2], AnswerError> {
         let offset = left.width;
+        Ok(self.refutation_equations(left, right)?.map(|equation| {
+            equation.map(|pair| (at(pair.left.term, 0), at(pair.right.term, offset)))
+        }))
+    }
+
+    /// Read the original endpoints in the independent scopes used by the checker.
+    pub fn refutation_equations(
+        self,
+        left: &Answer,
+        right: &Answer,
+    ) -> Result<[Option<refutation::Equation>; 2], AnswerError> {
         let left = span(left)?;
         let right = span(right)?;
-        Ok(match self {
-            Self::Meet => [
-                Some((at(left.left, 0), at(right.left, offset))),
-                Some((at(left.right, 0), at(right.right, offset))),
-            ],
-            Self::Compose => [Some((at(left.right, 0), at(right.left, offset))), None],
-        })
+        Ok(refutation::span_equations(
+            self == Self::Meet,
+            left.left,
+            left.right,
+            right.left,
+            right.right,
+        ))
     }
 }
 
@@ -49,6 +60,12 @@ pub(crate) struct Premises {
     operation: SpanOperation,
     left: Arc<Answer>,
     right: Arc<Answer>,
+}
+
+impl Premises {
+    pub(crate) fn left_width(&self) -> usize {
+        self.left.width
+    }
 }
 
 pub(crate) struct Select {
@@ -81,7 +98,8 @@ pub struct SpanFusion(AnswerJob);
 
 pub enum FusionStep {
     Pending(SpanFusion),
-    Ready(Option<FusionAnswer>),
+    Ready(FusionAnswer),
+    Refuted(rwlog_term::evidence::Refutation),
 }
 
 impl SpanFusion {
@@ -123,14 +141,15 @@ impl SpanFusion {
 
     pub fn step(self, arena: &mut Arena) -> Result<FusionStep, AnswerError> {
         match self.0.run_step(arena)? {
-            super::JobProgress::Pending(job) => Ok(FusionStep::Pending(Self(job))),
-            super::JobProgress::Ready(None) => Ok(FusionStep::Ready(None)),
-            super::JobProgress::Ready(Some(solved)) => {
+            super::JobRun::Pending(job) => Ok(FusionStep::Pending(Self(job))),
+            super::JobRun::Refuted(proof) => Ok(FusionStep::Refuted(proof)),
+            super::JobRun::Ready(None) => Err(AnswerError::Malformed),
+            super::JobRun::Ready(Some(solved)) => {
                 let receipt = solved.fusion.ok_or(AnswerError::Malformed)?;
-                Ok(FusionStep::Ready(Some(FusionAnswer {
+                Ok(FusionStep::Ready(FusionAnswer {
                     row: solved.row,
                     receipt,
-                })))
+                }))
             }
         }
     }
@@ -156,7 +175,7 @@ impl FusionAnswer {
     }
 
     /// Check the proposed images before the reference lane retains the row.
-    /// An accepted receipt establishes inclusion in the requested operation.
+    /// An accepted receipt establishes inclusion and exact guard coverage.
     pub fn check(
         &self,
         nodes: &[Node],
@@ -169,6 +188,14 @@ impl FusionAnswer {
         };
         let left_images = self.receipt.left.as_images();
         let right_images = self.receipt.right.as_images();
+        if !rows::check_guard_coverage(
+            output,
+            left_images.guards,
+            right_images.guards,
+            &self.receipt.guard_backlinks,
+        ) {
+            return false;
+        }
         match (operation, self.receipt.middle) {
             (SpanOperation::Meet, None) => {
                 rows::check_intersection(nodes, left, right, output, left_images, right_images)
@@ -191,6 +218,7 @@ pub(crate) struct Receipt {
     left: Images,
     right: Images,
     middle: Option<TermId>,
+    guard_backlinks: Vec<rows::GuardBacklink>,
     renamed: HashMap<usize, usize>,
     right_offset: usize,
 }
@@ -215,6 +243,38 @@ impl Images {
     }
 }
 
+#[derive(Default)]
+struct GuardCoverage {
+    positions: HashMap<TermId, usize>,
+    backlinks: Vec<rows::GuardBacklink>,
+}
+
+impl GuardCoverage {
+    fn link(
+        &mut self,
+        guard: TermId,
+        right: bool,
+        premise_guard: usize,
+    ) -> Result<usize, AnswerError> {
+        let position = *self.positions.get(&guard).ok_or(AnswerError::Malformed)?;
+        // Both readback and witness collection visit left guards then right
+        // guards. First occurrences appear in result order; repeats use
+        // the first occurrence's backlink.
+        if position == self.backlinks.len() {
+            append_checked(
+                &mut self.backlinks,
+                rows::GuardBacklink {
+                    right,
+                    premise_guard,
+                },
+            )?;
+        } else if position > self.backlinks.len() {
+            return Err(AnswerError::Malformed);
+        }
+        Ok(position)
+    }
+}
+
 /// Build one topological image tape per premise. All output handles come from
 /// the reifier's memo after it has processed the current root in the same scope
 /// used to read the actual output row.
@@ -233,7 +293,8 @@ impl ImageBuilder {
         reifier: &mut Reifier,
         premise: &Answer,
         offset: usize,
-        guard_positions: &HashMap<TermId, usize>,
+        right: bool,
+        guard_coverage: &mut GuardCoverage,
     ) -> Result<bool, AnswerError> {
         let root = match self.root {
             0 | 1 => premise.columns[self.root].1,
@@ -247,7 +308,7 @@ impl ImageBuilder {
                 self.images.endpoints[self.root] = image;
             } else {
                 let guard = self.images.tape[image].output;
-                let result_guard = *guard_positions.get(&guard).ok_or(AnswerError::Malformed)?;
+                let result_guard = guard_coverage.link(guard, right, self.root - 2)?;
                 append_checked(
                     &mut self.images.guards,
                     rows::GuardImage {
@@ -329,7 +390,7 @@ pub(crate) struct WitnessJob {
     premises: Premises,
     left: ImageBuilder,
     right: ImageBuilder,
-    guard_positions: HashMap<TermId, usize>,
+    guard_coverage: GuardCoverage,
     guards_indexed: usize,
     left_done: bool,
 }
@@ -341,7 +402,7 @@ impl WitnessJob {
             premises,
             left: ImageBuilder::default(),
             right: ImageBuilder::default(),
-            guard_positions: HashMap::new(),
+            guard_coverage: GuardCoverage::default(),
             guards_indexed: 0,
             left_done: false,
         }
@@ -353,7 +414,11 @@ impl WitnessJob {
         reifier: &mut Reifier,
     ) -> Result<Option<(Answer, Receipt)>, AnswerError> {
         if let Some(&guard) = self.row.constraints.get(self.guards_indexed) {
-            insert(&mut self.guard_positions, guard, self.guards_indexed)?;
+            insert(
+                &mut self.guard_coverage.positions,
+                guard,
+                self.guards_indexed,
+            )?;
             self.guards_indexed += 1;
             return Ok(None);
         }
@@ -363,7 +428,8 @@ impl WitnessJob {
                 reifier,
                 &self.premises.left,
                 0,
-                &self.guard_positions,
+                false,
+                &mut self.guard_coverage,
             )?;
             return Ok(None);
         }
@@ -372,7 +438,8 @@ impl WitnessJob {
             reifier,
             &self.premises.right,
             self.premises.left.width,
-            &self.guard_positions,
+            true,
+            &mut self.guard_coverage,
         )? {
             return Ok(None);
         }
@@ -385,6 +452,7 @@ impl WitnessJob {
             left,
             right: std::mem::take(&mut self.right.images),
             middle,
+            guard_backlinks: std::mem::take(&mut self.guard_coverage.backlinks),
             renamed: std::mem::take(&mut reifier.store.variables),
             right_offset: self.premises.left.width,
         };
@@ -425,7 +493,8 @@ mod tests {
         for _ in 0..200 {
             match job.step(arena).unwrap() {
                 FusionStep::Pending(next) => job = next,
-                FusionStep::Ready(output) => return output,
+                FusionStep::Ready(output) => return Some(output),
+                FusionStep::Refuted(_) => return None,
             }
         }
         panic!("finite span fusion must complete");
@@ -475,5 +544,39 @@ mod tests {
         assert_eq!(solved.receipt.right.guards.len(), 1);
         solved.receipt.left.guards[1].result_guard = 1;
         assert!(!solved.check(arena.nodes(), SpanOperation::Meet, &left, &right));
+    }
+
+    #[test]
+    fn reference_receipt_requires_backlinks_from_both_premises() {
+        let mut arena = Arena::new();
+        let a = atom(&mut arena, "a");
+        let left_guard = atom(&mut arena, "left");
+        let right_guard = atom(&mut arena, "right");
+        let left = row(0, a, a, vec![left_guard]);
+        let right = row(0, a, a, vec![left_guard, right_guard]);
+        let mut solved = run(
+            SpanOperation::Compose,
+            left.clone(),
+            right.clone(),
+            &mut arena,
+        )
+        .unwrap();
+        assert_eq!(solved.row.constraints, [left_guard, right_guard]);
+        assert_eq!(
+            solved.receipt.guard_backlinks,
+            [
+                rows::GuardBacklink {
+                    right: false,
+                    premise_guard: 0
+                },
+                rows::GuardBacklink {
+                    right: true,
+                    premise_guard: 1
+                },
+            ]
+        );
+        assert!(solved.check(arena.nodes(), SpanOperation::Compose, &left, &right));
+        solved.receipt.guard_backlinks.pop();
+        assert!(!solved.check(arena.nodes(), SpanOperation::Compose, &left, &right));
     }
 }

@@ -8,7 +8,7 @@ pairs of its triples whose store lies inside `M` (`ProgramOf.semAt_eq`), and
 likewise for a span (`Span.denAt_eq`). So an inclusion or equality of triple
 sets gives the same inclusion or equality in every interpretation.
 -/
-import RwLog.SpanLayer.Triples
+import RwLog.Kernel.Span
 import RwLog.Trusted.Semantics
 
 namespace RwLog
@@ -37,6 +37,87 @@ theorem Span.denAt_eq (M : Interp) (s : Span) : s.denAt M = s.den.at M := by
 theorem union_subset_iff_coe {S₁ S₂ : GStore} {M : Interp} :
     (↑(S₁ ∪ S₂) : Set GTerm) ⊆ M ↔ (↑S₁ : Set GTerm) ⊆ M ∧ (↑S₂ : Set GTerm) ⊆ M := by
   rw [Finset.coe_union, Set.union_subset_iff]
+
+theorem GRel.at_comp (M : Interp) (R S : GRel) :
+    (R.comp S).at M = PRel.comp (R.at M) (S.at M) := by
+  ext ⟨left, right⟩
+  constructor
+  · rintro ⟨_, ⟨middle, a, b, ha, hb, rfl⟩, inside⟩
+    obtain ⟨aIn, bIn⟩ := union_subset_iff_coe.mp inside
+    exact ⟨middle, ⟨a, ha, aIn⟩, ⟨b, hb, bIn⟩⟩
+  · rintro ⟨middle, ⟨a, ha, aIn⟩, ⟨b, hb, bIn⟩⟩
+    exact ⟨a ∪ b, ⟨middle, a, b, ha, hb, rfl⟩, union_subset_iff_coe.mpr ⟨aIn, bIn⟩⟩
+
+theorem GRel.at_meet (M : Interp) (R S : GRel) :
+    (R.meet S).at M = R.at M ∩ S.at M := by
+  ext ⟨left, right⟩
+  constructor
+  · rintro ⟨_, ⟨a, b, ha, hb, rfl⟩, inside⟩
+    obtain ⟨aIn, bIn⟩ := union_subset_iff_coe.mp inside
+    exact ⟨⟨a, ha, aIn⟩, ⟨b, hb, bIn⟩⟩
+  · rintro ⟨⟨a, ha, aIn⟩, ⟨b, hb, bIn⟩⟩
+    exact ⟨a ∪ b, ⟨a, b, ha, hb, rfl⟩, union_subset_iff_coe.mpr ⟨aIn, bIn⟩⟩
+
+theorem Span.compose_denAt (M : Interp) (left right : Span) :
+    ((left.compose right).map (Span.denAt M)).getD ∅ =
+      PRel.comp (left.denAt M) (right.denAt M) := by
+  rw [left.denAt_eq, right.denAt_eq, ← GRel.at_comp, ← compose_den]
+  cases left.compose right with
+  | none => simp [denO, GRel.at]
+  | some row => exact row.denAt_eq M
+
+theorem Span.meet_denAt (M : Interp) (left right : Span) :
+    ((left.meet right).map (Span.denAt M)).getD ∅ =
+      left.denAt M ∩ right.denAt M := by
+  rw [left.denAt_eq, right.denAt_eq, ← GRel.at_meet, ← meet_den]
+  cases left.meet right with
+  | none => simp [denO, GRel.at]
+  | some row => exact row.denAt_eq M
+
+private theorem Span.unconstrained_nonempty (row : Span) : (row.denAt Set.univ).Nonempty := by
+  let value : Nat → GTerm := fun _ => .sym ""
+  exact ⟨(row.l.bind value, row.r.bind value), value, rfl, rfl, fun _ _ => Set.mem_univ _⟩
+
+/-- Reference normalization prunes a boundary only when finite-term matching
+has no solution. The unrestricted interpretation isolates matching from guards. -/
+theorem Span.compose_isSome_iff (left right : Span) :
+    (left.compose right).isSome = true ↔
+      (PRel.comp (left.denAt Set.univ) (right.denAt Set.univ)).Nonempty := by
+  rw [← left.compose_denAt Set.univ]
+  cases left.compose right with
+  | none => simp
+  | some row => simpa using row.unconstrained_nonempty
+
+theorem Span.meet_isSome_iff (left right : Span) :
+    (left.meet right).isSome = true ↔
+      (left.denAt Set.univ ∩ right.denAt Set.univ).Nonempty := by
+  rw [← left.meet_denAt Set.univ]
+  cases left.meet right with
+  | none => simp
+  | some row => simpa using row.unconstrained_nonempty
+
+theorem Span.compose_matches (left right : Span) :
+    (left.compose right).isSome = true ↔
+      ∃ a b : Nat → GTerm, left.r.bind a = right.l.bind b := by
+  rw [left.compose_isSome_iff right]
+  constructor
+  · rintro ⟨⟨_, _⟩, middle, ⟨a, _, leftMiddle, _⟩, ⟨b, rightMiddle, _, _⟩⟩
+    exact ⟨a, b, leftMiddle.symm.trans rightMiddle⟩
+  · rintro ⟨a, b, same⟩
+    exact ⟨(left.l.bind a, right.r.bind b), left.r.bind a,
+      ⟨a, rfl, rfl, fun _ _ => Set.mem_univ _⟩,
+      ⟨b, same, rfl, fun _ _ => Set.mem_univ _⟩⟩
+
+theorem Span.meet_matches (left right : Span) :
+    (left.meet right).isSome = true ↔
+      ∃ a b : Nat → GTerm, left.l.bind a = right.l.bind b ∧ left.r.bind a = right.r.bind b := by
+  rw [left.meet_isSome_iff right]
+  constructor
+  · rintro ⟨⟨_, _⟩, ⟨a, leftInput, leftOutput, _⟩, ⟨b, rightInput, rightOutput, _⟩⟩
+    exact ⟨a, b, leftInput.symm.trans rightInput, leftOutput.symm.trans rightOutput⟩
+  · rintro ⟨a, b, leftEq, rightEq⟩
+    exact ⟨(left.l.bind a, left.r.bind a), ⟨a, rfl, rfl, fun _ _ => Set.mem_univ _⟩,
+      ⟨b, leftEq, rightEq, fun _ _ => Set.mem_univ _⟩⟩
 
 /-- Triples of `denote ρ e` with a store inside `M` give pairs of the
 specification, if they do for the names. -/

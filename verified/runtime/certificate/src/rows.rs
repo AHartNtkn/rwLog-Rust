@@ -112,6 +112,39 @@ pub fn check_composition(
         && check_row(nodes, right, right_output, right_witness)
 }
 
+/// The premise guard whose checked link covers one result guard occurrence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardBacklink {
+    pub right: bool,
+    pub premise_guard: usize,
+}
+
+/// Check that every result guard occurrence is covered by a premise link.
+/// The row checkers establish that these links are valid substitution images.
+pub fn check_guard_coverage(
+    result: Span<'_>,
+    left: &[GuardImage],
+    right: &[GuardImage],
+    backlinks: &[GuardBacklink],
+) -> bool {
+    if backlinks.len() != result.guards.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < backlinks.len() {
+        let backlink = backlinks[index];
+        let premise = if backlink.right { right } else { left };
+        let Some(link) = premise.get(backlink.premise_guard) else {
+            return false;
+        };
+        if link.result_guard != index {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +286,55 @@ mod tests {
                 expected,
             );
         }
+    }
+    #[test]
+    fn guard_coverage_rejects_extra_guards_and_misdirected_backlinks() {
+        let result = span(A, B, &[GUARD_A, GUARD_B]);
+        let left = [GuardImage {
+            image: 8,
+            result_guard: 0,
+        }];
+        let right = [GuardImage {
+            image: 9,
+            result_guard: 1,
+        }];
+        let left_backlink = GuardBacklink {
+            right: false,
+            premise_guard: 0,
+        };
+        let right_backlink = GuardBacklink {
+            right: true,
+            premise_guard: 0,
+        };
+        assert!(check_guard_coverage(
+            result,
+            &left,
+            &right,
+            &[left_backlink, right_backlink],
+        ));
+        assert!(!check_guard_coverage(
+            result,
+            &left,
+            &right,
+            &[left_backlink]
+        ));
+        assert!(!check_guard_coverage(
+            result,
+            &left,
+            &right,
+            &[right_backlink, left_backlink],
+        ));
+        assert!(!check_guard_coverage(
+            result,
+            &left,
+            &right,
+            &[
+                left_backlink,
+                GuardBacklink {
+                    premise_guard: 1,
+                    ..right_backlink
+                },
+            ],
+        ));
     }
 }

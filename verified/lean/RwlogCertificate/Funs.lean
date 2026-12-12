@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace rwlog_certificate
 
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 25:0-69:1 -/
+    Source: 'certificate/src/lib.rs', lines 26:0-70:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -105,7 +105,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 75:4-82:1
+    Source: 'certificate/src/lib.rs', lines 76:4-83:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -124,7 +124,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 75:4-82:1
+    Source: 'certificate/src/lib.rs', lines 76:4-83:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -137,7 +137,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 73:0-82:1
+    Source: 'certificate/src/lib.rs', lines 74:0-83:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -148,7 +148,7 @@ def check_images
   check_images_loop nodes slots images 0#usize
 
 /-- [rwlog_certificate::check_arena_suffix]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-105:1
+    Source: 'certificate/src/lib.rs', lines 1:0-106:1
     Visibility: public -/
 @[rust_loop_body]
 def check_arena_suffix_loop.body
@@ -180,7 +180,7 @@ def check_arena_suffix_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_arena_suffix]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-105:1
+    Source: 'certificate/src/lib.rs', lines 1:0-106:1
     Visibility: public -/
 @[rust_loop]
 def check_arena_suffix_loop
@@ -193,7 +193,7 @@ def check_arena_suffix_loop
     first
 
 /-- [rwlog_certificate::check_arena_suffix]:
-    Source: 'certificate/src/lib.rs', lines 86:0-105:1
+    Source: 'certificate/src/lib.rs', lines 87:0-106:1
     Visibility: public -/
 def check_arena_suffix
   (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
@@ -205,8 +205,35 @@ def check_arena_suffix
   then ok false
   else check_arena_suffix_loop nodes symbols first
 
+/-- [rwlog_certificate::refutation::span_equation]:
+    Source: 'certificate/src/refutation.rs', lines 18:0-29:1 -/
+def refutation.span_equation
+  (left : Std.Usize) (right : Std.Usize) : Result refutation.Equation := do
+  ok
+    {
+      left := { term := left, scope := 0#usize },
+      right := { term := right, scope := 1#usize }
+    }
+
+/-- [rwlog_certificate::refutation::span_equations]:
+    Source: 'certificate/src/refutation.rs', lines 32:0-47:1
+    Visibility: public -/
+def refutation.span_equations
+  (meet : Bool) (left_input : Std.Usize) (left_output : Std.Usize)
+  (right_input : Std.Usize) (right_output : Std.Usize) :
+  Result (Array (Option refutation.Equation) 2#usize)
+  := do
+  if meet
+  then
+    let e ← refutation.span_equation left_input right_input
+    let e1 ← refutation.span_equation left_output right_output
+    ok (Array.make 2#usize [ some e, some e1 ])
+  else
+    let e ← refutation.span_equation left_output right_input
+    ok (Array.make 2#usize [ some e, none ])
+
 /-- [rwlog_certificate::refutation::same]:
-    Source: 'certificate/src/refutation.rs', lines 33:0-35:1 -/
+    Source: 'certificate/src/refutation.rs', lines 64:0-66:1 -/
 def refutation.same
   (left : refutation.ScopedTerm) (right : refutation.ScopedTerm) :
   Result Bool
@@ -216,7 +243,7 @@ def refutation.same
   else ok false
 
 /-- [rwlog_certificate::refutation::same_equation]:
-    Source: 'certificate/src/refutation.rs', lines 37:0-39:1 -/
+    Source: 'certificate/src/refutation.rs', lines 68:0-70:1 -/
 def refutation.same_equation
   (actual : refutation.Equation) (expected : refutation.Equation) :
   Result Bool
@@ -227,7 +254,7 @@ def refutation.same_equation
   else ok false
 
 /-- [rwlog_certificate::refutation::earlier]:
-    Source: 'certificate/src/refutation.rs', lines 41:0-49:1 -/
+    Source: 'certificate/src/refutation.rs', lines 72:0-80:1 -/
 def refutation.earlier
   (tape : Slice refutation.EqualityStep) (index : Std.Usize)
   (before : Std.Usize) :
@@ -244,7 +271,7 @@ def refutation.earlier
     | some step => ok (some step.equation)
 
 /-- [rwlog_certificate::refutation::child]:
-    Source: 'certificate/src/refutation.rs', lines 51:0-59:1 -/
+    Source: 'certificate/src/refutation.rs', lines 82:0-90:1 -/
 def refutation.child
   (nodes : Slice rwlog_term.view.Node) (parent : refutation.ScopedTerm)
   (function : Bool) :
@@ -265,7 +292,7 @@ def refutation.child
       else ok (some { parent with term := right })
 
 /-- [rwlog_certificate::refutation::check_child]:
-    Source: 'certificate/src/refutation.rs', lines 61:0-69:1 -/
+    Source: 'certificate/src/refutation.rs', lines 92:0-100:1 -/
 def refutation.check_child
   (nodes : Slice rwlog_term.view.Node) (parent : refutation.Equation)
   (equation : refutation.Equation) (function : Bool) :
@@ -285,7 +312,7 @@ def refutation.check_child
       else ok false
 
 /-- [rwlog_certificate::refutation::check_step]:
-    Source: 'certificate/src/refutation.rs', lines 71:0-108:1 -/
+    Source: 'certificate/src/refutation.rs', lines 102:0-139:1 -/
 def refutation.check_step
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
   (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
@@ -353,7 +380,7 @@ def refutation.check_step
             refutation.check_child nodes parent step.equation false
 
 /-- [rwlog_certificate::refutation::check_tape]: loop body 0:
-    Source: 'certificate/src/refutation.rs', lines 112:4-119:1 -/
+    Source: 'certificate/src/refutation.rs', lines 143:4-150:1 -/
 @[rust_loop_body]
 def refutation.check_tape_loop.body
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -371,7 +398,7 @@ def refutation.check_tape_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::refutation::check_tape]: loop 0:
-    Source: 'certificate/src/refutation.rs', lines 112:4-119:1 -/
+    Source: 'certificate/src/refutation.rs', lines 143:4-150:1 -/
 @[rust_loop]
 def refutation.check_tape_loop
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -383,7 +410,7 @@ def refutation.check_tape_loop
     index
 
 /-- [rwlog_certificate::refutation::check_tape]:
-    Source: 'certificate/src/refutation.rs', lines 110:0-119:1 -/
+    Source: 'certificate/src/refutation.rs', lines 141:0-150:1 -/
 @[reducible]
 def refutation.check_tape
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -393,7 +420,7 @@ def refutation.check_tape
   refutation.check_tape_loop nodes inputs tape 0#usize
 
 /-- [rwlog_certificate::refutation::check_clash]:
-    Source: 'certificate/src/refutation.rs', lines 122:0-143:1
+    Source: 'certificate/src/refutation.rs', lines 153:0-174:1
     Visibility: public -/
 def refutation.check_clash
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -436,7 +463,7 @@ def refutation.check_clash
   else ok false
 
 /-- [rwlog_certificate::refutation::check_link]:
-    Source: 'certificate/src/refutation.rs', lines 158:0-183:1 -/
+    Source: 'certificate/src/refutation.rs', lines 189:0-214:1 -/
 def refutation.check_link
   (nodes : Slice rwlog_term.view.Node) (tape : Slice refutation.EqualityStep)
   (current : refutation.ScopedTerm) (link : refutation.Link) :
@@ -478,7 +505,7 @@ def refutation.check_link
       else ok none
 
 /-- [rwlog_certificate::refutation::check_occurs]: loop body 0:
-    Source: 'certificate/src/refutation.rs', lines 205:4-217:1
+    Source: 'certificate/src/refutation.rs', lines 236:4-248:1
     Visibility: public -/
 @[rust_loop_body]
 def refutation.check_occurs_loop.body
@@ -513,7 +540,7 @@ def refutation.check_occurs_loop.body
     else ok (done false)
 
 /-- [rwlog_certificate::refutation::check_occurs]: loop 0:
-    Source: 'certificate/src/refutation.rs', lines 205:4-217:1
+    Source: 'certificate/src/refutation.rs', lines 236:4-248:1
     Visibility: public -/
 @[rust_loop]
 def refutation.check_occurs_loop
@@ -528,7 +555,7 @@ def refutation.check_occurs_loop
     (index, current, descended)
 
 /-- [rwlog_certificate::refutation::check_occurs]:
-    Source: 'certificate/src/refutation.rs', lines 187:0-217:1
+    Source: 'certificate/src/refutation.rs', lines 218:0-248:1
     Visibility: public -/
 def refutation.check_occurs
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -676,5 +703,61 @@ def rows.check_composition
   if b
   then rows.check_row nodes right { result with left := middle } right_witness
   else ok false
+
+/-- [rwlog_certificate::rows::check_guard_coverage]: loop body 0:
+    Source: 'certificate/src/rows.rs', lines 134:4-146:1
+    Visibility: public -/
+@[rust_loop_body]
+def rows.check_guard_coverage_loop.body
+  (left : Slice rows.GuardImage) (right : Slice rows.GuardImage)
+  (backlinks : Slice rows.GuardBacklink) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len backlinks
+  if index < i
+  then
+    let backlink ← Slice.index_usize backlinks index
+    let premise ← if backlink.right
+                    then ok right
+                    else ok left
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        rows.GuardImage) premise backlink.premise_guard
+    match o with
+    | none => ok (done false)
+    | some link =>
+      if link.result_guard != index
+      then ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+  else ok (done true)
+
+/-- [rwlog_certificate::rows::check_guard_coverage]: loop 0:
+    Source: 'certificate/src/rows.rs', lines 134:4-146:1
+    Visibility: public -/
+@[rust_loop]
+def rows.check_guard_coverage_loop
+  (left : Slice rows.GuardImage) (right : Slice rows.GuardImage)
+  (backlinks : Slice rows.GuardBacklink) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => rows.check_guard_coverage_loop.body left right backlinks
+      index1)
+    index
+
+/-- [rwlog_certificate::rows::check_guard_coverage]:
+    Source: 'certificate/src/rows.rs', lines 124:0-146:1
+    Visibility: public -/
+def rows.check_guard_coverage
+  (result : rows.Span) (left : Slice rows.GuardImage)
+  (right : Slice rows.GuardImage) (backlinks : Slice rows.GuardBacklink) :
+  Result Bool
+  := do
+  let i := Slice.len backlinks
+  let i1 := Slice.len result.guards
+  if i != i1
+  then ok false
+  else rows.check_guard_coverage_loop left right backlinks 0#usize
 
 end rwlog_certificate

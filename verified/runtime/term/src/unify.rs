@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::evidence::{Event, Paths, Recording, Refutation};
 use crate::view::{charge, hop, Bindings, Head, Hop, Node, View};
 
 pub type Equation = (View, View);
@@ -65,7 +66,7 @@ impl OccursMemo for NativeMemo {
 
 #[derive(Clone, Copy)]
 enum ScanFrame {
-    Visit(View),
+    Visit(View, Option<usize>),
     // The children are discharged before this marker records absence.
     Finish(View),
 }
@@ -78,11 +79,21 @@ pub struct Unification<M = NativeMemo> {
     occurs: Vec<ScanFrame>,
     phase: Phase,
     memo: M,
+    evidence: Option<Recording>,
 }
 
 impl Unification {
     pub fn new(bindings: Bindings, equations: Vec<Equation>) -> Self {
         Self::with_memo(bindings, equations)
+    }
+
+    /// Optionally retain refutation evidence for a two-operand reference
+    /// fusion. The left scope starts at zero and the right at `left_width`.
+    pub fn new_reference(bindings: Bindings, equations: Vec<Equation>, left_width: usize) -> Self {
+        let evidence = Recording::new(&equations, left_width);
+        let mut state = Self::new(bindings, equations);
+        state.evidence = evidence;
+        state
     }
 }
 
@@ -94,6 +105,7 @@ impl<M: OccursMemo> Unification<M> {
             occurs: Vec::new(),
             phase: Phase::Pending,
             memo: M::empty(),
+            evidence: None,
         }
     }
 
@@ -111,27 +123,72 @@ impl<M: OccursMemo> Unification<M> {
         }
     }
 
-    fn compare(&mut self, left: View, left_head: Head, right: View, right_head: Head) -> Phase {
+    /// Return candidate contradiction evidence if the recorded run produced it.
+    pub fn take_refutation(&mut self) -> Option<Refutation> {
+        if !matches!(self.phase, Phase::Done(Status::NoSolution)) {
+            return None;
+        }
+        self.evidence.take()?.finish()
+    }
+
+    fn note(&mut self, nodes: &[Node], event: Event) -> Paths {
+        if let Some(evidence) = &mut self.evidence {
+            if let Some(paths) = evidence.event(nodes, event) {
+                return paths;
+            }
+            self.evidence = None;
+        }
+        Paths::default()
+    }
+
+    fn compare(
+        &mut self,
+        nodes: &[Node],
+        left: View,
+        left_head: Head,
+        right: View,
+        right_head: Head,
+    ) -> Phase {
         if left.term == right.term && left.offset == right.offset {
             return Phase::Pending;
         }
         match (left_head, right_head) {
             (Head::Var(x), Head::Var(y)) if x == y => Phase::Pending,
             (Head::Var(x), _) => {
-                self.occurs.push(ScanFrame::Visit(right));
+                let path = self
+                    .note(
+                        nodes,
+                        Event::BeginOccurs {
+                            right_variable: false,
+                        },
+                    )
+                    .first;
+                self.occurs.push(ScanFrame::Visit(right, path));
                 Phase::Occurs(x, right)
             }
             (_, Head::Var(y)) => {
-                self.occurs.push(ScanFrame::Visit(left));
+                let path = self
+                    .note(
+                        nodes,
+                        Event::BeginOccurs {
+                            right_variable: true,
+                        },
+                    )
+                    .first;
+                self.occurs.push(ScanFrame::Visit(left, path));
                 Phase::Occurs(y, left)
             }
             (Head::Sym(x), Head::Sym(y)) if x == y => Phase::Pending,
             (Head::App(a, b), Head::App(c, d)) => {
+                self.note(nodes, Event::Decompose(a, b, c, d));
                 self.pending.push((b, d));
                 self.pending.push((a, c));
                 Phase::Pending
             }
-            _ => Phase::Done(Status::NoSolution),
+            _ => {
+                self.note(nodes, Event::Clash);
+                Phase::Done(Status::NoSolution)
+            }
         }
     }
 
@@ -143,6 +200,7 @@ impl<M: OccursMemo> Unification<M> {
                 if self.memo.discard_one() {
                     return Phase::Occurs(slot, rhs);
                 }
+                self.note(nodes, Event::Bind(slot));
                 self.bindings[slot] = Some(rhs);
                 Phase::Pending
             }
@@ -150,23 +208,36 @@ impl<M: OccursMemo> Unification<M> {
                 self.memo.remember(candidate);
                 Phase::Occurs(slot, rhs)
             }
-            Some(ScanFrame::Visit(candidate)) => {
+            Some(ScanFrame::Visit(candidate, path)) => {
                 if self.memo.contains(candidate) {
                     return Phase::Occurs(slot, rhs);
                 }
                 match hop(nodes, &self.bindings, candidate) {
                     Ok(Hop::Link(next)) => {
+                        let next_path = path.and_then(|parent| {
+                            self.note(nodes, Event::OccursLink(parent, candidate, next))
+                                .first
+                        });
                         self.occurs.push(ScanFrame::Finish(candidate));
-                        self.occurs.push(ScanFrame::Visit(next));
+                        self.occurs.push(ScanFrame::Visit(next, next_path));
                         Phase::Occurs(slot, rhs)
                     }
                     Ok(Hop::Ready(Head::Var(found))) if found == slot => {
+                        if let Some(end) = path {
+                            self.note(nodes, Event::OccursFailure(end));
+                        }
                         Phase::Done(Status::NoSolution)
                     }
                     Ok(Hop::Ready(Head::App(left, right))) => {
+                        let paths = match path {
+                            Some(parent) => {
+                                self.note(nodes, Event::OccursChildren(parent, left, right))
+                            }
+                            None => Paths::default(),
+                        };
                         self.occurs.push(ScanFrame::Finish(candidate));
-                        self.occurs.push(ScanFrame::Visit(right));
-                        self.occurs.push(ScanFrame::Visit(left));
+                        self.occurs.push(ScanFrame::Visit(right, paths.second));
+                        self.occurs.push(ScanFrame::Visit(left, paths.first));
                         Phase::Occurs(slot, rhs)
                     }
                     Ok(Hop::Ready(_)) => {
@@ -182,17 +253,26 @@ impl<M: OccursMemo> Unification<M> {
     fn step(&mut self, nodes: &[Node]) {
         self.phase = match self.phase {
             Phase::Pending => match take_last(&mut self.pending) {
-                Some((left, right)) => Phase::Left(left, right),
+                Some((left, right)) => {
+                    self.note(nodes, Event::Begin);
+                    Phase::Left(left, right)
+                }
                 None => Phase::Done(Status::Solved),
             },
             Phase::Left(left, right) => match hop(nodes, &self.bindings, left) {
-                Ok(Hop::Link(next)) => Phase::Left(next, right),
+                Ok(Hop::Link(next)) => {
+                    self.note(nodes, Event::LeftLink(left, next));
+                    Phase::Left(next, right)
+                }
                 Ok(Hop::Ready(head)) => Phase::Right(left, head, right),
                 Err(_) => Phase::Done(Status::Malformed),
             },
             Phase::Right(left, head, right) => match hop(nodes, &self.bindings, right) {
-                Ok(Hop::Link(next)) => Phase::Right(left, head, next),
-                Ok(Hop::Ready(other)) => self.compare(left, head, right, other),
+                Ok(Hop::Link(next)) => {
+                    self.note(nodes, Event::RightLink(right, next));
+                    Phase::Right(left, head, next)
+                }
+                Ok(Hop::Ready(other)) => self.compare(nodes, left, head, right, other),
                 Err(_) => Phase::Done(Status::Malformed),
             },
             Phase::Occurs(slot, rhs) => self.scan_occurs(nodes, slot, rhs),

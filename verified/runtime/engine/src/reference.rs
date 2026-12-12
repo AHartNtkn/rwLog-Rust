@@ -1,6 +1,7 @@
 //! Protected epoch-1 reference work. Each round supplies candidates for checking.
 
 use rwlog_answers::{Answer, AnswerError, FusionStep, SpanFusion, SpanOperation};
+use rwlog_certificate::recorded_refutation::{RecordedRefutation, Status as RefutationStatus};
 use rwlog_graph::{Arena, Expr, SourceProgram, SourceTerm, Span};
 use rwlog_term::{Node, TermId};
 use std::collections::HashMap;
@@ -216,6 +217,7 @@ struct Fusion {
     left: Arc<Answer>,
     right: Arc<Answer>,
     job: Option<SpanFusion>,
+    refutation: Option<RecordedRefutation>,
 }
 
 enum FusionResult {
@@ -235,10 +237,34 @@ impl Fusion {
             left,
             right,
             job: None,
+            refutation: None,
         }
     }
 
     fn step(&mut self, arena: &mut Arena) -> Result<FusionResult, AnswerError> {
+        if let Some(refutation) = &mut self.refutation {
+            return match refutation.tick() {
+                RefutationStatus::Pending => Ok(FusionResult::Pending),
+                RefutationStatus::Unavailable => Err(AnswerError::Capacity),
+                RefutationStatus::Ready => {
+                    let accepted = match self
+                        .operation
+                        .refutation_equations(&self.left, &self.right)?
+                    {
+                        [Some(first), Some(second)] => {
+                            refutation.check(arena.nodes(), &[first, second])
+                        }
+                        [Some(first), None] => refutation.check(arena.nodes(), &[first]),
+                        _ => return Err(AnswerError::Malformed),
+                    };
+                    if accepted {
+                        Ok(FusionResult::Ready(None))
+                    } else {
+                        Err(AnswerError::Malformed)
+                    }
+                }
+            };
+        }
         let job = match self.job.take() {
             Some(job) => job,
             None => SpanFusion::new(self.operation, self.left.clone(), self.right.clone())?,
@@ -248,13 +274,16 @@ impl Fusion {
                 self.job = Some(next);
                 Ok(FusionResult::Pending)
             }
-            FusionStep::Ready(Some(solved)) => {
+            FusionStep::Ready(solved) => {
                 if !solved.check(arena.nodes(), self.operation, &self.left, &self.right) {
                     return Err(AnswerError::Malformed);
                 }
                 Ok(FusionResult::Ready(Some(Arc::new(solved.row))))
             }
-            FusionStep::Ready(None) => Ok(FusionResult::Ready(None)),
+            FusionStep::Refuted(proof) => {
+                self.refutation = Some(RecordedRefutation::new(proof));
+                Ok(FusionResult::Pending)
+            }
         }
     }
 }
@@ -646,6 +675,29 @@ mod tests {
         let impossible = Expr::Seq(Box::new(call), Box::new(clash));
         let query = Expr::Or(Box::new(impossible), Box::new(span("seed", "out")));
         let (answers, completion, arena) = run(&program, &query);
+        assert_eq!(completion, 0);
+        assert_eq!(answers.len(), 1);
+        assert_eq!(pair(&arena, &answers[0].1), ("seed".into(), "out".into()));
+    }
+
+    #[test]
+    fn a_proved_occurrence_cycle_prunes_the_actual_reference_meet() {
+        let x = SourceTerm::Var(4);
+        let y = SourceTerm::Var(9);
+        let wrap = |variable| SourceTerm::App(Box::new(symbol("f")), Box::new(variable));
+        let left = Expr::Span(Span {
+            l: x.clone(),
+            r: wrap(x),
+            c: Vec::new(),
+        });
+        let right = Expr::Span(Span {
+            l: wrap(y.clone()),
+            r: y,
+            c: Vec::new(),
+        });
+        let impossible = Expr::And(Box::new(left), Box::new(right));
+        let query = Expr::Or(Box::new(impossible), Box::new(span("seed", "out")));
+        let (answers, completion, arena) = run(&SourceProgram::default(), &query);
         assert_eq!(completion, 0);
         assert_eq!(answers.len(), 1);
         assert_eq!(pair(&arena, &answers[0].1), ("seed".into(), "out".into()));

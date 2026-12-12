@@ -19,14 +19,18 @@ and completion in `Query::advance` check the arena's appended node records.
 from the checked records given immutable arena extension. Each successful
 reference intersection or composition checks its row against both premises
 before retaining it. The shared solver supplies substitution images, guard
-links and an existential composition witness. This checks one inclusion.
-Most-generality, row reduction and the root publication proof remain open.
+links and an existential composition witness. `GuardCoverage` checks that
+every unreduced result guard is the image of a premise guard and that both
+premise guard stores are preserved. Most-generality, row reduction and the
+root publication proof remain open.
 
-The equality-tape checkers verify rigid-root clashes and proper occurs
-cycles. An accepted refutation rules out finite-term solutions to the
-supplied equations under the stated arena interpretation. Native matching
-still needs to emit these certificates before a failed fusion can justify
-pruning in the protected reference lane.
+The same native matcher records contradiction candidates for the protected
+lane. A failed fusion prunes only when the stock checker accepts a rigid
+clash or a proper occurs cycle on the original endpoint equations.
+`SpanRefutation.span_equations_spec` identifies those scoped equations.
+`SpanRefutation.clash_prunes` and `SpanRefutation.occurs_prunes` connect
+accepted contradictions to the pinned span operation under the arena
+interpretation and the stated symbol-identity conditions.
 
 The existing `rwlog_sorts::sort_wellformed::check_prepared` is the other unit.
 `SortWellFormedNative.check_prepared_spec` proves the finite-intersection
@@ -41,7 +45,10 @@ only Lean's standard axioms for the checked declarations. There are no
 project-defined standard-library models, custom axioms, or generated-file
 rewrites in these units.
 
-The source denotation is in `lean/RwLog/Trusted/`. The pinned epoch-1 reference
+The source denotation is in `lean/RwLog/Trusted/`. `Span.compose_isSome_iff`
+and `Span.meet_isSome_iff` connect the pinned normalizer's pruning decisions to
+ground matching with every guard admitted. The fixed-sort interpretation determines the
+published denotation. The pinned epoch-1 reference
 and its fixed-sort bridge are in `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean`.
 `lean/AxiomAudit.lean` audits the reference theorems.
 
@@ -51,14 +58,35 @@ The following Rust directories still run outside extraction on the public
 path. These algorithms currently control what the public evaluator emits
 and when it completes. The stock checker has yet to replace that trust.
 
-| Source directory | Live responsibility |
+Paths in the second column are relative to each crate's `src/` directory.
+The list covers the runtime module surface, including mixed files that also
+contain extracted declarations.
+
+| Crate under `verified/runtime/` | Files with native code on the query path |
 | --- | --- |
-| `verified/runtime/engine/src/` | Public startup, shared publication, graph engine, protected reference, source and sort input validation, join index, row constraints |
-| `verified/runtime/graph/src/` | Source syntax, symbol and term arena, graph compilation, demand propagation, and ordinary recursive closure |
-| `verified/runtime/term/src/` | Term views, unification, occurs checks, ground inspection, and binding traversal. The node datatype is shared with the extracted checker. |
-| `verified/runtime/answers/src/` | Join and equation answer jobs, transport, readback, and row assembly |
-| `verified/runtime/agenda/src/` | Demand table and publication, delivery, join scheduling, and lifecycle obligations |
-| `verified/runtime/sorts/src/` | Sort input encoding, projection, constraint checking, and sort-certificate search. The exact admissibility checker is extracted. |
+| `certificate` | `recorded_refutation.rs` converts the native candidate into a checker tape. Accepted claims come from the extracted checks. |
+| `engine` | `lib.rs`, `engine.rs`, `reference.rs`, `validation.rs`, `join_index.rs`, `row_constraints.rs` |
+| `graph` | `activation.rs`, `adapter.rs`, `arena.rs`, `constructors.rs`, `demand.rs`, `driver.rs`, `interning.rs`, `lowering.rs`, `native_storage.rs`, `plan.rs`, `sort_lowering.rs`, `source.rs`, `source_structure.rs` |
+| `term` | `evidence.rs`, `ground.rs`, `guard_head.rs`, `locals.rs`, `unify.rs`, `view.rs`. The node datatype in `view.rs` is shared with the extracted checker. |
+| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `fusion.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
+| `agenda` | `lib.rs`, `advance.rs`, `candidates.rs`, `completion.rs`, `component_request.rs`, `delivery.rs`, `producer.rs`, `publication.rs`, `queue.rs`, `reduction.rs`, `registry.rs` |
+| `sorts` | `filter.rs`, `grouping.rs`, `guard.rs`, `projection.rs`, `reduction.rs`, `sort_input.rs`, `tree_cardinality_synth.rs`. The admissibility checker extracts the reachable checks from `sort_automata.rs`, `sort_decision.rs`, `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `sort_wellformed.rs`, `tree_automata.rs` and `tree_cardinality.rs`. |
+
+The native trait implementations include the following runtime operations.
+
+| Location | Trait implementations |
+| --- | --- |
+| `engine/engine.rs` | `TableReaders`, `TableRows` and `TableEntry` for `Table`. `ReaderFrontiers`, `ComponentGraph`, `RegisteredRead`, `ArrivalSink`, `PairSink` and `RelaySink` for `Engine`. `EngineStorage` for `StdStorage` and `EngineQueue` for `VecDeque`. |
+| `engine/validation.rs` and `engine/row_constraints.rs` | `DefinitionNames` for `SourceNames`, `InputObserver` for `SourceIndex`, `ValidationMap` and `GroundStorage` for `HashMap`, `ConstructorSet` for `BTreeSet`, `ground::Storage` for `GroundMemo`, `ground::Transitions` for `SortMachine`, `UnaryGuard` for `GuardDecoder` and `GuardPoll` for `GuardCheck`. |
+| `graph/adapter.rs`, `graph/arena.rs`, `graph/constructors.rs`, `graph/native_storage.rs` and `graph/plan.rs` | `DefinitionLookup`, `TermSink` and `PlanAdapter` for `Adapter`. `NodeIndex` and `SymbolIndex` for `Index`, `SymbolSink` for `Arena`, `ConstructorIndex` for `ConstructorMap`, `Borrow<str>` for `SharedName` and `Storage` for `Compiler`. |
+| `answers/lib.rs` and `answers/slots.rs` | `Reserve` for `CheckedReserve`, `ConstraintIndex` for `HashSet`, `AlphaIndex` for `HashMap`, `ReadStore` for `ArenaReadStore`, `RowSink` for `OutputRow`, `OrderedLocals` and `LocalCollector` for `TemplateSlots`, `DraftSolver` for `Arena` and `AllocateSlot` for `CheckedSlots`. |
+| `agenda/component_request.rs`, `agenda/producer.rs`, `agenda/publication.rs`, `agenda/queue.rs` and `agenda/registry.rs` | `WaitingRoots` and `Fifo` for `VecDeque`, `ActivateWork` and `DeliveryWork` for `Work`, and `EdgeIndex` and `DemandMap` for `HashMap`. |
+| `sorts/filter.rs`, `sorts/grouping.rs` and `term/unify.rs` | `GuardBuffer` for `VecGuards`, `GroupIndex` for `HashMap` and `OccursMemo` for `NativeMemo`. |
+
+Native error conversions, defaults, equality, hashing and handle sharing also
+run outside extraction. The current Lean theorems use the stock semantics for
+checked slices, scalar operations, enum cases and read-only vectors. They do
+not assume laws for the native hash and tree indexes.
 
 The public query alternates graph and reference service. The reference
 has its own epoch depth, normalization continuation, and constraint-checking

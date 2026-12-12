@@ -5,6 +5,7 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod recorded_refutation;
 pub mod refutation;
 pub mod rows;
 

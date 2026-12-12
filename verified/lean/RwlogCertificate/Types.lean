@@ -31,7 +31,7 @@ inductive rwlog_term.view.Node where
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 12:0-16:1
+    Source: 'certificate/src/lib.rs', lines 13:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -40,7 +40,7 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 19:0-23:1
+    Source: 'certificate/src/lib.rs', lines 20:0-24:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
@@ -62,7 +62,7 @@ structure refutation.Equation where
   right : refutation.ScopedTerm
 
 /-- [rwlog_certificate::refutation::EqualityReason]
-    Source: 'certificate/src/refutation.rs', lines 19:0-25:1
+    Source: 'certificate/src/refutation.rs', lines 50:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive refutation.EqualityReason where
@@ -73,14 +73,14 @@ inductive refutation.EqualityReason where
 | Argument : Std.Usize → refutation.EqualityReason
 
 /-- [rwlog_certificate::refutation::EqualityStep]
-    Source: 'certificate/src/refutation.rs', lines 28:0-31:1
+    Source: 'certificate/src/refutation.rs', lines 59:0-62:1
     Visibility: public -/
 structure refutation.EqualityStep where
   equation : refutation.Equation
   reason : refutation.EqualityReason
 
 /-- [rwlog_certificate::refutation::Move]
-    Source: 'certificate/src/refutation.rs', lines 146:0-150:1
+    Source: 'certificate/src/refutation.rs', lines 177:0-181:1
     Visibility: public -/
 @[discriminant isize]
 inductive refutation.Move where
@@ -89,7 +89,7 @@ inductive refutation.Move where
 | Argument : refutation.Move
 
 /-- [rwlog_certificate::refutation::Link]
-    Source: 'certificate/src/refutation.rs', lines 153:0-156:1
+    Source: 'certificate/src/refutation.rs', lines 184:0-187:1
     Visibility: public -/
 structure refutation.Link where
   next : refutation.ScopedTerm
@@ -119,5 +119,12 @@ structure rows.RowImages where
   left : Std.Usize
   right : Std.Usize
   guards : Slice rows.GuardImage
+
+/-- [rwlog_certificate::rows::GuardBacklink]
+    Source: 'certificate/src/rows.rs', lines 117:0-120:1
+    Visibility: public -/
+structure rows.GuardBacklink where
+  right : Bool
+  premise_guard : Std.Usize
 
 end rwlog_certificate

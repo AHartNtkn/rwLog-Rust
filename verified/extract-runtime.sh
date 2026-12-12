@@ -67,6 +67,8 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::rows::check_subsumption \
   --start-from rwlog_certificate::rows::check_intersection \
   --start-from rwlog_certificate::rows::check_composition \
+  --start-from rwlog_certificate::rows::check_guard_coverage \
+  --start-from rwlog_certificate::refutation::span_equations \
   --start-from rwlog_certificate::refutation::check_clash \
   --start-from rwlog_certificate::refutation::check_occurs
 

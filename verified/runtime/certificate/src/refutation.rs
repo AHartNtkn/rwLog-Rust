@@ -15,6 +15,37 @@ pub struct Equation {
     pub right: ScopedTerm,
 }
 
+fn span_equation(left: TermId, right: TermId) -> Equation {
+    Equation {
+        left: ScopedTerm {
+            term: left,
+            scope: 0,
+        },
+        right: ScopedTerm {
+            term: right,
+            scope: 1,
+        },
+    }
+}
+
+/// The premises of span matching use independent local scopes.
+pub fn span_equations(
+    meet: bool,
+    left_input: TermId,
+    left_output: TermId,
+    right_input: TermId,
+    right_output: TermId,
+) -> [Option<Equation>; 2] {
+    if meet {
+        [
+            Some(span_equation(left_input, right_input)),
+            Some(span_equation(left_output, right_output)),
+        ]
+    } else {
+        [Some(span_equation(left_output, right_input)), None]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EqualityReason {
     Input(usize),

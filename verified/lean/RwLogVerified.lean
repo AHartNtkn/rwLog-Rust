@@ -1,8 +1,10 @@
 import AxiomAudit
 import RwLogVerified.Arena
+import RwLogVerified.GuardCoverage
 import RwLogVerified.Images
 import RwLogVerified.Refutation
 import RwLogVerified.Rows
+import RwLogVerified.SpanRefutation
 import RwLogVerified.SortCertificate.SortWellFormedNative
 
 /-- info: 'RwLogVerified.Images.check_images_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -28,3 +30,15 @@ import RwLogVerified.SortCertificate.SortWellFormedNative
 
 /-- info: 'RwLogVerified.Refutation.check_occurs_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Refutation.check_occurs_sound
+
+/-- info: 'RwLogVerified.GuardCoverage.intersection_coverage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardCoverage.intersection_coverage_spec
+
+/-- info: 'RwLogVerified.GuardCoverage.composition_coverage_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GuardCoverage.composition_coverage_spec
+
+/-- info: 'RwLogVerified.SpanRefutation.clash_prunes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.clash_prunes
+
+/-- info: 'RwLogVerified.SpanRefutation.occurs_prunes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.occurs_prunes
