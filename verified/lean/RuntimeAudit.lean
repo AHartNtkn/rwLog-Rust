@@ -1,6 +1,6 @@
 import RwLogVerified
 import RwlogEngine.Entry
-import RwlogEngine.Start
+import RwlogEngine.Pump
 import RwlogNativeAnswers.JobStart
 import RwlogNativeAnswers.JobStep
 import RwlogNativeAnswers.Readback
@@ -28,6 +28,26 @@ import RwlogValidationSource.Funs
 
 /-- info: 'RwLogVerified.NativeObservation.advance_root_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeObservation.advance_root_denotation
+
+/-- info: 'RwLogVerified.NativePublication.root_append_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.root_append_denotation
+
+/-- info: 'RwLogVerified.NativePlanBridge.compile_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePlanBridge.compile_frame
+
+/-- info: 'RwLogVerified.NativePlanBridge.CompileFrame.sourceAt_of_patterns' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePlanBridge.CompileFrame.sourceAt_of_patterns
+
+/-- info: 'rwlog_engine.engine.Engine.pump_returned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.pump_returned
+/-- info: 'rwlog_engine.engine.Engine.service_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.service_dispatch
+/-- info: 'rwlog_engine.engine.Engine.advance_loop_returned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.advance_loop_returned
+/-- info: 'rwlog_engine.Query.advance_trace' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_trace
+/-- info: 'rwlog_engine.dispatch_ticket_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.dispatch_ticket_ready
 
 /-- info: 'rwlog_engine.engine.Engine.pump' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.pump

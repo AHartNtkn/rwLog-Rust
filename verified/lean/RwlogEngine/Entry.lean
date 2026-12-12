@@ -6,7 +6,7 @@ noncomputable section
 
 namespace rwlog_engine
 
-private abbrev nativeStorage :=
+abbrev nativeStorage :=
   engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
 
 /-- A source validation error is returned by the public entry point. -/
@@ -32,7 +32,7 @@ theorem Query.advance_zero (query : Query) (count : Usize) (state : engine.Engin
     simp [engine.Engine.advance_loop.body]
   simp [Query.advance, engine.Engine.advance, rows, status, paused]
 
-private theorem returnedBind {A B : Type} {call : Result A} {next : A → Result B} {out : B}
+theorem returnedBind {A B : Type} {call : Result A} {next : A → Result B} {out : B}
     (returned : Std.bind call next = .ok out) : ∃ value, call = .ok value ∧ next value = .ok out := by
   cases ran : call using Result.cases with
   | ret value =>

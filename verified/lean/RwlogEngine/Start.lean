@@ -1,13 +1,10 @@
-import RwlogEngine.Funs
+import RwlogEngine.Entry
 
 open Aeneas Aeneas.Std Result
 
 noncomputable section
 
 namespace rwlog_engine
-
-private abbrev nativeStorage :=
-  engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
 
 abbrev StartupWork := rwlog_agenda.producer.Work rwlog_native_answers.AnswerJob
   (rwlog_agenda.publication.RowPublication (alloc.sync.Arc rwlog_native_answers.Answer))

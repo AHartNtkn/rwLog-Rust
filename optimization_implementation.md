@@ -64,6 +64,18 @@ rows and extend the arena and row buffer by prefix.
 each arriving row in its corresponding constructor bucket. `capture_rigid`
 proves that freezing the actual bucket slices retains exactly the compatible
 row IDs, with each candidate present once.
+`NativePublication.root_append_denotation` proves that the concrete root
+publication adds exactly the offered row's denotation. Publishing only to a
+different table preserves the root buffer. `NativePlanBridge.compile_frame`
+verifies the compiler result preserves the source tape and arena prefixes
+through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
+transports decoded source correspondence from the canonical compiler's core
+output to the final plan. The canonical lowering proof must still supply that
+correspondence at the core output.
+`Query.advance_trace` relates each returned credit to a concrete FIFO pump
+step on the actual query state. An under-budget return records the physical
+stop condition. `Engine.service_dispatch` connects a serviced ticket to its
+actual dispatch, including dispatch failures and retirement.
 
 | Runtime boundary | Current evidence |
 | --- | --- |
