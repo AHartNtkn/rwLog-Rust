@@ -9,6 +9,7 @@ import RwLogVerified.GraphCompletionPorts
 import RwLogVerified.NativeBlankPlan
 import RwLogVerified.NativeCompilerStorage
 import RwLogVerified.NativeCompletion
+import RwLogVerified.NativeCompletionLayer
 import RwLogVerified.NativeCopy
 import RwLogVerified.NativeDelivery
 import RwLogVerified.NativeDirectory
@@ -17,6 +18,7 @@ import RwLogVerified.NativeEquation
 import RwLogVerified.NativeGroundKey
 import RwLogVerified.NativeHeadIndex
 import RwLogVerified.NativeMatcher
+import RwLogVerified.NativeMemo
 import RwLogVerified.NativeObservation
 import RwLogVerified.NativePlanBridge
 import RwLogVerified.NativePublication

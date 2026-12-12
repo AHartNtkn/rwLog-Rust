@@ -94,6 +94,8 @@ observation reads the row denotation at the physical slot selected by the key.
 `NativeDelivery.engine_consume_at` identifies the exact retained row and
 installed consumer served by a native delivery ticket. It checks the cursor
 update, delivery debit, and the actual forwarding, transport, or join call.
+An unread reader appends exactly one continuation for itself. A drained
+reader checks its dispatched destination for closure.
 `Query.advance_trace` relates each returned credit to a concrete FIFO pump
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
@@ -109,6 +111,8 @@ recorded split and checks its demand key. `retained_table_covers` derives
 coverage of that buffer from the layer proof and exactness of sealed source
 tables. The extracted observer proofs connect the sealed, empty upper table
 to the retained reader, capture its closed row prefix, and seal at drain.
+`NativeCompletionLayer.build_completion_watches` connects the actual builder
+to the canonical layer step and the selected upper table.
 `start_blank_zero_complete` proves that `start` on a blank source program
 with a `Zero` query, followed by one `advance` credit, reports complete
 with an empty public answer slice equal to the reference relation. The
@@ -122,9 +126,9 @@ the actual unit instruction's publication call.
 final equation answer to the equation it solves under the binding and
 readback invariants. Those invariants still need to be composed across the
 whole equation job.
-`NativeMatcher.solved_bindings_principal` transports the verified unifier's
-principal-solution theorem to the actual bounded native resume under the
-occurs memo's set laws and the initial solver invariant.
+`NativeMemo.answer_trace_principal` proves the native matcher's successful
+bindings are principal across bounded resumes from its initial state. It
+discharges the live `BTreeSet` memo laws on the ordered, unique carrier.
 `NativeReduction.step_check` and `step_project` relate the emitted row or
 refutation to the original candidate. They use exact semantic receipts for
 the concrete guard poll and projection step, which still need to be proved

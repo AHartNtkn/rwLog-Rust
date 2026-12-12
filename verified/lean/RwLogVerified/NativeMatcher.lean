@@ -563,4 +563,175 @@ theorem readback_bindings_agree (terms : rwlog_native_answers.Terms) (native : N
   intro content _
   cases content <;> rfl
 
+/-- A checked simulation of the memo callbacks across an erased representation. -/
+structure MemoTransport {Carrier Raw : Type} (erase : Carrier → Raw)
+    (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw) : Prop where
+  contains : ∀ memo handle, checked.contains memo handle = live.contains (erase memo) handle
+  remember : ∀ memo handle, effectMap erase (checked.remember memo handle) = live.remember (erase memo) handle
+  discard : ∀ memo, effectMap (fun out => (out.1, erase out.2)) (checked.discard_one memo) = live.discard_one (erase memo)
+
+def eraseState {Carrier Raw : Type} (erase : Carrier → Raw) (before : NState Carrier) : NState Raw :=
+  ⟨before.bindings, before.pending, before.occurs, before.phase, erase before.memo⟩
+
+private def phaseErased {Carrier Raw : Type} (erase : Carrier → Raw) (out : NPhase × NState Carrier) : NPhase × NState Raw :=
+  (out.1, eraseState erase out.2)
+
+private theorem shared_bind {α β γ : Type} (f : β → γ) (effect : Result α)
+    {before : α → Result β} {after : α → Result γ}
+    (same : ∀ value, effectMap f (before value) = after value) :
+    effectMap f (Aeneas.Std.bind effect before) = Aeneas.Std.bind effect after := by
+  rw [effectMap_bind]
+  congr 1
+  funext value
+  exact same value
+
+private theorem compare_erases {Carrier Raw : Type} (erase : Carrier → Raw) (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw)
+    (self : NState Carrier) (left : NView) (leftHead : NHead) (right : NView) (rightHead : NHead) :
+    effectMap (phaseErased erase) (rwlog_native_answers.rwlog_term.unify.Unification.compare checked self left leftHead right rightHead) =
+    rwlog_native_answers.rwlog_term.unify.Unification.compare live (eraseState erase self) left leftHead right rightHead := by
+  by_cases sameId : left.term = right.term <;> by_cases sameOffset : left.offset = right.offset <;>
+    simp [rwlog_native_answers.rwlog_term.unify.Unification.compare, sameId, sameOffset, phaseErased, eraseState]
+  all_goals cases leftHead <;> cases rightHead <;> simp [effectMap_bind, phaseErased, eraseState]
+  all_goals split <;> simp_all [effectMap_bind, phaseErased, eraseState]
+
+private theorem occurs_erases {Carrier Raw : Type} (erase : Carrier → Raw) (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw)
+    (laws : MemoTransport erase checked live) (self : NState Carrier) (source : Slice NNode) (slot : Usize) (rhs : NView) :
+    effectMap (phaseErased erase) (rwlog_native_answers.rwlog_term.unify.Unification.scan_occurs checked self source slot rhs) =
+    rwlog_native_answers.rwlog_term.unify.Unification.scan_occurs live (eraseState erase self) source slot rhs := by
+  unfold rwlog_native_answers.rwlog_term.unify.Unification.scan_occurs
+  apply shared_bind
+  rintro ⟨option, stack⟩
+  cases option with
+  | none =>
+    apply bind_corresponds (laws.discard self.memo)
+    rintro ⟨changed, memory⟩
+    cases changed with
+    | true => simp [phaseErased, eraseState]
+    | false =>
+      apply shared_bind
+      rintro ⟨_, write⟩
+      simp [phaseErased, eraseState]
+  | some scan =>
+    cases scan with
+    | Finish candidate =>
+      apply bind_corresponds (laws.remember self.memo candidate)
+      intro updated
+      simp [phaseErased, eraseState]
+    | Visit candidate =>
+      change effectMap (phaseErased erase) (Aeneas.Std.bind (checked.contains self.memo candidate) _) =
+        Aeneas.Std.bind (live.contains (erase self.memo) candidate) _
+      rw [laws.contains]
+      apply shared_bind
+      intro already
+      cases already with
+      | true => simp [phaseErased, eraseState]
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        apply shared_bind
+        intro read
+        cases read with
+        | Err _ => simp [phaseErased, eraseState]
+        | Ok reached =>
+          cases reached with
+          | Link _ => simp [effectMap_bind, phaseErased, eraseState]
+          | Ready root =>
+            cases root with
+            | App _ _ => simp [effectMap_bind, phaseErased, eraseState]
+            | Sym _ =>
+              apply bind_corresponds (laws.remember self.memo candidate)
+              intro stored
+              simp [phaseErased, eraseState]
+            | Var other =>
+              by_cases equal : other = slot
+              · simp [equal, phaseErased, eraseState]
+              · simp only [equal, ite_false]
+                apply bind_corresponds (laws.remember self.memo candidate)
+                intro stored
+                simp [phaseErased, eraseState]
+
+theorem step_erases {Carrier Raw : Type} (erase : Carrier → Raw) (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw)
+    (laws : MemoTransport erase checked live) (self : NState Carrier) (source : Slice NNode) :
+    effectMap (eraseState erase) (rwlog_native_answers.rwlog_term.unify.Unification.step checked self source) =
+    rwlog_native_answers.rwlog_term.unify.Unification.step live (eraseState erase self) source := by
+  unfold rwlog_native_answers.rwlog_term.unify.Unification.step
+  have same : (eraseState erase self).phase = self.phase := rfl
+  rw [same]
+  cases self.phase with
+  | Done reason => simp
+  | Pending =>
+    apply shared_bind
+    rintro ⟨selected, pending⟩
+    rcases selected with _ | ⟨left, right⟩ <;> simp [eraseState]
+  | Left left right =>
+    apply shared_bind
+    intro result
+    cases result with
+    | Err _ => simp [eraseState]
+    | Ok hop => cases hop <;> simp [eraseState]
+  | Right left head right =>
+    apply shared_bind
+    intro result
+    cases result with
+    | Err _ => simp [eraseState]
+    | Ok hop =>
+      cases hop with
+      | Link _ => simp [eraseState]
+      | Ready other =>
+        apply bind_corresponds (compare_erases erase checked live self left head right other)
+        rintro ⟨next, after⟩
+        simp [phaseErased, eraseState]
+  | Occurs slot rhs =>
+    apply bind_corresponds (occurs_erases erase checked live laws self source slot rhs)
+    rintro ⟨next, after⟩
+    simp [phaseErased, eraseState]
+private def erasePack {Carrier Raw : Type} (erase : Carrier → Raw) (snapshot : NativePack Carrier) : NativePack Raw :=
+  let (bank, pending, occurs, current, memo, work) := snapshot
+  (bank, pending, occurs, current, erase memo, work)
+
+private theorem resume_loop_erases {Carrier Raw : Type} (erase : Carrier → Raw)
+    (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw) (laws : MemoTransport erase checked live)
+    (source : Slice NNode) (self : NState Carrier) (work : Usize) :
+    effectMap (erasePack erase) (rwlog_native_answers.rwlog_term.unify.Unification.resume_loop checked self source work) =
+      rwlog_native_answers.rwlog_term.unify.Unification.resume_loop live (eraseState erase self) source work := by
+  change effectMap (erasePack erase) (loop (nativeBody checked source) (self, work)) =
+    loop (nativeBody live source) (eraseState erase self, work)
+  generalize measured : work.val = credits
+  induction credits using Nat.strong_induction_on generalizing self work with
+  | h credits earlier =>
+    rw [loop.eq_def (nativeBody checked source) (self, work), loop.eq_def (nativeBody live source) (eraseState erase self, work)]
+    obtain ⟨⟨charged, remainder⟩, returned, chargedAs, _⟩ := total_returns (Runtime.Term.charge_spec work)
+    have sameCharge : rwlog_native_answers.rwlog_term.view.charge work = rwlog_term.view.charge work := rfl
+    have readPhase : (eraseState erase self).phase = self.phase := rfl
+    cases current : self.phase <;> simp only [nativeBody, rwlog_native_answers.rwlog_term.unify.Unification.resume_loop.body,
+      readPhase, current, sameCharge, returned, bind_ok]
+    case Done result => simp [erasePack, eraseState]
+    all_goals
+      cases charged with
+      | false => simp [erasePack, eraseState]
+      | true =>
+        have smaller : remainder.val < credits := by
+          have cost := chargedAs rfl
+          omega
+        simp [Aeneas.Std.bind_assoc]
+        apply bind_corresponds (step_erases erase checked live laws self source)
+        intro next
+        exact earlier remainder.val smaller next remainder rfl
+
+def eraseResume {Carrier Raw : Type} (erase : Carrier → Raw) (out : NStatus × NState Carrier × Usize) :
+    NStatus × NState Raw × Usize := (out.1, eraseState erase out.2.1, out.2.2)
+
+theorem resume_erases {Carrier Raw : Type} (erase : Carrier → Raw)
+    (checked : NativeMemoOps Carrier) (live : NativeMemoOps Raw) (laws : MemoTransport erase checked live)
+    (source : Slice NNode) (self : NState Carrier) (work : Usize) :
+    effectMap (eraseResume erase) (rwlog_native_answers.rwlog_term.unify.Unification.resume checked self source work) =
+      rwlog_native_answers.rwlog_term.unify.Unification.resume live (eraseState erase self) source work := by
+  unfold rwlog_native_answers.rwlog_term.unify.Unification.resume
+  apply bind_corresponds (resume_loop_erases erase checked live laws source self work)
+  rintro ⟨bank, pending, occurs, current, memo, remainder⟩
+  cases current <;> simp [erasePack, eraseResume, eraseState]
+
+theorem state_pending_values {M : Type} (before : NState M) :
+    (state before).pending.val = before.pending.val.map equation := by
+  simp [state, vecMap]
+
 end RwLogVerified.NativeMatcher

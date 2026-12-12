@@ -257,14 +257,17 @@ theorem engine_consume_at {state after : NativeEngine} {source reader : Usize} (
       engine.Engine.consume.closure_1.Insts.CoreOpsFunctionFnOnceTupleArrivalUsize.call_once] at report <;>
       obtain ⟨rfl, rfl⟩ := report <;> exact ⟨⟨payload, read, _, relayed, rfl⟩⟩
 
-/-- The relay has called the real route dispatcher on exactly the retained
-    row. A dispatched join receives the original source and row addresses. -/
-theorem ConsumedAt.submitted {state after : NativeEngine} {source reader : Usize} {live : Live state source reader}
+/-- The relay's exact submission state is also the state from which it
+    resumes an unread reader or rechecks the reached destination. -/
+theorem ConsumedAt.dispatched {state after : NativeEngine} {source reader : Usize} {live : Live state source reader}
     {effect : engine.StepEffect} (consumed : ConsumedAt live effect after) :
     ∃ target submitted,
       delivery.Consumer.target live.prior.route = .ok target ∧
       delivery.submit sink (live.beforeRelay consumed.payload) target source live.prior.next live.prior.route live.answer =
-        .ok (.Ok consumed.arrival, submitted) := by
+        .ok (.Ok consumed.arrival, submitted) ∧
+      (if consumed.payload.consumed.position.more then
+        sink.resume_reader submitted source reader = .ok (.Ok (), after)
+      else sink.check_target submitted target = .ok (.Ok (), after)) := by
   have relayed := consumed.relayed
   unfold delivery.relay at relayed
   obtain ⟨target, targeted, rest⟩ := returnedBind relayed
@@ -274,24 +277,41 @@ theorem ConsumedAt.submitted {state after : NativeEngine} {source reader : Usize
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at finished
   | Ok arrival =>
-    have complete : arrival = consumed.arrival := by
+    have complete : arrival = consumed.arrival ∧
+        (if consumed.payload.consumed.position.more then
+          sink.resume_reader intermediate source reader = .ok (.Ok (), after)
+        else sink.check_target intermediate target = .ok (.Ok (), after)) := by
       by_cases more : consumed.payload.consumed.position.more = true
-      · simp [core.result.Result.Insts.CoreOpsTry.branch, more] at finished
-        obtain ⟨⟨status, resumed⟩, _, tail⟩ := returnedBind finished
+      · simp [core.result.Result.Insts.CoreOpsTry.branch, more] at finished ⊢
+        obtain ⟨⟨status, resumed⟩, run, tail⟩ := returnedBind finished
         cases status with
         | Err error => simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at tail
         | Ok accepted =>
           simp at tail
-          exact tail.1
-      · simp [core.result.Result.Insts.CoreOpsTry.branch, more] at finished
-        obtain ⟨⟨status, checked⟩, _, tail⟩ := returnedBind finished
+          cases accepted
+          exact ⟨tail.1, tail.2 ▸ run⟩
+      · simp [core.result.Result.Insts.CoreOpsTry.branch, more] at finished ⊢
+        obtain ⟨⟨status, checked⟩, run, tail⟩ := returnedBind finished
         cases status with
         | Err error => simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at tail
         | Ok accepted =>
           simp at tail
-          exact tail.1
+          cases accepted
+          exact ⟨tail.1, tail.2 ▸ run⟩
     exact ⟨target, intermediate, consumed.read.route ▸ targeted,
-      by simpa only [consumed.read.pick.row, consumed.read.route, consumed.read.row, complete] using submitted⟩
+      by simpa only [consumed.read.pick.row, consumed.read.route, consumed.read.row, complete.1] using submitted,
+      complete.2⟩
+
+/-- The relay has called the real route dispatcher on exactly the retained
+    row. A dispatched join receives the original source and row addresses. -/
+theorem ConsumedAt.submitted {state after : NativeEngine} {source reader : Usize} {live : Live state source reader}
+    {effect : engine.StepEffect} (consumed : ConsumedAt live effect after) :
+    ∃ target submitted,
+      delivery.Consumer.target live.prior.route = .ok target ∧
+      delivery.submit sink (live.beforeRelay consumed.payload) target source live.prior.next live.prior.route live.answer =
+        .ok (.Ok consumed.arrival, submitted) := by
+  obtain ⟨target, submitted, found, called, _⟩ := consumed.dispatched
+  exact ⟨target, submitted, found, called⟩
 
 /-- A destination table that is still open and has no root-publication
     takeover can receive deliveries through the real native relay. -/
@@ -389,6 +409,57 @@ theorem ConsumedAt.join {state after : NativeEngine} {source reader target : Usi
       simp [engine.Engine.Insts.Rwlog_agendaDeliveryRelaySinkArcAnswerEngineError.join,
         alloc.sync.Arc.Insts.CoreOpsDerefDeref.deref] at called
       exact ⟨arrival, submittedEngine, same.symm, called⟩
+
+private theorem resume_enqueues (submitted after : NativeEngine) (source reader : Usize)
+    (returned : sink.resume_reader submitted source reader = .ok (.Ok (), after)) :
+    ∃ next, submitted.next_ticket.checked_add 1#u64 = some next ∧
+      after = { submitted with
+        pending := submitted.pending ++ [⟨submitted.next_ticket, .Consume source reader⟩]
+        next_ticket := next } := by
+  change engine.Engine.Insts.Rwlog_agendaDeliveryRelaySinkArcAnswerEngineError.resume_reader nativeStorage
+    submitted source reader = _ at returned
+  unfold engine.Engine.Insts.Rwlog_agendaDeliveryRelaySinkArcAnswerEngineError.resume_reader
+    engine.Engine.push producer.Work.owner producer.admit queue.schedule at returned
+  simp only [lift, Std.bind_ok] at returned
+  cases step : submitted.next_ticket.checked_add 1#u64 with
+  | none =>
+    simp [step, core.result.Result.map_err, engine.producer_error,
+      P.Insts.CoreOpsFunctionFnOnceTupleProducerErrorEngineError.call_once] at returned
+  | some next =>
+    simp [step, rwlog_engine.alloc.collections.vec_deque.VecDequeTGlobal.Insts.Rwlog_agendaQueueFifo.append,
+      rwlog_engine.alloc.collections.vec_deque.VecDeque.push_back] at returned
+    exact ⟨next, rfl, returned.symm⟩
+
+/-- If unread rows remain, the real native relay issues exactly one Consume
+    ticket for this same reader behind the work already submitted. -/
+theorem ConsumedAt.resumes {state after : NativeEngine} {source reader : Usize} {live : Live state source reader}
+    {effect : engine.StepEffect} (consumed : ConsumedAt live effect after)
+    (more : consumed.payload.consumed.position.more = true) :
+    ∃ target submitted next,
+      delivery.Consumer.target live.prior.route = .ok target ∧
+      delivery.submit sink (live.beforeRelay consumed.payload) target source live.prior.next live.prior.route live.answer =
+        .ok (.Ok consumed.arrival, submitted) ∧
+      submitted.next_ticket.checked_add 1#u64 = some next ∧
+      after = { submitted with
+        pending := submitted.pending ++ [⟨submitted.next_ticket, .Consume source reader⟩]
+        next_ticket := next } := by
+  obtain ⟨target, submitted, destination, admitted, resume⟩ := consumed.dispatched
+  simp only [more, ite_true] at resume
+  obtain ⟨next, adds, final⟩ := resume_enqueues submitted after source reader resume
+  exact ⟨target, submitted, next, destination, admitted, adds, final⟩
+
+/-- A drained reader triggers the real completion check on the destination. -/
+theorem ConsumedAt.checks_target {state after : NativeEngine} {source reader : Usize} {live : Live state source reader}
+    {effect : engine.StepEffect} (consumed : ConsumedAt live effect after)
+    (drained : consumed.payload.consumed.position.more = false) :
+    ∃ target submitted,
+      delivery.Consumer.target live.prior.route = .ok target ∧
+      delivery.submit sink (live.beforeRelay consumed.payload) target source live.prior.next live.prior.route live.answer =
+        .ok (.Ok consumed.arrival, submitted) ∧
+      engine.Engine.try_close nativeStorage submitted target = .ok (.Ok (), after) := by
+  obtain ⟨target, submitted, destination, admitted, checked⟩ := consumed.dispatched
+  simp only [drained, Bool.false_eq_true, ite_false] at checked
+  exact ⟨target, submitted, destination, admitted, checked⟩
 
 end
 end RwLogVerified.NativeDelivery

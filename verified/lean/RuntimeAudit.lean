@@ -71,6 +71,12 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeDelivery.engine_consume_at' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDelivery.engine_consume_at
 
+/-- info: 'RwLogVerified.NativeDelivery.ConsumedAt.resumes' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDelivery.ConsumedAt.resumes
+
+/-- info: 'RwLogVerified.NativeDelivery.ConsumedAt.checks_target' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDelivery.ConsumedAt.checks_target
+
 /-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
 
@@ -98,11 +104,17 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog_engine.retained_table_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.retained_table_covers
 
+/-- info: 'RwLogVerified.NativeCompletionLayer.build_completion_watches' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompletionLayer.build_completion_watches
+
 /-- info: 'RwLogVerified.NativeEquation.observed_equation_at_readback_end' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquation.observed_equation_at_readback_end
 
 /-- info: 'RwLogVerified.NativeMatcher.solved_bindings_principal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeMatcher.solved_bindings_principal
+
+/-- info: 'RwLogVerified.NativeMemo.answer_trace_principal' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeMemo.answer_trace_principal
 
 /-- info: 'RwLogVerified.NativeReduction.step_check' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_check
