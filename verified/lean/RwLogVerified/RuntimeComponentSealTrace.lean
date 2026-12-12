@@ -55,6 +55,36 @@ inductive Origin (watched : Usize) : Site S → Prop where
       service.closure.sealTable released watched result after →
       NativeSealAt readout.rootDispatch released watched after → Origin watched (.direct before stamped released after)
 
+theorem service_with_bit_frame (writes : Physical readout) (frame : S → S → Prop)
+    (keeps : ∀ before after, Bit after = Bit before → frame before after)
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (retry : ∀ before probe stamped next target released result after,
+      completion.service_component (Component).graph before probe = .ok (.Ok (.Retry target), stamped, next) →
+      (Component).requestView.released stamped target released →
+      service.checked released target result after → frame released after)
+    (sealComponent : ∀ before probe stamped next target released result after,
+      completion.service_component (Component).graph before probe = .ok (.Ok (.Sealed target), stamped, next) →
+      (Component).requestView.released stamped target released →
+      service.closure.sealTable released target result after → frame released after)
+    (before : S) (ready : wellFormed before) :
+    completion.service_component_ticket (Component).graph readout.closing (Component).requests
+      (Component).native (Component).conversion before invalid ⦃ out =>
+        frame before out.2 ⦄ := by
+  have frames : RuntimeComponentDispatch.ExactFrames readout.component frame :=
+    { Snapshot := Usize → Bool
+      snapshot := Bit
+      stamp := writes.stamp
+      stamped := fun _ _ _ same => keeps _ _ same
+      retain := fun _ _ _ kept => keeps _ _ (writes.retain _ _ _ kept)
+      release := fun _ _ _ freed => keeps _ _ (writes.release _ _ _ freed)
+      takeActive := fun _ good => WP.spec_mono (writes.takeActive _ good) (fun _ kept => keeps _ _ kept)
+      takeWaiting := fun _ good => WP.spec_mono (writes.takeWaiting _ good) (fun _ kept => keeps _ _ kept)
+      clear := fun _ good => WP.spec_mono (writes.clear _ good) (fun _ kept => keeps _ _ kept)
+      schedule := fun _ good => WP.spec_mono (writes.schedule _ good) (fun _ kept => keeps _ _ kept)
+      retry := retry
+      sealComponent := sealComponent }
+  exact (Component).service_exact_frame_spec (frame := frame) readout.handler.check compose frames before ready
+
 set_option maxHeartbeats 1000000 in
 /-- The actual component service preserves the chosen event on both
 native outcomes, including a later error scheduling its successor. -/
@@ -64,29 +94,17 @@ theorem service_spec (writes : Physical readout) (closure : ClosureWrites readou
       (Component).native (Component).conversion before invalid ⦃ out =>
         Explains readout watched (∃ site, Origin readout watched site) before out.2 ⦄ := by
   let frame := Explains readout watched (∃ site, Origin readout watched site)
-  have frames : RuntimeComponentDispatch.ExactFrames readout.component frame :=
-    { Snapshot := Usize → Bool
-      snapshot := Bit
-      stamp := writes.stamp
-      stamped := fun _ _ _ same => .inl (congrFun same watched)
-      retain := fun _ _ _ kept => .inl (congrFun (writes.retain _ _ _ kept) watched)
-      release := fun _ _ _ freed => .inl (congrFun (writes.release _ _ _ freed) watched)
-      takeActive := fun _ good => WP.spec_mono (writes.takeActive _ good) (fun _ kept => .inl (congrFun kept watched))
-      takeWaiting := fun _ good => WP.spec_mono (writes.takeWaiting _ good) (fun _ kept => .inl (congrFun kept watched))
-      clear := fun _ good => WP.spec_mono (writes.clear _ good) (fun _ kept => .inl (congrFun kept watched))
-      schedule := fun _ good => WP.spec_mono (writes.schedule _ good) (fun _ kept => .inl (congrFun kept watched))
-      retry := fun _ _ _ _ _ _ _ _ ran freed checked =>
-        (RuntimeSealTrace.checked readout closure watched checked).mono readout (fun ⟨_, located⟩ => ⟨_, .retry ran freed checked located⟩)
-      sealComponent := fun _ _ _ _ target released _ _ ran freed sealed => by
-        have exactBit := seal_bit_spec readout.rootDispatch closure.root released target watched
-        rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at exactBit
-        rcases exactBit with unchanged | ⟨rfl, exactSeal⟩
-        · exact .inl unchanged
-        · exact .inr ⟨_, .sealed ran freed sealed exactSeal⟩ }
-  have compose : ∀ ⦃a b c⦄, frame a b → frame b c → frame a c := by
-    intro a b c early late
-    exact Explains.trans readout early late
-  exact (Component).service_exact_frame_spec (frame := frame) readout.handler.check compose frames before ready
+  refine service_with_bit_frame readout writes frame (fun _ _ same => .inl (congrFun same watched))
+    (fun _ _ _ early late => Explains.trans readout early late) ?_ ?_ before ready
+  · intro _ _ _ _ _ _ _ _ ran freed tested
+    exact (RuntimeSealTrace.checked readout closure watched tested).mono readout
+      (fun ⟨_, located⟩ => ⟨_, .retry ran freed tested located⟩)
+  · intro _ _ _ _ target released _ _ ran freed sealed
+    have exactBit := seal_bit_spec readout.rootDispatch closure.root released target watched
+    rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at exactBit
+    rcases exactBit with unchanged | ⟨rfl, exactSeal⟩
+    · exact .inl unchanged
+    · exact .inr ⟨_, .sealed ran freed sealed exactSeal⟩
 
 theorem of_native (writes : Physical readout) (closure : ClosureWrites readout) (watched : Usize)
     {before after : S} {result : core.result.Result Unit Error}

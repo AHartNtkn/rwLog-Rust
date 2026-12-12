@@ -1146,11 +1146,23 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved
 
-/-- info: 'RwLogVerified.RuntimeComponentSettlement.AtPublishedSeal.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSettlement.AtPublishedSeal.saved
+/-- info: 'RwLogVerified.RuntimeComponentSettlement.AtReleasedSeal.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSettlement.AtReleasedSeal.saved
 
-/-- info: 'RwLogVerified.RuntimeSnapshot.RootSettlement.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RootSettlement.saved
+/-- info: 'RwLogVerified.RuntimeSnapshot.TableSettlement.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.TableSettlement.saved
+
+/-- info: 'RwLogVerified.RuntimeSealedBuffers.step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSealedBuffers.step
+
+/-- info: 'RwLogVerified.RuntimeStart.native_no_closed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.native_no_closed
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.SavedSlots.of_native_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.SavedSlots.of_native_start
+
+/-- info: 'RwLog.Runtime.DecodedPlan.DerivesWithin.restrict' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.DecodedPlan.DerivesWithin.restrict
 
 /-- info: 'RwLogVerified.RuntimeKernelTrace.step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernelTrace.step

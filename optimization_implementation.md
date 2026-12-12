@@ -92,16 +92,22 @@ those native reads and projects its semantic table observations from the
 same directory. Startup proves that the unrestricted root lookup returns
 the installed slot or no slot if initial admission fails. Each charged
 step comes from an open query and records its offer and any failure latch.
-For a complete report, the saved relation comes from the initial sealed
-snapshot or the last charged step that sealed the root. The report proof
-identifies the successful native service and the closure callback that
-changed the bit for that root slot. `RootSettlement` reads the installed
-inputs for ordinary closure, the accepted split and serviced publication
-prefix for finite-layer closure, or the settled walk and its dependencies
-for component closure. Those inputs and the host readout contracts imply
-agreement with the pinned evaluator on well-formed queries. The host
-still needs to establish the per-path readouts over the full query trace,
-including saved dependencies established during earlier calls to advance.
+The report carries `SavedSlots` between advances. Native startup leaves
+every table open. Each credit preserves the exact row buffer of every
+already sealed slot, including on a failed pulse. Appending terms preserves
+the interpretation of those rows. Appending instructions preserves the
+meaning of old demands by restricting each finite derivation to the
+earlier tape, whose operands and call targets are already in bounds.
+
+For a newly sealed slot, `TableSettlement` reads the installed operands
+for ordinary closure, the accepted split and serviced publication prefix
+for finite-layer closure, or the native walk for component closure.
+Completeness of closed dependencies comes from the preceding boundary's
+`SavedSlots`. For a complete report, the public registry selects the root
+from those saved slots, giving agreement with the pinned evaluator on
+well-formed queries. The full engine proof still needs to establish the
+physical closure readouts, including how a nested callback reads the
+preceding boundary's slots, and the local operator progress receipts.
 
 Completion layer construction preserves the native instruction prefix,
 including a refusal after emitting an instruction. The advance proof

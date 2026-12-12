@@ -119,49 +119,71 @@ structure ConsumerWrites : Prop where
   resume : ∀ before source reader, readout.consume.hooks.resume_reader before source reader ⦃ out =>
     Bit out.2 = Bit before ⦄
 
-theorem consume (physical : ClosureWrites readout) (writes : ConsumerWrites readout) (watched : Usize)
+theorem consume_with_bit_frame (writes : ConsumerWrites readout) (frame : S → S → Prop)
+    (keeps : ∀ before after, Bit after = Bit before → frame before after)
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (check : ∀ before target result after, service.checked before target result after → frame before after)
     {before after : S} {source reader : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Consume source reader) result after) :
-    Explains readout watched (∃ site, CheckedSeal readout watched site) before after := by
+    frame before after := by
   obtain ⟨_, called⟩ := readout.consume.dispatched before source reader result after dispatched
-  let frame := Explains readout watched (∃ site, CheckedSeal readout watched site)
   have traced := RuntimeRelay.consume_relay_with_payload_frame_spec readout.consume.native readout.consume.hooks
     readout.consume.read readout.consume.view readout.consume.readerLaws readout.consume.routeLaws frame
-    (fun _ => .inl rfl) (fun _ _ _ => Explains.trans readout)
-    ⟨fun state source _ _ cursors _ => .inl (congrFun (writes.reader state source cursors) watched),
-      fun state remaining => .inl (congrFun (writes.debt state remaining) watched)⟩ before source reader (fun _ _ _ _ => by
+    (fun state => keeps state state rfl) compose
+    ⟨fun state source _ _ cursors _ => keeps _ _ (writes.reader state source cursors),
+      fun state remaining => keeps _ _ (writes.debt state remaining)⟩ before source reader (fun _ _ _ _ => by
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro target _
-        exact WP.spec_mono (writes.forward _ target _) (fun _ same => .inl (congrFun same watched))
+        exact WP.spec_mono (writes.forward _ target _) (fun _ same => keeps _ _ same)
       · intro target left right _
-        exact WP.spec_mono (writes.transport _ target left right _) (fun _ same => .inl (congrFun same watched))
+        exact WP.spec_mono (writes.transport _ target left right _) (fun _ same => keeps _ _ same)
       · intro target count _
-        exact WP.spec_mono (writes.hide _ target count _) (fun _ same => .inl (congrFun same watched))
+        exact WP.spec_mono (writes.hide _ target count _) (fun _ same => keeps _ _ same)
       · intro target source index left
-        exact WP.spec_mono (writes.join _ target source index left _) (fun _ same => .inl (congrFun same watched))
+        exact WP.spec_mono (writes.join _ target source index left _) (fun _ same => keeps _ _ same)
       · intro start owner next
-        exact WP.spec_mono (writes.resume start owner next) (fun _ same => .inl (congrFun same watched))
+        exact WP.spec_mono (writes.resume start owner next) (fun _ same => keeps _ _ same)
       · intro start target
         apply WP.spec_mono (readout.consume.check start target)
         rintro ⟨_, _⟩ step
-        exact checked readout physical watched step)
+        exact check _ _ _ _ step)
   rw [called, WP.spec_ok] at traced
   exact traced.1
+
+theorem consume (physical : ClosureWrites readout) (writes : ConsumerWrites readout) (watched : Usize)
+    {before after : S} {source reader : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Consume source reader) result after) :
+    Explains readout watched (∃ site, CheckedSeal readout watched site) before after :=
+  consume_with_bit_frame readout writes (Explains readout watched (∃ site, CheckedSeal readout watched site))
+    (fun _ _ same => .inl (congrFun same watched)) (fun _ _ _ => Explains.trans readout)
+    (fun _ _ _ _ tested => checked readout physical watched tested) dispatched
+
+theorem close_readers_with_bit_frame (frame : S → S → Prop)
+    (keeps : ∀ before after, Bit after = Bit before → frame before after)
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (check : ∀ before target result after, service.checked before target result after → frame before after)
+    (resume : ∀ state source next limit, wellFormed state →
+      readout.closeReaders.native.resume_close_readers state source next limit ⦃ out => Bit out.2 = Bit state ⦄)
+    {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
+    (valid : wellFormed before) (dispatched : service.dispatched before (.CloseReaders source next limit) result after) :
+    frame before after := by
+  obtain ⟨_, called⟩ := readout.closeReaders.dispatched before source next limit result after dispatched
+  have traced := readout.closeReaders.service_frame_spec readout.handler.check
+    frame (fun state => keeps state state rfl) compose check
+    (fun state source next limit good => WP.spec_mono (resume state source next limit good)
+      (fun _ same => keeps _ _ same)) before source next limit valid
+  rw [called, WP.spec_ok] at traced
+  exact traced
 
 theorem close_readers (physical : ClosureWrites readout) (watched : Usize)
     (resume : ∀ state source next limit, wellFormed state →
       readout.closeReaders.native.resume_close_readers state source next limit ⦃ out => Bit out.2 = Bit state ⦄)
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
     (valid : wellFormed before) (dispatched : service.dispatched before (.CloseReaders source next limit) result after) :
-    Explains readout watched (∃ site, CheckedSeal readout watched site) before after := by
-  obtain ⟨_, called⟩ := readout.closeReaders.dispatched before source next limit result after dispatched
-  have traced := readout.closeReaders.service_frame_spec readout.handler.check
-    (Explains readout watched (∃ site, CheckedSeal readout watched site)) (fun _ => .inl rfl) (fun _ _ _ => Explains.trans readout)
-    (fun _ _ _ _ step => checked readout physical watched step)
-    (fun state source next limit good => WP.spec_mono (resume state source next limit good)
-      (fun _ same => .inl (congrFun same watched))) before source next limit valid
-  rw [called, WP.spec_ok] at traced
-  exact traced
+    Explains readout watched (∃ site, CheckedSeal readout watched site) before after :=
+  close_readers_with_bit_frame readout (Explains readout watched (∃ site, CheckedSeal readout watched site))
+    (fun _ _ same => .inl (congrFun same watched)) (fun _ _ _ => Explains.trans readout)
+    (fun _ _ _ _ tested => checked readout physical watched tested) resume valid dispatched
 
 /-- A native work item can invoke a closure callback during its dispatch
 or as the post-retirement check. -/

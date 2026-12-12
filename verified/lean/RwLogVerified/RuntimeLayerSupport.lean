@@ -289,8 +289,8 @@ theorem copied_layer_saved {State Work : Type} {view : RuntimeRootCompletion.Eff
 read at its retained slot and shares the unkeyed request of the empty
 upper producer. -/
 structure AcceptedBufferAt (plan : DecodedPlan) (P : Program) (query : Rel)
-    (root source : Usize) (arena : Slice Node) (names : Nat → Sym) (identify : Usize → GTerm)
-    (tables : List TableRead) (retained : TableRead) where
+    (root source : Usize) (identify : Usize → GTerm)
+    (upperTables retainedTables : List TableRead) (retained : TableRead) where
   layer : GraphCompletionLayers.RetainedLayerAt plan P.sorts.interp retained.demand.instruction root
   program : layer.program = P
   queryAt : layer.query = query
@@ -300,46 +300,53 @@ structure AcceptedBufferAt (plan : DecodedPlan) (P : Program) (query : Rel)
   kept : split.without_calls = retained.demand.instruction
   upperId : Usize
   upper : TableRead
-  upperTables : List TableRead
-  upperArena : Slice Node
   upperAddress : split.with_call = upper.demand.instruction
   compiledSplits : GraphOpenCalls.KnownSplits layer.term P.sorts.interp layer.nodes
     (GraphCompletionLayers.describedLayers layer.original.val layer.order layer.term layer.raw layer.depth) cursor.previous.val
   upperStored : upperTables[upperId.val]? = some upper
-  upperOwns : RuntimeSnapshot.Owns identify upperTables upperId.val (demandOf identify upper)
-  upperSaved : Saved (plan := plan) (M := P.sorts.interp) (demandOf identify upper)
-    (fun _ => Observes P.sorts.interp names identify upperArena upperTables)
   empty : upper.rows = []
   sameKey : (demandOf identify upper).key = (demandOf identify retained).key
   unkeyed : (demandOf identify retained).key = []
-  retainedStored : tables[source.val]? = some retained
-  retainedOwns : RuntimeSnapshot.Owns identify tables source.val (demandOf identify retained)
-  retainedSaved : Saved (plan := plan) (M := P.sorts.interp) (demandOf identify retained)
-    (fun _ => Observes P.sorts.interp names identify arena tables)
+  retainedStored : retainedTables[source.val]? = some retained
 
-theorem AcceptedBufferAt.covers {plan : DecodedPlan} {P : Program} {query : Rel}
-    {root source : Usize} {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
-    {tables : List TableRead} {retained : TableRead}
-    (accepted : AcceptedBufferAt plan P query root source arena names identify tables retained)
+/-- At the preseal snapshot the two original slots carry the same
+buffers. Interpret the accepted split in that snapshot's decoded plan
+and bring the retained row back to its captured arena. -/
+theorem AcceptedBufferAt.covers {plan priorPlan : DecodedPlan} {P : Program} {query : Rel}
+    {root source : Usize} {arena priorArena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    {upperTables retainedTables priorTables : List TableRead} {retained : TableRead} {priorClosed : Usize → Bool}
+    (accepted : AcceptedBufferAt plan P query root source identify upperTables retainedTables retained)
+    (reads : GraphLowering.DecodesTape priorPlan accepted.layer.term accepted.layer.nodes)
+    (prior : RuntimeSnapshot.SavedSlots priorPlan P.sorts.interp names identify priorArena priorTables priorClosed)
+    (upperThere : priorTables[accepted.upperId.val]? = some accepted.upper)
+    (upperClosed : priorClosed accepted.upperId = true)
+    (retainedThere : priorTables[source.val]? = some retained) (retainedClosed : priorClosed source = true)
+    (arenaPrefix : RwLogAnswers.PrefixAt arena priorArena)
+    (captured : ∀ row ∈ retained.rows, Captured arena names row)
     (σ : Assignment) (held : (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ) :
     ObservesRows (meaning P.sorts.interp arena names) retained.rows σ := by
   let layer := accepted.layer
   have chosen := accepted.compiledSplits root.val accepted.split accepted.selected
   have marked := accepted.upperAddress ▸ chosen.withCall
   have retainedAt := accepted.kept ▸ chosen.withoutCalls
-  have empty values (key : DemandSemantics.Holds (demandOf identify retained).key values) :=
-    complete_empty_upper_refutes layer.reads marked accepted.upperStored accepted.upperOwns
-      accepted.upperSaved accepted.empty (accepted.sameKey.symm ▸ key)
+  have empty values (key : DemandSemantics.Holds (demandOf identify retained).key values) :
+      ¬ OpenCalls.Possible P.sorts.interp
+        (GraphCompletionLayers.describedLayers layer.original.val layer.order layer.term layer.raw layer.depth root.val)
+        values := by
+    intro possible
+    have derived := (marked priorPlan reads 0 values).mpr possible
+    have row := prior accepted.upperId accepted.upper upperThere upperClosed 0 values
+      ⟨accepted.sameKey.symm ▸ key, derived⟩
+    simp [ObservesRows, accepted.empty] at row
   have requested : DemandSemantics.Holds (demandOf identify retained).key σ := by
     simp [accepted.unkeyed, DemandSemantics.Holds]
   have exactLayer := GraphCompletionLayers.compiled_layer_refutation layer.original root layer.roots layer.term
     layer.raw layer.program layer.query layer.compiled layer.order layer.sourceTape P.sorts.interp layer.depth
     (demandOf identify retained).key empty σ requested
   have admitted := exactLayer.mpr (by simpa only [accepted.program, accepted.queryAt, layer] using held)
-  obtain ⟨_, covered⟩ := accepted.retainedSaved
-  apply (RuntimeSnapshot.observe_selected (M := P.sorts.interp) (arena := arena) (names := names)
-    accepted.retainedStored accepted.retainedOwns σ).mpr
-  exact covered 0 σ ⟨requested, (retainedAt plan layer.reads 0 σ).mpr admitted⟩
+  obtain ⟨row, stored, meaningAt⟩ := prior source retained retainedThere retainedClosed 0 σ
+    ⟨requested, (retainedAt priorPlan reads 0 σ).mpr admitted⟩
+  exact ⟨row, stored, (RuntimeSnapshot.meaning_stable arenaPrefix (captured row stored) σ).mpr meaningAt⟩
 
 /-- The copied prefix settles at the actual finite boundary once the
 root has no outstanding work. Each publication uses the shared FIFO. -/
@@ -423,6 +430,7 @@ structure CopySealReceipt {State Job Reduce Key Effect Error Queue : Type}
   running : Nat → State
   phase : State → rwlog_agenda.completion.RootPhase
   offered : Nat → Option (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))
+  upperFirst : Nat
   first : Nat
   start : Nat
   final : Nat
@@ -434,9 +442,12 @@ structure CopySealReceipt {State Job Reduce Key Effect Error Queue : Type}
   sealed : view.closed finalState root = true
   invalid : Error
   owner : ∀ work, service.owner work = RuntimeProducer.workOwner work
-  accepted : AcceptedBufferAt plan P query rootInstruction source (arena (state first)) names identify
-    (tables (state first)) retained
+  accepted : AcceptedBufferAt plan P query rootInstruction source identify
+    (tables (state upperFirst)) (tables (state first)) retained
+  upperBefore : upperFirst ≤ first
+  upperClosed : view.closed (state upperFirst) accepted.upperId = true
   retainedSince : first ≤ start
+  copyBeforeSeal : start < final
   retainedClosed : view.closed (state first) source = true
   capturedLimit : retained.rows.length = limit.val
   retainedHandles : ∀ row ∈ retained.rows, Captured (arena (state first)) names row
@@ -466,7 +477,7 @@ structure CopySealReceipt {State Job Reduce Key Effect Error Queue : Type}
 /-- The real seal exposes a snapshot that covers every semantic answer
 of the compiled query. Both source coverage and publisher settlement
 follow from the accepted split and the finite native history. -/
-theorem CopySealReceipt.saved {State Job Reduce Key Effect Error Queue : Type}
+theorem CopySealReceipt.saved_of_reads {State Job Reduce Key Effect Error Queue : Type}
     {service : RuntimeProducer.ServiceView State (PublishWork Job Reduce Key) Effect Error}
     {construct : rwlog_agenda.delivery.DeliveryWork (PublishWork Job Reduce Key)}
     {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
@@ -478,7 +489,10 @@ theorem CopySealReceipt.saved {State Job Reduce Key Effect Error Queue : Type}
     (receipt : CopySealReceipt (service := service) (construct := construct) (fifo := fifo)
       (pump := pump) (agenda := agenda) view finalState root plan P query names identify arena tables)
     (compiled : plan.SourceAt P query)
-    (owed : RuntimeProducer.Owed service.owner root (agenda finalState) none = 0) :
+    (owed : RuntimeProducer.Owed service.owner root (agenda finalState) none = 0)
+    {before : State} {priorPlan : DecodedPlan} (beforeAt : receipt.state (receipt.final - 1) = before)
+    (prior : RuntimeSnapshot.SavedSlots priorPlan P.sorts.interp names identify (arena before) (tables before) (view.closed before))
+    (reads : GraphLowering.DecodesTape priorPlan receipt.accepted.layer.term receipt.accepted.layer.nodes) :
     Saved (plan := plan) (M := P.sorts.interp) ⟨plan.root, []⟩
       (fun _ => Observes P.sorts.interp names identify (arena finalState) (tables finalState)) := by
   let observed := fun tick => Observes P.sorts.interp names identify (arena (receipt.state tick)) (tables (receipt.state tick))
@@ -518,12 +532,25 @@ theorem CopySealReceipt.saved {State Job Reduce Key Effect Error Queue : Type}
     induction afterRead with
     | refl => exact RwLogAnswers.PrefixAt.refl _
     | step _ prior => exact (prior (by omega)).trans (receipt.arenaAppends _ (by omega))
+  have sinceRead : receipt.first ≤ receipt.final - 1 := by
+    have read := receipt.retainedSince
+    have copied := receipt.copyBeforeSeal
+    omega
+  have ⟨upperIdle, upperThere⟩ := receipt.retainedRun.retained_through
+    (receipt.upperBefore.trans sinceRead) receipt.upperClosed receipt.accepted.upperStored
+  have ⟨retainedIdle, retainedThere⟩ := receipt.retainedRun.retained_through
+    sinceRead receipt.retainedClosed receipt.accepted.retainedStored
+  have atRead : RuntimeSnapshot.SavedSlots priorPlan P.sorts.interp names identify
+      (arena (receipt.state (receipt.final - 1))) (tables (receipt.state (receipt.final - 1)))
+      (view.closed (receipt.state (receipt.final - 1))) := by simpa only [beforeAt] using prior
+  have sourceCovers := receipt.accepted.covers reads atRead upperThere upperIdle retainedThere retainedIdle
+    (arenaPrefix sinceRead (by omega)) receipt.retainedHandles
   have settled := copied_prefix_saved_at_boundary receipt.submitted fifoBefore
     (fun tick job _ bound offered => by obtain ⟨event, ran⟩ := dispatched tick job bound offered; exact ⟨_, event, ran⟩)
     (receipt.ends.symm ▸ owed) receipt.owner compiled observed grows
     receipt.retainedRun receipt.copyReadout receipt.copyQueue receipt.copyHandler receipt.offerTables receipt.offerPhase
     (arena (receipt.state receipt.first)) names receipt.retained receipt.retainedSince receipt.retainedClosed
-    receipt.accepted.retainedStored receipt.capturedLimit receipt.accepted.covers (by
+    receipt.accepted.retainedStored receipt.capturedLimit sourceCovers (by
       intro submitted index row since stored tick path stage later beforeSeal work served
       obtain ⟨job, queued, named⟩ := Option.map_eq_some_iff.mp served
       obtain ⟨event, ran⟩ := dispatched tick job beforeSeal queued
@@ -543,6 +570,25 @@ theorem CopySealReceipt.saved {State Job Reduce Key Effect Error Queue : Type}
         (fun _ _ => RuntimePublication.native_key_denotation P.sorts.interp (fun width => decode latest names width.val))
         (fun σ seen => ⟨root.val, table, selected, rootDemand, storedRows.symm ▸ seen⟩))
   simpa only [observed, receipt.ends, compiled.sorts_eq] using settled
+
+theorem CopySealReceipt.saved {State Job Reduce Key Effect Error Queue : Type}
+    {service : RuntimeProducer.ServiceView State (PublishWork Job Reduce Key) Effect Error}
+    {construct : rwlog_agenda.delivery.DeliveryWork (PublishWork Job Reduce Key)}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {pump : rwlog_agenda.queue.Pump State (PublishWork Job Reduce Key) Effect Error}
+    {agenda : State → List (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {view : RuntimeRootCompletion.Effects State} {finalState : State} {root : Usize}
+    {plan : DecodedPlan} {P : Program} {query : Rel} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : State → Slice Node} {tables : State → List TableRead}
+    (receipt : CopySealReceipt (service := service) (construct := construct) (fifo := fifo)
+      (pump := pump) (agenda := agenda) view finalState root plan P query names identify arena tables)
+    (compiled : plan.SourceAt P query)
+    (owed : RuntimeProducer.Owed service.owner root (agenda finalState) none = 0)
+    {before : State} (beforeAt : receipt.state (receipt.final - 1) = before)
+    (prior : RuntimeSnapshot.SavedSlots plan P.sorts.interp names identify (arena before) (tables before) (view.closed before)) :
+    Saved (plan := plan) (M := P.sorts.interp) ⟨plan.root, []⟩
+      (fun _ => Observes P.sorts.interp names identify (arena finalState) (tables finalState)) :=
+  receipt.saved_of_reads compiled owed beforeAt prior receipt.accepted.layer.reads
 
 /-- From the first copy ticket, the retained layer's exact rows are
 submitted, published, and observed at the root's native seal. -/

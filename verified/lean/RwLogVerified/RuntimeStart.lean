@@ -1,4 +1,4 @@
-import RwLogVerified.RuntimeAdvance
+import RwLogVerified.RuntimeSealReadout
 
 namespace RwLogVerified.RuntimeStart
 
@@ -106,6 +106,32 @@ theorem StartAt.root_selection {Key Table Index Job Publish Reduce JoinKey Queue
       cases completed
       obtain ⟨zero, ⟨table, installed, demand, ready⟩, selected, _⟩ := receipt.2
       exact ⟨selected, zero, table, by simp [zero, installed], demand, ready⟩
+
+/-- A refused startup has no table. A successful startup can only
+expose the single table returned by the native fresh-entry callback. -/
+theorem StartAt.no_closed {Key Table Index Job Publish Reduce JoinKey Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {observe : Queue → List (Ticketed (Work Job Publish Reduce JoinKey))}
+    {key : Key} {build : Bool} {ids updated : Index}
+    {result : Option Usize × core.result.Result Unit producer.ProducerError}
+    {tables : Vec Table} {debt : Outstanding} {pending : Queue} {issued : U64}
+    (receipt : StartAt view demandOf initialized observe key build ids result tables updated debt pending issued)
+    (closedOf : Table → Bool) (initializedOpen : ∀ table, initialized table → closedOf table = false) :
+    ∀ (slot : Usize), ((tables.val[slot.val]?).map closedOf).getD false = false := by
+  intro slot
+  rcases result with ⟨root, status⟩
+  cases root with
+  | none =>
+    have empty : tables.val = [] := receipt.root_selection.2.2
+    simp [empty]
+  | some root =>
+    cases status with
+    | Err error => cases error <;> exact receipt.2.elim
+    | Ok done =>
+      cases done
+      obtain ⟨_, ⟨table, singleton, _, fresh⟩, _⟩ := receipt.2
+      have openTable := initializedOpen table fresh
+      cases slot.val <;> simp [singleton, openTable]
 
 /-- Identify the initialized physical owner with its exact queue charge. -/
 theorem StartAt.accounted {Key Table Index Job Publish Reduce JoinKey Queue : Type}
@@ -242,5 +268,60 @@ theorem start_query_spec {Key Table Index Job Publish Reduce JoinKey Queue : Typ
           rfl
         · rw [scheduledBuild.1, issuedOne]
           rfl
+
+section Physical
+
+open RuntimeConsume (StorageAt)
+open RuntimeProducer (ServiceView)
+
+variable {S Job Row Reduce JoinKey Effect Error : Type}
+  {service : ServiceView S (RuntimeConsume.Work Job Row Reduce JoinKey) Effect Error}
+  {pending : S → List (Ticketed (RuntimeConsume.Work Job Row Reduce JoinKey))}
+  {first allocated : S → U64} {rows : S → List Row}
+  {storage : StorageAt service pending}
+
+/-- If the Engine exits while validating the root, its vacant registry
+has no true seal bit. -/
+theorem vacant_no_closed
+    (dispatch : RuntimeRootDispatch.Readout storage first allocated rows) {state : S}
+    (vacant : (dispatch.subscription.tables state).val = []) :
+    ∀ slot, RuntimeSealReadout.bit dispatch state slot = false := by
+  intro slot
+  simp [RuntimeSealReadout.bit, vacant]
+
+/-- Native startup writes the returned table vector into the Engine.
+The fresh-entry callback supplies its physical closed bit before any
+scheduled activation or completion work can run. -/
+theorem native_no_closed
+    (dispatch : RuntimeRootDispatch.Readout storage first allocated rows)
+    (entryOpen : ∀ key, dispatch.subscription.entry.empty key ⦃ table =>
+      dispatch.subscription.closedOf table = false ⦄)
+    {before after : S} {key : rwlog_graph.activation.Demand} {build : Bool}
+    {result : Option Usize × core.result.Result Unit producer.ProducerError}
+    (vacantTables : (dispatch.subscription.tables before).val = [])
+    (vacantDirectory : ∀ prior, dispatch.subscription.mapping (dispatch.subscription.ids before) prior = none)
+    (vacantQueue : storage.entries (storage.storage before) = [])
+    (called : producer.start_query dispatch.subscription.copy dispatch.subscription.entry
+      dispatch.subscription.directory storage.fifo key build
+      (dispatch.subscription.tables before) (dispatch.subscription.ids before)
+      initialDebt (storage.storage before) 0#u64 =
+        .ok (result, dispatch.subscription.tables after, dispatch.subscription.ids after,
+          storage.debt after, storage.storage after, allocated after)) :
+    ∀ slot, RuntimeSealReadout.bit dispatch after slot = false := by
+  let registry := dispatch.subscription
+  let fresh : registry.Table → Prop := fun table =>
+    registry.initialized table ∧ registry.closedOf table = false
+  have entry : EntryLaws registry.entry registry.demandOf fresh :=
+    { reserve := registry.entryLaw.reserve
+      empty := fun key => WP.spec_mono (WP.spec_and (registry.entryLaw.empty key) (entryOpen key))
+        (fun _ checked => ⟨checked.1.1, checked.1.2, checked.2⟩) }
+  have started := start_query_spec registry.copy registry.entry registry.demandOf fresh entry
+    registry.directory registry.mapping registry.maps storage.fifo storage.entries storage.fifoLaw
+    key build (registry.tables before) (registry.ids before) (storage.storage before)
+    vacantTables vacantDirectory vacantQueue
+  rw [called, WP.spec_ok] at started
+  exact started.no_closed registry.closedOf (fun _ initialized => initialized.2)
+
+end Physical
 
 end RwLogVerified.RuntimeStart

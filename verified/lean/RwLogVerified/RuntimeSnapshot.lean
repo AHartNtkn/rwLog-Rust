@@ -153,6 +153,10 @@ theorem observe_selected {M : Interp} {names : Nat → Sym} {identify : Usize �
     obtain rfl := Option.some.inj (stored.symm.trans read)
     exact found
 
+/-- A reader names the demand at its immutable physical table slot. -/
+def slotDemand (identify : Usize → GTerm) (tables : List TableRead) (source : Usize) : Option Demand :=
+  tables[source.val]?.map (demandOf identify)
+
 def registryTables {S Job Reduce Key Effect Error : Type}
     {physical : ServiceView S (RuntimeConsume.Work Job NativeAnswer Reduce Key) Effect Error}
     {pending : S → List (queue.Ticketed (RuntimeConsume.Work Job NativeAnswer Reduce Key))}
@@ -280,6 +284,94 @@ theorem meaning_stable {M : Interp} {names : Nat → Sym}
 
 open RuntimeProducer (ServiceView ServiceStep)
 
+/-- Complete relations are attached to the exact retained producer slot.
+The invariant is handed from one public advance to the next. -/
+def SavedSlots (plan : DecodedPlan) (M : Interp) (names : Nat → Sym) (identify : Usize → GTerm)
+    (arena : Slice Node) (tables : List TableRead) (closed : Usize → Bool) : Prop :=
+  ∀ (slot : Usize) entry, tables[slot.val]? = some entry → closed slot = true →
+    ∀ depth σ, Allowed plan M (demandOf identify entry) depth σ →
+      ObservesRows (meaning M arena names) entry.rows σ
+
+section SavedSlots
+
+variable {plan later : DecodedPlan} {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
+  {arena nextArena : Slice Node} {tables nextTables : List TableRead} {closed nextClosed : Usize → Bool}
+
+theorem SavedSlots.of_open (openSlots : ∀ slot, closed slot = false) :
+    SavedSlots plan M names identify arena tables closed := by
+  intro slot _ _ sealed
+  rw [openSlots] at sealed
+  cases sealed
+
+theorem SavedSlots.saved (known : SavedSlots plan M names identify arena tables closed)
+    {slot : Usize} {entry : TableRead} (stored : tables[slot.val]? = some entry) (sealed : closed slot = true) :
+    Saved (plan := plan) (M := M) (demandOf identify entry)
+      (fun _ => Observes M names identify arena tables) :=
+  ⟨0, fun depth σ admitted => ⟨slot.val, entry, stored, rfl, known slot entry stored sealed depth σ admitted⟩⟩
+
+theorem SavedSlots.restrict_plan (known : SavedSlots plan M names identify arena tables closed)
+    (restricts : ∀ (slot : Usize) entry, tables[slot.val]? = some entry → closed slot = true →
+      ∀ depth σ, Allowed later M (demandOf identify entry) depth σ → Allowed plan M (demandOf identify entry) depth σ) :
+    SavedSlots later M names identify arena tables closed := by
+  intro slot entry stored sealed depth σ admitted
+  exact known slot entry stored sealed depth σ (restricts slot entry stored sealed depth σ admitted)
+
+/-- Reading an already sealed buffer in a larger arena preserves its
+coverage. -/
+theorem SavedSlots.carry (known : SavedSlots plan M names identify arena tables closed)
+    {slot : Usize} {entry : TableRead} (stored : tables[slot.val]? = some entry) (sealed : closed slot = true)
+    (grows : RwLogAnswers.PrefixAt arena nextArena)
+    (captured : ∀ row ∈ entry.rows, Captured arena names row)
+    {depth : Nat} {σ : Assignment} (admitted : Allowed plan M (demandOf identify entry) depth σ) :
+    ObservesRows (meaning M nextArena names) entry.rows σ := by
+  obtain ⟨row, present, meaningAt⟩ := known slot entry stored sealed depth σ admitted
+  exact ⟨row, present, (meaning_stable grows (captured row present) σ).mp meaningAt⟩
+
+/-- Only newly sealed slots need a completeness proof. The guarded
+publisher and the tape and arena frames carry every earlier seal. -/
+theorem SavedSlots.step (known : SavedSlots plan M names identify arena tables closed)
+    (keeps : ∀ (slot : Usize), closed slot = true → nextTables[slot.val]? = tables[slot.val]?)
+    (grows : RwLogAnswers.PrefixAt arena nextArena)
+    (captured : ∀ (slot : Usize) (entry : TableRead), tables[slot.val]? = some entry → closed slot = true →
+      ∀ row ∈ entry.rows, Captured arena names row)
+    (newSeal : ∀ (slot : Usize) (entry : TableRead), nextTables[slot.val]? = some entry → closed slot = false → nextClosed slot = true →
+      ∀ depth σ, Allowed plan M (demandOf identify entry) depth σ →
+        ObservesRows (meaning M nextArena names) entry.rows σ) :
+    SavedSlots plan M names identify nextArena nextTables nextClosed := by
+  intro slot entry stored sealed depth σ allowed
+  cases wasClosed : closed slot with
+  | false => exact newSeal slot entry stored wasClosed sealed depth σ allowed
+  | true =>
+    have prior := (keeps slot wasClosed).symm.trans stored
+    exact known.carry prior wasClosed grows (captured slot entry prior wasClosed) allowed
+
+end SavedSlots
+
+/-- The extracted startup establishes the saved-slot invariant before
+the first activation or completion ticket can run. -/
+theorem SavedSlots.of_native_start {S Job Reduce Key Effect Error : Type}
+    {physical : ServiceView S (RuntimeConsume.Work Job NativeAnswer Reduce Key) Effect Error}
+    {pending : S → List (queue.Ticketed (RuntimeConsume.Work Job NativeAnswer Reduce Key))}
+    {first allocated : S → U64} {rows : S → List NativeAnswer}
+    {storage : RuntimeConsume.StorageAt physical pending}
+    (dispatch : RuntimeRootDispatch.Readout storage first allocated rows)
+    (entryOpen : ∀ key, dispatch.subscription.entry.empty key ⦃ table =>
+      dispatch.subscription.closedOf table = false ⦄)
+    {before after : S} {key : rwlog_graph.activation.Demand} {build : Bool}
+    {result : Option Usize × core.result.Result Unit producer.ProducerError}
+    (vacantTables : (dispatch.subscription.tables before).val = [])
+    (vacantDirectory : ∀ prior, dispatch.subscription.mapping (dispatch.subscription.ids before) prior = none)
+    (vacantQueue : storage.entries (storage.storage before) = [])
+    (called : producer.start_query dispatch.subscription.copy dispatch.subscription.entry
+      dispatch.subscription.directory storage.fifo key build
+      (dispatch.subscription.tables before) (dispatch.subscription.ids before)
+      RuntimeStart.initialDebt (storage.storage before) 0#u64 =
+        .ok (result, dispatch.subscription.tables after, dispatch.subscription.ids after,
+          storage.debt after, storage.storage after, allocated after))
+    (plan : DecodedPlan) (M : Interp) (names : Nat → Sym) (identify : Usize → GTerm) (arena : Slice Node) :
+    SavedSlots plan M names identify arena (registryTables dispatch after) (RuntimeSealReadout.bit dispatch after) :=
+  SavedSlots.of_open (RuntimeStart.native_no_closed dispatch entryOpen vacantTables vacantDirectory vacantQueue called)
+
 /-- The selected native leaf call supplies the row buffers on both sides
 of the only retained-row write. -/
 def NativePublication {Work Queue : Type} (construct : rwlog_agenda.delivery.DeliveryWork Work)
@@ -401,6 +493,24 @@ structure SealedRun {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M :
       Observes M names identify (arena (state (tick + 1))) (tables (state (tick + 1))) (demandOf identify table) σ
 
 /-- Exactness established at a seal survives later service and arena growth. -/
+theorem SealedRun.saved_slots {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M : Interp}
+    {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {state : Nat → S} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : S → Slice Node} {tables : S → List TableRead} {closed : S → Usize → Bool}
+    (run : SealedRun (plan := plan) (M := M) service construct fifo state names identify arena tables closed) :
+    ∀ tick, SavedSlots plan M names identify (arena (state tick)) (tables (state tick)) (closed (state tick)) := by
+  intro tick
+  induction tick with
+  | zero => exact SavedSlots.of_open run.openInitially
+  | succ tick earlier =>
+    apply earlier.step (fun target => run.retained.frozen tick target) (run.arenaAppends tick)
+    · exact run.captured tick
+    · intro slot entry stored wasOpen closedNow depth σ admitted
+      exact (observe_selected stored (run.unique (tick + 1) slot entry stored) σ).mpr
+        (run.newSeal tick slot entry wasOpen closedNow stored
+          (fun _ _ sealed read => earlier.saved read sealed) depth σ admitted)
+
 theorem sealed_tables_saved {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M : Interp}
     {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
     {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
@@ -410,25 +520,8 @@ theorem sealed_tables_saved {S Work Effect Error Queue : Type} {plan : DecodedPl
     ∀ tick id table, closed (state tick) id = true → (tables (state tick))[id.val]? = some table →
       Saved (plan := plan) (M := M) (demandOf identify table)
         (fun _ => Observes M names identify (arena (state tick)) (tables (state tick))) := by
-  intro tick
-  induction tick with
-  | zero =>
-    intro id table closedNow _
-    rw [run.openInitially] at closedNow
-    cases closedNow
-  | succ tick earlier =>
-    intro id table closedNow stored
-    cases before : closed (state tick) id with
-    | false =>
-      exact ⟨0, run.newSeal tick id table before closedNow stored earlier⟩
-    | true =>
-      have prior := (run.retained.frozen tick id before).symm.trans stored
-      obtain ⟨_, saved⟩ := earlier id table before prior
-      refine ⟨0, fun depth σ allowed => ?_⟩
-      obtain ⟨row, retained, meaningAt⟩ :=
-        (observe_selected prior (run.unique tick id table prior) σ).mpr (saved depth σ allowed)
-      exact ⟨id.val, table, stored, rfl, row, retained,
-        (meaning_stable (run.arenaAppends tick) (run.captured tick id table prior before row retained) σ).mp meaningAt⟩
+  intro tick id table sealed stored
+  exact (run.saved_slots tick).saved stored sealed
 
 /-- A controller reading that sealed slot within a dispatch inherits the
 boundary's saved relation in its own arena snapshot. -/

@@ -705,7 +705,7 @@ private theorem PublicationAgendaReadout.commit_agenda
     · exact ⟨[row], appended.symm⟩
   · rw [otherRows target]
 
-private theorem PublicationAgendaReadout.handled
+theorem PublicationAgendaReadout.handled
     (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
     {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
     {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
