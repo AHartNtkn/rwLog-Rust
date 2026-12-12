@@ -72,6 +72,15 @@ execution, the publication receipt shows that a drained producer retains
 the meaning of each submitted candidate. That result applies to the
 root's copied members even when its final report leaves other work queued.
 
+`RuntimeCompletion.check_table_spec` verifies the native closure check
+from the first read of the table through the root observation, local
+probe, and ordinary seal or component request. A ready ordinary table
+reaches the native seal callback. `RuntimeLocalDrain.accounted_work_drains`
+connects the FIFO to the producer's outstanding count when its inputs
+have stopped submitting work and its queued jobs spawn only strictly
+smaller work for that producer. Applying this result to the live host
+requires a rank and successor proof for each remaining job.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion

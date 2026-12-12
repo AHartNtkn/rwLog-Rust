@@ -1,5 +1,14 @@
 import RwLogVerified
 
+/-- info: 'RwLogVerified.RuntimeCompletion.check_table_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.check_table_spec
+
+/-- info: 'RwLogVerified.RuntimeCompletion.check_table_seals_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.check_table_seals_ready
+
+/-- info: 'RwLogVerified.RuntimeLocalDrain.accounted_work_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.accounted_work_drains
+
 /-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
 

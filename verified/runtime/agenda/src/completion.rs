@@ -58,6 +58,54 @@ pub fn resolve_probe(
     }
 }
 
+pub struct LocalProbe {
+    pub closed: bool,
+    pub empty: bool,
+    pub original: usize,
+    pub retained: usize,
+}
+
+pub trait TableClosure<Error> {
+    fn sealed(&self, table: usize) -> Result<bool, Error>;
+    fn observe_root(&mut self, table: usize) -> Result<bool, Error>;
+    fn row_work(&self, table: usize) -> usize;
+    fn local_probe(&self, table: usize) -> Result<Option<LocalProbe>, Error>;
+    fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), Error>;
+    fn inputs(&self, table: usize) -> Result<(bool, InputProgress, InputProgress), Error>;
+    fn seal(&mut self, table: usize) -> Result<(), Error>;
+    fn request_component(&mut self, table: usize) -> Result<(), Error>;
+}
+
+/// Service a closure check after a producer, reader, or source seal changes
+/// the table's readiness.
+pub fn check_table<Host: TableClosure<Error>, Error>(
+    host: &mut Host,
+    table: usize,
+) -> Result<(), Error> {
+    if host.sealed(table)? || host.observe_root(table)? {
+        return Ok(());
+    }
+    let pending = host.row_work(table);
+    if pending != 0 {
+        return Ok(());
+    }
+    if let Some(probe) = host.local_probe(table)? {
+        if let Some(instruction) =
+            resolve_probe(probe.closed, probe.empty, probe.original, probe.retained)
+        {
+            host.resume_activation(table, instruction)?;
+        }
+    } else {
+        let (join, left, right) = host.inputs(table)?;
+        if can_close(pending, join, left, right) {
+            host.seal(table)?;
+        } else {
+            host.request_component(table)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub enum RootPhase {
     Build,

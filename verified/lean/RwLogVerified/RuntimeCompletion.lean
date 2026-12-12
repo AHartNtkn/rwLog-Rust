@@ -52,6 +52,254 @@ theorem can_close_spec (pending : Usize) (join : Bool) (left right : InputProgre
     have active : pending.val ≠ 0 := by scalar_tac
     simp [Ready, active, WP.spec_ok]
 
+structure ClosureView (S Error : Type) where
+  sealed : S → Usize → core.result.Result Bool Error
+  observeRoot : S → Usize → core.result.Result Bool Error → S → Prop
+  pending : S → Usize → Usize
+  localProbe : S → Usize → core.result.Result (Option completion.LocalProbe) Error
+  inputs : S → Usize → core.result.Result (Bool × InputProgress × InputProgress) Error
+  resume : S → Usize → Usize → core.result.Result Unit Error → S → Prop
+  sealTable : S → Usize → core.result.Result Unit Error → S → Prop
+  component : S → Usize → core.result.Result Unit Error → S → Prop
+
+/-- The host reads one table and records each effect against the physical state
+that performed it, including failures reported by mutating callbacks. -/
+structure ClosureLaws {S Error : Type} (host : completion.TableClosure S Error)
+    (view : ClosureView S Error) (valid : S → Prop) : Prop where
+  sealed : ∀ state table, valid state → host.sealed state table ⦃ seen => seen = view.sealed state table ⦄
+  observeRoot : ∀ state table, valid state → host.observe_root state table ⦃ (seen, after) =>
+    valid after ∧ view.observeRoot state table seen after ⦄
+  pending : ∀ state table, valid state → host.row_work state table ⦃ count => count = view.pending state table ⦄
+  localProbe : ∀ state table, valid state → host.local_probe state table ⦃ seen => seen = view.localProbe state table ⦄
+  inputs : ∀ state table, valid state → host.inputs state table ⦃ seen => seen = view.inputs state table ⦄
+  resume : ∀ state table instruction, valid state → host.resume_activation state table instruction ⦃ (result, after) =>
+    valid after ∧ view.resume state table instruction result after ⦄
+  sealTable : ∀ state table, valid state → host.«seal» state table ⦃ (result, after) =>
+    valid after ∧ view.sealTable state table result after ⦄
+  component : ∀ state table, valid state → host.request_component state table ⦃ (result, after) =>
+    valid after ∧ view.component state table result after ⦄
+
+def ProbeSelection (probe : completion.LocalProbe) : Option Usize → Prop
+  | none => probe.closed = false
+  | some instruction => probe.closed = true ∧
+      instruction = if probe.empty then probe.retained else probe.original
+
+private theorem probe_selection_spec (probe : completion.LocalProbe) :
+    completion.resolve_probe probe.closed probe.empty probe.original probe.retained ⦃ choice =>
+      ProbeSelection probe choice ⦄ := by
+  unfold completion.resolve_probe
+  cases closed : probe.closed <;> cases empty : probe.empty <;>
+    simp [closed, empty, ProbeSelection, WP.spec_ok]
+
+/-- The locally owned closure decision after the root observer leaves the
+table to its usual row work, probe, and registered inputs. -/
+inductive LocalClosureStep {S Error : Type} (view : ClosureView S Error)
+    (state : S) (table : Usize) : core.result.Result Unit Error → S → Prop where
+  | pending : (view.pending state table).val ≠ 0 → LocalClosureStep view state table (.Ok ()) state
+  | probeFailed {error} :
+      (view.pending state table).val = 0 → view.localProbe state table = .Err error →
+      LocalClosureStep view state table (.Err error) state
+  | probeWait {probe} :
+      (view.pending state table).val = 0 → view.localProbe state table = .Ok (some probe) →
+      ProbeSelection probe none → LocalClosureStep view state table (.Ok ()) state
+  | resume {probe instruction result after} :
+      (view.pending state table).val = 0 → view.localProbe state table = .Ok (some probe) →
+      ProbeSelection probe (some instruction) → view.resume state table instruction result after →
+      LocalClosureStep view state table result after
+  | inputsFailed {error} :
+      (view.pending state table).val = 0 → view.localProbe state table = .Ok none →
+      view.inputs state table = .Err error → LocalClosureStep view state table (.Err error) state
+  | sealedReady {join left right result after} :
+      view.localProbe state table = .Ok none → view.inputs state table = .Ok (join, left, right) →
+      Ready (view.pending state table).val join left right → view.sealTable state table result after →
+      LocalClosureStep view state table result after
+  | component {join left right result after} :
+      (view.pending state table).val = 0 → view.localProbe state table = .Ok none →
+      view.inputs state table = .Ok (join, left, right) → ¬ Ready (view.pending state table).val join left right →
+      view.component state table result after → LocalClosureStep view state table result after
+
+inductive ClosureStep {S Error : Type} (view : ClosureView S Error) (state : S) (table : Usize) :
+    core.result.Result Unit Error → S → Prop where
+  | sealedFailed {error} : view.sealed state table = .Err error → ClosureStep view state table (.Err error) state
+  | alreadySealed : view.sealed state table = .Ok true → ClosureStep view state table (.Ok ()) state
+  | rootFailed {error after} :
+      view.sealed state table = .Ok false → view.observeRoot state table (.Err error) after →
+      ClosureStep view state table (.Err error) after
+  | rootOwns {after} :
+      view.sealed state table = .Ok false → view.observeRoot state table (.Ok true) after →
+      ClosureStep view state table (.Ok ()) after
+  | localCheck {observed result after} :
+      view.sealed state table = .Ok false → view.observeRoot state table (.Ok false) observed →
+      LocalClosureStep view observed table result after → ClosureStep view state table result after
+
+private theorem closure_effect_spec {S Error : Type} (seen : core.result.Result Unit Error) (state : S)
+    (post : core.result.Result Unit Error × S → Prop) (step : post (seen, state)) :
+    (do
+      let flow ← core.result.Result.Insts.CoreOpsTry.branch seen
+      match flow with
+      | .Continue _ => ok (core.result.Result.Ok (), state)
+      | .Break residual =>
+        let error ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+        ok (error, state)) ⦃ post ⦄ := by
+  cases seen with
+  | Err error =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+    exact step
+  | Ok value =>
+    cases value
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, WP.spec_ok]
+    exact step
+
+/-- The production closure check only seals through the local Ready decision
+or the root observer's own controller. Every other branch retains its own
+record of the reads and effects that caused it to wait, resume, or request work. -/
+theorem check_table_spec {S Error : Type} {host : completion.TableClosure S Error}
+    {view : ClosureView S Error} {valid : S → Prop} (laws : ClosureLaws host view valid)
+    (state : S) (table : Usize) (ready : valid state) :
+    completion.check_table host state table ⦃ (result, after) =>
+      valid after ∧ ClosureStep view state table result after ⦄ := by
+  unfold completion.check_table
+  refine WP.spec_bind (laws.sealed state table ready) ?_
+  intro prior readPrior
+  change Std.bind _ _ ⦃ _ => _ ⦄
+  cases prior with
+  | Err error =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+    exact ⟨ready, .sealedFailed readPrior.symm⟩
+  | Ok sealed =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    cases sealed with
+    | true => exact (WP.spec_ok _).mpr ⟨ready, .alreadySealed readPrior.symm⟩
+    | false =>
+      simp only [Bool.false_eq_true, ite_false]
+      refine WP.spec_bind (laws.observeRoot state table ready) ?_
+      rintro ⟨rootChoice, observed⟩ ⟨observedValid, rootObserved⟩
+      change Std.bind _ _ ⦃ _ => _ ⦄
+      cases rootChoice with
+      | Err error =>
+        simp only [Std.bind_ok,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+        exact ⟨observedValid, .rootFailed readPrior.symm rootObserved⟩
+      | Ok owned =>
+        simp only [Std.bind_ok]
+        cases owned with
+        | true => exact (WP.spec_ok _).mpr ⟨observedValid, .rootOwns readPrior.symm rootObserved⟩
+        | false =>
+          simp only [Bool.false_eq_true, ite_false]
+          step with laws.pending observed table observedValid as ⟨pending, readsPending⟩
+          split
+          · have busy : (view.pending observed table).val ≠ 0 := by scalar_tac
+            exact (WP.spec_ok _).mpr ⟨observedValid, .localCheck readPrior.symm rootObserved (.pending busy)⟩
+          · have idle : (view.pending observed table).val = 0 := by scalar_tac
+            refine WP.spec_bind (laws.localProbe observed table observedValid) ?_
+            intro probe readProbe
+            change Std.bind _ _ ⦃ _ => _ ⦄
+            cases probe with
+            | Err error =>
+              simp only [Std.bind_ok,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+              exact
+                ⟨observedValid, .localCheck readPrior.symm rootObserved (.probeFailed idle readProbe.symm)⟩
+            | Ok found =>
+              simp only [Std.bind_ok]
+              cases found with
+              | some probe =>
+                step with probe_selection_spec probe as ⟨instruction, selection⟩
+                cases instruction with
+                | none =>
+                  exact (WP.spec_ok _).mpr
+                    ⟨observedValid, .localCheck readPrior.symm rootObserved (.probeWait idle readProbe.symm selection)⟩
+                | some selected =>
+                  refine WP.spec_bind (laws.resume observed table selected observedValid) ?_
+                  rintro ⟨result, after⟩ ⟨afterValid, resumed⟩
+                  change Std.bind _ _ ⦃ _ => _ ⦄
+                  refine closure_effect_spec result after _ ?_
+                  exact ⟨afterValid, .localCheck readPrior.symm rootObserved (.resume idle readProbe.symm selection resumed)⟩
+              | none =>
+                refine WP.spec_bind (laws.inputs observed table observedValid) ?_
+                intro inputs readInputs
+                change Std.bind _ _ ⦃ _ => _ ⦄
+                cases inputs with
+                | Err error =>
+                  simp only [Std.bind_ok,
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                    core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+                  exact
+                    ⟨observedValid, .localCheck readPrior.symm rootObserved (.inputsFailed idle readProbe.symm readInputs.symm)⟩
+                | Ok values =>
+                  simp only [Std.bind_ok]
+                  obtain ⟨join, left, right⟩ := values
+                  step with can_close_spec pending join left right as ⟨closing, condition⟩
+                  cases closing with
+                  | true =>
+                    have exactReady : Ready (view.pending observed table).val join left right := by
+                      rw [← readsPending]
+                      exact condition.mp rfl
+                    simp only [ite_true]
+                    refine WP.spec_bind (laws.sealTable observed table observedValid) ?_
+                    rintro ⟨result, after⟩ ⟨afterValid, sealedAt⟩
+                    change Std.bind _ _ ⦃ _ => _ ⦄
+                    refine closure_effect_spec result after _ ?_
+                    exact ⟨afterValid,
+                      .localCheck readPrior.symm rootObserved (.sealedReady readProbe.symm readInputs.symm exactReady sealedAt)⟩
+                  | false =>
+                    have unready : ¬ Ready (view.pending observed table).val join left right := by
+                      rw [← readsPending]
+                      exact fun h => Bool.noConfusion (condition.mpr h)
+                    simp only [Bool.false_eq_true, ite_false]
+                    refine WP.spec_bind (laws.component observed table observedValid) ?_
+                    rintro ⟨result, after⟩ ⟨afterValid, requested⟩
+                    change Std.bind _ _ ⦃ _ => _ ⦄
+                    refine closure_effect_spec result after _ ?_
+                    exact ⟨afterValid, .localCheck readPrior.symm rootObserved
+                      (.component idle readProbe.symm readInputs.symm unready requested)⟩
+
+/-- For an open ordinary table whose root observer leaves a Ready local
+frontier, the native check invokes the table's seal callback. -/
+theorem check_table_seals_ready {S Error : Type} {host : completion.TableClosure S Error}
+    {view : ClosureView S Error} {valid : S → Prop} (laws : ClosureLaws host view valid)
+    (state : S) (table : Usize) (validState : valid state)
+    (unsealed : view.sealed state table = .Ok false)
+    (unhandled : ∀ choice observed, view.observeRoot state table choice observed → choice = .Ok false)
+    (localReady : ∀ observed, view.observeRoot state table (.Ok false) observed →
+      view.localProbe observed table = .Ok none ∧
+        ∃ join left right, view.inputs observed table = .Ok (join, left, right) ∧
+          Ready (view.pending observed table).val join left right) :
+    completion.check_table host state table ⦃ (result, after) =>
+      valid after ∧ ∃ observed, view.observeRoot state table (.Ok false) observed ∧
+        view.sealTable observed table result after ⦄ := by
+  refine WP.spec_mono (check_table_spec laws state table validState) ?_
+  rintro ⟨result, after⟩ ⟨kept, decision⟩
+  refine ⟨kept, ?_⟩
+  cases decision with
+  | sealedFailed read => simp [unsealed] at read
+  | alreadySealed read => simp [unsealed] at read
+  | rootFailed _ report => cases unhandled _ _ report
+  | rootOwns _ report => cases unhandled _ _ report
+  | @localCheck observed result after _ reported decision =>
+    obtain ⟨noProbe, join, left, right, atInputs, closeReady⟩ := localReady observed reported
+    refine ⟨observed, reported, ?_⟩
+    cases decision with
+    | pending busy => exact False.elim (busy closeReady.1)
+    | probeFailed _ read => simp [noProbe] at read
+    | probeWait _ read _ => simp [noProbe] at read
+    | resume _ read _ _ => simp [noProbe] at read
+    | inputsFailed _ _ read => simp [atInputs] at read
+    | sealedReady _ _ _ effect => exact effect
+    | component _ _ read notReady _ =>
+      have same := core.result.Result.Ok.inj (read.symm.trans atInputs)
+      injection same with sameJoin sameInputs
+      injection sameInputs with sameLeft sameRight
+      subst_vars
+      exact False.elim (notReady closeReady)
+
 /-- Observations of a sealed producer are exact. A drained reader has
 applied its whole retained prefix to its own input of the row operation. -/
 structure InputAt {A : Type} (expected delivered : Set A) (progress : InputProgress) : Prop where

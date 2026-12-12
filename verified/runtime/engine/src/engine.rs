@@ -5,9 +5,10 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
-    begin_component, build_root, can_close, component_input_ready, copy_root, input_progress,
-    observe_root, query_lifecycle, resolve_probe, service_component, ComponentError,
-    ComponentGraph, ComponentProbe, InputProgress, ProbeResult, RootCompletion, RootPhase,
+    begin_component, build_root, check_table, component_input_ready, copy_root, input_progress,
+    observe_root, query_lifecycle, service_component, ComponentError, ComponentGraph,
+    ComponentProbe, InputProgress, LocalProbe, ProbeResult, RootCompletion, RootPhase,
+    TableClosure,
 };
 use rwlog_agenda::delivery::{
     close_notice, consume_payload, register_active, relay, service_wake, Arrival, Consumer,
@@ -611,6 +612,85 @@ impl RelaySink<Arc<Answer>, EngineError> for Engine {
     }
 }
 
+impl TableClosure<EngineError> for Engine {
+    fn sealed(&self, table: usize) -> Result<bool, EngineError> {
+        Ok(self
+            .tables
+            .get(table)
+            .ok_or(EngineError::InvalidTask)?
+            .closed)
+    }
+
+    fn observe_root(&mut self, table: usize) -> Result<bool, EngineError> {
+        if self.root == Some(table) {
+            self.observe_completion(table)
+        } else {
+            Ok(false)
+        }
+    }
+
+    fn row_work(&self, table: usize) -> usize {
+        self.rows_pending(table)
+    }
+
+    fn local_probe(&self, table: usize) -> Result<Option<LocalProbe>, EngineError> {
+        let table = &self.tables[table];
+        let Inputs::Probe {
+            input,
+            without_calls,
+        } = table.inputs
+        else {
+            return Ok(None);
+        };
+        let source = self
+            .tables
+            .get(input.source)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(Some(LocalProbe {
+            closed: source.closed,
+            empty: source.rows.is_empty(),
+            original: table.demand.instruction,
+            retained: without_calls,
+        }))
+    }
+
+    fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), EngineError> {
+        self.enqueue(TaskTag::ResumeActivation {
+            node: table,
+            instruction,
+        })?;
+        self.tables[table].inputs = Inputs::Independent;
+        Ok(())
+    }
+
+    fn inputs(&self, table: usize) -> Result<(bool, InputProgress, InputProgress), EngineError> {
+        let table = &self.tables[table];
+        let [left, right] = table.inputs.readers();
+        let join = matches!(table.inputs, Inputs::Join(_));
+        Ok((join, self.read_progress(left)?, self.read_progress(right)?))
+    }
+
+    fn seal(&mut self, table: usize) -> Result<(), EngineError> {
+        self.seal_table(table)
+    }
+
+    fn request_component(&mut self, table: usize) -> Result<(), EngineError> {
+        let source = &self.tables[table];
+        if !source.closure_requested && self.quiet_sources(source.inputs)?.is_some() {
+            self.closure_waiting
+                .try_reserve(1)
+                .map_err(|_| EngineError::Capacity)?;
+            if !self.closure_scheduled {
+                self.enqueue(TaskTag::Closure)?;
+                self.closure_scheduled = true;
+            }
+            self.closure_waiting.push_back(table);
+            self.tables[table].closure_requested = true;
+        }
+        Ok(())
+    }
+}
+
 impl RootCompletion<EngineError> for Engine {
     fn source_progress(&self, source: usize) -> Result<(bool, usize), EngineError> {
         let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
@@ -891,56 +971,7 @@ impl Engine {
     }
 
     fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
-        let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-        if table.closed {
-            return Ok(());
-        }
-        if self.root == Some(node) && self.observe_completion(node)? {
-            return Ok(());
-        }
-        let table = &self.tables[node];
-        if table.row_work != 0 {
-            return Ok(());
-        }
-        if let Inputs::Probe {
-            input,
-            without_calls,
-        } = table.inputs
-        {
-            let source = self
-                .tables
-                .get(input.source)
-                .ok_or(EngineError::InvalidTask)?;
-            if let Some(instruction) = resolve_probe(
-                source.closed,
-                source.rows.is_empty(),
-                table.demand.instruction,
-                without_calls,
-            ) {
-                self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
-                self.tables[node].inputs = Inputs::Independent;
-            }
-            return Ok(());
-        }
-        let [left, right] = table.inputs.readers();
-        let join = matches!(table.inputs, Inputs::Join(_));
-        let left = self.read_progress(left)?;
-        let right = self.read_progress(right)?;
-        if can_close(table.row_work, join, left, right) {
-            return self.seal_table(node);
-        }
-        if !table.closure_requested && self.quiet_sources(table.inputs)?.is_some() {
-            self.closure_waiting
-                .try_reserve(1)
-                .map_err(|_| EngineError::Capacity)?;
-            if !self.closure_scheduled {
-                self.enqueue(TaskTag::Closure)?;
-                self.closure_scheduled = true;
-            }
-            self.closure_waiting.push_back(node);
-            self.tables[node].closure_requested = true;
-        }
-        Ok(())
+        check_table(self, node)
     }
 
     fn observe_completion(&mut self, node: usize) -> Result<bool, EngineError> {
