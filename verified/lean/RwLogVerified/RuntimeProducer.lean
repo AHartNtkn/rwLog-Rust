@@ -236,6 +236,37 @@ theorem service_appends {S Work Effect Error Row : Type}
   obtain ⟨⟨workAdded, agendaAt⟩, ⟨rowsAdded, rowsAt⟩⟩ := framed
   exact ⟨safe, ⟨workAdded, agendaAt.symm⟩, ⟨rowsAdded, rowsAt.symm⟩⟩
 
+/-- When an owned dispatch leaves zero work, its closure check ran with a
+retired count of zero. The closure callbacks can queue work but do not
+retire any of it. -/
+theorem ServiceStep.checks_idle {S Work Effect Error : Type}
+    {view : ServiceView S Work Effect Error} {state after : S} {work : Work}
+    {invalid : Error} {result : core.result.Result Effect Error} {target : Usize}
+    (receipt : ServiceStep view state work invalid result after)
+    (healthy : ∃ effect, result = .Ok effect) (owned : view.owner work = some target)
+    (idle : view.outstanding after target = some 0#usize)
+    (countGrows : ∀ retired last count next,
+      view.outstanding retired target = some count → view.checked retired target (.Ok ()) last →
+      view.outstanding last target = some next → count.val ≤ next.val) :
+    ∃ retired, view.outstanding retired target = some 0#usize ∧
+      view.checked retired target (.Ok ()) after := by
+  obtain ⟨event, succeeded⟩ := healthy
+  cases receipt with
+  | dispatchFailed _ | missingOwner _ _ _ | underflow _ _ _ _ => cases succeeded
+  | unowned notOurs _ => simp [owned] at notOurs
+  | @retired effect dispatched owner previous remaining retired checked after owns _ _ _ _ update ran =>
+    have same : owner = target := Option.some.inj (owns.symm.trans owned)
+    subst owner
+    have before : view.outstanding retired target = some remaining := by
+      rw [update target, ite_eq_left rfl]
+    cases checked with
+    | Err _ => cases succeeded
+    | Ok status =>
+      cases status
+      have empty := countGrows retired after remaining 0#usize before ran idle
+      have zero : remaining = 0#usize := UScalar.eq_of_val_eq (by scalar_tac)
+      exact ⟨retired, zero ▸ before, ran⟩
+
 def queuedFor {T : Type} (owns : T → Option Usize) (table : Usize)
     (waiting : List (queue.Ticketed T)) : Nat :=
   waiting.countP fun ticket => owns ticket.work == some table

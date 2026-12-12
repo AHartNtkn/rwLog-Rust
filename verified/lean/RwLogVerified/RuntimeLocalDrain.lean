@@ -169,4 +169,53 @@ theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (targe
       · exact foreign
       · exact quiet entry (next.symm ▸ List.mem_append_left added later)
 
+/-- A ready ordinary producer with outstanding work reaches its physical
+seal through the closure callback of its final owned dispatch. -/
+theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
+    [Preorder Rank] [WellFoundedLT Rank]
+    (service : RuntimeProducer.ServiceView State Work Effect Error)
+    (closure : RuntimeCompletion.ClosureView State Error)
+    (state : Nat → State) (target : Usize)
+    (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
+    (fifo : Continues pending offered) (rank : Work → Rank)
+    (successors : ∀ tick job rest added,
+      offered tick = some job → pending tick = job :: rest → pending (tick + 1) = rest ++ added →
+      ∀ next ∈ added, service.owner next.work = some target →
+        service.owner job.work = some target ∧ rank next.work < rank job.work)
+    (rowWork : Nat → Usize)
+    (accounted : ∀ tick, (rowWork tick).val =
+      RuntimeProducer.Owed service.owner target (pending tick) none)
+    (count : ∀ tick, service.outstanding (state tick) target = some (rowWork tick))
+    (dispatched : ∀ tick job, offered tick = some job →
+      ∃ invalid event, RuntimeProducer.ServiceStep service (state tick) job.work invalid
+        (.Ok event) (state (tick + 1)))
+    (countGrows : ∀ retired last previous next,
+      service.outstanding retired target = some previous → service.checked retired target (.Ok ()) last →
+      service.outstanding last target = some next → previous.val ≤ next.val)
+    (checked : ∀ retired last, service.checked retired target (.Ok ()) last →
+      RuntimeCompletion.ClosureStep closure retired target (.Ok ()) last)
+    (ready : ∀ retired last, service.outstanding retired target = some 0#usize →
+      service.checked retired target (.Ok ()) last →
+      closure.sealed retired target = .Ok false ∧
+      (∀ choice observed, closure.observeRoot retired target choice observed → choice = .Ok false) ∧
+      ∀ observed, closure.observeRoot retired target (.Ok false) observed →
+        closure.localProbe observed target = .Ok none ∧
+        ∃ join left right, closure.inputs observed target = .Ok (join, left, right) ∧
+          RuntimeCompletion.Ready (closure.pending observed target).val join left right)
+    (sealed : ∀ before after, closure.sealTable before target (.Ok ()) after →
+      closure.sealed after target = .Ok true)
+    (start : Nat) (busy : (rowWork start).val ≠ 0) :
+    ∃ final, start < final ∧ closure.sealed (state final) target = .Ok true := by
+  have settles := accounted_work_drains service.owner target rank pending offered fifo
+    successors rowWork accounted start
+  obtain ⟨tick, job, since, served, owns, zero⟩ :=
+    last_owned_dispatch service.owner target pending offered fifo rowWork accounted busy settles
+  obtain ⟨invalid, event, actual⟩ := dispatched tick job served
+  have idle : service.outstanding (state (tick + 1)) target = some 0#usize := by
+    rw [count, UScalar.eq_of_val_eq (show (rowWork (tick + 1)).val = (0#usize : Usize).val from zero)]
+  obtain ⟨retired, retiredIdle, reported⟩ := actual.checks_idle ⟨event, rfl⟩ owns idle countGrows
+  obtain ⟨openTable, ordinary, localReady⟩ := ready retired _ retiredIdle reported
+  obtain ⟨observed, _, closed⟩ := (checked retired _ reported).seals_ready openTable ordinary localReady
+  exact ⟨tick + 1, by omega, sealed observed _ closed⟩
+
 end RwLogVerified.RuntimeLocalDrain

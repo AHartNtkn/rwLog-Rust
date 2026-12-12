@@ -232,16 +232,15 @@ theorem NoticeRun.checks_retained_reader {Work : Type}
   exact finish (remaining next) start next rfl sealed pending inside.1 inside.2.2 registered
 
 structure CopyRun {State Work : Type} (view : Effects State)
-    (state : Nat → State) (phase : State → RootPhase) (root : Usize)
+    (state running : Nat → State) (phase : State → RootPhase) (root : Usize)
     (waiting : Nat → List Work) (offered : Nat → Option Work) (copy : Work) : Prop where
   fifo : Continues waiting offered
   frame : ∀ tick source index limit, phase (state tick) = .Copy source index limit →
     offered tick ≠ some copy → phase (state (tick + 1)) = .Copy source index limit
   service : ∀ tick source index limit, phase (state tick) = .Copy source index limit →
     offered tick = some copy →
-    CopiedAt view (state tick) root source index limit (phase (state (tick + 1))) (state (tick + 1))
-  queued : ∀ tick published, view.scheduleCopy published root (state (tick + 1)) →
-    copy ∈ waiting (tick + 1)
+    ∃ dispatched, CopiedAt view (running tick) root source index limit (phase (state (tick + 1))) dispatched ∧
+      ∀ published, view.scheduleCopy published root dispatched → copy ∈ waiting (tick + 1)
 
 def PrefixSubmitted {State : Type} (view : Effects State) (state : Nat → State)
     (root source first limit : Usize) (start drained : Nat) : Prop :=
@@ -252,17 +251,19 @@ def PrefixSubmitted {State : Type} (view : Effects State) (state : Nat → State
 /-- Copy service reaches the drain phase after every member of the captured
 prefix has been submitted to the existing publication path. -/
 theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
-    {state : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
     {waiting : Nat → List Work} {offered : Nat → Option Work} {copy : Work}
-    (run : CopyRun view state phase root waiting offered copy) {start : Nat} {source index limit : Usize}
+    (run : CopyRun view state running phase root waiting offered copy) {start : Nat} {source index limit : Usize}
     (copying : phase (state start) = .Copy source index limit) (queued : copy ∈ waiting start) :
     ∃ drained, start < drained ∧ phase (state drained) = .Drain ∧
-      PrefixSubmitted view state root source index limit start drained := by
+      offered (drained - 1) = some copy ∧
+      PrefixSubmitted view running root source index limit start drained := by
   let remaining (index : Usize) := limit.val - index.val
   have finish (fuel : Nat) : ∀ start index, remaining index = fuel →
       phase (state start) = .Copy source index limit → copy ∈ waiting start →
       ∃ drained, start < drained ∧ phase (state drained) = .Drain ∧
-        PrefixSubmitted view state root source index limit start drained := by
+        offered (drained - 1) = some copy ∧
+        PrefixSubmitted view running root source index limit start drained := by
     induction fuel using Nat.strong_induction_on with
     | h fuel smaller =>
       intro start index amount copying queued
@@ -276,7 +277,8 @@ theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
         | succ n ih =>
           simpa only [Nat.add_assoc] using run.frame (start + n) source index limit
             (ih (by omega)) (first n (by omega))
-      have service := run.service tick source index limit (frozen offset (Nat.le_refl _)) served
+      obtain ⟨dispatched, service, nextQueued⟩ :=
+        run.service tick source index limit (frozen offset (Nat.le_refl _)) served
       by_cases inside : index.val < limit.val
       · simp only [CopiedAt, inside, ↓reduceIte] at service
         obtain ⟨published, wrote, continued⟩ := service
@@ -286,9 +288,9 @@ theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
           have reduced : remaining after < fuel := by
             dsimp [remaining] at amount ⊢
             omega
-          obtain ⟨drained, endAt, completed, copied⟩ := smaller _ reduced (tick + 1) after rfl
-            nextPhase (run.queued tick published schedule)
-          refine ⟨drained, by omega, completed, fun row needed atLimit => ?_⟩
+          obtain ⟨drained, endAt, completed, lastCopy, copied⟩ := smaller _ reduced (tick + 1) after rfl
+            nextPhase (nextQueued published schedule)
+          refine ⟨drained, by omega, completed, lastCopy, fun row needed atLimit => ?_⟩
           by_cases equal : row.val = index.val
           · have same := UScalar.eq_of_val_eq equal
             subst row
@@ -296,13 +298,14 @@ theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
           · obtain ⟨time, visited, during, submitted⟩ := copied row (by omega) atLimit
             exact ⟨time, by omega, during, submitted⟩
         · simp only [more, ↓reduceIte] at continued
-          refine ⟨tick + 1, by omega, continued.1, fun row needed atLimit => ?_⟩
+          refine ⟨tick + 1, by omega, continued.1, by simpa [tick] using served, fun row needed atLimit => ?_⟩
           have equal : row.val = index.val := by omega
           have same := UScalar.eq_of_val_eq equal
           subst row
           exact ⟨tick, later, by omega, published, wrote⟩
       · simp only [CopiedAt, inside, ↓reduceIte] at service
-        exact ⟨tick + 1, by omega, service.1, fun row needed atLimit => by omega⟩
+        exact ⟨tick + 1, by omega, service.1, by simpa [tick] using served,
+          fun row needed atLimit => by omega⟩
   exact finish (remaining index) start index rfl copying queued
 
 private theorem first_check_preserves_phase {State : Type} {state : Nat → State}

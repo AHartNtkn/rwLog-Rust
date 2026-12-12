@@ -24,6 +24,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLocalDrain.last_owned_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.last_owned_dispatch
 
+/-- info: 'RwLogVerified.RuntimeLocalDrain.ready_producer_drains_to_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.ready_producer_drains_to_seal
+
 /-- info: 'RwLogVerified.Runtime.Guard.step_work_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.step_work_decreases
 

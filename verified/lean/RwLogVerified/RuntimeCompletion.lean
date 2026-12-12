@@ -263,21 +263,17 @@ theorem check_table_spec {S Error : Type} {host : completion.TableClosure S Erro
 
 /-- For an open ordinary table whose root observer leaves a Ready local
 frontier, the native check invokes the table's seal callback. -/
-theorem check_table_seals_ready {S Error : Type} {host : completion.TableClosure S Error}
-    {view : ClosureView S Error} {valid : S → Prop} (laws : ClosureLaws host view valid)
-    (state : S) (table : Usize) (validState : valid state)
+theorem ClosureStep.seals_ready {S Error : Type} {view : ClosureView S Error}
+    {state after : S} {table : Usize} {result : core.result.Result Unit Error}
+    (decision : ClosureStep view state table result after)
     (unsealed : view.sealed state table = .Ok false)
     (unhandled : ∀ choice observed, view.observeRoot state table choice observed → choice = .Ok false)
     (localReady : ∀ observed, view.observeRoot state table (.Ok false) observed →
       view.localProbe observed table = .Ok none ∧
         ∃ join left right, view.inputs observed table = .Ok (join, left, right) ∧
           Ready (view.pending observed table).val join left right) :
-    completion.check_table host state table ⦃ (result, after) =>
-      valid after ∧ ∃ observed, view.observeRoot state table (.Ok false) observed ∧
-        view.sealTable observed table result after ⦄ := by
-  refine WP.spec_mono (check_table_spec laws state table validState) ?_
-  rintro ⟨result, after⟩ ⟨kept, decision⟩
-  refine ⟨kept, ?_⟩
+    ∃ observed, view.observeRoot state table (.Ok false) observed ∧
+      view.sealTable observed table result after := by
   cases decision with
   | sealedFailed read => simp [unsealed] at read
   | alreadySealed read => simp [unsealed] at read
@@ -299,6 +295,22 @@ theorem check_table_seals_ready {S Error : Type} {host : completion.TableClosure
       injection sameInputs with sameLeft sameRight
       subst_vars
       exact False.elim (notReady closeReady)
+
+theorem check_table_seals_ready {S Error : Type} {host : completion.TableClosure S Error}
+    {view : ClosureView S Error} {valid : S → Prop} (laws : ClosureLaws host view valid)
+    (state : S) (table : Usize) (validState : valid state)
+    (unsealed : view.sealed state table = .Ok false)
+    (unhandled : ∀ choice observed, view.observeRoot state table choice observed → choice = .Ok false)
+    (localReady : ∀ observed, view.observeRoot state table (.Ok false) observed →
+      view.localProbe observed table = .Ok none ∧
+        ∃ join left right, view.inputs observed table = .Ok (join, left, right) ∧
+          Ready (view.pending observed table).val join left right) :
+    completion.check_table host state table ⦃ (result, after) =>
+      valid after ∧ ∃ observed, view.observeRoot state table (.Ok false) observed ∧
+        view.sealTable observed table result after ⦄ := by
+  refine WP.spec_mono (check_table_spec laws state table validState) ?_
+  rintro ⟨result, after⟩ ⟨kept, decision⟩
+  exact ⟨kept, decision.seals_ready unsealed unhandled localReady⟩
 
 /-- Observations of a sealed producer are exact. A drained reader has
 applied its whole retained prefix to its own input of the row operation. -/

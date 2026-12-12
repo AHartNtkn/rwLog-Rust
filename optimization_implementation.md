@@ -62,6 +62,9 @@ these callback effects to the public credit pump. Under continued FIFO
 service, the copy controller submits every member of its captured prefix
 before entering the drain phase. Settling those publications supplies the
 retained observation required by the status proof.
+The copy proof reads the state after the ticket is offered and records
+the controller's intermediate result before retirement and closure.
+It identifies the exact final copy dispatch, including an empty prefix.
 
 `GraphCompletionLayers.step_described_spec` carries the exact native tape
 and layer depth across repeated build credits. A reference-final layer
@@ -93,6 +96,9 @@ smaller work for that producer. Applying this result to the live host
 requires a rank and successor proof for each remaining job.
 When the count starts positive, the first zero follows a dispatch owned
 by that producer, which checks closure after retiring its running charge.
+`RuntimeLocalDrain.ready_producer_drains_to_seal` connects that check to
+the physical seal when the ordinary table has drained inputs, the host
+work ranks decrease, and no further input creates work for the table.
 
 The native ground-state traversal now proves a strict decrease in the
 weight of its pending frames on each credit that leaves work. The weight
