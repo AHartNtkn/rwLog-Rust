@@ -193,4 +193,211 @@ theorem copy_drains_to_seal {State Work Effect Error Rank : Type} [Preorder Rank
   obtain ⟨submitted, sinceStart, beforeDrain, evidence⟩ := copied row fromFirst beforeLimit
   exact ⟨submitted, sinceStart, by omega, evidence⟩
 
+def CopyPhase (phase : RootPhase) : Prop :=
+  ∃ source index limit, phase = .Copy source index limit
+
+def TakesOver (phase : RootPhase) : Prop := CopyPhase phase ∨ phase = .Drain
+
+private theorem observed_copy_scheduled {State : Type} {view : Effects State}
+    {before after : State} {root retained : Usize} {phase : RootPhase}
+    (observed : ObservedAt view before root (.Read retained) phase after)
+    (copying : CopyPhase phase) : view.scheduleCopy before root after := by
+  cases closed : view.closed before retained
+  · simp only [ObservedAt, closed, Bool.false_eq_true, ite_false] at observed
+    obtain ⟨source, index, limit, changed⟩ := copying
+    rw [observed.1] at changed
+    cases changed
+  · simp only [ObservedAt, closed, ite_true] at observed
+    exact observed.2
+
+private theorem copied_copy_scheduled {State : Type} {view : Effects State}
+    {before after : State} {root source index limit : Usize} {phase : RootPhase}
+    (copied : RuntimeRootCompletion.CopiedAt view before root source index limit phase after)
+    (copying : CopyPhase phase) :
+    ∃ published, view.scheduleCopy published root after := by
+  have notDrain : phase ≠ .Drain := by
+    rintro rfl
+    obtain ⟨source, index, limit, impossible⟩ := copying
+    cases impossible
+  by_cases inRange : index.val < limit.val
+  · simp only [RuntimeRootCompletion.CopiedAt, inRange, ite_true] at copied
+    obtain ⟨published, _, continued⟩ := copied
+    by_cases more : index.val + 1 < limit.val
+    · simp only [more, ite_true] at continued
+      obtain ⟨resume, _, _, scheduled⟩ := continued
+      exact ⟨published, scheduled⟩
+    · simp only [more, ite_false] at continued
+      exact (notDrain continued.1).elim
+  · simp only [RuntimeRootCompletion.CopiedAt, inRange, ite_false] at copied
+    exact (notDrain copied.1).elim
+
+/-- Successful scheduler offers up to a physical boundary. The two
+phase-write laws identify the actual setters that enter Copy and Drain.
+They place no direct condition on the root's resulting debt or readiness. -/
+structure TakeoverPrefix {State Work Effect Error : Type}
+    (view : Effects State) (service : ServiceView State Work Effect Error)
+    (state running : Nat → State) (phase : State → RootPhase) (root : Usize)
+    (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
+    (copy : Work) (last : Nat) : Prop where
+  initial : ¬ TakesOver (phase (state 0))
+  fifo : ∀ tick < last, ∃ job, offered tick = some job ∧ view.closed (state tick) root = false ∧
+    FifoStep (pending tick) job (pending (tick + 1))
+  accounted : ∀ tick ≤ last, (view.rowWork (state tick) root).val = Owed service.owner root (pending tick) none
+  count : ∀ tick ≤ last, service.outstanding (state tick) root = some (view.rowWork (state tick) root)
+  dispatch : ∀ tick < last, ∀ job, offered tick = some job →
+    ∃ invalid event, ServiceStep service (running tick) job.work invalid (.Ok event) (state (tick + 1))
+  readToCopy : ∀ tick < last, ¬ CopyPhase (phase (state tick)) → CopyPhase (phase (state (tick + 1))) →
+    ∃ before after retained,
+      ObservedAt view before root (.Read retained) (phase (state (tick + 1))) after ∧
+      (view.scheduleCopy before root after → copy ∈ (pending (tick + 1)).map (·.work))
+  drainEntry : ∀ tick < last, ∀ job, offered tick = some job →
+    phase (state tick) ≠ .Drain → phase (state (tick + 1)) = .Drain → job.work = copy
+
+private theorem owner_of_last_charge {Work : Type} {owner : Work → Option Usize}
+    {root : Usize} {before after : List (queue.Ticketed Work)} {job : queue.Ticketed Work}
+    (fifo : FifoStep before job after) (busy : Owed owner root before none ≠ 0)
+    (idle : Owed owner root after none = 0) : owner job.work = some root := by
+  obtain ⟨rest, added, consumed, produced⟩ := fifo
+  by_contra foreign
+  apply busy
+  rw [RuntimeProducer.zero_owed, consumed]
+  intro entry member
+  rcases List.mem_cons.mp member with rfl | tail
+  · exact foreign
+  · exact (RuntimeProducer.zero_owed owner root after).mp idle entry (produced.symm ▸ List.mem_append_left added tail)
+
+private theorem keeps_queued_copy {Work : Type} {before after : List (queue.Ticketed Work)}
+    {job : queue.Ticketed Work} {copy : Work} (fifo : FifoStep before job after)
+    (other : job.work ≠ copy) (queued : copy ∈ before.map (·.work)) :
+    copy ∈ after.map (·.work) := by
+  obtain ⟨rest, added, consumed, produced⟩ := fifo
+  simp only [consumed, List.map_cons, List.mem_cons] at queued
+  rw [produced, List.map_append]
+  exact List.mem_append_left _ (queued.resolve_left (Ne.symm other))
+
+/-- Copy owns an unconsumed copy ticket at service boundaries. Drain
+cannot retain an open zero-work root after the last owned callback. -/
+theorem TakeoverPrefix.classifies {State Work Effect Error : Type}
+    {view : Effects State} {service : ServiceView State Work Effect Error}
+    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
+    {copy : Work} {last : Nat}
+    (run : TakeoverPrefix view service state running phase root pending offered copy last)
+    (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
+      (fun tick => (offered tick).map (·.work)) copy)
+    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (tick : Nat) (within : tick ≤ last) :
+    (CopyPhase (phase (state tick)) → copy ∈ (pending tick).map (·.work)) ∧
+      (phase (state tick) = .Drain → view.closed (state tick) root = false →
+        (view.rowWork (state tick) root).val ≠ 0) := by
+  induction tick with
+  | zero =>
+    exact ⟨fun copying => (run.initial (.inl copying)).elim, fun draining _ => (run.initial (.inr draining)).elim⟩
+  | succ tick ih =>
+    have inPrefix : tick < last := by omega
+    have prior := ih (by omega)
+    obtain ⟨job, offeredAt, openBefore, fifo⟩ := run.fifo tick inPrefix
+    constructor
+    · intro newCopy
+      by_cases wasCopy : CopyPhase (phase (state tick))
+      · by_cases copied : job.work = copy
+        · obtain ⟨source, index, limit, phaseAt⟩ := wasCopy
+          have offeredCopy : (offered tick).map (·.work) = some copy := by simp only [offeredAt, Option.map_some, copied]
+          obtain ⟨dispatched, wrote, requeue⟩ := copyRun.service tick source index limit phaseAt offeredCopy
+          obtain ⟨published, scheduled⟩ := copied_copy_scheduled wrote newCopy
+          exact requeue published scheduled
+        · exact keeps_queued_copy fifo copied (prior.1 wasCopy)
+      · obtain ⟨before, after, retained, observed, queued⟩ := run.readToCopy tick inPrefix wasCopy newCopy
+        exact queued (observed_copy_scheduled observed newCopy)
+    · intro drain openAfter idle
+      have owned : service.owner job.work = some root := by
+        by_cases oldDrain : phase (state tick) = .Drain
+        · apply owner_of_last_charge fifo
+          · rw [← run.accounted tick (by omega)]
+            exact prior.2 oldDrain openBefore
+          · rw [← run.accounted (tick + 1) within]
+            exact idle
+        · rw [run.drainEntry tick inPrefix job offeredAt oldDrain drain]
+          exact ownedCopy
+      obtain ⟨invalid, event, receipt⟩ := run.dispatch tick inPrefix job offeredAt
+      have zero : view.rowWork (state (tick + 1)) root = 0#usize := UScalar.eq_of_val_eq idle
+      have outstanding := (run.count (tick + 1) within).trans (congrArg some zero)
+      obtain ⟨retired, beforeWork, checked⟩ := receipt.checks_idle ⟨event, rfl⟩ owned outstanding closing.countGrows
+      have didSeal := (closing.seals_after_idle_check checked drain beforeWork).2.2.2
+      exact Bool.noConfusion (didSeal.symm.trans openAfter)
+
+/-- The root has producing work at every open Copy or Drain boundary. -/
+theorem TakeoverPrefix.busy {State Work Effect Error : Type}
+    {view : Effects State} {service : ServiceView State Work Effect Error}
+    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
+    {copy : Work} {last tick : Nat}
+    (run : TakeoverPrefix view service state running phase root pending offered copy last)
+    (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
+      (fun tick => (offered tick).map (·.work)) copy)
+    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (within : tick ≤ last) (openRoot : view.closed (state tick) root = false)
+    (takeover : TakesOver (phase (state tick))) :
+    (view.rowWork (state tick) root).val ≠ 0 := by
+  have rules := run.classifies copyRun closing ownedCopy tick within
+  rcases takeover with copying | draining
+  · intro idle
+    obtain ⟨job, queued, rfl⟩ := List.mem_map.mp (rules.1 copying)
+    have noOwned := (RuntimeProducer.zero_owed service.owner root (pending tick)).mp
+      ((run.accounted tick within).symm.trans idle)
+    exact noOwned job queued ownedCopy
+  · exact rules.2 draining openRoot
+
+/-- The actual dependency check declines an open root with takeover
+work, independently of the root's old reader registrations. -/
+theorem busy_takeover_declines_component {Host Error : Type}
+    (native : completion.ReaderFrontiers Host Error) (host : Host) (work : Usize)
+    (busy : work.val ≠ 0) (awaitingProbe : Bool) (left right : Option completion.Input) :
+    completion.component_dependencies native host false work awaitingProbe left right ⦃ result =>
+      result = .Ok none ⦄ := by
+  unfold completion.component_dependencies
+  have nonzero : work ≠ 0#usize := fun same => busy (by simp [same])
+  simp [nonzero, WP.spec_ok]
+
+/-- A physical component visit at a successful service boundary skips the
+open root as busy when the native root controller owns its publication. -/
+theorem TakeoverPrefix.native_component_declines {State Work Effect Error Host ReadError : Type}
+    {view : Effects State} {service : ServiceView State Work Effect Error}
+    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
+    {copy : Work} {last tick : Nat}
+    (run : TakeoverPrefix view service state running phase root pending offered copy last)
+    (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
+      (fun tick => (offered tick).map (·.work)) copy)
+    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (within : tick ≤ last) (openRoot : view.closed (state tick) root = false)
+    (takeover : RootPhase.owns_publication (phase (state tick)) = .ok true)
+    (native : completion.ReaderFrontiers Host ReadError) (host : Host)
+    (awaitingProbe : Bool) (left right : Option completion.Input) :
+    completion.component_dependencies native host (view.closed (state tick) root)
+      (view.rowWork (state tick) root) awaitingProbe left right ⦃ result => result = .Ok none ⦄ := by
+  have controls := RuntimeRootCompletion.owns_publication_spec (phase (state tick))
+  rw [takeover, WP.spec_ok] at controls
+  rw [openRoot]
+  exact busy_takeover_declines_component native host _ (run.busy copyRun closing ownedCopy within openRoot
+    (controls.mp rfl)) awaitingProbe left right
+
+/-- The copy admission both appends its owned ticket and invalidates a
+live component walk that had already marked the target root. -/
+theorem marked_copy_admission {Work G : Type} {marks : G → Usize → U64} {graph : G}
+    {probe : completion.ComponentProbe} {checked : Set Usize} {owner : producer.Producer}
+    {waiting after : List (queue.Ticketed Work)} {allocated : U64} {copy : Work}
+    {admitted : producer.Admission} {next : Option completion.ComponentProbe}
+    (actual : RuntimeProducer.AdmissionAt waiting allocated copy (some owner) (some probe) (.Ok admitted) after next)
+    (ledger : RuntimeComponent.Ledger marks graph probe checked)
+    (mark : owner.mark = marks graph owner.table)
+    (watched : owner.table ∈ probe.next.val ∨ owner.table ∈ checked) :
+    after = waiting ++ [⟨allocated, copy⟩] ∧
+      ∃ debt dirty, admitted.updated = some (owner.table, debt) ∧
+        debt.val = owner.outstanding.val + 1 ∧ next = some dirty ∧ dirty.dirty = true := by
+  obtain ⟨_, queued, _, ⟨debt, record, increased⟩, notified⟩ := actual
+  have watchedAt : owner.mark = probe.stamp := mark.trans ((ledger owner.table).mpr watched)
+  refine ⟨queued, debt, { probe with dirty := true }, record, increased, ?_, rfl⟩
+  simpa [watchedAt] using notified
+
 end RwLogVerified.RuntimeRootDrain

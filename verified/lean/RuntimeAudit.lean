@@ -27,6 +27,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRootDrain.copy_drains_to_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDrain.copy_drains_to_seal
 
+/-- info: 'RwLogVerified.RuntimeRootDrain.TakeoverPrefix.native_component_declines' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDrain.TakeoverPrefix.native_component_declines
+
+/-- info: 'RwLogVerified.RuntimeRootDrain.marked_copy_admission' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDrain.marked_copy_admission
+
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copied_root_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_root_seals_exact
 

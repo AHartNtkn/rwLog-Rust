@@ -80,6 +80,11 @@ It identifies the exact final copy dispatch, including an empty prefix.
 publication, and root closure receipts. Under the host service contracts,
 the physical seal observes exactly the source relation. The proof needs
 FIFO service only before that seal, so unrelated tickets may remain queued.
+`TakeoverPrefix.native_component_declines` shows that the ordinary walk
+declines an open root when copying owns its publication. A queued copy
+accounts for producing work during Copy, and the final retirement checks
+closure during Drain. `marked_copy_admission` checks that queuing a copy
+invalidates an active walk that has already marked the root.
 
 `GraphCompletionLayers.step_described_spec` carries the exact native tape
 and layer depth across repeated build credits. A reference-final layer
