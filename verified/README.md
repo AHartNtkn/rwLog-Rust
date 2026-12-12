@@ -31,10 +31,13 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 ## Verification
 
 Lean defines the source semantics and verifies the pinned reference evaluator.
-Stock Charon and Aeneas extract two verification units. The certificate
-crate checks shared term substitutions and row witnesses. The second unit
-checks sort admissibility during source validation. Both use read-only
-inputs and require no custom standard-library models.
+Stock Charon and Aeneas extract three verification units. The term and row
+checker and the source sort admissibility checker use the stock library
+models. The source tape checker adds one UTF-8 view of the stock Lean model
+of Rust's `String`. The checker compares exact spellings, including embedded
+NULs, and preserves declaration and sort-case order. Its term records keep
+raw input variable IDs in a witness arena prefix. Dense local slots require a
+separate sparse renaming witness.
 Lean proves the checked substitution and row-inclusion contracts, and the
 sort checker's finite-intersection contract under source decoding.
 `Query::advance` checks appended arena records before publication or
@@ -55,5 +58,5 @@ flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
 nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
 ```
 
-The extraction check compares both generated directories byte for byte. Run the same
+The extraction check compares generated Types and Funs files byte for byte. Run the same
 command without `--check` to regenerate it.

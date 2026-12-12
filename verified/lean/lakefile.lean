@@ -11,6 +11,9 @@ package RwLogVerified where
 lean_lib RwlogCertificate where
   globs := #[.submodules `RwlogCertificate]
 
+lean_lib RwlogSourceCertificate where
+  globs := #[.submodules `RwlogSourceCertificate]
+
 lean_lib RwlogSortCertificate where
   globs := #[.submodules `RwlogSortCertificate]
 

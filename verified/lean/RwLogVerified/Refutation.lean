@@ -36,7 +36,7 @@ private theorem same_spec (a b : ScopedTerm) :
   dsimp only
   split <;> simp_all
 
-private theorem same_equation_spec (a b : Equation) :
+theorem same_equation_spec (a b : Equation) :
     same_equation a b ⦃ out => out = true ↔ a = b ⦄ := by
   unfold same_equation
   step with same_spec a.left b.left as ⟨sameLeft, leftEq⟩
@@ -86,10 +86,21 @@ private theorem descent {V : Type} (nodes : Slice Node) {spell : Usize → Sym} 
         ((decodeScoped term { parent with term := x }).bind σ) := by
   simp [decodeScoped, arena.app app, Term.rename, Term.bind_app]
 
-private theorem check_child_sound {V : Type} (nodes : Slice Node) {spell : Usize → Sym} {term : Usize → Pat}
-    (arena : Images.ArenaAt nodes spell term) (σ : Var → Term V)
-    (parent equation : Equation) (function : Bool) (known : Holds term σ parent) :
-    check_child nodes parent equation function ⦃ out => out = true → Holds term σ equation ⦄ := by
+private theorem reads_symbol {V : Type} {nodes : Slice Node} {spell : Usize → Sym} {term : Usize → Pat}
+    (arena : Images.ArenaAt nodes spell term) (σ : Var → Term V) (root : ScopedTerm) {symbolId : Usize}
+    (read : nodes.val[root.term.val]? = some (.Sym symbolId)) :
+    (decodeScoped term root).bind σ = .sym (spell symbolId) := by
+  simp [decodeScoped, arena.sym read, Term.rename]
+
+private def ChildrenAt (nodes : Slice Node) (parent equation : Equation) (function : Bool) : Prop :=
+  ∃ f x g y, nodes.val[parent.left.term.val]? = some (.App f x) ∧
+    nodes.val[parent.right.term.val]? = some (.App g y) ∧
+    equation.left = { parent.left with term := if function then f else x } ∧
+    equation.right = { parent.right with term := if function then g else y }
+
+private theorem check_child_fields (nodes : Slice Node) (parent equation : Equation) (function : Bool) :
+    check_child nodes parent equation function ⦃ out =>
+      out = true → ChildrenAt nodes parent equation function ⦄ := by
   unfold check_child
   step with child_spec nodes parent.left function as ⟨lhs, gotLeft⟩
   cases lhs with
@@ -108,14 +119,36 @@ private theorem check_child_sound {V : Type} (nodes : Slice Node) {spell : Usize
         intro out agreeR yes
         obtain ⟨f, x, leftApp, leftChild⟩ := gotLeft lhs rfl
         obtain ⟨g, y, rightApp, rightChild⟩ := gotRight rhs rfl
-        have leftEq := (agreeL.mp rfl).symm.trans leftChild
-        have rightEq := (agreeR.mp yes).symm.trans rightChild
-        unfold Holds at known ⊢
-        rw [descent nodes arena σ _ leftApp, descent nodes arena σ _ rightApp] at known
-        rw [leftEq, rightEq]
-        cases function
-        · exact (Term.app.inj known).2
-        · exact (Term.app.inj known).1
+        exact ⟨f, x, g, y, leftApp, rightApp,
+          (agreeL.mp rfl).symm.trans leftChild, (agreeR.mp yes).symm.trans rightChild⟩
+
+private theorem check_child_sound {V : Type} (nodes : Slice Node) {spell : Usize → Sym} {term : Usize → Pat}
+    (arena : Images.ArenaAt nodes spell term) (σ : Var → Term V)
+    (parent equation : Equation) (function : Bool) (known : Holds term σ parent) :
+    check_child nodes parent equation function ⦃ out => out = true → Holds term σ equation ⦄ := by
+  apply WP.spec_mono (check_child_fields nodes parent equation function)
+  intro out fields yes
+  obtain ⟨f, x, g, y, leftApp, rightApp, leftEq, rightEq⟩ := fields yes
+  unfold Holds at known ⊢
+  rw [descent nodes arena σ _ leftApp, descent nodes arena σ _ rightApp] at known
+  rw [leftEq, rightEq]
+  cases function
+  · exact (Term.app.inj known).2
+  · exact (Term.app.inj known).1
+
+private theorem application_sound {V : Type} (nodes : Slice Node) {spell : Usize → Sym} {term : Usize → Pat}
+    (arena : Images.ArenaAt nodes spell term) (σ : Var → Term V) {parent function argument : Equation}
+    (fnChild : ChildrenAt nodes parent function true) (argChild : ChildrenAt nodes parent argument false)
+    (fnEq : Holds term σ function) (argEq : Holds term σ argument) : Holds term σ parent := by
+  obtain ⟨f, x, g, y, left, right, fnLeft, fnRight⟩ := fnChild
+  obtain ⟨f', x', g', y', left', right', argLeft, argRight⟩ := argChild
+  obtain ⟨rfl, rfl⟩ := rwlog_certificate.rwlog_term.view.Node.App.inj (Option.some.inj (left.symm.trans left'))
+  obtain ⟨rfl, rfl⟩ := rwlog_certificate.rwlog_term.view.Node.App.inj (Option.some.inj (right.symm.trans right'))
+  unfold Holds at fnEq argEq ⊢
+  rw [descent nodes arena σ _ left, descent nodes arena σ _ right]
+  rw [fnLeft, fnRight] at fnEq
+  rw [argLeft, argRight] at argEq
+  exact congrArg₂ Term.app fnEq argEq
 
 private theorem check_step_sound {V : Type} (nodes : Slice Node) (inputs : Slice Equation)
     (tape : Slice EqualityStep) {spell : Usize → Sym} {term : Usize → Pat}
@@ -195,6 +228,40 @@ private theorem check_step_sound {V : Type} (nodes : Slice Node) (inputs : Slice
         exact WP.spec_mono (check_child_sound nodes arena σ _ _ _ (proved _ rfl))
           (fun _ related yes step matched => entails step matched (related yes))
 
+    | Reflexivity =>
+      refine WP.spec_mono (same_spec _ _) ?_
+      intro out proof yes step matched
+      apply entails step matched
+      unfold Holds
+      rw [proof.mp yes]
+    | Symbol =>
+      cases left : nodes.val[claimed.equation.left.term.val]? <;>
+        cases right : nodes.val[claimed.equation.right.term.val]? <;> simp
+      rename_i lhs rhs
+      cases lhs <;> cases rhs <;> simp
+      case Sym.Sym f g =>
+        intro matched
+        unfold Holds
+        rw [reads_symbol arena σ _ left, reads_symbol arena σ _ right, matched]
+    | Application function argument =>
+      step with earlier_sound tape term σ function index checked as ⟨fn, provedFn⟩
+      cases fn with
+      | none => simp
+      | some fn =>
+        step with earlier_sound tape term σ argument index checked as ⟨arg, provedArg⟩
+        cases arg with
+        | none => simp
+        | some arg =>
+          step with check_child_fields nodes claimed.equation fn true as ⟨coveredFn, fnFields⟩
+          cases coveredFn with
+          | false => simp
+          | true =>
+            simp only [ite_true]
+            refine WP.spec_mono (check_child_fields nodes claimed.equation arg false) ?_
+            intro out argFields yes step matched
+            exact entails step matched (application_sound nodes arena σ (fnFields rfl) (argFields yes)
+              (provedFn _ rfl) (provedArg _ rfl))
+
 /-- Each accepted equality step follows from the exact input equation
 slice under every assignment, including when premises have separate scopes. -/
 theorem check_tape_spec {V : Type} (nodes : Slice Node) (inputs : Slice Equation)
@@ -225,12 +292,6 @@ theorem check_tape_spec {V : Type} (nodes : Slice Node) (inputs : Slice Equation
     · have done : i.val = tape.val.length := by scalar_tac
       exact (WP.spec_ok _).mpr (fun _ j hj => checked j (done ▸ hj))
   · simp [Prefix]
-
-private theorem reads_symbol {V : Type} {nodes : Slice Node} {spell : Usize → Sym} {term : Usize → Pat}
-    (arena : Images.ArenaAt nodes spell term) (σ : Var → Term V) (root : ScopedTerm) {symbolId : Usize}
-    (read : nodes.val[root.term.val]? = some (.Sym symbolId)) :
-    (decodeScoped term root).bind σ = .sym (spell symbolId) := by
-  simp [decodeScoped, arena.sym read, Term.rename]
 
 private theorem clash_rejects {V : Type} (nodes : Slice Node) (inputs : Slice Equation)
     (tape : Slice EqualityStep) (conclusion : Usize) {spell : Usize → Sym} {term : Usize → Pat}

@@ -45,6 +45,13 @@ extract() {
   for source in "$output"/*; do
     case "${source##*/}" in
       Types.lean|Funs.lean) generated+=("$source") ;;
+      FunsExternal_Template.lean)
+        if [[ "$namespace" != RwlogSourceCertificate || ! -f "$destination/FunsExternal.lean" ]] ||
+           [[ "$(sed -n 's/^axiom \([^ :]*\).*/\1/p' "$source")" != alloc.string.String.as_bytes ]]; then
+          echo "unexpected external functions for $namespace" >&2
+          exit 1
+        fi
+        ;;
       *) echo "unexpected extraction artifact: ${source##*/}" >&2; exit 1 ;;
     esac
   done
@@ -53,7 +60,13 @@ extract() {
     exit 1
   fi
   if [[ "$check" == 1 ]]; then
-    diff -ru "$destination" "$output"
+    if [[ "$namespace" == RwlogSourceCertificate ]]; then
+      for source in "${generated[@]}"; do
+        diff -u "$destination/${source##*/}" "$source"
+      done
+    else
+      diff -ru "$destination" "$output"
+    fi
   else
     mkdir -p "$destination"
     cp "${generated[@]}" "$destination/"
@@ -64,13 +77,20 @@ extract certificate rwlog_certificate RwlogCertificate \
   --include rwlog_term::view::Node \
   --start-from rwlog_certificate::check_images \
   --start-from rwlog_certificate::check_arena_suffix \
+  --start-from rwlog_certificate::check_source_term_records \
   --start-from rwlog_certificate::rows::check_subsumption \
   --start-from rwlog_certificate::rows::check_intersection \
   --start-from rwlog_certificate::rows::check_composition \
   --start-from rwlog_certificate::rows::check_guard_coverage \
   --start-from rwlog_certificate::refutation::span_equations \
   --start-from rwlog_certificate::refutation::check_clash \
-  --start-from rwlog_certificate::refutation::check_occurs
+  --start-from rwlog_certificate::refutation::check_occurs \
+  --start-from rwlog_certificate::generality::check_generality
+
+extract certificate rwlog_source_certificate RwlogSourceCertificate \
+  --consts values \
+  --include rwlog_graph::source \
+  --start-from rwlog_certificate::source::check_source
 
 extract sorts rwlog_sort_certificate RwlogSortCertificate \
   --start-from rwlog_sorts::sort_wellformed::check_prepared

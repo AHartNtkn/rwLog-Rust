@@ -5,9 +5,11 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod generality;
 pub mod recorded_refutation;
 pub mod refutation;
 pub mod rows;
+pub mod source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageReason {
@@ -101,6 +103,32 @@ pub fn check_arena_suffix(nodes: &[Node], symbols: usize, mut first: usize) -> b
             return false;
         }
         first += 1;
+    }
+    true
+}
+
+fn source_term_record_matches(node: Node, record: source::TermRecord) -> bool {
+    let (tag, first, second) = record;
+    match node {
+        Node::Var(slot) => tag == source::VARIABLE && first == slot && second == 0,
+        Node::Sym(symbol) => tag == source::SYMBOL && first == symbol && second == 0,
+        Node::App(function, argument) => {
+            tag == source::APPLICATION && first == function && second == argument
+        }
+    }
+}
+
+/// Tie the source tape to a witness arena prefix with raw source slot numbers.
+pub fn check_source_term_records(nodes: &[Node], records: &[source::TermRecord]) -> bool {
+    if records.len() > nodes.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < records.len() {
+        if !source_term_record_matches(nodes[index], records[index]) {
+            return false;
+        }
+        index += 1;
     }
     true
 }

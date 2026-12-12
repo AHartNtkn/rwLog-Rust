@@ -30,22 +30,19 @@ inductive rwlog_term.view.Node where
 | Sym : Std.Usize → rwlog_term.view.Node
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
-/-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 13:0-17:1
+/-- [rwlog_certificate::refutation::EqualityReason]
+    Source: 'certificate/src/refutation.rs', lines 50:0-59:1
     Visibility: public -/
 @[discriminant isize]
-inductive ImageReason where
-| Slot : ImageReason
-| Symbol : ImageReason
-| Application : Std.Usize → Std.Usize → ImageReason
-
-/-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 20:0-24:1
-    Visibility: public -/
-structure Image where
-  template : Std.Usize
-  output : Std.Usize
-  reason : ImageReason
+inductive refutation.EqualityReason where
+| Input : Std.Usize → refutation.EqualityReason
+| Symmetry : Std.Usize → refutation.EqualityReason
+| Transitivity : Std.Usize → Std.Usize → refutation.EqualityReason
+| Function : Std.Usize → refutation.EqualityReason
+| Argument : Std.Usize → refutation.EqualityReason
+| Reflexivity : refutation.EqualityReason
+| Symbol : refutation.EqualityReason
+| Application : Std.Usize → Std.Usize → refutation.EqualityReason
 
 /-- [rwlog_certificate::refutation::ScopedTerm]
     Source: 'certificate/src/refutation.rs', lines 7:0-10:1
@@ -61,26 +58,49 @@ structure refutation.Equation where
   left : refutation.ScopedTerm
   right : refutation.ScopedTerm
 
-/-- [rwlog_certificate::refutation::EqualityReason]
-    Source: 'certificate/src/refutation.rs', lines 50:0-56:1
-    Visibility: public -/
-@[discriminant isize]
-inductive refutation.EqualityReason where
-| Input : Std.Usize → refutation.EqualityReason
-| Symmetry : Std.Usize → refutation.EqualityReason
-| Transitivity : Std.Usize → Std.Usize → refutation.EqualityReason
-| Function : Std.Usize → refutation.EqualityReason
-| Argument : Std.Usize → refutation.EqualityReason
-
 /-- [rwlog_certificate::refutation::EqualityStep]
-    Source: 'certificate/src/refutation.rs', lines 59:0-62:1
+    Source: 'certificate/src/refutation.rs', lines 62:0-65:1
     Visibility: public -/
 structure refutation.EqualityStep where
   equation : refutation.Equation
   reason : refutation.EqualityReason
 
+/-- [rwlog_certificate::generality::Derivation]
+    Source: 'certificate/src/generality.rs', lines 10:0-15:1
+    Visibility: public -/
+structure generality.Derivation where
+  equations : Slice refutation.Equation
+  original_count : Std.Usize
+  result_scope : Std.Usize
+  tape : Slice refutation.EqualityStep
+
+/-- [rwlog_certificate::ImageReason]
+    Source: 'certificate/src/lib.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ImageReason where
+| Slot : ImageReason
+| Symbol : ImageReason
+| Application : Std.Usize → Std.Usize → ImageReason
+
+/-- [rwlog_certificate::Image]
+    Source: 'certificate/src/lib.rs', lines 22:0-26:1
+    Visibility: public -/
+structure Image where
+  template : Std.Usize
+  output : Std.Usize
+  reason : ImageReason
+
+/-- [rwlog_certificate::generality::ScopeImages]
+    Source: 'certificate/src/generality.rs', lines 18:0-22:1
+    Visibility: public -/
+structure generality.ScopeImages where
+  scope : Std.Usize
+  images : Slice Image
+  proofs : Slice Std.Usize
+
 /-- [rwlog_certificate::refutation::Move]
-    Source: 'certificate/src/refutation.rs', lines 177:0-181:1
+    Source: 'certificate/src/refutation.rs', lines 198:0-202:1
     Visibility: public -/
 @[discriminant isize]
 inductive refutation.Move where
@@ -89,7 +109,7 @@ inductive refutation.Move where
 | Argument : refutation.Move
 
 /-- [rwlog_certificate::refutation::Link]
-    Source: 'certificate/src/refutation.rs', lines 184:0-187:1
+    Source: 'certificate/src/refutation.rs', lines 205:0-208:1
     Visibility: public -/
 structure refutation.Link where
   next : refutation.ScopedTerm

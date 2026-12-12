@@ -104,11 +104,19 @@ structure ArenaAt (nodes : Slice Node) (spell : Usize → RwLog.Sym)
 def substitution (slots : Slice Usize) (term : Usize → RwLog.Pat) (slot : Nat) : RwLog.Pat :=
   (slots.val[slot]?.map term).getD (.var slot)
 
+/-- Every variable used by a template is backed by a checked slot image. -/
+def Supports (images : Slice Image) (slots : Slice Usize) (term : Usize → RwLog.Pat)
+    (template : Usize) : Prop :=
+  ∀ slot ∈ (term template).vars, ∃ (i : Nat) (leaf : Image),
+    images.val[i]? = some leaf ∧ leaf.reason = .Slot ∧
+      term leaf.template = .var slot ∧ slots.val[slot]? = some leaf.output
+
 private theorem image_is_instance {nodes : Slice Node} {slots : Slice Usize}
     {images : Slice Image} {spell : Usize → RwLog.Sym} {term : Usize → RwLog.Pat}
     (arena : ArenaAt nodes spell term) (checked : Prefix nodes slots images images.val.length)
     (index : Nat) (image : Image) (observed : images.val[index]? = some image) :
-    term image.output = (term image.template).bind (substitution slots term) := by
+    term image.output = (term image.template).bind (substitution slots term) ∧
+      Supports images slots term image.template := by
   induction index using Nat.strong_induction_on generalizing image with
   | h index ih =>
     have inside := List.getElem?_eq_some_iff.mp observed
@@ -119,10 +127,16 @@ private theorem image_is_instance {nodes : Slice Node} {slots : Slice Usize}
       cases reason : image.reason <;> simp only [inp, out, reason] at valid
     case some.some.Slot t u =>
       cases t <;> simp only at valid
-      case Var s => rw [arena.var inp]; simp [substitution, valid]
+      case Var s =>
+        have decoded := arena.var inp
+        refine ⟨by rw [decoded]; simp [substitution, valid], ?_⟩
+        intro slot appears
+        have same : slot = s.val := by simpa [decoded, RwLog.Term.vars] using appears
+        subst slot
+        exact ⟨index, image, observed, reason, decoded, valid⟩
     case some.some.Symbol t u =>
       cases t <;> cases u <;> simp only at valid
-      case Sym.Sym a b => simp [arena.sym inp, arena.sym out, valid]
+      case Sym.Sym a b => simp [arena.sym inp, arena.sym out, valid, Supports, RwLog.Term.vars]
     case some.some.Application t u f x =>
       cases t <;> cases u <;> simp only at valid
       case App.App a b c d =>
@@ -131,9 +145,29 @@ private theorem image_is_instance {nodes : Slice Node} {slots : Slice Usize}
           simp only [leftAt, rightAt] at children
         case some.some left right =>
           obtain ⟨lf, lo, rt, ro⟩ := children
-          rw [arena.app inp, arena.app out, RwLog.Term.bind_app]
-          rw [← lo, ← ro, ← lf, ← rt]
-          rw [ih f.val fEarlier left leftAt, ih x.val xEarlier right rightAt]
+          obtain ⟨leftEq, leftSlots⟩ := ih f.val fEarlier left leftAt
+          obtain ⟨rightEq, rightSlots⟩ := ih x.val xEarlier right rightAt
+          have decoded := arena.app inp
+          constructor
+          · rw [decoded, arena.app out, RwLog.Term.bind_app]
+            rw [← lo, ← ro, ← lf, ← rt, leftEq, rightEq]
+          · intro slot appears
+            rw [decoded, RwLog.Term.vars, List.mem_append, ← lf, ← rt] at appears
+            rcases appears with inLeft | inRight
+            · exact leftSlots slot inLeft
+            · exact rightSlots slot inRight
+
+/-- The extracted checker establishes substitution and coverage of every variable it uses. -/
+theorem check_images_with_support (nodes : Slice Node) (slots : Slice Usize) (images : Slice Image)
+    {spell : Usize → RwLog.Sym} {term : Usize → RwLog.Pat}
+    (arena : ArenaAt nodes spell term) :
+    check_images nodes slots images ⦃ accepted => accepted = true →
+      ∀ (index : Nat) (image : Image), images.val[index]? = some image →
+        term image.output = (term image.template).bind (substitution slots term) ∧
+          Supports images slots term image.template ⦄ := by
+  apply WP.spec_mono (check_images_loop_spec nodes slots images 0#usize (by simp) (by simp [Prefix]))
+  intro accepted checked yes index image observed
+  exact image_is_instance arena (checked.mp yes) index image observed
 
 /-- The actual extracted Rust checker certifies every listed symbolic substitution. -/
 theorem check_images_spec (nodes : Slice Node) (slots : Slice Usize) (images : Slice Image)
@@ -141,9 +175,8 @@ theorem check_images_spec (nodes : Slice Node) (slots : Slice Usize) (images : S
     (arena : ArenaAt nodes spell term) :
     check_images nodes slots images ⦃ accepted => accepted = true →
       ∀ (index : Nat) (image : Image), images.val[index]? = some image →
-        term image.output = (term image.template).bind (substitution slots term) ⦄ := by
-  apply WP.spec_mono (check_images_loop_spec nodes slots images 0#usize (by simp) (by simp [Prefix]))
-  intro accepted checked yes index image observed
-  exact image_is_instance arena (checked.mp yes) index image observed
+        term image.output = (term image.template).bind (substitution slots term) ⦄ :=
+  WP.spec_mono (check_images_with_support nodes slots images arena)
+    (fun _ checked yes index image read => (checked yes index image read).1)
 
 end RwLogVerified.Images

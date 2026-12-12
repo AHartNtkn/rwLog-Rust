@@ -21,8 +21,451 @@ set_option maxRecDepth 2048
 
 namespace rwlog_certificate
 
+/-- [rwlog_certificate::generality::original_scope]:
+    Source: 'certificate/src/generality.rs', lines 24:0-26:1 -/
+def generality.original_scope
+  (scope : Std.Usize) (first : Std.Usize) (second : Std.Usize) :
+  Result Bool
+  := do
+  if scope = first
+  then ok true
+  else ok (scope = second)
+
+/-- [rwlog_certificate::generality::check_assumptions]: loop body 0:
+    Source: 'certificate/src/generality.rs', lines 44:4-73:1 -/
+@[rust_loop_body]
+def generality.check_assumptions_loop.body
+  (nodes : Slice rwlog_term.view.Node) (equations : Slice refutation.Equation)
+  (original_count : Std.Usize) (result_scope : Std.Usize) (first : Std.Usize)
+  (second : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len equations
+  if index < i
+  then
+    let equation ← Slice.index_usize equations index
+    if index < original_count
+    then
+      let b ← generality.original_scope equation.left.scope first second
+      if b
+      then
+        let b1 ← generality.original_scope equation.right.scope first second
+        if b1
+        then let index1 ← index + 1#usize
+             ok (cont index1)
+        else ok (done false)
+      else ok (done false)
+    else
+      if equation.left.scope != result_scope
+      then ok (done false)
+      else
+        let b ← generality.original_scope equation.right.scope first second
+        if b
+        then
+          let o ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              rwlog_term.view.Node) nodes equation.left.term
+          let o1 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              rwlog_term.view.Node) nodes equation.right.term
+          match o with
+          | none => ok (done false)
+          | some n =>
+            match o1 with
+            | none => ok (done false)
+            | some n1 =>
+              match n with
+              | rwlog_term.view.Node.Var slot =>
+                match n1 with
+                | rwlog_term.view.Node.Var _ =>
+                  let i1 ← index - original_count
+                  if slot != i1
+                  then ok (done false)
+                  else let index1 ← index + 1#usize
+                       ok (cont index1)
+                | rwlog_term.view.Node.Sym _ => ok (done false)
+                | rwlog_term.view.Node.App _ _ => ok (done false)
+              | rwlog_term.view.Node.Sym _ => ok (done false)
+              | rwlog_term.view.Node.App _ _ => ok (done false)
+        else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::generality::check_assumptions]: loop 0:
+    Source: 'certificate/src/generality.rs', lines 44:4-73:1 -/
+@[rust_loop]
+def generality.check_assumptions_loop
+  (nodes : Slice rwlog_term.view.Node) (equations : Slice refutation.Equation)
+  (original_count : Std.Usize) (result_scope : Std.Usize) (first : Std.Usize)
+  (second : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => generality.check_assumptions_loop.body nodes equations
+      original_count result_scope first second index1)
+    index
+
+/-- [rwlog_certificate::generality::check_assumptions]:
+    Source: 'certificate/src/generality.rs', lines 28:0-73:1 -/
+def generality.check_assumptions
+  (nodes : Slice rwlog_term.view.Node) (equations : Slice refutation.Equation)
+  (original_count : Std.Usize) (result_scope : Std.Usize) (first : Std.Usize)
+  (second : Std.Usize) :
+  Result Bool
+  := do
+  if first = second
+  then ok false
+  else
+    let b ← generality.original_scope result_scope first second
+    if b
+    then ok false
+    else
+      let i := Slice.len equations
+      if original_count > i
+      then ok false
+      else
+        generality.check_assumptions_loop nodes equations original_count
+          result_scope first second 0#usize
+
+/-- [rwlog_certificate::refutation::same]:
+    Source: 'certificate/src/refutation.rs', lines 67:0-69:1 -/
+def refutation.same
+  (left : refutation.ScopedTerm) (right : refutation.ScopedTerm) :
+  Result Bool
+  := do
+  if left.term = right.term
+  then ok (left.scope = right.scope)
+  else ok false
+
+/-- [rwlog_certificate::refutation::same_equation]:
+    Source: 'certificate/src/refutation.rs', lines 71:0-73:1 -/
+def refutation.same_equation
+  (actual : refutation.Equation) (expected : refutation.Equation) :
+  Result Bool
+  := do
+  let b ← refutation.same actual.left expected.left
+  if b
+  then refutation.same actual.right expected.right
+  else ok false
+
+/-- [rwlog_certificate::generality::check_scope]: loop body 0:
+    Source: 'certificate/src/generality.rs', lines 85:4-116:1 -/
+@[rust_loop_body]
+def generality.check_scope_loop.body
+  (nodes : Slice rwlog_term.view.Node) (tape : Slice refutation.EqualityStep)
+  (result_scope : Std.Usize) (scope : Std.Usize) (images : Slice Image)
+  (proofs : Slice Std.Usize) (image : Std.Usize) (proof : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Bool)
+  := do
+  let i := Slice.len images
+  if image < i
+  then
+    let candidate ← Slice.index_usize images image
+    let b ←
+      match candidate.reason with
+      | ImageReason.Slot => ok true
+      | ImageReason.Symbol => ok false
+      | ImageReason.Application _ _ => ok false
+    if b
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          rwlog_term.view.Node) nodes candidate.template
+      match o with
+      | none => ok (done false)
+      | some n =>
+        match n with
+        | rwlog_term.view.Node.Var _ =>
+          let o1 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              Std.Usize) proofs proof
+          match o1 with
+          | none => ok (done false)
+          | some index =>
+            let o2 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                refutation.EqualityStep) tape index
+            match o2 with
+            | none => ok (done false)
+            | some proved =>
+              let b1 ←
+                refutation.same_equation proved.equation
+                  {
+                    left := { term := candidate.template, scope },
+                    right :=
+                      { term := candidate.output, scope := result_scope }
+                  }
+              if b1
+              then
+                let proof1 ← proof + 1#usize
+                let image1 ← image + 1#usize
+                ok (cont (image1, proof1))
+              else ok (done false)
+        | rwlog_term.view.Node.Sym _ => ok (done false)
+        | rwlog_term.view.Node.App _ _ => ok (done false)
+    else let image1 ← image + 1#usize
+         ok (cont (image1, proof))
+  else let i1 := Slice.len proofs
+       ok (done (proof = i1))
+
+/-- [rwlog_certificate::generality::check_scope]: loop 0:
+    Source: 'certificate/src/generality.rs', lines 85:4-116:1 -/
+@[rust_loop]
+def generality.check_scope_loop
+  (nodes : Slice rwlog_term.view.Node) (tape : Slice refutation.EqualityStep)
+  (result_scope : Std.Usize) (scope : Std.Usize) (images : Slice Image)
+  (proofs : Slice Std.Usize) (image : Std.Usize) (proof : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (image1, proof1) => generality.check_scope_loop.body nodes tape
+      result_scope scope images proofs image1 proof1)
+    (image, proof)
+
+/-- [rwlog_certificate::generality::check_scope]:
+    Source: 'certificate/src/generality.rs', lines 75:0-116:1 -/
+@[reducible]
+def generality.check_scope
+  (nodes : Slice rwlog_term.view.Node) (tape : Slice refutation.EqualityStep)
+  (result_scope : Std.Usize) (scope : Std.Usize) (images : Slice Image)
+  (proofs : Slice Std.Usize) :
+  Result Bool
+  := do
+  generality.check_scope_loop nodes tape result_scope scope images proofs
+    0#usize 0#usize
+
+/-- [rwlog_certificate::refutation::child]:
+    Source: 'certificate/src/refutation.rs', lines 85:0-93:1 -/
+def refutation.child
+  (nodes : Slice rwlog_term.view.Node) (parent : refutation.ScopedTerm)
+  (function : Bool) :
+  Result (Option refutation.ScopedTerm)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      rwlog_term.view.Node) nodes parent.term
+  match o with
+  | none => ok none
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var _ => ok none
+    | rwlog_term.view.Node.Sym _ => ok none
+    | rwlog_term.view.Node.App left right =>
+      if function
+      then ok (some { parent with term := left })
+      else ok (some { parent with term := right })
+
+/-- [rwlog_certificate::refutation::check_child]:
+    Source: 'certificate/src/refutation.rs', lines 95:0-103:1 -/
+def refutation.check_child
+  (nodes : Slice rwlog_term.view.Node) (parent : refutation.Equation)
+  (equation : refutation.Equation) (function : Bool) :
+  Result Bool
+  := do
+  let o ← refutation.child nodes parent.left function
+  match o with
+  | none => ok false
+  | some left =>
+    let o1 ← refutation.child nodes parent.right function
+    match o1 with
+    | none => ok false
+    | some right =>
+      let b ← refutation.same left equation.left
+      if b
+      then refutation.same right equation.right
+      else ok false
+
+/-- [rwlog_certificate::refutation::earlier]:
+    Source: 'certificate/src/refutation.rs', lines 75:0-83:1 -/
+def refutation.earlier
+  (tape : Slice refutation.EqualityStep) (index : Std.Usize)
+  (before : Std.Usize) :
+  Result (Option refutation.Equation)
+  := do
+  if index >= before
+  then ok none
+  else
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        refutation.EqualityStep) tape index
+    match o with
+    | none => ok none
+    | some step => ok (some step.equation)
+
+/-- [rwlog_certificate::refutation::check_step]:
+    Source: 'certificate/src/refutation.rs', lines 105:0-160:1 -/
+def refutation.check_step
+  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
+  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      refutation.EqualityStep) tape index
+  match o with
+  | none => ok false
+  | some step =>
+    let i := Slice.len nodes
+    if step.equation.left.term >= i
+    then ok false
+    else
+      let i1 := Slice.len nodes
+      if step.equation.right.term >= i1
+      then ok false
+      else
+        match step.reason with
+        | refutation.EqualityReason.Input source =>
+          let o1 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              refutation.Equation) inputs source
+          match o1 with
+          | none => ok false
+          | some expected => refutation.same_equation step.equation expected
+        | refutation.EqualityReason.Symmetry proof =>
+          let o1 ← refutation.earlier tape proof index
+          match o1 with
+          | none => ok false
+          | some proved =>
+            let b ← refutation.same step.equation.left proved.right
+            if b
+            then refutation.same step.equation.right proved.left
+            else ok false
+        | refutation.EqualityReason.Transitivity first second =>
+          let o1 ← refutation.earlier tape first index
+          match o1 with
+          | none => ok false
+          | some first1 =>
+            let o2 ← refutation.earlier tape second index
+            match o2 with
+            | none => ok false
+            | some second1 =>
+              let b ← refutation.same step.equation.left first1.left
+              if b
+              then
+                let b1 ← refutation.same first1.right second1.left
+                if b1
+                then refutation.same step.equation.right second1.right
+                else ok false
+              else ok false
+        | refutation.EqualityReason.Function proof =>
+          let o1 ← refutation.earlier tape proof index
+          match o1 with
+          | none => ok false
+          | some parent =>
+            refutation.check_child nodes parent step.equation true
+        | refutation.EqualityReason.Argument proof =>
+          let o1 ← refutation.earlier tape proof index
+          match o1 with
+          | none => ok false
+          | some parent =>
+            refutation.check_child nodes parent step.equation false
+        | refutation.EqualityReason.Reflexivity =>
+          refutation.same step.equation.left step.equation.right
+        | refutation.EqualityReason.Symbol =>
+          let o1 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              rwlog_term.view.Node) nodes step.equation.left.term
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              rwlog_term.view.Node) nodes step.equation.right.term
+          match o1 with
+          | none => ok false
+          | some n =>
+            match o2 with
+            | none => ok false
+            | some n1 =>
+              match n with
+              | rwlog_term.view.Node.Var _ => ok false
+              | rwlog_term.view.Node.Sym left =>
+                match n1 with
+                | rwlog_term.view.Node.Var _ => ok false
+                | rwlog_term.view.Node.Sym right => ok (left = right)
+                | rwlog_term.view.Node.App _ _ => ok false
+              | rwlog_term.view.Node.App _ _ => ok false
+        | refutation.EqualityReason.Application function argument =>
+          let o1 ← refutation.earlier tape function index
+          match o1 with
+          | none => ok false
+          | some function1 =>
+            let o2 ← refutation.earlier tape argument index
+            match o2 with
+            | none => ok false
+            | some argument1 =>
+              let b ←
+                refutation.check_child nodes step.equation function1 true
+              if b
+              then refutation.check_child nodes step.equation argument1 false
+              else ok false
+
+/-- [rwlog_certificate::refutation::check_tape]: loop body 0:
+    Source: 'certificate/src/refutation.rs', lines 164:4-171:1 -/
+@[rust_loop_body]
+def refutation.check_tape_loop.body
+  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
+  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len tape
+  if index < i
+  then
+    let b ← refutation.check_step nodes inputs tape index
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::refutation::check_tape]: loop 0:
+    Source: 'certificate/src/refutation.rs', lines 164:4-171:1 -/
+@[rust_loop]
+def refutation.check_tape_loop
+  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
+  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => refutation.check_tape_loop.body nodes inputs tape index1)
+    index
+
+/-- [rwlog_certificate::refutation::check_tape]:
+    Source: 'certificate/src/refutation.rs', lines 162:0-171:1 -/
+@[reducible]
+def refutation.check_tape
+  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
+  (tape : Slice refutation.EqualityStep) :
+  Result Bool
+  := do
+  refutation.check_tape_loop nodes inputs tape 0#usize
+
+/-- [rwlog_certificate::generality::check_generality]:
+    Source: 'certificate/src/generality.rs', lines 120:0-150:1
+    Visibility: public -/
+def generality.check_generality
+  (nodes : Slice rwlog_term.view.Node) (derivation : generality.Derivation)
+  (first : generality.ScopeImages) (second : generality.ScopeImages) :
+  Result Bool
+  := do
+  let b ←
+    generality.check_assumptions nodes derivation.equations
+      derivation.original_count derivation.result_scope first.scope
+      second.scope
+  if b
+  then
+    let b1 ← refutation.check_tape nodes derivation.equations derivation.tape
+    if b1
+    then
+      let b2 ←
+        generality.check_scope nodes derivation.tape derivation.result_scope
+          first.scope first.images first.proofs
+      if b2
+      then
+        generality.check_scope nodes derivation.tape derivation.result_scope
+          second.scope second.images second.proofs
+      else ok false
+    else ok false
+  else ok false
+
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 26:0-70:1 -/
+    Source: 'certificate/src/lib.rs', lines 28:0-72:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -105,7 +548,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 76:4-83:1
+    Source: 'certificate/src/lib.rs', lines 78:4-85:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -124,7 +567,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 76:4-83:1
+    Source: 'certificate/src/lib.rs', lines 78:4-85:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -137,7 +580,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 74:0-83:1
+    Source: 'certificate/src/lib.rs', lines 76:0-85:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -148,7 +591,7 @@ def check_images
   check_images_loop nodes slots images 0#usize
 
 /-- [rwlog_certificate::check_arena_suffix]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-106:1
+    Source: 'certificate/src/lib.rs', lines 1:0-108:1
     Visibility: public -/
 @[rust_loop_body]
 def check_arena_suffix_loop.body
@@ -180,7 +623,7 @@ def check_arena_suffix_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_arena_suffix]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-106:1
+    Source: 'certificate/src/lib.rs', lines 1:0-108:1
     Visibility: public -/
 @[rust_loop]
 def check_arena_suffix_loop
@@ -193,7 +636,7 @@ def check_arena_suffix_loop
     first
 
 /-- [rwlog_certificate::check_arena_suffix]:
-    Source: 'certificate/src/lib.rs', lines 87:0-106:1
+    Source: 'certificate/src/lib.rs', lines 89:0-108:1
     Visibility: public -/
 def check_arena_suffix
   (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
@@ -204,6 +647,96 @@ def check_arena_suffix
   if first > i
   then ok false
   else check_arena_suffix_loop nodes symbols first
+
+/-- [rwlog_certificate::source::APPLICATION]
+    Source: 'certificate/src/source.rs', lines 11:0-11:30
+    Visibility: public -/
+@[global_simps, irreducible] def source.APPLICATION : Std.U8 := 2#u8
+
+/-- [rwlog_certificate::source::SYMBOL]
+    Source: 'certificate/src/source.rs', lines 10:0-10:25
+    Visibility: public -/
+@[global_simps, irreducible] def source.SYMBOL : Std.U8 := 1#u8
+
+/-- [rwlog_certificate::source::VARIABLE]
+    Source: 'certificate/src/source.rs', lines 9:0-9:27
+    Visibility: public -/
+@[global_simps, irreducible] def source.VARIABLE : Std.U8 := 0#u8
+
+/-- [rwlog_certificate::source_term_record_matches]:
+    Source: 'certificate/src/lib.rs', lines 110:0-119:1 -/
+def source_term_record_matches
+  (node : rwlog_term.view.Node) (record : (Std.U8 × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (tag, first, second) := record
+  match node with
+  | rwlog_term.view.Node.Var slot =>
+    if tag = source.VARIABLE
+    then if first = slot
+         then ok (second = 0#usize)
+         else ok false
+    else ok false
+  | rwlog_term.view.Node.Sym symbol =>
+    if tag = source.SYMBOL
+    then if first = symbol
+         then ok (second = 0#usize)
+         else ok false
+    else ok false
+  | rwlog_term.view.Node.App function argument =>
+    if tag = source.APPLICATION
+    then if first = function
+         then ok (second = argument)
+         else ok false
+    else ok false
+
+/-- [rwlog_certificate::check_source_term_records]: loop body 0:
+    Source: 'certificate/src/lib.rs', lines 127:4-134:1
+    Visibility: public -/
+@[rust_loop_body]
+def check_source_term_records_loop.body
+  (nodes : Slice rwlog_term.view.Node)
+  (records : Slice (Std.U8 × Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len records
+  if index < i
+  then
+    let n ← Slice.index_usize nodes index
+    let t ← Slice.index_usize records index
+    let b ← source_term_record_matches n t
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::check_source_term_records]: loop 0:
+    Source: 'certificate/src/lib.rs', lines 127:4-134:1
+    Visibility: public -/
+@[rust_loop]
+def check_source_term_records_loop
+  (nodes : Slice rwlog_term.view.Node)
+  (records : Slice (Std.U8 × Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => check_source_term_records_loop.body nodes records index1)
+    index
+
+/-- [rwlog_certificate::check_source_term_records]:
+    Source: 'certificate/src/lib.rs', lines 122:0-134:1
+    Visibility: public -/
+def check_source_term_records
+  (nodes : Slice rwlog_term.view.Node)
+  (records : Slice (Std.U8 × Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let i := Slice.len records
+  let i1 := Slice.len nodes
+  if i > i1
+  then ok false
+  else check_source_term_records_loop nodes records 0#usize
 
 /-- [rwlog_certificate::refutation::span_equation]:
     Source: 'certificate/src/refutation.rs', lines 18:0-29:1 -/
@@ -232,195 +765,8 @@ def refutation.span_equations
     let e ← refutation.span_equation left_output right_input
     ok (Array.make 2#usize [ some e, none ])
 
-/-- [rwlog_certificate::refutation::same]:
-    Source: 'certificate/src/refutation.rs', lines 64:0-66:1 -/
-def refutation.same
-  (left : refutation.ScopedTerm) (right : refutation.ScopedTerm) :
-  Result Bool
-  := do
-  if left.term = right.term
-  then ok (left.scope = right.scope)
-  else ok false
-
-/-- [rwlog_certificate::refutation::same_equation]:
-    Source: 'certificate/src/refutation.rs', lines 68:0-70:1 -/
-def refutation.same_equation
-  (actual : refutation.Equation) (expected : refutation.Equation) :
-  Result Bool
-  := do
-  let b ← refutation.same actual.left expected.left
-  if b
-  then refutation.same actual.right expected.right
-  else ok false
-
-/-- [rwlog_certificate::refutation::earlier]:
-    Source: 'certificate/src/refutation.rs', lines 72:0-80:1 -/
-def refutation.earlier
-  (tape : Slice refutation.EqualityStep) (index : Std.Usize)
-  (before : Std.Usize) :
-  Result (Option refutation.Equation)
-  := do
-  if index >= before
-  then ok none
-  else
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-        refutation.EqualityStep) tape index
-    match o with
-    | none => ok none
-    | some step => ok (some step.equation)
-
-/-- [rwlog_certificate::refutation::child]:
-    Source: 'certificate/src/refutation.rs', lines 82:0-90:1 -/
-def refutation.child
-  (nodes : Slice rwlog_term.view.Node) (parent : refutation.ScopedTerm)
-  (function : Bool) :
-  Result (Option refutation.ScopedTerm)
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      rwlog_term.view.Node) nodes parent.term
-  match o with
-  | none => ok none
-  | some n =>
-    match n with
-    | rwlog_term.view.Node.Var _ => ok none
-    | rwlog_term.view.Node.Sym _ => ok none
-    | rwlog_term.view.Node.App left right =>
-      if function
-      then ok (some { parent with term := left })
-      else ok (some { parent with term := right })
-
-/-- [rwlog_certificate::refutation::check_child]:
-    Source: 'certificate/src/refutation.rs', lines 92:0-100:1 -/
-def refutation.check_child
-  (nodes : Slice rwlog_term.view.Node) (parent : refutation.Equation)
-  (equation : refutation.Equation) (function : Bool) :
-  Result Bool
-  := do
-  let o ← refutation.child nodes parent.left function
-  match o with
-  | none => ok false
-  | some left =>
-    let o1 ← refutation.child nodes parent.right function
-    match o1 with
-    | none => ok false
-    | some right =>
-      let b ← refutation.same left equation.left
-      if b
-      then refutation.same right equation.right
-      else ok false
-
-/-- [rwlog_certificate::refutation::check_step]:
-    Source: 'certificate/src/refutation.rs', lines 102:0-139:1 -/
-def refutation.check_step
-  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
-  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
-  Result Bool
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      refutation.EqualityStep) tape index
-  match o with
-  | none => ok false
-  | some step =>
-    let i := Slice.len nodes
-    if step.equation.left.term >= i
-    then ok false
-    else
-      let i1 := Slice.len nodes
-      if step.equation.right.term >= i1
-      then ok false
-      else
-        match step.reason with
-        | refutation.EqualityReason.Input source =>
-          let o1 ←
-            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-              refutation.Equation) inputs source
-          match o1 with
-          | none => ok false
-          | some expected => refutation.same_equation step.equation expected
-        | refutation.EqualityReason.Symmetry proof =>
-          let o1 ← refutation.earlier tape proof index
-          match o1 with
-          | none => ok false
-          | some proved =>
-            let b ← refutation.same step.equation.left proved.right
-            if b
-            then refutation.same step.equation.right proved.left
-            else ok false
-        | refutation.EqualityReason.Transitivity first second =>
-          let o1 ← refutation.earlier tape first index
-          match o1 with
-          | none => ok false
-          | some first1 =>
-            let o2 ← refutation.earlier tape second index
-            match o2 with
-            | none => ok false
-            | some second1 =>
-              let b ← refutation.same step.equation.left first1.left
-              if b
-              then
-                let b1 ← refutation.same first1.right second1.left
-                if b1
-                then refutation.same step.equation.right second1.right
-                else ok false
-              else ok false
-        | refutation.EqualityReason.Function proof =>
-          let o1 ← refutation.earlier tape proof index
-          match o1 with
-          | none => ok false
-          | some parent =>
-            refutation.check_child nodes parent step.equation true
-        | refutation.EqualityReason.Argument proof =>
-          let o1 ← refutation.earlier tape proof index
-          match o1 with
-          | none => ok false
-          | some parent =>
-            refutation.check_child nodes parent step.equation false
-
-/-- [rwlog_certificate::refutation::check_tape]: loop body 0:
-    Source: 'certificate/src/refutation.rs', lines 143:4-150:1 -/
-@[rust_loop_body]
-def refutation.check_tape_loop.body
-  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
-  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i := Slice.len tape
-  if index < i
-  then
-    let b ← refutation.check_step nodes inputs tape index
-    if b
-    then let index1 ← index + 1#usize
-         ok (cont index1)
-    else ok (done false)
-  else ok (done true)
-
-/-- [rwlog_certificate::refutation::check_tape]: loop 0:
-    Source: 'certificate/src/refutation.rs', lines 143:4-150:1 -/
-@[rust_loop]
-def refutation.check_tape_loop
-  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
-  (tape : Slice refutation.EqualityStep) (index : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun index1 => refutation.check_tape_loop.body nodes inputs tape index1)
-    index
-
-/-- [rwlog_certificate::refutation::check_tape]:
-    Source: 'certificate/src/refutation.rs', lines 141:0-150:1 -/
-@[reducible]
-def refutation.check_tape
-  (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
-  (tape : Slice refutation.EqualityStep) :
-  Result Bool
-  := do
-  refutation.check_tape_loop nodes inputs tape 0#usize
-
 /-- [rwlog_certificate::refutation::check_clash]:
-    Source: 'certificate/src/refutation.rs', lines 153:0-174:1
+    Source: 'certificate/src/refutation.rs', lines 174:0-195:1
     Visibility: public -/
 def refutation.check_clash
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)
@@ -463,7 +809,7 @@ def refutation.check_clash
   else ok false
 
 /-- [rwlog_certificate::refutation::check_link]:
-    Source: 'certificate/src/refutation.rs', lines 189:0-214:1 -/
+    Source: 'certificate/src/refutation.rs', lines 210:0-235:1 -/
 def refutation.check_link
   (nodes : Slice rwlog_term.view.Node) (tape : Slice refutation.EqualityStep)
   (current : refutation.ScopedTerm) (link : refutation.Link) :
@@ -505,7 +851,7 @@ def refutation.check_link
       else ok none
 
 /-- [rwlog_certificate::refutation::check_occurs]: loop body 0:
-    Source: 'certificate/src/refutation.rs', lines 236:4-248:1
+    Source: 'certificate/src/refutation.rs', lines 257:4-269:1
     Visibility: public -/
 @[rust_loop_body]
 def refutation.check_occurs_loop.body
@@ -540,7 +886,7 @@ def refutation.check_occurs_loop.body
     else ok (done false)
 
 /-- [rwlog_certificate::refutation::check_occurs]: loop 0:
-    Source: 'certificate/src/refutation.rs', lines 236:4-248:1
+    Source: 'certificate/src/refutation.rs', lines 257:4-269:1
     Visibility: public -/
 @[rust_loop]
 def refutation.check_occurs_loop
@@ -555,7 +901,7 @@ def refutation.check_occurs_loop
     (index, current, descended)
 
 /-- [rwlog_certificate::refutation::check_occurs]:
-    Source: 'certificate/src/refutation.rs', lines 218:0-248:1
+    Source: 'certificate/src/refutation.rs', lines 239:0-269:1
     Visibility: public -/
 def refutation.check_occurs
   (nodes : Slice rwlog_term.view.Node) (inputs : Slice refutation.Equation)

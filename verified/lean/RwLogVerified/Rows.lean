@@ -87,6 +87,8 @@ structure RowAt (term : Usize → Pat) (premise output : rows.Span) (witness : r
     ∃ source target, premise.guards.val[i]? = some source ∧
       output.guards.val[link.result_guard.val]? = some target ∧
       term target = (term source).bind (substitution witness.slots term)
+  support : ∀ source ∈ premise.left :: premise.right :: premise.guards.val,
+    Images.Supports witness.images witness.slots term source
 
 theorem RowAt.guards {term : Usize → Pat} {premise output : rows.Span} {witness : rows.RowImages}
     (checked : RowAt term premise output witness) (source : Usize) (present : source ∈ premise.guards.val) :
@@ -104,7 +106,7 @@ theorem check_row_spec (nodes : Slice Node) (premise output : rows.Span) (witnes
     rows.check_row nodes premise output witness ⦃ accepted =>
       accepted = true → RowAt term premise output witness ⦄ := by
   unfold rows.check_row
-  refine WP.spec_bind (Images.check_images_spec nodes witness.slots witness.images arena) fun accepted checked => ?_
+  refine WP.spec_bind (Images.check_images_with_support nodes witness.slots witness.images arena) fun accepted checked => ?_
   cases accepted with
   | false => simp [WP.spec_ok]
   | true =>
@@ -125,19 +127,34 @@ theorem check_row_spec (nodes : Slice Node) (premise output : rows.Span) (witnes
             simpa only [Slice.len_val] using congrArg (fun length : Usize => length.val) size.symm
           refine WP.spec_mono (guard_loop_spec premise.guards output.guards witness.images witness.guards count) ?_
           have image (i source target : Usize) (atIndex : ImageAt witness.images i source target) :
-              term target = (term source).bind (substitution witness.slots term) := by
+              term target = (term source).bind (substitution witness.slots term) ∧
+                Images.Supports witness.images witness.slots term source := by
             obtain ⟨raw, found, exactSource, exactOutput⟩ := atIndex
             rw [← exactSource, ← exactOutput]
             exact checked rfl i.val raw found
           intro _ linked yes
-          refine ⟨image _ _ _ (matchedLeft rfl), image _ _ _ (matchedRight rfl), count, ?_⟩
-          intro i link observed
-          have inside := (List.getElem?_eq_some_iff.mp observed).1
-          rw [count] at inside
-          obtain ⟨source, chosen, target, read, sameLink, foundTarget, checkedImage⟩ := linked yes i inside
-          have same := Option.some.inj (sameLink.symm.trans observed)
-          subst chosen
-          exact ⟨source, target, read, foundTarget, image _ _ _ checkedImage⟩
+          have left := image _ _ _ (matchedLeft rfl)
+          have right := image _ _ _ (matchedRight rfl)
+          refine ⟨left.1, right.1, count, ?_, ?_⟩
+          · intro i link observed
+            have inside := (List.getElem?_eq_some_iff.mp observed).1
+            rw [count] at inside
+            obtain ⟨source, chosen, target, read, sameLink, foundTarget, checkedImage⟩ :=
+              linked yes i inside
+            have same := Option.some.inj (sameLink.symm.trans observed)
+            subst chosen
+            exact ⟨source, target, read, foundTarget, (image _ _ _ checkedImage).1⟩
+          · intro source present
+            simp only [List.mem_cons] at present
+            rcases present with rfl | rfl | present
+            · exact left.2
+            · exact right.2
+            · obtain ⟨i, sourceAt⟩ := List.mem_iff_getElem?.mp present
+              obtain ⟨guard, _, _, read, _, _, checkedImage⟩ :=
+                linked yes i (List.getElem?_eq_some_iff.mp sourceAt).1
+              have same := Option.some.inj (read.symm.trans sourceAt)
+              subst guard
+              exact (image _ _ _ checkedImage).2
         · simp [size, WP.spec_ok]
 
 private theorem decode_member {M : Interp} {term : Usize → Pat} {row : rows.Span} {pair : GTerm × GTerm} :

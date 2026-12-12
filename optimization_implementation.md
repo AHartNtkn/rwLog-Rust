@@ -6,7 +6,7 @@ The public Rust evaluator still needs an end-to-end proof.
 
 ## Executable verification boundary
 
-Two non-overlapping Rust checking units use stock extraction. The certificate
+Three non-overlapping Rust checking units use stock extraction. The certificate
 crate checks arena suffixes, shared substitutions and witnesses for row
 subsumption, intersection and composition. It reads slices and allocates
 nothing. Lean's `RwLogVerified.Images.check_images_spec` interprets every
@@ -21,8 +21,11 @@ reference intersection or composition checks its row against both premises
 before retaining it. The shared solver supplies substitution images, guard
 links and an existential composition witness. `GuardCoverage` checks that
 every unreduced result guard is the image of a premise guard and that both
-premise guard stores are preserved. Most-generality, row reduction and the
-root publication proof remain open.
+premise guard stores are preserved. `CheckedFusion.intersection_exact` and
+`CheckedFusion.composition_exact` prove equality when the most-generality
+checker accepts evidence on the original endpoint equations as well.
+Native successful matching still needs to supply that evidence. Row
+reduction and the root publication proof remain open.
 
 The same native matcher records contradiction candidates for the protected
 lane. A failed fusion prunes only when the stock checker accepts a rigid
@@ -32,18 +35,25 @@ clash or a proper occurs cycle on the original endpoint equations.
 accepted contradictions to the pinned span operation under the arena
 interpretation and the stated symbol-identity conditions.
 
-The existing `rwlog_sorts::sort_wellformed::check_prepared` is the other unit.
+The existing `rwlog_sorts::sort_wellformed::check_prepared` has its own unit.
 `SortWellFormedNative.check_prepared_spec` proves the finite-intersection
 condition for accepted declarations, given the source decoding and injective
 symbol interpretation. Public startup uses this exact Rust checker for
 nonempty sort lists. Fidelity of the source encoding and of the installed
 membership table remain open at the public entry boundary.
 
+The third unit checks typed source against a raw tape. It uses one thin
+Rust primitive, `String::as_bytes`, defined in Lean as the UTF-8 bytes of the
+stock String model. The spelling theorem identifies the exact source string
+at a claimed ID. The raw-term bridge verifies the corresponding prefix of
+term records. Public startup wiring, the source-to-tape denotation
+proof, and sparse per-span variable renaming remain open.
+
 Charon and Aeneas use their upstream pinned commits. Extraction replay
-compares both generated directories byte for byte. The Lake audit allows
-only Lean's standard axioms for the checked declarations. There are no
-project-defined standard-library models, custom axioms, or generated-file
-rewrites in these units.
+compares the generated types and functions byte for byte and checks that
+the UTF-8 view is the source unit's only external. Lake audits the checked
+declarations against Lean's standard axioms. The extraction uses no custom
+axioms, generated-file rewrites, or models of standard-library internals.
 
 The source denotation is in `lean/RwLog/Trusted/`. `Span.compose_isSome_iff`
 and `Span.meet_isSome_iff` connect the pinned normalizer's pruning decisions to
@@ -109,5 +119,5 @@ the arena check. General honest completion remains open.
 | M01 and ACASE01 | Lean reference bridge in place. General public Rust soundness, point completeness, symbolic coverage, honest completion, and termination preservation are open. |
 | M02–M04, M06, M10–M12 | Single runnable Rust source entry with shared graph, term arena and table engine. Protected reference service and shared publication run through the public query. Their semantic and service proofs remain open. |
 | M05 | The Rust public family currently holds rows. The common exact-family interface is open. |
-| M20 | Two stock checker extractions and the reference and checker axiom audits build with Lake. Whole-query certificate correctness remains open. |
+| M20 | Three stock checker extractions and the reference and checker axiom audits build with Lake. Whole-query certificate correctness remains open. |
 | Remaining modules, fragments and acceptance cases | No end-to-end implementation claim. |

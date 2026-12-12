@@ -53,6 +53,9 @@ pub enum EqualityReason {
     Transitivity(usize, usize),
     Function(usize),
     Argument(usize),
+    Reflexivity,
+    Symbol,
+    Application(usize, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +68,7 @@ fn same(left: ScopedTerm, right: ScopedTerm) -> bool {
     left.term == right.term && left.scope == right.scope
 }
 
-fn same_equation(actual: Equation, expected: Equation) -> bool {
+pub(crate) fn same_equation(actual: Equation, expected: Equation) -> bool {
     same(actual.left, expected.left) && same(actual.right, expected.right)
 }
 
@@ -135,10 +138,28 @@ fn check_step(nodes: &[Node], inputs: &[Equation], tape: &[EqualityStep], index:
             Some(parent) => check_child(nodes, parent, equation, false),
             None => false,
         },
+        EqualityReason::Reflexivity => same(equation.left, equation.right),
+        EqualityReason::Symbol => match (
+            nodes.get(equation.left.term),
+            nodes.get(equation.right.term),
+        ) {
+            (Some(&Node::Sym(left)), Some(&Node::Sym(right))) => left == right,
+            _ => false,
+        },
+        EqualityReason::Application(function, argument) => {
+            let Some(function) = earlier(tape, function, index) else {
+                return false;
+            };
+            let Some(argument) = earlier(tape, argument, index) else {
+                return false;
+            };
+            check_child(nodes, equation, function, true)
+                && check_child(nodes, equation, argument, false)
+        }
     }
 }
 
-fn check_tape(nodes: &[Node], inputs: &[Equation], tape: &[EqualityStep]) -> bool {
+pub(crate) fn check_tape(nodes: &[Node], inputs: &[Equation], tape: &[EqualityStep]) -> bool {
     let mut index = 0;
     while index < tape.len() {
         if !check_step(nodes, inputs, tape, index) {

@@ -5,4 +5,5 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+rwlog_graph = { path = "../graph" }
 rwlog_term = { path = "../term" }
