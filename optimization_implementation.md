@@ -128,10 +128,12 @@ which reads the selected table's closed bit and uses the existing notice
 admission kernel. The root watch proof uses that receipt while the root
 remains open.
 
-`RuntimeRelay.seal_active_spec` checks the native seal and queue append
-together. A newly sealed table with readers queues one notice for its
-current reader prefix. Repeating a seal adds no notice, and insufficient
-ticket space leaves an open table and its queue unchanged.
+`RuntimeRelay.seal_active_spec` checks the native zero-work guard and
+queue append together. A newly sealed table with readers queues one
+unowned notice for its current reader prefix. Repeating a seal adds no
+notice. Outstanding row work or insufficient ticket space leaves the
+closed bit and queue unchanged. When accounting agrees with the queue and
+current dispatch, a successful seal rules out an owned ticket in either.
 The queued notice and FIFO service give each reader already registered at
 that seal a finite horizon for its closure check.
 `registered_progress_spec` checks the two installed reader frontiers
@@ -154,9 +156,11 @@ publication, and root closure receipts. Under the host service contracts,
 the physical seal observes exactly the source relation. The proof needs
 FIFO service only before that seal, so unrelated tickets may remain queued.
 `sealed_tables_saved` carries exactness from each seal across later
-snapshots. It uses the frozen table buffer and stable arena handles.
-The copy proof takes the saved relation and the watched table read as
-separate receipts for the same physical table.
+snapshots. The retained-table frame follows from the native publication
+guard and the dispatch readouts. A closed target rejects the leaf commit
+before writing its row, index leaf, counters, or agenda.
+The copy proof derives the watched table's saved relation from the sealed
+boundary and the controller's exact slot and arena readout.
 `TakeoverPrefix.native_component_declines` shows that the ordinary walk
 declines an open root when copying owns its publication. A queued copy
 accounts for producing work during Copy, and the final retirement checks

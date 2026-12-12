@@ -351,10 +351,12 @@ open RuntimeLayerService (InstalledWatch)
 /-- An accepted native layer supplies the exact retained buffer which
 its copy tickets publish. The two reads use the recorded table IDs from
 the same layer, at the upper test and retained copy handoffs. -/
-theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : Type}
+theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Queue : Type}
     [Preorder Rank] [WellFoundedLT Rank]
     {view : RuntimeRootCompletion.Effects State} {readout : RegistrationReadout State Registration}
     {service : RuntimeProducer.ServiceView State Work Effect Error}
+    {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
     {state running controllerIn controllerOut : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
     {tape : State → List GraphOpenCalls.Instruction}
     {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
@@ -378,10 +380,12 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
       ∃ table, (tables (controllerIn tick))[id.val]? = some table ∧ table.demand = demand ∧
         (view.count (controllerIn tick) id).val = table.rows.length ∧
         RuntimeSnapshot.Owns identify (tables (controllerIn tick)) id.val (demandOf identify table))
-    (savedRead : ∀ tick id table, view.closed (controllerIn tick) id = true →
+    (sealedRun : RuntimeSnapshot.SealedRun (plan := live) (M := P.sorts.interp)
+      service construct fifo state names identify arena tables view.closed)
+    (controllerFrame : ∀ tick (id : Usize) table, view.closed (controllerIn tick) id = true →
       (tables (controllerIn tick))[id.val]? = some table →
-      Saved (plan := live) (M := P.sorts.interp) (demandOf identify table)
-        (fun _ => Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
+      view.closed (state tick) id = true ∧ (tables (state tick))[id.val]? = some table ∧
+        RwLogAnswers.PrefixAt (arena (state tick)) (arena (controllerIn tick)))
     (soundRead : ∀ tick id, view.closed (controllerIn tick) id = true →
       SnapshotSupported (plan := live) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
@@ -432,8 +436,11 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
   obtain ⟨retainedBuffer, retainedStored, retainedKeyed, count, retainedOwns⟩ :=
     readSealed (tested + 1) copied (controllerIn tested) (controllerOut tested) probe.without_calls producer
       retainedDemand (by omega) retainedRegistered exactRetained retainedClosed
-  have upperComplete := savedRead tested upper upperBuffer upperClosed upperStored
-  have retainedComplete := savedRead copied producer retainedBuffer retainedClosed retainedStored
+  obtain ⟨upperWasClosed, upperAtBoundary, upperArena⟩ := controllerFrame tested upper upperBuffer upperClosed upperStored
+  obtain ⟨retainedWasClosed, retainedAtBoundary, retainedArena⟩ :=
+    controllerFrame copied producer retainedBuffer retainedClosed retainedStored
+  have upperComplete := sealedRun.saved_at_read upperWasClosed upperAtBoundary upperStored upperArena
+  have retainedComplete := sealedRun.saved_at_read retainedWasClosed retainedAtBoundary retainedStored retainedArena
   have upperKey : upperBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=
     (congrArg (·.key) upperKeyed).trans (upperGround.trans (rootUnkeyed _ _ _ _ _ upperWatch upperRootAt))
   have retainedKey : retainedBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=

@@ -94,6 +94,7 @@ fn refusing_a_wake_ticket_leaves_the_candidate_unpublished() {
     let mut debt = before;
     assert_eq!(
         publish_leaf::<_, Work, _>(
+            false,
             &mut leaves,
             1,
             &mut rows,
@@ -114,6 +115,7 @@ fn refusing_a_wake_ticket_leaves_the_candidate_unpublished() {
 
     assert_eq!(
         publish_leaf(
+            false,
             &mut leaves,
             0,
             &mut rows,
@@ -130,6 +132,44 @@ fn refusing_a_wake_ticket_leaves_the_candidate_unpublished() {
     assert_eq!(debt.publications, 0);
     assert!(pending.is_empty());
     assert_eq!(ticket, u64::MAX);
+}
+
+#[test]
+fn closed_publication_preserves_the_retained_prefix_and_agenda() {
+    let mut leaves = vec![Some(0), None];
+    let mut rows = vec!["retained"];
+    let mut pending = VecDeque::new();
+    let mut ticket = schedule(&mut pending, 10, Work).unwrap();
+    let before = Outstanding {
+        publications: 1,
+        ..Outstanding::default()
+    };
+    let mut debt = before;
+
+    for path in [0, 1] {
+        assert_eq!(
+            publish_leaf(
+                true,
+                &mut leaves,
+                path,
+                &mut rows,
+                1,
+                "candidate",
+                &mut debt,
+                0,
+                &mut pending,
+                &mut ticket,
+            ),
+            Err(DeliveryError::Invalid)
+        );
+    }
+
+    assert_eq!(leaves, [Some(0), None]);
+    assert_eq!(rows, ["retained"]);
+    assert_eq!(debt, before);
+    assert_eq!(ticket, 11);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending.front().unwrap().ticket, 10);
 }
 
 #[test]

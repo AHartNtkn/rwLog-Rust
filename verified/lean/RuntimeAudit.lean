@@ -15,6 +15,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.seal_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.seal_active_spec
 
+/-- info: 'RwLogVerified.RuntimeRelay.SealAt.accounted_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.accounted_idle
+
 /-- info: 'RwLogVerified.RuntimeRelay.SealAt.queued_notice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queued_notice
 
@@ -600,6 +603,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.register_active_healthy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.register_active_healthy
 
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_closed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_closed
+
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.publish_leaf_service_spec
 
@@ -690,7 +696,7 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.SealAt.queue_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queue_prefix
 
-/-- info: 'RwLogVerified.RuntimeRelay.closure_queue_prefix' depends on axioms: [propext] -/
+/-- info: 'RwLogVerified.RuntimeRelay.closure_queue_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_queue_prefix
 
 /-- info: 'RwLogVerified.RuntimeRelay.continuation_retains_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -873,8 +879,14 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.domain_progress_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.domain_progress_at_component
 
+/-- info: 'RwLogVerified.RuntimeSnapshot.RetainedRun.frozen' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RetainedRun.frozen
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.sealed_tables_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.sealed_tables_saved
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report

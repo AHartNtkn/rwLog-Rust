@@ -283,9 +283,9 @@ theorem NoticeRun.seal_checks_reader {Work : Type}
     {waiting : Nat → List Work} {offered : Nat → Option Work}
     {notice : Usize → Usize → Work} {checked : Nat → Usize → Prop}
     (run : NoticeRun readers closed waiting offered notice checked)
-    {source count : Usize} {start position : Nat} {route : Consumer}
+    {source count rowWork : Usize} {start position : Nat} {route : Consumer}
     {before after : List (rwlog_agenda.queue.Ticketed Work)} {ticket next : U64} {sealedBit : Bool}
-    (sealed : SealAt (fun _ => notice) source count false before after ticket next (.Ok ()) sealedBit)
+    (sealed : SealAt (fun _ => notice) source count rowWork false before after ticket next (.Ok ()) sealedBit)
     (closedAt : closed start = true) (queue : after.map (·.work) <+: waiting start)
     (bound : count.val ≤ (readers start).val.length) (inside : position < count.val)
     (registered : ((readers start).val.map (·.route))[position]? = some route) :

@@ -18,10 +18,12 @@ theorem target_spec (route : delivery.Consumer) :
     delivery.Consumer.target route ⦃ id => id = target route ⦄ := by
   cases route <;> rw [delivery.Consumer.target, WP.spec_ok] <;> rfl
 
-def SealAt {Work : Type} (notice : Usize → Usize → Usize → Work) (source readers : Usize)
+def SealAt {Work : Type} (notice : Usize → Usize → Usize → Work) (source readers rowWork : Usize)
     (closed : Bool) (before after : List (queue.Ticketed Work)) (ticket next : U64)
     (result : Fallible Unit delivery.DeliveryError) (sealed : Bool) : Prop :=
-  if closed ∨ readers = 0#usize then
+  if rowWork ≠ 0#usize then
+    result = .Err .Invalid ∧ sealed = closed ∧ after = before ∧ next = ticket
+  else if closed ∨ readers = 0#usize then
     result = .Ok () ∧ sealed = true ∧ after = before ∧ next = ticket
   else
     match result with
@@ -30,17 +32,24 @@ def SealAt {Work : Type} (notice : Usize → Usize → Usize → Work) (source r
     | .Err error => error = .Capacity ∧ sealed = false ∧
         after = before ∧ next = ticket ∧ U64.max < ticket.val + 1
 
-/-- Sealing a producer captures its current reader count in one notice.
-Ticket exhaustion leaves the table open and preserves the pending queue. -/
+/-- Native sealing checks for zero row work and captures the reader
+prefix. A busy producer or exhausted ticket leaves the seal bit and
+queue unchanged. -/
 theorem seal_active_spec {Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (storage : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (fifo : RuntimeQueue.FifoAt storage view) (notice : Usize → Usize → Usize → Work)
-    (readers source : Usize) (closed : Bool) (pending : Queue) (ticket : U64)
+    (readers source rowWork : Usize) (closed : Bool) (pending : Queue) (ticket : U64)
     (constructs : construct.close_readers source 0#usize readers ⦃ out =>
       out = notice source 0#usize readers ⦄) :
-    delivery.seal_active construct storage closed readers source pending ticket
+    delivery.seal_active construct storage closed rowWork readers source pending ticket
       ⦃ (result, sealed, after, next) =>
-        SealAt notice source readers closed (view pending) (view after) ticket next result sealed ⦄ := by
+        SealAt notice source readers rowWork closed (view pending) (view after) ticket next result sealed ⦄ := by
+  by_cases busy : rowWork ≠ 0#usize
+  · have rejected : (rowWork != 0#usize) = true := by simpa using busy
+    simp [delivery.seal_active, SealAt, WP.spec_ok, busy, rejected]
+  have idle : rowWork = 0#usize := not_ne_iff.mp busy
+  subst rowWork
+  have uncharged : (0#usize != 0#usize) = false := by decide
   cases closed with
   | true => simp [delivery.seal_active, WP.spec_ok, SealAt]
   | false =>
@@ -48,7 +57,7 @@ theorem seal_active_spec {Work Queue : Type} (construct : delivery.DeliveryWork 
     · simp [delivery.seal_active, WP.spec_ok, SealAt, empty]
     · have notify : (readers != 0#usize) = true := by simpa using empty
       simp only [delivery.seal_active, ↓reduceIte, empty, notify, SealAt,
-        Bool.false_eq_true, false_or]
+        Bool.false_eq_true, false_or, ne_self_iff_false, uncharged]
       step with constructs as ⟨work, named⟩
       step with RuntimeQueue.schedule_spec storage view fifo pending ticket work as ⟨allocated, updated, effect⟩
       cases allocated with
@@ -60,40 +69,96 @@ theorem seal_active_spec {Work Queue : Type} (construct : delivery.DeliveryWork 
         simpa [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok, named] using
           And.intro effect.2 effect.1
 
+/-- A successful seal witnesses zero row work at the seal point. -/
+theorem SealAt.idle {Work : Type} {notice : Usize → Usize → Usize → Work}
+    {source readers rowWork : Usize} {closed sealed : Bool} {before after : List (queue.Ticketed Work)}
+    {ticket next : U64} (receipt : SealAt notice source readers rowWork closed before after ticket next (.Ok ()) sealed) :
+    rowWork = 0#usize := by
+  by_contra busy
+  simp [SealAt, busy] at receipt
+
+theorem SealAt.closed_after {Work : Type} {notice : Usize → Usize → Usize → Work}
+    {source readers rowWork : Usize} {closed sealed : Bool} {before after : List (queue.Ticketed Work)}
+    {ticket next : U64} (receipt : SealAt notice source readers rowWork closed before after ticket next (.Ok ()) sealed) :
+    sealed = true := by
+  have idle := receipt.idle
+  simp only [SealAt, idle, ne_self_iff_false, ite_false] at receipt
+  split at receipt
+  · exact receipt.2.1
+  · exact receipt.1
+
 theorem SealAt.queued_notice {Work : Type} {notice : Usize → Usize → Usize → Work}
-    {source readers : Usize} {before after : List (queue.Ticketed Work)} {ticket next : U64}
+    {source readers rowWork : Usize} {before after : List (queue.Ticketed Work)} {ticket next : U64}
     {sealed : Bool} (nonempty : readers ≠ 0#usize)
-    (step : SealAt notice source readers false before after ticket next (.Ok ()) sealed) :
+    (step : SealAt notice source readers rowWork false before after ticket next (.Ok ()) sealed) :
     sealed = true ∧ notice source 0#usize readers ∈ after.map (·.work) := by
-  simp only [SealAt, Bool.false_eq_true, false_or, nonempty, ↓reduceIte] at step
+  have idle := step.idle
+  simp only [SealAt, idle, ne_self_iff_false, Bool.false_eq_true, false_or, nonempty, ↓reduceIte] at step
   exact ⟨step.1, by simp [step.2.1]⟩
 
 /-- A successful seal either preserves the agenda or appends its one
 notice. Both branches preserve every old ticket in order. -/
 theorem SealAt.queue_prefix {Work : Type} {notice : Usize → Usize → Usize → Work}
-    {source readers : Usize} {closed sealed : Bool} {before after : List (queue.Ticketed Work)}
-    {ticket next : U64} (receipt : SealAt notice source readers closed before after ticket next (.Ok ()) sealed) :
+    {source readers rowWork : Usize} {closed sealed : Bool} {before after : List (queue.Ticketed Work)}
+    {ticket next : U64} (receipt : SealAt notice source readers rowWork closed before after ticket next (.Ok ()) sealed) :
     before <+: after := by
-  unfold SealAt at receipt
+  have idle := receipt.idle
+  simp only [SealAt, idle, ne_self_iff_false, ite_false] at receipt
   split at receipt
   · rw [receipt.2.2.1]
   · exact ⟨_, receipt.2.1.symm⟩
 
+/-- A seal appends only an unowned reader notice. Producer charges for
+both the queued work and the current dispatch stay fixed. -/
+theorem SealAt.preserves_owed {Job Publish Reduce Key : Type}
+    {source readers rowWork : Usize} {before after : List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+    {closed sealed : Bool} {ticket next : U64} (target : Usize) (running : Option Usize)
+    (receipt : SealAt producer.Work.CloseReaders source readers rowWork closed before after ticket next (.Ok ()) sealed) :
+    RuntimeProducer.Owed RuntimeProducer.workOwner target after running =
+      RuntimeProducer.Owed RuntimeProducer.workOwner target before running := by
+  have idle := receipt.idle
+  simp only [SealAt, idle, ne_self_iff_false, ite_false] at receipt
+  split at receipt
+  · rw [receipt.2.2.1]
+  · rw [receipt.2.1]
+    simp [RuntimeProducer.Owed, RuntimeProducer.queuedFor, RuntimeProducer.workOwner]
+
+/-- Native seal success and exact accounting exclude owned tickets for
+this producer in the queue and in service. -/
+theorem SealAt.accounted_idle {Job Publish Reduce Key : Type}
+    {source readers rowWork : Usize} {before after : List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+    {closed sealed : Bool} {ticket next : U64} {running : Option Usize}
+    (receipt : SealAt producer.Work.CloseReaders source readers rowWork closed before after ticket next (.Ok ()) sealed)
+    (count : rowWork.val = RuntimeProducer.Owed RuntimeProducer.workOwner source before running) :
+    sealed = true ∧ rowWork = 0#usize ∧ running ≠ some source ∧
+      ∀ job ∈ after, RuntimeProducer.workOwner job.work ≠ some source := by
+  have idle := receipt.idle
+  have zero := (receipt.preserves_owed source running).trans (count.symm.trans (congrArg UScalar.val idle))
+  have notRunning : running ≠ some source := by
+    intro active
+    simp [RuntimeProducer.Owed, active] at zero
+  exact ⟨receipt.closed_after, idle, notRunning, (RuntimeProducer.zero_owed _ _ _).mp
+    (by simpa [RuntimeProducer.Owed, notRunning] using zero)⟩
+
 open RuntimeCompletion (ClosureView ClosureStep)
 
-/-- Queue frames of the four successful callbacks used by the native
-closure controller. A seal frame follows from `SealAt.queue_prefix`. -/
-structure ClosureQueueAt {S Work Error : Type} (view : ClosureView S Error) (pending : S → List Work) : Prop where
+/-- Queue frames of the native closure callbacks, including the actual
+seal receipt at the selected producer. -/
+structure ClosureQueueAt {S Work Error : Type} (view : ClosureView S Error)
+    (pending : S → List (queue.Ticketed Work)) : Prop where
   root : ∀ state target owned after, view.observeRoot state target (.Ok owned) after →
     pending state <+: pending after
   activation : ∀ state target instruction after, view.resume state target instruction (.Ok ()) after →
     pending state <+: pending after
   sealTable : ∀ state target after, view.sealTable state target (.Ok ()) after →
-    pending state <+: pending after
+    ∃ notice readers closed ticket next sealed,
+      SealAt notice target readers (view.pending state target) closed
+        (pending state) (pending after) ticket next (.Ok ()) sealed
   component : ∀ state target after, view.component state target (.Ok ()) after →
     pending state <+: pending after
 
-theorem closure_queue_prefix {S Work Error : Type} {view : ClosureView S Error} {pending : S → List Work}
+theorem closure_queue_prefix {S Work Error : Type} {view : ClosureView S Error}
+    {pending : S → List (queue.Ticketed Work)}
     (frames : ClosureQueueAt view pending) {state after : S} {target : Usize}
     (checked : ClosureStep view state target (.Ok ()) after) :
     pending state <+: pending after := by
@@ -105,7 +170,9 @@ theorem closure_queue_prefix {S Work Error : Type} {view : ClosureView S Error} 
     cases localCheck with
     | pending | probeWait => exact List.prefix_rfl
     | resume _ _ _ activated => exact frames.activation _ _ _ _ activated
-    | sealedReady _ _ _ sealed => exact frames.sealTable _ _ _ sealed
+    | sealedReady _ _ _ sealed =>
+      obtain ⟨_, _, _, _, _, _, actual⟩ := frames.sealTable _ _ _ sealed
+      exact actual.queue_prefix
     | component _ _ _ _ requested => exact frames.component _ _ _ requested
 
 def CloseNoticeAt (readers : Slice (Reader delivery.Consumer)) (closed : Bool)

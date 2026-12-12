@@ -220,18 +220,30 @@ def PublicationServiceAt {Row Work Queue : Type} (leaves : Vec (Option Usize))
       (view out.2.2.2.2.1).map (fun entry => project entry.work) =
         (view pending).map (fun entry => project entry.work) ++ publicationWake source.val published
 
+/-- A sealed table refuses a publication before touching its retained
+rows, leaf index, outstanding work, or agenda. -/
+theorem publish_leaf_closed {Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (leaves : Vec (Option Usize)) (path : Usize)
+    (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) (source : Usize)
+    (pending : Queue) (ticket : U64) :
+    publication.publish_leaf construct queueLaw true leaves path rows readers row debt source pending ticket =
+      .ok (.Err .Invalid, leaves, rows, debt, pending, ticket) := rfl
+
 /-- The production publication step commits a row and schedules a wake
 over exactly the readers present at the commit. Duplicate keys keep the
 retained prefix and create no wake work. -/
 theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
-    (law : RuntimeQueue.FifoAt queueLaw view) (leaves : Vec (Option Usize)) (path : Usize)
+    (law : RuntimeQueue.FifoAt queueLaw view) (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize)
     (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) (source : Usize)
     (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) :
-    publication.publish_leaf construct queueLaw leaves path rows readers row debt source pending ticket ⦃ out =>
+    publication.publish_leaf construct queueLaw closed leaves path rows readers row debt source pending ticket ⦃ out =>
       PublicationServiceAt leaves path rows readers row debt source view project pending ticket out ⦄ := by
+  cases closed
+  case true => simp [publish_leaf_closed, PublicationServiceAt, WP.spec_ok]
   unfold publication.publish_leaf
+  simp only [Bool.false_eq_true, ite_false]
   step with blocks_publication_spec leaves.deref path readers debt.publications ticket as ⟨blocked, decision⟩
   cases blocked
   case true => simp [PublicationServiceAt, WP.spec_ok]
@@ -307,19 +319,19 @@ exact delivery count, including when its structural key was already retained. -/
 theorem publish_leaf_healthy {Route Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
-    (law : RuntimeQueue.FifoAt queueLaw view) (leaves : Vec (Option Usize)) (path : Usize)
+    (law : RuntimeQueue.FifoAt queueLaw view) (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize)
     (rows : Vec Row) (readers : Vec (Reader Route)) (row : Row) (debt : Outstanding) (source : Usize)
     (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) (other : Nat)
     (healthy : Healthy (snapshot rows.val.length readers.val source.val
       ((view pending).map (fun entry => project entry.work))))
     (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
-    publication.publish_leaf construct queueLaw leaves path rows readers.len row debt source pending ticket ⦃ out =>
+    publication.publish_leaf construct queueLaw closed leaves path rows readers.len row debt source pending ticket ⦃ out =>
       ∀ published, out.1 = .Ok published →
         out.2.2.2.1.deliveries.val = owed out.2.2.1.val.length readers.val + other ∧
         Healthy (snapshot out.2.2.1.val.length readers.val source.val
           ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ⦄ := by
   apply WP.spec_mono
-    (publish_leaf_service_spec construct project constructs queueLaw view law leaves path rows readers.len row debt
+    (publish_leaf_service_spec construct project constructs queueLaw view law closed leaves path rows readers.len row debt
       source pending ticket inside)
   rintro ⟨outcome, installed, retained, updated, queued, issued⟩ checked published produced
   obtain ⟨before, after, record, _, _, receipt, event, changed, scheduled⟩ := checked.2.2 published produced

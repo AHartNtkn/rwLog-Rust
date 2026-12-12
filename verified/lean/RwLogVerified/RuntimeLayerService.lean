@@ -452,8 +452,8 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
       count.val = (readers sealIn source).val.length ∧
       ((readers (state tick) source).val.map (·.route)) <+: ((readers sealIn source).val.map (·.route)) ∧
       ((readers sealIn source).val.map (·.route)) <+: ((readers (state (tick + 1)) source).val.map (·.route)) ∧
-      SealAt closeReaders source count (view.closed sealIn source) (pending sealIn) (pending sealOut)
-        allocated next (.Ok ()) (view.closed sealOut source) ∧
+      SealAt closeReaders source count (view.rowWork sealIn source) (view.closed sealIn source)
+        (pending sealIn) (pending sealOut) allocated next (.Ok ()) (view.closed sealOut source) ∧
       (pending sealOut) <+: pending (state (tick + 1))
   checkCloseOffered : ∀ tick, offered tick = some (work (.CheckClose root)) →
     RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root)

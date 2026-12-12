@@ -1001,6 +1001,7 @@ impl Engine {
         let table = &mut self.tables[node];
         seal_active(
             &mut table.producer.closed,
+            table.producer.outstanding,
             table.readers.len(),
             node,
             &mut self.pending,
@@ -1312,6 +1313,7 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
             return Ok(StepEffect::Indexed { next_phase });
         }
         let publication = table.index.publish(
+            table.producer.closed,
             work.path,
             &mut table.rows,
             table.readers.len(),
@@ -1546,26 +1548,33 @@ mod tests {
         assert_eq!(engine.pending.len(), 1);
     }
 
+    fn retire_empty_activation(engine: &mut Engine, root: usize) {
+        assert!(matches!(engine.offer(), Offer::Ready(Work::Activate { node }) if node == root));
+        producer::Service::activate(engine, root, None).unwrap();
+        producer::retire(&mut engine.tables[root].producer.outstanding).unwrap();
+    }
+
     #[test]
     fn sealing_captures_the_reader_prefix_once() {
-        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let mut engine = engine(vec![Instruction::Empty], 0, Arena::new());
         let root = engine.root.unwrap();
-        engine.tables[root].readers.push(Reader {
-            route: Consumer::Probe { target: root },
-            next: 0,
-            queued: false,
-        });
+        engine
+            .subscribe(0, GroundKey::default(), Consumer::Probe { target: root })
+            .unwrap();
+        let before = engine.next_ticket;
+        assert_eq!(engine.seal_table(root), Err(EngineError::InvalidTask));
+        assert!(!engine.tables[root].producer.closed);
+        assert_eq!(engine.pending.len(), 1);
+        assert_eq!(engine.next_ticket, before);
+
+        retire_empty_activation(&mut engine, root);
         let next = engine.next_ticket;
         let queued = engine.pending.len();
-        engine.next_ticket = u64::MAX;
-        assert_eq!(engine.seal_table(root), Err(EngineError::Capacity));
-        assert!(!engine.tables[root].producer.closed);
-        assert_eq!(engine.pending.len(), queued);
-        assert_eq!(engine.next_ticket, u64::MAX);
-
-        engine.next_ticket = next;
         assert_eq!(engine.seal_table(root), Ok(()));
         assert!(engine.tables[root].producer.closed);
+        engine
+            .subscribe(0, GroundKey::default(), Consumer::Forward { target: root })
+            .unwrap();
         assert_eq!(engine.seal_table(root), Ok(()));
         assert_eq!(engine.pending.len(), queued + 1);
         assert_eq!(engine.next_ticket, next + 1);
@@ -2016,11 +2025,12 @@ mod tests {
 
     #[test]
     fn sealing_requires_a_ticket_for_the_reader_notice() {
-        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let mut engine = engine(vec![Instruction::Empty], 0, Arena::new());
         let root = engine.root.unwrap();
         engine
             .subscribe(0, GroundKey::default(), Consumer::Forward { target: root })
             .unwrap();
+        retire_empty_activation(&mut engine, root);
         let pending = engine.pending.len();
         engine.next_ticket = u64::MAX;
 

@@ -21,14 +21,18 @@ pub struct Delivered<Route, Row> {
     pub row: Row,
 }
 
-/// Seal once and schedule the reader prefix before setting the closed bit.
+/// Seal an idle producer and schedule its reader prefix before closing it.
 pub fn seal_active<Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     closed: &mut bool,
+    row_work: usize,
     readers: usize,
     source: usize,
     pending: &mut Queue,
     ticket: &mut u64,
 ) -> Result<(), DeliveryError> {
+    if row_work != 0 {
+        return Err(DeliveryError::Invalid);
+    }
     if *closed {
         return Ok(());
     }

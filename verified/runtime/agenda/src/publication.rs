@@ -114,6 +114,7 @@ fn blocks_publication(
 
 /// Commit a row and schedule the preexisting reader prefix when it grew.
 pub fn publish_leaf<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
+    closed: bool,
     leaves: &mut Vec<Option<usize>>,
     path: usize,
     rows: &mut Vec<Row>,
@@ -124,6 +125,9 @@ pub fn publish_leaf<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     pending: &mut Queue,
     ticket: &mut u64,
 ) -> Result<Publication, DeliveryError> {
+    if closed {
+        return Err(DeliveryError::Invalid);
+    }
     if blocks_publication(leaves, path, readers, debt.publications, *ticket) {
         return Err(DeliveryError::Capacity);
     }
@@ -178,6 +182,7 @@ impl RowIndex {
 
     pub fn publish<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
         &mut self,
+        closed: bool,
         path: usize,
         rows: &mut Vec<Row>,
         readers: usize,
@@ -188,6 +193,7 @@ impl RowIndex {
         ticket: &mut u64,
     ) -> Result<Publication, DeliveryError> {
         publish_leaf(
+            closed,
             &mut self.leaves,
             path,
             rows,

@@ -211,48 +211,162 @@ theorem meaning_stable {M : Interp} {names : Nat → Sym}
   unfold meaning
   rw [same]
 
-/-- Exactness is established at the transition that seals a table.
-Later snapshots use the same table buffer in an extended arena, so a
-watch of an already sealed table inherits its saved relation. -/
-theorem sealed_tables_saved {plan : DecodedPlan} {M : Interp}
-    (names : Nat → Sym) (identify : Usize → GTerm)
-    (arena : Nat → Slice Node) (tables : Nat → List TableRead) (closed : Nat → Usize → Bool)
-    (openInitially : ∀ id, closed 0 id = false)
-    (frozen : ∀ tick id, closed tick id = true → (tables (tick + 1))[id.val]? = (tables tick)[id.val]?)
-    (arenaAppends : ∀ tick, RwLogAnswers.PrefixAt (arena tick) (arena (tick + 1)))
-    (captured : ∀ tick id table, (tables tick)[id.val]? = some table → closed tick id = true →
-      ∀ row ∈ table.rows, Captured (arena tick) names row)
-    (unique : ∀ tick (id : Usize) table, (tables tick)[id.val]? = some table →
-      Owns identify (tables tick) id.val (demandOf identify table))
-    (newSeal : ∀ tick id table, closed tick id = false → closed (tick + 1) id = true →
-      (tables (tick + 1))[id.val]? = some table →
-      (∀ source retained, closed tick source = true → (tables tick)[source.val]? = some retained →
-        Saved (plan := plan) (M := M) (demandOf identify retained)
-          (fun _ => Observes M names identify (arena tick) (tables tick))) →
-      ∀ depth σ, Allowed plan M (demandOf identify table) depth σ →
-        Observes M names identify (arena (tick + 1)) (tables (tick + 1)) (demandOf identify table) σ) :
-    ∀ tick id table, closed tick id = true → (tables tick)[id.val]? = some table →
+open RuntimeProducer (ServiceView ServiceStep)
+
+/-- The selected native leaf call supplies the row buffers on both sides
+of the only retained-row write. -/
+def NativePublication {Work Queue : Type} (construct : rwlog_agenda.delivery.DeliveryWork Work)
+    (fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work))
+    (source : Usize) (closed : Bool) (old next : List NativeAnswer) : Prop :=
+  ∃ (leaves : alloc.vec.Vec (Option Usize)) (path : Usize) (rows : alloc.vec.Vec NativeAnswer)
+    (readers : Usize) (candidate : NativeAnswer) (debt : rwlog_agenda.Outstanding)
+    (waiting : Queue) (ticket : U64)
+    (output : core.result.Result rwlog_agenda.delivery.Publication rwlog_agenda.delivery.DeliveryError ×
+      alloc.vec.Vec (Option Usize) × alloc.vec.Vec NativeAnswer × rwlog_agenda.Outstanding × Queue × U64),
+    rows.val = old ∧ output.2.2.1.val = next ∧
+      rwlog_agenda.publication.publish_leaf construct fifo closed leaves path rows readers candidate debt
+        source waiting ticket = .ok output
+
+private theorem NativePublication.closed_rows {Work Queue : Type}
+    {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {source : Usize} {old next : List NativeAnswer}
+    (commit : NativePublication construct fifo source true old next) : next = old := by
+  obtain ⟨leaves, path, rows, readers, candidate, debt, waiting, ticket, output, before, after, ran⟩ := commit
+  have unchanged : rwlog_agenda.publication.publish_leaf construct fifo true leaves path rows readers candidate
+      debt source waiting ticket ⦃ out => out.2.2.1.val = rows.val ⦄ := by
+    rw [RuntimeDeliveryInvariant.publish_leaf_closed, WP.spec_ok]
+  rw [ran, WP.spec_ok] at unchanged
+  exact after.symm.trans (unchanged.trans before)
+
+/-- The host projects the physical tables across the native offer,
+dispatch, retirement, and closure callbacks. Registration and scheduling
+keep existing row buffers. A publication identifies its actual leaf call. -/
+structure RetainedRun {S Work Effect Error Queue : Type}
+    (service : ServiceView S Work Effect Error) (construct : rwlog_agenda.delivery.DeliveryWork Work)
+    (fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work))
+    (state : Nat → S) (tables : S → List TableRead) (closed : S → Usize → Bool) : Prop where
+  dispatched : ∀ before work result after, service.dispatched before work result after →
+    ∀ (target : Usize) old, (tables before)[target.val]? = some old →
+      ∃ next, (tables after)[target.val]? = some next ∧ next.demand = old.demand ∧
+        (next.rows = old.rows ∨ NativePublication construct fifo target (closed before target) old.rows next.rows)
+  retired : ∀ before owner remaining after, service.installed before owner remaining after →
+    tables after = tables before
+  checked : ∀ before owner result after, service.checked before owner result after →
+    ∀ (target : Usize), ((tables before)[target.val]?).isSome →
+      (tables after)[target.val]? = (tables before)[target.val]?
+  occupied : ∀ tick (target : Usize), closed (state tick) target = true →
+    ∃ table, (tables (state tick))[target.val]? = some table
+  boundary : ∀ tick, tables (state (tick + 1)) = tables (state tick) ∨
+    ∃ running work invalid result, tables running = tables (state tick) ∧ closed running = closed (state tick) ∧
+      ServiceStep service running work invalid result (state (tick + 1))
+
+/-- The guarded leaf blocks changes to a closed table across the full
+service action, including an unsuccessful dispatch or closure callback. -/
+theorem RetainedRun.frozen {S Work Effect Error Queue : Type}
+    {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {state : Nat → S} {tables : S → List TableRead} {closed : S → Usize → Bool}
+    (run : RetainedRun service construct fifo state tables closed)
+    (tick : Nat) (target : Usize) (sealed : closed (state tick) target = true) :
+    (tables (state (tick + 1)))[target.val]? = (tables (state tick))[target.val]? := by
+  rcases run.boundary tick with idle | ⟨running, work, invalid, result, before, bits, ran⟩
+  · rw [idle]
+  · obtain ⟨old, earlier⟩ := run.occupied tick target sealed
+    have atStart : (tables running)[target.val]? = some old := before.symm ▸ earlier
+    have closedAt : closed running target = true := bits.symm ▸ sealed
+    have dispatch {sent : S} {reply : core.result.Result Effect Error}
+        (executed : service.dispatched running work reply sent) :
+        (tables sent)[target.val]? = some old := by
+      obtain ⟨next, saved, key, rows⟩ := run.dispatched _ _ _ _ executed target old atStart
+      have sameRows : next.rows = old.rows := rows.elim id (fun wrote => (closedAt ▸ wrote).closed_rows)
+      have same : next = old := by
+        cases old
+        cases next
+        simp_all
+      exact saved.trans (congrArg some same)
+    rw [earlier]
+    cases ran with
+    | dispatchFailed executed | unowned _ executed | missingOwner _ executed _ | underflow _ executed _ _ =>
+      exact dispatch executed
+    | @retired _ sent owner _ remaining retired checked _ _ executed _ _ installed _ checkedAt =>
+      have kept := dispatch executed
+      have stillStored : (tables retired)[target.val]? = some old := by
+        rw [run.retired sent owner remaining retired installed, kept]
+      have present : ((tables retired)[target.val]?).isSome := by rw [stillStored]; rfl
+      exact (run.checked retired owner checked _ checkedAt target present).trans stillStored
+
+/-- The saved relation uses the native retention trace, the stable arena,
+and the first sealing callback for each physical producer. -/
+structure SealedRun {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M : Interp}
+    (service : ServiceView S Work Effect Error) (construct : rwlog_agenda.delivery.DeliveryWork Work)
+    (fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work))
+    (state : Nat → S) (names : Nat → Sym) (identify : Usize → GTerm)
+    (arena : S → Slice Node) (tables : S → List TableRead) (closed : S → Usize → Bool) : Prop where
+  retained : RetainedRun service construct fifo state tables closed
+  openInitially : ∀ id, closed (state 0) id = false
+  arenaAppends : ∀ tick, RwLogAnswers.PrefixAt (arena (state tick)) (arena (state (tick + 1)))
+  captured : ∀ tick id table, (tables (state tick))[id.val]? = some table → closed (state tick) id = true →
+    ∀ row ∈ table.rows, Captured (arena (state tick)) names row
+  unique : ∀ tick (id : Usize) table, (tables (state tick))[id.val]? = some table →
+    Owns identify (tables (state tick)) id.val (demandOf identify table)
+  newSeal : ∀ tick id table, closed (state tick) id = false → closed (state (tick + 1)) id = true →
+    (tables (state (tick + 1)))[id.val]? = some table →
+    (∀ source retained, closed (state tick) source = true → (tables (state tick))[source.val]? = some retained →
+      Saved (plan := plan) (M := M) (demandOf identify retained)
+        (fun _ => Observes M names identify (arena (state tick)) (tables (state tick)))) →
+    ∀ depth σ, Allowed plan M (demandOf identify table) depth σ →
+      Observes M names identify (arena (state (tick + 1))) (tables (state (tick + 1))) (demandOf identify table) σ
+
+/-- Exactness established at a seal survives later service and arena growth. -/
+theorem sealed_tables_saved {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M : Interp}
+    {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {state : Nat → S} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : S → Slice Node} {tables : S → List TableRead} {closed : S → Usize → Bool}
+    (run : SealedRun (plan := plan) (M := M) service construct fifo state names identify arena tables closed) :
+    ∀ tick id table, closed (state tick) id = true → (tables (state tick))[id.val]? = some table →
       Saved (plan := plan) (M := M) (demandOf identify table)
-        (fun _ => Observes M names identify (arena tick) (tables tick)) := by
+        (fun _ => Observes M names identify (arena (state tick)) (tables (state tick))) := by
   intro tick
   induction tick with
   | zero =>
     intro id table closedNow _
-    rw [openInitially] at closedNow
+    rw [run.openInitially] at closedNow
     cases closedNow
   | succ tick earlier =>
     intro id table closedNow stored
-    cases before : closed tick id with
+    cases before : closed (state tick) id with
     | false =>
-      exact ⟨0, newSeal tick id table before closedNow stored earlier⟩
+      exact ⟨0, run.newSeal tick id table before closedNow stored earlier⟩
     | true =>
-      have prior := (frozen tick id before).symm.trans stored
+      have prior := (run.retained.frozen tick id before).symm.trans stored
       obtain ⟨_, saved⟩ := earlier id table before prior
       refine ⟨0, fun depth σ allowed => ?_⟩
       obtain ⟨row, retained, meaningAt⟩ :=
-        (observe_selected prior (unique tick id table prior) σ).mpr (saved depth σ allowed)
+        (observe_selected prior (run.unique tick id table prior) σ).mpr (saved depth σ allowed)
       exact ⟨id.val, table, stored, rfl, row, retained,
-        (meaning_stable (arenaAppends tick) (captured tick id table prior before row retained) σ).mp meaningAt⟩
+        (meaning_stable (run.arenaAppends tick) (run.captured tick id table prior before row retained) σ).mp meaningAt⟩
+
+/-- A controller reading that sealed slot within a dispatch inherits the
+boundary's saved relation in its own arena snapshot. -/
+theorem SealedRun.saved_at_read {S Work Effect Error Queue : Type} {plan : DecodedPlan} {M : Interp}
+    {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {state : Nat → S} {names : Nat → Sym} {identify : Usize → GTerm}
+    {arena : S → Slice Node} {tables : S → List TableRead} {closed : S → Usize → Bool}
+    (run : SealedRun (plan := plan) (M := M) service construct fifo state names identify arena tables closed)
+    {tick : Nat} {id : Usize} {table : TableRead} {reader : S}
+    (sealed : closed (state tick) id = true) (stored : (tables (state tick))[id.val]? = some table)
+    (read : (tables reader)[id.val]? = some table) (extension : RwLogAnswers.PrefixAt (arena (state tick)) (arena reader)) :
+    Saved (plan := plan) (M := M) (demandOf identify table)
+      (fun _ => Observes M names identify (arena reader) (tables reader)) := by
+  obtain ⟨_, exactAt⟩ := sealed_tables_saved run tick id table sealed stored
+  refine ⟨0, fun depth σ allowed => ?_⟩
+  obtain ⟨row, retained, meaningAt⟩ :=
+    (observe_selected stored (run.unique tick id table stored) σ).mpr (exactAt depth σ allowed)
+  exact ⟨id.val, table, read, rfl, row, retained,
+    (meaning_stable extension (run.captured tick id table stored sealed row retained) σ).mp meaningAt⟩
 
 /-- Growth of an unrelated term DAG preserves the meaning of every
 captured row. The table buffers need no copy or revalidation. -/

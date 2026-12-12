@@ -249,7 +249,7 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     (plan : DecodedPlan) (M : Interp) (before : Demand → Assignment → Prop)
     (target : Demand) (decode : Row → Assignment → Prop) (operation : Assignment → Prop)
     (edges : Edge → Option Usize) (keyOf : Row → List publication.KeyCell)
-    (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
+    (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
     (readers : Vec (delivery.Reader Route)) (candidate : Row) (debt : Outstanding)
     (source : Usize) (pending : Queue) (ticket : U64)
     (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
@@ -264,7 +264,7 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     (healthy : Healthy (snapshot rows.val.length readers.val source.val
       ((view pending).map (fun entry => project entry.work))))
     (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
-    publication.publish_leaf construct queueLaw leaves path rows readers.len candidate debt source pending ticket ⦃ out =>
+    publication.publish_leaf construct queueLaw closed leaves path rows readers.len candidate debt source pending ticket ⦃ out =>
       PublicationStep plan M before (Updated before target out.2.2.1.val decode) ∧
       ∀ published, out.1 = .Ok published →
         RowsIndexed edges keyOf out.2.1.val out.2.2.1.val ∧
@@ -273,9 +273,9 @@ theorem publish_row_operation {Route Row Work Queue : Type}
           ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ∧
         ∀ σ, ObservesRows decode out.2.2.1.val σ ↔ before target σ ∨ operation σ ⦄ := by
   have inside : path.val < leaves.val.length := walk.in_bounds ordered (by simpa using root)
-  have service := publish_leaf_service_spec construct project constructs queueLaw view law leaves path rows
+  have service := publish_leaf_service_spec construct project constructs queueLaw view law closed leaves path rows
     readers.len candidate debt source pending ticket inside
-  have readersSafe := publish_leaf_healthy construct project constructs queueLaw view law leaves path rows
+  have readersSafe := publish_leaf_healthy construct project constructs queueLaw view law closed leaves path rows
     readers candidate debt source pending ticket inside other healthy exactBefore
   refine WP.spec_mono (WP.spec_and service readersSafe) ?_
   rintro ⟨result, installed, finalRows, updated, queued, issued⟩ ⟨run, preserved⟩
