@@ -115,13 +115,15 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
 /-- Successful typed startup and arbitrary calls of the extracted family
 gate satisfy the source contract. The unverified proposer may supply any
 claim. Only the actual checked source can authorize an exact family. -/
-theorem checked_family_contract {Names : Type}
+theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader} {reader : Reader}
+    {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {raw : SourceCertificate.RawProgram} {root : SourceCertificate.RawExpr} {input : machine.Input}
     {claims : gate.SourceClaims} {base : gate.Query} {sorts : SortTransfer.NumericDeclarations}
     {offer : Option query.FamilyClaim} {started : query.Query}
     (structureChecked : gate.validate_structure index raw.defs.deref root before = .ok (.Ok (), after))
-    (startup : gate.Query.start raw root input claims = .ok (some (base, sorts)))
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    (startup : gate.Query.start_with_names view reader raw root input claims = .ok (some (base, sorts)))
     (validation : Gate.SortValidation sorts)
     (created : query.Query.new base offer = .ok started) :
     ∃ spell, (DirectReference.GateRoom base →
@@ -129,8 +131,8 @@ theorem checked_family_contract {Names : Type}
         (observedPairs spell (DirectReference.sourceProgram raw).sorts.interp)
         (fun state => state.status = .ok .Complete) started) := by
   obtain ⟨spell, checked, contract⟩ :=
-    DirectReference.checked_public_contract structureChecked startup validation
-  have formed := Gate.startup_checked_well_formed structureChecked startup validation
+    DirectReference.checked_public_contract structureChecked bytesAt startup validation
+  have formed := Gate.startup_checked_well_formed bytesAt structureChecked startup validation
   obtain rfl : started = query.Query.mk base offer none := (Result.ok_injective created).symm
   refine ⟨spell, fun room => compose_contract _ _ spell formed base offer checked.pending
     checked.empty (contract room) (fun claim => RecurrenceCertificate.check_total _ _ claim) ?_⟩

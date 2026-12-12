@@ -48,11 +48,13 @@ structure CheckedGate (raw : RawProgram) (query : RawExpr) (tape : source.Source
 
 /-- Successful actual gate startup installs the exact typed query and the
 empty protected arena. The symbol interpretation extends the checked table. -/
-theorem checked_gate_start {raw : RawProgram} {query : RawExpr} {input : machine.Input}
+theorem checked_gate_start {Reader : Type} {view : source.NameBytes Reader} {reader : Reader}
+    {raw : RawProgram} {query : RawExpr} {input : machine.Input}
     {claims : gate.SourceClaims} {started : gate.Query} {sorts : SortTransfer.NumericDeclarations}
-    (executed : gate.Query.start raw query input claims = .ok (some (started, sorts))) :
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    (executed : gate.Query.start_with_names view reader raw query input claims = .ok (some (started, sorts))) :
     ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started := by
-  obtain ⟨accepted, _, initialized, inputAt, pending, empty⟩ := Gate.start_source executed
+  obtain ⟨accepted, _, initialized, inputAt, pending, empty⟩ := Gate.start_source bytesAt executed
   obtain ⟨decode, distinct, spelling⟩ := accepted.name_decoding
   let spell : Nat → Sym := fun id => decode (some id)
   have actual := new_spec input
@@ -269,19 +271,21 @@ structure PublicContract (P : Program) (q : Rel) {State : Type}
 /-- The actual accepted source on the extracted startup and subsequent
 actual Rust advance calls satisfy the pinned reference contract, at the
 interpretation of the original ordered source sorts. -/
-theorem checked_public_contract {Names : Type}
+theorem checked_public_contract {Reader : Type} {view : source.NameBytes Reader} {reader : Reader}
+    {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {raw : RawProgram} {query : RawExpr} {input : machine.Input}
     {claims : gate.SourceClaims} {started : gate.Query} {sorts : SortTransfer.NumericDeclarations}
     (structureChecked : gate.validate_structure index raw.defs.deref query before = .ok (.Ok (), after))
-    (executed : gate.Query.start raw query input claims = .ok (some (started, sorts)))
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    (executed : gate.Query.start_with_names view reader raw query input claims = .ok (some (started, sorts)))
     (validation : Gate.SortValidation sorts) :
     ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started ∧
       (GateRoom started → PublicContract (sourceProgram raw) (sourceRel query) PublicRun
         (fun state => publishedPairs spell state (sourceProgram raw).sorts.interp)
         (fun state => state.status = .Complete) started) := by
-  obtain ⟨spell, checked⟩ := checked_gate_start executed
-  have valid := Gate.startup_checked_well_formed structureChecked executed validation
+  obtain ⟨spell, checked⟩ := checked_gate_start bytesAt executed
+  have valid := Gate.startup_checked_well_formed bytesAt structureChecked executed validation
   refine ⟨spell, checked, fun room => ⟨gate_sound checked room valid,
     fun _ member => gate_complete checked room valid member, reference_coverage checked room,
     fun _ derivation => gate_covers_derivable checked room valid derivation,

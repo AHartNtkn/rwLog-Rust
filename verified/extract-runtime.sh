@@ -45,13 +45,6 @@ extract() {
   for source in "$output"/*; do
     case "${source##*/}" in
       Types.lean|Funs.lean) generated+=("$source") ;;
-      FunsExternal_Template.lean)
-        if [[ "$namespace" != RwlogCertificate || ! -f "$destination/FunsExternal.lean" ]] ||
-           [[ "$(sed -n 's/^axiom \([^ :]*\).*/\1/p' "$source")" != alloc.string.String.as_bytes ]]; then
-          echo "unexpected external functions for $namespace" >&2
-          exit 1
-        fi
-        ;;
       *) echo "unexpected extraction artifact: ${source##*/}" >&2; exit 1 ;;
     esac
   done
@@ -60,13 +53,7 @@ extract() {
     exit 1
   fi
   if [[ "$check" == 1 ]]; then
-    if [[ "$namespace" == RwlogCertificate ]]; then
-      for source in "${generated[@]}"; do
-        diff -u "$destination/${source##*/}" "$source"
-      done
-    else
-      diff -ru "$destination" "$output"
-    fi
+    diff -ru "$destination" "$output"
   else
     mkdir -p "$destination"
     cp "${generated[@]}" "$destination/"
@@ -83,7 +70,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --include rwlog_graph::lowering \
   --include rwlog_sorts::sort_input::SortDef \
   --include rwlog_certificate \
-  --start-from rwlog_certificate::gate::Query::start \
+  --start-from rwlog_certificate::gate::Query::start_with_names \
   --start-from rwlog_certificate::gate::validate_structure \
   --start-from rwlog_certificate::gate::Query::advance \
   --start-from rwlog_certificate::gate::Query::status \
@@ -99,7 +86,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::recurrence::contains \
   --start-from rwlog_certificate::gate::Query::nodes \
   --start-from rwlog_certificate::gate::Query::guards \
-  --start-from rwlog_certificate::source::check_source \
+  --start-from rwlog_certificate::source::check_source_with_names \
   --start-from rwlog_certificate::check_images \
   --start-from rwlog_certificate::check_arena_suffix \
   --start-from rwlog_certificate::check_source_term_records \

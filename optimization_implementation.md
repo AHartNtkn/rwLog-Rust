@@ -30,10 +30,11 @@ adapters and backend capabilities are tracked below.
 
 The stock extraction shares source and term types between the gate, the
 protected evaluator and the claim checkers in `RwlogCertificate`.
-`RwlogSortCertificate` extracts numeric sort conversion and admissibility separately. The sole
-external function model is a UTF-8 view of the stock Lean `String`, used to
-check typed source names. The extracted reference transitions use indexed
-terms and instructions and never call that function.
+`RwlogSortCertificate` extracts numeric sort conversion and admissibility
+separately. Stock extraction emits no external function templates. Typed
+startup uses the native `Utf8Bytes` adapter. `NameBytesAt` records its
+only law, returning the original spelling's exact UTF-8 bytes. The
+protected cursor operates directly on the checked integer tape.
 
 `SourceCertificate.check_source_sound` relates the typed query, relation
 definitions and ordered sort declarations to the accepted tape. It covers
@@ -80,8 +81,9 @@ reports completion. Rejected proposals fall back to the protected lane.
 The live native trait implementations are `DefinitionNames` for
 `SourceNames`, `ValidationMap` for `HashMap`, and `ConstructorSet` for
 `BTreeSet` in `engine/src/validation.rs`.
-Rust uses native allocation, handle sharing, byte/string operations,
-indexing and error conversion in these adapters.
+`certificate/src/source.rs` implements the private `NameBytes` adapter
+in `Utf8Bytes` with `String::as_bytes` and no ownership conversion.
+The native facade also performs symbol lookup and error conversion.
 
 The protected cursor publishes raw constrained rows, including repeated
 derivations. Native constraint reduction, deduplication and optimized early

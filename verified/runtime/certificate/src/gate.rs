@@ -3,7 +3,9 @@
 use crate::answer::SpanReadout;
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
-use crate::source::{check_source, Bindings, Sort, SortCase, SourceTape, Window};
+use crate::source::{
+    check_source_with_names, Bindings, NameBytes, Sort, SortCase, SourceTape, Utf8Bytes, Window,
+};
 use rwlog_graph::source_structure::{self, DefinitionNames, StructureError};
 use rwlog_graph::{Expr, SortDef, SourceProgram};
 use rwlog_term::Node;
@@ -134,8 +136,19 @@ impl Query {
     pub(crate) fn input(&self) -> &Input {
         self.reference.input()
     }
+
     /// Check the same owned tape that the protected lane will execute.
     pub fn start(
+        program: &SourceProgram,
+        query: &Expr,
+        input: Input,
+        claims: SourceClaims<'_>,
+    ) -> Option<(Self, Vec<(usize, SortDef)>)> {
+        Self::start_with_names(&Utf8Bytes, program, query, input, claims)
+    }
+
+    pub(crate) fn start_with_names<Names: NameBytes>(
+        names: &Names,
         program: &SourceProgram,
         query: &Expr,
         input: Input,
@@ -156,7 +169,7 @@ impl Query {
             exclusions: claims.exclusions,
             root: input.root,
         };
-        if !check_source(program, query, tape) {
+        if !check_source_with_names(names, program, query, tape) {
             return None;
         }
         let Some(sorts) = sort_declarations(

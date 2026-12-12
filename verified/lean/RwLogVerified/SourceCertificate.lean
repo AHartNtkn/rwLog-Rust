@@ -6,13 +6,15 @@ open Aeneas Aeneas.Std Result
 
 namespace RwLogVerified.SourceCertificate
 
-theorem spelling_read {spelling : String} {bytes : Slice U8}
-    (read : alloc.string.String.as_bytes spelling = .ok bytes) : bytes.val = spellingBytes spelling := by
-  unfold alloc.string.String.as_bytes at read
-  split at read
-  · cases Result.ok_injective read
-    exact Slice.from_val _ _
-  · simp at read
+/-- Exact byte observation required from the caller's UTF-8 adapter. -/
+def spellingBytes (spelling : String) : List U8 :=
+  spelling.toByteArray.data.toList.map (fun byte => ⟨byte.toBitVec⟩)
+
+def NameBytesAt {Names : Type} (view : rwlog_certificate.source.NameBytes Names)
+    (reader : Names) : Prop :=
+  ∀ raw bytes, view.bytes reader raw = .ok bytes → bytes.val = spellingBytes raw
+
+variable {Names : Type} {view : rwlog_certificate.source.NameBytes Names} {reader : Names}
 
 theorem spelling_bytes_injective : Function.Injective spellingBytes := by
   intro left right equal
@@ -23,9 +25,18 @@ theorem spelling_bytes_injective : Function.Injective spellingBytes := by
   simp [spellingBytes, List.map_map, Function.comp_def] at restored
   exact congrArg Array.toList restored
 
+theorem returnedBind {α β : Type} {m : Result α} {k : α → Result β} {output : β}
+    (returned : Std.bind m k = .ok output) :
+    ∃ value, m = .ok value ∧ k value = .ok output := by
+  induction m using Result.cases with
+  | ret value => exact ⟨value, rfl, by simpa only [Std.bind_ok] using returned⟩
+  | vis effect resume => simp [Std.bind_vis] at returned
+  | div => simp [Std.bind_div] at returned
+
 /-- A successful checked spelling is the exact raw String at the claimed ID. -/
-theorem spelled_at {symbols : Slice String} {id : Usize} {raw : String}
-    (accepted : rwlog_certificate.source.spelled symbols id raw = .ok true) :
+theorem spelled_at (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {id : Usize} {raw : String}
+    (accepted : rwlog_certificate.source.spelled view reader symbols id raw = .ok true) :
     symbols.val[id.val]? = some raw := by
   unfold rwlog_certificate.source.spelled at accepted
   have read : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice String) symbols id =
@@ -35,18 +46,14 @@ theorem spelled_at {symbols : Slice String} {id : Usize} {raw : String}
   | none => rw [storedAt] at accepted; simp at accepted
   | some stored =>
     rw [storedAt] at accepted
-    by_cases rawFits : (spellingBytes raw).length ≤ Usize.max
-    · by_cases storedFits : (spellingBytes stored).length ≤ Usize.max
-      · simp only [alloc.string.String.as_bytes, rawFits, storedFits, dite_eq_left, Std.bind_ok] at accepted
-        have exactCompare := core.slice.cmp.PartialEqSlice.eq_homo_spec core.cmp.PartialEqU8
-          (Slice.from (spellingBytes raw) rawFits) (Slice.from (spellingBytes stored) storedFits)
-          (by intro x y; simp [WP.spec_ok])
-        rw [accepted, WP.spec_ok] at exactCompare
-        have same := congrArg Slice.val (exactCompare.mp rfl)
-        have sameSpelling := spelling_bytes_injective (by simpa using same)
-        rw [sameSpelling]
-      · simp [alloc.string.String.as_bytes, rawFits, storedFits] at accepted
-    · simp [alloc.string.String.as_bytes, rawFits] at accepted
+    obtain ⟨rawBytes, rawRead, remaining⟩ := returnedBind accepted
+    obtain ⟨storedBytes, storedRead, equal⟩ := returnedBind remaining
+    have exactCompare := core.slice.cmp.PartialEqSlice.eq_homo_spec core.cmp.PartialEqU8
+      rawBytes storedBytes (by intro x y; simp [WP.spec_ok])
+    rw [equal, WP.spec_ok] at exactCompare
+    have same := congrArg Slice.val (exactCompare.mp rfl)
+    rw [bytesAt raw _ rawRead, bytesAt stored _ storedRead] at same
+    rw [spelling_bytes_injective same]
 
 open rwlog_certificate
 
@@ -183,14 +190,6 @@ theorem TermAt.interpret {symbols : Slice String} {records : Slice TermRecord} {
     rw [meaning.app (node_read checked (node := .App _ _) record), function, argument]
     rfl
 
-theorem returnedBind {α β : Type} {m : Result α} {k : α → Result β} {output : β}
-    (returned : Std.bind m k = .ok output) :
-    ∃ value, m = .ok value ∧ k value = .ok output := by
-  induction m using Result.cases with
-  | ret value => exact ⟨value, rfl, by simpa only [Std.bind_ok] using returned⟩
-  | vis effect resume => simp [Std.bind_vis] at returned
-  | div => simp [Std.bind_div] at returned
-
 private def LoopEvidence {State : Type} (rank : State → Nat) (holds : State → Prop)
     (state : State) : ControlFlow State Bool → Prop
   | .done answer => answer = true → holds state
@@ -235,9 +234,10 @@ private abbrev Worklist (T : Type) := Option (source.Pending T) × Bool
 private def WorklistAt {T : Type} (represents : Usize → T → Prop) (state : Worklist T) : Prop :=
   state.2 = true ∧ PendingAt represents state.1
 
-private theorem termLoopStep (symbols : Slice String) (records : Slice TermRecord)
+private theorem termLoopStep (bytesAt : NameBytesAt view reader)
+    (symbols : Slice String) (records : Slice TermRecord)
     (current : Worklist RawTerm) (outcome : ControlFlow (Worklist RawTerm) Bool)
-    (returned : source.shape_term_loop.body symbols records current.1 current.2 =
+    (returned : source.shape_term_loop.body view reader symbols records current.1 current.2 =
       .ok outcome) :
     LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (TermAt symbols records))
       current outcome := by
@@ -289,7 +289,7 @@ private theorem termLoopStep (symbols : Slice String) (records : Slice TermRecor
             exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
         | Sym raw =>
           change (if tag = 1#u8 then
-            if second = 0#usize then Std.bind (source.spelled symbols first raw)
+            if second = 0#usize then Std.bind (source.spelled view reader symbols first raw)
               (fun accepted => .ok (.cont (rest, accepted)))
             else .ok (.cont (rest, false)) else .ok (.cont (rest, false))) = .ok outcome at returned
           split at returned
@@ -302,7 +302,7 @@ private theorem termLoopStep (symbols : Slice String) (records : Slice TermRecor
               rintro ⟨success, validRest⟩
               change matched = true at success
               exact ⟨checking, (PendingAt.eq_2 _ _ _ _).mpr
-                ⟨.sym (by simpa [tagged, zero] using selected) (spelled_at (success ▸ spelling)),
+                ⟨.sym (by simpa [tagged, zero] using selected) (spelled_at bytesAt (success ▸ spelling)),
                   validRest⟩⟩
             · cases Result.ok_injective returned
               exact ⟨popDecreases, fun failed => by simp [WorklistAt] at failed⟩
@@ -344,18 +344,19 @@ private theorem termLoopStep (symbols : Slice String) (records : Slice TermRecor
       cases Result.ok_injective returned
       exact ⟨popDecreases, fun future => (checking future.1).elim⟩
 
-theorem shape_term_sound {tape : source.SourceTape} {input : RawTerm} {atId : Usize}
-    (accepted : source.shape_term tape input atId = .ok true) :
+theorem shape_term_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {input : RawTerm} {atId : Usize}
+    (accepted : source.shape_term view reader tape input atId = .ok true) :
     TermAt tape.symbols tape.terms atId input := by
-  have run : loop (fun state => source.shape_term_loop.body tape.symbols tape.terms state.1 state.2)
+  have run : loop (fun state => source.shape_term_loop.body view reader tape.symbols tape.terms state.1 state.2)
       (some (.mk input atId none), true) = .ok true := by
     simpa only [source.shape_term, source.visit, source.Pending.input, source.Pending.position,
       source.Pending.next, Std.bind_ok, source.shape_term_loop] using accepted
   have exactPending := acceptedLoop
-    (fun state => source.shape_term_loop.body tape.symbols tape.terms state.1 state.2)
+    (fun state => source.shape_term_loop.body view reader tape.symbols tape.terms state.1 state.2)
     (fun state => pendingWeight state.1)
     (WorklistAt (TermAt tape.symbols tape.terms))
-    (termLoopStep tape.symbols tape.terms) run
+    (termLoopStep bytesAt tape.symbols tape.terms) run
   simpa [WorklistAt, PendingAt] using exactPending
 
 private theorem useSpec {α : Type} {m : Result α} {value : α} {post : α → Prop}
@@ -410,10 +411,11 @@ structure SpanAt (tape : source.SourceTape) (input : RawSpan) (left right : Usiz
   window : WindowAt guards input.c.val.length tape.guards.val.length
   terms : GuardsAt tape guards input.c 0
 
-private theorem spanLoopStep (tape : source.SourceTape) (raw : alloc.vec.Vec RawTerm)
+private theorem spanLoopStep (bytesAt : NameBytesAt view reader)
+    (tape : source.SourceTape) (raw : alloc.vec.Vec RawTerm)
     (guards : source.Window) (covers : WindowAt guards raw.val.length tape.guards.val.length)
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
-    (returned : source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
+    (returned : source.shape_span_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root raw guards state.1 state.2 = .ok outcome) :
@@ -458,7 +460,7 @@ private theorem spanLoopStep (tape : source.SourceTape) (raw : alloc.vec.Vec Raw
         subst input
         have termAt := useSliceIndex inTape termCall
         rw [position] at termAt
-        exact ⟨term, termAt, shape_term_sound (success ▸ shapeCall)⟩
+        exact ⟨term, termAt, shape_term_sound bytesAt (success ▸ shapeCall)⟩
     · rename_i finished
       cases Result.ok_injective returned
       refine fun success => ⟨success, ?_⟩
@@ -471,9 +473,10 @@ private theorem spanLoopStep (tape : source.SourceTape) (raw : alloc.vec.Vec Raw
     cases Result.ok_injective returned
     exact fun success => (rejected success).elim
 
-theorem shape_span_sound {tape : source.SourceTape} {input : RawSpan}
+theorem shape_span_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {input : RawSpan}
     {left right : Usize} {guards : source.Window}
-    (accepted : source.shape_span tape input left right guards = .ok true) :
+    (accepted : source.shape_span view reader tape input left right guards = .ok true) :
     SpanAt tape input left right guards := by
   unfold source.shape_span at accepted
   obtain ⟨cover, coverCall, checked⟩ := returnedBind accepted
@@ -489,15 +492,15 @@ theorem shape_span_sound {tape : source.SourceTape} {input : RawSpan}
     cases rhs
     · simp at afterRight
     simp only [ite_true] at afterRight
-    have run : loop (fun state => source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
+    have run : loop (fun state => source.shape_span_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
         tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
         tape.sort_names tape.sorts tape.cases tape.arguments
         tape.exclusions tape.root input.c guards state.1 state.2) (0#usize, true) = .ok true := afterRight
     have inOrder := acceptedLoop _ (fun state => input.c.val.length - state.1.val)
       (fun state => state.2 = true ∧ GuardsAt tape guards input.c state.1.val)
-      (spanLoopStep tape input.c guards
+      (spanLoopStep bytesAt tape input.c guards
         (by simpa only [alloc.vec.Vec.len_val, Slice.len_val] using window)) run
-    exact ⟨shape_term_sound leftCall, shape_term_sound rightCall,
+    exact ⟨shape_term_sound bytesAt leftCall, shape_term_sound bytesAt rightCall,
       by simpa only [alloc.vec.Vec.len_val, Slice.len_val] using window, inOrder.2⟩
   · simp at checked
 
@@ -535,9 +538,10 @@ inductive ExprAt (tape : source.SourceTape) : Usize → RawExpr → Prop
       (spelled : tape.symbols.val[symbol.val]? = some spelling) :
       ExprAt tape position (.Call spelling)
 
-private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExpr)
+private theorem exprLoopStep (bytesAt : NameBytesAt view reader)
+    (tape : source.SourceTape) (state : Worklist RawExpr)
     (outcome : ControlFlow (Worklist RawExpr) Bool)
-    (returned : source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
+    (returned : source.shape_expr_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2 = .ok outcome) :
@@ -615,7 +619,7 @@ private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExp
         · rename_i input left right guards
           obtain ⟨matched, spanCall, finish⟩ := returnedBind returned
           cases Result.ok_injective finish
-          exact pop matched (fun accepted => ⟨checking, .span selected (shape_span_sound (accepted ▸ spanCall))⟩)
+          exact pop matched (fun accepted => ⟨checking, .span selected (shape_span_sound bytesAt (accepted ▸ spanCall))⟩)
         · rename_i lhs rhs left right
           exact pair lhs rhs left right (rwlog_graph.source.Expr.Or.sizeOf_spec lhs rhs) (.or selected) returned
         · rename_i lhs rhs left right
@@ -643,7 +647,7 @@ private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExp
         · rename_i raw definition
           change (match tape.definitions.names.val[definition.val]? with
             | none => Result.ok (ControlFlow.cont (rest, false))
-            | some symbol => Std.bind (source.spelled tape.symbols symbol raw)
+            | some symbol => Std.bind (source.spelled view reader tape.symbols symbol raw)
                 (fun accepted => Result.ok (ControlFlow.cont (rest, accepted)))) =
               .ok outcome at returned
           cases nameAt : tape.definitions.names.val[definition.val]? with
@@ -656,21 +660,22 @@ private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExp
             obtain ⟨matched, spellingCall, finish⟩ := returnedBind returned
             cases Result.ok_injective finish
             exact pop matched (fun accepted =>
-              ⟨checking, .call selected nameAt (spelled_at (accepted ▸ spellingCall))⟩)
+              ⟨checking, .call selected nameAt (spelled_at bytesAt (accepted ▸ spellingCall))⟩)
     · rw [ite_eq_right checking] at returned
       cases Result.ok_injective returned
       exact pop valid (fun success => (checking success).elim)
 
-theorem shape_expr_sound {tape : source.SourceTape} {input : RawExpr} {position : Usize}
-    (accepted : source.shape_expr tape input position = .ok true) : ExprAt tape position input := by
-  have run : loop (fun state => source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
+theorem shape_expr_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {input : RawExpr} {position : Usize}
+    (accepted : source.shape_expr view reader tape input position = .ok true) : ExprAt tape position input := by
+  have run : loop (fun state => source.shape_expr_loop.body view reader tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2) (some (.mk input position none), true) = .ok true := by
     simpa only [source.shape_expr, source.visit, source.Pending.input, source.Pending.position,
       source.Pending.next, Std.bind_ok, source.shape_expr_loop] using accepted
   have exactPending := acceptedLoop _ (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape))
-    (exprLoopStep tape) run
+    (exprLoopStep bytesAt tape) run
   simpa [WorklistAt, PendingAt] using exactPending
 
 /-- The tape retains both the spelling and exact body of a typed declaration. -/
@@ -683,11 +688,12 @@ private def DefinitionsFrom (program : RawProgram) (tape : source.SourceTape) (f
   ∀ j spelling body, first ≤ j → program.defs.val[j]? = some (spelling, body) →
     DefinitionAt tape j spelling body
 
-private theorem defsLoopStep (program : RawProgram) (tape : source.SourceTape)
+private theorem defsLoopStep (bytesAt : NameBytesAt view reader)
+    (program : RawProgram) (tape : source.SourceTape)
     (names : tape.definitions.names.val.length = program.defs.val.length)
     (bodies : tape.bodies.val.length = program.defs.val.length)
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
-    (returned : source.shape_defs_loop.body program tape.symbols tape.sorted_symbols tape.terms
+    (returned : source.shape_defs_loop.body view reader program tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2 = .ok outcome) :
@@ -729,8 +735,8 @@ private theorem defsLoopStep (program : RawProgram) (tape : source.SourceTape)
         · simp at successCall
         · simp only [ite_true] at successCall
           obtain ⟨entry, entryCall, expressionCall⟩ := returnedBind successCall
-          exact ⟨symbol, entry, useSliceIndex (by omega) symbolCall, spelled_at spellCall,
-            useSliceIndex (by omega) entryCall, shape_expr_sound expressionCall⟩
+          exact ⟨symbol, entry, useSliceIndex (by omega) symbolCall, spelled_at bytesAt spellCall,
+            useSliceIndex (by omega) entryCall, shape_expr_sound bytesAt expressionCall⟩
     · cases Result.ok_injective returned
       refine fun success => ⟨success, ?_⟩
       intro j spelling body lower read
@@ -742,18 +748,19 @@ private theorem defsLoopStep (program : RawProgram) (tape : source.SourceTape)
     cases Result.ok_injective returned
     exact fun success => (rejected success).elim
 
-private theorem shape_defs_sound {program : RawProgram} {tape : source.SourceTape}
+private theorem shape_defs_sound (bytesAt : NameBytesAt view reader)
+    {program : RawProgram} {tape : source.SourceTape}
     (names : tape.definitions.names.val.length = program.defs.val.length)
     (bodies : tape.bodies.val.length = program.defs.val.length)
-    (accepted : source.shape_defs program tape = .ok true) :
+    (accepted : source.shape_defs view reader program tape = .ok true) :
     DefinitionsFrom program tape 0 := by
-  have run : loop (fun state => source.shape_defs_loop.body program tape.symbols tape.sorted_symbols
+  have run : loop (fun state => source.shape_defs_loop.body view reader program tape.symbols tape.sorted_symbols
       tape.terms tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
   have checked := acceptedLoop _ (fun state => program.defs.val.length - state.1.val)
     (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val)
-    (defsLoopStep program tape names bodies) run
+    (defsLoopStep bytesAt program tape names bodies) run
   exact checked.2
 
 private theorem acceptedCheck {check next : Result Bool}
@@ -812,14 +819,15 @@ structure SortsAt (program : RawProgram) (tape : source.SourceTape) : Prop where
       tape.symbols.val[id.val]? = some spelling ∧ tape.sorts.val[j]? = some stored ∧
       SortAt tape raw stored
 
-private theorem sort_argument_sound {symbols : Slice String} {raw : Option String}
-    {stored : Option Usize} (accepted : source.shape_optional_name symbols raw stored = .ok true) :
+private theorem sort_argument_sound (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {raw : Option String}
+    {stored : Option Usize} (accepted : source.shape_optional_name view reader symbols raw stored = .ok true) :
     SortArgumentAt symbols raw stored := by
   cases raw <;> cases stored
   · trivial
   · simp [source.shape_optional_name] at accepted
   · simp [source.shape_optional_name] at accepted
-  · exact spelled_at accepted
+  · exact spelled_at bytesAt accepted
 
 private def WindowSuffix {Raw Stored : Type} (raw : List Raw) (stored : List Stored)
     (window : source.Window) (represents : Raw → Stored → Prop) (start : Nat) : Prop :=
@@ -892,8 +900,9 @@ private theorem window_loop_step {Raw Stored : Type} (raw : alloc.vec.Vec Raw) (
     cases Result.ok_injective returned
     exact fun success => (rejected success).elim
 
-private theorem shape_case_sound {tape : source.SourceTape} {raw : RawSortCase} {stored : source.SortCase}
-    (accepted : source.shape_case tape raw stored = .ok true) : SortCaseAt tape raw stored := by
+private theorem shape_case_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {raw : RawSortCase} {stored : source.SortCase}
+    (accepted : source.shape_case view reader tape raw stored = .ok true) : SortCaseAt tape raw stored := by
   obtain ⟨head, arguments⟩ := raw
   unfold source.shape_case at accepted
   obtain ⟨nameCall, remaining⟩ := acceptedCheck accepted
@@ -901,7 +910,7 @@ private theorem shape_case_sound {tape : source.SourceTape} {raw : RawSortCase} 
   have bounded : WindowAt stored.arguments arguments.val.length tape.arguments.val.length := by
     simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
   have run : loop (fun (state : Usize × Bool) =>
-      source.shape_case_loop.body tape.symbols tape.arguments stored.arguments arguments state.1 state.2)
+      source.shape_case_loop.body view reader tape.symbols tape.arguments stored.arguments arguments state.1 state.2)
       (0#usize, true) = .ok true := checked
   have exactArguments := acceptedLoop _ (fun state => arguments.val.length - state.1.val)
     (fun state => state.2 = true ∧
@@ -909,18 +918,19 @@ private theorem shape_case_sound {tape : source.SourceTape} {raw : RawSortCase} 
     (by
       intro state outcome returned
       exact window_loop_step arguments tape.arguments stored.arguments bounded _ _
-        (fun _ _ => sort_argument_sound) state outcome returned) run
-  exact ⟨spelled_at nameCall, bounded, fun j item => exactArguments.2 j item (Nat.zero_le _)⟩
+        (fun _ _ => sort_argument_sound bytesAt) state outcome returned) run
+  exact ⟨spelled_at bytesAt nameCall, bounded, fun j item => exactArguments.2 j item (Nat.zero_le _)⟩
 
-private theorem shape_cases_sound {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
-    (accepted : source.shape_cases tape raw stored = .ok true) :
+private theorem shape_cases_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
+    (accepted : source.shape_cases view reader tape raw stored = .ok true) :
     WindowItems raw.cases.val tape.cases.val stored.cases (SortCaseAt tape) := by
   unfold source.shape_cases at accepted
   obtain ⟨windowCall, checked⟩ := acceptedCheck accepted
   have bounded : WindowAt stored.cases raw.cases.val.length tape.cases.val.length := by
     simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
   have run : loop (fun (state : Usize × Bool) =>
-      source.shape_cases_loop.body tape.symbols tape.sorted_symbols tape.terms tape.expressions tape.guards
+      source.shape_cases_loop.body view reader tape.symbols tape.sorted_symbols tape.terms tape.expressions tape.guards
         tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases
         tape.arguments tape.exclusions tape.root raw.cases stored.cases state.1 state.2) (0#usize, true) = .ok true := checked
   have exactCases := acceptedLoop _ (fun state => raw.cases.val.length - state.1.val)
@@ -929,11 +939,12 @@ private theorem shape_cases_sound {tape : source.SourceTape} {raw : RawSort} {st
     (by
       intro state outcome returned
       exact window_loop_step raw.cases tape.cases stored.cases bounded _ _
-        (fun _ _ => shape_case_sound) state outcome returned) run
+        (fun _ _ => shape_case_sound bytesAt) state outcome returned) run
   exact ⟨bounded, fun j item => exactCases.2 j item (Nat.zero_le _)⟩
 
-private theorem shape_default_sound {tape : source.SourceTape} {raw : RawSortDefault}
-    {stored : source.SortDefault} (accepted : source.shape_default tape raw stored = .ok true) :
+private theorem shape_default_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {raw : RawSortDefault}
+    {stored : source.SortDefault} (accepted : source.shape_default view reader tape raw stored = .ok true) :
     SortDefaultAt tape raw stored := by
   obtain ⟨excludes, argument⟩ := raw
   unfold source.shape_default at accepted
@@ -942,7 +953,7 @@ private theorem shape_default_sound {tape : source.SourceTape} {raw : RawSortDef
   have bounded : WindowAt stored.excluded excludes.val.length tape.exclusions.val.length := by
     simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
   have run : loop (fun (state : Usize × Bool) =>
-      source.shape_default_loop.body tape.symbols tape.exclusions stored.excluded excludes state.1 state.2)
+      source.shape_default_loop.body view reader tape.symbols tape.exclusions stored.excluded excludes state.1 state.2)
       (0#usize, true) = .ok true := checked
   have exactExcludes := acceptedLoop _ (fun state => excludes.val.length - state.1.val)
     (fun state => state.2 = true ∧
@@ -950,34 +961,36 @@ private theorem shape_default_sound {tape : source.SourceTape} {raw : RawSortDef
     (by
       intro state outcome returned
       refine window_loop_step excludes tape.exclusions stored.excluded bounded
-        (fun raw record => if raw.2 = record.2 then source.spelled tape.symbols record.1 raw.1 else .ok false)
+        (fun raw record => if raw.2 = record.2 then source.spelled view reader tape.symbols record.1 raw.1 else .ok false)
         _ ?_ state outcome returned
       intro item record shape
       split at shape
       · rename_i exactArity
-        exact ⟨spelled_at shape, exactArity.symm⟩
+        exact ⟨spelled_at bytesAt shape, exactArity.symm⟩
       · simp at shape) run
-  exact ⟨⟨bounded, fun j item => exactExcludes.2 j item (Nat.zero_le _)⟩, sort_argument_sound argumentCall⟩
+  exact ⟨⟨bounded, fun j item => exactExcludes.2 j item (Nat.zero_le _)⟩, sort_argument_sound bytesAt argumentCall⟩
 
-private theorem shape_sort_sound {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
-    (accepted : source.shape_sort tape raw stored = .ok true) : SortAt tape raw stored := by
+private theorem shape_sort_sound (bytesAt : NameBytesAt view reader)
+    {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
+    (accepted : source.shape_sort view reader tape raw stored = .ok true) : SortAt tape raw stored := by
   unfold source.shape_sort at accepted
   obtain ⟨casesCall, defaultCall⟩ := acceptedCheck accepted
-  refine ⟨shape_cases_sound casesCall, ?_⟩
+  refine ⟨shape_cases_sound bytesAt casesCall, ?_⟩
   cases rawRest : raw.rest <;> cases storedRest : stored.rest <;>
     simp only [rawRest, storedRest] at defaultCall ⊢
-  all_goals first | exact shape_default_sound defaultCall | simp at defaultCall
+  all_goals first | exact shape_default_sound bytesAt defaultCall | simp at defaultCall
 
 private def SortsFrom (program : RawProgram) (tape : source.SourceTape) (start : Nat) : Prop :=
   ∀ j spelling raw, start ≤ j → program.sorts.val[j]? = some (spelling, raw) →
     ∃ (id : Usize) (stored : source.Sort), tape.sort_names.val[j]? = some id ∧
       tape.symbols.val[id.val]? = some spelling ∧ tape.sorts.val[j]? = some stored ∧ SortAt tape raw stored
 
-private theorem sorts_loop_step (program : RawProgram) (tape : source.SourceTape)
+private theorem sorts_loop_step (bytesAt : NameBytesAt view reader)
+    (program : RawProgram) (tape : source.SourceTape)
     (names : tape.sort_names.val.length = program.sorts.val.length)
     (sorts : tape.sorts.val.length = program.sorts.val.length)
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
-    (returned : source.shape_sorts_loop.body program tape.symbols tape.sorted_symbols tape.terms
+    (returned : source.shape_sorts_loop.body view reader program tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
       tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions tape.root state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => program.sorts.val.length - state.1.val)
@@ -1017,8 +1030,8 @@ private theorem sorts_loop_step (program : RawProgram) (tape : source.SourceTape
         · simp at succeeded
         · simp only [ite_true] at succeeded
           obtain ⟨stored, sortCall, checked⟩ := returnedBind succeeded
-          exact ⟨symbol, stored, useSliceIndex (by omega) symbolCall, spelled_at spellingCall,
-            useSliceIndex (by omega) sortCall, shape_sort_sound checked⟩
+          exact ⟨symbol, stored, useSliceIndex (by omega) symbolCall, spelled_at bytesAt spellingCall,
+            useSliceIndex (by omega) sortCall, shape_sort_sound bytesAt checked⟩
     · cases Result.ok_injective returned
       refine fun success => ⟨success, ?_⟩
       intro j _ _ lower read
@@ -1030,17 +1043,18 @@ private theorem sorts_loop_step (program : RawProgram) (tape : source.SourceTape
     cases Result.ok_injective returned
     exact fun success => (rejected success).elim
 
-private theorem shape_sorts_sound {program : RawProgram} {tape : source.SourceTape}
+private theorem shape_sorts_sound (bytesAt : NameBytesAt view reader)
+    {program : RawProgram} {tape : source.SourceTape}
     (names : tape.sort_names.val.length = program.sorts.val.length)
     (sorts : tape.sorts.val.length = program.sorts.val.length)
-    (accepted : source.shape_sorts program tape = .ok true) : SortsAt program tape := by
-  have run : loop (fun (state : Usize × Bool) => source.shape_sorts_loop.body program tape.symbols
+    (accepted : source.shape_sorts view reader program tape = .ok true) : SortsAt program tape := by
+  have run : loop (fun (state : Usize × Bool) => source.shape_sorts_loop.body view reader program tape.symbols
       tape.sorted_symbols tape.terms tape.expressions tape.guards tape.definitions.names
       tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
   have exactSorts := acceptedLoop _ (fun state => program.sorts.val.length - state.1.val)
       (fun state => state.2 = true ∧ SortsFrom program tape state.1.val)
-      (sorts_loop_step program tape names sorts) run
+      (sorts_loop_step bytesAt program tape names sorts) run
   exact ⟨names, sorts, fun j spelling raw => exactSorts.2 j spelling raw (Nat.zero_le _)⟩
 
 private abbrev ByteOrder := List.Lex (fun left right : U8 => left.val < right.val)
@@ -1144,8 +1158,9 @@ private def AtOrder {α : Type} (precedes : α → α → Prop)
 private abbrev SpellingOrder (left right : String) : Prop :=
   ByteOrder (spellingBytes left) (spellingBytes right)
 
-private theorem symbol_order_sound {symbols : Slice String} {sorted : Slice Usize} {j : Usize}
-    (okOrder : source.symbol_order_at symbols sorted j = .ok true) :
+private theorem symbol_order_sound (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {sorted : Slice Usize} {j : Usize}
+    (okOrder : source.symbol_order_at view reader symbols sorted j = .ok true) :
     AtOrder SpellingOrder symbols sorted j.val := by
   simp (config := { zetaHave := true }) only [source.symbol_order_at] at okOrder
   obtain ⟨id, currentId, rest⟩ := returnedBind okOrder
@@ -1177,7 +1192,7 @@ private theorem symbol_order_sound {symbols : Slice String} {sorted : Slice Usiz
     rw [accepted, WP.spec_ok] at exactComparison
     refine ⟨previous, prevAt, ?_⟩
     change ByteOrder (spellingBytes previous) (spellingBytes current)
-    rw [← spelling_read gotPreviousBytes, ← currSame, ← spelling_read gotNowBytes]
+    rw [← bytesAt previous _ gotPreviousBytes, ← currSame, ← bytesAt now _ gotNowBytes]
     exact exactComparison.mp rfl
 
 private theorem accepted_order_scan (size : Usize) (check : Usize → Result Bool)
@@ -1221,16 +1236,17 @@ private theorem accepted_order_scan (size : Usize) (check : Usize → Result Boo
     have passed : size.val ≤ i.val := by scalar_tac
     omega
 
-private theorem sorted_symbols_all {symbols : Slice String} {sorted : Slice Usize}
-    (accepted : source.sorted_symbols symbols sorted = .ok true) :
+private theorem sorted_symbols_all (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {sorted : Slice Usize}
+    (accepted : source.sorted_symbols view reader symbols sorted = .ok true) :
     sorted.val.length = symbols.val.length ∧ ∀ j < sorted.val.length,
       AtOrder SpellingOrder symbols sorted j := by
   simp (config := { zetaHave := true }) only [source.sorted_symbols] at accepted
   split at accepted
   · simp at accepted
   · refine ⟨by scalar_tac, ?_⟩
-    simpa using accepted_order_scan sorted.len (source.symbol_order_at symbols sorted)
-      (AtOrder SpellingOrder symbols sorted) (fun _ => symbol_order_sound) accepted
+    simpa using accepted_order_scan sorted.len (source.symbol_order_at view reader symbols sorted)
+      (AtOrder SpellingOrder symbols sorted) (fun _ => symbol_order_sound bytesAt) accepted
 
 private theorem ordered_between {α : Type} {values : Slice α} {precedes : α → α → Prop} {sorted : Slice Usize}
     (trans : ∀ {a b c}, precedes a b → precedes b c → precedes a c)
@@ -1346,9 +1362,10 @@ private theorem ordered_values_nodup {α : Type} {values : Slice α}
 
 /-- Acceptance of the native symbol order proves each spelling has exactly
 one integer ID in the checked tape. -/
-theorem sorted_symbol_names_distinct {symbols : Slice String} {sorted : Slice Usize}
-    (accepted : source.sorted_symbols symbols sorted = .ok true) : symbols.val.Nodup := by
-  obtain ⟨length, ordered⟩ := sorted_symbols_all accepted
+theorem sorted_symbol_names_distinct (bytesAt : NameBytesAt view reader)
+    {symbols : Slice String} {sorted : Slice Usize}
+    (accepted : source.sorted_symbols view reader symbols sorted = .ok true) : symbols.val.Nodup := by
+  obtain ⟨length, ordered⟩ := sorted_symbols_all bytesAt accepted
   exact ordered_values_nodup (precedes := SpellingOrder)
     (fun spelling => byte_order_irrefl (spellingBytes spelling))
     (fun earlier later => List.lex_trans (fun ab bc => Nat.lt_trans ab bc) earlier later)
@@ -1411,10 +1428,11 @@ structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.Sourc
   uniqueSymbols : tape.symbols.val.Nodup
   uniqueDefinitions : tape.definitions.names.val.Nodup
 
-theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    (accepted : source.check_source program query tape = .ok true) :
+theorem check_source_sound (bytesAt : NameBytesAt view reader)
+    {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (accepted : source.check_source_with_names view reader program query tape = .ok true) :
     SourceAt program query tape := by
-  simp (config := { zetaHave := true }) only [source.check_source] at accepted
+  simp (config := { zetaHave := true }) only [source.check_source_with_names] at accepted
   split at accepted
   · rename_i names
     split at accepted
@@ -1428,9 +1446,9 @@ theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : sour
           have nameLength : tape.definitions.names.val.length = program.defs.val.length := by scalar_tac
           have bodyLength : tape.bodies.val.length = program.defs.val.length := by scalar_tac
           exact ⟨nameLength, bodyLength, fun j spelling body read =>
-            shape_defs_sound nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
-            shape_expr_sound afterSortCheck, shape_sorts_sound (by scalar_tac) (by scalar_tac) sortsCall,
-            sorted_symbol_names_distinct symbolsCall, sorted_definition_ids_distinct definitionOrder⟩
+            shape_defs_sound bytesAt nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
+            shape_expr_sound bytesAt afterSortCheck, shape_sorts_sound bytesAt (by scalar_tac) (by scalar_tac) sortsCall,
+            sorted_symbol_names_distinct bytesAt symbolsCall, sorted_definition_ids_distinct definitionOrder⟩
         · simp at accepted
       · simp at accepted
     · simp at accepted

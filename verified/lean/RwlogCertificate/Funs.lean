@@ -3,7 +3,6 @@
 module
 public import Aeneas
 public import RwlogCertificate.Types
-public import RwlogCertificate.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,9 +18,6 @@ set_option maxHeartbeats 1000000
 
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
-
-/- You can remove the following line by using the CLI option `-all-computable`: -/
-noncomputable section
 
 namespace rwlog_certificate
 
@@ -991,7 +987,7 @@ def rwlog_term.direct.Unifier.into_bindings
   ok self.state.bindings
 
 /-- [rwlog_certificate::gate::validate_structure]:
-    Source: 'certificate/src/gate.rs', lines 46:0-52:1
+    Source: 'certificate/src/gate.rs', lines 48:0-54:1
     Visibility: public -/
 def gate.validate_structure
   {Names : Type _} (rwlog_graphsource_structureDefinitionNamesInst :
@@ -1005,7 +1001,7 @@ def gate.validate_structure
     rwlog_graphsource_structureDefinitionNamesInst definitions query names
 
 /-- [rwlog_certificate::gate::sort_arguments]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 60:4-63:5 -/
+    Source: 'certificate/src/gate.rs', lines 62:4-65:5 -/
 @[rust_loop_body]
 def gate.sort_arguments_loop.body
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -1022,7 +1018,7 @@ def gate.sort_arguments_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_arguments]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 60:4-63:5 -/
+    Source: 'certificate/src/gate.rs', lines 62:4-65:5 -/
 @[rust_loop]
 def gate.sort_arguments_loop
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -1034,7 +1030,7 @@ def gate.sort_arguments_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_arguments]:
-    Source: 'certificate/src/gate.rs', lines 54:0-65:1 -/
+    Source: 'certificate/src/gate.rs', lines 56:0-67:1 -/
 def gate.sort_arguments
   (values : Slice (Option Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Option Std.Usize)))
@@ -1052,7 +1048,7 @@ def gate.sort_arguments
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 73:4-76:5 -/
+    Source: 'certificate/src/gate.rs', lines 75:4-78:5 -/
 @[rust_loop_body]
 def gate.sort_exclusions_loop.body
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -1069,7 +1065,7 @@ def gate.sort_exclusions_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 73:4-76:5 -/
+    Source: 'certificate/src/gate.rs', lines 75:4-78:5 -/
 @[rust_loop]
 def gate.sort_exclusions_loop
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -1081,7 +1077,7 @@ def gate.sort_exclusions_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_exclusions]:
-    Source: 'certificate/src/gate.rs', lines 67:0-78:1 -/
+    Source: 'certificate/src/gate.rs', lines 69:0-80:1 -/
 def gate.sort_exclusions
   (values : Slice (Std.Usize × Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -1099,7 +1095,7 @@ def gate.sort_exclusions
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_cases]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 90:4-99:1 -/
+    Source: 'certificate/src/gate.rs', lines 92:4-101:1 -/
 @[rust_loop_body]
 def gate.sort_cases_loop.body
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1123,7 +1119,7 @@ def gate.sort_cases_loop.body
   else ok (done (some cases))
 
 /-- [rwlog_certificate::gate::sort_cases]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 90:4-99:1 -/
+    Source: 'certificate/src/gate.rs', lines 92:4-101:1 -/
 @[rust_loop]
 def gate.sort_cases_loop
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1139,7 +1135,7 @@ def gate.sort_cases_loop
     (cases, index)
 
 /-- [rwlog_certificate::gate::sort_cases]:
-    Source: 'certificate/src/gate.rs', lines 80:0-99:1 -/
+    Source: 'certificate/src/gate.rs', lines 82:0-101:1 -/
 def gate.sort_cases
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
   (window : source.Window) :
@@ -1157,7 +1153,7 @@ def gate.sort_cases
         (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) window.first
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 113:4-131:1 -/
+    Source: 'certificate/src/gate.rs', lines 115:4-133:1 -/
 @[rust_loop_body]
 def gate.sort_declarations_loop.body
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -1201,7 +1197,7 @@ def gate.sort_declarations_loop.body
   else ok (done (some declarations))
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 113:4-131:1 -/
+    Source: 'certificate/src/gate.rs', lines 115:4-133:1 -/
 @[rust_loop]
 def gate.sort_declarations_loop
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -1217,7 +1213,7 @@ def gate.sort_declarations_loop
     (declarations, index)
 
 /-- [rwlog_certificate::gate::sort_declarations]:
-    Source: 'certificate/src/gate.rs', lines 101:0-131:1 -/
+    Source: 'certificate/src/gate.rs', lines 103:0-133:1 -/
 def gate.sort_declarations
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
   (cases : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1240,13 +1236,14 @@ def machine.Reference.impl.input
   ok self.input
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::input]:
-    Source: 'certificate/src/gate.rs', lines 134:4-136:5 -/
+    Source: 'certificate/src/gate.rs', lines 136:4-138:5 -/
 def gate.Query.input (self : gate.Query) : Result machine.Input := do
   machine.Reference.impl.input self.reference
 
 /-- [rwlog_certificate::source::spelled]:
-    Source: 'certificate/src/source.rs', lines 106:0-111:1 -/
+    Source: 'certificate/src/source.rs', lines 119:0-129:1 -/
 def source.spelled
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (symbols : Slice String) (id : Std.Usize) (spelling : String) :
   Result Bool
   := do
@@ -1256,13 +1253,14 @@ def source.spelled
   match o with
   | none => ok false
   | some symbol =>
-    let s ← alloc.string.String.as_bytes spelling
-    let s1 ← alloc.string.String.as_bytes symbol
+    let s ← NameBytesInst.bytes names spelling
+    let s1 ← NameBytesInst.bytes names symbol
     core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s s1
 
 /-- [rwlog_certificate::source::shape_optional_name]:
-    Source: 'certificate/src/source.rs', lines 298:0-304:1 -/
+    Source: 'certificate/src/source.rs', lines 335:0-346:1 -/
 def source.shape_optional_name
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (symbols : Slice String) (input : Option String) (stored : Option Std.Usize)
   :
   Result Bool
@@ -1274,7 +1272,7 @@ def source.shape_optional_name
   | some raw =>
     match stored with
     | none => ok false
-    | some id => source.spelled symbols id raw
+    | some id => source.spelled NameBytesInst names symbols id raw
 
 /-- [rwlog_certificate::source::covers]:
     Source: 'certificate/src/source.rs', lines 47:0-49:1 -/
@@ -1291,9 +1289,10 @@ def source.covers
   else ok false
 
 /-- [rwlog_certificate::source::shape_case]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 315:4-322:5 -/
+    Source: 'certificate/src/source.rs', lines 362:4-370:5 -/
 @[rust_loop_body]
 def source.shape_case_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
   (arguments : alloc.vec.Vec (Option String)) (index : Std.Usize)
   (valid : Bool) :
@@ -1309,36 +1308,38 @@ def source.shape_case_loop.body
           String)) arguments index
       let i1 ← w.first + index
       let o1 ← Slice.index_usize s1 i1
-      let valid1 ← source.shape_optional_name s o o1
+      let valid1 ← source.shape_optional_name NameBytesInst names s o o1
       let index1 ← index + 1#usize
       ok (cont (index1, valid1))
     else ok (done valid)
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_case]: loop 0:
-    Source: 'certificate/src/source.rs', lines 315:4-322:5 -/
+    Source: 'certificate/src/source.rs', lines 362:4-370:5 -/
 @[rust_loop]
 def source.shape_case_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
   (arguments : alloc.vec.Vec (Option String)) (index : Std.Usize)
   (valid : Bool) :
   Result Bool
   := do
   loop
-    (fun (index1, valid1) => source.shape_case_loop.body s s1 w arguments
-      index1 valid1)
+    (fun (index1, valid1) => source.shape_case_loop.body NameBytesInst names s
+      s1 w arguments index1 valid1)
     (index, valid)
 
 /-- [rwlog_certificate::source::shape_case]:
-    Source: 'certificate/src/source.rs', lines 306:0-324:1 -/
+    Source: 'certificate/src/source.rs', lines 348:0-372:1 -/
 def source.shape_case
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape)
   (input : (String × (alloc.vec.Vec (Option String))))
   (stored : source.SortCase) :
   Result Bool
   := do
   let (head, arguments) := input
-  let b ← source.spelled tape.symbols stored.head head
+  let b ← source.spelled NameBytesInst names tape.symbols stored.head head
   if b
   then
     let i := alloc.vec.Vec.len arguments
@@ -1346,15 +1347,16 @@ def source.shape_case
     let b1 ← source.covers stored.arguments i i1
     if b1
     then
-      source.shape_case_loop tape.symbols tape.arguments stored.arguments
-        arguments 0#usize true
+      source.shape_case_loop NameBytesInst names tape.symbols tape.arguments
+        stored.arguments arguments 0#usize true
     else ok false
   else ok false
 
 /-- [rwlog_certificate::source::shape_cases]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 350:4-353:5 -/
+    Source: 'certificate/src/source.rs', lines 408:4-416:5 -/
 @[rust_loop_body]
 def source.shape_cases_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1377,7 +1379,7 @@ def source.shape_cases_loop.body
       let i3 ← w.first + i1
       let sc ← Slice.index_usize s10 i3
       let valid1 ←
-        source.shape_case
+        source.shape_case NameBytesInst names
           {
             symbols := s,
             sorted_symbols := s1,
@@ -1399,9 +1401,10 @@ def source.shape_cases_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_cases]: loop 0:
-    Source: 'certificate/src/source.rs', lines 350:4-353:5 -/
+    Source: 'certificate/src/source.rs', lines 408:4-416:5 -/
 @[rust_loop]
 def source.shape_cases_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1414,13 +1417,14 @@ def source.shape_cases_loop
   Result Bool
   := do
   loop
-    (fun (i2, valid1) => source.shape_cases_loop.body s s1 s2 s3 s4 s5 s6 s7 s8
-      s9 s10 s11 s12 i v w i2 valid1)
+    (fun (i2, valid1) => source.shape_cases_loop.body NameBytesInst names s s1
+      s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 i v w i2 valid1)
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_cases]:
-    Source: 'certificate/src/source.rs', lines 344:0-355:1 -/
+    Source: 'certificate/src/source.rs', lines 397:0-418:1 -/
 def source.shape_cases
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
   (stored : source.Sort) :
   Result Bool
@@ -1430,17 +1434,18 @@ def source.shape_cases
   let b ← source.covers stored.cases i i1
   if b
   then
-    source.shape_cases_loop tape.symbols tape.sorted_symbols tape.terms
-      tape.expressions tape.guards tape.definitions.names
-      tape.definitions.sorted tape.bodies tape.sort_names tape.sorts 
-      tape.cases tape.arguments tape.exclusions tape.root input.cases
-      stored.cases 0#usize true
+    source.shape_cases_loop NameBytesInst names tape.symbols
+      tape.sorted_symbols tape.terms tape.expressions tape.guards
+      tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions
+      tape.root input.cases stored.cases 0#usize true
   else ok false
 
 /-- [rwlog_certificate::source::shape_default]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 335:4-340:5 -/
+    Source: 'certificate/src/source.rs', lines 388:4-393:5 -/
 @[rust_loop_body]
 def source.shape_default_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
   (excludes : alloc.vec.Vec (String × Std.Usize)) (index : Std.Usize)
   (valid : Bool) :
@@ -1460,7 +1465,7 @@ def source.shape_default_loop.body
       let (_, count) := p
       let valid1 ←
         if arity = count
-        then source.spelled s id head
+        then source.spelled NameBytesInst names s id head
         else ok false
       let index1 ← index + 1#usize
       ok (cont (index1, valid1))
@@ -1468,22 +1473,24 @@ def source.shape_default_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_default]: loop 0:
-    Source: 'certificate/src/source.rs', lines 335:4-340:5 -/
+    Source: 'certificate/src/source.rs', lines 388:4-393:5 -/
 @[rust_loop]
 def source.shape_default_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
   (excludes : alloc.vec.Vec (String × Std.Usize)) (index : Std.Usize)
   (valid : Bool) :
   Result Bool
   := do
   loop
-    (fun (index1, valid1) => source.shape_default_loop.body s s1 w excludes
-      index1 valid1)
+    (fun (index1, valid1) => source.shape_default_loop.body NameBytesInst names
+      s s1 w excludes index1 valid1)
     (index, valid)
 
 /-- [rwlog_certificate::source::shape_default]:
-    Source: 'certificate/src/source.rs', lines 326:0-342:1 -/
+    Source: 'certificate/src/source.rs', lines 374:0-395:1 -/
 def source.shape_default
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape)
   (input : ((alloc.vec.Vec (String × Std.Usize)) × (Option String)))
   (stored : source.SortDefault) :
@@ -1495,22 +1502,25 @@ def source.shape_default
   let b ← source.covers stored.excluded i i1
   if b
   then
-    let b1 ← source.shape_optional_name tape.symbols argument stored.argument
+    let b1 ←
+      source.shape_optional_name NameBytesInst names tape.symbols argument
+        stored.argument
     if b1
     then
-      source.shape_default_loop tape.symbols tape.exclusions stored.excluded
-        excludes 0#usize true
+      source.shape_default_loop NameBytesInst names tape.symbols
+        tape.exclusions stored.excluded excludes 0#usize true
     else ok false
   else ok false
 
 /-- [rwlog_certificate::source::shape_sort]:
-    Source: 'certificate/src/source.rs', lines 357:0-366:1 -/
+    Source: 'certificate/src/source.rs', lines 420:0-434:1 -/
 def source.shape_sort
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
   (stored : source.Sort) :
   Result Bool
   := do
-  let b ← source.shape_cases tape input stored
+  let b ← source.shape_cases NameBytesInst names tape input stored
   if b
   then
     match input.rest with
@@ -1520,13 +1530,14 @@ def source.shape_sort
     | some raw =>
       match stored.rest with
       | none => ok false
-      | some rest => source.shape_default tape raw rest
+      | some rest => source.shape_default NameBytesInst names tape raw rest
   else ok false
 
 /-- [rwlog_certificate::source::shape_sorts]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 383:4-388:5 -/
+    Source: 'certificate/src/source.rs', lines 459:4-464:5 -/
 @[rust_loop_body]
 def source.shape_sorts_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
   (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1545,13 +1556,13 @@ def source.shape_sorts_loop.body
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
           rwlog_graph.source.SourceSortDef)) program.sorts i1
       let i3 ← Slice.index_usize s8 i1
-      let b ← source.spelled s i3 spelling
+      let b ← source.spelled NameBytesInst names s i3 spelling
       let valid1 ←
         if b
         then
           do
           let s13 ← Slice.index_usize s9 i1
-          source.shape_sort
+          source.shape_sort NameBytesInst names
             {
               symbols := s,
               sorted_symbols := s1,
@@ -1574,9 +1585,10 @@ def source.shape_sorts_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_sorts]: loop 0:
-    Source: 'certificate/src/source.rs', lines 383:4-388:5 -/
+    Source: 'certificate/src/source.rs', lines 459:4-464:5 -/
 @[rust_loop]
 def source.shape_sorts_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
   (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1587,24 +1599,25 @@ def source.shape_sorts_loop
   Result Bool
   := do
   loop
-    (fun (i2, valid1) => source.shape_sorts_loop.body program s s1 s2 s3 s4 s5
-      s6 s7 s8 s9 s10 s11 s12 i i2 valid1)
+    (fun (i2, valid1) => source.shape_sorts_loop.body NameBytesInst names
+      program s s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 i i2 valid1)
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_sorts]:
-    Source: 'certificate/src/source.rs', lines 380:0-390:1 -/
+    Source: 'certificate/src/source.rs', lines 452:0-466:1 -/
 @[reducible]
 def source.shape_sorts
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
   Result Bool
   := do
-  source.shape_sorts_loop program tape.symbols tape.sorted_symbols tape.terms
-    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
-    tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
-    tape.exclusions tape.root 0#usize true
+  source.shape_sorts_loop NameBytesInst names program tape.symbols
+    tape.sorted_symbols tape.terms tape.expressions tape.guards
+    tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names
+    tape.sorts tape.cases tape.arguments tape.exclusions tape.root 0#usize true
 
 /-- [rwlog_certificate::source::visit]:
-    Source: 'certificate/src/source.rs', lines 172:0-182:1 -/
+    Source: 'certificate/src/source.rs', lines 198:0-208:1 -/
 def source.visit
   {T : Type _} (input : T) (position : Std.Usize)
   (next : Option (source.Pending T)) :
@@ -1615,9 +1628,10 @@ def source.visit
     (source.Pending.mk input position next).next)
 
 /-- [rwlog_certificate::source::shape_term]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 189:4-216:5 -/
+    Source: 'certificate/src/source.rs', lines 220:4-247:5 -/
 @[rust_loop_body]
 def source.shape_term_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
   (valid : Bool) :
@@ -1649,7 +1663,7 @@ def source.shape_term_loop.body
           then
             if second = 0#usize
             then
-              let valid1 ← source.spelled s first raw
+              let valid1 ← source.spelled NameBytesInst names s first raw
               ok (cont (p.next, valid1))
             else ok (cont (p.next, false))
           else ok (cont (p.next, false))
@@ -1669,33 +1683,37 @@ def source.shape_term_loop.body
     else ok (cont (p.next, valid))
 
 /-- [rwlog_certificate::source::shape_term]: loop 0:
-    Source: 'certificate/src/source.rs', lines 189:4-216:5 -/
+    Source: 'certificate/src/source.rs', lines 220:4-247:5 -/
 @[rust_loop]
 def source.shape_term_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names)
   (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
-  (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
-  (valid : Bool) :
+  (names : Names) (s : Slice String)
+  (s1 : Slice (Std.U8 × Std.Usize × Std.Usize)) (valid : Bool) :
   Result Bool
   := do
   loop
-    (fun (pending1, valid1) => source.shape_term_loop.body s s1 pending1
-      valid1)
+    (fun (pending1, valid1) => source.shape_term_loop.body NameBytesInst names
+      s s1 pending1 valid1)
     (pending, valid)
 
 /-- [rwlog_certificate::source::shape_term]:
-    Source: 'certificate/src/source.rs', lines 184:0-218:1 -/
+    Source: 'certificate/src/source.rs', lines 210:0-249:1 -/
 def source.shape_term
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceTerm)
   («at» : Std.Usize) :
   Result Bool
   := do
   let p ← source.visit input «at» none
-  source.shape_term_loop (some p) tape.symbols tape.terms true
+  source.shape_term_loop NameBytesInst (some p) names tape.symbols tape.terms
+    true
 
 /-- [rwlog_certificate::source::shape_span]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 235:4-238:5 -/
+    Source: 'certificate/src/source.rs', lines 267:4-270:5 -/
 @[rust_loop_body]
 def source.shape_span_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1717,7 +1735,7 @@ def source.shape_span_loop.body
       let i3 ← guards.first + i1
       let i4 ← Slice.index_usize s4 i3
       let valid1 ←
-        source.shape_term
+        source.shape_term NameBytesInst names
           {
             symbols := s,
             sorted_symbols := s1,
@@ -1739,9 +1757,10 @@ def source.shape_span_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_span]: loop 0:
-    Source: 'certificate/src/source.rs', lines 235:4-238:5 -/
+    Source: 'certificate/src/source.rs', lines 267:4-270:5 -/
 @[rust_loop]
 def source.shape_span_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1753,13 +1772,14 @@ def source.shape_span_loop
   Result Bool
   := do
   loop
-    (fun (i2, valid1) => source.shape_span_loop.body s s1 s2 s3 s4 s5 s6 s7 s8
-      s9 s10 s11 s12 i v guards i2 valid1)
+    (fun (i2, valid1) => source.shape_span_loop.body NameBytesInst names s s1
+      s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 i v guards i2 valid1)
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_span]:
-    Source: 'certificate/src/source.rs', lines 220:0-240:1 -/
+    Source: 'certificate/src/source.rs', lines 251:0-272:1 -/
 def source.shape_span
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape) (input : rwlog_graph.source.Span)
   (left : Std.Usize) (right : Std.Usize) (guards : source.Window) :
   Result Bool
@@ -1769,25 +1789,26 @@ def source.shape_span
   let b ← source.covers guards i i1
   if b
   then
-    let b1 ← source.shape_term tape input.l left
+    let b1 ← source.shape_term NameBytesInst names tape input.l left
     if b1
     then
-      let b2 ← source.shape_term tape input.r right
+      let b2 ← source.shape_term NameBytesInst names tape input.r right
       if b2
       then
-        source.shape_span_loop tape.symbols tape.sorted_symbols tape.terms
-          tape.expressions tape.guards tape.definitions.names
-          tape.definitions.sorted tape.bodies tape.sort_names tape.sorts
-          tape.cases tape.arguments tape.exclusions tape.root input.c guards
-          0#usize true
+        source.shape_span_loop NameBytesInst names tape.symbols
+          tape.sorted_symbols tape.terms tape.expressions tape.guards
+          tape.definitions.names tape.definitions.sorted tape.bodies
+          tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions
+          tape.root input.c guards 0#usize true
       else ok false
     else ok false
   else ok false
 
 /-- [rwlog_certificate::source::shape_expr]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 245:4-294:5 -/
+    Source: 'certificate/src/source.rs', lines 282:4-331:5 -/
 @[rust_loop_body]
 def source.shape_expr_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1825,7 +1846,7 @@ def source.shape_expr_loop.body
           | source.Instruction.Zero => ok (cont (p.next, false))
           | source.Instruction.Span left right guards =>
             let valid1 ←
-              source.shape_span
+              source.shape_span NameBytesInst names
                 {
                   symbols := s,
                   sorted_symbols := s1,
@@ -1930,15 +1951,16 @@ def source.shape_expr_loop.body
             match o1 with
             | none => ok (cont (p.next, false))
             | some id =>
-              let valid1 ← source.spelled s id raw
+              let valid1 ← source.spelled NameBytesInst names s id raw
               ok (cont (p.next, valid1))
     else ok (cont (p.next, valid))
 
 /-- [rwlog_certificate::source::shape_expr]: loop 0:
-    Source: 'certificate/src/source.rs', lines 245:4-294:5 -/
+    Source: 'certificate/src/source.rs', lines 282:4-331:5 -/
 @[rust_loop]
 def source.shape_expr_loop
-  (pending : Option (source.Pending rwlog_graph.source.Expr))
+  {Names : Type _} (NameBytesInst : source.NameBytes Names)
+  (pending : Option (source.Pending rwlog_graph.source.Expr)) (names : Names)
   (s : Slice String) (s1 : Slice Std.Usize)
   (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1949,27 +1971,29 @@ def source.shape_expr_loop
   Result Bool
   := do
   loop
-    (fun (pending1, valid1) => source.shape_expr_loop.body s s1 s2 s3 s4 s5 s6
-      s7 s8 s9 s10 s11 s12 i pending1 valid1)
+    (fun (pending1, valid1) => source.shape_expr_loop.body NameBytesInst names
+      s s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 i pending1 valid1)
     (pending, valid)
 
 /-- [rwlog_certificate::source::shape_expr]:
-    Source: 'certificate/src/source.rs', lines 242:0-296:1 -/
+    Source: 'certificate/src/source.rs', lines 274:0-333:1 -/
 def source.shape_expr
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (tape : source.SourceTape) (input : rwlog_graph.source.Expr)
   («at» : Std.Usize) :
   Result Bool
   := do
   let p ← source.visit input «at» none
-  source.shape_expr_loop (some p) tape.symbols tape.sorted_symbols tape.terms
-    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
-    tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
-    tape.exclusions tape.root true
+  source.shape_expr_loop NameBytesInst (some p) names tape.symbols
+    tape.sorted_symbols tape.terms tape.expressions tape.guards
+    tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names
+    tape.sorts tape.cases tape.arguments tape.exclusions tape.root true
 
 /-- [rwlog_certificate::source::shape_defs]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 371:4-376:5 -/
+    Source: 'certificate/src/source.rs', lines 443:4-448:5 -/
 @[rust_loop_body]
 def source.shape_defs_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
   (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -1988,13 +2012,13 @@ def source.shape_defs_loop.body
         alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
           rwlog_graph.source.Expr)) program.defs i1
       let i3 ← Slice.index_usize s5 i1
-      let b ← source.spelled s i3 spelling
+      let b ← source.spelled NameBytesInst names s i3 spelling
       let valid1 ←
         if b
         then
           do
           let i4 ← Slice.index_usize s7 i1
-          source.shape_expr
+          source.shape_expr NameBytesInst names
             {
               symbols := s,
               sorted_symbols := s1,
@@ -2017,9 +2041,10 @@ def source.shape_defs_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_defs]: loop 0:
-    Source: 'certificate/src/source.rs', lines 371:4-376:5 -/
+    Source: 'certificate/src/source.rs', lines 443:4-448:5 -/
 @[rust_loop]
 def source.shape_defs_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
   (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
   (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
@@ -2030,24 +2055,25 @@ def source.shape_defs_loop
   Result Bool
   := do
   loop
-    (fun (i2, valid1) => source.shape_defs_loop.body program s s1 s2 s3 s4 s5
-      s6 s7 s8 s9 s10 s11 s12 i i2 valid1)
+    (fun (i2, valid1) => source.shape_defs_loop.body NameBytesInst names
+      program s s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 i i2 valid1)
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_defs]:
-    Source: 'certificate/src/source.rs', lines 368:0-378:1 -/
+    Source: 'certificate/src/source.rs', lines 436:0-450:1 -/
 @[reducible]
 def source.shape_defs
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
   Result Bool
   := do
-  source.shape_defs_loop program tape.symbols tape.sorted_symbols tape.terms
-    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
-    tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
-    tape.exclusions tape.root 0#usize true
+  source.shape_defs_loop NameBytesInst names program tape.symbols
+    tape.sorted_symbols tape.terms tape.expressions tape.guards
+    tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names
+    tape.sorts tape.cases tape.arguments tape.exclusions tape.root 0#usize true
 
 /-- [rwlog_certificate::source::binding_order_at]:
-    Source: 'certificate/src/source.rs', lines 139:0-150:1 -/
+    Source: 'certificate/src/source.rs', lines 165:0-176:1 -/
 def source.binding_order_at
   (bindings : source.Bindings) (symbols : Std.Usize) (position : Std.Usize) :
   Result Bool
@@ -2071,7 +2097,7 @@ def source.binding_order_at
         ok (i3 < current)
 
 /-- [rwlog_certificate::source::sorted_bindings]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 157:4-164:1 -/
+    Source: 'certificate/src/source.rs', lines 183:4-190:1 -/
 @[rust_loop_body]
 def source.sorted_bindings_loop.body
   (s : Slice Std.Usize) (s1 : Slice Std.Usize) (symbols : Std.Usize)
@@ -2089,7 +2115,7 @@ def source.sorted_bindings_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::source::sorted_bindings]: loop 0:
-    Source: 'certificate/src/source.rs', lines 157:4-164:1 -/
+    Source: 'certificate/src/source.rs', lines 183:4-190:1 -/
 @[rust_loop]
 def source.sorted_bindings_loop
   (s : Slice Std.Usize) (s1 : Slice Std.Usize) (symbols : Std.Usize)
@@ -2101,7 +2127,7 @@ def source.sorted_bindings_loop
     i
 
 /-- [rwlog_certificate::source::sorted_bindings]:
-    Source: 'certificate/src/source.rs', lines 152:0-164:1 -/
+    Source: 'certificate/src/source.rs', lines 178:0-190:1 -/
 def source.sorted_bindings
   (bindings : source.Bindings) (symbols : Std.Usize) : Result Bool := do
   let i := Slice.len bindings.sorted
@@ -2112,7 +2138,7 @@ def source.sorted_bindings
     source.sorted_bindings_loop bindings.names bindings.sorted symbols 0#usize
 
 /-- [rwlog_certificate::source::bytes_lt]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 96:4-98:5 -/
+    Source: 'certificate/src/source.rs', lines 109:4-111:5 -/
 @[rust_loop_body]
 def source.bytes_lt_loop.body
   (left : Slice Std.U8) (right : Slice Std.U8) (i : Std.Usize) :
@@ -2134,7 +2160,7 @@ def source.bytes_lt_loop.body
   else ok (done i)
 
 /-- [rwlog_certificate::source::bytes_lt]: loop 0:
-    Source: 'certificate/src/source.rs', lines 96:4-98:5 -/
+    Source: 'certificate/src/source.rs', lines 109:4-111:5 -/
 @[rust_loop]
 def source.bytes_lt_loop
   (left : Slice Std.U8) (right : Slice Std.U8) (i : Std.Usize) :
@@ -2145,7 +2171,7 @@ def source.bytes_lt_loop
     i
 
 /-- [rwlog_certificate::source::bytes_lt]:
-    Source: 'certificate/src/source.rs', lines 94:0-104:1 -/
+    Source: 'certificate/src/source.rs', lines 107:0-117:1 -/
 def source.bytes_lt
   (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
   let i ← source.bytes_lt_loop left right 0#usize
@@ -2166,8 +2192,9 @@ def source.bytes_lt
        ok (i2 < i3)
 
 /-- [rwlog_certificate::source::symbol_order_at]:
-    Source: 'certificate/src/source.rs', lines 113:0-123:1 -/
+    Source: 'certificate/src/source.rs', lines 131:0-149:1 -/
 def source.symbol_order_at
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (symbols : Slice String) (sorted : Slice Std.Usize) (position : Std.Usize) :
   Result Bool
   := do
@@ -2182,22 +2209,23 @@ def source.symbol_order_at
       let i1 ← position - 1#usize
       let previous ← Slice.index_usize sorted i1
       let s ← Slice.index_usize symbols previous
-      let s1 ← alloc.string.String.as_bytes s
+      let s1 ← NameBytesInst.bytes names s
       let s2 ← Slice.index_usize symbols current
-      let s3 ← alloc.string.String.as_bytes s2
+      let s3 ← NameBytesInst.bytes names s2
       source.bytes_lt s1 s3
 
 /-- [rwlog_certificate::source::sorted_symbols]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 130:4-137:1 -/
+    Source: 'certificate/src/source.rs', lines 156:4-163:1 -/
 @[rust_loop_body]
 def source.sorted_symbols_loop.body
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (symbols : Slice String) (sorted : Slice Std.Usize) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   let i1 := Slice.len sorted
   if i < i1
   then
-    let b ← source.symbol_order_at symbols sorted i
+    let b ← source.symbol_order_at NameBytesInst names symbols sorted i
     if b
     then let i2 ← i + 1#usize
          ok (cont i2)
@@ -2205,30 +2233,35 @@ def source.sorted_symbols_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::source::sorted_symbols]: loop 0:
-    Source: 'certificate/src/source.rs', lines 130:4-137:1 -/
+    Source: 'certificate/src/source.rs', lines 156:4-163:1 -/
 @[rust_loop]
 def source.sorted_symbols_loop
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (symbols : Slice String) (sorted : Slice Std.Usize) (i : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun i1 => source.sorted_symbols_loop.body symbols sorted i1)
+    (fun i1 => source.sorted_symbols_loop.body NameBytesInst names symbols
+      sorted i1)
     i
 
 /-- [rwlog_certificate::source::sorted_symbols]:
-    Source: 'certificate/src/source.rs', lines 125:0-137:1 -/
+    Source: 'certificate/src/source.rs', lines 151:0-163:1 -/
 def source.sorted_symbols
-  (symbols : Slice String) (sorted : Slice Std.Usize) : Result Bool := do
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
+  (symbols : Slice String) (sorted : Slice Std.Usize) :
+  Result Bool
+  := do
   let i := Slice.len sorted
   let i1 := Slice.len symbols
   if i != i1
   then ok false
-  else source.sorted_symbols_loop symbols sorted 0#usize
+  else source.sorted_symbols_loop NameBytesInst names symbols sorted 0#usize
 
-/-- [rwlog_certificate::source::check_source]:
-    Source: 'certificate/src/source.rs', lines 393:0-403:1
-    Visibility: public -/
-def source.check_source
+/-- [rwlog_certificate::source::check_source_with_names]:
+    Source: 'certificate/src/source.rs', lines 468:0-483:1 -/
+def source.check_source_with_names
+  {Names : Type _} (NameBytesInst : source.NameBytes Names) (names : Names)
   (program : rwlog_graph.source.SourceProgram)
   (query : rwlog_graph.source.Expr) (tape : source.SourceTape) :
   Result Bool
@@ -2249,19 +2282,21 @@ def source.check_source
         let i7 := Slice.len tape.sorts
         if i6 = i7
         then
-          let b ← source.sorted_symbols tape.symbols tape.sorted_symbols
+          let b ←
+            source.sorted_symbols NameBytesInst names tape.symbols
+              tape.sorted_symbols
           if b
           then
             let i8 := Slice.len tape.symbols
             let b1 ← source.sorted_bindings tape.definitions i8
             if b1
             then
-              let b2 ← source.shape_defs program tape
+              let b2 ← source.shape_defs NameBytesInst names program tape
               if b2
               then
-                let b3 ← source.shape_sorts program tape
+                let b3 ← source.shape_sorts NameBytesInst names program tape
                 if b3
-                then source.shape_expr tape query tape.root
+                then source.shape_expr NameBytesInst names tape query tape.root
                 else ok false
               else ok false
             else ok false
@@ -2304,11 +2339,11 @@ def machine.Reference.new
       phase := machine.Phase.Normalize
     }
 
-/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::start]:
-    Source: 'certificate/src/gate.rs', lines 138:4-180:5
-    Visibility: public -/
-def gate.Query.start
-  (program : rwlog_graph.source.SourceProgram)
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::start_with_names]:
+    Source: 'certificate/src/gate.rs', lines 150:4-193:5 -/
+def gate.Query.start_with_names
+  {Names : Type _} (sourceNameBytesInst : source.NameBytes Names)
+  (names : Names) (program : rwlog_graph.source.SourceProgram)
   (query : rwlog_graph.source.Expr) (input : machine.Input)
   (claims : gate.SourceClaims) :
   Result (Option (gate.Query × (alloc.vec.Vec (Std.Usize ×
@@ -2319,7 +2354,7 @@ def gate.Query.start
   let s2 := alloc.vec.Vec.deref input.guards
   let s3 := alloc.vec.Vec.deref input.bodies
   let b ←
-    source.check_source program query
+    source.check_source_with_names sourceNameBytesInst names program query
       {
         symbols := claims.symbols,
         sorted_symbols := claims.sorted_symbols,
@@ -3634,7 +3669,7 @@ def machine.Reference.step
   else ok (result, self1)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 188:8-199:9
+    Source: 'certificate/src/gate.rs', lines 201:8-212:9
     Visibility: public -/
 @[rust_loop_body]
 def gate.Query.advance_loop.body
@@ -3681,7 +3716,7 @@ def gate.Query.advance_loop.body
   else ok (done (r, r1, v, s, spent, graph_slots))
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 188:8-199:9
+    Source: 'certificate/src/gate.rs', lines 201:8-212:9
     Visibility: public -/
 @[rust_loop]
 def gate.Query.advance_loop
@@ -3697,7 +3732,7 @@ def gate.Query.advance_loop
     (r, r1, v, s, spent, graph_slots)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]:
-    Source: 'certificate/src/gate.rs', lines 184:4-207:5
+    Source: 'certificate/src/gate.rs', lines 197:4-220:5
     Visibility: public -/
 def gate.Query.advance
   (self : gate.Query) (work : Std.Usize) (graph_available : Bool) :
@@ -3712,13 +3747,13 @@ def gate.Query.advance
     { reference := r, reservation := r1, published := v, status := s })
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::status]:
-    Source: 'certificate/src/gate.rs', lines 209:4-211:5
+    Source: 'certificate/src/gate.rs', lines 222:4-224:5
     Visibility: public -/
 def gate.Query.impl.status (self : gate.Query) : Result gate.Status := do
   ok self.status
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::answer]:
-    Source: 'certificate/src/gate.rs', lines 213:4-219:5
+    Source: 'certificate/src/gate.rs', lines 226:4-232:5
     Visibility: public -/
 def gate.Query.answer
   (self : gate.Query) (index : Std.Usize) : Result (Option machine.Row) := do
@@ -3739,7 +3774,7 @@ def machine.Reference.impl.nodes
   ok (alloc.vec.Vec.deref self.nodes)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::nodes]:
-    Source: 'certificate/src/gate.rs', lines 221:4-223:5
+    Source: 'certificate/src/gate.rs', lines 234:4-236:5
     Visibility: public -/
 def gate.Query.nodes
   (self : gate.Query) : Result (Slice rwlog_term.view.Node) := do
@@ -3753,19 +3788,19 @@ def machine.Reference.impl.guards
   ok (alloc.vec.Vec.deref self.guards)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::guards]:
-    Source: 'certificate/src/gate.rs', lines 225:4-227:5
+    Source: 'certificate/src/gate.rs', lines 238:4-240:5
     Visibility: public -/
 def gate.Query.guards (self : gate.Query) : Result (Slice Std.Usize) := do
   machine.Reference.impl.guards self.reference
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::published_len]:
-    Source: 'certificate/src/gate.rs', lines 229:4-231:5
+    Source: 'certificate/src/gate.rs', lines 242:4-244:5
     Visibility: public -/
 def gate.Query.published_len (self : gate.Query) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.published)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 244:8-247:9
+    Source: 'certificate/src/gate.rs', lines 257:8-260:9
     Visibility: public -/
 @[rust_loop_body]
 def gate.Query.read_answer_loop.body
@@ -3783,7 +3818,7 @@ def gate.Query.read_answer_loop.body
   else ok (done constraints)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 244:8-247:9
+    Source: 'certificate/src/gate.rs', lines 257:8-260:9
     Visibility: public -/
 @[rust_loop]
 def gate.Query.read_answer_loop
@@ -3797,7 +3832,7 @@ def gate.Query.read_answer_loop
     (constraints, cursor)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]:
-    Source: 'certificate/src/gate.rs', lines 234:4-257:5
+    Source: 'certificate/src/gate.rs', lines 247:4-270:5
     Visibility: public -/
 def gate.Query.read_answer
   (self : gate.Query) (index : Std.Usize) :

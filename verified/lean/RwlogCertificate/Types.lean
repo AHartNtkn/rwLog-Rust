@@ -236,7 +236,7 @@ structure answer.SpanReadout where
   constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_certificate::gate::Status]
-    Source: 'certificate/src/gate.rs', lines 12:0-16:1
+    Source: 'certificate/src/gate.rs', lines 14:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.Status where
@@ -245,7 +245,7 @@ inductive gate.Status where
 | Malformed : gate.Status
 
 /-- [rwlog_certificate::gate::Advance]
-    Source: 'certificate/src/gate.rs', lines 19:0-25:1
+    Source: 'certificate/src/gate.rs', lines 21:0-27:1
     Visibility: public -/
 structure gate.Advance where
   status : gate.Status
@@ -461,7 +461,7 @@ structure machine.Reference where
   phase : machine.Phase
 
 /-- [rwlog_certificate::gate::Query]
-    Source: 'certificate/src/gate.rs', lines 27:0-32:1
+    Source: 'certificate/src/gate.rs', lines 29:0-34:1
     Visibility: public -/
 structure gate.Query where
   reference : machine.Reference
@@ -498,7 +498,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 35:0-44:1
+    Source: 'certificate/src/gate.rs', lines 37:0-46:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -509,6 +509,11 @@ structure gate.SourceClaims where
   cases : Slice source.SortCase
   arguments : Slice (Option Std.Usize)
   exclusions : Slice (Std.Usize × Std.Usize)
+
+/-- Trait declaration: [rwlog_certificate::source::NameBytes]
+    Source: 'certificate/src/source.rs', lines 95:0-97:1 -/
+structure source.NameBytes (Self : Type _) where
+  bytes : Self → String → Result (Slice Std.U8)
 
 /-- [rwlog_certificate::source::SourceTape]
     Source: 'certificate/src/source.rs', lines 77:0-92:1
@@ -529,7 +534,7 @@ structure source.SourceTape where
   root : Std.Usize
 
 /-- [rwlog_certificate::source::Pending]
-    Source: 'certificate/src/source.rs', lines 166:0-170:1 -/
+    Source: 'certificate/src/source.rs', lines 192:0-196:1 -/
 inductive source.Pending (T : Type _) where
 | mk : T → Std.Usize → Option (source.Pending T) → source.Pending T
 

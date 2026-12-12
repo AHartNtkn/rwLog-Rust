@@ -16,8 +16,10 @@ inductive Observation (before : query.Query) (work : Usize) (out : gate.Advance)
       (unpublished : before.exact = none) (unpublishedAfter : after.exact = none)
       (step : before.protected.advance budget false = .ok (nativeOut, after.protected))
       (emitted : out.first = nativeOut.first ∧ out.end = nativeOut.end ∧ out.status = nativeOut.status)
-      (charged : (budget = work ∧ out.spent = nativeOut.spent ∧ out.graph_slots = 0#usize) ∨
-        (budget.val + 1 = work.val ∧ out.spent.val = nativeOut.spent.val + 1 ∧ out.graph_slots = 1#usize))
+      (charged : (budget = work ∧ out.spent = nativeOut.spent ∧ out.graph_slots = 0#usize ∧
+          after.proposal = before.proposal) ∨
+        (budget.val + 1 = work.val ∧ out.spent.val = nativeOut.spent.val + 1 ∧
+          out.graph_slots = 1#usize ∧ before.proposal ≠ none ∧ after.proposal = none))
   | published {claim : recurrence.RecurrenceClaim} {index stop : Usize}
       (unpublished : before.exact = none)
       (proposed : before.proposal = some (.Recurrence claim))
@@ -33,7 +35,7 @@ inductive Observation (before : query.Query) (work : Usize) (out : gate.Advance)
 
 private theorem unchanged_protected {before after : query.Query} {work : Usize}
     {out : gate.Advance} {offer : Option query.FamilyClaim}
-    (unpublished : before.exact = none)
+    (unpublished : before.exact = none) (retained : offer = before.proposal)
     (taken : (do
       let (step, next) ← before.protected.advance work false
       ok (step, query.Query.mk next offer none)) = .ok (out, after)) :
@@ -41,10 +43,10 @@ private theorem unchanged_protected {before after : query.Query} {work : Usize}
   obtain ⟨⟨step, next⟩, executed, finished⟩ := returnedBind taken
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finished)
   have graph := (Gate.advance_protected_credits executed).1
-  exact .delegated unpublished rfl executed ⟨rfl, rfl, rfl⟩ (.inl ⟨rfl, rfl, UScalar.eq_of_val_eq graph⟩)
+  exact .delegated unpublished rfl executed ⟨rfl, rfl, rfl⟩ (.inl ⟨rfl, rfl, UScalar.eq_of_val_eq graph, retained⟩)
 
 private theorem after_rejection {before after : query.Query} {work : Usize} {out : gate.Advance}
-    (unpublished : before.exact = none)
+    (unpublished : before.exact = none) (pending : before.proposal ≠ none)
     (taken : (do
       let budget ← work - 1#usize
       let (step, next) ← before.protected.advance budget false
@@ -61,7 +63,7 @@ private theorem after_rejection {before after : query.Query} {work : Usize} {out
   rw [reduced] at one
   rw [advanced] at two
   refine .delegated unpublished rfl executed ⟨rfl, rfl, rfl⟩
-    (.inr ⟨?_, two.2.1, rfl⟩)
+    (.inr ⟨?_, two.2.1, rfl, pending, rfl⟩)
   exact one.2.1.symm
 
 /-- The actual transition either runs the protected cursor, installs a
@@ -84,7 +86,7 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
         cases proposalAt : before.proposal with
         | none =>
           simp only [proposalAt] at executed
-          exact unchanged_protected had executed
+          exact unchanged_protected had proposalAt.symm executed
         | some offer =>
           cases offer with
           | Recurrence claim =>
@@ -93,14 +95,14 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
             cases checkedAdd : Usize.checked_add before.protected.published.len 1#usize with
             | none =>
               simp only [checkedAdd, lift, bind_ok] at executed
-              exact after_rejection had executed
+              exact after_rejection had (by simp [proposalAt]) executed
             | some stop =>
               simp only [checkedAdd, lift, bind_ok] at executed
               obtain ⟨checked, decision, remaining⟩ := returnedBind executed
               cases checked with
               | false =>
                 simp only [Bool.false_eq_true, ite_false] at remaining
-                exact after_rejection had remaining
+                exact after_rejection had (by simp [proposalAt]) remaining
               | true =>
                 simp only [ite_true] at remaining
                 obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective remaining)
@@ -111,12 +113,12 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
                     exact increment.2.1) rfl rfl
       | Complete =>
         simp only [prior, bind_ok, Bool.false_eq_true, ite_false] at executed
-        exact unchanged_protected had executed
+        exact unchanged_protected had rfl executed
       | Malformed =>
         simp only [prior, bind_ok, Bool.false_eq_true, ite_false] at executed
-        exact unchanged_protected had executed
+        exact unchanged_protected had rfl executed
     · simp only [active, ite_false] at executed
-      exact unchanged_protected had executed
+      exact unchanged_protected had rfl executed
 
 
 /-- A finite sequence of actual public calls, with their charged credits. -/
@@ -171,10 +173,15 @@ theorem read_protected {state : query.Query} {index : Usize} {span : answer.Span
     simp [query.Query.read_answer, complete, before, read]
 
 
-/-- The underlying cursor of every public call sequence is itself reached
-by actual protected calls. An accepted family leaves that cursor intact. -/
-theorem Run.protected_trace {started after : query.Query} {credits : Nat}
-    (trace : Run started credits after) : ∃ calls, Gate.PublicRun started.protected calls after.protected := by
+private def unspent_proposal (state : query.Query) : Nat :=
+  if state.proposal.isSome then 1 else 0
+
+/-- The optional proposal can take only one credit over the entire public
+trace. Every other consumed credit is an actual protected credit. -/
+theorem Run.protected_service {started after : query.Query} {credits : Nat}
+    (trace : Run started credits after) :
+    ∃ calls, Gate.PublicRun started.protected calls after.protected ∧
+      credits + unspent_proposal after = calls + unspent_proposal started := by
   have append_call {first middle final : gate.Query} {used : Nat} {work : Usize} {out : gate.Advance}
       (prior : Gate.PublicRun first used middle) (step : middle.advance work false = .ok (out, final)) :
       Gate.PublicRun first (used + out.spent.val) final := by
@@ -182,13 +189,38 @@ theorem Run.protected_trace {started after : query.Query} {credits : Nat}
     | stop _ => simpa using Gate.PublicRun.more step (.stop _)
     | more taken _ ih => simpa only [Nat.add_assoc] using Gate.PublicRun.more taken (ih step)
   induction trace with
-  | start => exact ⟨0, .stop _⟩
-  | advance prior taken ih =>
-    obtain ⟨calls, ran⟩ := ih
+  | start => exact ⟨0, .stop _, rfl⟩
+  | @advance before after position work out prior taken ih =>
+    obtain ⟨calls, ran, time⟩ := ih
     cases observation taken with
-    | delegated _ _ served _ _ => exact ⟨_, append_call ran served⟩
-    | published _ _ _ _ _ changed _ => rw [changed]; exact ⟨calls, ran⟩
-    | settled _ same _ => rw [same]; exact ⟨calls, ran⟩
+    | delegated _ _ served _ charged =>
+      refine ⟨_, append_call ran served, ?_⟩
+      rcases charged with ⟨_, used, _, unchanged⟩ | ⟨_, used, _, proposed, consumed⟩
+      · have same : unspent_proposal after = unspent_proposal before := by
+          simp only [unspent_proposal, unchanged]
+        rw [used, same]
+        omega
+      · have had : unspent_proposal before = 1 := by
+          cases seen : before.proposal <;> simp_all [unspent_proposal]
+        have noneLeft : unspent_proposal after = 0 := by simp [unspent_proposal, consumed]
+        rw [had] at time
+        rw [used, noneLeft]
+        omega
+    | published _ proposed _ _ _ changed report =>
+      refine ⟨calls, by rw [changed]; exact ran, ?_⟩
+      have spent : out.spent.val = 1 := by rw [report]; rfl
+      have had : unspent_proposal before = 1 := by simp [unspent_proposal, proposed]
+      have noneLeft : unspent_proposal after = 0 := by simp [unspent_proposal, changed]
+      rw [spent, noneLeft, Nat.add_zero, ← had]
+      exact time
+    | settled _ same report =>
+      refine ⟨calls, by rw [same]; exact ran, ?_⟩
+      simpa [same, report] using time
+
+theorem Run.protected_trace {started after : query.Query} {credits : Nat}
+    (trace : Run started credits after) : ∃ calls, Gate.PublicRun started.protected calls after.protected := by
+  obtain ⟨calls, native, _⟩ := trace.protected_service
+  exact ⟨calls, native⟩
 
 /-- Every retained non-row family has an accepted witness on the actual
 retained input and occupies exactly the slot after the protected prefix. -/

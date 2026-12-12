@@ -466,16 +466,19 @@ def inputTape (input : machine.Input) (claims : gate.SourceClaims) : source.Sour
 
 /-- The Rust constructor checks exactly the tape retained by the protected
 cursor, and transfers the same ordered sort data to native admissibility. -/
-theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+theorem start_source {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
-    (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
+    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts))) :
     SourceCertificate.SourceAt program query (inputTape input claims) ∧
       gate.sort_declarations claims.sort_names claims.sorts claims.cases claims.arguments
         claims.exclusions = .ok (some sorts) ∧
       machine.Reference.new input = .ok started.reference ∧
       started.reference.input = input ∧ started.status = .Pending ∧ started.published.val = [] := by
-  unfold gate.Query.start at run
+  unfold gate.Query.start_with_names at run
   dsimp only at run
   obtain ⟨valid, checked, rest⟩ := returnedBind run
   cases valid with
@@ -491,32 +494,38 @@ theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog
       obtain ⟨rfl, rfl⟩ := finish
       have actual := DirectReference.new_spec input
       rw [initialized, WP.spec_ok] at actual
-      exact ⟨SourceCertificate.check_source_sound checked, transferred, initialized,
+      exact ⟨SourceCertificate.check_source_sound bytesAt checked, transferred, initialized,
         actual.1, rfl, rfl⟩
 
 /-- The declarations handed to the sort checker retain the original typed
 order and spelling, including shadowed declarations. -/
-theorem start_sorts {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+theorem start_sorts {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
-    (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
+    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts))) :
     SortTransfer.OwnedSortsAt program claims.symbols sorts := by
-  have checked := start_source run
+  have checked := start_source bytesAt run
   exact SortTransfer.sort_declarations_sound checked.1.sortsAt checked.2.1
 
 /-- The extracted structural check and startup establish the trusted
 program conditions once sort admissibility has been checked. -/
-theorem startup_well_formed {Names : Type}
+theorem startup_well_formed {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
     (structureChecked : gate.validate_structure index program.defs.deref query before =
       .ok (.Ok (), after))
-    (run : gate.Query.start program query input claims = .ok (some (started, sorts)))
+    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts)))
     (admissible : (DirectReference.sourceProgram program).sorts.WellFormed) :
     (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
-  have sourceAt := (start_source run).1
+  have sourceAt := (start_source bytesAt run).1
   have spans := SourceCertificate.structure_check_spans_sound structureChecked
   refine ⟨?_, ?_, admissible, ?_⟩
   · simpa only [DirectReference.sourceProgram, List.map_map, Function.comp_def] using
@@ -543,18 +552,21 @@ inductive SortValidation (sorts : SortTransfer.NumericDeclarations) : Prop where
 
 /-- A successful structural check, startup and sort validation establish
 well-formedness for the fixed interpretation of the public source. -/
-theorem startup_checked_well_formed {Names : Type}
+theorem startup_checked_well_formed {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
     (structureChecked : gate.validate_structure index program.defs.deref query before =
       .ok (.Ok (), after))
-    (run : gate.Query.start program query input claims = .ok (some (started, sorts)))
+    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts)))
     (validation : SortValidation sorts) :
     (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
-  apply startup_well_formed structureChecked run
-  have owned := start_sorts run
+  apply startup_well_formed bytesAt structureChecked run
+  have owned := start_sorts bytesAt run
   cases validation with
   | empty emptyRows =>
     have length := owned.1
@@ -564,7 +576,7 @@ theorem startup_checked_well_formed {Names : Type}
       RwLog.Sorts.wellFormed_nil
   | prepared same encode check =>
     obtain ⟨_, _, _, _, admissible, _⟩ :=
-      SortEncode.prepared_startup_sorts (start_source run).1 owned same encode check
+      SortEncode.prepared_startup_sorts (start_source bytesAt run).1 owned same encode check
     exact admissible
 
 end RwLogVerified.Gate
