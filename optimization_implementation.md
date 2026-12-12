@@ -53,6 +53,8 @@ ordinary closure or publication of an exact finite layer.
 together. A newly sealed table with readers queues one notice for its
 current reader prefix. Repeating a seal adds no notice, and insufficient
 ticket space leaves an open table and its queue unchanged.
+The queued notice and FIFO service give each reader already registered at
+that seal a finite horizon for its closure check.
 
 The extracted producer service checks closure after dispatch has queued
 successors and retired the running charge. Its append theorem connects
@@ -69,6 +71,10 @@ retained producer, and a sealed retained producer can start the root copy
 even while ordinary evaluation continues. Finite producer sealing reduces
 to local drainage after the installed child tables have sealed. Each
 child's reader cursor eventually drains its fixed prefix and stays drained.
+`RuntimeLayerService.bounded_layers_reach_copy` composes the live layer
+builder, the two watched seals, and the physical upper snapshot. Under
+the continued-service and snapshot contracts, the root seals or starts
+copying a retained layer at or before the pinned final unfold depth.
 
 The extracted publication cursor decreases its remaining key work on
 each requeue and preserves existing trie paths. A queued publication

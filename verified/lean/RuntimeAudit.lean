@@ -12,6 +12,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.SealAt.queued_notice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queued_notice
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader
+
+/-- info: 'RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy
+
 /-- info: 'RwLogVerified.RuntimeLocalDrain.accounted_work_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.accounted_work_drains
 

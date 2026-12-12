@@ -1,4 +1,5 @@
 import RwLogVerified.GraphCompletionLayers
+import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeRootCompletion
 
 /-! A finite source layer completes on the shared FIFO when service continues.
@@ -15,29 +16,36 @@ open rwlog_agenda.completion (RootPhase)
 structure BuildRun {State Work : Type} (view : Effects State)
     (state : Nat → State) (phase : State → RootPhase)
     (layers : State → open_calls.CompletionLayers) (tape : State → List Instruction)
-    (rootTable rootInstruction : Usize) (count : Nat)
-    (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph)
+    (rootTable rootInstruction : Usize) (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw : Nat → Graph) (M : Interp)
     (waiting : Nat → List Work) (offered : Nat → Option Work) (build : Work) : Prop where
   fifo : Continues waiting offered
   frame : ∀ tick, phase (state tick) = .Build → offered tick ≠ some build →
-    phase (state (tick + 1)) = .Build ∧ layers (state (tick + 1)) = layers (state tick)
+    phase (state (tick + 1)) = .Build ∧ layers (state (tick + 1)) = layers (state tick) ∧
+      tape (state (tick + 1)) = tape (state tick)
   service : ∀ tick, phase (state tick) = .Build → offered tick = some build →
     BuiltAt view (state tick) rootTable (phase (state (tick + 1))) (state (tick + 1))
-  extend : ∀ before ready after, view.extend before ready after →
+  extend : ∀ depth before ready after,
+    DescribedStateAt original order term raw M depth (tape before) (layers before) → view.extend before ready after →
     ∃ completed,
-      RecordedLayer term M graphs (tape after) (layers before).current.len rootInstruction count
-        (layers before) (layers after) completed ∧
-      ready = match completed with
+      RecordedLayer term M (describedLayers original order term raw depth) (tape after)
+        (layers before).current.len rootInstruction original.length (layers before) (layers after) completed ∧
+      (ready = match completed with
         | .Working => none
-        | .Ready probe => some (probe.with_call, probe.without_calls)
+        | .Ready probe => some (probe.with_call, probe.without_calls)) ∧
+      DescribedStateAt original order term raw M
+        (match completed with | .Working => depth | .Ready _ => depth + 1) (tape after) (layers after)
   reschedule : ∀ tick extended, view.scheduleBuild extended (state (tick + 1)) →
-    layers (state (tick + 1)) = layers extended ∧ build ∈ waiting (tick + 1)
+    layers (state (tick + 1)) = layers extended ∧ tape (state (tick + 1)) = tape extended ∧
+      build ∈ waiting (tick + 1)
+  watched : ∀ before target instruction source after, view.watch before target instruction source after →
+    tape after = tape before ∧ layers after = layers before
 
 variable {State Work : Type} {view : Effects State}
 variable {state : Nat → State} {phase : State → RootPhase}
 variable {layers : State → open_calls.CompletionLayers} {tape : State → List Instruction}
-variable {rootTable rootInstruction : Usize} {count : Nat}
-variable {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph}
+variable {rootTable rootInstruction : Usize} {original : List Instruction}
+variable {order : GraphLowering.Postorder original} {term : Usize → Pat} {M : Interp} {raw : Nat → Graph}
 variable {waiting : Nat → List Work} {offered : Nat → Option Work} {build : Work}
 
 private theorem first_service {Job : Type} {waiting : Nat → List Job} {offered : Nat → Option Job}
@@ -51,71 +59,82 @@ private theorem first_service {Job : Type} {waiting : Nat → List Job} {offered
   exact ⟨Nat.find finite, Nat.find_spec finite, fun earlier before => Nat.find_min finite before⟩
 
 private theorem BuildRun.next_build
-    (run : BuildRun view state phase layers tape rootTable rootInstruction count term M graphs waiting offered build)
+    (run : BuildRun view state phase layers tape rootTable rootInstruction original order term raw M waiting offered build)
     {start : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start) :
     ∃ tick, start ≤ tick ∧ offered tick = some build ∧
-      phase (state tick) = .Build ∧ layers (state tick) = layers (state start) := by
+      phase (state tick) = .Build ∧ layers (state tick) = layers (state start) ∧
+        tape (state tick) = tape (state start) := by
   obtain ⟨first, served, earliest⟩ := first_service run.fifo queued
   have unchanged : ∀ j, j ≤ first →
-      phase (state (start + j)) = .Build ∧ layers (state (start + j)) = layers (state start) := by
+      phase (state (start + j)) = .Build ∧ layers (state (start + j)) = layers (state start) ∧
+        tape (state (start + j)) = tape (state start) := by
     intro j bound
     induction j with
     | zero => simpa using building
     | succ j ih =>
       have before := ih (by omega)
       have unserved : offered (start + j) ≠ some build := earliest j (by omega)
-      obtain ⟨samePhase, sameLayer⟩ := run.frame (start + j) before.1 unserved
+      obtain ⟨samePhase, sameLayer, sameTape⟩ := run.frame (start + j) before.1 unserved
       exact ⟨by simpa only [Nat.add_assoc] using samePhase,
-        by simpa only [Nat.add_assoc] using sameLayer.trans before.2⟩
+        by simpa only [Nat.add_assoc] using sameLayer.trans before.2.1,
+        by simpa only [Nat.add_assoc] using sameTape.trans before.2.2⟩
   exact ⟨start + first, by omega, served, unchanged first (Nat.le_refl _)⟩
 
 /-- Servicing a queued build finishes this layer in a finite number of
 dispatches, regardless of other packets appended behind its build tickets. -/
 theorem BuildRun.pending_layer_reaches_test
-    (run : BuildRun view state phase layers tape rootTable rootInstruction count term M graphs waiting offered build)
-    {start : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start)
-    (inside : (layers (state start)).current.val.length < count) :
+    (run : BuildRun view state phase layers tape rootTable rootInstruction original order term raw M waiting offered build)
+    {start depth : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start)
+    (described : DescribedStateAt original order term raw M depth (tape (state start)) (layers (state start))) :
     ∃ tick, start ≤ tick ∧ ∃ extended probe source,
       phase (state (tick + 1)) = .Test source probe.without_calls ∧
       view.watch extended rootTable probe.with_call source (state (tick + 1)) ∧
-      RecordedLayer term M graphs (tape extended) (layers (state tick)).current.len rootInstruction count
-        (layers (state tick)) (layers extended) (.Ready probe) := by
-  let left (atTick : Nat) := count - (layers (state atTick)).current.val.length
+      RecordedLayer term M (describedLayers original order term raw depth) (tape extended)
+        (layers (state tick)).current.len rootInstruction original.length (layers (state tick))
+        (layers extended) (.Ready probe) ∧
+      DescribedStateAt original order term raw M (depth + 1) (tape (state (tick + 1))) (layers (state (tick + 1))) := by
+  let left (atTick : Nat) := original.length - (layers (state atTick)).current.val.length
   have finish (remaining : Nat) : ∀ atTick, left atTick = remaining →
       phase (state atTick) = .Build → build ∈ waiting atTick →
-      (layers (state atTick)).current.val.length < count →
+      DescribedStateAt original order term raw M depth (tape (state atTick)) (layers (state atTick)) →
       ∃ tick, atTick ≤ tick ∧ ∃ extended probe source,
         phase (state (tick + 1)) = .Test source probe.without_calls ∧
         view.watch extended rootTable probe.with_call source (state (tick + 1)) ∧
-        RecordedLayer term M graphs (tape extended) (layers (state tick)).current.len rootInstruction count
-          (layers (state tick)) (layers extended) (.Ready probe) := by
+        RecordedLayer term M (describedLayers original order term raw depth) (tape extended)
+          (layers (state tick)).current.len rootInstruction original.length (layers (state tick))
+          (layers extended) (.Ready probe) ∧
+        DescribedStateAt original order term raw M (depth + 1) (tape (state (tick + 1))) (layers (state (tick + 1))) := by
     induction remaining using Nat.strong_induction_on with
     | h remaining smaller =>
-      intro atTick remainingAt current registered within
-      obtain ⟨tick, afterStart, offer, active, same⟩ := run.next_build current registered
+      intro atTick remainingAt current registered known
+      have within := known.position
+      obtain ⟨tick, afterStart, offer, active, same, sameTape⟩ := run.next_build current registered
+      have native : DescribedStateAt original order term raw M depth (tape (state tick)) (layers (state tick)) := by
+        simpa only [same, sameTape] using known
       obtain ⟨extended, ready, grown, action⟩ := run.service tick active offer
-      obtain ⟨progress, recorded, result⟩ := run.extend _ _ _ grown
+      obtain ⟨progress, recorded, result, nextDescribed⟩ := run.extend depth _ _ _ native grown
       cases progress with
       | Working =>
         subst ready
         obtain ⟨newPhase, schedule⟩ := action
-        obtain ⟨kept, pending⟩ := run.reschedule tick extended schedule
+        obtain ⟨kept, tapeKept, pending⟩ := run.reschedule tick extended schedule
         have grew := recorded.2.1
         have cursor : (layers (state tick)).current.len.val =
             (layers (state atTick)).current.val.length := by
           simp [same]
-        have room : (layers (state (tick + 1))).current.val.length < count :=
-          kept.symm ▸ recorded.2.2.1
         have earlier : left (tick + 1) < remaining := by
           simp only [left, kept, grew, cursor] at *
           omega
-        obtain ⟨final, finalAt, rest⟩ := smaller _ earlier _ rfl newPhase pending room
+        obtain ⟨final, finalAt, rest⟩ := smaller _ earlier _ rfl newPhase pending
+          (by simpa only [tapeKept, kept] using nextDescribed)
         exact ⟨final, by omega, rest⟩
       | Ready probe =>
         subst ready
         obtain ⟨source, newPhase, watch⟩ := action
-        exact ⟨tick, afterStart, extended, probe, source, newPhase, watch, recorded⟩
-  exact finish (left start) start rfl building queued inside
+        obtain ⟨keptTape, keptLayers⟩ := run.watched _ _ _ _ _ watch
+        exact ⟨tick, afterStart, extended, probe, source, newPhase, watch, recorded,
+          by simpa only [keptTape, keptLayers] using nextDescribed⟩
+  exact finish (left start) start rfl building queued described
 
 open rwlog_agenda.delivery (Consumer)
 open RuntimeDelivery (Reader)
@@ -292,7 +311,8 @@ private theorem first_check_preserves_phase {State : Type} {state : Nat → Stat
     (eventual : ∃ tick, start ≤ tick ∧ checked tick)
     (frame : ∀ tick, phase (state tick) = current → ¬ checked tick →
       phase (state (tick + 1)) = current) :
-    ∃ tick, start ≤ tick ∧ phase (state tick) = current ∧ checked tick := by
+    ∃ tick, start ≤ tick ∧ phase (state tick) = current ∧ checked tick ∧
+      ∀ time, start ≤ time → time ≤ tick → phase (state time) = current := by
   classical
   obtain ⟨time, reached, noticeAt⟩ := eventual
   have notified : ∃ offset, checked (start + offset) := by
@@ -307,7 +327,10 @@ private theorem first_check_preserves_phase {State : Type} {state : Nat → Stat
     | succ offset ih =>
       have idle : ¬ checked (start + offset) := Nat.find_min notified (by omega)
       simpa only [Nat.add_assoc] using frame (start + offset) (ih (by omega)) idle
-  exact ⟨start + first, by omega, unchanged first (Nat.le_refl _), Nat.find_spec notified⟩
+  refine ⟨start + first, by omega, unchanged first (Nat.le_refl _), Nat.find_spec notified, ?_⟩
+  intro time since before
+  have same : start + (time - start) = time := Nat.add_sub_cancel' since
+  exact same ▸ unchanged (time - start) (by omega)
 
 /-- When the root receives a closure check for its sealed upper producer,
 the final count selects a deeper build or the retained producer. -/
@@ -324,14 +347,14 @@ theorem upper_seal_advances_root
     (observed : ∀ tick, phase (state tick) = .Test upper retained → checked tick →
       ObservedAt view (state tick) root (.Test upper retained)
         (phase (state (tick + 1))) (state (tick + 1))) :
-    ∃ tick, start ≤ tick ∧
+    ∃ tick, start ≤ tick ∧ (∀ time, start ≤ time → time ≤ tick → phase (state time) = .Test upper retained) ∧
       if view.count (state start) upper = 0#usize then
         ∃ source, phase (state (tick + 1)) = .Read source ∧
           view.watch (state tick) root retained source (state (tick + 1))
       else phase (state (tick + 1)) = .Build ∧ view.scheduleBuild (state tick) (state (tick + 1)) := by
-  obtain ⟨tick, since, stillTesting, serviced⟩ := first_check_preserves_phase testing eventual frame
+  obtain ⟨tick, since, stillTesting, serviced, untilCheck⟩ := first_check_preserves_phase testing eventual frame
   obtain ⟨closedAt, countAt⟩ := frontier tick since
-  refine ⟨tick, since, ?_⟩
+  refine ⟨tick, since, untilCheck, ?_⟩
   simpa only [ObservedAt, closedAt, ↓reduceIte, countAt] using observed tick stillTesting serviced
 
 /-- The root's closure check of the sealed retained producer starts
@@ -351,8 +374,206 @@ theorem retained_seal_starts_copy
         (phase (state (tick + 1))) (state (tick + 1))) :
     ∃ tick, start ≤ tick ∧ phase (state (tick + 1)) = .Copy source 0#usize (view.count (state start) source) ∧
       view.scheduleCopy (state tick) root (state (tick + 1)) := by
-  obtain ⟨tick, since, stillReading, serviced⟩ := first_check_preserves_phase reading eventual frame
+  obtain ⟨tick, since, stillReading, serviced, _⟩ := first_check_preserves_phase reading eventual frame
   obtain ⟨closedAt, countAt⟩ := frontier tick since
   exact ⟨tick, since, by simpa [ObservedAt, closedAt, countAt] using observed tick stillReading serviced⟩
+
+def WaitsOn (current : RootPhase) (source : Usize) : Prop :=
+  (∃ retained, current = .Test source retained) ∨ current = .Read source
+
+/-- A watched finite producer seals under its installed readout and continued
+local service. Its registered closure notification reaches the root. -/
+structure WatchRun {State : Type} (view : Effects State) (state : Nat → State)
+    (phase : State → RootPhase) (layers : State → open_calls.CompletionLayers)
+    (tape : State → List Instruction) (root : Usize) (checked : Nat → Prop) : Prop where
+  finiteSeals : ∀ start before instruction source,
+    view.watch before root instruction source (state start) → FiniteAt (tape before) instruction.val →
+    ∃ tick, start ≤ tick ∧ view.closed (state tick) source = true
+  frontier : ∀ start tick source, start ≤ tick → view.closed (state start) source = true →
+    view.closed (state tick) source = true ∧ view.count (state tick) source = view.count (state start) source
+  notice : ∀ registered sealed before instruction source current, registered ≤ sealed →
+    view.watch before root instruction source (state registered) → WaitsOn current source →
+    phase (state sealed) = current → view.closed (state sealed) source = true →
+    ∃ tick, sealed ≤ tick ∧ checked tick
+  observe : ∀ tick current, phase (state tick) = current → checked tick →
+    ObservedAt view (state tick) root current (phase (state (tick + 1))) (state (tick + 1))
+  frame : ∀ tick current source, WaitsOn current source → phase (state tick) = current → ¬ checked tick →
+    phase (state (tick + 1)) = current
+  storage : ∀ tick, phase (state tick) ≠ .Build →
+    tape (state (tick + 1)) = tape (state tick) ∧ layers (state (tick + 1)) = layers (state tick)
+
+private theorem WaitsOn.not_build {current : RootPhase} {source : Usize} (waiting : WaitsOn current source) :
+    current ≠ .Build := by
+  rcases waiting with ⟨_, rfl⟩ | rfl <;> simp
+
+private theorem WatchRun.storage_through {checked : Nat → Prop}
+    (run : WatchRun view state phase layers tape rootTable checked)
+    {start finish : Nat} {current : RootPhase} {source : Usize}
+    (waiting : WaitsOn current source) (later : start ≤ finish)
+    (stayed : ∀ tick, start ≤ tick → tick ≤ finish → phase (state tick) = current) :
+    tape (state finish) = tape (state start) ∧ layers (state finish) = layers (state start) := by
+  have preserve (offset : Nat) : start + offset ≤ finish →
+      tape (state (start + offset)) = tape (state start) ∧
+        layers (state (start + offset)) = layers (state start) := by
+    induction offset with
+    | zero => simp
+    | succ offset ih =>
+      intro inside
+      obtain ⟨oldTape, oldLayers⟩ := ih (by omega)
+      have active := stayed (start + offset) (by omega) (by omega)
+      have notBuilding : phase (state (start + offset)) ≠ .Build := active ▸ waiting.not_build
+      obtain ⟨keepsTape, keepsLayers⟩ := run.storage (start + offset) notBuilding
+      exact ⟨by simpa only [Nat.add_assoc] using keepsTape.trans oldTape,
+        by simpa only [Nat.add_assoc] using keepsLayers.trans oldLayers⟩
+  have exactTime : start + (finish - start) = finish := Nat.add_sub_cancel' later
+  exact exactTime ▸ preserve (finish - start) (by omega)
+
+private theorem WatchRun.reaches_sealed {checked : Nat → Prop}
+    (run : WatchRun view state phase layers tape rootTable checked)
+    {start : Nat} {before : State} {instruction source : Usize} {current : RootPhase}
+    (watched : view.watch before rootTable instruction source (state start))
+    (finite : FiniteAt (tape before) instruction.val)
+    (waiting : WaitsOn current source) (entered : phase (state start) = current) :
+    ∃ sealed, start ≤ sealed ∧ view.closed (state sealed) source = true ∧
+      ∀ tick, start ≤ tick → tick ≤ sealed → phase (state tick) = current := by
+  classical
+  obtain ⟨tick, reached, found⟩ := run.finiteSeals start before instruction source watched finite
+  have stops : ∃ offset, view.closed (state (start + offset)) source = true := by
+    refine ⟨tick - start, ?_⟩
+    rwa [Nat.add_sub_cancel' reached]
+  let limit := Nat.find stops
+  have same (offset : Nat) : offset ≤ limit → phase (state (start + offset)) = current := by
+    induction offset with
+    | zero => simpa using entered
+    | succ offset ih =>
+      intro beforeSeal
+      have still := ih (by omega)
+      have openTable : view.closed (state (start + offset)) source ≠ true := Nat.find_min stops (by omega)
+      have next : phase (state ((start + offset) + 1)) = current := by
+        by_cases due : checked (start + offset)
+        · have serviced := run.observe _ _ still due
+          rcases waiting with ⟨_, rfl⟩ | rfl
+          · exact (show _ ∧ _ from by simpa only [ObservedAt, openTable, Bool.false_eq_true, ite_false] using serviced).1
+          · exact (show _ ∧ _ from by simpa only [ObservedAt, openTable, Bool.false_eq_true, ite_false] using serviced).1
+        · exact run.frame _ _ _ waiting still due
+      simpa only [Nat.add_assoc] using next
+  refine ⟨start + limit, by omega, Nat.find_spec stops, fun time since beforeSeal => ?_⟩
+  exact (Nat.add_sub_cancel' since) ▸ same (time - start) (by omega)
+
+open RuntimeSnapshot (TableRead Observes demandOf)
+open Runtime.Term (Node)
+open ScopedEngineCorrect (SnapshotSupported)
+
+def CopyStartsBy {State : Type} (view : Effects State) (state : Nat → State)
+    (phase : State → RootPhase) (root : Usize) (start limitDepth : Nat) : Prop :=
+  ∃ depth, depth ≤ limitDepth ∧ ∃ accepted copied upper source limit,
+    start ≤ accepted ∧ accepted < copied ∧
+    view.closed (state accepted) upper = true ∧ view.count (state accepted) upper = 0#usize ∧
+    phase (state (accepted + 1)) = .Read source ∧
+    phase (state (copied + 1)) = .Copy source 0#usize limit ∧
+    view.scheduleCopy (state copied) root (state (copied + 1))
+
+/-- Under continued successful host service, a reference-final depth
+bounds how far the native root can advance the unfold builder. Each
+rejected attempt reads a nonempty sealed table. At the final depth,
+the physical supported upper buffer is empty and the retained table
+starts copying after it seals. Ordinary root completion may end service earlier. -/
+theorem bounded_layers_reach_copy
+    {checked : Nat → Prop} (source : alloc.vec.Vec Instruction)
+    (order : GraphLowering.Postorder source.val) (roots : GraphSpanDriver.Roots) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan source rootInstruction roots term P.sorts).SourceAt P q)
+    (sourceAt : SourceTape term raw source.val) (finalDepth : Nat)
+    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) finalDepth = true)
+    (start : Nat) (building : phase (state start) = .Build) (queued : build ∈ waiting start)
+    (initial : DescribedStateAt source.val order term raw ⊤ 0 (tape (state start)) (layers (state start)))
+    (runBuild : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      BuildRun view state phase layers tape rootTable rootInstruction source.val order term raw ⊤ waiting offered build)
+    (runWatch : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      WatchRun view state phase layers tape rootTable checked)
+    (live : State → DecodedPlan) (arena : State → Slice Node) (tables : State → List TableRead)
+    (names : Nat → Sym) (identify : Usize → GTerm)
+    (sealedSnapshot : ∀ stage sealed extended instruction table, stage ≤ sealed →
+      view.watch extended rootTable instruction table (state stage) → view.closed (state sealed) table = true →
+      ∃ upper : TableRead, GraphLowering.DecodesTape (live (state sealed)) term (tape extended) ∧
+        (tables (state sealed))[table.val]? = some upper ∧ upper.demand.instruction = instruction ∧
+        (view.count (state sealed) table).val = upper.rows.length ∧
+        (∀ row ∈ upper.rows, row.columns.val.Pairwise (fun a b => a.1.val < b.1.val)) ∧
+        SnapshotSupported (plan := live (state sealed)) (M := ⊤)
+          (Observes ⊤ names identify (arena (state sealed)) (tables (state sealed)))) :
+    (∃ tick, start ≤ tick ∧ view.closed (state tick) rootTable = true) ∨
+      CopyStartsBy view state phase rootTable start finalDepth := by
+  classical
+  by_cases closed : ∃ tick, start ≤ tick ∧ view.closed (state tick) rootTable = true
+  · exact .inl closed
+  have keepsRunning : ∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true :=
+    fun tick since done => closed ⟨tick, since, done⟩
+  let builds := runBuild keepsRunning
+  let watches := runWatch keepsRunning
+  apply Or.inr
+  let distance (depth : Nat) := finalDepth - depth
+  have finish (remaining : Nat) : ∀ depth began, distance depth = remaining → depth ≤ finalDepth →
+      start ≤ began → phase (state began) = .Build → build ∈ waiting began →
+      DescribedStateAt source.val order term raw ⊤ depth (tape (state began)) (layers (state began)) →
+      CopyStartsBy view state phase rootTable start finalDepth := by
+    induction remaining using Nat.strong_induction_on with
+    | h remaining smaller =>
+      intro depth began measure bounded since current pending described
+      obtain ⟨built, afterBegin, extended, probe, upper, testing, watched, recorded, rotated⟩ :=
+        builds.pending_layer_reaches_test current pending described
+      have ranked := recorded.ready_producers
+      have waits : WaitsOn (.Test upper probe.without_calls) upper := .inl ⟨_, rfl⟩
+      obtain ⟨sealed, afterWatch, upperClosed, waiting⟩ :=
+        watches.reaches_sealed watched ranked.1 waits testing
+      have testAt := waiting sealed afterWatch le_rfl
+      have readyCheck := watches.notice _ _ _ _ _ _ afterWatch watched waits testAt upperClosed
+      obtain ⟨checkedAt, afterSeal, untilCheck, next⟩ := upper_seal_advances_root testAt readyCheck
+        (fun tick later => watches.frontier sealed tick upper later upperClosed)
+        (fun tick active overdue => watches.frame tick _ upper waits active overdue)
+        (fun tick active due => watches.observe tick _ active due)
+      have storage := watches.storage_through waits (afterWatch.trans afterSeal) (fun time registered served => by
+        by_cases early : time ≤ sealed
+        · exact waiting time registered early
+        · exact untilCheck time (by omega) served)
+      have frontier := watches.frontier sealed checkedAt upper afterSeal upperClosed
+      have finalEmpty (atFinal : depth = finalDepth) : view.count (state sealed) upper = 0#usize := by
+        obtain ⟨rowTable, reads, registered, addr, count, ordered, support⟩ :=
+          sealedSnapshot _ _ _ _ _ afterWatch watched upperClosed
+        have rowsEmpty := RuntimeLayerFinite.reference_final_upper_empty
+          source rootInstruction roots term raw P q compiled order sourceAt depth (atFinal.symm ▸ final)
+          recorded (live (state sealed)) reads (arena (state sealed)) names rowTable.rows ordered (fun σ member => by
+            obtain ⟨stage, _, derived⟩ := support (demandOf identify rowTable) σ
+              ⟨upper.val, rowTable, registered, rfl, member⟩
+            exact ⟨stage, by simpa [demandOf, addr] using derived⟩)
+        exact UScalar.eq_of_val_eq (by simpa [rowsEmpty] using count)
+      by_cases empty : view.count (state sealed) upper = 0#usize
+      · rw [ite_eq_left empty] at next
+        obtain ⟨retained, reading, retainedWatch⟩ := next
+        have beforeTape := (builds.watched _ _ _ _ _ watched).1
+        have retainedFinite : FiniteAt (tape (state checkedAt)) probe.without_calls.val := by
+          simpa only [storage.1, beforeTape] using ranked.2
+        have waitingForRead : WaitsOn (.Read retained) retained := .inr rfl
+        obtain ⟨retainedSeal, retainedAfter, retainedClosed, phaseAt⟩ :=
+          watches.reaches_sealed retainedWatch retainedFinite waitingForRead reading
+        have readingOnSeal := phaseAt retainedSeal retainedAfter le_rfl
+        have notify := watches.notice _ _ _ _ _ _ retainedAfter retainedWatch waitingForRead readingOnSeal retainedClosed
+        obtain ⟨copyAt, copiedAfter, copying, scheduled⟩ := retained_seal_starts_copy readingOnSeal notify
+          (fun tick later => watches.frontier retainedSeal tick retained later retainedClosed)
+          (fun tick active overdue => watches.frame tick _ retained waitingForRead active overdue)
+          (fun tick active due => watches.observe tick _ active due)
+        exact ⟨depth, bounded, checkedAt, copyAt, upper, retained, view.count (state retainedSeal) retained,
+          by omega, by omega, frontier.1, frontier.2.trans empty, reading, copying, scheduled⟩
+      · rw [ite_eq_right empty] at next
+        obtain ⟨rebuilding, scheduled⟩ := next
+        have beforeFinal : depth < finalDepth := lt_of_le_of_ne bounded (fun eq => empty (finalEmpty eq))
+        obtain ⟨sameLayers, sameTape, nextPending⟩ := builds.reschedule checkedAt (state checkedAt) scheduled
+        have nextFrame : DescribedStateAt source.val order term raw ⊤ (depth + 1)
+            (tape (state (checkedAt + 1))) (layers (state (checkedAt + 1))) := by
+          simpa only [sameTape, sameLayers, storage.1, storage.2] using rotated
+        have nearer : distance (depth + 1) < remaining := by
+          dsimp only [distance] at measure ⊢
+          omega
+        exact smaller _ nearer (depth + 1) (checkedAt + 1) rfl (by omega)
+          (by omega) rebuilding nextPending nextFrame
+  exact finish (distance 0) 0 start rfl (Nat.zero_le _) le_rfl building queued initial
 
 end RwLogVerified.RuntimeLayerService
