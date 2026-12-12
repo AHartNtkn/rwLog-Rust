@@ -35,6 +35,390 @@ def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
   eq := core.slice.cmp.PartialEqSlice.eq cmpPartialEqInst
 }
 
+/-- [rwlog_graph::lowering::stack_push]:
+    Source: 'graph/src/lowering.rs', lines 31:0-31:59
+    Name pattern: [rwlog_graph::lowering::stack_push] -/
+@[rust_fun "rwlog_graph::lowering::stack_push"]
+def rwlog_graph.lowering.stack_push
+  {T : Type _} (stack : rwlog_graph.lowering.Stack T) (value : T) :
+  Result (rwlog_graph.lowering.Stack T)
+  := do
+  let i := alloc.vec.Vec.len stack.slots
+  let v ←
+    if stack.used = i
+    then alloc.vec.Vec.push stack.slots (some value)
+    else
+      do
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          T)) stack.slots stack.used
+      ok (index_mut_back (some value))
+  let i1 ← stack.used + 1#usize
+  ok { slots := v, used := i1 }
+
+/-- [rwlog_graph::lowering::stack_pop]:
+    Source: 'graph/src/lowering.rs', lines 40:0-40:61
+    Name pattern: [rwlog_graph::lowering::stack_pop] -/
+@[rust_fun "rwlog_graph::lowering::stack_pop"]
+def rwlog_graph.lowering.stack_pop
+  {T : Type _} (stack : rwlog_graph.lowering.Stack T) :
+  Result ((Option T) × (rwlog_graph.lowering.Stack T))
+  := do
+  if stack.used = 0#usize
+  then ok (none, stack)
+  else
+    let i ← stack.used - 1#usize
+    let (o, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        T)) stack.slots i
+    let (o1, o2) := core.mem.replace o none
+    let v := index_mut_back o2
+    ok (o1, { slots := v, used := i })
+
+/-- [rwlog_graph::source_structure::first_order]: loop body 0:
+    Source: 'graph/src/source_structure.rs', lines 26:4-36:1
+    Name pattern: [rwlog_graph::source_structure::first_order] -/
+@[rust_loop_body, rust_fun "rwlog_graph::source_structure::first_order"]
+def rwlog_graph.source_structure.first_order_loop.body
+  (pending : rwlog_graph.lowering.Stack rwlog_graph.source.SourceTerm) :
+  Result (ControlFlow (rwlog_graph.lowering.Stack
+    rwlog_graph.source.SourceTerm) Bool)
+  := do
+  let (o, pending1) ← rwlog_graph.lowering.stack_pop pending
+  match o with
+  | none => ok (done true)
+  | some term =>
+    match term with
+    | rwlog_graph.source.SourceTerm.Var _ => ok (cont pending1)
+    | rwlog_graph.source.SourceTerm.Sym _ => ok (cont pending1)
+    | rwlog_graph.source.SourceTerm.App left right =>
+      let b ←
+        match left with
+        | rwlog_graph.source.SourceTerm.Var _ => ok true
+        | rwlog_graph.source.SourceTerm.Sym _ => ok false
+        | rwlog_graph.source.SourceTerm.App _ _ => ok false
+      if b
+      then ok (done false)
+      else
+        let s ← rwlog_graph.lowering.stack_push pending1 right
+        let s1 ← rwlog_graph.lowering.stack_push s left
+        ok (cont s1)
+
+/-- [rwlog_graph::source_structure::first_order]: loop 0:
+    Source: 'graph/src/source_structure.rs', lines 26:4-36:1
+    Name pattern: [rwlog_graph::source_structure::first_order] -/
+@[rust_loop, rust_fun "rwlog_graph::source_structure::first_order"]
+def rwlog_graph.source_structure.first_order_loop
+  (pending : rwlog_graph.lowering.Stack rwlog_graph.source.SourceTerm) :
+  Result Bool
+  := do
+  loop
+    (fun pending1 => rwlog_graph.source_structure.first_order_loop.body
+      pending1)
+    pending
+
+/-- [rwlog_graph::source_structure::first_order]:
+    Source: 'graph/src/source_structure.rs', lines 20:0-20:41
+    Name pattern: [rwlog_graph::source_structure::first_order] -/
+@[rust_fun "rwlog_graph::source_structure::first_order"]
+def rwlog_graph.source_structure.first_order
+  (term : rwlog_graph.source.SourceTerm) : Result Bool := do
+  let s ←
+    rwlog_graph.lowering.stack_push
+      {
+        slots := (alloc.vec.Vec.new (Option rwlog_graph.source.SourceTerm)),
+        used := 0#usize
+      } term
+  rwlog_graph.source_structure.first_order_loop s
+
+/-- [rwlog_graph::source_structure::check_span]: loop body 0:
+    Source: 'graph/src/source_structure.rs', lines 43:4-51:1
+    Name pattern: [rwlog_graph::source_structure::check_span] -/
+@[rust_loop_body, rust_fun "rwlog_graph::source_structure::check_span"]
+def rwlog_graph.source_structure.check_span_loop.body
+  (v : alloc.vec.Vec rwlog_graph.source.SourceTerm) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := alloc.vec.Vec.len v
+  if index < i
+  then
+    let constraint ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        rwlog_graph.source.SourceTerm) v index
+    let b ←
+      match constraint with
+      | rwlog_graph.source.SourceTerm.Var _ => ok true
+      | rwlog_graph.source.SourceTerm.Sym _ => ok false
+      | rwlog_graph.source.SourceTerm.App _ _ => ok false
+    if b
+    then ok (done false)
+    else
+      let b1 ← rwlog_graph.source_structure.first_order constraint
+      if b1
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_graph::source_structure::check_span]: loop 0:
+    Source: 'graph/src/source_structure.rs', lines 43:4-51:1
+    Name pattern: [rwlog_graph::source_structure::check_span] -/
+@[rust_loop, rust_fun "rwlog_graph::source_structure::check_span"]
+def rwlog_graph.source_structure.check_span_loop
+  (v : alloc.vec.Vec rwlog_graph.source.SourceTerm) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => rwlog_graph.source_structure.check_span_loop.body v index1)
+    index
+
+/-- [rwlog_graph::source_structure::check_span]:
+    Source: 'graph/src/source_structure.rs', lines 38:0-38:34
+    Name pattern: [rwlog_graph::source_structure::check_span] -/
+@[rust_fun "rwlog_graph::source_structure::check_span"]
+def rwlog_graph.source_structure.check_span
+  (span : rwlog_graph.source.Span) : Result Bool := do
+  let b ← rwlog_graph.source_structure.first_order span.l
+  if b
+  then
+    let b1 ← rwlog_graph.source_structure.first_order span.r
+    if b1
+    then rwlog_graph.source_structure.check_span_loop span.c 0#usize
+    else ok false
+  else ok false
+
+/-- [rwlog_graph::source_structure::check_expr]: loop body 0:
+    Source: 'graph/src/source_structure.rs', lines 62:4-83:1
+    Name pattern: [rwlog_graph::source_structure::check_expr] -/
+@[rust_loop_body, rust_fun "rwlog_graph::source_structure::check_expr"]
+def rwlog_graph.source_structure.check_expr_loop.body
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I) (names : I)
+  (pending : rwlog_graph.lowering.Stack rwlog_graph.source.Expr) :
+  Result (ControlFlow (rwlog_graph.lowering.Stack rwlog_graph.source.Expr)
+    (core.result.Result Unit rwlog_graph.source_structure.StructureError))
+  := do
+  let (o, pending1) ← rwlog_graph.lowering.stack_pop pending
+  match o with
+  | none => ok (done (core.result.Result.Ok ()))
+  | some expr =>
+    match expr with
+    | rwlog_graph.source.Expr.Zero => ok (cont pending1)
+    | rwlog_graph.source.Expr.Span span =>
+      let b ← rwlog_graph.source_structure.check_span span
+      if b
+      then ok (cont pending1)
+      else
+        ok (done (core.result.Result.Err
+          rwlog_graph.source_structure.StructureError.NonFirstOrderSpan))
+    | rwlog_graph.source.Expr.Or left right =>
+      let s ← rwlog_graph.lowering.stack_push pending1 right
+      let s1 ← rwlog_graph.lowering.stack_push s left
+      ok (cont s1)
+    | rwlog_graph.source.Expr.And left right =>
+      let s ← rwlog_graph.lowering.stack_push pending1 right
+      let s1 ← rwlog_graph.lowering.stack_push s left
+      ok (cont s1)
+    | rwlog_graph.source.Expr.Seq left right =>
+      let s ← rwlog_graph.lowering.stack_push pending1 right
+      let s1 ← rwlog_graph.lowering.stack_push s left
+      ok (cont s1)
+    | rwlog_graph.source.Expr.Conv body =>
+      let s ← rwlog_graph.lowering.stack_push pending1 body
+      ok (cont s)
+    | rwlog_graph.source.Expr.Call «name» =>
+      let b ← DefinitionNamesInst.contains names «name»
+      if b
+      then ok (cont pending1)
+      else
+        ok (done (core.result.Result.Err
+          (rwlog_graph.source_structure.StructureError.UndefinedCall
+          «name»)))
+
+/-- [rwlog_graph::source_structure::check_expr]: loop 0:
+    Source: 'graph/src/source_structure.rs', lines 62:4-83:1
+    Name pattern: [rwlog_graph::source_structure::check_expr] -/
+@[rust_loop, rust_fun "rwlog_graph::source_structure::check_expr"]
+def rwlog_graph.source_structure.check_expr_loop
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I) (names : I)
+  (pending : rwlog_graph.lowering.Stack rwlog_graph.source.Expr) :
+  Result (core.result.Result Unit rwlog_graph.source_structure.StructureError)
+  := do
+  loop
+    (fun pending1 => rwlog_graph.source_structure.check_expr_loop.body
+      DefinitionNamesInst names pending1)
+    pending
+
+/-- [rwlog_graph::source_structure::check_expr]:
+    Source: 'graph/src/source_structure.rs', lines 53:0-56:40
+    Name pattern: [rwlog_graph::source_structure::check_expr] -/
+@[rust_fun "rwlog_graph::source_structure::check_expr"]
+def rwlog_graph.source_structure.check_expr
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (expr : rwlog_graph.source.Expr) (names : I) :
+  Result (core.result.Result Unit rwlog_graph.source_structure.StructureError)
+  := do
+  let s ←
+    rwlog_graph.lowering.stack_push
+      {
+        slots := (alloc.vec.Vec.new (Option rwlog_graph.source.Expr)),
+        used := 0#usize
+      } expr
+  rwlog_graph.source_structure.check_expr_loop DefinitionNamesInst names s
+
+/-- [rwlog_graph::source_structure::check_names]: loop body 0:
+    Source: 'graph/src/source_structure.rs', lines 90:4-100:1
+    Name pattern: [rwlog_graph::source_structure::check_names] -/
+@[rust_loop_body, rust_fun "rwlog_graph::source_structure::check_names"]
+def rwlog_graph.source_structure.check_names_loop.body
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I)
+  (index : Std.Usize) :
+  Result (ControlFlow (I × Std.Usize) ((core.result.Result Unit
+    rwlog_graph.source_structure.StructureError) × I))
+  := do
+  let i := Slice.len defs
+  if index = i
+  then ok (done (core.result.Result.Ok (), names))
+  else
+    let («name», _) ← Slice.index_usize defs index
+    let (b, names1) ← DefinitionNamesInst.insert names «name»
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont (names1, index1))
+    else
+      ok (done (core.result.Result.Err
+        (rwlog_graph.source_structure.StructureError.DuplicateDefinition
+        «name»), names1))
+
+/-- [rwlog_graph::source_structure::check_names]: loop 0:
+    Source: 'graph/src/source_structure.rs', lines 90:4-100:1
+    Name pattern: [rwlog_graph::source_structure::check_names] -/
+@[rust_loop, rust_fun "rwlog_graph::source_structure::check_names"]
+def rwlog_graph.source_structure.check_names_loop
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I)
+  (index : Std.Usize) :
+  Result ((core.result.Result Unit rwlog_graph.source_structure.StructureError)
+    × I)
+  := do
+  loop
+    (fun (names1, index1) => rwlog_graph.source_structure.check_names_loop.body
+      DefinitionNamesInst defs names1 index1)
+    (names, index)
+
+/-- [rwlog_graph::source_structure::check_names]:
+    Source: 'graph/src/source_structure.rs', lines 85:0-88:40
+    Name pattern: [rwlog_graph::source_structure::check_names] -/
+@[reducible, rust_fun "rwlog_graph::source_structure::check_names"]
+def rwlog_graph.source_structure.check_names
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I) :
+  Result ((core.result.Result Unit rwlog_graph.source_structure.StructureError)
+    × I)
+  := do
+  rwlog_graph.source_structure.check_names_loop DefinitionNamesInst defs names
+    0#usize
+
+/-- [rwlog_graph::source_structure::check_bodies]: loop body 0:
+    Source: 'graph/src/source_structure.rs', lines 107:4-117:1
+    Name pattern: [rwlog_graph::source_structure::check_bodies] -/
+@[rust_loop_body, rust_fun "rwlog_graph::source_structure::check_bodies"]
+def rwlog_graph.source_structure.check_bodies_loop.body
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (core.result.Result Unit
+    rwlog_graph.source_structure.StructureError))
+  := do
+  let i := Slice.len defs
+  if index = i
+  then ok (done (core.result.Result.Ok ()))
+  else
+    let (_, body) ← Slice.index_usize defs index
+    let r ←
+      rwlog_graph.source_structure.check_expr DefinitionNamesInst body names
+    match r with
+    | core.result.Result.Ok _ =>
+      let index1 ← index + 1#usize
+      ok (cont index1)
+    | core.result.Result.Err _ => ok (done r)
+
+/-- [rwlog_graph::source_structure::check_bodies]: loop 0:
+    Source: 'graph/src/source_structure.rs', lines 107:4-117:1
+    Name pattern: [rwlog_graph::source_structure::check_bodies] -/
+@[rust_loop, rust_fun "rwlog_graph::source_structure::check_bodies"]
+def rwlog_graph.source_structure.check_bodies_loop
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I)
+  (index : Std.Usize) :
+  Result (core.result.Result Unit rwlog_graph.source_structure.StructureError)
+  := do
+  loop
+    (fun index1 => rwlog_graph.source_structure.check_bodies_loop.body
+      DefinitionNamesInst defs names index1)
+    index
+
+/-- [rwlog_graph::source_structure::check_bodies]:
+    Source: 'graph/src/source_structure.rs', lines 102:0-105:40
+    Name pattern: [rwlog_graph::source_structure::check_bodies] -/
+@[reducible, rust_fun "rwlog_graph::source_structure::check_bodies"]
+def rwlog_graph.source_structure.check_bodies
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr)) (names : I) :
+  Result (core.result.Result Unit rwlog_graph.source_structure.StructureError)
+  := do
+  rwlog_graph.source_structure.check_bodies_loop DefinitionNamesInst defs names
+    0#usize
+
+/-- [rwlog_graph::source_structure::check]:
+    Source: 'graph/src/source_structure.rs', lines 119:0-123:40
+    Name pattern: [rwlog_graph::source_structure::check]
+    Visibility: public -/
+@[rust_fun "rwlog_graph::source_structure::check"]
+def rwlog_graph.source_structure.check
+  {I : Type _} (DefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames I)
+  (defs : Slice (String × rwlog_graph.source.Expr))
+  (query : rwlog_graph.source.Expr) (names : I) :
+  Result ((core.result.Result Unit rwlog_graph.source_structure.StructureError)
+    × I)
+  := do
+  let (r, names1) ←
+    rwlog_graph.source_structure.check_names DefinitionNamesInst defs names
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    let r1 ←
+      rwlog_graph.source_structure.check_expr DefinitionNamesInst query names1
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let r2 ←
+        rwlog_graph.source_structure.check_bodies DefinitionNamesInst defs
+          names1
+      ok (r2, names1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame
+          rwlog_graph.source_structure.StructureError) residual
+      ok (r2, names1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame
+        rwlog_graph.source_structure.StructureError) residual
+    ok (r1, names1)
+
 /-- [rwlog_term::direct::take_last]:
     Source: 'term/src/direct.rs', lines 7:0-7:54
     Name pattern: [rwlog_term::direct::take_last] -/
@@ -606,8 +990,22 @@ def rwlog_term.direct.Unifier.into_bindings
   := do
   ok self.state.bindings
 
+/-- [rwlog_certificate::gate::validate_structure]:
+    Source: 'certificate/src/gate.rs', lines 45:0-51:1
+    Visibility: public -/
+def gate.validate_structure
+  {Names : Type _} (rwlog_graphsource_structureDefinitionNamesInst :
+  rwlog_graph.source_structure.DefinitionNames Names)
+  (definitions : Slice (String × rwlog_graph.source.Expr))
+  (query : rwlog_graph.source.Expr) (names : Names) :
+  Result ((core.result.Result Unit rwlog_graph.source_structure.StructureError)
+    × Names)
+  := do
+  rwlog_graph.source_structure.check
+    rwlog_graphsource_structureDefinitionNamesInst definitions query names
+
 /-- [rwlog_certificate::gate::sort_arguments]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 50:4-53:5 -/
+    Source: 'certificate/src/gate.rs', lines 59:4-62:5 -/
 @[rust_loop_body]
 def gate.sort_arguments_loop.body
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -624,7 +1022,7 @@ def gate.sort_arguments_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_arguments]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 50:4-53:5 -/
+    Source: 'certificate/src/gate.rs', lines 59:4-62:5 -/
 @[rust_loop]
 def gate.sort_arguments_loop
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -636,7 +1034,7 @@ def gate.sort_arguments_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_arguments]:
-    Source: 'certificate/src/gate.rs', lines 44:0-55:1 -/
+    Source: 'certificate/src/gate.rs', lines 53:0-64:1 -/
 def gate.sort_arguments
   (values : Slice (Option Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Option Std.Usize)))
@@ -654,7 +1052,7 @@ def gate.sort_arguments
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 63:4-66:5 -/
+    Source: 'certificate/src/gate.rs', lines 72:4-75:5 -/
 @[rust_loop_body]
 def gate.sort_exclusions_loop.body
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -671,7 +1069,7 @@ def gate.sort_exclusions_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 63:4-66:5 -/
+    Source: 'certificate/src/gate.rs', lines 72:4-75:5 -/
 @[rust_loop]
 def gate.sort_exclusions_loop
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -683,7 +1081,7 @@ def gate.sort_exclusions_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_exclusions]:
-    Source: 'certificate/src/gate.rs', lines 57:0-68:1 -/
+    Source: 'certificate/src/gate.rs', lines 66:0-77:1 -/
 def gate.sort_exclusions
   (values : Slice (Std.Usize × Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -701,7 +1099,7 @@ def gate.sort_exclusions
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_cases]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 80:4-89:1 -/
+    Source: 'certificate/src/gate.rs', lines 89:4-98:1 -/
 @[rust_loop_body]
 def gate.sort_cases_loop.body
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -725,7 +1123,7 @@ def gate.sort_cases_loop.body
   else ok (done (some cases))
 
 /-- [rwlog_certificate::gate::sort_cases]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 80:4-89:1 -/
+    Source: 'certificate/src/gate.rs', lines 89:4-98:1 -/
 @[rust_loop]
 def gate.sort_cases_loop
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -741,7 +1139,7 @@ def gate.sort_cases_loop
     (cases, index)
 
 /-- [rwlog_certificate::gate::sort_cases]:
-    Source: 'certificate/src/gate.rs', lines 70:0-89:1 -/
+    Source: 'certificate/src/gate.rs', lines 79:0-98:1 -/
 def gate.sort_cases
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
   (window : source.Window) :
@@ -759,7 +1157,7 @@ def gate.sort_cases
         (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) window.first
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 103:4-121:1 -/
+    Source: 'certificate/src/gate.rs', lines 112:4-130:1 -/
 @[rust_loop_body]
 def gate.sort_declarations_loop.body
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -803,7 +1201,7 @@ def gate.sort_declarations_loop.body
   else ok (done (some declarations))
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 103:4-121:1 -/
+    Source: 'certificate/src/gate.rs', lines 112:4-130:1 -/
 @[rust_loop]
 def gate.sort_declarations_loop
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -819,7 +1217,7 @@ def gate.sort_declarations_loop
     (declarations, index)
 
 /-- [rwlog_certificate::gate::sort_declarations]:
-    Source: 'certificate/src/gate.rs', lines 91:0-121:1 -/
+    Source: 'certificate/src/gate.rs', lines 100:0-130:1 -/
 def gate.sort_declarations
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
   (cases : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1895,7 +2293,7 @@ def machine.Reference.new
     }
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::start]:
-    Source: 'certificate/src/gate.rs', lines 125:4-167:5
+    Source: 'certificate/src/gate.rs', lines 134:4-176:5
     Visibility: public -/
 def gate.Query.start
   (program : rwlog_graph.source.SourceProgram)
@@ -3224,7 +3622,7 @@ def machine.Reference.step
   else ok (result, self1)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 175:8-186:9
+    Source: 'certificate/src/gate.rs', lines 184:8-195:9
     Visibility: public -/
 @[rust_loop_body]
 def gate.Query.advance_loop.body
@@ -3271,7 +3669,7 @@ def gate.Query.advance_loop.body
   else ok (done (r, r1, v, s, spent, graph_slots))
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 175:8-186:9
+    Source: 'certificate/src/gate.rs', lines 184:8-195:9
     Visibility: public -/
 @[rust_loop]
 def gate.Query.advance_loop
@@ -3287,7 +3685,7 @@ def gate.Query.advance_loop
     (r, r1, v, s, spent, graph_slots)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]:
-    Source: 'certificate/src/gate.rs', lines 171:4-194:5
+    Source: 'certificate/src/gate.rs', lines 180:4-203:5
     Visibility: public -/
 def gate.Query.advance
   (self : gate.Query) (work : Std.Usize) (graph_available : Bool) :
@@ -3302,13 +3700,13 @@ def gate.Query.advance
     { reference := r, reservation := r1, published := v, status := s })
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::status]:
-    Source: 'certificate/src/gate.rs', lines 196:4-198:5
+    Source: 'certificate/src/gate.rs', lines 205:4-207:5
     Visibility: public -/
 def gate.Query.impl.status (self : gate.Query) : Result gate.Status := do
   ok self.status
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::answer]:
-    Source: 'certificate/src/gate.rs', lines 200:4-206:5
+    Source: 'certificate/src/gate.rs', lines 209:4-215:5
     Visibility: public -/
 def gate.Query.answer
   (self : gate.Query) (index : Std.Usize) : Result (Option machine.Row) := do
@@ -3329,7 +3727,7 @@ def machine.Reference.impl.nodes
   ok (alloc.vec.Vec.deref self.nodes)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::nodes]:
-    Source: 'certificate/src/gate.rs', lines 208:4-210:5
+    Source: 'certificate/src/gate.rs', lines 217:4-219:5
     Visibility: public -/
 def gate.Query.nodes
   (self : gate.Query) : Result (Slice rwlog_term.view.Node) := do
@@ -3343,7 +3741,7 @@ def machine.Reference.impl.guards
   ok (alloc.vec.Vec.deref self.guards)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::guards]:
-    Source: 'certificate/src/gate.rs', lines 212:4-214:5
+    Source: 'certificate/src/gate.rs', lines 221:4-223:5
     Visibility: public -/
 def gate.Query.guards (self : gate.Query) : Result (Slice Std.Usize) := do
   machine.Reference.impl.guards self.reference

@@ -143,14 +143,15 @@ def initialCross (before : machine.Reference) (operation : machine.Binary) (left
 
 /-- The extracted combine method removes exactly the two most recent operand
 ranges and installs a pair cursor at the beginning of both. -/
-theorem combine_cross_spec (before : machine.Reference) (operation : machine.Binary)
+theorem combine_cross_frame_spec (before : machine.Reference) (operation : machine.Binary)
     (left right : machine.Range) (outer : List machine.Range)
     (values : before.values.val = outer ++ [left, right]) (nonempty : before.frames.val ≠ [])
     (crossOperation : operation ≠ .Union) :
     before.combine operation ⦃ event after => event = .Pending ∧
       after.values.val = outer ∧ after.products = before.products ∧
       after.frames.val = before.frames.val.set (before.frames.val.length - 1)
-        (.Cross (initialCross before operation left right)) ⦄ := by
+        (.Cross (initialCross before operation left right)) ∧
+      after = { before with frames := after.frames, values := after.values } ⦄ := by
   unfold machine.Reference.combine
   have top : before.values.val = (outer ++ [left]) ++ [right] := by simpa using values
   step with pop_spec machine.Range.Insts.CoreMarkerCopy before.values (outer ++ [left]) right top as
@@ -167,6 +168,19 @@ theorem combine_cross_spec (before : machine.Reference) (operation : machine.Bin
       ⟨result, updated, exactResult⟩
     have sameValues : result.values = below := by rw [exactResult]
     have products : result.products = before.products := by rw [exactResult]
-    exact ⟨sameValues ▸ base, products, updated⟩
+    refine ⟨sameValues ▸ base, products, updated, ?_⟩
+    rw [sameValues, exactResult]
+
+/-- The installed Cartesian frame starts at the two popped operands. -/
+theorem combine_cross_spec (before : machine.Reference) (operation : machine.Binary) (left right : machine.Range)
+    (outer : List machine.Range) (values : before.values.val = outer ++ [left, right])
+    (nonempty : before.frames.val ≠ []) (crossOperation : operation ≠ .Union) :
+    before.combine operation ⦃ event after => event = .Pending ∧
+      after.values.val = outer ∧ after.products = before.products ∧
+      after.frames.val = before.frames.val.set (before.frames.val.length - 1)
+        (.Cross (initialCross before operation left right)) ⦄ := by
+  apply WP.spec_mono (combine_cross_frame_spec before operation left right outer values nonempty crossOperation)
+  rintro ⟨_, _⟩ ⟨pending, stack, products, frames, _⟩
+  exact ⟨pending, stack, products, frames⟩
 
 end RwLogVerified.DirectReference

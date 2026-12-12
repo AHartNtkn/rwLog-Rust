@@ -1,5 +1,5 @@
 import RwLogVerified.DirectReference.Union
-import RwLogVerified.SourceCertificate
+import RwLogVerified.SortEncode
 
 /-! The ordered value and continuation invariant for the native worklist. -/
 
@@ -12,31 +12,13 @@ open SourceCertificate (RawTerm RawSpan RawExpr ExprAt)
 abbrev Chain := List Rel
 abbrev ProductList := List Chain
 
-/-- Interpret the typed source using the same variable numbering and names
-as the source checker. -/
-def sourceSpan (span : RawSpan) : Span :=
-  ⟨SourceCertificate.rawPattern span.l, SourceCertificate.rawPattern span.r,
-    span.c.val.map SourceCertificate.rawPattern⟩
-
-def sourceRel : RawExpr → Rel
-  | .Zero => .zero
-  | .Span span => .span (sourceSpan span)
-  | .Or left right => .or (sourceRel left) (sourceRel right)
-  | .And left right => .and (sourceRel left) (sourceRel right)
-  | .Seq left right => .seq (sourceRel left) (sourceRel right)
-  | .Conv body => .conv (sourceRel body)
-  | .Call spelling => .call spelling
+export SourceCertificate (sourceSpan sourceRel)
 
 /-- Fix the trusted program interpretation to the original typed sort
 declarations, including their first-match order. -/
 def sourceProgram (raw : SourceCertificate.RawProgram) : Program where
   defs := raw.defs.val.map fun (key, body) => (key, sourceRel body)
-  sorts := raw.sorts.val.map fun (key, sort) =>
-    (key, {
-      cases := sort.cases.val.map fun (head, args) => (head, args.val)
-      rest := sort.rest.map fun (excluded, argument) =>
-        (excluded.val.map fun (head, arity) => (head, arity.val), argument)
-    })
+  sorts := SortEncode.typedSorts raw
 
 private theorem lookup_member {α : Type} {entries : List (String × α)}
     {key : String} {value : α}
@@ -93,11 +75,11 @@ inductive Continuation (P : Program) (tape : source.SourceTape) :
       (next : Continuation P tape outer (values ++ [combineProducts operation left right]) result) :
       Continuation P tape (outer ++ [.Combine operation]) (values ++ [left, right]) result
 
-private def boundary : Option Rel → Option Span
+def boundary : Option Rel → Option Span
   | some (.span s) => some s
   | _ => none
 
-private def BoundaryAt (row : Usize → Span → Prop) : Option Usize → Option Span → Prop
+def BoundaryAt (row : Usize → Span → Prop) : Option Usize → Option Span → Prop
   | some id, some s => row id s
   | none, none => True
   | _, _ => False
@@ -154,14 +136,14 @@ inductive Normalizing (P : Program) (tape : source.SourceTape) (row : Usize → 
       Normalizing P tape row state result
 
 
-private theorem values_append_pool {row : Usize → Span → Prop} {before after : machine.Reference}
+theorem values_append_pool {row : Usize → Span → Prop} {before after : machine.Reference}
     {windows : List machine.Range} {values : List ProductList}
     (known : List.Forall₂ (RangeAt row before) windows values)
     {added : List machine.Product} (append : after.products.val = before.products.val ++ added) :
     List.Forall₂ (RangeAt row after) windows values :=
   known.imp fun _ _ h => h.append_pool append
 
-private theorem add_value {row : Usize → Span → Prop} {state : machine.Reference}
+theorem add_value {row : Usize → Span → Prop} {state : machine.Reference}
     {windows : List machine.Range} {values : List ProductList}
     (known : List.Forall₂ (RangeAt row state) windows values) {range : machine.Range} {value : ProductList}
     (last : RangeAt row state range value) :

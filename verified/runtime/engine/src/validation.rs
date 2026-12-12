@@ -3,12 +3,11 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-use rwlog_graph::{
-    source_structure::{self, DefinitionNames, StructureError},
-    Expr, SourceProgram, SymbolId,
-};
+use rwlog_certificate::gate::validate_structure as check_structure;
+use rwlog_graph::source_structure::{DefinitionNames, StructureError};
 #[cfg(test)]
 use rwlog_graph::{Arena, Plan};
+use rwlog_graph::{Expr, SourceProgram, SymbolId};
 use rwlog_sorts::guard;
 use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
@@ -831,7 +830,7 @@ pub(crate) fn validate_structure_on<'source, I: DefinitionNames<'source>>(
     query: &'source Expr,
     names: &mut I,
 ) -> Result<(), ValidationError> {
-    match source_structure::check(definitions, query, names) {
+    match check_structure(definitions, query, names) {
         Ok(()) => Ok(()),
         Err(StructureError::DuplicateDefinition(name)) => {
             Err(ValidationError::DuplicateDefinition(name.clone()))

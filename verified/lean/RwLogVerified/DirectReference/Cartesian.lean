@@ -67,6 +67,15 @@ private theorem pairs_wrap (pair : machine.Cross) (next : Usize)
       (rows_tick (firstCol := pair.right_start.val) (endCol := pair.right_end.val) more)
   · simp [more, rows_done (show pair.left_end.val ≤ next.val by omega)]
 
+/-- A nonterminal native cursor owes its current index pair first. -/
+theorem pending_head (pair : machine.Cross) (left : pair.left.val < pair.left_end.val)
+    (right : pair.right.val < pair.right_end.val) (starts : pair.right_start.val ≤ pair.right.val) :
+    ∃ tail, pendingPairs pair = (pair.left.val, pair.right.val) :: tail := by
+  have width : pair.right_start.val < pair.right_end.val := by omega
+  unfold pendingPairs
+  rw [ite_eq_left ⟨left, width⟩, columns_tick right, List.cons_append]
+  exact ⟨_, rfl⟩
+
 /-- A newly installed pair frame owes the entire product in left-major order. -/
 theorem pending_start (pair : machine.Cross) (start : pair.right = pair.right_start) :
     pendingPairs pair =
@@ -92,9 +101,21 @@ theorem replace_frame_spec (before : machine.Reference) (frame : machine.Frame)
   step with alloc.vec.Vec.index_mut_usize_spec before.frames top inside as ⟨_, write, _, updated⟩
   rw [updated, alloc.vec.Vec.set_val_eq, index, alloc.vec.Vec.len_val]
 
+/-- The cursor keeps the same operand windows and output anchor, moving
+only the pair position within those windows. -/
+structure PairAdvance (pair next : machine.Cross) : Prop where
+  operation : next.operation = pair.operation
+  leftEnd : next.left_end = pair.left_end
+  rightStart : next.right_start = pair.right_start
+  rightEnd : next.right_end = pair.right_end
+  output : next.output = pair.output
+  leftBound : next.left.val ≤ next.left_end.val
+  rightFrom : next.right_start.val ≤ next.right.val
+  rightBound : next.right.val < next.right_end.val
+
 /-- The exact Rust commit appends at most one result and retires exactly the
 current pair. Every other position remains in the same order. -/
-theorem commit_spec (before : machine.Reference) (pair : machine.Cross) (product : Option machine.Product)
+theorem commit_advance_spec (before : machine.Reference) (pair : machine.Cross) (product : Option machine.Product)
     (rowIn : pair.left.val < pair.left_end.val) (colIn : pair.right.val < pair.right_end.val)
     (colStart : pair.right_start.val ≤ pair.right.val) (frames : before.frames.val ≠ [])
     (space : product.isSome = true → before.products.val.length < Usize.max) :
@@ -102,7 +123,7 @@ theorem commit_spec (before : machine.Reference) (pair : machine.Cross) (product
       after.products.val = before.products.val ++ product.toList ∧
       after = { before with frames := after.frames, products := after.products } ∧
       ∃ next, after.frames.val = before.frames.val.set (before.frames.val.length - 1) (.Cross next) ∧
-        pendingPairs pair = (pair.left.val, pair.right.val) :: pendingPairs next ⦄ := by
+        PairAdvance pair next ∧ pendingPairs pair = (pair.left.val, pair.right.val) :: pendingPairs next ⦄ := by
   have rightRoom : pair.right.val + 1 ≤ Usize.max := by scalar_tac
   have leftRoom : pair.left.val + 1 ≤ Usize.max := by scalar_tac
   unfold machine.Reference.commit
@@ -129,19 +150,41 @@ theorem commit_spec (before : machine.Reference) (pair : machine.Cross) (product
     let next : machine.Cross := { pair with left, right := pair.right_start }
     step with replace_frame_spec ready (.Cross next) nonempty as ⟨after, updated, exactFrame⟩
     have same : after.products = ready.products := by rw [exactFrame]
-    refine ⟨?_, ?_, next, ?_, pairs_wrap pair left rowIn colIn colStart last moved⟩
+    have cursor : PairAdvance pair next := ⟨rfl, rfl, rfl, rfl, rfl,
+      by change left.val ≤ pair.left_end.val; omega,
+      le_rfl, Nat.lt_of_le_of_lt colStart colIn⟩
+    refine ⟨?_, ?_, next, ?_, cursor, pairs_wrap pair left rowIn colIn colStart last moved⟩
     · exact same ▸ stored
     · conv_lhs => rw [exactFrame, shape]
       rw [same]
     · simpa only [framesEq] using updated
-  · simp only [bind_ok]
+  · rename_i noWrap
+    have distinct : right.val ≠ pair.right_end.val := fun equal => noWrap (UScalar.eq_of_val_eq equal)
+    simp only [bind_ok]
     let next : machine.Cross := { pair with right }
     step with replace_frame_spec ready (.Cross next) nonempty as ⟨after, updated, exactFrame⟩
     have same : after.products = ready.products := by rw [exactFrame]
-    refine ⟨?_, ?_, next, ?_, pairs_horizontal pair right rowIn colIn colStart tick⟩
+    have cursor : PairAdvance pair next := ⟨rfl, rfl, rfl, rfl, rfl, rowIn.le,
+      by change pair.right_start.val ≤ right.val; omega,
+      by change right.val < pair.right_end.val; omega⟩
+    refine ⟨?_, ?_, next, ?_, cursor, pairs_horizontal pair right rowIn colIn colStart tick⟩
     · exact same ▸ stored
     · conv_lhs => rw [exactFrame, shape]
       rw [same]
     · simpa only [framesEq] using updated
+
+/-- A commit discharges precisely the head of the ordered pair list. -/
+theorem commit_spec (before : machine.Reference) (pair : machine.Cross) (product : Option machine.Product)
+    (rowIn : pair.left.val < pair.left_end.val) (colIn : pair.right.val < pair.right_end.val)
+    (colStart : pair.right_start.val ≤ pair.right.val) (frames : before.frames.val ≠ [])
+    (space : product.isSome = true → before.products.val.length < Usize.max) :
+    before.commit pair product ⦃ event after => event = .Pending ∧
+      after.products.val = before.products.val ++ product.toList ∧
+      after = { before with frames := after.frames, products := after.products } ∧
+      ∃ next, after.frames.val = before.frames.val.set (before.frames.val.length - 1) (.Cross next) ∧
+        pendingPairs pair = (pair.left.val, pair.right.val) :: pendingPairs next ⦄ := by
+  apply WP.spec_mono (commit_advance_spec before pair product rowIn colIn colStart frames space)
+  rintro ⟨_, _⟩ ⟨pending, append, kept, next, frames, _, tail⟩
+  exact ⟨pending, append, kept, next, frames, tail⟩
 
 end RwLogVerified.DirectReference

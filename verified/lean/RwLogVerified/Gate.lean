@@ -1,4 +1,4 @@
-import RwLogVerified.DirectReference.Worklist
+import RwLogVerified.DirectReference.Normalization
 import RwLogVerified.Portfolio
 import RwLogVerified.SortTransfer
 
@@ -6,6 +6,13 @@ namespace RwLogVerified.Gate
 
 open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate
 open SourceCertificate (returnedBind)
+
+theorem result_witness {α : Type} {computation : Result α} {post : α → Prop}
+    (checked : computation ⦃ post ⦄) : ∃ output, computation = .ok output ∧ post output := by
+  cases computation with
+  | ret output => exact ⟨output, rfl, (WP.spec_ok _).mp checked⟩
+  | vis effect k => exact ((WP.spec_vis effect k).mp checked).elim
+  | div => exact (WP.spec_div.mp checked).elim
 
 /-- Each event records the result of one actual protected step or one graph
 slot. The graph may only consume budget. -/
@@ -325,6 +332,24 @@ inductive ReferenceRun : machine.Reference → Nat → List Usize → gate.Statu
       (rest : ReferenceRun middle steps rows status after) :
       ReferenceRun before (steps + 1) (row :: rows) status after
 
+/-- Resume a pending native prefix with another native run, preserving the
+ordered emissions and the final status. -/
+theorem ReferenceRun.append_pending {before middle after : machine.Reference}
+    {steps more : Nat} {seen later : List Aeneas.Std.Usize} {status : gate.Status}
+    (run : ReferenceRun before steps seen .Pending middle)
+    (suffix : ReferenceRun middle more later status after) :
+    ReferenceRun before (steps + more) (seen ++ later) status after := by
+  generalize pending : gate.Status.Pending = current at run
+  induction run generalizing more later status after with
+  | pause _ => simpa using suffix
+  | complete _ => cases pending
+  | pending executed _ ih =>
+    simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using
+      ReferenceRun.pending executed (ih suffix pending)
+  | emit executed _ ih =>
+    simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm] using
+      ReferenceRun.emit executed (ih suffix pending)
+
 private theorem reference_tick {before : gate.Query} {after : machine.Reference}
     {work time graph : Usize} {event : machine.Step}
     (pending : before.status = .Pending) (within : time.val < work.val)
@@ -443,7 +468,7 @@ def inputTape (input : machine.Input) (claims : gate.SourceClaims) : source.Sour
 cursor, and transfers the same ordered sort data to native admissibility. -/
 theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
-    {sorts : alloc.vec.Vec (Usize × rwlog_sorts.sort_input.SortDef)}
+    {sorts : SortTransfer.NumericDeclarations}
     (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
     SourceCertificate.SourceAt program query (inputTape input claims) ∧
       gate.sort_declarations claims.sort_names claims.sorts claims.cases claims.arguments
@@ -473,10 +498,73 @@ theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog
 order and spelling, including shadowed declarations. -/
 theorem start_sorts {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
-    {sorts : alloc.vec.Vec (Usize × rwlog_sorts.sort_input.SortDef)}
+    {sorts : SortTransfer.NumericDeclarations}
     (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
     SortTransfer.OwnedSortsAt program claims.symbols sorts := by
   have checked := start_source run
   exact SortTransfer.sort_declarations_sound checked.1.sortsAt checked.2.1
+
+/-- The extracted structural check and startup establish the trusted
+program conditions once sort admissibility has been checked. -/
+theorem startup_well_formed {Names : Type}
+    {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+    {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
+    {sorts : SortTransfer.NumericDeclarations}
+    (structureChecked : gate.validate_structure index program.defs.deref query before =
+      .ok (.Ok (), after))
+    (run : gate.Query.start program query input claims = .ok (some (started, sorts)))
+    (admissible : (DirectReference.sourceProgram program).sorts.WellFormed) :
+    (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
+  have sourceAt := (start_source run).1
+  have spans := SourceCertificate.structure_check_spans_sound structureChecked
+  refine ⟨?_, ?_, admissible, ?_⟩
+  · simpa only [DirectReference.sourceProgram, List.map_map, Function.comp_def] using
+      sourceAt.definition_names_distinct
+  · intro key present
+    simp only [DirectReference.sourceProgram, List.flatMap_map] at present
+    simpa only [DirectReference.sourceProgram, List.map_map, Function.comp_def] using
+      sourceAt.calls_defined present
+  · simpa only [DirectReference.sourceProgram, List.flatMap_map, alloc.vec.Vec.deref,
+      Slice.from_val] using spans
+
+/-- The two successful cases of native sort validation, over precisely the
+declarations returned by the extracted startup. -/
+inductive SortValidation (sorts : SortTransfer.NumericDeclarations) : Prop where
+  | empty (noneDeclared : sorts.val = []) : SortValidation sorts
+  | prepared {rows : Slice SortEncode.InputRow} {count budget left : Usize}
+      {encoded : _root_.rwlog_sorts.sort_input.Input}
+      {certificate : _root_.rwlog_sorts.sort_wellformed.Certificate}
+      {limits : _root_.rwlog_sorts.sort_wellformed.Limits}
+      (same : SortEncode.SameInputRows rows sorts)
+      (encode : _root_.rwlog_sorts.sort_input.encode rows count budget = .ok (.Ok encoded, left))
+      (check : _root_.rwlog_sorts.sort_wellformed.check_prepared
+        encoded.declarations.deref certificate limits = .ok (.Ok true)) : SortValidation sorts
+
+/-- A successful structural check, startup and sort validation establish
+well-formedness for the fixed interpretation of the public source. -/
+theorem startup_checked_well_formed {Names : Type}
+    {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+    {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
+    {sorts : SortTransfer.NumericDeclarations}
+    (structureChecked : gate.validate_structure index program.defs.deref query before =
+      .ok (.Ok (), after))
+    (run : gate.Query.start program query input claims = .ok (some (started, sorts)))
+    (validation : SortValidation sorts) :
+    (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
+  apply startup_well_formed structureChecked run
+  have owned := start_sorts run
+  cases validation with
+  | empty emptyRows =>
+    have length := owned.1
+    rw [emptyRows, List.length_nil] at length
+    have emptySource := List.length_eq_zero_iff.mp length.symm
+    simpa [DirectReference.sourceProgram, SortEncode.typedSorts, emptySource] using
+      RwLog.Sorts.wellFormed_nil
+  | prepared same encode check =>
+    obtain ⟨_, _, _, _, admissible, _⟩ :=
+      SortEncode.prepared_startup_sorts (start_source run).1 owned same encode check
+    exact admissible
 
 end RwLogVerified.Gate

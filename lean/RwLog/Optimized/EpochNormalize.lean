@@ -633,6 +633,13 @@ private theorem mkAnd_calls {p q r : List Rel} (h : mkAnd p q = some r) :
   · cases h
     rfl
 
+/-- Rebracketing a product chain preserves its ordered call occurrences. -/
+theorem chain_calls (p : List Rel) : (toRel p).calls = p.flatMap RelOf.calls := toRel_calls p
+
+/-- A successful sequence fusion removes no call occurrence. -/
+theorem joinSeq_preserves_calls {p q r : List Rel} (joined : joinSeq p q = some r) :
+    (toRel r).calls = (toRel p).calls ++ (toRel q).calls := joinSeq_calls joined
+
 /-- A ground witness survives a product join, with its store and the call occurrences of both factors. -/
 theorem joinSeq_witness (ρ : Name → GRel) {p q : List Rel} {x : GTerm × GTerm × GStore}
     (witness : x ∈ (denote ρ (toRel p)).comp (denote ρ (toRel q))) :

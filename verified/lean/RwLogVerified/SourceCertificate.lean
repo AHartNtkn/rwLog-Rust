@@ -1,4 +1,5 @@
 import Mathlib.Data.List.Lex
+import RwLog.Trusted.Semantics
 import RwLogVerified.Images
 
 open Aeneas Aeneas.Std Result
@@ -1560,5 +1561,554 @@ theorem SourceAt.name_decoding {program : RawProgram} {query : RawExpr} {tape : 
               ((List.getElem?_eq_some_iff.mp readLeft).choose) (readLeft.trans readRight.symm)
   · intro id text read
     simp [spell, get, read]
+
+/-- Interpret the typed source using the same variable numbering and names
+as the source checker. -/
+def sourceSpan (span : RawSpan) : RwLog.Span :=
+  ⟨rawPattern span.l, rawPattern span.r,
+    span.c.val.map rawPattern⟩
+
+def sourceRel : RawExpr → RwLog.Rel
+  | .Zero => .zero
+  | .Span span => .span (sourceSpan span)
+  | .Or left right => .or (sourceRel left) (sourceRel right)
+  | .And left right => .and (sourceRel left) (sourceRel right)
+  | .Seq left right => .seq (sourceRel left) (sourceRel right)
+  | .Conv body => .conv (sourceRel body)
+  | .Call spelling => .call spelling
+
+private theorem called_name_present {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (checked : SourceAt program query tape) {position : Usize} {input : RawExpr}
+    (typed : ExprAt tape position input) {spelling : String} (called : spelling ∈ (sourceRel input).calls) :
+    spelling ∈ program.defs.val.map Prod.fst := by
+  induction typed with
+  | zero => simp [sourceRel, RwLog.RelOf.calls] at called
+  | span => simp [sourceRel, RwLog.RelOf.calls] at called
+  | or _ _ _ _ _ lhs rhs =>
+    exact (List.mem_append.mp called).elim lhs rhs
+  | and _ _ _ _ _ lhs rhs =>
+    exact (List.mem_append.mp called).elim lhs rhs
+  | seq _ _ _ _ _ lhs rhs =>
+    exact (List.mem_append.mp called).elim lhs rhs
+  | conv _ _ _ next => exact next called
+  | call record named spelled =>
+    have same : spelling = _ := List.mem_singleton.mp called
+    subst spelling
+    obtain ⟨body, _, declared, _, _⟩ := checked.resolve_call (.call record named spelled) record
+    exact List.mem_map.mpr ⟨(_, body), List.mem_of_getElem? declared, rfl⟩
+
+/-- An accepted raw tape establishes the call-closure clause for the trusted
+query and all original definitions. -/
+theorem SourceAt.calls_defined {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (checked : SourceAt program query tape) {spelling : String}
+    (called : spelling ∈ (sourceRel query).calls ++
+      program.defs.val.flatMap (fun declaration => (sourceRel declaration.2).calls)) :
+    spelling ∈ program.defs.val.map Prod.fst := by
+  rcases List.mem_append.mp called with inQuery | inBody
+  · exact called_name_present checked checked.queryAt inQuery
+  · obtain ⟨⟨nameAt, body⟩, member, calledInBody⟩ := List.mem_flatMap.mp inBody
+    obtain ⟨index, declared⟩ := List.mem_iff_getElem?.mp member
+    obtain ⟨_, _, _, _, _, bodyAt⟩ := checked.declarations index nameAt body declared
+    exact called_name_present checked bodyAt calledInBody
+
+
+open rwlog_graph.lowering rwlog_graph.source_structure
+
+private def StackAt {T : Type} (stack : Stack T) (next : List T) : Prop :=
+  stack.used.val = next.length ∧
+    ∃ spare, stack.slots.val = next.reverse.map some ++ spare
+
+private theorem usePush {α : Type} {vector : alloc.vec.Vec α} {value : α}
+    {after : alloc.vec.Vec α} (inside : vector.val.length < Usize.max)
+    (returned : vector.push value = .ok after) : after.val = vector.val ++ [value] := by
+  have spec := alloc.vec.Vec.push_spec vector value inside
+  rwa [returned, WP.spec_ok] at spec
+
+private theorem useIndexMut {α : Type} {vector : alloc.vec.Vec α} {i : Usize}
+    {selected : α} {write : α → alloc.vec.Vec α} (inside : i.val < vector.val.length)
+    (returned : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice α) vector i =
+      .ok (selected, write)) :
+    selected = vector.val[i.val] ∧ write = vector.set i := by
+  rw [alloc.vec.Vec.index_mut_slice_index] at returned
+  have spec := alloc.vec.Vec.index_mut_usize_spec vector i inside
+  rwa [returned, WP.spec_ok] at spec
+
+private theorem stack_push_sound {T : Type} {before after : Stack T}
+    {rest : List T} {entry : T} (known : StackAt before rest)
+    (returned : stack_push before entry = .ok after) : StackAt after (entry :: rest) := by
+  obtain ⟨used, spare, storage⟩ := known
+  unfold stack_push at returned
+  obtain ⟨slots, stored, restCall⟩ := returnedBind returned
+  obtain ⟨index, advanced, finished⟩ := returnedBind restCall
+  cases Result.ok_injective finished
+  have addition := UScalar.add_equiv before.used 1#usize
+  rw [advanced, Result.match.ok] at addition
+  have count := addition.2.1
+  change index.val = before.used.val + 1 at count
+  have next : index.val = rest.length + 1 := by omega
+  refine ⟨next, ?_⟩
+  split at stored
+  · rename_i full
+    have length : before.slots.val.length = rest.length := by scalar_tac
+    have space : before.slots.val.length < Usize.max := by scalar_tac
+    have written := usePush space stored
+    have spareEmpty : spare = [] := by
+      have counts := congrArg List.length storage
+      simp at counts
+      exact List.length_eq_zero_iff.mp (by omega)
+    refine ⟨[], ?_⟩
+    simp [written, storage, spareEmpty]
+  · rename_i room
+    have slotExists : before.used.val < before.slots.val.length := by
+      have maxUsed := congrArg List.length storage
+      have notFull : before.used.val ≠ before.slots.val.length := by scalar_tac
+      simp at maxUsed
+      omega
+    obtain ⟨⟨_, write⟩, indexed, finished⟩ := returnedBind stored
+    cases Result.ok_injective finished
+    have exactWrite := (useIndexMut slotExists indexed).2
+    subst write
+    cases spare with
+    | nil => simp [storage, used] at slotExists
+    | cons ignored restSpare =>
+      refine ⟨restSpare, ?_⟩
+      change (before.slots.set before.used (some entry)).val = _
+      rw [alloc.vec.Vec.set_val_eq]
+      simp [storage, used, List.set_append_right, List.append_assoc]
+
+private theorem stack_pop_sound {T : Type} {before after : Stack T}
+    {pending : List T} {entry : Option T} (known : StackAt before pending)
+    (returned : stack_pop before = .ok (entry, after)) :
+    entry = pending.head? ∧ StackAt after pending.tail := by
+  obtain ⟨used, spare, storage⟩ := known
+  unfold stack_pop at returned
+  split at returned
+  · rename_i empty
+    have pendingEmpty : pending = [] := List.length_eq_zero_iff.mp (by simpa [empty] using used.symm)
+    subst pending
+    cases Result.ok_injective returned
+    exact ⟨rfl, used, spare, storage⟩
+  · rename_i notEmpty
+    cases pending with
+    | nil =>
+      have : before.used = 0#usize := by scalar_tac
+      exact (notEmpty this).elim
+    | cons top rest =>
+      obtain ⟨index, lowered, afterLower⟩ := returnedBind returned
+      obtain ⟨⟨selected, write⟩, indexed, afterIndex⟩ := returnedBind afterLower
+      have restSize : index.val = rest.length := by
+        have exactSub := (useSpec
+          (Usize.sub_spec (x := before.used) (y := 1#usize) (by scalar_tac)) lowered).1
+        change index.val = before.used.val - 1 at exactSub
+        simp at used
+        omega
+      have slotExists : index.val < before.slots.val.length := by
+        have length := congrArg List.length storage
+        simp at length
+        omega
+      have effect := useIndexMut slotExists indexed
+      have indexAt : before.slots.val[index.val]? = some (some top) := by
+        simp [storage, restSize, List.append_assoc]
+      have exactSelected : selected = some top := by
+        rw [effect.1]
+        exact Option.some.inj ((List.getElem?_eq_getElem slotExists).symm.trans indexAt)
+      subst selected
+      change Result.ok (some top, { slots := write none, used := index }) = .ok (entry, after) at afterIndex
+      cases Result.ok_injective afterIndex
+      refine ⟨rfl, restSize, none :: spare, ?_⟩
+      rw [effect.2]
+      change (before.slots.set index none).val = _
+      rw [alloc.vec.Vec.set_val_eq]
+      simp [storage, restSize, List.append_assoc, List.set_append_right]
+
+
+private def workSize {T : Type} [SizeOf T] (pending : List T) : Nat :=
+  (pending.map sizeOf).sum
+
+private theorem first_order_run {stack : Stack RawTerm} {pending : List RawTerm}
+    (known : StackAt stack pending)
+    (accepted : first_order_loop stack = .ok true) :
+    ∀ term ∈ pending, (rawPattern term).firstOrder = true := by
+  suffices ∀ size pending stack, workSize pending = size → StackAt stack pending →
+    first_order_loop stack = .ok true → ∀ term ∈ pending, (rawPattern term).firstOrder = true
+    from this (workSize pending) pending stack rfl known accepted
+  intro size
+  induction size using Nat.strong_induction_on with
+  | h size ih =>
+    intro pending stack measure known accepted
+    unfold first_order_loop at accepted
+    rw [loop.eq_1] at accepted
+    obtain ⟨outcome, stepped, continued⟩ := returnedBind accepted
+    unfold first_order_loop.body at stepped
+    obtain ⟨⟨next, rest⟩, popping, afterPop⟩ := returnedBind stepped
+    obtain ⟨atHead, atTail⟩ := stack_pop_sound known popping
+    cases pending with
+    | nil => simp
+    | cons head tail =>
+      change next = some head at atHead
+      subst next
+      have afterNext {next : Stack RawTerm}
+          (stepAt : outcome = .cont next) {terms : List RawTerm}
+          (remaining : StackAt next terms) (decreases : workSize terms < size) :
+          ∀ term ∈ terms, (rawPattern term).firstOrder = true := by
+        subst outcome
+        exact ih (workSize terms) decreases terms next rfl remaining continued
+      have removed : workSize tail < size := by
+        rw [← measure]
+        cases head <;>
+          simp only [workSize, List.map_cons, List.sum_cons, rwlog_graph.source.SourceTerm.Var.sizeOf_spec,
+            rwlog_graph.source.SourceTerm.Sym.sizeOf_spec, rwlog_graph.source.SourceTerm.App.sizeOf_spec] <;>
+          omega
+      intro term member
+      cases head with
+      | Var slot =>
+        rcases List.mem_cons.mp member with same | before
+        · subst term
+          rfl
+        · exact afterNext (Result.ok_injective afterPop).symm atTail removed term before
+      | Sym spelling =>
+        rcases List.mem_cons.mp member with same | before
+        · subst term
+          rfl
+        · exact afterNext (Result.ok_injective afterPop).symm atTail removed term before
+      | App fn arg =>
+        cases fn with
+        | Var slot =>
+          obtain ⟨found, restricted, decision⟩ := returnedBind afterPop
+          have rejected : found = true := (Result.ok_injective restricted).symm
+          subst found
+          have impossible : outcome = .done false := (Result.ok_injective decision).symm
+          subst outcome
+          simp at continued
+        | Sym spelling =>
+          obtain ⟨found, restricted, decision⟩ := returnedBind afterPop
+          have acceptedHead : found = false := (Result.ok_injective restricted).symm
+          subst found
+          simp only [Bool.false_eq_true, ite_false] at decision
+          obtain ⟨tailArg, pushedArg, afterArg⟩ := returnedBind decision
+          obtain ⟨expanded, pushedHead, finished⟩ := returnedBind afterArg
+          have next := stack_push_sound (stack_push_sound atTail pushedArg) pushedHead
+          have weight : workSize (.Sym spelling :: arg :: tail) < size := by
+            rw [← measure]
+            simp only [workSize, List.map_cons, List.sum_cons, rwlog_graph.source.SourceTerm.App.sizeOf_spec]
+            omega
+          have checked := afterNext (Result.ok_injective finished).symm next weight
+          rcases List.mem_cons.mp member with same | before
+          · subst term
+            have argument := checked arg (by simp)
+            simpa [rawPattern, RwLog.Term.firstOrder] using argument
+          · exact checked term (by simp [before])
+        | App left right =>
+          obtain ⟨found, restricted, decision⟩ := returnedBind afterPop
+          have acceptedHead : found = false := (Result.ok_injective restricted).symm
+          subst found
+          simp only [Bool.false_eq_true, ite_false] at decision
+          obtain ⟨tailArg, pushedArg, afterArg⟩ := returnedBind decision
+          obtain ⟨expanded, pushedHead, finished⟩ := returnedBind afterArg
+          have next := stack_push_sound (stack_push_sound atTail pushedArg) pushedHead
+          have weight : workSize (.App left right :: arg :: tail) < size := by
+            rw [← measure]
+            simp only [workSize, List.map_cons, List.sum_cons, rwlog_graph.source.SourceTerm.App.sizeOf_spec]
+            omega
+          have checked := afterNext (Result.ok_injective finished).symm next weight
+          rcases List.mem_cons.mp member with same | before
+          · subst term
+            have argument := checked arg (by simp)
+            have function := checked (.App left right) (by simp)
+            change RwLog.Term.firstOrder (rawPattern (.App left right)) = true at function
+            simpa only [rawPattern, RwLog.Term.firstOrder, Bool.and_eq_true] using
+              (show (RwLog.Term.app (rawPattern left) (rawPattern right)).firstOrder = true ∧
+                (rawPattern arg).firstOrder = true from ⟨function, argument⟩)
+          · exact checked term (by simp [before])
+
+theorem structure_first_order_sound {term : RawTerm}
+    (accepted : first_order term = .ok true) : (rawPattern term).firstOrder = true := by
+  unfold first_order at accepted
+  obtain ⟨stack, pushed, checked⟩ := returnedBind accepted
+  have initial : StackAt ({ slots := alloc.vec.Vec.new (Option RawTerm), used := 0#usize } : Stack RawTerm) [] :=
+    ⟨rfl, [], rfl⟩
+  exact first_order_run (stack_push_sound initial pushed) checked term List.mem_cons_self
+
+
+private theorem check_span_walk {guards : alloc.vec.Vec RawTerm} {initial : Usize}
+    (accepted : check_span_loop guards initial = .ok true) :
+    ∀ j term, initial.val ≤ j → guards.val[j]? = some term → (rawPattern term).isAtom = true := by
+  unfold check_span_loop at accepted
+  apply acceptedLoop _ (fun cursor => guards.val.length - cursor.val)
+    (fun cursor => ∀ j term, cursor.val ≤ j → guards.val[j]? = some term →
+      (rawPattern term).isAtom = true) ?_ accepted
+  intro cursor outcome returned
+  unfold check_span_loop.body at returned
+  dsimp only at returned
+  split at returned
+  · have cursorBound : cursor.val < guards.val.length := by scalar_tac
+    obtain ⟨guard, readGuard, afterGuard⟩ := returnedBind returned
+    have continues {guard : RawTerm}
+        (observed : guards.val[cursor.val]? = some guard)
+        (atom : (rawPattern guard).firstOrder = true → (rawPattern guard).isAtom = true)
+        (run : Std.bind (first_order guard) (fun checked => if checked then
+          Std.bind (cursor + 1#usize) (fun next => .ok (.cont next))
+          else .ok (.done false)) = .ok outcome) :
+        LoopEvidence (fun cursor => guards.val.length - cursor.val)
+          (fun cursor => ∀ j term, cursor.val ≤ j → guards.val[j]? = some term →
+            (rawPattern term).isAtom = true) cursor outcome := by
+      obtain ⟨checked, shapeCall, afterShape⟩ := returnedBind run
+      cases checked
+      · change Result.ok (.done false) = .ok outcome at afterShape
+        cases Result.ok_injective afterShape
+        intro rejected
+        contradiction
+      change Std.bind (cursor + 1#usize) (fun next => .ok (.cont next)) = .ok outcome at afterShape
+      obtain ⟨next, nextCall, continued⟩ := returnedBind afterShape
+      cases Result.ok_injective continued
+      have fits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have nextExact := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) fits) nextCall
+      change next.val = cursor.val + 1 at nextExact
+      refine ⟨by dsimp; omega, ?_⟩
+      intro rest j term lower stored
+      by_cases later : next.val ≤ j
+      · exact rest j term later stored
+      · have same : j = cursor.val := by omega
+        subst j
+        have selected := Option.some.inj (observed.symm.trans stored)
+        subst term
+        exact atom (structure_first_order_sound shapeCall)
+    cases guard with
+    | Var raw =>
+      simp only [Std.bind_ok, ite_true] at afterGuard
+      cases Result.ok_injective afterGuard
+      intro rejected
+      contradiction
+    | Sym spelling =>
+      simp only [Std.bind_ok, Bool.false_eq_true, ite_false] at afterGuard
+      exact continues (useVecIndex cursorBound readGuard) (fun h => h) afterGuard
+    | App left right =>
+      simp only [Std.bind_ok, Bool.false_eq_true, ite_false] at afterGuard
+      exact continues (useVecIndex cursorBound readGuard) (fun h => h) afterGuard
+  · have finished : outcome = .done true := (Result.ok_injective returned).symm
+    subst outcome
+    intro _ j term lower observed
+    have noMore : guards.val.length ≤ cursor.val := by scalar_tac
+    have present : j < guards.val.length := (List.getElem?_eq_some_iff.mp observed).choose
+    exact (by omega : False).elim
+
+theorem structure_span_sound {input : RawSpan}
+    (accepted : check_span input = .ok true) : (sourceSpan input).firstOrder = true := by
+  unfold check_span at accepted
+  obtain ⟨left, remainder⟩ := acceptedCheck accepted
+  obtain ⟨right, guards⟩ := acceptedCheck remainder
+  simp only [sourceSpan, RwLog.Span.firstOrder, Bool.and_eq_true, List.all_eq_true, List.mem_map]
+  refine ⟨⟨structure_first_order_sound left, structure_first_order_sound right⟩, ?_⟩
+  rintro _ ⟨term, present, rfl⟩
+  obtain ⟨j, observed⟩ := List.mem_iff_getElem?.mp present
+  exact check_span_walk guards j term (Nat.zero_le j) observed
+
+
+private theorem check_expr_run {I : Type} (index : DefinitionNames I) (names : I)
+    {stack : Stack RawExpr} {pending : List RawExpr}
+    (known : StackAt stack pending) (accepted : check_expr_loop index names stack = .ok (.Ok ())) :
+    ∀ input ∈ pending, ∀ span ∈ (sourceRel input).spans, span.firstOrder = true := by
+  suffices ∀ size pending stack, workSize pending = size → StackAt stack pending →
+    check_expr_loop index names stack = .ok (.Ok ()) →
+    ∀ input ∈ pending, ∀ span ∈ (sourceRel input).spans, span.firstOrder = true
+    from this (workSize pending) pending stack rfl known accepted
+  intro size
+  induction size using Nat.strong_induction_on with
+  | h size ih =>
+    intro pending stack measure known accepted
+    unfold check_expr_loop at accepted
+    rw [loop.eq_1] at accepted
+    obtain ⟨outcome, stepped, continued⟩ := returnedBind accepted
+    unfold check_expr_loop.body at stepped
+    obtain ⟨⟨next, rest⟩, popping, afterPop⟩ := returnedBind stepped
+    obtain ⟨atHead, atTail⟩ := stack_pop_sound known popping
+    cases pending with
+    | nil => simp
+    | cons head tail =>
+      change next = some head at atHead
+      subst next
+      have checked {next : Stack RawExpr}
+          (stepAt : outcome = .cont next) {terms : List RawExpr}
+          (remaining : StackAt next terms) (decreases : workSize terms < size) :
+          ∀ term ∈ terms, ∀ span ∈ (sourceRel term).spans, span.firstOrder = true := by
+        subst outcome
+        exact ih (workSize terms) decreases terms next rfl remaining continued
+      have removed : workSize tail < size := by
+        rw [← measure]
+        cases head <;>
+          simp only [workSize, List.map_cons, List.sum_cons, rwlog_graph.source.Expr.Zero.sizeOf_spec,
+            rwlog_graph.source.Expr.Span.sizeOf_spec, rwlog_graph.source.Expr.Or.sizeOf_spec,
+            rwlog_graph.source.Expr.And.sizeOf_spec, rwlog_graph.source.Expr.Seq.sizeOf_spec,
+            rwlog_graph.source.Expr.Conv.sizeOf_spec, rwlog_graph.source.Expr.Call.sizeOf_spec] <;> omega
+      have pair (lhs rhs : RawExpr)
+          (nodes : sizeOf head = 1 + sizeOf lhs + sizeOf rhs)
+          (spans : (sourceRel head).spans = (sourceRel lhs).spans ++ (sourceRel rhs).spans)
+          (addition : Std.bind (stack_push rest rhs) (fun pushed =>
+            Std.bind (stack_push pushed lhs) (fun expanded => .ok (.cont expanded))) = .ok outcome) :
+          ∀ input ∈ head :: tail, ∀ span ∈ (sourceRel input).spans, span.firstOrder = true := by
+        obtain ⟨_, pushedRight, afterRight⟩ := returnedBind addition
+        obtain ⟨_, pushedLeft, offered⟩ := returnedBind afterRight
+        have owned := stack_push_sound (stack_push_sound atTail pushedRight) pushedLeft
+        have decrease : workSize (lhs :: rhs :: tail) < size := by
+          rw [← measure]
+          simp only [workSize, List.map_cons, List.sum_cons, nodes]
+          omega
+        have both := checked (Result.ok_injective offered).symm owned decrease
+        intro input member span having
+        rcases List.mem_cons.mp member with same | before
+        · subst input
+          rw [spans] at having
+          rcases List.mem_append.mp having with left | right
+          · exact both lhs (by simp) span left
+          · exact both rhs (by simp) span right
+        · exact both input (by simp [before]) span having
+      cases head with
+      | Zero =>
+        intro input member span having
+        rcases List.mem_cons.mp member with same | previous
+        · subst input
+          simp [sourceRel, RwLog.RelOf.spans] at having
+        · exact checked (Result.ok_injective afterPop).symm atTail removed input previous span having
+      | Span raw =>
+        obtain ⟨valid, checkedSpan, receipt⟩ := returnedBind afterPop
+        cases valid
+        · have abort : outcome = .done (.Err .NonFirstOrderSpan) := (Result.ok_injective receipt).symm
+          subst outcome
+          simp at continued
+        intro input member span having
+        rcases List.mem_cons.mp member with same | previous
+        · subst input
+          have exactly : span = sourceSpan raw := List.mem_singleton.mp having
+          subst span
+          exact structure_span_sound checkedSpan
+        · exact checked (Result.ok_injective receipt).symm atTail removed input previous span having
+      | Or left right =>
+        exact pair left right (rwlog_graph.source.Expr.Or.sizeOf_spec left right) rfl afterPop
+      | And left right =>
+        exact pair left right (rwlog_graph.source.Expr.And.sizeOf_spec left right) rfl afterPop
+      | Seq left right =>
+        exact pair left right (rwlog_graph.source.Expr.Seq.sizeOf_spec left right) rfl afterPop
+      | Conv child =>
+        obtain ⟨_, pushed, receipt⟩ := returnedBind afterPop
+        have extended := stack_push_sound atTail pushed
+        have decrease : workSize (child :: tail) < size := by
+          rw [← measure]
+          simp only [workSize, List.map_cons, List.sum_cons, rwlog_graph.source.Expr.Conv.sizeOf_spec]
+          omega
+        have subtree := checked (Result.ok_injective receipt).symm extended decrease
+        intro input member span having
+        rcases List.mem_cons.mp member with same | previous
+        · subst input
+          exact subtree child (by simp) span having
+        · exact subtree input (by simp [previous]) span having
+      | Call spelling =>
+        obtain ⟨defined, _, receipt⟩ := returnedBind afterPop
+        cases defined
+        · have abort : outcome = .done (.Err (.UndefinedCall spelling)) := (Result.ok_injective receipt).symm
+          subst outcome
+          simp at continued
+        intro input member span having
+        rcases List.mem_cons.mp member with same | previous
+        · subst input
+          simp [sourceRel, RwLog.RelOf.spans] at having
+        · exact checked (Result.ok_injective receipt).symm atTail removed input previous span having
+
+theorem structure_expr_spans_sound {I : Type} {index : DefinitionNames I} {names : I}
+    {input : RawExpr} (accepted : check_expr index input names = .ok (.Ok ())) :
+    ∀ span ∈ (sourceRel input).spans, span.firstOrder = true := by
+  unfold check_expr at accepted
+  obtain ⟨stack, pushed, checked⟩ := returnedBind accepted
+  have initial : StackAt ({ slots := alloc.vec.Vec.new (Option RawExpr), used := 0#usize } : Stack RawExpr) [] :=
+    ⟨rfl, [], rfl⟩
+  exact check_expr_run index names (stack_push_sound initial pushed) checked input List.mem_cons_self
+
+
+private theorem check_bodies_run {I : Type} (index : DefinitionNames I) (names : I)
+    {defs : Slice (String × RawExpr)} {initial : Usize}
+    (inside : initial.val ≤ defs.val.length)
+    (accepted : check_bodies_loop index defs names initial = .ok (.Ok ())) :
+    ∀ j pair, initial.val ≤ j → defs.val[j]? = some pair →
+      ∀ span ∈ (sourceRel pair.2).spans, span.firstOrder = true := by
+  suffices ∀ size cursor, defs.val.length - cursor.val = size → cursor.val ≤ defs.val.length →
+    check_bodies_loop index defs names cursor = .ok (.Ok ()) →
+    ∀ j pair, cursor.val ≤ j → defs.val[j]? = some pair →
+      ∀ span ∈ (sourceRel pair.2).spans, span.firstOrder = true
+    from this (defs.val.length - initial.val) initial rfl inside accepted
+  intro size
+  induction size using Nat.strong_induction_on with
+  | h size ih =>
+    intro cursor counted inside accepted j pair lower read span member
+    have present : j < defs.val.length := (List.getElem?_eq_some_iff.mp read).choose
+    have cursorBound : cursor.val < defs.val.length := by omega
+    unfold check_bodies_loop at accepted
+    rw [loop.eq_1] at accepted
+    obtain ⟨outcome, stepped, continued⟩ := returnedBind accepted
+    unfold check_bodies_loop.body at stepped
+    have more : cursor ≠ defs.len := by scalar_tac
+    dsimp only at stepped
+    rw [ite_eq_right more] at stepped
+    obtain ⟨⟨spelling, body⟩, readCall, afterRead⟩ := returnedBind stepped
+    obtain ⟨validation, checkedBody, afterBody⟩ := returnedBind afterRead
+    cases validation with
+    | Err reason =>
+      have abort : outcome = .done (.Err reason) := (Result.ok_injective afterBody).symm
+      subst outcome
+      simp at continued
+    | Ok done =>
+      cases done
+      obtain ⟨next, increment, offered⟩ := returnedBind afterBody
+      cases Result.ok_injective offered
+      have fits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have progressed := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) fits) increment
+      change next.val = cursor.val + 1 at progressed
+      by_cases later : next.val ≤ j
+      · exact ih (defs.val.length - next.val) (by omega) next rfl (by omega) continued
+          j pair later read span member
+      · have current : j = cursor.val := by omega
+        subst j
+        have readHere := useSliceIndex cursorBound readCall
+        have same := Option.some.inj (readHere.symm.trans read)
+        subst pair
+        exact structure_expr_spans_sound checkedBody span member
+
+
+/-- Successful native structure validation checks every span in the typed
+query and in each declared body. The statement is independent of the name
+index implementation because the call branch performs no span work. -/
+theorem structure_check_spans_sound {I : Type} {index : DefinitionNames I} {before after : I}
+    {defs : Slice (String × RawExpr)} {query : RawExpr}
+    (checked : rwlog_graph.source_structure.check index defs query before = .ok (.Ok (), after)) :
+    ∀ span ∈ (sourceRel query).spans ++ defs.val.flatMap (fun entry => (sourceRel entry.2).spans),
+      span.firstOrder = true := by
+  unfold rwlog_graph.source_structure.check at checked
+  obtain ⟨⟨result, names⟩, _, checkedNames⟩ := returnedBind checked
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at checkedNames
+  | Ok done =>
+    cases done
+    obtain ⟨branch, taken, afterBranch⟩ := returnedBind checkedNames
+    change Result.ok (.Continue ()) = .ok branch at taken
+    cases Result.ok_injective taken
+    obtain ⟨queryStatus, queryCall, checkedQuery⟩ := returnedBind afterBranch
+    cases queryStatus with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at checkedQuery
+    | Ok done =>
+      cases done
+      obtain ⟨branch, taken, afterBranch⟩ := returnedBind checkedQuery
+      change Result.ok (.Continue ()) = .ok branch at taken
+      cases Result.ok_injective taken
+      obtain ⟨result, bodiesCall, finished⟩ := returnedBind afterBranch
+      cases Result.ok_injective finished
+      intro span member
+      rcases List.mem_append.mp member with inQuery | inDefinitions
+      · exact structure_expr_spans_sound queryCall span inQuery
+      · obtain ⟨pair, found, inBody⟩ := List.mem_flatMap.mp inDefinitions
+        obtain ⟨j, declared⟩ := List.mem_iff_getElem?.mp found
+        exact check_bodies_run index _ (Nat.zero_le _) bodiesCall j pair (Nat.zero_le _) declared span inBody
+
 
 end RwLogVerified.SourceCertificate

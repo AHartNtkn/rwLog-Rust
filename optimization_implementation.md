@@ -10,10 +10,11 @@ criteria. ACASE01 remains open for general well-formed source queries.
   protected cursor over the checked integer tape. Protected matching runs
   directly without runtime proof tapes. Graph rows and completion notices
   are discarded.
-- [ ] Prove full round normalization and readback, including sparse-slot
-  renaming, guard transport and correspondence to pinned round products.
-- [ ] Connect accepted source structure and sort encoding to the fixed
-  source interpretation. Account for all public startup and readout code.
+- [ ] Compose the native span, fusion and Cartesian runs into a finite
+  normalization run for each depth.
+- [x] Relate checked source structure and sort encoding to the fixed
+  source interpretation, using the sort validator's actual success cases.
+- [ ] Account for the remaining native startup and public readout adapters.
 - [ ] Prove the whole public trace, including finite coverage, honest
   completion and preservation of reference termination.
 - [ ] Check graph answer and completion claims inside the extracted gate.
@@ -37,10 +38,11 @@ shadowed sort declarations. The gate's `start_source` proof ties the accepted
 tape to the initialized cursor. `advance_publication` relates the public
 prefix to actual protected step results. `advance_executes_native_run` lifts a
 finite native prefix and its completion to the protected-only gate.
-`DirectReference` checks initialization, the ordered product
-cursor and its emission and exhaustion transitions. The direct unifier
-proves exact matching and a finite run under arena and stack bounds.
-These are parts of the public correctness argument.
+`DirectReference` proves finite readback through the actual guard cursor and
+finite observation and restart of represented pinned rounds. The Cartesian
+cursor preserves ordered coverage using the exact per-pair fusion result.
+The direct unifier proves exact matching and finite execution under arena
+and stack bounds.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -58,7 +60,7 @@ certificates and run without delaying protected progress.
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
 | `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and admissibility over the gate's numeric declarations. |
-| `graph` | `source.rs` defines the typed interface. `source_structure.rs` and the stack helpers in `lowering.rs` check source structure. |
+| `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 | `answers` | `lib.rs` provides the plain public `Answer` and `AnswerFamily` data types. The native answer-job pipeline is inactive. |
 

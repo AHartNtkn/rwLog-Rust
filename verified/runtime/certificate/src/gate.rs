@@ -3,6 +3,7 @@
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{check_source, Bindings, Sort, SortCase, SourceTape, Window};
+use rwlog_graph::source_structure::{self, DefinitionNames, StructureError};
 use rwlog_graph::{Expr, SortDef, SourceProgram};
 use rwlog_term::Node;
 
@@ -39,6 +40,14 @@ pub struct SourceClaims<'a> {
     pub cases: &'a [SortCase],
     pub arguments: &'a [Option<usize>],
     pub exclusions: &'a [(usize, usize)],
+}
+
+pub fn validate_structure<'source, Names: DefinitionNames<'source>>(
+    definitions: &'source [(String, Expr)],
+    query: &'source Expr,
+    names: &mut Names,
+) -> Result<(), StructureError<'source>> {
+    source_structure::check(definitions, query, names)
 }
 
 fn sort_arguments(values: &[Option<usize>], window: Window) -> Option<Vec<Option<usize>>> {

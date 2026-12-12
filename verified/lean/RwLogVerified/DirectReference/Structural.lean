@@ -16,7 +16,7 @@ theorem replace_top_spec (before : machine.Reference) (old new : machine.Frame)
   intro after ⟨written, exactState⟩
   exact ⟨by simpa [top, List.set_append_right] using written, exactState⟩
 
-private theorem get_vec {α : Type} (values : alloc.vec.Vec α) (i : Usize) :
+theorem get_vec {α : Type} (values : alloc.vec.Vec α) (i : Usize) :
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice α) (alloc.vec.Vec.deref values) i =
       .ok values.val[i.val]? := by
   let items := alloc.vec.Vec.deref values

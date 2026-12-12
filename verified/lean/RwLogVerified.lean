@@ -1,8 +1,15 @@
 import AxiomAudit
 import RwLogVerified.Arena
 import RwLogVerified.CheckedFusion
+import RwLogVerified.DirectReference.CrossRun
+import RwLogVerified.DirectReference.CrossWork
+import RwLogVerified.DirectReference.GuardCursor
+import RwLogVerified.DirectReference.Leaf
 import RwLogVerified.DirectReference.Normalization
+import RwLogVerified.DirectReference.ObserveRound
 import RwLogVerified.DirectReference.ReadDriver
+import RwLogVerified.DirectReference.ReadExecution
+import RwLogVerified.DirectReference.ReadBank
 import RwLogVerified.DirectReference.ReadFamily
 import RwLogVerified.Gate
 import RwLogVerified.DirectTerm.Termination
@@ -124,3 +131,18 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.source_call_body' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.source_call_body
+
+/-- info: 'RwLogVerified.Gate.startup_well_formed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.startup_well_formed
+
+/-- info: 'RwLogVerified.DirectReference.complete_guard_ranges' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.complete_guard_ranges
+
+/-- info: 'RwLogVerified.DirectReference.finish_emitting' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.finish_emitting
+
+/-- info: 'RwLogVerified.DirectReference.observe_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.observe_pinned_round
+
+/-- info: 'RwLogVerified.Gate.startup_checked_well_formed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.startup_checked_well_formed

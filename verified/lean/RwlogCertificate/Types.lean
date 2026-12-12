@@ -20,6 +20,14 @@ set_option maxRecDepth 2048
 
 namespace rwlog_certificate
 
+/-- [rwlog_graph::lowering::Stack]
+    Source: 'graph/src/lowering.rs', lines 26:0-26:26
+    Name pattern: [rwlog_graph::lowering::Stack] -/
+@[rust_type "rwlog_graph::lowering::Stack"]
+structure rwlog_graph.lowering.Stack (T : Type _) where
+  slots : alloc.vec.Vec (Option T)
+  used : Std.Usize
+
 /-- [rwlog_graph::source::SourceTerm]
     Source: 'graph/src/source.rs', lines 4:0-4:19
     Name pattern: [rwlog_graph::source::SourceTerm]
@@ -83,6 +91,26 @@ structure rwlog_graph.source.SourceSortDef where
 structure rwlog_graph.source.SourceProgram where
   defs : alloc.vec.Vec (String × rwlog_graph.source.Expr)
   sorts : alloc.vec.Vec (String × rwlog_graph.source.SourceSortDef)
+
+/-- Trait declaration: [rwlog_graph::source_structure::DefinitionNames]
+    Source: 'graph/src/source_structure.rs', lines 9:0-9:34
+    Name pattern: [rwlog_graph::source_structure::DefinitionNames]
+    Visibility: public -/
+@[rust_trait "rwlog_graph::source_structure::DefinitionNames"]
+structure rwlog_graph.source_structure.DefinitionNames (Self : Type _) where
+  insert : Self → String → Result (Bool × Self)
+  contains : Self → String → Result Bool
+
+/-- [rwlog_graph::source_structure::StructureError]
+    Source: 'graph/src/source_structure.rs', lines 14:0-14:32
+    Name pattern: [rwlog_graph::source_structure::StructureError]
+    Visibility: public -/
+@[discriminant isize, rust_type
+  "rwlog_graph::source_structure::StructureError"]
+inductive rwlog_graph.source_structure.StructureError where
+| DuplicateDefinition : String → rwlog_graph.source_structure.StructureError
+| UndefinedCall : String → rwlog_graph.source_structure.StructureError
+| NonFirstOrderSpan : rwlog_graph.source_structure.StructureError
 
 /-- [rwlog_sorts::sort_input::SortDef]
     Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
@@ -199,7 +227,7 @@ structure rwlog_term.direct.Unifier where
   state : rwlog_term.direct.Kernel
 
 /-- [rwlog_certificate::gate::Status]
-    Source: 'certificate/src/gate.rs', lines 10:0-14:1
+    Source: 'certificate/src/gate.rs', lines 11:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.Status where
@@ -208,7 +236,7 @@ inductive gate.Status where
 | Malformed : gate.Status
 
 /-- [rwlog_certificate::gate::Advance]
-    Source: 'certificate/src/gate.rs', lines 17:0-23:1
+    Source: 'certificate/src/gate.rs', lines 18:0-24:1
     Visibility: public -/
 structure gate.Advance where
   status : gate.Status
@@ -424,7 +452,7 @@ structure machine.Reference where
   phase : machine.Phase
 
 /-- [rwlog_certificate::gate::Query]
-    Source: 'certificate/src/gate.rs', lines 25:0-30:1
+    Source: 'certificate/src/gate.rs', lines 26:0-31:1
     Visibility: public -/
 structure gate.Query where
   reference : machine.Reference
@@ -461,7 +489,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 33:0-42:1
+    Source: 'certificate/src/gate.rs', lines 34:0-43:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
