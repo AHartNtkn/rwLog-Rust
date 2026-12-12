@@ -48,7 +48,13 @@ With Nix flakes available, run the extraction checks from the repository root.
 ```sh
 source verified/versions.env
 flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
-nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
+nix shell --impure --expr "import ./verified/aeneas.nix \"$flake\"" \
+  -c verified/extract-runtime.sh --check
 ```
 
 Pass a kernel name such as `graph` after `--check` to check only that extraction.
+
+The Nix expression builds the pinned translator with a Lean code generation
+fix so an extracted trait implementation binds generic parameters the same
+way as the trait declaration. The build uses the pinned Charon and preserves
+generated Lean files verbatim.

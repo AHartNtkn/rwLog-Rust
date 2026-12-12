@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=versions.env
 . "$here/versions.env"
 
-kernels=(term graph answers agenda sorts native-graph validation)
+kernels=(term graph answers agenda sorts native-graph native-answers validation)
 check=0
 if [[ "${1:-}" == --check ]]; then
   check=1
@@ -57,6 +57,11 @@ extract() {
     charon_flags+=(--sysroot default --include rwlog_sorts::sort_input::SortDef
       --include rwlog_term::view::Node --opaque rwlog_graph::native_storage)
     aeneas_flags+=(-namespace rwlog_native_graph -abort-on-error)
+  elif [[ "$namespace" == RwlogNativeAnswers ]]; then
+    model="$scratch/rwlog_native_answers.llbc"
+    generated_dir="$scratch/native-answers"
+    charon_flags+=(--sysroot default --include rwlog_graph --include rwlog_term)
+    aeneas_flags+=(-namespace rwlog_native_answers -abort-on-error)
   elif [[ "$namespace" == RwlogValidation ]]; then
     model="$scratch/rwlog_validation.llbc"
     generated_dir="$scratch/validation"
@@ -70,21 +75,21 @@ extract() {
       --include 'alloc::vec::{core::default::Default for alloc::vec::Vec}::default'
       --include 'core::option::{core::default::Default for core::option::Option}::default')
   fi
-  if [[ "$package" == answers ]]; then
+  if [[ "$namespace" == RwlogAnswers ]]; then
     roots+=(--include rwlog_term::view::Head --include rwlog_term::view::Hop)
   fi
   mkdir "$generated_dir"
   (
     cd "$here/runtime/$package"
     export CARGO_TARGET_DIR="$scratch/target"
-    if [[ "$namespace" == RwlogNativeGraph ]]; then
-      export CARGO_TARGET_DIR="$scratch/native-graph-target"
+    if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers ]]; then
+      export CARGO_TARGET_DIR="$scratch/$namespace-target"
     fi
     charon cargo --preset=aeneas --dest-file "$model" "${charon_flags[@]}" "${roots[@]}" -- --locked --lib
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar "${aeneas_flags[@]}"
 
-  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogValidation ]]; then
+  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogValidation ]]; then
     mkdir -p "$destination"
     for name in Types.lean Funs.lean; do
       if [[ "$check" == 1 ]]; then
@@ -119,7 +124,7 @@ for kernel in "${kernels[@]}"; do
       cut_scope::link cut_scope::prepare_ports \
       activation::activation_at activation::prepare activation::install activation::service_activation \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
-    answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::local_slot readback::service readback::service_row slots::prepare solve::step solve::service_job assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;
+    answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::local_slot readback::service readback::service_row slots::prepare solve::step solve::service_job assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::consume_active delivery::wake_reader delivery::consume_reader delivery::close_notice delivery::service_close_readers delivery::seal_active \
       queue::schedule queue::offer queue::pulse checked_lifecycle \
@@ -139,6 +144,9 @@ for kernel in "${kernels[@]}"; do
       arena::Arena::new arena::Arena::nodes arena::Arena::intern arena::Arena::intern_symbol arena::Arena::scope_width \
       arena::Arena::symbol arena::Arena::symbol_id arena::Arena::contains_symbol arena::Arena::symbol_count \
       adapter::compile_with_storage ;;
+    native-answers) extract answers RwlogNativeAnswers AnswerJob::start_equation AnswerJob::start_domain \
+      AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
+      Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;
     validation) extract engine RwlogValidation validation::prepare_sorts_on validation::validate_structure_on \
       '{core::default::Default for rwlog::validation::GroundStates}::default' \
       '{core::convert::From for rwlog::validation::ConstraintError}::from' \

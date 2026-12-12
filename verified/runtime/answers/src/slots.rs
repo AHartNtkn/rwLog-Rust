@@ -10,7 +10,7 @@ pub(crate) struct CheckedSlots;
 
 impl<T> AllocateSlot<T> for CheckedSlots {
     fn push_empty(slots: &mut Vec<Option<T>>) -> Result<(), AnswerError> {
-        crate::push(slots, None)
+        crate::append_checked(slots, None)
     }
 }
 

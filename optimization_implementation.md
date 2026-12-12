@@ -21,6 +21,8 @@ operations. The concrete entry-point theorem and ACASE01 are open.
 Extraction retains Aeneas's output verbatim. The Lean build qualifies
 the pinned backend's discriminant instance names so independent modules
 can import the same Rust enums without name collisions.
+The Aeneas build also preserves the generic binders declared by Rust traits
+when it emits their Lean dictionaries.
 
 The engine now advances and dispatches directly on `Engine` fields,
 including ticket offers, retirement, root completion, activation, answer
@@ -30,16 +32,18 @@ queues. The production instance uses `HashMap` and `VecDeque`.
 | Live Rust source outside the checked-in end-to-end model | Work still outside that model |
 | --- | --- |
 | `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
-| `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `ComponentRequests`, `ComponentAgenda`, `ActivationSink`, `ActivationHost`, `RegisteredRead`, `ArrivalSink`, `PairSink`, `RelaySink`, and `PublicationHost` implementations. |
+| `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `RegisteredRead`, `ArrivalSink`, `PairSink`, and `RelaySink` implementations. |
 | `engine/src/validation.rs` | `RwlogValidation` extracts source validation, sort preparation and ground constraint evaluation through the production generic functions. The entry-point links still need to connect the native container instances and the compiler's actual sort data to those functions. |
 | `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
 | `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
-| `answers/src/lib.rs` | `AnswerJob`, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer construction and observation, and concrete `ReadStore`, `RowSink`, `OrderedLocals`, `LocalCollector`, and `DraftSolver` implementations. |
+| `answers/src/lib.rs` | `RwlogNativeAnswers` extracts the concrete `AnswerJob` constructors and step, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer lookup and restriction, and their production trait implementations. The answer model still needs linking to the extracted query and the row denotation. |
 | `graph/src/arena.rs` | `RwlogNativeGraph` extracts construction, node and symbol interning, node and name access, and the concrete `SymbolSink` implementation. Its result still needs linking to the extracted query. |
 | `graph/src/plan.rs` | `RwlogNativeGraph` extracts `Plan::compile`, its concrete compiler adapter and `Storage` implementation, activation and pair address lookups, and the completion-layer operations. Its result still needs linking to the extracted query. |
+| `graph/src/native_storage.rs` | The graph compiler's external adapters are the concrete `Index` methods over `HashMap` (construction, capacity, length, lookup, insertion, and entry), `SharedName` over `Arc<str>` and its `Borrow<str>` implementation, and the string and box primitives `text_view`, `empty_text`, and `unbox`. `RwlogNativeGraph` supplies their Lean models. |
 | `graph/src/constructors.rs`, `graph/src/cut_scope.rs`, `graph/src/demand.rs` | Concrete pair indexing and constructor analysis, call dependency construction and cycle detection, and ground-key adapters. |
 | `agenda/src/publication.rs`, `agenda/src/component_request.rs`, `agenda/src/queue.rs`, `agenda/src/registry.rs` | Concrete row-index storage, key advance and publication, waiting-root and FIFO storage, and demand-directory operations. The generated models cover the corresponding generic queue and registry operations. |
-| `answers/src/slots.rs`, `sorts/src/grouping.rs`, `sorts/src/filter.rs`, `term/src/unify.rs`, `term/src/view.rs` | The native empty-slot and unification constructors, sort group and filter storage, occurs memo operations, and the native view helper. The shared unification, sort reduction and readback operations have focused extracted models. |
+| `answers/src/slots.rs`, `term/src/unify.rs`, `term/src/view.rs` | `RwlogNativeAnswers` includes the production slot allocator, unification, occurs memo, and scoped view operations reached by the answer job. The term operations used directly by the query still need linking. |
+| `sorts/src/grouping.rs`, `sorts/src/filter.rs` | The native sort group and filter storage still need linking to the concrete row reducer and query. |
 
 The intended trusted computing base for Rust adapters is limited to
 standard-library operations and their Lean laws. The current storage
@@ -47,7 +51,10 @@ adapters are `DemandMap` for `HashMap`, `Fifo`, `WaitingRoots` and
 `EngineQueue` for `VecDeque`, `NodeIndex` and `SymbolIndex` for
 `HashMap`, `OccursMemo` for `BTreeSet`, `AlphaIndex` for `HashMap`,
 `ConstraintIndex` for `HashSet`, and `Reserve` for checked vector
-capacity. Shared row and symbol handles use `Arc`. The native graph model supplies
+capacity. Shared row and symbol handles use `Arc`. The native answer model
+supplies Lean models for `Arc`, `HashMap`, `HashSet`, `BTreeSet`,
+`BinaryHeap`, and vector primitives. Its reserve operations abstract allocator
+availability as an explicit standard library assumption. The native graph model supplies
 concrete Lean values for the `native_storage.rs` map, shared string,
 and box-move operations. These abstractions erase allocator behavior,
 capacity and reference counts. Sort preparation,

@@ -45,7 +45,7 @@ impl assemble::Reserve for CheckedReserve {
     }
 }
 
-fn push<T>(out: &mut Vec<T>, item: T) -> Result<(), AnswerError> {
+fn append_checked<T>(out: &mut Vec<T>, item: T) -> Result<(), AnswerError> {
     assemble::push::<T, CheckedReserve>(out, item)
 }
 
@@ -124,33 +124,47 @@ fn reify_variable(
     intern_checked(arena, Node::Var(local))
 }
 
-struct ArenaReadStore<'a> {
-    scope: &'a Scope,
-    nodes: &'a mut HashMap<View, TermId>,
-    variables: &'a mut HashMap<usize, usize>,
-    arena: &'a mut Arena,
+struct ArenaReadStore {
+    scope: Scope,
+    nodes: HashMap<View, TermId>,
+    variables: HashMap<usize, usize>,
+    arena: Arena,
 }
 
-impl readback::ReadStore<View> for ArenaReadStore<'_> {
+impl ArenaReadStore {
+    fn remember_resolved(
+        &mut self,
+        original: View,
+        resolved: View,
+        term: TermId,
+    ) -> Result<(), AnswerError> {
+        if original.term != resolved.term || original.offset != resolved.offset {
+            insert(&mut self.nodes, resolved, term)?;
+        }
+        insert(&mut self.nodes, original, term)
+    }
+}
+
+impl readback::ReadStore<View> for ArenaReadStore {
     fn lookup(&self, key: View) -> Option<usize> {
         self.nodes.get(&key).copied()
     }
 
     fn inspect(&self, key: View) -> Result<readback::Root<View>, AnswerError> {
-        Ok(readback::root_from_hop(self.scope.hop(self.arena, key)?))
+        Ok(readback::root_from_hop(self.scope.hop(&self.arena, key)?))
     }
 
     fn remember(&mut self, key: View, value: usize) -> Result<(), AnswerError> {
-        insert(self.nodes, key, value)
+        insert(&mut self.nodes, key, value)
     }
 
     fn variable(&mut self, original: View, cursor: View, slot: usize) -> Result<(), AnswerError> {
-        let local = reify_variable(self.variables, slot, self.arena)?;
-        readback::save(self, original, cursor, local)
+        let local = reify_variable(&mut self.variables, slot, &mut self.arena)?;
+        self.remember_resolved(original, cursor, local)
     }
 
     fn symbol(&mut self, original: View, cursor: View) -> Result<(), AnswerError> {
-        readback::save(self, original, cursor, cursor.term)
+        self.remember_resolved(original, cursor, cursor.term)
     }
 
     fn application(
@@ -160,45 +174,40 @@ impl readback::ReadStore<View> for ArenaReadStore<'_> {
         left: usize,
         right: usize,
     ) -> Result<(), AnswerError> {
-        let term = intern_checked(self.arena, Node::App(left, right))?;
-        readback::save(self, original, cursor, term)
+        let term = intern_checked(&mut self.arena, Node::App(left, right))?;
+        self.remember_resolved(original, cursor, term)
     }
 
     fn push(
         stack: &mut Vec<readback::Frame<View>>,
         frame: readback::Frame<View>,
     ) -> Result<(), AnswerError> {
-        push(stack, frame)
+        append_checked(stack, frame)
     }
 }
 
 /// Read back the shared resolved DAG. The continuation stores both the
 /// pending child visits and the current hop through a variable binding.
 struct Reifier {
-    scope: Scope,
-    nodes: HashMap<View, TermId>,
-    variables: HashMap<usize, usize>,
+    store: ArenaReadStore,
     pending: Vec<readback::Frame<View>>,
 }
 
 impl Reifier {
     fn new(scope: Scope) -> Self {
         Self {
-            scope,
-            nodes: HashMap::new(),
-            variables: HashMap::new(),
+            store: ArenaReadStore {
+                scope,
+                nodes: HashMap::new(),
+                variables: HashMap::new(),
+                arena: Arena::new(),
+            },
             pending: Vec::new(),
         }
     }
 
-    fn step(&mut self, root: View, arena: &mut Arena) -> Result<Option<TermId>, AnswerError> {
-        let mut store = ArenaReadStore {
-            scope: &self.scope,
-            nodes: &mut self.nodes,
-            variables: &mut self.variables,
-            arena,
-        };
-        readback::service(&mut self.pending, &mut store, root)
+    fn step(&mut self, root: View) -> Result<Option<TermId>, AnswerError> {
+        readback::service(&mut self.pending, &mut self.store, root)
     }
 }
 
@@ -231,38 +240,35 @@ impl Draft {
 struct Readback {
     terms: Terms,
     cursor: readback::RowCursor,
+    output: OutputRow,
+}
+
+struct OutputRow {
     seen: HashSet<TermId>,
     reifier: Reifier,
     row: Answer,
 }
 
-struct OutputRow<'a> {
-    seen: &'a mut HashSet<TermId>,
-    reifier: &'a mut Reifier,
-    row: &'a mut Answer,
-    arena: &'a mut Arena,
-}
-
-impl readback::RowSink<View, Answer> for OutputRow<'_> {
+impl readback::RowSink<View, Answer> for OutputRow {
     fn reify(&mut self, root: View) -> Result<Option<TermId>, AnswerError> {
-        self.reifier.step(root, self.arena)
+        self.reifier.step(root)
     }
 
     fn column(&mut self, slot: usize, value: TermId) -> Result<(), AnswerError> {
         assemble::write_column::<CheckedReserve>(
-            self.row,
+            &mut self.row,
             slot,
             value,
-            self.reifier.variables.len(),
+            self.reifier.store.variables.len(),
         )
     }
 
     fn constraint(&mut self, value: TermId) -> Result<(), AnswerError> {
-        assemble::write_constraint::<CheckedReserve, _>(self.row, self.seen, value)
+        assemble::write_constraint::<CheckedReserve, _>(&mut self.row, &mut self.seen, value)
     }
 
     fn finish(&mut self) -> Answer {
-        assemble::finish_row(self.row, self.reifier.variables.len())
+        assemble::finish_row(&mut self.row, self.reifier.store.variables.len())
     }
 }
 
@@ -271,25 +277,26 @@ impl Readback {
         Self {
             terms,
             cursor: readback::RowCursor::default(),
-            seen: HashSet::new(),
-            reifier: Reifier::new(scope),
-            row: Answer::unit(),
+            output: OutputRow {
+                seen: HashSet::new(),
+                reifier: Reifier::new(scope),
+                row: Answer::unit(),
+            },
         }
     }
 
     fn step(&mut self, arena: &mut Arena) -> Result<Option<Answer>, AnswerError> {
-        let mut output = OutputRow {
-            seen: &mut self.seen,
-            reifier: &mut self.reifier,
-            row: &mut self.row,
-            arena,
-        };
-        readback::service_row(
-            &mut output,
+        // Keep the arena owned by the row sink during the call and restore it
+        // before returning either progress or an error.
+        std::mem::swap(arena, &mut self.output.reifier.store.arena);
+        let outcome = readback::service_row(
+            &mut self.output,
             &self.terms.columns,
             &self.terms.constraints,
             &mut self.cursor,
-        )
+        );
+        std::mem::swap(arena, &mut self.output.reifier.store.arena);
+        outcome
     }
 }
 
@@ -484,9 +491,7 @@ impl Select {
 type Registers = (Draft, Bindings);
 type Matching = (Terms, Unification);
 
-struct SolveArena<'a>(&'a mut Arena);
-
-impl DraftSolver<Registers, Matching, Readback, Answer> for SolveArena<'_> {
+impl DraftSolver<Registers, Matching, Readback, Answer> for Arena {
     fn allocate(&mut self, (draft, bindings): &mut Registers) -> Result<bool, AnswerError> {
         slots::prepare::<View, slots::CheckedSlots>(bindings, draft.width)
     }
@@ -500,7 +505,7 @@ impl DraftSolver<Registers, Matching, Readback, Answer> for SolveArena<'_> {
         (_, matching): &mut Matching,
         mut credits: usize,
     ) -> Result<MatchProgress, AnswerError> {
-        match matching.resume(self.0.nodes(), &mut credits) {
+        match matching.resume(self.nodes(), &mut credits) {
             Status::Solved => Ok(MatchProgress::Solved),
             Status::NoSolution => Ok(MatchProgress::Impossible),
             Status::Paused => Ok(MatchProgress::Pending),
@@ -514,7 +519,7 @@ impl DraftSolver<Registers, Matching, Readback, Answer> for SolveArena<'_> {
     }
 
     fn read_step(&mut self, job: &mut Readback) -> Result<Option<Answer>, AnswerError> {
-        job.step(self.0)
+        job.step(self)
     }
 }
 
@@ -532,17 +537,19 @@ pub type JobStep = JobProgress<AnswerJob, Answer>;
 
 impl AnswerJob {
     pub fn start_equation(left: TermId, right: TermId) -> Self {
+        let mut pending = Vec::new();
+        pending.push(right);
+        pending.push(left);
         Self {
-            phase: Phase::Template(Template::new(
-                Primitive::Equation(left, right),
-                vec![right, left],
-            )),
+            phase: Phase::Template(Template::new(Primitive::Equation(left, right), pending)),
         }
     }
 
     pub fn start_domain(term: TermId) -> Self {
+        let mut pending = Vec::new();
+        pending.push(term);
         Self {
-            phase: Phase::Template(Template::new(Primitive::Domain(term), vec![term])),
+            phase: Phase::Template(Template::new(Primitive::Domain(term), pending)),
         }
     }
 
@@ -583,7 +590,7 @@ impl AnswerJob {
         let phase = match self.phase {
             Phase::Template(template) => template.step(arena)?,
             Phase::Select(select) => select.step()?,
-            Phase::Solve(working) => match solve::step(&mut SolveArena(arena), working)? {
+            Phase::Solve(working) => match solve::step(arena, working)? {
                 SolveStep::Pending(next) => Phase::Solve(next),
                 SolveStep::Ready(answer) => return Ok(JobStep::Ready(answer)),
             },

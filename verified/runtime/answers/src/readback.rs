@@ -85,19 +85,6 @@ pub(crate) trait ReadStore<K> {
     fn push(stack: &mut Vec<Frame<K>>, frame: Frame<K>) -> Result<(), AnswerError>;
 }
 
-/// Cache the resolved handle under both views along the same binding path.
-pub(crate) fn save<Store: ReadStore<View>>(
-    store: &mut Store,
-    original: View,
-    resolved: View,
-    term: usize,
-) -> Result<(), AnswerError> {
-    if original.term != resolved.term || original.offset != resolved.offset {
-        store.remember(resolved, term)?;
-    }
-    store.remember(original, term)
-}
-
 fn take_last<K: Copy>(stack: &mut Vec<Frame<K>>) -> Option<Frame<K>> {
     if stack.is_empty() {
         return None;

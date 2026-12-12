@@ -83,13 +83,13 @@ structure assemble.OrderedLocals (Self : Type _) where
   next_local : Self → Result ((Option (Std.Usize × Std.Usize)) × Self)
 
 /-- [rwlog_answers::Terms]
-    Source: 'answers/src/lib.rs', lines 206:0-209:1 -/
+    Source: 'answers/src/lib.rs', lines 215:0-218:1 -/
 structure Terms where
   columns : alloc.vec.Vec (Std.Usize × rwlog_term.view.View)
   constraints : alloc.vec.Vec rwlog_term.view.View
 
 /-- [rwlog_answers::Draft]
-    Source: 'answers/src/lib.rs', lines 212:0-216:1 -/
+    Source: 'answers/src/lib.rs', lines 221:0-225:1 -/
 structure Draft where
   width : Std.Usize
   terms : Terms
@@ -188,27 +188,27 @@ structure readback.ReadStore (Self : Type _) (K : Type _) where
     K)))
 
 /-- [rwlog_answers::readback::RowCursor]
-    Source: 'answers/src/readback.rs', lines 204:0-207:1 -/
+    Source: 'answers/src/readback.rs', lines 191:0-194:1 -/
 structure readback.RowCursor where
   column : Std.Usize
   constraint : Std.Usize
 
 /-- [rwlog_answers::readback::Destination]
-    Source: 'answers/src/readback.rs', lines 209:0-212:1 -/
+    Source: 'answers/src/readback.rs', lines 196:0-199:1 -/
 @[discriminant isize]
 inductive readback.Destination where
 | Column : Std.Usize → readback.Destination
 | Constraint : readback.Destination
 
 /-- [rwlog_answers::readback::RowItem]
-    Source: 'answers/src/readback.rs', lines 214:0-218:1 -/
+    Source: 'answers/src/readback.rs', lines 201:0-205:1 -/
 structure readback.RowItem (K : Type _) where
   root : K
   destination : readback.Destination
   after : readback.RowCursor
 
 /-- Trait declaration: [rwlog_answers::readback::RowSink]
-    Source: 'answers/src/readback.rs', lines 220:0-225:1 -/
+    Source: 'answers/src/readback.rs', lines 207:0-212:1 -/
 structure readback.RowSink (Self : Type _) (K : Type _) (Row : Type _) where
   reify : Self → K → Result ((core.result.Result (Option Std.Usize)
     AnswerError) × Self)

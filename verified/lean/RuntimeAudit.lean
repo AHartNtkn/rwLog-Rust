@@ -1,7 +1,26 @@
 import RwLogVerified
+import RwlogNativeAnswers.JobStart
+import RwlogNativeAnswers.JobStep
+import RwlogNativeAnswers.Readback
+import RwlogNativeAnswers.StorageLaw
 import RwlogNativeGraph.Laws
 import RwlogNativeGraph.StorageLaw
 import RwlogValidation.Funs
+
+/-- info: 'rwlog_native_answers.AnswerJob.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.step
+
+/-- info: 'rwlog_native_answers.AnswerJob.start_equation_fields' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.start_equation_fields
+
+/-- info: 'rwlog_native_answers.AnswerJob.matcher_no_solution' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.matcher_no_solution
+
+/-- info: 'rwlog_native_answers.Readback.swap_result' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.Readback.swap_result
+
+/-- info: 'rwlog_native_answers.Answer.ground_restriction' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.Answer.ground_restriction
 
 /-- info: 'rwlog.validation.validate_structure_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog.validation.validate_structure_on
@@ -1304,9 +1323,6 @@ import RwlogValidation.Funs
 
 /-- info: 'RwLogVerified.RuntimeReadStore.inspect_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.inspect_bound
-
-/-- info: 'RwLogVerified.RuntimeReadStore.save_preserves_memo' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.save_preserves_memo
 
 /-- info: 'RwLogAnswers.PrimitiveDraft.domain_scope_adequate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.PrimitiveDraft.domain_scope_adequate

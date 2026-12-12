@@ -41,6 +41,9 @@ lean_lib RwlogValidation where
 lean_lib RwlogAnswers where
   globs := #[.submodules `RwlogAnswers]
 
+lean_lib RwlogNativeAnswers where
+  globs := #[.submodules `RwlogNativeAnswers]
+
 lean_lib RwLogAnswers where
   srcDir := "../runtime/answers/lean"
   globs := #[.submodules `RwLogAnswers]

@@ -37,4 +37,5 @@ jobs:
         run: |
           source verified/versions.env
           flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
-          nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
+          nix shell --impure --expr "import ./verified/aeneas.nix \"$flake\"" \
+            -c verified/extract-runtime.sh --check
