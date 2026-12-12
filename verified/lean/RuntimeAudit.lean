@@ -1038,6 +1038,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read
 
+/-- info: 'RwLogVerified.RuntimeKeyRestriction.restriction_arena' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKeyRestriction.restriction_arena
+
+/-- info: 'RwLogVerified.RuntimeKernel.Readout.PublicationOrigin.ready_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.Readout.PublicationOrigin.ready_meaning
+
+/-- info: 'RwLogVerified.RuntimeReductionMeaning.Readout.ready_some_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReductionMeaning.Readout.ready_some_exact
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
 

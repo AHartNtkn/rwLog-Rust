@@ -1,5 +1,7 @@
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationTrace
+import RwLogVerified.RuntimeKernelSolve
+import RwLogVerified.RuntimeReductionMeaning
 import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeQuery
@@ -15,10 +17,10 @@ open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect
 open RuntimePublication (ObservesRows Updated)
 open RuntimeProducer (ServiceView)
 open RuntimeRowArena (Captured decode meaning)
-open RwLogAnswers.JoinAssembly (NativeAnswer)
+open RwLogAnswers.JoinAssembly (NativeAnswer Reserves)
 open RwLogAnswers.ScopeAssembly (inputRow)
 open Runtime.Term (Node)
-open RuntimeDemand (Normal Identifies decodeBindings)
+open RuntimeDemand (Normal Identifies cells decodeBindings)
 open RuntimeMetadata (Grounds)
 
 structure TableRead where
@@ -579,6 +581,234 @@ def QueuedPublicationsSupported {Job ReductionState Key : Type} (plan : DecodedP
 
 end PublicationDispatch
 
+/-- A retained row reaches its destination through an installed choice
+reader or a producer backed by the destination's source relation. -/
+inductive RetainedRowRoute (plan : DecodedPlan) (M : Interp) (source target : Demand) : Prop where
+  | choiceLeft {right : Nat} :
+      plan.nodes[target.pc]? = some (.choice source.pc right) → source.key = target.key →
+      RetainedRowRoute plan M source target
+  | choiceRight {left : Nat} :
+      plan.nodes[target.pc]? = some (.choice left source.pc) → source.key = target.key →
+      RetainedRowRoute plan M source target
+  | replay : source.key = target.key → (∀ σ, BackingAt plan M target source.pc σ) →
+      RetainedRowRoute plan M source target
+
+theorem RetainedRowRoute.publication {plan : DecodedPlan} {M : Interp} {source target : Demand}
+    (route : RetainedRowRoute plan M source target) {before : Demand → Assignment → Prop}
+    {σ : Assignment} (observed : before source σ) : Publication plan M before target σ := by
+  have withKey (same : source.key = target.key) : before ⟨source.pc, target.key⟩ σ := by
+    cases source
+    simp_all
+  cases route with
+  | choiceLeft instruction same => exact .choiceLeft instruction (withKey same)
+  | choiceRight instruction same => exact .choiceRight instruction (withKey same)
+  | replay same backing => exact .replay (backing σ) (withKey same)
+
+section ProducerSemantics
+
+variable {S Job ReductionState Key Effect Error : Type}
+local notation "Work" => RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key
+
+variable {pump : queue.Pump S
+    (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key) Effect Error}
+  {physical : ServiceView S
+    (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key) Effect Error}
+  {pending : S → List (queue.Ticketed
+    (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key))}
+  {first allocated : S → U64} {rows : S → List NativeAnswer} {wellFormed failed closed : S → Prop} {invalid : Error}
+
+/-- Field projections and source authorizations used by publication
+producers. Solver ports describe the queued input and project the
+returned handles; the native kernel theorems establish their meaning. -/
+structure PublicationSources
+    (readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid)
+    (plan : S → DecodedPlan) (sorts : Sorts) (arena : S → Slice Node) (names : Nat → Sym)
+    (identify : Usize → GTerm) : Prop where
+  destination : ∀ before after (target : Usize) row, wellFormed before →
+    RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
+    RuntimePublicationTrace.Born readout before target row →
+    ∃ entry, (registryTables readout.rootDispatch before)[target.val]? = some entry
+  forwardRows : ∀ state (source : Usize), (readout.consume.read.rows state source).val =
+    (((registryTables readout.rootDispatch state)[source.val]?).map TableRead.rows).getD []
+  forwardRoute : ∀ before running source reader target row (sourceTable targetTable : TableRead),
+    wellFormed before → pump.offer before = .ok (.Ready (.Consume source reader), running) →
+    RuntimeConsume.ForwardedAt readout.consume.native readout.consume.read running source reader target row →
+    (registryTables readout.rootDispatch before)[source.val]? = some sourceTable →
+    (registryTables readout.rootDispatch before)[target.val]? = some targetTable →
+    RetainedRowRoute (plan before) sorts.interp (demandOf identify sourceTable) (demandOf identify targetTable)
+  copyRoute : ∀ before running (target source index limit : Usize) native (sourceTable targetTable : TableRead) row,
+    wellFormed before → pump.offer before = .ok (.Ready (.CopyCompletion target), running) →
+    readout.rootDispatch.phase running = some (.Copy source index limit) → index.val < limit.val →
+    (readout.rootDispatch.subscription.tables running).val[source.val]? = some native →
+    (readout.rootDispatch.subscription.rowsOf native)[index.val]? = some row →
+    (registryTables readout.rootDispatch before)[source.val]? = some sourceTable →
+    (registryTables readout.rootDispatch before)[target.val]? = some targetTable →
+    (demandOf identify sourceTable).key = (demandOf identify targetTable).key ∧
+    ∀ σ, BackingAt (plan before) sorts.interp (demandOf identify targetTable) sourceTable.demand.instruction.val σ
+  unitRow : ∀ before running key row, wellFormed before → readout.activation.unitRow running key row →
+    ∃ (Space : Type) (native : rwlog_answers.assemble.Reserve Space),
+      Reserves native ∧ rwlog_answers.assemble.restriction native key.first key.second = .ok (.Ok row) ∧
+      ∀ cell ∈ cells key, Runtime.Term.TermAt (arena before) names 0
+        ⟨cell.2, 0#usize⟩ ((identify cell.2).rename Empty.elim)
+  unitRoute : ∀ before running (target : Usize) resolved row (targetTable : TableRead),
+    wellFormed before →
+    pump.offer before = .ok (.Ready (match resolved with
+      | none => .Activate target
+      | some instruction => .ResumeActivation target instruction), running) →
+    readout.activation.PublicationOrigin running target resolved target row →
+    (registryTables readout.rootDispatch before)[target.val]? = some targetTable →
+    ∃ (source : Nat), (plan before).nodes[source]? = some .unit ∧
+      ∀ σ, BackingAt (plan before) sorts.interp (demandOf identify targetTable) source σ
+  unitDemand : ∀ state (target : Usize),
+    readout.activation.demandOf state target =
+      ((registryTables readout.rootDispatch state)[target.val]?).map TableRead.demand
+  kernel : ∀ before after running (target : Usize) (ticket : U64) job enforce row (entry : TableRead),
+    wellFormed before →
+    RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
+    pump.offer before = .ok (.Ready (.Kernel target ticket job enforce), running) →
+    (registryTables readout.rootDispatch before)[target.val]? = some entry →
+    ∃ (solver : RuntimeKernel.SolverReadout readout.kernel.host sorts.interp) (draft : RwLogAnswers.Draft),
+      RuntimeKernel.CapturedDraft solver running job draft ∧
+      (∀ stepped, readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
+        ∃ term, solver.model.decode (solver.state stepped) row =
+          RwLogAnswers.RowReadback.decodeRow term (RwLogAnswers.RowReadback.nativeRecorded row) ∧
+          ∀ handle, RuntimeRowArena.InRow row handle →
+            Runtime.Term.TermAt (arena stepped) names row.width.val ⟨handle, 0#usize⟩ (term handle)) ∧
+      (∀ stepped, readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
+        RwLogAnswers.PrefixAt (arena stepped) (arena after)) ∧
+      (∀ σ, draft.ValidInterp sorts.interp σ →
+        ∃ depth, Allowed (plan before) sorts.interp (demandOf identify entry) depth σ)
+  reduction : ∀ before running (target : Usize) job (entry : TableRead),
+    wellFormed before → pump.offer before = .ok (.Ready (.Reduce target job), running) →
+    (registryTables readout.rootDispatch before)[target.val]? = some entry →
+    ∃ (Buffer Poll PollError Index Decoder : Type)
+      (ports : RuntimeReductionMeaning.Ports Buffer Poll PollError Index Decoder)
+      (reducer : RuntimeReductionMeaning.Readout readout.reduction.host ports) (original : NativeAnswer),
+      reducer.arena running = arena before ∧ reducer.Represented sorts names running job.state original ∧
+      (∀ σ, meaning sorts.interp (arena before) names original σ →
+        ∃ depth, Allowed (plan before) sorts.interp (demandOf identify entry) depth σ)
+
+variable
+  {readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid}
+  {plan : S → DecodedPlan} {sorts : Sorts} {arena : S → Slice Node}
+  {names : Nat → Sym} {identify : Usize → GTerm}
+
+/-- Interpret a newly queued publication using the native work item that
+produced it and the previously supported rows or solver inputs. -/
+theorem PublicationSources.supported
+    (sources : PublicationSources readout plan sorts arena names identify) (writes : PublicationWrites readout)
+    {before after : S} {target : Usize} {row : NativeAnswer}
+    (ready : wellFormed before)
+    (step : RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state)
+      pending rows before after)
+    (born : RuntimePublicationTrace.Born readout before target row)
+    (captured : ∀ (place : Nat) (entry : TableRead),
+      (registryTables readout.rootDispatch before)[place]? = some entry →
+      ∀ saved ∈ entry.rows, Captured (arena before) names saved)
+    (prior : SnapshotSupported (plan := plan before) (M := sorts.interp)
+      (Observes sorts.interp names identify (arena before) (registryTables readout.rootDispatch before)))
+    (extension : RwLogAnswers.PrefixAt (arena before) (arena after))
+    (tape : (plan before).nodes.toList <+: (plan after).nodes.toList)
+    (keeps : ∀ (place : Usize) (entry : TableRead),
+      (registryTables readout.rootDispatch before)[place.val]? = some entry →
+      ∃ current, (registryTables readout.rootDispatch after)[place.val]? = some current ∧
+        current.demand = entry.demand) :
+    PublicationSupported (plan after) sorts.interp (arena after) names identify
+      (registryTables readout.rootDispatch after) target row := by
+  obtain ⟨old, oldAt⟩ := sources.destination before after target row ready step born
+  obtain ⟨current, currentAt, sameDemand⟩ := keeps target old oldAt
+  obtain ⟨head, running, _, offered, origin⟩ := born
+  obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
+  have frame : registryTables readout.rootDispatch running = registryTables readout.rootDispatch before := by
+    rw [installed]
+    exact writes.offer before updated next
+  let sound := fun state => ∀ σ, meaning sorts.interp (arena state) names row σ →
+    ∃ depth, Allowed (plan before) sorts.interp (demandOf identify old) depth σ
+  have carry (found : Captured (arena before) names row) (valid : sound before) :
+      Captured (arena after) names row ∧ sound after :=
+    ⟨found.retained extension, fun σ seen => valid σ ((meaning_stable extension found σ).mpr seen)⟩
+  have retained (source : Usize) (entry : TableRead)
+      (stored : (registryTables readout.rootDispatch before)[source.val]? = some entry)
+      (member : row ∈ entry.rows)
+      (route : RetainedRowRoute (plan before) sorts.interp (demandOf identify entry) (demandOf identify old)) :
+      Captured (arena after) names row ∧ sound after := by
+    apply carry (captured source.val entry stored row member)
+    intro σ seen
+    apply publication_supported prior
+    exact route.publication ⟨source.val, entry, stored, rfl, row, member, seen⟩
+  have unit {resolved : Option Usize}
+      (offered : pump.offer before = .ok (.Ready (match resolved with
+        | none => .Activate target
+        | some instruction => .ResumeActivation target instruction), running))
+      (origin : readout.activation.PublicationOrigin running target resolved target row) :
+      Captured (arena after) names row ∧ sound after := by
+    obtain ⟨source, selected, backed⟩ := sources.unitRoute before running target resolved row old ready offered origin oldAt
+    obtain ⟨_, demand, demandAt, _, built, _⟩ := origin
+    rw [sources.unitDemand, frame, oldAt] at demandAt
+    have same := Option.some.inj demandAt
+    obtain ⟨_, native, reserves, made, ground⟩ := sources.unitRow before running demand.key row ready built
+    obtain ⟨found, valid⟩ := RuntimeKeyRestriction.restriction_arena reserves made ground
+    apply carry found
+    intro σ seen
+    have key : DemandSemantics.Holds (demandOf identify old).key σ := by
+      simpa [demandOf, same] using (valid sorts.interp σ).mp seen
+    obtain ⟨depth, derived⟩ := backed σ 0 ⟨key, .unit selected⟩
+    exact ⟨depth, key, derived⟩
+  have payload : Captured (arena after) names row ∧ sound after := by
+    cases work : head.work <;> rw [work] at offered <;> simp only [RuntimePublicationTrace.Produced, work] at origin
+    case Activate owner =>
+      have same := origin.1
+      subst owner
+      exact unit (resolved := none) offered origin
+    case ResumeActivation owner instruction =>
+      have same := origin.1
+      subst owner
+      exact unit (resolved := some instruction) offered origin
+    case Kernel owner ticket job enforce =>
+      have same := origin.1
+      subst owner
+      obtain ⟨solver, draft, represents, readback, kept, valid⟩ :=
+        sources.kernel before after running target ticket job enforce row old ready step offered oldAt
+      obtain ⟨_, found, exactMeaning⟩ :=
+        RuntimeKernel.Readout.PublicationOrigin.ready_meaning origin solver represents arena names readback kept
+      exact ⟨found, fun σ seen => valid σ ((exactMeaning σ).mp seen)⟩
+    case Reduce owner job =>
+      obtain ⟨same, stepped, actual⟩ := origin
+      subst owner
+      obtain ⟨_, _, _, _, _, _, reducer, original, sameArena, represents, soundInput⟩ :=
+        sources.reduction before running target job old ready offered oldAt
+      have exactMeaning := reducer.ready_some_exact represents actual
+      rw [sameArena] at exactMeaning
+      exact carry exactMeaning.1 (fun σ seen => soundInput σ ((exactMeaning.2 σ).mp seen))
+    case Consume source reader =>
+      obtain ⟨index, rowAt, _⟩ := origin.retained
+      rw [sources.forwardRows, frame] at rowAt
+      cases stored : (registryTables readout.rootDispatch before)[source.val]? with
+      | none => simp [stored] at rowAt
+      | some entry =>
+        have member : row ∈ entry.rows := List.mem_of_getElem? (by simpa [stored] using rowAt)
+        exact retained source entry stored member
+          (sources.forwardRoute before running source reader target row entry old ready offered origin stored oldAt)
+    case CopyCompletion owner =>
+      obtain ⟨same, source, index, limit, native, phase, within, stored, selected⟩ := origin
+      subst owner
+      let entry : TableRead :=
+        ⟨readout.rootDispatch.subscription.demandOf native, readout.rootDispatch.subscription.rowsOf native⟩
+      have sourceAt : (registryTables readout.rootDispatch before)[source.val]? = some entry := by
+        rw [← frame]
+        simp [registryTables, List.getElem?_map, stored, entry]
+      obtain ⟨key, backed⟩ := sources.copyRoute before running target source index limit native entry old row
+        ready offered phase within stored selected sourceAt oldAt
+      exact retained source entry sourceAt (List.mem_of_getElem? selected) (.replay key backed)
+  refine ⟨current, currentAt, payload.1, ?_⟩
+  intro σ seen
+  obtain ⟨depth, key, derived⟩ := payload.2 σ seen
+  have named : demandOf identify current = demandOf identify old := by simp [demandOf, sameDemand]
+  rw [named]
+  exact ⟨depth, key, DecodedPlan.DerivesWithin.extend _ derived tape⟩
+
+end ProducerSemantics
+
 def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer) : RwLog.PRel :=
   {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts.interp nodes names) rows σ}
 
@@ -619,13 +849,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
       ∀ (target : Usize) (old : TableRead), (registryTables readout.rootDispatch before)[target.val]? = some old →
         ∃ current, (registryTables readout.rootDispatch after)[target.val]? = some current ∧ current.demand = old.demand)
-    (produced : ∀ before after table row, wellFormed before →
-      RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
-      SnapshotSupported (plan := plan before) (M := P.sorts.interp)
-        (Observes P.sorts.interp names identify (arena before) (registryTables readout.rootDispatch before)) →
-      RuntimePublicationTrace.Born readout before table row →
-      PublicationSupported (plan after) P.sorts.interp (arena after) names identify
-        (registryTables readout.rootDispatch after) table row)
+    (sources : PublicationSources readout plan P.sorts arena names identify)
     (settleAtSeal : ∀ before after,
       RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
       ¬ closed before → closed after → ¬ failed after →
@@ -755,7 +979,8 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         rcases origin with old | ⟨olderTicket, olderRow, sameRow, reused⟩ | born
         · exact carry (priorQueue ticket target held old)
         · exact carry (sameRow ▸ priorQueue olderTicket target olderRow reused)
-        · exact produced before after target held.row pulse.1.1 pulse.2 priorSound born
+        · exact sources.supported publicationWrites pulse.1.1 pulse.2 born
+            (captured before pulse.1.1) priorSound arenaGrew tapeGrew (preservesDemands before after pulse.2)
   have sourceAfterRun {n : Nat} {entry tail : State} (path : RuntimeAdvance.Runs offered n entry tail)
       (compiled : (plan entry).SourceAt P query) : (plan tail).SourceAt P query := by
     induction path with

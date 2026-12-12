@@ -27,6 +27,7 @@ import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeJoinService
 import RwLogVerified.RuntimeKernel
+import RwLogVerified.RuntimeKernelSolve
 import RwLogVerified.RuntimePair
 import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimeLayerFinite
@@ -42,6 +43,7 @@ import RwLogVerified.RuntimePublicationKey
 import RwLogVerified.RuntimePublicationTrace
 import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeReduction
+import RwLogVerified.RuntimeReductionMeaning
 import RwLogVerified.RuntimeReadStore
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeRoutes

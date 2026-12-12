@@ -390,8 +390,16 @@ contracts, including preservation of reference termination. General
 constraint projection, mixed answer families, specialized solver dispatch,
 and the other optimization requirements remain open.
 
-`RuntimeSnapshot.advance_root_report` uses those native dispatch receipts to carry support for all registered
-tables across each credit pump call, even when completion work extends
-the compiled tape mid-call. Old derivations keep their instruction
-addresses, and each publication is checked against the plan at that
-dispatch.
+`RuntimeSnapshot.advance_root_report` carries support for registered rows
+and queued publications across each credit pump call. For a new
+publication, it uses the exact work item identified at dispatch.
+Activation constructs the selected unit's ground restriction. Forwarding
+and completion copying reuse the source table's retained row. The solve
+and reduction proofs interpret the actual returned row from the captured
+job input. Those derivations keep their instruction addresses when
+completion appends to the compiled tape.
+
+The publication proof still takes the physical host projections, the
+source justification of installed routes and queued solver inputs, and
+the captured reduction invariants as premises. The report theorem also
+requires source coverage at root seal.

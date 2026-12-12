@@ -1,5 +1,6 @@
 import RwLogAnswers.ScopeAssembly
 import RwLogVerified.RuntimeDemandDecoding
+import RwLogVerified.RuntimeRowArena
 
 /-! The scheduler constructs a width-zero restriction from the ground key
 and feeds it to the same join assembler used by relational conjunction. -/
@@ -105,6 +106,40 @@ theorem restriction_den {row : NativeAnswer} {key : Key} (checked : RestrictionA
     exact (ground cell inKey σ).trans
       (keyed _ (List.mem_map.mpr ⟨cell, inKey, rfl⟩)).symm
   · simp [inputRow, checked.2.2.2, RwLogAnswers.ConstraintsAtInterp]
+
+open Runtime.Term (Node TermAt)
+open RuntimeRowArena (Captured decode decode_eq meaning)
+
+/-- The native width-zero row retains its ground key handles. Their reads
+in the same arena give exactly the assignments allowed by the key. -/
+theorem restriction_arena {Space : Type} {native : assemble.Reserve Space}
+    (reserves : Reserves native) {key : Key} {row : NativeAnswer}
+    {nodes : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    (made : assemble.restriction native key.first key.second = .ok (.Ok row))
+    (ground : ∀ cell ∈ cells key,
+      TermAt nodes names 0 ⟨cell.2, 0#usize⟩ ((identify cell.2).rename Empty.elim)) :
+    Captured nodes names row ∧ ∀ (M : Interp) (σ : Optimized.Assignment),
+      meaning M nodes names row σ ↔ Holds (decodeBindings identify key) σ := by
+  have built := restriction_spec native reserves key.first key.second
+  rw [made, WP.spec_ok] at built
+  have shape : RestrictionAt (cells key) row := built row rfl
+  have width : row.width.val = 0 := by simp [shape.1]
+  constructor
+  · intro handle recorded
+    rcases recorded with ⟨slot, present⟩ | guard
+    · have inKey : (slot, handle) ∈ cells key := by rwa [shape.2.2.1] at present
+      refine ⟨(identify handle).rename Empty.elim, ?_⟩
+      rw [width]
+      exact ground (slot, handle) inKey
+    · simp [shape.2.2.2] at guard
+  · intro M σ
+    apply restriction_den shape M (decode nodes names row.width.val) identify _ σ
+    intro cell present witness
+    rw [width, decode_eq (view := localView cell.2) (ground cell present), RwLog.rename_bind]
+    have noVariables : witness ∘ (Empty.elim : Empty → Nat) = Term.var := by
+      funext impossible
+      exact impossible.elim
+    rw [noVariables, Term.bind_var_id]
 
 private theorem contains_ground_spec (items : Slice Cell) (required : Option Cell) (index : Option Usize) :
     columns.contains_ground items (required, index) ⦃ accepted =>
