@@ -4569,15 +4569,15 @@ def ground.guard
     | _ => ok none
 
 /-- [rwlog_certificate::ground::guards_hold]: loop body 0:
-    Source: 'certificate/src/ground.rs', lines 90:4-99:1 -/
+    Source: 'certificate/src/ground.rs', lines 91:4-104:1 -/
 @[rust_loop_body]
 def ground.guards_hold_loop.body
   (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
   (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
   (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
   (s : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef)) (i1 : Std.Usize)
-  (index : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Bool))
+  (index : Std.Usize) (unresolved : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) (Option Bool))
   := do
   if index < i1
   then
@@ -4598,31 +4598,35 @@ def ground.guards_hold_loop.body
           sorts := s
         } i2
     match o with
-    | none => ok (done none)
+    | none => let index1 ← index + 1#usize
+              ok (cont (index1, true))
     | some b =>
       if b
       then let index1 ← index + 1#usize
-           ok (cont index1)
+           ok (cont (index1, unresolved))
       else ok (done o)
-  else ok (done (some true))
+  else if unresolved
+       then ok (done none)
+       else ok (done (some true))
 
 /-- [rwlog_certificate::ground::guards_hold]: loop 0:
-    Source: 'certificate/src/ground.rs', lines 90:4-99:1 -/
+    Source: 'certificate/src/ground.rs', lines 91:4-104:1 -/
 @[rust_loop]
 def ground.guards_hold_loop
   (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
   (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
   (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
   (s : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef)) (i1 : Std.Usize)
-  (index : Std.Usize) :
+  (index : Std.Usize) (unresolved : Bool) :
   Result (Option Bool)
   := do
   loop
-    (fun index1 => ground.guards_hold_loop.body v v1 v2 v3 i s i1 index1)
-    index
+    (fun (index1, unresolved1) => ground.guards_hold_loop.body v v1 v2 v3 i s
+      i1 index1 unresolved1)
+    (index, unresolved)
 
 /-- [rwlog_certificate::ground::guards_hold]:
-    Source: 'certificate/src/ground.rs', lines 85:0-99:1 -/
+    Source: 'certificate/src/ground.rs', lines 85:0-104:1 -/
 def ground.guards_hold
   (scope : ground.Scope) (window : source.Window) : Result (Option Bool) := do
   if window.first > window.end
@@ -4634,10 +4638,10 @@ def ground.guards_hold
     else
       ground.guards_hold_loop scope.input.terms scope.input.instructions
         scope.input.guards scope.input.bodies scope.input.root scope.sorts
-        window.end window.first
+        window.end window.first false
 
 /-- [rwlog_certificate::ground::seed]:
-    Source: 'certificate/src/ground.rs', lines 101:0-118:1
+    Source: 'certificate/src/ground.rs', lines 106:0-123:1
     Visibility: public -/
 def ground.seed
   (scope : ground.Scope) (demand : Std.Usize) : Result ground.Seed := do

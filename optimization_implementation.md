@@ -32,7 +32,8 @@ remaining backend capabilities are tracked below.
   derivations and closure before publishing tables through the family gate.
 - [x] Check unary sorts on ground symbols at demanded spans, with first-match
   declarations, explicit constructor cases and default exclusions. Use the
-  same decision in recursive table validation.
+  same decision in recursive table validation. Ground contradictions remain
+  decisive in the presence of unresolved guards.
 - [x] Complete proven empty spans and tables without publishing an answer
   slot. Use exact empty operands to close conjunctions and compositions,
   including with recursive or unsupported siblings.

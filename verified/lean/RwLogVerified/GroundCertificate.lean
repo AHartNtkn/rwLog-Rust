@@ -430,15 +430,17 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
   · simp at run
   let good (i : Usize) := ∀ (j : Nat) (guard : RawTerm),
     i.val ≤ window.first.val + j → span.c.val[j]? = some guard → (rawPattern guard).bind σ ∈ S.interp
-  have suffix (i : Usize) (lower : window.first.val ≤ i.val)
+  have suffix (i : Usize) (unresolved : Bool) (lower : window.first.val ≤ i.val)
       (checked : ground.guards_hold_loop scope.input.terms scope.input.instructions scope.input.guards
-        scope.input.bodies scope.input.root scope.sorts window.end i = .ok (some out)) :
-      out = true ↔ good i := by
+        scope.input.bodies scope.input.root scope.sorts window.end i unresolved = .ok (some out)) :
+      (unresolved = true → out = false) ∧ (out = true ↔ good i) := by
     generalize remain : window.end.val - i.val = size
-    induction size using Nat.strong_induction_on generalizing i with
+    induction size using Nat.strong_induction_on generalizing i unresolved with
     | h size ih =>
       unfold ground.guards_hold_loop loop at checked
       obtain ⟨tick, ran, rest⟩ := returnedBind checked
+      change ground.guards_hold_loop.body scope.input.terms scope.input.instructions scope.input.guards
+        scope.input.bodies scope.input.root scope.sorts window.end i unresolved = .ok tick at ran
       unfold ground.guards_hold_loop.body at ran
       split at ran
       · rename_i before
@@ -457,14 +459,25 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
         obtain ⟨verdict, verified, transition⟩ := returnedBind tail
         cases verdict with
         | none =>
-          obtain rfl := (Result.ok_injective transition).symm
-          simp at rest
+          obtain ⟨next, moved, continued⟩ := returnedBind transition
+          obtain rfl := (Result.ok_injective continued).symm
+          have after := advance_one moved
+          obtain ⟨negative, checkedSuffix⟩ :=
+            ih (window.end.val - next.val) (by omega) next true (by omega) rest rfl
+          have output := negative rfl
+          refine ⟨fun _ => output, ?_⟩
+          rw [output, Bool.false_eq_true, false_iff]
+          intro all
+          exact Bool.false_ne_true (output ▸ checkedSuffix.mpr (by
+            intro k guard atIndex selected
+            exact all k guard (by omega) selected))
         | some decision =>
           have decisionAt := guard_correct sourceAt termAt verified σ
           cases decision with
           | false =>
             obtain rfl := (Result.ok_injective transition).symm
             have output : out = false := (Option.some.inj (Result.ok_injective rest)).symm
+            refine ⟨fun _ => output, ?_⟩
             rw [output, Bool.false_eq_true, false_iff]
             intro all
             exact Bool.false_ne_true (decisionAt.mpr (all j _ offset.ge found))
@@ -472,7 +485,10 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
             obtain ⟨next, moved, continued⟩ := returnedBind transition
             obtain rfl := (Result.ok_injective continued).symm
             have after := advance_one moved
-            rw [ih (window.end.val - next.val) (by omega) next (by omega) rest rfl]
+            obtain ⟨negative, checkedSuffix⟩ :=
+              ih (window.end.val - next.val) (by omega) next unresolved (by omega) rest rfl
+            refine ⟨negative, ?_⟩
+            rw [checkedSuffix]
             refine ⟨?_, ?_⟩
             · intro all k guard atIndex selected
               by_cases same : k = j
@@ -483,15 +499,21 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
             · intro all k guard atIndex selected
               exact all k guard (by omega) selected
       · rename_i finished
-        obtain rfl := (Result.ok_injective ran).symm
-        have output : out = true := (Option.some.inj (Result.ok_injective rest)).symm
-        rw [output]
-        simp only [eq_self, true_iff]
-        intro j guard atIndex selected
-        have within := (List.getElem?_eq_some_iff.mp selected).choose
-        have beyond : window.end.val ≤ i.val := by scalar_tac
-        omega
-  rw [suffix window.first (Nat.le_refl _) run]
+        cases unresolved with
+        | true =>
+          obtain rfl := (Result.ok_injective ran).symm
+          simp at rest
+        | false =>
+          obtain rfl := (Result.ok_injective ran).symm
+          have output : out = true := (Option.some.inj (Result.ok_injective rest)).symm
+          refine ⟨by simp, ?_⟩
+          rw [output]
+          simp only [eq_self, true_iff]
+          intro j guard atIndex selected
+          have within := (List.getElem?_eq_some_iff.mp selected).choose
+          have beyond : window.end.val ≤ i.val := by scalar_tac
+          omega
+  rw [(suffix window.first false (Nat.le_refl _) run).2]
   constructor
   · intro hold c member
     obtain ⟨g, stored, rfl⟩ := List.mem_map.mp member

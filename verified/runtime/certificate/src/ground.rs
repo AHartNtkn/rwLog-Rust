@@ -87,15 +87,20 @@ fn guards_hold(scope: Scope<'_>, window: Window) -> Option<bool> {
         return None;
     }
     let mut index = window.first;
+    let mut unresolved = false;
     while index < window.end {
         match guard(scope, scope.input.guards[index]) {
             Some(true) => (),
             Some(false) => return Some(false),
-            None => return None,
+            None => unresolved = true,
         }
         index += 1;
     }
-    Some(true)
+    if unresolved {
+        None
+    } else {
+        Some(true)
+    }
 }
 
 pub fn seed(scope: Scope<'_>, demand: usize) -> Seed {
