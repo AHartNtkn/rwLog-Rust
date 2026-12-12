@@ -57,4 +57,5 @@ Every component that affects public outputs or completion must be verified—eit
 
 - **Measure progress by end-to-end acceptance cases** in `optimization_specification.md` closed at the public Rust entry point. Keep any open-gap notes short and actionable.
 - **Parallelize along settled interfaces only:** Use subagents to parallelize proving and implementation across stabilized, integrated boundaries on the critical path—not to build unintegrated side modules or speculative proof frameworks.
-- **Verify locally:** Run Cargo builds/tests, extraction replay checks, Lean builds, and axiom audits locally; do not add GitHub Actions workflows.
+- **Do not write unit tests for formally verified behavior:** Correctness of extracted Rust code and the verified public query interface is proved in Lean, not tested with unit tests. Restrict Rust tests and benchmarks to properties Lean does not prove—such as unextracted witness/certificate generators producing accepted witnesses, performance and asymptotic scaling, bounded stack/memory usage, and concurrency stress.
+- **Verify locally:** Run Cargo builds, extraction replay checks, Lean builds, and axiom audits locally; do not add GitHub Actions workflows.

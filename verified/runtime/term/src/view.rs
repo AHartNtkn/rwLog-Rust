@@ -156,20 +156,3 @@ pub fn unary_local(nodes: &[Node], term: TermId) -> Option<(usize, usize)> {
     };
     Some((symbol, slot))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn checked_intern_results_keep_exact_descriptors_and_older_children() {
-        let rows = [Node::Var(4), Node::App(0, 0), Node::App(2, 0), Node::Sym(5)];
-        assert!(checks_interned(&rows, 0, Node::Var(4)));
-        assert!(!checks_interned(&rows, 0, Node::Var(5)));
-        assert!(checks_interned(&rows, 1, Node::App(0, 0)));
-        assert!(!checks_interned(&rows, 1, Node::App(0, 3)));
-        assert!(!checks_interned(&rows, 2, Node::App(2, 0)));
-        assert!(checks_interned(&rows, 3, Node::Sym(5)));
-        assert!(!checks_interned(&rows, 4, Node::Sym(5)));
-    }
-}
