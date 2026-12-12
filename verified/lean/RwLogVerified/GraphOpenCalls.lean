@@ -456,37 +456,6 @@ theorem linked_ports_exact (relation : PRel) (left right : Nat) (σ : Assignment
     let χ : Fin 2 → GTerm := fun i => if i.val = 0 then σ left else σ right
     exact ⟨χ, by simp [χ, Assignment.enter], by simp [χ, Assignment.enter], by simpa [χ, Assignment.enter] using related⟩
 
-/-- An expansion may leave a call opaque or share a finite graft of its resolved body. -/
-inductive Grafted (P : Program) : Graph → Graph → Prop where
-  | unchanged (g : Graph) : Grafted P g g
-  | choice {a b a' b' : Graph} : Grafted P a a' → Grafted P b b' → Grafted P (.choice a b) (.choice a' b')
-  | both {a b a' b' : Graph} : Grafted P a a' → Grafted P b b' → Grafted P (.both a b) (.both a' b')
-  | hide {n : Nat} {body next : Graph} : Grafted P body next → Grafted P (.hide n body) (.hide n next)
-  | call {decl : Name} {left right : Nat} {target : Graph} : Grafted P (compileGraph (P.body decl)) target →
-      Grafted P (.call decl left right) (callScope left right target)
-
-theorem Grafted.exact {P : Program} {original expanded : Graph} (graft : Grafted P original expanded)
-    (M : Interp) (σ : Assignment) : expanded.holds M (P.meaningAt M) σ ↔ original.holds M (P.meaningAt M) σ := by
-  induction graft generalizing σ with
-  | unchanged _ => rfl
-  | choice _ _ left right => simp only [Graph.holds, left σ, right σ]
-  | both _ _ left right => simp only [Graph.holds, left σ, right σ]
-  | hide _ body => simp only [Graph.holds, body]
-  | @call decl left right target _ body =>
-    have resolved (τ : Assignment) : target.holds M (P.meaningAt M) τ ↔ (τ 0, τ 1) ∈ P.meaningAt M decl := by
-      rw [body τ, P.meaningAt_eq M decl]
-      exact compileWith_holds M (P.meaningAt M) (P.body decl) 0 1 τ
-    change (callScope left right target).holds M (P.meaningAt M) σ ↔ (σ left, σ right) ∈ P.meaningAt M decl
-    simp only [callScope, Graph.holds, Term.bind, Assignment.enter_outer, resolved]
-    exact (exists_congr fun _ => and_assoc).trans (linked_ports_exact _ left right σ)
-
-theorem Grafted.probe_exact {P : Program} {original expanded : Graph} (graft : Grafted P original expanded)
-    (M : Interp) (key : DemandSemantics.Bindings)
-    (empty : ∀ σ, DemandSemantics.Holds key σ → ¬ OpenCalls.Possible M expanded σ)
-    (σ : Assignment) (requested : DemandSemantics.Holds key σ) :
-    expanded.holds M ⊥ σ ↔ original.holds M (P.meaningAt M) σ :=
-  (OpenCalls.exact_of_empty (P.meaningAt M) expanded key empty σ requested).symm.trans (graft.exact M σ)
-
 private theorem terminal_split {term : Usize → Pat} {M : Interp} {nodes : List Instruction} {pc : Usize}
     {code : Instruction} {graph : Graph} (shape : Terminal term code graph)
     (stored : nodes[pc.val]? = some code) (empty : At term M nodes open_calls.EMPTY (fun _ => False)) :
@@ -741,6 +710,44 @@ private theorem pure_source_at {term : Usize → Pat} {M : Interp} {graphs : Nat
         exact hide_at localRead (exactIndex.symm ▸ bodyPrior) (previous _ bodyPrior _ rfl (bodyPrior.trans inTape) noCalls)
   exact known address.val address rfl inside free
 
+private theorem Terminal.call_free {term : Usize → Pat} {code : Instruction} {graph : Graph}
+    (terminal : Terminal term code graph) : CallFree graph := by
+  cases terminal <;> trivial
+
+/-- A finite producer reuses an original source address only where the
+original source graph is call-free. Each reused dependency also lies in
+the original prefix, since dependency addresses strictly decrease. -/
+theorem FiniteAt.source_call_free {nodes original : List Instruction} {pc : Nat} {term : Usize → Pat}
+    {graphs : Nat → Graph} (finite : FiniteAt nodes pc) (kept : original <+: nodes)
+    (source : SourceTape term graphs original) (inside : pc < original.length) : CallFree (graphs pc) := by
+  have originalRead {i : Nat} {code : Instruction} (inSource : i < original.length)
+      (read : nodes[i]? = some code) : original[i]? = some code := by
+    obtain ⟨extra, rfl⟩ := kept
+    exact (List.getElem?_append_left inSource).symm.trans read
+  induction finite with
+  | leaf read leaf =>
+    cases source _ _ (originalRead inside read) with
+    | terminal terminal => exact terminal.call_free
+    | call _ | choice _ _ _ | both _ _ _ | hide _ _ => simp [LeafInstruction] at leaf
+  | choice read leftPrior rightPrior _ _ first second =>
+    cases source _ _ (originalRead inside read) with
+    | terminal terminal => cases terminal
+    | choice _ _ graph =>
+      rw [graph]
+      exact ⟨first (leftPrior.trans inside), second (rightPrior.trans inside)⟩
+  | both read leftPrior rightPrior _ _ first second =>
+    cases source _ _ (originalRead inside read) with
+    | terminal terminal => cases terminal
+    | both _ _ graph =>
+      rw [graph]
+      exact ⟨first (leftPrior.trans inside), second (rightPrior.trans inside)⟩
+  | hide read bodyPrior _ body =>
+    cases source _ _ (originalRead inside read) with
+    | terminal terminal => cases terminal
+    | hide _ graph =>
+      rw [graph]
+      exact body (bodyPrior.trans inside)
+
 theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph} {original nodes : List Instruction}
     (source : SourceTape term graphs original) (kept : original <+: nodes)
     (empty : At term M nodes open_calls.EMPTY (fun _ => False))
@@ -752,76 +759,93 @@ theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph
   exact ⟨exactAt.congr (callFree_independent free M ⊥ ⊤), exactAt,
     empty.congr fun _ => ⟨False.elim, fun used => callFree_no_open used free⟩⟩
 
+structure ShapeAt (graph : Graph) (shape : open_calls.Shape) : Prop where
+  calls : shape.calls = false ↔ CallFree graph
+  choice : CallFree graph → shape.choice_with_calls = false
+
 def ShapesAt (graphs : Nat → Graph) (shapes : List open_calls.Shape) : Prop :=
-  ∀ (pc : Nat) shape, shapes[pc]? = some shape → shape.calls = false → CallFree (graphs pc)
+  ∀ (pc : Nat) shape, shapes[pc]? = some shape → ShapeAt (graphs pc) shape
 
 private theorem ShapesAt.append {graphs : Nat → Graph} {shapes : List open_calls.Shape} {shape : open_calls.Shape}
-    (prior : ShapesAt graphs shapes) (last : shape.calls = false → CallFree (graphs shapes.length)) :
+    (prior : ShapesAt graphs shapes) (last : ShapeAt (graphs shapes.length) shape) :
     ShapesAt graphs (shapes ++ [shape]) := by
-  intro pc value stored callFree
+  intro pc value stored
   by_cases earlier : pc < shapes.length
-  · exact prior pc value ((List.getElem?_append_left earlier).symm ▸ stored) callFree
+  · exact prior pc value ((List.getElem?_append_left earlier).symm ▸ stored)
   · have inside := (List.getElem?_eq_some_iff.mp stored).1
     have final : pc = shapes.length := by simp at inside; omega
     subst pc
     rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero] at stored
-    exact last (Option.some.inj stored ▸ callFree)
+    exact Option.some.inj stored ▸ last
 
-private theorem Terminal.candidate_total {term : Usize → Pat} {code : Instruction} {graph : Graph}
-    (terminal : Terminal term code graph) (shapes : Slice open_calls.Shape) : open_calls.candidate code shapes ⦃ _ => True ⦄ := by
+private theorem Terminal.candidate_spec {term : Usize → Pat} {code : Instruction} {graph : Graph}
+    (terminal : Terminal term code graph) (shapes : Slice open_calls.Shape) :
+    open_calls.candidate code shapes ⦃ eligible => eligible = true → ¬ CallFree graph ⦄ := by
   cases terminal <;> simp [open_calls.candidate, WP.spec_ok]
 
 private theorem Terminal.shape_spec {term : Usize → Pat} {code : Instruction} {graph : Graph}
     (terminal : Terminal term code graph) (seen : Slice open_calls.Shape) :
-    open_calls.shape code seen ⦃ _ => CallFree graph ⦄ := by
-  cases terminal <;> simp [open_calls.shape, CallFree, WP.spec_ok]
+    open_calls.shape code seen ⦃ info => ShapeAt graph info ⦄ := by
+  cases terminal <;> exact (WP.spec_ok _).mpr ⟨by simp [CallFree], fun _ => rfl⟩
 
-private theorem candidate_total {term : Usize → Pat} {graphs : Nat → Graph} {pc : Nat}
+private theorem candidate_spec {term : Usize → Pat} {graphs : Nat → Graph} {pc : Nat}
     {code : Instruction} (shapes : Slice open_calls.Shape) (source : SourceCell term graphs pc code)
-    (available : pc ≤ shapes.val.length) : open_calls.candidate code shapes ⦃ _ => True ⦄ := by
+    (available : pc ≤ shapes.val.length) (prior : ShapesAt graphs shapes.val) :
+    open_calls.candidate code shapes ⦃ eligible => eligible = true → ¬ CallFree (graphs pc) ⦄ := by
   cases source with
-  | terminal leaf => exact leaf.candidate_total shapes
+  | terminal leaf => exact leaf.candidate_spec shapes
   | call => simp [open_calls.candidate, WP.spec_ok]
   | choice => simp [open_calls.candidate, WP.spec_ok]
-  | both leftBefore rightBefore _ =>
+  | @both l r leftBefore rightBefore read =>
+    have li := leftBefore.trans_le available
+    have ri := rightBefore.trans_le available
+    rw [read]
     unfold open_calls.candidate
-    step with Slice.index_usize_spec shapes _ (leftBefore.trans_le available) as ⟨left, _⟩
-    step with Slice.index_usize_spec shapes _ (rightBefore.trans_le available) as ⟨right, _⟩
-    cases left.choice_with_calls <;> cases right.calls <;> cases right.choice_with_calls <;>
-      cases left.calls <;> cases left.constrains <;> cases right.constrains <;> simp [WP.spec_ok]
+    step with Slice.index_usize_spec shapes l li as ⟨left, atLeft⟩
+    step with Slice.index_usize_spec shapes r ri as ⟨right, atRight⟩
+    have lChoice := (prior l.val left (List.getElem?_eq_some_iff.mpr ⟨li, atLeft.symm⟩)).choice
+    have rChoice := (prior r.val right (List.getElem?_eq_some_iff.mpr ⟨ri, atRight.symm⟩)).choice
+    by_cases free : CallFree (.both (graphs l.val) (graphs r.val))
+    · simp [lChoice free.1, rChoice free.2, WP.spec_ok]
+    · cases left.choice_with_calls <;> cases right.calls <;> cases right.choice_with_calls <;>
+        cases left.calls <;> cases left.constrains <;> cases right.constrains <;> simp [free, WP.spec_ok]
   | hide => simp [open_calls.candidate, WP.spec_ok]
 
 private theorem shape_spec {term : Usize → Pat} {graphs : Nat → Graph} {pc : Nat}
     {code : Instruction} (seen : Slice open_calls.Shape) (source : SourceCell term graphs pc code)
     (available : pc ≤ seen.val.length) (prior : ShapesAt graphs seen.val) :
-    open_calls.shape code seen ⦃ info => info.calls = false → CallFree (graphs pc) ⦄ := by
+    open_calls.shape code seen ⦃ info => ShapeAt (graphs pc) info ⦄ := by
   have indexAt (address : Usize) (inside : address.val < seen.val.length) :
       Slice.index_usize seen address = ok seen.val[address.val] := by
     simp [Slice.index_usize, List.getElem?_eq_getElem inside]
   cases source with
-  | terminal leaf => exact WP.spec_mono (leaf.shape_spec seen) fun _ free _ => free
-  | call read => simp [open_calls.shape, WP.spec_ok]
+  | terminal leaf => exact leaf.shape_spec seen
+  | call read =>
+    simp only [open_calls.shape, read, WP.spec_ok]
+    exact ⟨by simp [CallFree], fun _ => rfl⟩
   | @choice left right leftBefore rightBefore read =>
     have l := leftBefore.trans_le available
     have r := rightBefore.trans_le available
-    have lhs := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
-    have rhs := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
+    obtain ⟨lhs, _⟩ := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
+    obtain ⟨rhs, _⟩ := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
     rw [open_calls.shape, indexAt left l, indexAt right r, read]
     cases lc : seen.val[left.val].calls <;> cases rc : seen.val[right.val].calls <;>
-      cases bound : seen.val[left.val].constrains <;> simp_all [CallFree, Std.bind_ok, WP.spec_ok]
+      cases bound : seen.val[left.val].constrains <;> simp_all [Std.bind_ok, WP.spec_ok] <;>
+      constructor <;> simp_all [CallFree]
   | @both left right leftBefore rightBefore read =>
     have l := leftBefore.trans_le available
     have r := rightBefore.trans_le available
-    have lhs := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
-    have rhs := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
+    obtain ⟨lhs, leftChoice⟩ := prior left.val seen.val[left.val] (List.getElem?_eq_getElem l)
+    obtain ⟨rhs, rightChoice⟩ := prior right.val seen.val[right.val] (List.getElem?_eq_getElem r)
     rw [open_calls.shape, indexAt left l, indexAt right r, read]
     cases lc : seen.val[left.val].calls <;> cases rc : seen.val[right.val].calls <;>
       cases lg : seen.val[left.val].choice_with_calls <;> cases bound : seen.val[left.val].constrains <;>
-      simp_all [CallFree, Std.bind_ok, WP.spec_ok]
+      simp_all [Std.bind_ok, WP.spec_ok] <;> constructor <;> simp_all [CallFree]
   | @hide count body before read =>
     have inside := before.trans_le available
     rw [open_calls.shape, indexAt body inside, read, WP.spec_ok]
-    exact prior body.val seen.val[body.val] (List.getElem?_eq_getElem inside)
+    have known := prior body.val seen.val[body.val] (List.getElem?_eq_getElem inside)
+    exact ⟨known.calls, known.choice⟩
 
 private theorem shape_pass_spec (nodes : Slice Instruction) (term : Usize → Pat) (graphs : Nat → Graph)
     (source : SourceTape term graphs nodes.val) :
@@ -838,7 +862,8 @@ private theorem shape_pass_spec (nodes : Slice Instruction) (term : Usize → Pa
       step with Slice.index_usize_spec nodes index inTape as ⟨code, found⟩
       have stored : nodes.val[index.val]? = some code := List.getElem?_eq_some_iff.mpr ⟨inTape, found.symm⟩
       have layout := source index.val code stored
-      step with candidate_total (alloc.vec.Vec.deref shapes) layout (by simpa [alloc.vec.Vec.deref] using length.ge)
+      step with candidate_spec (alloc.vec.Vec.deref shapes) layout (by simpa [alloc.vec.Vec.deref] using length.ge)
+        (by simpa [alloc.vec.Vec.deref] using shapesAt)
         as ⟨accepted⟩
       step with shape_spec (alloc.vec.Vec.deref shapes) layout (by simpa [alloc.vec.Vec.deref] using length.ge)
         (by simpa [alloc.vec.Vec.deref] using shapesAt) as ⟨entry, free⟩
@@ -860,7 +885,26 @@ def ProbesAt (term : Usize → Pat) (M : Interp) (original : List Instruction) (
     (builder : Builder) : Prop :=
   ∀ (pc : Nat) (proof : open_calls.CompletionProbe), builder.cut.probes.val[pc]? = some (some proof) →
     At term M (tape original builder) proof.without_calls ((graphs pc).holds M ⊥) ∧
-    At term M (tape original builder) proof.with_call (OpenCalls.Possible M (graphs pc))
+    At term M (tape original builder) proof.with_call (OpenCalls.Possible M (graphs pc)) ∧
+    ¬ CallFree (graphs pc)
+
+/-- The live direct probe lookup returns none for a finite producer, both
+at reused source addresses and at appended layer instructions. -/
+theorem ProbesAt.no_finite_probe {term : Usize → Pat} {M : Interp} {original nodes : List Instruction}
+    {graphs : Nat → Graph} {builder : Builder} {pc : Nat} (probes : ProbesAt term M original graphs builder)
+    (count : builder.cut.probes.val.length = original.length) (kept : original <+: nodes)
+    (source : SourceTape term graphs original) (finite : FiniteAt nodes pc) :
+    builder.cut.probes.val[pc]?.join = none := by
+  by_cases inside : pc < original.length
+  · cases read : builder.cut.probes.val[pc]? with
+    | none => rfl
+    | some probe =>
+      cases probe with
+      | none => rfl
+      | some installed =>
+        exact ((probes pc installed read).2.2 (finite.source_call_free kept source inside)).elim
+  · rw [List.getElem?_eq_none (by rw [count]; omega)]
+    rfl
 
 theorem known_operands {term : Usize → Pat} {M : Interp} {original nodes : List Instruction}
     {graphs : Nat → Graph} {known : List open_calls.Split} {address : Usize} {code : Instruction}
@@ -943,7 +987,8 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
           Grows builder after 5 ∧ SplitAt term M (tape nodes.val after) (graphs index.val) split ⦄ := by
         cases hasCall : shape.calls
         · simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
-          exact ⟨Grows.same _ _, reuse_source source ⟨_, rfl⟩ (empty_here empty builder) index inTape (shaped _ _ shapeStored hasCall)⟩
+          exact ⟨Grows.same _ _, reuse_source source ⟨_, rfl⟩ (empty_here empty builder) index inTape
+            ((shaped _ _ shapeStored).calls.mp hasCall)⟩
         · simp only [ite_true]
           have arguments := known_operands stored layout (nodes := tape nodes.val builder) ⟨_, rfl⟩ knownCount.symm knownAt
           have space : builder.base.val + builder.cut.instructions.val.length + 5 ≤ Usize.max := by omega
@@ -952,11 +997,11 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
             currentBase space origins empty holeAt as ⟨split, after, grown, meaning⟩
           exact ⟨grown, meaning⟩
       step with cut as ⟨after, split, grown, meaning⟩
-      step with candidate_total shapes.deref layout (by simpa [alloc.vec.Vec.deref, shapeCount] using inTape.le)
-        as ⟨eligible⟩
+      step with candidate_spec shapes.deref layout (by simpa [alloc.vec.Vec.deref, shapeCount] using inTape.le)
+        (by simpa [alloc.vec.Vec.deref] using shaped) as ⟨eligible, mentionsCalls⟩
       let expected : open_calls.CompletionProbe := ⟨split.without_calls, split.with_call⟩
       have output : (if eligible then ok (split, some expected) else ok (split, none)) ⦃ (record, probe) =>
-          record = split ∧ ∀ entry, probe = some entry → entry = expected ⦄ := by
+          record = split ∧ ∀ entry, probe = some entry → entry = expected ∧ eligible = true ⦄ := by
         cases eligible <;> simp [WP.spec_ok]
       step with output as ⟨record, probe, sameRecord, readyProbe⟩
       subst record
@@ -984,10 +1029,11 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
           change probes.val[pc]? = some (some check) at read
           rw [addedProbe, grown.probes] at read
           rcases lookup_appended _ _ _ _ read with prior | ⟨whereAt, new⟩
-          · obtain ⟨without, withCall⟩ := probesAt pc check prior
-            exact ⟨without.extend grown.tape_prefix, withCall.extend grown.tape_prefix⟩
-          · obtain rfl := readyProbe check new.symm
-            simpa [whereAt, probeCount, expected, tape] using And.intro meaning.withoutCalls meaning.withCall
+          · obtain ⟨without, withCall, hasCall⟩ := probesAt pc check prior
+            exact ⟨without.extend grown.tape_prefix, withCall.extend grown.tape_prefix, hasCall⟩
+          · obtain ⟨rfl, accepted⟩ := readyProbe check new.symm
+            simpa [whereAt, probeCount, expected, tape] using
+              And.intro meaning.withoutCalls (And.intro meaning.withCall (mentionsCalls accepted))
       · scalar_tac
     · exact (WP.spec_ok _).mpr ⟨sameBase, by scalar_tac, probesAt⟩
   · exact ⟨by simp, rfl, rfl, initialGraph, by simp [initialOrigins], by simp [initialProbes],

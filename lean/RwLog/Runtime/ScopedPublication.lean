@@ -12,6 +12,12 @@ open Optimized DemandSemantics DecodedPlan
 
 variable (plan : DecodedPlan) (M : Interp)
 
+/-- A selected instruction produces only assignments supported by the original
+demand under the same ground restriction. -/
+def BackingAt (demand : Demand) (source : Nat) (σ : Assignment) : Prop :=
+  ∀ depth, Allowed plan M ⟨source, demand.key⟩ depth σ →
+    ∃ later, plan.DerivesWithin M later demand.pc σ
+
 /-- Each successful production job starts from the rows of the precise
 registered demands. Its assignments still satisfy the target key. -/
 inductive Publication (rows : Demand → Assignment → Prop) : Demand → Assignment → Prop where
@@ -41,6 +47,10 @@ inductive Publication (rows : Demand → Assignment → Prop) : Demand → Assig
       plan.nodes[demand.pc]? = some (.call body left right) →
       Holds demand.key σ → τ 0 = σ left → τ 1 = σ right → rows ⟨body, bodyKey⟩ τ →
       Publication rows demand σ
+  | replay {demand source σ} :
+      BackingAt plan M demand source σ → rows ⟨source, demand.key⟩ σ → Publication rows demand σ
+  | substitute {demand source σ} :
+      BackingAt plan M demand source σ → Publication rows ⟨source, demand.key⟩ σ → Publication rows demand σ
 
 variable {plan M}
 
@@ -50,36 +60,9 @@ def SnapshotSupported (rows : Demand → Assignment → Prop) : Prop :=
 private def ForgetKey (rows : Demand → Assignment → Prop) : DecodedPlan.Facts :=
   fun pc σ => ∃ key, rows ⟨pc, key⟩ σ
 
-private theorem publication_consequence {rows : Demand → Assignment → Prop}
-    {demand : Demand} {σ : Assignment} (event : Publication plan M rows demand σ) :
-    plan.Consequence M (ForgetKey rows) demand.pc σ := by
-  cases event with
-  | unit read _ => exact .unit read
-  | equation read _ equal => exact .equation read equal
-  | domain read _ accepted => exact .domain read accepted
-  | choiceLeft read row => exact .choiceLeft read ⟨_, row⟩
-  | choiceRight read row => exact .choiceRight read ⟨_, row⟩
-  | both read _ lhs rhs => exact .both read ⟨_, lhs⟩ ⟨_, rhs⟩
-  | hide read _ row => exact .hide read ⟨_, row⟩
-  | call read _ left right row => exact .call read left right ⟨_, row⟩
-
-private theorem publication_key {rows : Demand → Assignment → Prop}
-    (before : SnapshotSupported (plan := plan) (M := M) rows) {demand : Demand} {σ : Assignment}
-    (event : Publication plan M rows demand σ) : Holds demand.key σ := by
-  cases event with
-  | unit _ key | equation _ key _ | domain _ key _ | call _ key _ _ _ => exact key
-  | choiceLeft _ row | choiceRight _ row =>
-    obtain ⟨_, exactRow⟩ := before _ _ row
-    exact exactRow.1
-  | both _ route lhs _ =>
-    obtain ⟨_, exactRow⟩ := before _ _ lhs
-    exact holds_subset route.preserves exactRow.1
-  | hide _ shift row =>
-    obtain ⟨_, exactRow⟩ := before _ _ row
-    exact (shifted_holds shift _ _).mp exactRow.1
-
 /-- Keyed publication is sound even when its inputs were obtained at
-different recursive source depths. -/
+different recursive source depths. A selected backing instruction supplies
+either a retained member or the provenance of its current production job. -/
 theorem publication_supported {rows : Demand → Assignment → Prop}
     (before : SnapshotSupported (plan := plan) (M := M) rows) {demand : Demand} {σ : Assignment}
     (event : Publication plan M rows demand σ) :
@@ -88,8 +71,37 @@ theorem publication_supported {rows : Demand → Assignment → Prop}
     rintro pc σ ⟨key, row⟩
     obtain ⟨depth, exactRow⟩ := before ⟨pc, key⟩ σ row
     exact ⟨depth, exactRow.2⟩
-  obtain ⟨depth, derived⟩ := plan.consequence_supported unscoped (publication_consequence event)
-  exact ⟨depth, publication_key before event, derived⟩
+  have step {demand : Demand} {σ : Assignment} (key : Holds demand.key σ)
+      (consequence : plan.Consequence M (ForgetKey rows) demand.pc σ) :
+      ∃ depth, Allowed plan M demand depth σ := by
+    obtain ⟨depth, derived⟩ := plan.consequence_supported unscoped consequence
+    exact ⟨depth, key, derived⟩
+  have transfer {demand : Demand} {source : Nat} {σ : Assignment}
+      (valid : BackingAt plan M demand source σ)
+      (produced : ∃ depth, Allowed plan M ⟨source, demand.key⟩ depth σ) :
+      ∃ depth, Allowed plan M demand depth σ := by
+    obtain ⟨depth, allowed⟩ := produced
+    obtain ⟨later, derived⟩ := valid depth allowed
+    exact ⟨later, allowed.1, derived⟩
+  induction event with
+  | unit read key => exact step key (.unit read)
+  | equation read key equal => exact step key (.equation read equal)
+  | domain read key accepted => exact step key (.domain read accepted)
+  | choiceLeft read row =>
+    obtain ⟨_, observed⟩ := before _ _ row
+    exact step observed.1 (.choiceLeft read ⟨_, row⟩)
+  | choiceRight read row =>
+    obtain ⟨_, observed⟩ := before _ _ row
+    exact step observed.1 (.choiceRight read ⟨_, row⟩)
+  | both read route lhs rhs =>
+    obtain ⟨_, observed⟩ := before _ _ lhs
+    exact step (holds_subset route.preserves observed.1) (.both read ⟨_, lhs⟩ ⟨_, rhs⟩)
+  | hide read shift row =>
+    obtain ⟨_, observed⟩ := before _ _ row
+    exact step ((shifted_holds shift _ _).mp observed.1) (.hide read ⟨_, row⟩)
+  | call read key left right row => exact step key (.call read left right ⟨_, row⟩)
+  | replay valid stored => exact transfer valid (before _ _ stored)
+  | substitute valid _ produced => exact transfer valid produced
 
 /-- A duplicate, a suppressed row, and any change to agenda metadata may
 leave observations unchanged. Every new semantic assignment must be

@@ -3,7 +3,7 @@
 use crate::{
     interning::{intern_scoped, NodeIndex},
     lowering::emit,
-    Arena, Instruction,
+    Instruction,
 };
 use rwlog_term::{Node, TermId};
 
@@ -131,17 +131,7 @@ pub(crate) fn prepare_ports<Index: NodeIndex>(
     ports
 }
 
-/// Share the callee at a fresh two-slot prefix and connect that prefix to the caller.
-pub(crate) fn enter_call(
-    nodes: &mut Vec<Instruction>,
-    arena: &mut Arena,
-    left: usize,
-    right: usize,
-    body: usize,
-) -> Option<usize> {
-    Some(arena.intern_ports(left, right)?.link(nodes, body))
-}
-
+/// Connect a shared callee to the caller's two slots under a fresh prefix.
 fn link(
     nodes: &mut Vec<Instruction>,
     inner_left: TermId,
@@ -161,80 +151,4 @@ fn link(
         },
     );
     emit(nodes, Instruction::Hide { count: 2, body })
-}
-
-pub(crate) struct ScopedCut {
-    pub source: Vec<Option<usize>>,
-    pub joins: Vec<(usize, usize)>,
-    pub has_cycle: bool,
-}
-
-/// Schedule structural operands before their parents. When only cycles remain,
-/// leave an unresolved edge at a call and continue. A later caller may share
-/// the resulting acyclic graft, including its unresolved edge.
-pub(crate) fn expose(nodes: &mut Vec<Instruction>, arena: &mut Arena) -> ScopedCut {
-    let count = nodes.len();
-    let mut order = Order::new(nodes);
-    let mut cut = ScopedCut {
-        source: vec![None; count],
-        joins: Vec::new(),
-        has_cycle: false,
-    };
-    let mut calls = 0;
-    loop {
-        let node = match order.ready.pop() {
-            Some(ready) => ready,
-            None => loop {
-                if calls == count {
-                    return cut;
-                }
-                let next = calls;
-                calls += 1;
-                if order.pending[next] != 0 && matches!(nodes[next], Instruction::Call { .. }) {
-                    cut.has_cycle = true;
-                    order.pending[next] = 0;
-                    break next;
-                }
-            },
-        };
-        let instruction = match nodes[node] {
-            Instruction::Call {
-                target,
-                left,
-                right,
-            } => {
-                if let Some(body) = cut.source[target] {
-                    cut.source[node] = enter_call(nodes, arena, left, right, body).or(Some(node));
-                } else {
-                    cut.source[node] = Some(node);
-                }
-                order.finish(node);
-                continue;
-            }
-            Instruction::Choice { left, right } => Instruction::Choice {
-                left: cut.source[left].unwrap_or(left),
-                right: cut.source[right].unwrap_or(right),
-            },
-            Instruction::Both { left, right } => Instruction::Both {
-                left: cut.source[left].unwrap_or(left),
-                right: cut.source[right].unwrap_or(right),
-            },
-            Instruction::Hide { count, body } => Instruction::Hide {
-                count,
-                body: cut.source[body].unwrap_or(body),
-            },
-            unchanged => unchanged,
-        };
-        let address = if instruction == nodes[node] {
-            node
-        } else {
-            let added = emit(nodes, instruction);
-            if matches!(instruction, Instruction::Both { .. }) {
-                cut.joins.push((added, node));
-            }
-            added
-        };
-        cut.source[node] = Some(address);
-        order.finish(node);
-    }
 }

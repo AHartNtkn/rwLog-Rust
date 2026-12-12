@@ -14,16 +14,20 @@ namespace RwLog
 def Answer.pairs {A : Type} [Answer A] (M : Interp) (answers : List A) : PRel :=
   ⋃ a ∈ answers, Answer.den M a
 
-theorem mem_pairs_iff_derives {P : Program} {q : Rel} {p : GTerm × GTerm} :
-    p ∈ P.pairs q ↔ ∃ s, Derives P q s ∧ p ∈ s.denAt P.sorts.interp := by
+theorem mem_semAt_iff_derives {P : Program} {q : Rel} {p : GTerm × GTerm} (M : Interp) :
+    p ∈ P.semAt M q ↔ ∃ s, Derives P q s ∧ p ∈ s.denAt M := by
   cases p
-  simp only [ProgramOf.pairs, ProgramOf.semAt_eq, sem_eq_derivable, Span.denAt_eq, GRel.at]
+  simp only [ProgramOf.semAt_eq, sem_eq_derivable, Span.denAt_eq, GRel.at]
   constructor
   · rintro ⟨S, h, hS⟩
     obtain ⟨s, hs, hmem⟩ := mem_derivable.1 h
     exact ⟨s, hs, S, hmem, hS⟩
   · rintro ⟨s, hs, S, hmem, hS⟩
     exact ⟨S, mem_derivable.2 ⟨s, hs, hmem⟩, hS⟩
+
+theorem mem_pairs_iff_derives {P : Program} {q : Rel} {p : GTerm × GTerm} :
+    p ∈ P.pairs q ↔ ∃ s, Derives P q s ∧ p ∈ s.denAt P.sorts.interp :=
+  mem_semAt_iff_derives P.sorts.interp
 
 namespace Runtime
 

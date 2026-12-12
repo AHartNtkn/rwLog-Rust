@@ -41,29 +41,20 @@ pub fn component_input_ready(closed: bool, row_work: usize, cursor: usize, rows:
     cursor == rows && (closed || row_work == 0)
 }
 
-pub enum ProbeAction {
-    Wait,
-    Continue,
-    Activate(usize),
-}
-
-/// A sealed refutation selects the finite producer. An inconclusive probe
-/// can only select the original instruction or continue to another candidate.
+/// A sealed empty upper table selects the call-free producer. If the upper
+/// table has answers, resume the original demand.
 pub fn resolve_probe(
     closed: bool,
     empty: bool,
     original: usize,
     without_calls: usize,
-    more: bool,
-) -> ProbeAction {
+) -> Option<usize> {
     if !closed {
-        ProbeAction::Wait
+        None
     } else if empty {
-        ProbeAction::Activate(without_calls)
-    } else if more {
-        ProbeAction::Continue
+        Some(without_calls)
     } else {
-        ProbeAction::Activate(original)
+        Some(original)
     }
 }
 

@@ -7,8 +7,7 @@ use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
     begin_component, build_root, can_close, component_input_ready, copy_root, input_progress,
     observe_root, query_lifecycle, resolve_probe, service_component, ComponentError,
-    ComponentGraph, ComponentProbe, InputProgress, ProbeAction, ProbeResult, RootCompletion,
-    RootPhase,
+    ComponentGraph, ComponentProbe, InputProgress, ProbeResult, RootCompletion, RootPhase,
 };
 use rwlog_agenda::delivery::{
     consume_payload, register_active, relay, service_wake, Arrival, Consumer, DeliveryError,
@@ -106,11 +105,7 @@ impl From<Registration> for Input {
 #[derive(Clone, Copy)]
 enum Inputs {
     Independent,
-    Probe {
-        input: Input,
-        position: usize,
-        without_calls: usize,
-    },
+    Probe { input: Input, without_calls: usize },
     Forward([Option<Input>; 2]),
     Join([Input; 2]),
 }
@@ -898,36 +893,21 @@ impl Engine {
         }
         if let Inputs::Probe {
             input,
-            position,
             without_calls,
         } = table.inputs
         {
-            let Demand { instruction, key } = table.demand;
             let source = self
                 .tables
                 .get(input.source)
                 .ok_or(EngineError::InvalidTask)?;
-            let next = self.plan.completion_probe(instruction, position + 1);
-            match resolve_probe(
+            if let Some(instruction) = resolve_probe(
                 source.closed,
                 source.rows.is_empty(),
-                instruction,
+                table.demand.instruction,
                 without_calls,
-                next.is_some(),
             ) {
-                ProbeAction::Wait => {}
-                ProbeAction::Continue => {
-                    self.register_probe(
-                        node,
-                        key,
-                        position + 1,
-                        next.ok_or(EngineError::InvalidPlan)?,
-                    )?;
-                }
-                ProbeAction::Activate(instruction) => {
-                    self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
-                    self.tables[node].inputs = Inputs::Independent;
-                }
+                self.enqueue(TaskTag::ResumeActivation { node, instruction })?;
+                self.tables[node].inputs = Inputs::Independent;
             }
             return Ok(());
         }
@@ -1273,7 +1253,6 @@ impl Engine {
         &mut self,
         node: usize,
         key: GroundKey,
-        position: usize,
         probe: CompletionProbe,
     ) -> Result<Registration, EngineError> {
         let registration =
@@ -1281,7 +1260,6 @@ impl Engine {
         self.notify_closed_source(registration.source, node)?;
         self.tables[node].inputs = Inputs::Probe {
             input: registration.into(),
-            position,
             without_calls: probe.without_calls,
         };
         Ok(registration)
@@ -1305,8 +1283,8 @@ impl Engine {
                 ActivationError::Capacity => EngineError::Capacity,
             })?;
         if resolved.is_none() && matches!(activation, Activation::Join { .. }) {
-            if let Some(probe) = self.plan.completion_probe(instruction, 0) {
-                let registration = self.register_probe(node, key, 0, probe)?;
+            if let Some(probe) = self.plan.completion_probe(instruction) {
+                let registration = self.register_probe(node, key, probe)?;
                 return Ok(StepEffect::Activated {
                     node,
                     registrations: [Some(registration), None],
@@ -1981,12 +1959,13 @@ mod tests {
         );
         let mut engine = compiled_engine(program, query);
         let body = predicate_body(&engine);
-        drain(&mut engine);
+        assert_eq!(engine.advance(10_000).status, EngineStatus::Complete);
         let mut variants: Vec<_> = engine
             .tables
             .iter()
             .filter(|table| table.demand.instruction == body)
             .map(|table| {
+                assert!(table.closed);
                 let first = table.demand.key.bindings().next().unwrap();
                 assert_eq!(first.0, 0);
                 (symbol_at(&engine, first.1), table.rows.len())

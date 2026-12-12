@@ -188,6 +188,37 @@ theorem decodePlan_read (nodes : Vec Instruction) (root : Usize) (roots : Roots)
     (decodePlan nodes root roots term sorts).nodes[pc]? = (nodes.val[pc]?).map (decodeInstruction term) := by
   simp [decodePlan, List.getElem?_map]
 
+/-- Finite completion layers extend the native tape without changing any
+source instruction or definition root. -/
+theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots : Roots)
+    (term : Usize → Pat) (sorts : Sorts) {P : Program} {q : Rel}
+    (kept : before.val <+: after.val) (compiled : (decodePlan before root roots term sorts).SourceAt P q) :
+    (decodePlan after root roots term sorts).SourceAt P q := by
+  let original := decodePlan before root roots term sorts
+  let next := decodePlan after root roots term sorts
+  have preserved (pc : Nat) (instruction : DecodedInstruction)
+      (had : original.nodes[pc]? = some instruction) : next.nodes[pc]? = some instruction := by
+    rw [decodePlan_read] at had ⊢
+    cases atCell : before.val[pc]? with
+    | none => simp [atCell] at had
+    | some cell =>
+      obtain ⟨suffix, same⟩ := kept
+      have inside := (List.getElem?_eq_some_iff.mp atCell).1
+      rw [← same, List.getElem?_append_left inside, atCell]
+      simpa only [atCell] using had
+  have transfer {pc : Nat} {graph : Graph} (encoded : original.Encoded pc graph) :
+      next.Encoded pc graph := by
+    induction encoded with
+    | empty read => exact .empty (preserved _ _ read)
+    | unit read => exact .unit (preserved _ _ read)
+    | equation read => exact .equation (preserved _ _ read)
+    | domain read => exact .domain (preserved _ _ read)
+    | call read => exact .call (preserved _ _ read)
+    | choice read left right ihLeft ihRight => exact .choice (preserved _ _ read) ihLeft ihRight
+    | both read left right ihLeft ihRight => exact .both (preserved _ _ read) ihLeft ihRight
+    | hide read inside ih => exact .hide (preserved _ _ read) ih
+  exact ⟨compiled.sorts_eq, transfer compiled.root, fun decl => transfer (compiled.bodies decl)⟩
+
 private theorem decodes_tape (nodes : Vec Instruction) (root : Usize) (roots : Roots) (term : Usize → Pat)
     (sorts : Sorts) : DecodesTape (decodePlan nodes root roots term sorts) term nodes.val := by
   intro pc instruction read

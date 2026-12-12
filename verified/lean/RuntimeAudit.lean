@@ -264,11 +264,11 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphOpenCalls.build_postorder_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.build_postorder_spec
 
+/-- info: 'RwLogVerified.GraphOpenCalls.ProbesAt.no_finite_probe' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.ProbesAt.no_finite_probe
+
 /-- info: 'RwLogVerified.GraphOpenCalls.link_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.link_spec
-
-/-- info: 'RwLogVerified.GraphOpenCalls.Grafted.probe_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphOpenCalls.Grafted.probe_exact
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.finish_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.finish_layer_spec
@@ -303,11 +303,17 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.projected_top' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.projected_top
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.reduced_candidate_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.reduced_candidate_publication
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.layer_backing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.layer_backing
+
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
-
-/-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_grafted_probe_spec
 
 /-- info: 'RwLogVerified.RuntimeOpenCalls.observe_layer_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.observe_layer_spec

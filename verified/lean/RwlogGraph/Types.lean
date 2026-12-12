@@ -94,7 +94,7 @@ inductive activation.ActivationError where
 | Capacity : activation.ActivationError
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 17:0-39:1
+    Source: 'graph/src/plan.rs', lines 16:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where

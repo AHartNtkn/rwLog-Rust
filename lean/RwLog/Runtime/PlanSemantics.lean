@@ -174,6 +174,19 @@ theorem derives_exact {P : Program}
     · rintro ⟨values, first, second, holds⟩
       exact .call read first second ((ih (bodies name) values).mpr holds)
 
+/-- A witnessed source assignment has a finite derivation at the encoded
+instruction. This also applies in interpretations used for upper bounds. -/
+theorem derives_of_source_holds {P : Program} {pc left right : Nat} {q : Rel}
+    (bodies : ∀ name, plan.Encoded (plan.body name) (compileGraph (P.body name)))
+    (encoded : plan.Encoded pc (compileWith left right q)) (M : Interp) {σ : Assignment}
+    (held : (compileWith left right q).holds M (P.meaningAt M) σ) :
+    ∃ depth, plan.DerivesWithin M depth pc σ := by
+  have point : (σ left, σ right) ∈ P.semAt M q := (compileWith_holds ..).mp held
+  obtain ⟨span, derived, witness⟩ := (mem_semAt_iff_derives M).mp point
+  obtain ⟨depth, atStage⟩ := derived.derivesN
+  refine ⟨depth, (plan.derives_exact bodies M depth encoded σ).mpr ?_⟩
+  exact (compileWith_holds ..).mpr (Inference.derivesN_subset_callStage M atStage witness)
+
 def pairsWithin (depth pc : Nat) : PRel :=
   {pair | ∃ σ, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ plan.DerivesWithin plan.sorts.interp depth pc σ}
 
