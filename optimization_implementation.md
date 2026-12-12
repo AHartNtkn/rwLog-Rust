@@ -15,65 +15,42 @@ composition, constraint propagation, and resumption through this entry.
 
 ### Live Rust extraction inventory
 
-The verification boundary is the execution reachable from `rwlog::start`
-and `Query::advance`. The checked-in Lean models cover lower-level Rust
-operations. The concrete entry-point theorem and ACASE01 are open.
-Extraction retains Aeneas's output verbatim. The Lean build qualifies
-the pinned backend's discriminant instance names so independent modules
-can import the same Rust enums without name collisions.
-The Aeneas build also preserves the generic binders declared by Rust traits
-when it emits their Lean dictionaries. The answer extraction imports the
-graph module's definitions for the arena, nodes, ground keys, and their
-operations through `verified/lean-models/answers-graph.json`.
+`RwlogEngine` extracts `rwlog::start` and `Query::advance` from the
+production Rust roots. The emitted model includes the concrete engine, agenda,
+`HeadIndex`, `RowReduction`, and their runtime implementations. It calls
+the graph compiler and arena in `RwlogNativeGraph`, answer jobs and readback
+in `RwlogNativeAnswers`, and the concrete source, sort, and ground constraint
+transitions in `RwlogValidationSource` and `RwlogValidation`. The entry-point
+refinement to the reference and ACASE01 remain open.
 
-The engine now advances and dispatches directly on `Engine` fields,
-including ticket offers, retirement, root completion, activation, answer
-jobs, row reduction, and publication. Its storage parameter selects a directory and two
-queues. The production instance uses `HashMap` and `VecDeque`.
+Extraction preserves Aeneas output verbatim. The pinned tool qualifies generated
+discriminant instances, preserves generic trait binders, and imports the
+extracted definitions identified in `verified/lean-models/`. The Engine
+bindings forward to the imported validation methods and pass the concrete
+standard map and frame storage dictionaries.
 
-| Live Rust source outside the checked-in end-to-end model | Work still outside that model |
+| Rust source outside extraction on the live path | Standard-library boundary |
 | --- | --- |
-| `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
-| `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `RegisteredRead`, `ArrivalSink`, `PairSink`, and `RelaySink` implementations. |
-| `engine/src/validation.rs` | `RwlogValidationSource` extracts the concrete source validator with the graph's canonical source types and the actual native name-set instance. `RwlogValidation` extracts the concrete sort preparation and ground constraint transitions with the canonical graph plan and arena and the native storage implementations. The extracted query still needs to link these definitions. |
-| `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
-| `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
-| `answers/src/lib.rs` | `RwlogNativeAnswers` extracts the concrete `AnswerJob` constructors and step, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer lookup and restriction, and their production trait implementations. The answer model still needs linking to the extracted query and the row denotation. |
-| `graph/src/arena.rs` | `RwlogNativeGraph` extracts construction, node and symbol interning, node and name access, and the concrete `SymbolSink` implementation. Its result still needs linking to the extracted query. |
-| `graph/src/plan.rs` | `RwlogNativeGraph` extracts `Plan::compile`, its concrete compiler adapter and `Storage` implementation, activation and pair address lookups, and the completion-layer operations. Its result still needs linking to the extracted query. |
-| `graph/src/native_storage.rs` | The graph compiler's external adapters are the concrete `Index` methods over `HashMap` (construction, capacity, length, lookup, insertion, and entry), `SharedName` over `Arc<str>` and its `Borrow<str>` implementation, and the string and box primitives `text_view`, `empty_text`, and `unbox`. `RwlogNativeGraph` supplies their Lean models. |
-| `graph/src/constructors.rs`, `graph/src/cut_scope.rs`, `graph/src/demand.rs` | Concrete pair indexing and constructor analysis, call dependency construction and cycle detection, and ground-key adapters. |
-| `agenda/src/publication.rs`, `agenda/src/component_request.rs`, `agenda/src/queue.rs`, `agenda/src/registry.rs` | Concrete row-index storage, key advance and publication, waiting-root and FIFO storage, and demand-directory operations. The generated models cover the corresponding generic queue and registry operations. |
-| `answers/src/slots.rs`, `term/src/unify.rs`, `term/src/view.rs` | `RwlogNativeAnswers` includes the production slot allocator, unification, occurs memo, and scoped view operations reached by the answer job. The term operations used directly by the query still need linking. |
-| `sorts/src/grouping.rs`, `sorts/src/filter.rs` | The native sort group and filter storage still need linking to the concrete row reducer and query. |
+| `verified/runtime/graph/src/native_storage.rs` | `Index::new`, `with_capacity`, `len`, and the concrete `get` and `insert` implementations for node, constructor, and numeric keys. Also `Index<usize, usize>::get_or_insert`, the `String` map's `get` and `record_first`, and the shared-name map's `insert` and `get_spelling`. These operations expose `HashMap` allocation, lookup, and entry updates. |
+| `verified/runtime/graph/src/native_storage.rs` | `SharedName::new`, `share`, and `spelling`, with its `Borrow<str>`, `Eq`, `PartialEq`, and `Hash` implementations over `Arc<str>`. The remaining primitives are `empty_text`, `text_view`, and the box move `unbox`. |
+| Rust standard library | Vector and slice operations, hash maps and sets, ordered set iteration, heap operations, FIFO operations, reference-counted handles, strings, scalar arithmetic and comparisons, and their standard equality, ordering, hashing, borrowing, cloning, default, and control-flow implementations. Their bindings live in Aeneas's standard library and the runtime modules' `TypesExternal` and `FunsExternal` files. |
 
-The intended trusted computing base for Rust adapters is limited to
-standard-library operations and their Lean laws. The current storage
-adapters are `DemandMap` for `HashMap`, `Fifo`, `WaitingRoots` and
-`EngineQueue` for `VecDeque`, `NodeIndex` and `SymbolIndex` for
-`HashMap`, `OccursMemo` for `BTreeSet`, `AlphaIndex` for `HashMap`,
-`ConstraintIndex` for `HashSet`, and `Reserve` for checked vector
-capacity. Shared row and symbol handles use `Arc`. The native answer model
-supplies Lean models for `Arc`, `HashMap`, `HashSet`, `BTreeSet`,
-`BinaryHeap`, and vector primitives. Its reserve operations abstract allocator
-availability as an explicit standard library assumption. The native graph model supplies
-concrete Lean values for the `native_storage.rs` map, shared string,
-and box-move operations. These abstractions erase allocator behavior,
-capacity and reference counts. Sort preparation,
-the join index, publication indexing, and answer construction also use
-standard collections. Their indexing and orchestration logic belongs in
-the extracted model. The table records verification work still required at those boundaries.
-The Rust toolchain also supplies derived equality, hashing, cloning, and
-standard container initialization for the reachable types. Validation's
-`ValidationMap`, `ConstructorSet`, and `GroundStorage` interfaces expose
-these same map and set operations for sort setup and ground-term caching.
-`RwlogValidationSource` contains the extracted source validator.
-`RwlogValidation` contains the extracted sort preparation and ground
-constraint evaluator. It reuses standard collection models, including the
-ordered `BTreeSet` iterator, and models `String::clone` as preserving the
-string's contents. The row reducer also passed direct extraction
-in isolation. Linking those modules to the extracted query and proving
-its semantic contract remain open.
+`RwlogEngine` includes the concrete Rust implementations of `DemandMap`,
+`Fifo`, `WaitingRoots`, and `EngineQueue`. The graph and answer modules include
+`NodeIndex`, `SymbolIndex`, `OccursMemo`, `AlphaIndex`, `ConstraintIndex`,
+and `Reserve`, and the validation modules include the concrete
+`ValidationMap`, `ConstructorSet`, and `GroundStorage` implementations.
+The standard-library models abstract layout, capacity, and reference counts.
+The axiom audit checks the actual public entries, pump, join index, and row
+reducer. `StdStorage.allocationAllowed` is their explicit allocator assumption.
+
+`rwlog_engine.start_source_error` verifies error propagation through the
+public `start`, and `Query.advance_zero` verifies the unchanged query and
+empty emission range for zero credits. `Query.advance_readout` identifies
+the exact root-row interval, and `Query.advance_complete_root_closed`
+requires a closed root for a completed report. The concrete source validator's
+duplicate-definition proof preserves the original spelling within native
+UTF-8 capacity.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

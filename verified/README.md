@@ -59,5 +59,7 @@ fix and support for importing an extracted dependency. The answer extraction
 uses `lean-models/answers-graph.json` to import the graph's arena, nodes, ground
 keys, and their Rust operations. The source validator imports the same graph
 source types and the shared validation error through
-`lean-models/validation-source.json`. The build uses the pinned Charon and
-preserves generated Lean files verbatim.
+`lean-models/validation-source.json`. The `engine` extraction begins at
+`rwlog::start` and `Query::advance` and links the graph, answer, and validation
+models through `lean-models/engine.json`. The build uses the pinned Charon
+and preserves generated Lean files verbatim.

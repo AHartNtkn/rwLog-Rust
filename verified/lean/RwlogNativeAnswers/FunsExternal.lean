@@ -120,7 +120,7 @@ termination_by size
 decreasing_by omega
 
 inductive Reservation where
-  | vector | hashMap | hashSet | binaryHeap
+  | vector | hashMap | hashSet | binaryHeap | vecDeque
 
 /-- The remaining allocator model selects availability for an operation. Its
     agreement with the concrete allocator is a resource assumption. The answer

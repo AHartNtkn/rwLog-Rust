@@ -44,6 +44,9 @@ lean_lib RwlogValidation where
 lean_lib RwlogValidationSource where
   globs := #[.submodules `RwlogValidationSource]
 
+lean_lib RwlogEngine where
+  globs := #[.submodules `RwlogEngine]
+
 lean_lib RwlogAnswers where
   globs := #[.submodules `RwlogAnswers]
 

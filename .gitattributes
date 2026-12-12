@@ -1,2 +1,3 @@
 # Preserve the generator's output in the checked-in extraction.
+verified/lean/RwlogEngine/Funs.lean whitespace=-blank-at-eol
 verified/lean/RwlogValidation/Funs.lean whitespace=-blank-at-eol

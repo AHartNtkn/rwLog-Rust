@@ -1,4 +1,5 @@
 import RwLogVerified
+import RwlogEngine.Entry
 import RwlogNativeAnswers.JobStart
 import RwlogNativeAnswers.JobStep
 import RwlogNativeAnswers.Readback
@@ -8,6 +9,24 @@ import RwlogNativeGraph.StorageLaw
 import RwlogValidation.Funs
 import RwlogValidation.SortStorageLaw
 import RwlogValidationSource.Funs
+
+/-- info: 'rwlog_engine.start' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start
+
+/-- info: 'rwlog_engine.Query.advance' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance
+
+/-- info: 'rwlog_engine.engine.Engine.pump' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.pump
+
+/-- info: 'rwlog_engine.row_constraints.RowReduction.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.row_constraints.RowReduction.step
+
+/-- info: 'rwlog_engine.join_index.HeadIndex.insert' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.join_index.HeadIndex.insert
+
+/-- info: 'RwLogVerified.NativeValidationEntry.validate_structure_rejects_duplicate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeValidationEntry.validate_structure_rejects_duplicate
 
 /-- info: 'rwlog_native_answers.AnswerJob.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.step

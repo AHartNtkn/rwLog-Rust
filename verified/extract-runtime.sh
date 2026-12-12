@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=versions.env
 . "$here/versions.env"
 
-kernels=(term graph answers agenda sorts native-graph native-answers validation validation-source)
+kernels=(term graph answers agenda sorts native-graph native-answers validation validation-source engine)
 check=0
 if [[ "${1:-}" == --check ]]; then
   check=1
@@ -76,6 +76,15 @@ extract() {
     charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head
       --opaque rwlog_graph::plan --opaque rwlog_graph::arena --opaque rwlog_graph::native_storage)
     aeneas_flags+=(-abort-on-error -lean-models "$here/lean-models/validation-graph.json")
+  elif [[ "$namespace" == RwlogEngine ]]; then
+    charon_flags+=(--include rwlog_agenda --include rwlog_graph --include rwlog_sorts --include rwlog_term
+      --opaque rwlog_answers --include rwlog_answers::Answer --include rwlog_answers::solve::JobProgress
+      --opaque rwlog_answers::Answer::column_index --opaque rwlog_answers::Answer::satisfies_ground_key
+      --opaque rwlog_answers::Answer::unit --opaque rwlog_answers::Answer::project_visible
+      --opaque rwlog_answers::Answer::ground_restriction
+      --opaque rwlog_graph::plan --opaque rwlog_graph::arena --opaque rwlog_graph::native_storage
+      --opaque rwlog::validation)
+    aeneas_flags+=(-namespace rwlog_engine -abort-on-error -lean-models "$here/lean-models/engine.json")
   elif [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
     roots+=(--start-from '{core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default'
@@ -89,7 +98,7 @@ extract() {
   (
     cd "$here/runtime/$package"
     export CARGO_TARGET_DIR="$scratch/target"
-    if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers ]]; then
+    if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogEngine ]]; then
       export CARGO_TARGET_DIR="$scratch/$namespace-target"
     fi
     charon cargo --preset=aeneas --dest-file "$model" "${charon_flags[@]}" "${roots[@]}" -- --locked --lib
@@ -97,7 +106,7 @@ extract() {
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar "${aeneas_flags[@]}"
 
   if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogValidation ||
-        "$namespace" == RwlogValidationSource ]]; then
+        "$namespace" == RwlogValidationSource || "$namespace" == RwlogEngine ]]; then
     mkdir -p "$destination"
     for name in Types.lean Funs.lean; do
       if [[ "$check" == 1 ]]; then
@@ -156,6 +165,7 @@ for kernel in "${kernels[@]}"; do
       AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
       Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;
     validation-source) extract engine RwlogValidationSource validation::validate_structure ;;
+    engine) extract engine RwlogEngine start Query::advance ;;
     validation) extract engine RwlogValidation validation::prepare_sorts validation::prepare_sorts_on \
       '{core::default::Default for rwlog::validation::GroundStates}::default' \
       '{core::convert::From for rwlog::validation::ConstraintError}::from' \

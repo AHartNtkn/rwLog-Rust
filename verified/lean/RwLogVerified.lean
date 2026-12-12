@@ -45,6 +45,7 @@ import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeReduction
 import RwLogVerified.RuntimeReductionMeaning
 import RwLogVerified.RuntimeReadStore
+import RwLogVerified.NativeValidationEntry
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeRoutes
 import RwLogVerified.RuntimeRootCompletion

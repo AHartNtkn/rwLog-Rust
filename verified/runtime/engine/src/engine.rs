@@ -435,7 +435,9 @@ impl<S: EngineStorage> ComponentGraph for Engine<S> {
     }
 
     fn stamp(&mut self, node: usize, stamp: u64) -> Result<bool, ComponentError> {
-        let table = self.tables.get_mut(node).ok_or(ComponentError::Invalid)?;
+        let Some(table) = self.tables.get_mut(node) else {
+            return Err(ComponentError::Invalid);
+        };
         if table.producer.mark == stamp {
             Ok(false)
         } else {
@@ -525,10 +527,9 @@ impl<S: EngineStorage> RegisteredRead<Arc<Answer>, EngineError> for Engine<S> {
         source: usize,
         reader: usize,
     ) -> Result<Delivered<Consumer, Arc<Answer>>, EngineError> {
-        let table = self
-            .tables
-            .get_mut(source)
-            .ok_or(EngineError::InvalidTask)?;
+        let Some(table) = self.tables.get_mut(source) else {
+            return Err(EngineError::InvalidTask);
+        };
         Ok(consume_payload(
             &mut table.readers,
             &table.rows,
@@ -707,7 +708,9 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), EngineError> {
-        let owner = self.tables.get_mut(table).ok_or(EngineError::InvalidTask)?;
+        let Some(owner) = self.tables.get_mut(table) else {
+            return Err(EngineError::InvalidTask);
+        };
         producer::resume_activation(
             table,
             instruction,
@@ -748,7 +751,9 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, EngineError> {
-        let search = self.completion.as_mut().ok_or(EngineError::InvalidTask)?;
+        let Some(search) = self.completion.as_mut() else {
+            return Err(EngineError::InvalidTask);
+        };
         let progress = self
             .plan
             .extend_completion(&mut search.layers)
@@ -933,7 +938,9 @@ impl<S: EngineStorage> Engine<S> {
         let owner = work.owner();
         let effect = self.dispatch(work)?;
         if let Some(node) = owner {
-            let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+            let Some(table) = self.tables.get_mut(node) else {
+                return Err(EngineError::InvalidTask);
+            };
             producer::retire(&mut table.producer.outstanding)
                 .map_err(|_| EngineError::InvalidTask)?;
             self.try_close(node)?;
@@ -992,7 +999,9 @@ impl<S: EngineStorage> Engine<S> {
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
         let owner = match work.owner() {
             Some(node) => {
-                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+                let Some(table) = self.tables.get_mut(node) else {
+                    return Err(EngineError::InvalidTask);
+                };
                 Some(&mut table.producer)
             }
             None => None,
@@ -1089,10 +1098,10 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn set_completion_phase(&mut self, phase: RootPhase) -> Result<(), EngineError> {
-        self.completion
-            .as_mut()
-            .ok_or(EngineError::InvalidTask)?
-            .phase = phase;
+        let Some(search) = self.completion.as_mut() else {
+            return Err(EngineError::InvalidTask);
+        };
+        search.phase = phase;
         Ok(())
     }
 
@@ -1289,10 +1298,9 @@ impl<S: EngineStorage> Engine<S> {
         phase: PublishPhase,
         row: &Arc<Answer>,
     ) -> Result<Option<(usize, PublishPhase)>, EngineError> {
-        let table = self
-            .tables
-            .get_mut(target)
-            .ok_or(EngineError::InvalidTask)?;
+        let Some(table) = self.tables.get_mut(target) else {
+            return Err(EngineError::InvalidTask);
+        };
         table
             .index
             .advance_key(path, row.width, &row.columns, &row.constraints, phase)
@@ -1305,10 +1313,9 @@ impl<S: EngineStorage> Engine<S> {
         path: usize,
         row: Arc<Answer>,
     ) -> Result<Published, EngineError> {
-        let table = self
-            .tables
-            .get_mut(target)
-            .ok_or(EngineError::InvalidTask)?;
+        let Some(table) = self.tables.get_mut(target) else {
+            return Err(EngineError::InvalidTask);
+        };
         table
             .index
             .publish(
@@ -1491,10 +1498,9 @@ impl<S: EngineStorage> Engine<S> {
         next: usize,
         limit: usize,
     ) -> Result<StepEffect, EngineError> {
-        let table = self
-            .tables
-            .get_mut(source)
-            .ok_or(EngineError::InvalidTask)?;
+        let Some(table) = self.tables.get_mut(source) else {
+            return Err(EngineError::InvalidTask);
+        };
         let outcome = service_wake(
             &mut table.readers,
             table.rows.len(),
