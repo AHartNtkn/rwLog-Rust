@@ -847,13 +847,17 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     pub fn answers(&self) -> &[Arc<Answer>] {
-        self.root.map_or(&[], |root| self.rows(root))
+        match self.root {
+            Some(root) => self.rows(root),
+            None => &[],
+        }
     }
 
     pub fn rows(&self, node: usize) -> &[Arc<Answer>] {
-        self.tables
-            .get(node)
-            .map_or(&[], |table| table.rows.as_slice())
+        match self.tables.get(node) {
+            Some(table) => &table.rows,
+            None => &[],
+        }
     }
 
     pub fn answer(&self, id: RowId) -> Option<&Arc<Answer>> {

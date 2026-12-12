@@ -16,7 +16,8 @@ composition, constraint propagation, and resumption through this entry.
 ### Live Rust extraction inventory
 
 `RwlogEngine` extracts `rwlog::start` and `Query::advance` from the
-production Rust roots. The emitted model includes the concrete engine, agenda,
+production Rust roots along with `Query::status`, `answers`, `node`, and
+`symbol`. The emitted model includes the concrete engine, agenda,
 `HeadIndex`, `RowReduction`, and their runtime implementations. It calls
 the graph compiler and arena in `RwlogNativeGraph`, answer jobs and readback
 in `RwlogNativeAnswers`, and the concrete source, sort, and ground constraint
@@ -57,6 +58,9 @@ and frontier capacity.
 `Query.advance_complete_root_closed` requires a closed root for a completed
 report. `Query.advance_after_complete` proves that a completed query returns
 an empty interval and retains its state under further advances.
+The public readout proofs identify the answer slice with the retained rows,
+node handles with their arena entries, symbol handles with their interned
+spellings, and status with the returned advance report.
 `NativeObservation.advance_root_denotation` relates the actual emitted
 interval to root denotation assuming the publication steps preserve captured
 rows and extend the arena and row buffer by prefix.
@@ -83,7 +87,8 @@ activates a vacant root whose compiled instruction is `Empty`.
 `NativeReduction.step_check` and `step_project` relate the emitted row or
 refutation to the original candidate. They use exact semantic receipts for
 the concrete guard poll and projection step, which still need to be proved
-from their emitted definitions.
+in general. `NativeRigidGuard` proves the actual guard poll refutes bare
+symbols and unary guards whose prepared sort column is certified empty.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

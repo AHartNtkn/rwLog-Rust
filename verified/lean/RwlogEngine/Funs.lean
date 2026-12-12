@@ -4360,6 +4360,36 @@ def rwlog_sorts.reduction.step
           coreconvertFromErrorGroupingErrorInst residual
       ok (r, guards, poll)
 
+/-- [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::Node}::clone]:
+    Source: 'term/src/view.rs', lines 3:9-3:14
+    Name pattern: [rwlog_term::view::{core::clone::Clone<rwlog_term::view::Node>}::clone]
+    Visibility: public -/
+@[rust_fun
+  "rwlog_term::view::{core::clone::Clone<rwlog_term::view::Node>}::clone"]
+def rwlog_term.view.Node.Insts.CoreCloneClone.clone
+  (self : rwlog_native_graph.rwlog_term.view.Node) :
+  Result rwlog_native_graph.rwlog_term.view.Node
+  := do
+  ok self
+
+/-- Trait implementation: [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::Node}]
+    Source: 'term/src/view.rs', lines 3:9-3:14
+    Name pattern: [core::clone::Clone<rwlog_term::view::Node>] -/
+@[reducible, rust_trait_impl "core::clone::Clone<rwlog_term::view::Node>"]
+def rwlog_term.view.Node.Insts.CoreCloneClone : core.clone.Clone
+  rwlog_native_graph.rwlog_term.view.Node := {
+  clone := rwlog_term.view.Node.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_term::view::{impl core::marker::Copy for rwlog_term::view::Node}]
+    Source: 'term/src/view.rs', lines 3:16-3:20
+    Name pattern: [core::marker::Copy<rwlog_term::view::Node>] -/
+@[reducible, rust_trait_impl "core::marker::Copy<rwlog_term::view::Node>"]
+def rwlog_term.view.Node.Insts.CoreMarkerCopy : core.marker.Copy
+  rwlog_native_graph.rwlog_term.view.Node := {
+  cloneInst := rwlog_term.view.Node.Insts.CoreCloneClone
+}
+
 /-- [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::JoinHead}::clone]:
     Source: 'term/src/view.rs', lines 103:9-103:14
     Name pattern: [rwlog_term::view::{core::clone::Clone<rwlog_term::view::JoinHead>}::clone]
@@ -5110,7 +5140,7 @@ def row_constraints.RowReduction.new
     }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::start_publication]:
-    Source: 'engine/src/engine.rs', lines 1204:4-1218:5 -/
+    Source: 'engine/src/engine.rs', lines 1208:4-1222:5 -/
 def engine.Engine.start_publication
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5157,7 +5187,7 @@ def engine.Engine.start_publication
       })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::start_reduction]:
-    Source: 'engine/src/engine.rs', lines 1220:4-1237:5 -/
+    Source: 'engine/src/engine.rs', lines 1224:4-1241:5 -/
 def engine.Engine.start_reduction
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5265,7 +5295,7 @@ def engine.Engine.unit
     ok (r2, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::schedule_kernel]:
-    Source: 'engine/src/engine.rs', lines 1182:4-1202:5 -/
+    Source: 'engine/src/engine.rs', lines 1186:4-1206:5 -/
 def engine.Engine.schedule_kernel
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5313,7 +5343,7 @@ def engine.Engine.schedule_kernel
       })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::start_restricted_kernel]:
-    Source: 'engine/src/engine.rs', lines 1173:4-1180:5 -/
+    Source: 'engine/src/engine.rs', lines 1177:4-1184:5 -/
 def engine.Engine.start_restricted_kernel
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5358,7 +5388,7 @@ def engine.Engine.domain
   engine.Engine.start_restricted_kernel EngineStorageInst self target aj
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::check_node]:
-    Source: 'engine/src/engine.rs', lines 1108:4-1114:5 -/
+    Source: 'engine/src/engine.rs', lines 1112:4-1118:5 -/
 def engine.Engine.check_node
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5373,7 +5403,7 @@ def engine.Engine.check_node
   else ok (core.result.Result.Err engine.EngineError.InvalidPlan)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::subscribe]:
-    Source: 'engine/src/engine.rs', lines 1130:4-1147:5 -/
+    Source: 'engine/src/engine.rs', lines 1134:4-1151:5 -/
 def engine.Engine.subscribe
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5634,7 +5664,7 @@ def engine.Engine.Insts.Rwlog_agendaDeliveryRegisteredReadArcAnswerEngineError
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::start_kernel]:
-    Source: 'engine/src/engine.rs', lines 1169:4-1171:5 -/
+    Source: 'engine/src/engine.rs', lines 1173:4-1175:5 -/
 def engine.Engine.start_kernel
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -5707,7 +5737,7 @@ def engine.Engine.restrict_row
     ok (r2, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::push]:
-    Source: 'engine/src/engine.rs', lines 999:4-1017:5 -/
+    Source: 'engine/src/engine.rs', lines 1003:4-1021:5 -/
 def engine.Engine.push
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -6129,7 +6159,7 @@ def
     { self with outstanding := { self.outstanding with pairs := outstanding } }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::answer]:
-    Source: 'engine/src/engine.rs', lines 859:4-861:5
+    Source: 'engine/src/engine.rs', lines 863:4-865:5
     Visibility: public -/
 def engine.Engine.answer
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -6209,7 +6239,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::set_completion_phase]:
-    Source: 'engine/src/engine.rs', lines 1100:4-1106:5 -/
+    Source: 'engine/src/engine.rs', lines 1104:4-1110:5 -/
 def engine.Engine.set_completion_phase
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -6230,7 +6260,7 @@ def engine.Engine.set_completion_phase
     ok (core.result.Result.Ok (), { self with completion := o1 })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::seal_table]:
-    Source: 'engine/src/engine.rs', lines 1019:4-1030:5 -/
+    Source: 'engine/src/engine.rs', lines 1023:4-1034:5 -/
 def engine.Engine.seal_table
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -6299,7 +6329,7 @@ def engine.Engine.schedule_build
     rwlog_agenda.producer.Work.BuildCompletion
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::subscribe_probe]:
-    Source: 'engine/src/engine.rs', lines 1149:4-1167:5 -/
+    Source: 'engine/src/engine.rs', lines 1153:4-1171:5 -/
 def engine.Engine.subscribe_probe
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -6392,7 +6422,7 @@ def engine.Engine.source_progress
     (engine.EngineError.Insts.CoreConvertFromDeliveryError.from)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::observe_completion]:
-    Source: 'engine/src/engine.rs', lines 1057:4-1098:5 -/
+    Source: 'engine/src/engine.rs', lines 1061:4-1102:5 -/
 def engine.Engine.observe_completion
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -6829,7 +6859,7 @@ def engine.Engine.sealed
       Bool (core.convert.FromSame engine.EngineError) residual
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::try_close]:
-    Source: 'engine/src/engine.rs', lines 1032:4-1055:5 -/
+    Source: 'engine/src/engine.rs', lines 1036:4-1059:5 -/
 def engine.Engine.try_close
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7070,7 +7100,7 @@ def join_index.head_key
   rwlog_term.view.checked_join_head s s1 slot candidate
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::arrive::{impl core::ops::function::FnOnce<(usize,), rwlog_term::view::JoinHead> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::arrive::{closure}<'_0, '_1, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 1275:17-1275:62 -/
+    Source: 'engine/src/engine.rs', lines 1279:17-1279:62 -/
 def
   engine.Engine.arrive.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeJoinHead.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -7085,7 +7115,7 @@ def
   join_index.head_key a tupled_args a1
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::arrive::{impl core::ops::function::FnOnce<(usize,), rwlog_term::view::JoinHead> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::arrive::{closure}<'_0, '_1, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 1275:17-1275:62 -/
+    Source: 'engine/src/engine.rs', lines 1279:17-1279:62 -/
 @[reducible]
 def engine.Engine.arrive.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeJoinHead
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -7099,7 +7129,7 @@ def engine.Engine.arrive.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeJoinHead
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::arrive]:
-    Source: 'engine/src/engine.rs', lines 1253:4-1290:5 -/
+    Source: 'engine/src/engine.rs', lines 1257:4-1294:5 -/
 def engine.Engine.arrive
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7228,7 +7258,7 @@ def
   engine.Engine.start_publication EngineStorageInst self target row
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::completion_took_over::{impl core::ops::function::FnOnce<(&'_0 rwlog::engine::CompletionSearch,), bool> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::completion_took_over::{closure}<'_0, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 996:29-996:69 -/
+    Source: 'engine/src/engine.rs', lines 1000:29-1000:69 -/
 def
   engine.Engine.completion_took_over.closure.Insts.CoreOpsFunctionFnOnceTupleShared0CompletionSearchBool.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -7241,7 +7271,7 @@ def
   rwlog_agenda.completion.RootPhase.owns_publication tupled_args.phase
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::completion_took_over::{impl core::ops::function::FnOnce<(&'_0 rwlog::engine::CompletionSearch,), bool> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::completion_took_over::{closure}<'_0, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 996:29-996:69 -/
+    Source: 'engine/src/engine.rs', lines 1000:29-1000:69 -/
 @[reducible]
 def
   engine.Engine.completion_took_over.closure.Insts.CoreOpsFunctionFnOnceTupleShared0CompletionSearchBool
@@ -7256,7 +7286,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::completion_took_over]:
-    Source: 'engine/src/engine.rs', lines 991:4-997:5 -/
+    Source: 'engine/src/engine.rs', lines 995:4-1001:5 -/
 def engine.Engine.completion_took_over
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7565,8 +7595,57 @@ def engine.Engine.new
         failure := (some error)
       }
 
+/-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::arena]:
+    Source: 'engine/src/engine.rs', lines 845:4-847:5
+    Visibility: public -/
+def engine.Engine.arena
+  {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
+  {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
+  Clause0_Directory Clause0_Agenda Clause0_Waiting)
+  (self : engine.Engine S Clause0_Directory Clause0_Agenda Clause0_Waiting) :
+  Result rwlog_native_graph.arena.Arena
+  := do
+  rwlog_native_graph.plan.Plan.impl.arena self.plan
+
+/-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::rows]:
+    Source: 'engine/src/engine.rs', lines 856:4-861:5
+    Visibility: public -/
+def engine.Engine.rows
+  {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
+  {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
+  Clause0_Directory Clause0_Agenda Clause0_Waiting)
+  (self : engine.Engine S Clause0_Directory Clause0_Agenda Clause0_Waiting)
+  (node : Std.Usize) :
+  Result (Slice (alloc.sync.Arc rwlog_native_answers.Answer))
+  := do
+  let s := alloc.vec.Vec.deref self.tables
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice engine.Table) s
+      node
+  match o with
+  | none =>
+    ok (Array.to_slice
+      (Std.Array.empty (alloc.sync.Arc rwlog_native_answers.Answer)))
+  | some table => ok (alloc.vec.Vec.deref table.rows)
+
+/-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::answers]:
+    Source: 'engine/src/engine.rs', lines 849:4-854:5
+    Visibility: public -/
+def engine.Engine.answers
+  {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
+  {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
+  Clause0_Directory Clause0_Agenda Clause0_Waiting)
+  (self : engine.Engine S Clause0_Directory Clause0_Agenda Clause0_Waiting) :
+  Result (Slice (alloc.sync.Arc rwlog_native_answers.Answer))
+  := do
+  match self.root with
+  | none =>
+    ok (Array.to_slice
+      (Std.Array.empty (alloc.sync.Arc rwlog_native_answers.Answer)))
+  | some root => engine.Engine.rows EngineStorageInst self root
+
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::root_closed]:
-    Source: 'engine/src/engine.rs', lines 985:4-989:5 -/
+    Source: 'engine/src/engine.rs', lines 989:4-993:5 -/
 def engine.Engine.root_closed
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7585,7 +7664,7 @@ def engine.Engine.root_closed
   ok b
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::status]:
-    Source: 'engine/src/engine.rs', lines 873:4-890:5
+    Source: 'engine/src/engine.rs', lines 877:4-894:5
     Visibility: public -/
 def engine.Engine.status
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -7616,7 +7695,7 @@ def engine.Engine.status
   | core.result.Result.Err error => ok (engine.EngineStatus.Failed error)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::copy_completion]:
-    Source: 'engine/src/engine.rs', lines 1618:4-1658:5 -/
+    Source: 'engine/src/engine.rs', lines 1622:4-1662:5 -/
 def engine.Engine.copy_completion
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7763,7 +7842,7 @@ def engine.Engine.copy_completion
       ok (r1, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::build_completion]:
-    Source: 'engine/src/engine.rs', lines 1594:4-1616:5 -/
+    Source: 'engine/src/engine.rs', lines 1598:4-1620:5 -/
 def engine.Engine.build_completion
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7862,7 +7941,7 @@ def engine.Engine.build_completion
     ok (r1, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::finish_component]:
-    Source: 'engine/src/engine.rs', lines 1585:4-1592:5 -/
+    Source: 'engine/src/engine.rs', lines 1589:4-1596:5 -/
 def engine.Engine.finish_component
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -7908,7 +7987,7 @@ def engine.Engine.finish_component
         ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::service_closure]:
-    Source: 'engine/src/engine.rs', lines 1553:4-1583:5 -/
+    Source: 'engine/src/engine.rs', lines 1557:4-1587:5 -/
 def engine.Engine.service_closure
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8234,7 +8313,7 @@ def engine.Engine.service_closure
       ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::close_readers]:
-    Source: 'engine/src/engine.rs', lines 1533:4-1551:5 -/
+    Source: 'engine/src/engine.rs', lines 1537:4-1555:5 -/
 def engine.Engine.close_readers
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8299,7 +8378,7 @@ def engine.Engine.close_readers
     ok (r1, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{impl core::ops::function::FnOnce<(rwlog_agenda::delivery::Arrival,), usize> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::consume::{closure#1}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 1528:47-1528:78 -/
+    Source: 'engine/src/engine.rs', lines 1532:47-1532:78 -/
 def
   engine.Engine.consume.closure_1.Insts.CoreOpsFunctionFnOnceTupleArrivalUsize.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -8312,7 +8391,7 @@ def
   ok tupled_args.scheduled_pairs
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{impl core::ops::function::FnOnce<(rwlog_agenda::delivery::Arrival,), usize> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::consume::{closure#1}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 1528:47-1528:78 -/
+    Source: 'engine/src/engine.rs', lines 1532:47-1532:78 -/
 @[reducible]
 def
   engine.Engine.consume.closure_1.Insts.CoreOpsFunctionFnOnceTupleArrivalUsize
@@ -8327,7 +8406,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{impl core::ops::function::FnOnce<(&'_0 rwlog_agenda::delivery::Arrival,), usize> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::consume::{closure}<'_0, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 1527:49-1527:79 -/
+    Source: 'engine/src/engine.rs', lines 1531:49-1531:79 -/
 def
   engine.Engine.consume.closure.Insts.CoreOpsFunctionFnOnceTupleShared0ArrivalUsize.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -8340,7 +8419,7 @@ def
   ok tupled_args.opposite_limit
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{impl core::ops::function::FnOnce<(&'_0 rwlog_agenda::delivery::Arrival,), usize> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::consume::{closure}<'_0, S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 1527:49-1527:79 -/
+    Source: 'engine/src/engine.rs', lines 1531:49-1531:79 -/
 @[reducible]
 def
   engine.Engine.consume.closure.Insts.CoreOpsFunctionFnOnceTupleShared0ArrivalUsize
@@ -8355,7 +8434,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume]:
-    Source: 'engine/src/engine.rs', lines 1518:4-1530:5 -/
+    Source: 'engine/src/engine.rs', lines 1522:4-1534:5 -/
 def engine.Engine.consume
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8394,7 +8473,7 @@ def engine.Engine.consume
     ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::wake]:
-    Source: 'engine/src/engine.rs', lines 1495:4-1516:5 -/
+    Source: 'engine/src/engine.rs', lines 1499:4-1520:5 -/
 def engine.Engine.wake
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8442,7 +8521,7 @@ def engine.Engine.wake
       ok (r1, { self with tables := v1, pending := t, next_ticket := i1 })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::join]:
-    Source: 'engine/src/engine.rs', lines 1469:4-1493:5 -/
+    Source: 'engine/src/engine.rs', lines 1473:4-1497:5 -/
 def engine.Engine.join
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8691,7 +8770,7 @@ def row_constraints.RowReduction.step
     ok (core.result.Result.Err error, poll.states)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::reduce::{impl core::ops::function::FnOnce<(rwlog::validation::ConstraintError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::reduce::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 1446:21-1446:54 -/
+    Source: 'engine/src/engine.rs', lines 1450:21-1450:54 -/
 def
   engine.Engine.reduce.closure.Insts.CoreOpsFunctionFnOnceTupleConstraintErrorEngineError.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -8704,7 +8783,7 @@ def
   ok engine.EngineError.ConstraintKernel
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::reduce::{impl core::ops::function::FnOnce<(rwlog::validation::ConstraintError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::reduce::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 1446:21-1446:54 -/
+    Source: 'engine/src/engine.rs', lines 1450:21-1450:54 -/
 @[reducible]
 def
   engine.Engine.reduce.closure.Insts.CoreOpsFunctionFnOnceTupleConstraintErrorEngineError
@@ -8719,7 +8798,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::reduce]:
-    Source: 'engine/src/engine.rs', lines 1442:4-1467:5 -/
+    Source: 'engine/src/engine.rs', lines 1446:4-1471:5 -/
 def engine.Engine.reduce
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8817,7 +8896,7 @@ def engine.Engine.reduce
     ok (r2, { self with ground_states := gs })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::commit_publication_leaf]:
-    Source: 'engine/src/engine.rs', lines 1310:4-1333:5 -/
+    Source: 'engine/src/engine.rs', lines 1314:4-1337:5 -/
 def engine.Engine.commit_publication_leaf
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8865,7 +8944,7 @@ def engine.Engine.commit_publication_leaf
       })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::advance_publication_key]:
-    Source: 'engine/src/engine.rs', lines 1294:4-1308:5 -/
+    Source: 'engine/src/engine.rs', lines 1298:4-1312:5 -/
 def engine.Engine.advance_publication_key
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8905,7 +8984,7 @@ def engine.Engine.advance_publication_key
     ok (r1, { self with tables := v })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::publish]:
-    Source: 'engine/src/engine.rs', lines 1425:4-1440:5 -/
+    Source: 'engine/src/engine.rs', lines 1429:4-1444:5 -/
 def engine.Engine.publish
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -8967,7 +9046,7 @@ def engine.Engine.publish
     ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::kernel::{impl core::ops::function::FnOnce<(rwlog_answers::AnswerError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::kernel::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 1398:21-1398:50 -/
+    Source: 'engine/src/engine.rs', lines 1402:21-1402:50 -/
 def
   engine.Engine.kernel.closure.Insts.CoreOpsFunctionFnOnceTupleAnswerErrorEngineError.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -8980,7 +9059,7 @@ def
   ok engine.EngineError.AnswerKernel
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::kernel::{impl core::ops::function::FnOnce<(rwlog_answers::AnswerError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::kernel::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 1398:21-1398:50 -/
+    Source: 'engine/src/engine.rs', lines 1402:21-1402:50 -/
 @[reducible]
 def
   engine.Engine.kernel.closure.Insts.CoreOpsFunctionFnOnceTupleAnswerErrorEngineError
@@ -8995,7 +9074,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::kernel]:
-    Source: 'engine/src/engine.rs', lines 1389:4-1423:5 -/
+    Source: 'engine/src/engine.rs', lines 1393:4-1427:5 -/
 def engine.Engine.kernel
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9142,7 +9221,7 @@ def engine.Engine.kernel
     ok (r2, { self with plan := p })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::register_probe]:
-    Source: 'engine/src/engine.rs', lines 1239:4-1251:5 -/
+    Source: 'engine/src/engine.rs', lines 1243:4-1255:5 -/
 def engine.Engine.register_probe
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9178,7 +9257,7 @@ def engine.Engine.register_probe
     ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::activate]:
-    Source: 'engine/src/engine.rs', lines 1335:4-1387:5 -/
+    Source: 'engine/src/engine.rs', lines 1339:4-1391:5 -/
 def engine.Engine.activate
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9588,7 +9667,7 @@ def engine.Engine.activate
     ok (r1, self)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::dispatch]:
-    Source: 'engine/src/engine.rs', lines 951:4-983:5 -/
+    Source: 'engine/src/engine.rs', lines 955:4-987:5 -/
 def engine.Engine.dispatch
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9639,7 +9718,7 @@ def engine.Engine.dispatch
     engine.Engine.copy_completion EngineStorageInst self node
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::service::{impl core::ops::function::FnOnce<(rwlog_agenda::producer::ProducerError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::service::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::call_once]:
-    Source: 'engine/src/engine.rs', lines 945:25-945:53 -/
+    Source: 'engine/src/engine.rs', lines 949:25-949:53 -/
 def
   engine.Engine.service.closure.Insts.CoreOpsFunctionFnOnceTupleProducerErrorEngineError.call_once
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -9652,7 +9731,7 @@ def
   ok engine.EngineError.InvalidTask
 
 /-- Trait implementation: [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::service::{impl core::ops::function::FnOnce<(rwlog_agenda::producer::ProducerError,), rwlog::engine::EngineError> for rwlog::engine::{rwlog::engine::Engine<S>[TraitClause0]}::service::{closure}<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}]
-    Source: 'engine/src/engine.rs', lines 945:25-945:53 -/
+    Source: 'engine/src/engine.rs', lines 949:25-949:53 -/
 @[reducible]
 def
   engine.Engine.service.closure.Insts.CoreOpsFunctionFnOnceTupleProducerErrorEngineError
@@ -9667,7 +9746,7 @@ def
 }
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::service]:
-    Source: 'engine/src/engine.rs', lines 937:4-949:5 -/
+    Source: 'engine/src/engine.rs', lines 941:4-953:5 -/
 def engine.Engine.service
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9743,7 +9822,7 @@ def engine.Engine.service
     ok (r1, self1)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::pump]:
-    Source: 'engine/src/engine.rs', lines 919:4-935:5 -/
+    Source: 'engine/src/engine.rs', lines 923:4-939:5 -/
 def engine.Engine.pump
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9787,7 +9866,7 @@ def engine.Engine.pump
             { self1 with failure := (some error) })
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::root_rows]:
-    Source: 'engine/src/engine.rs', lines 909:4-917:5 -/
+    Source: 'engine/src/engine.rs', lines 913:4-921:5 -/
 def engine.Engine.root_rows
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
   {Clause0_Waiting : Type _} (EngineStorageInst : engine.EngineStorage S
@@ -9807,7 +9886,7 @@ def engine.Engine.root_rows
     | some table => ok (alloc.vec.Vec.len table.rows)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::advance]: loop body 0:
-    Source: 'engine/src/engine.rs', lines 896:8-901:9
+    Source: 'engine/src/engine.rs', lines 900:8-905:9
     Visibility: public -/
 @[rust_loop_body]
 def engine.Engine.advance_loop.body
@@ -9831,7 +9910,7 @@ def engine.Engine.advance_loop.body
   else ok (done (self, spent))
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::advance]: loop 0:
-    Source: 'engine/src/engine.rs', lines 896:8-901:9
+    Source: 'engine/src/engine.rs', lines 900:8-905:9
     Visibility: public -/
 @[rust_loop]
 def engine.Engine.advance_loop
@@ -9849,7 +9928,7 @@ def engine.Engine.advance_loop
     (self, spent)
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::advance]:
-    Source: 'engine/src/engine.rs', lines 893:4-907:5
+    Source: 'engine/src/engine.rs', lines 897:4-911:5
     Visibility: public -/
 def engine.Engine.advance
   {S : Type _} {Clause0_Directory : Type _} {Clause0_Agenda : Type _}
@@ -9908,5 +9987,51 @@ def Query.advance
       engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
       self.engine work
   ok (a, { engine := e })
+
+/-- [rwlog::{rwlog::Query}::status]:
+    Source: 'engine/src/lib.rs', lines 46:4-48:5
+    Visibility: public -/
+def Query.status (self : Query) : Result engine.EngineStatus := do
+  engine.Engine.status
+    engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
+    self.engine
+
+/-- [rwlog::{rwlog::Query}::answers]:
+    Source: 'engine/src/lib.rs', lines 51:4-53:5
+    Visibility: public -/
+def Query.answers
+  (self : Query) :
+  Result (Slice (alloc.sync.Arc rwlog_native_answers.Answer))
+  := do
+  engine.Engine.answers
+    engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
+    self.engine
+
+/-- [rwlog::{rwlog::Query}::node]:
+    Source: 'engine/src/lib.rs', lines 56:4-58:5
+    Visibility: public -/
+def Query.node
+  (self : Query) (id : Std.Usize) :
+  Result (Option rwlog_native_graph.rwlog_term.view.Node)
+  := do
+  let a ←
+    engine.Engine.arena
+      engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
+      self.engine
+  let s ← rwlog_native_graph.arena.Arena.impl.nodes a
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      rwlog_native_graph.rwlog_term.view.Node) s id
+  core.option.OptionShared0T.copied rwlog_term.view.Node.Insts.CoreMarkerCopy o
+
+/-- [rwlog::{rwlog::Query}::symbol]:
+    Source: 'engine/src/lib.rs', lines 60:4-62:5
+    Visibility: public -/
+def Query.symbol (self : Query) (id : Std.Usize) : Result (Option Str) := do
+  let a ←
+    engine.Engine.arena
+      engine.StdStorage.Insts.RwlogEngineEngineStorageHashMapDemandUsizeRandomStateGlobalVecDequeTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadGlobalVecDequeUsizeGlobal
+      self.engine
+  rwlog_native_graph.arena.Arena.symbol a id
 
 end rwlog_engine

@@ -29,6 +29,16 @@ def rootDenotation (M : Interp) (names : Nat → Sym) (query : Query) :
     Set RwLogAnswers.Assignment :=
   fun σ => ∃ row ∈ query.rootRows, answerDenotation M names query row σ
 
+/-- The semantic relation of a snapshot is read from its actual public answer slice. -/
+theorem answers_denotation (M : Interp) (names : Nat → Sym) (query : Query)
+    {rows : Slice rwlog_native_answers.Answer} (returned : query.answers = .ok rows)
+    (σ : RwLogAnswers.Assignment) :
+    rootDenotation M names query σ ↔
+      ∃ row ∈ rows.val, answerDenotation M names query row σ := by
+  have read := query.answers_readout
+  rw [returned, WP.spec_ok] at read
+  simp [rootDenotation, read]
+
 def emittedRows (report : rwlog_engine.engine.Advance) (query : Query) :
     List rwlog_native_answers.Answer :=
   (query.rootRows.take report.emitted.«end».val).drop report.emitted.start.val

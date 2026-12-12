@@ -150,4 +150,39 @@ theorem Query.advance_row_interval {query next : Query} {work : Usize} {report :
   obtain ⟨first, last, _⟩ := Query.advance_readout returned
   exact ⟨root_rows_count first, root_rows_count last⟩
 
+/-- The public status accessor agrees with the status in the last advance. -/
+theorem Query.status_after_advance {query next : Query} {work : Usize} {report : engine.Advance}
+    (returned : query.advance work = .ok (report, next)) :
+    next.status = .ok report.status :=
+  (Query.advance_readout returned).2.2
+
+/-- The actual public answer slice contains exactly the retained root rows. -/
+theorem Query.answers_readout (query : Query) :
+    query.answers ⦃ rows => rows.val = query.rootRows ⦄ := by
+  cases root : query.engine.root with
+  | none =>
+    simp [Query.answers, engine.Engine.answers, Query.rootRows, root, Array.to_slice,
+      Aeneas.Std.Array.empty, WP.spec_ok]
+  | some slot =>
+    cases found : query.engine.tables.val[slot.val]? <;>
+      simp [Query.answers, engine.Engine.answers, engine.Engine.rows, Query.rootRows,
+        root, found, core.slice.Slice.get, alloc.vec.Vec.deref, Slice.from_val,
+        Array.to_slice, Aeneas.Std.Array.empty, WP.spec_ok]
+
+/-- The actual node accessor reads the shared arena at the requested handle. -/
+theorem Query.node_readout (query : Query) (id : Usize) :
+    query.node id = .ok query.engine.plan.arena.nodes.val[id.val]? := by
+  cases node : query.engine.plan.arena.nodes.val[id.val]? <;>
+    simp [Query.node, engine.Engine.arena, rwlog_native_graph.plan.Plan.impl.arena,
+      rwlog_native_graph.arena.Arena.impl.nodes, core.slice.Slice.get,
+      alloc.vec.Vec.deref, Slice.from_val, node, core.option.OptionShared0T.copied]
+
+/-- The actual symbol accessor reads the spelling held by the shared interner. -/
+theorem Query.symbol_readout (query : Query) (id : Usize) :
+    query.symbol id = .ok query.engine.plan.arena.symbols.val[id.val]? := by
+  cases spelling : query.engine.plan.arena.symbols.val[id.val]? <;>
+    simp [Query.symbol, engine.Engine.arena, rwlog_native_graph.plan.Plan.impl.arena,
+      rwlog_native_graph.arena.Arena.symbol, core.slice.Slice.get,
+      alloc.vec.Vec.deref, Slice.from_val, spelling, _root_.native_storage.SharedName.spelling]
+
 end rwlog_engine

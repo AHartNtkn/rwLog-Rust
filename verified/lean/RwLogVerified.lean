@@ -12,6 +12,7 @@ import RwLogVerified.NativeObservation
 import RwLogVerified.NativePlanBridge
 import RwLogVerified.NativePublication
 import RwLogVerified.NativeReduction
+import RwLogVerified.NativeRigidGuard
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeActivationDispatch

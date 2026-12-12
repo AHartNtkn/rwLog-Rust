@@ -17,6 +17,18 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog_engine.Query.advance' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance
 
+/-- info: 'rwlog_engine.Query.answers_readout' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.answers_readout
+
+/-- info: 'rwlog_engine.Query.node_readout' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.node_readout
+
+/-- info: 'rwlog_engine.Query.symbol_readout' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.symbol_readout
+
+/-- info: 'rwlog_engine.Query.status_after_advance' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.status_after_advance
+
 /-- info: 'rwlog_engine.engine.Engine.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.new_spec
 
@@ -40,6 +52,12 @@ import RwlogValidationSource.Funs
 
 /-- info: 'RwLogVerified.NativeReduction.step_project' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_project
+
+/-- info: 'RwLogVerified.NativeRigidGuard.poll_atom_from_idle' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeRigidGuard.poll_atom_from_idle
+
+/-- info: 'RwLogVerified.NativeRigidGuard.poll_empty_unary' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeRigidGuard.poll_empty_unary
 
 /-- info: 'RwLogVerified.NativePlanBridge.compile_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePlanBridge.compile_frame

@@ -165,7 +165,7 @@ for kernel in "${kernels[@]}"; do
       AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
       Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;
     validation-source) extract engine RwlogValidationSource validation::validate_structure ;;
-    engine) extract engine RwlogEngine start Query::advance ;;
+    engine) extract engine RwlogEngine start Query::advance Query::status Query::answers Query::node Query::symbol ;;
     validation) extract engine RwlogValidation validation::prepare_sorts validation::prepare_sorts_on \
       '{core::default::Default for rwlog::validation::GroundStates}::default' \
       '{core::convert::From for rwlog::validation::ConstraintError}::from' \

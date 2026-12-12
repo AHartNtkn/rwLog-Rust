@@ -1151,13 +1151,13 @@ def engine.ArrivalSinkEngineJoinHeadEngineError.index_row.closure (S : Type _)
 Unit
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::arrive::{closure}]
-    Source: 'engine/src/engine.rs', lines 1275:17-1275:62 -/
+    Source: 'engine/src/engine.rs', lines 1279:17-1279:62 -/
 def engine.Engine.arrive.closure (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
   rwlog_native_answers.Answer × rwlog_native_graph.plan.Plan
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::completion_took_over::{closure}]
-    Source: 'engine/src/engine.rs', lines 996:29-996:69 -/
+    Source: 'engine/src/engine.rs', lines 1000:29-1000:69 -/
 @[reducible]
 def engine.Engine.completion_took_over.closure (S : Type _) (Clause0_Directory
   : Type _) (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
@@ -1183,14 +1183,14 @@ structure validation.GroundStorage (Self : Type _) where
     rwlog.rwlog_term.ground.GroundFrame))
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{closure#1}]
-    Source: 'engine/src/engine.rs', lines 1528:47-1528:78 -/
+    Source: 'engine/src/engine.rs', lines 1532:47-1532:78 -/
 @[reducible]
 def engine.Engine.consume.closure_1 (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
 Unit
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::consume::{closure}]
-    Source: 'engine/src/engine.rs', lines 1527:49-1527:79 -/
+    Source: 'engine/src/engine.rs', lines 1531:49-1531:79 -/
 @[reducible]
 def engine.Engine.consume.closure (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
@@ -1214,21 +1214,21 @@ structure row_constraints.GuardDecoder where
   arena : rwlog_native_graph.arena.Arena
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::reduce::{closure}]
-    Source: 'engine/src/engine.rs', lines 1446:21-1446:54 -/
+    Source: 'engine/src/engine.rs', lines 1450:21-1450:54 -/
 @[reducible]
 def engine.Engine.reduce.closure (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
 Unit
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::kernel::{closure}]
-    Source: 'engine/src/engine.rs', lines 1398:21-1398:50 -/
+    Source: 'engine/src/engine.rs', lines 1402:21-1402:50 -/
 @[reducible]
 def engine.Engine.kernel.closure (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
 Unit
 
 /-- [rwlog::engine::{rwlog::engine::Engine<S, Clause0_Directory, Clause0_Agenda, Clause0_Waiting>}::service::{closure}]
-    Source: 'engine/src/engine.rs', lines 945:25-945:53 -/
+    Source: 'engine/src/engine.rs', lines 949:25-949:53 -/
 @[reducible]
 def engine.Engine.service.closure (S : Type _) (Clause0_Directory : Type _)
   (Clause0_Agenda : Type _) (Clause0_Waiting : Type _) :=
