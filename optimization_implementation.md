@@ -105,8 +105,8 @@ upper-table test in finitely many dispatches. The native closure notice
 reads one route from the sealed producer's captured reader prefix and
 advances to the next route. The same FIFO service proof gives each
 captured reader a finite horizon for its closure check. The public status
-proof uses a complete retained root observation, which can come from
-ordinary closure or publication of an exact finite layer.
+proof uses a complete retained root observation from ordinary closure or
+publication of an exact finite layer.
 `reference_termination_reaches_copy` obtains the first final depth from
 pinned termination. Under continued native service, the root seals or
 starts Copy by that depth. The final acceptance uses the sealed upper
@@ -191,11 +191,12 @@ connects the FIFO to the producer's outstanding count when its inputs
 have stopped submitting work and its queued jobs spawn only strictly
 smaller work for that producer. Applying this result to the live host
 requires a rank and successor proof for each remaining job.
-When the count starts positive, the first zero follows a dispatch owned
-by that producer, which checks closure after retiring its running charge.
-`RuntimeLocalDrain.ready_producer_drains_to_seal` connects that check to
-the physical seal when the ordinary table has drained inputs, the host
-work ranks decrease, and no further input creates work for the table.
+`RuntimeLocalDrain.installed_target_drains_to_seal` identifies the native
+callback at the first boundary with drained inputs and zero outstanding
+row work. Activation, owned work retirement, final delivery, or the
+captured seal notice supplies that callback. `finite_producer_seals`
+uses this result by induction over the finite tape's decreasing operand
+addresses under the native queue, reader, and accounting contracts.
 
 The native ground-state traversal now proves a strict decrease in the
 weight of its pending frames on each credit that leaves work. The weight

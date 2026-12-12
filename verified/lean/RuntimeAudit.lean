@@ -63,9 +63,6 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLocalDrain.last_owned_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.last_owned_dispatch
 
-/-- info: 'RwLogVerified.RuntimeLocalDrain.ready_producer_drains_to_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.ready_producer_drains_to_seal
-
 /-- info: 'RwLogVerified.Runtime.Guard.step_work_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.step_work_decreases
 
@@ -492,8 +489,11 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerService.BuildRun.pending_layer_reaches_test' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.BuildRun.pending_layer_reaches_test
 
-/-- info: 'RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader
+/-- info: 'RwLogVerified.RuntimeLocalDrain.installed_target_drains_to_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.installed_target_drains_to_seal
+
+/-- info: 'RwLogVerified.RuntimeLocalDrain.NoticeRun.checks_retained_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.NoticeRun.checks_retained_reader
 
 /-- info: 'RwLogVerified.RuntimeLayerService.upper_seal_advances_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.upper_seal_advances_root

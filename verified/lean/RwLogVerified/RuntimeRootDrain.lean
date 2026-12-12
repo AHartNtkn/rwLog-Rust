@@ -251,19 +251,6 @@ structure TakeoverPrefix {State Work Effect Error : Type}
   drainEntry : ∀ tick < last, ∀ job, offered tick = some job →
     phase (state tick) ≠ .Drain → phase (state (tick + 1)) = .Drain → job.work = copy
 
-private theorem owner_of_last_charge {Work : Type} {owner : Work → Option Usize}
-    {root : Usize} {before after : List (queue.Ticketed Work)} {job : queue.Ticketed Work}
-    (fifo : FifoStep before job after) (busy : Owed owner root before none ≠ 0)
-    (idle : Owed owner root after none = 0) : owner job.work = some root := by
-  obtain ⟨rest, added, consumed, produced⟩ := fifo
-  by_contra foreign
-  apply busy
-  rw [RuntimeProducer.zero_owed, consumed]
-  intro entry member
-  rcases List.mem_cons.mp member with rfl | tail
-  · exact foreign
-  · exact (RuntimeProducer.zero_owed owner root after).mp idle entry (produced.symm ▸ List.mem_append_left added tail)
-
 private theorem keeps_queued_copy {Work : Type} {before after : List (queue.Ticketed Work)}
     {job : queue.Ticketed Work} {copy : Work} (fifo : FifoStep before job after)
     (other : job.work ≠ copy) (queued : copy ∈ before.map (·.work)) :
@@ -310,7 +297,7 @@ theorem TakeoverPrefix.classifies {State Work Effect Error : Type}
     · intro drain openAfter idle
       have owned : service.owner job.work = some root := by
         by_cases oldDrain : phase (state tick) = .Drain
-        · apply owner_of_last_charge fifo
+        · apply RuntimeLocalDrain.owner_of_last_charge fifo
           · rw [← run.accounted tick (by omega)]
             exact prior.2 oldDrain openBefore
           · rw [← run.accounted (tick + 1) within]

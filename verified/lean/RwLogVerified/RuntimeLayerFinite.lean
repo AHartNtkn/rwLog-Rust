@@ -1,6 +1,6 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeActivation
-import RwLogVerified.RuntimeCompletion
+import RwLogVerified.RuntimeLocalDrain
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeSnapshot
@@ -185,7 +185,18 @@ theorem installed_readers_within {S Registration : Type} {effects : Effects S Re
     · exact ⟨_, _, leftOwns, rfl, within.1⟩
     · exact ⟨_, _, rightOwns, rfl, within.2⟩
 
-open rwlog_agenda.completion (InputProgress can_close)
+private theorem installed_route {S Registration : Type}
+    {readout : RegistrationReadout S Registration} {state : S} {receipt : Registration}
+    {demand : activation.Demand} {route : Consumer}
+    (registered : RegisteredAt readout state receipt demand route)
+    (readers : alloc.vec.Vec (RuntimeDelivery.Reader Consumer))
+    (snapshot : readers.val = readout.readers state (readout.source receipt)) :
+    ∃ current, readers.val[(readout.index receipt).val]? = some current ∧ current.route = route := by
+  have located := registered.2
+  rw [← snapshot, List.getElem?_map] at located
+  cases atReader : readers.val[(readout.index receipt).val]? with
+  | none => simp [atReader] at located
+  | some current => exact ⟨current, rfl, Option.some.inj (by simpa only [atReader, Option.map_some] using located)⟩
 
 /-- The reader indices returned by native activation identify the inputs
 that stop submitting work once their finite producer prefixes drain. -/
@@ -229,11 +240,8 @@ theorem installed_inputs_stop {State Registration Row : Type}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj named
     obtain ⟨_, _, receipt, _, _, _⟩ :=
       installed_readers_within laws finite reads active activation reader installedAt
-    have located := receipt.2
-    rw [← snapshot, List.getElem?_map] at located
-    cases atReader : (readers installed (readout.source reader).val).val[(readout.index reader).val]? with
-    | none => simp [atReader] at located
-    | some current => exact ⟨current, rfl⟩
+    obtain ⟨current, stored, _⟩ := installed_route receipt _ (snapshot (readout.source reader))
+    exact ⟨current, stored⟩
   have frozen source index (member : (source, index) ∈ inputs) tick (afterSeal : sealed ≤ tick) :
       (rows tick source).val.length = (rows sealed source).val.length := by
     obtain ⟨reader, installedAt, named⟩ := List.mem_map.mp member
@@ -244,58 +252,74 @@ theorem installed_inputs_stop {State Registration Row : Type}
   exact ⟨horizon, afterSeal, fun tick past reader member =>
     quiet tick past (readout.source reader).val (readout.index reader) (List.mem_map_of_mem member)⟩
 
-/-- Finite tape rank reduces sealing to the local scheduler obligations.
-Once the installed inputs seal, the trace either has sealed the table or
-reaches a local check with settled readers and row work. -/
-theorem finite_producer_seals {S Registration Row : Type} {effects : Effects S Registration}
+open RuntimeLocalDrain (ClosedReadPrefixes InstalledService)
+open RuntimeProducer (ServiceView)
+open rwlog_agenda.queue (Ticketed)
+open SchedulerInvariant (Continues)
+
+/-- A finite producer seals under continued successful service. Native
+activation points to smaller producers. Their sealed prefixes drain
+through the live readers and force an ordinary closure callback. -/
+theorem finite_producer_seals {S Registration Row Work Effect Error Rank : Type}
+    [Preorder Rank] [WellFoundedLT Rank] {effects : Effects S Registration}
     {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
     {nodes : List Instruction} {term : Usize → Pat} {plan : DecodedPlan} {M : Interp}
     {pattern : Nat → Pat} {identify : Usize → GTerm} {valid : Usize → Prop}
-    (reads : DecodesTape plan term nodes) (state : Nat → S) (sealed : Nat → Usize → Prop)
+    (reads : DecodesTape plan term nodes) (state : Nat → S) (closed : Nat → Usize → Bool)
+    (service : ServiceView S Work Effect Error)
     (inputs : S → Usize → List (Usize × Usize))
-    (checking : Nat → Usize → Usize → Bool → InputProgress → InputProgress → Prop)
-    (monotone : ∀ table first last, first ≤ last → sealed first table → sealed last table)
     (readers : Nat → Nat → alloc.vec.Vec (RuntimeDelivery.Reader Consumer))
     (rows : Nat → Nat → alloc.vec.Vec Row)
+    (sourceFrame : ∀ tick source, closed tick source = true →
+      closed (tick + 1) source = true ∧
+        (rows (tick + 1) source.val).val.length = (rows tick source.val).val.length)
+    (sealBit : ∀ tick table, service.closure.sealed (state tick) table = .Ok true →
+      closed tick table = true)
     (snapshot : ∀ tick table, (readers tick table.val).val = readout.readers (state tick) table)
-    (pending : Nat → List DeliveryInvariant.GlobalJob) (offered : Nat → Option DeliveryInvariant.GlobalJob)
+    (pending : Nat → List (Ticketed Work)) (offered : Nat → Option (Ticketed Work))
+    (readJob : Work → DeliveryInvariant.GlobalJob) (fifo : Continues pending offered)
+    (notices : Usize → Usize → Usize → Work) (rank : Work → Rank)
+    (rowWork : Nat → Usize → Usize) (relay : RuntimeRelay.Effects S Row)
     (readerRun : ∀ tick table issued, inputs (state tick) table =
       (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader)) →
       ∀ reader ∈ installedReaders issued,
         RuntimeDeliveryInvariant.NativeReaderRun (readout.source reader).val (readout.index reader)
           (fun time => readers time (readout.source reader).val) (fun time => rows time (readout.source reader).val)
-          pending offered)
-    (sealedCount : ∀ first last table, first ≤ last → sealed first table →
-      (rows last table.val).val.length = (rows first table.val).val.length)
+          (fun time => (pending time).map (fun entry => readJob entry.work))
+          (fun time => (offered time).map (fun entry => readJob entry.work)))
     (activates : ∀ clock table demand,
       readout.demand (state clock) table = some demand → FiniteAt nodes demand.instruction.val →
-      ∃ tick, clock ≤ tick ∧ (sealed tick table ∨
-        ∃ event issued,
+      ∃ tick, clock ≤ tick ∧ (closed tick table = true ∨
+        ∃ event issued job, offered tick = some job ∧ service.owner job.work = some table ∧
           RuntimeActivation.ActivationAt plan M pattern identify valid demand.instruction demand.key (.Ok event) ∧
           InstalledAt effects (state tick) table demand.key event issued (state (tick + 1)) ∧
           inputs (state (tick + 1)) table =
             (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader))))
-    (locallyDrains : ∀ installed settled table issued, installed ≤ settled →
-      inputs (state installed) table =
+    (live : ∀ tick table (demand : activation.Demand) event issued,
+      FiniteAt nodes demand.instruction.val →
+      RuntimeActivation.ActivationAt plan M pattern identify valid demand.instruction demand.key (.Ok event) →
+      InstalledAt effects (state tick) table demand.key event issued (state (tick + 1)) →
+      inputs (state (tick + 1)) table =
         (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader)) →
-      (∀ reader ∈ installedReaders issued, sealed settled (readout.source reader)) →
-      (∀ tick, settled ≤ tick → ∀ reader ∈ installedReaders issued,
-        (∃ current, (readers tick (readout.source reader).val).val[(readout.index reader).val]? = some current ∧
-          current.next.val = (rows tick (readout.source reader).val).val.length) ∧
-        some ((readout.source reader).val, .consume (readout.index reader).val) ∉ pending tick ∧
-        offered tick ≠ some (some ((readout.source reader).val, .consume (readout.index reader).val))) →
-      ∃ tick, settled ≤ tick ∧ (sealed tick table ∨
-        ∃ pending join left right, checking tick table pending join left right ∧
-          RuntimeCompletion.Ready pending.val join left right))
-    (serviceClose : ∀ tick table pending join left right, checking tick table pending join left right →
-      can_close pending join left right = .ok true → sealed (tick + 1) table)
+      InstalledService service state table tick (inputs (state (tick + 1)) table)
+        (fun time source => readers time source.val) (fun time source => rows time source.val)
+        closed pending offered readJob notices rank (fun time => rowWork time table) relay)
     {clock : Nat} {table : Usize} {demand : activation.Demand}
     (stored : readout.demand (state clock) table = some demand)
     (finite : FiniteAt nodes demand.instruction.val) :
-    ∃ later, clock ≤ later ∧ sealed later table := by
+    ∃ later, clock ≤ later ∧ closed later table = true := by
+  have frozen {first last : Nat} (table : Usize) (since : first ≤ last) (sealed : closed first table = true) :
+      closed last table = true ∧ (rows last table.val).val.length = (rows first table.val).val.length := by
+    induction since with
+    | refl => exact ⟨sealed, rfl⟩
+    | @step tick _ prior =>
+      obtain ⟨kept, size⟩ := sourceFrame tick table prior.1
+      exact ⟨kept, size.trans prior.2⟩
+  have monotone table first last since sealed := (frozen (first := first) (last := last) table since sealed).1
+  have sealedCount first last table since sealed := (frozen (first := first) (last := last) table since sealed).2
   have together (start : Nat) (readers : List Registration)
-      (eventually : ∀ reader ∈ readers, ∃ tick, start ≤ tick ∧ sealed tick (readout.source reader)) :
-      ∃ tick, start ≤ tick ∧ ∀ reader ∈ readers, sealed tick (readout.source reader) := by
+      (eventually : ∀ reader ∈ readers, ∃ tick, start ≤ tick ∧ closed tick (readout.source reader) = true) :
+      ∃ tick, start ≤ tick ∧ ∀ reader ∈ readers, closed tick (readout.source reader) = true := by
     induction readers with
     | nil => exact ⟨start, le_rfl, by simp⟩
     | cons head rest ih =>
@@ -307,42 +331,57 @@ theorem finite_producer_seals {S Registration Row : Type} {effects : Effects S R
       · exact monotone _ _ _ (Nat.le_max_right _ _) (restSealed reader other)
   have finish (pc : Nat) : ∀ clock table demand, demand.instruction.val = pc →
       readout.demand (state clock) table = some demand → FiniteAt nodes pc →
-      ∃ later, clock ≤ later ∧ sealed later table := by
+      ∃ later, clock ≤ later ∧ closed later table = true := by
     induction pc using Nat.strong_induction_on with
     | h pc smaller =>
-      intro clock table demand rank stored finite
-      have actual : FiniteAt nodes demand.instruction.val := rank.symm ▸ finite
-      obtain ⟨tick, clockLe, already | ⟨event, issued, active, installed, saved⟩⟩ :=
+      intro clock table demand atRank stored finite
+      have actual : FiniteAt nodes demand.instruction.val := atRank.symm ▸ finite
+      obtain ⟨tick, clockLe, already | ⟨event, issued, job, served, owns, active, installed, saved⟩⟩ :=
         activates clock table demand stored actual
       · exact ⟨tick, clockLe, already⟩
       have dependencies := installed_readers_within laws actual reads active installed
       have eventual : ∀ reader ∈ installedReaders issued,
-          ∃ later, tick + 1 ≤ later ∧ sealed later (readout.source reader) := by
+          ∃ later, tick + 1 ≤ later ∧ closed later (readout.source reader) = true := by
         intro reader member
         obtain ⟨child, _, registered, _, earlier, childFinite⟩ := dependencies reader member
-        exact smaller _ (earlier.trans_le rank.le) _ _ child rfl registered.1 childFinite
+        exact smaller _ (earlier.trans_le atRank.le) _ _ child rfl registered.1 childFinite
       obtain ⟨settled, installedLe, allSealed⟩ := together (tick + 1) (installedReaders issued) eventual
       obtain ⟨horizon, settledBefore, quiet⟩ := installed_inputs_stop laws actual reads active
-        state (tick + 1) settled installedLe installed readers rows (snapshot (tick + 1)) pending offered
+        state (tick + 1) settled installedLe installed readers rows (snapshot (tick + 1)) (fun time => (pending time).map (fun entry => readJob entry.work))
+        (fun time => (offered time).map (fun entry => readJob entry.work))
         (readerRun (tick + 1) table issued saved)
         (fun reader member later since => sealedCount settled later _ since (allSealed reader member))
-      obtain ⟨later, settledLe, already | ⟨pending, join, left, right, seen, ready⟩⟩ :=
-        locallyDrains (tick + 1) horizon table issued (installedLe.trans settledBefore) saved
-          (fun reader member => monotone _ _ _ settledBefore (allSealed reader member)) quiet
-      · exact ⟨later, by omega, already⟩
-      have computed : can_close pending join left right = .ok true := by
-        have checked := RuntimeCompletion.can_close_spec pending join left right
-        cases tested : can_close pending join left right using Result.cases with
-        | ret answer =>
-          rw [tested, WP.spec_ok] at checked
-          exact congrArg Result.ok (checked.mpr ready)
-        | vis effect next =>
-          rw [tested, WP.spec_vis] at checked
-          exact checked.elim
-        | div =>
-          rw [tested, WP.spec_div] at checked
-          exact checked.elim
-      exact ⟨later + 1, by omega, serviceClose later table pending join left right seen computed⟩
+      let ports := (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader))
+      have prefixes : ∃ later, tick < later ∧ ∀ time, later ≤ time →
+          ClosedReadPrefixes ports closed (fun time source => readers time source.val)
+            (fun time source => rows time source.val) time := by
+        refine ⟨horizon, by omega, ?_⟩
+        intro time since input member
+        obtain ⟨reader, installedReader, rfl⟩ := List.mem_map.mp member
+        exact ⟨monotone _ _ _ (settledBefore.trans since) (allSealed reader installedReader),
+          (quiet time since reader installedReader).1⟩
+      have runs : ∀ input ∈ ports, RuntimeDeliveryInvariant.NativeReaderRun input.1.val input.2
+          (fun time => readers time input.1.val) (fun time => rows time input.1.val)
+          (fun time => (pending time).map (fun entry => readJob entry.work))
+          (fun time => (offered time).map (fun entry => readJob entry.work)) := by
+        intro input member
+        obtain ⟨reader, installedReader, rfl⟩ := List.mem_map.mp member
+        exact readerRun _ table issued saved reader installedReader
+      have registered : ∀ input ∈ ports, ∃ current,
+          (readers (tick + 1) input.1.val).val[input.2.val]? = some current ∧
+            RuntimeRelay.target current.route = table := by
+        intro input member
+        obtain ⟨reader, installedReader, rfl⟩ := List.mem_map.mp member
+        obtain ⟨_, route, receipt, own, _, _⟩ := dependencies reader installedReader
+        obtain ⟨current, found, named⟩ := installed_route receipt _ (snapshot (tick + 1) (readout.source reader))
+        exact ⟨current, found, named ▸ own⟩
+      have localService := live tick table demand event issued actual active installed saved
+      rw [saved] at localService
+      obtain ⟨later, afterActivation, sealed⟩ := RuntimeLocalDrain.installed_target_drains_to_seal
+        service state table tick ports (fun time source => readers time source.val)
+        (fun time source => rows time source.val) closed pending offered readJob fifo notices rank
+        (fun time => rowWork time table) prefixes sourceFrame runs registered ⟨job, served, owns⟩ relay localService
+      exact ⟨later, by omega, sealBit later table sealed⟩
   exact finish demand.instruction.val clock table demand rfl stored finite
 
 open RwLogAnswers (ColumnsAt ColumnFunctional)

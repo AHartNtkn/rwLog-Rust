@@ -29,7 +29,7 @@ theorem sealed_table_checks_reader {Work : Type}
     {readers : Nat → Slice (RuntimeDelivery.Reader Consumer)} {closed : Nat → Bool}
     {waiting : Nat → List Work} {offered : Nat → Option Work}
     {notice : Usize → Usize → Work} {checked : Nat → Usize → Prop}
-    (run : RuntimeLayerService.NoticeRun readers closed waiting offered notice checked)
+    (run : RuntimeLocalDrain.NoticeRun readers closed waiting offered notice checked)
     {source count : Usize} {start position : Nat} {route : Consumer}
     {before after : List (rwlog_agenda.queue.Ticketed Work)} {ticket next : U64}
     (sealed : SealAt (fun _ => notice) source count false before after ticket next (.Ok ()) (closed start))
