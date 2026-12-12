@@ -216,5 +216,43 @@ theorem root_copy_aligned {before after : NativeEngine} {root source next limit 
     copy_dispatch_aligned offeredAligned active copying copied
   exact retire_root_aligned dispatchAligned occupied rfl retired atRoot currentAt takesOver closing
 
+private theorem unowned_service_dispatch {before after : NativeEngine}
+    {work : StartupWork} {effect : engine.StepEffect}
+    (unowned : _root_.rwlog_engine.rwlog_agenda.producer.Work.owner work = .ok none)
+    (returned : engine.Engine.service nativeStorage before work = .ok (.Ok effect, after)) :
+    engine.Engine.dispatch nativeStorage before work = .ok (.Ok effect, after) := by
+  unfold engine.Engine.service at returned
+  simp only [unowned, Std.bind_ok] at returned
+  obtain ⟨⟨outcome, dispatched⟩, called, rest⟩ := returnedBind returned
+  cases outcome with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at rest
+  | Ok actual =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch] at rest
+    obtain ⟨rfl, rfl⟩ := rest
+    exact called
+
+/-- Native Wake service preserves every producer's debt after removing its
+unowned head and posting only unowned reader or scanner successors. -/
+theorem pump_wake_aligned {before after : NativeEngine} {source next limit : Usize}
+    {ticket : U64} {tail : List StartupTicket} {effect : engine.StepEffect}
+    (aligned : Aligned before) (step : PumpStep before effect after)
+    (healthy : after.failure = none)
+    (head : before.pending = ⟨ticket, .Wake source next limit⟩ :: tail) :
+    Aligned after := by
+  cases step with
+  | rejected => simp at healthy
+  | @serviced head' tail' first result finished offered checked called =>
+    have ⟨sameHead, sameTail⟩ := List.cons.inj (offered.queue.symm.trans head)
+    subst head' tail'
+    cases result with
+    | Err error => simp at healthy
+    | Ok actual =>
+      have offeredAligned := offer_aligned offered first aligned
+      have dispatched := unowned_service_dispatch (work := .Wake source next limit) rfl called
+      exact release_unowned (wake_aligned offeredAligned dispatched) rfl
+
 end
 end RwLogVerified.NativeProducerServiceDebt

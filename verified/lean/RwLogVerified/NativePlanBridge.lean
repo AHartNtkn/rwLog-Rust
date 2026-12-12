@@ -101,11 +101,20 @@ private theorem intern_node_prefix {I : Type} (ops : interning.NodeIndex I) (bef
     rw [← same]
     exact emit_prefix writtenNode
 
+private def arenaPrefix (before : Vec Node) (widths : Vec (Option Usize))
+    (after : Vec Node) (wide : Vec (Option Usize)) : Prop :=
+  before.val <+: after.val ∧ widths.val <+: wide.val
+
+private theorem arenaPrefix.trans {before between after : Vec Node}
+    {widths middle wide : Vec (Option Usize)}
+    (first : arenaPrefix before widths between middle) (second : arenaPrefix between middle after wide) :
+    arenaPrefix before widths after wide := ⟨first.1.trans second.1, first.2.trans second.2⟩
+
 private theorem intern_scoped_prefix {I : Type} (ops : interning.NodeIndex I) (before : Vec Node)
     (index : I) (widths : Vec (Option Usize)) (node : Node) (id : Usize) (after : Vec Node)
     (written : I) (wide : Vec (Option Usize))
     (ran : interning.intern_scoped ops before index widths node = .ok (id, after, written, wide)) :
-    before.val <+: after.val := by
+    arenaPrefix before widths after wide := by
   unfold interning.intern_scoped at ran
   obtain ⟨⟨code, stored, nextIndex⟩, interned, ran⟩ := bind_returns ran
   have prefixOf := intern_node_prefix ops before index node code stored nextIndex interned
@@ -115,71 +124,70 @@ private theorem intern_scoped_prefix {I : Type} (ops : interning.NodeIndex I) (b
       ok (code, stored, nextIndex, next))
     else ok (code, stored, nextIndex, widths)) = .ok (id, after, written, wide) at ran
   split at ran
-  · obtain ⟨_, _, ran⟩ := bind_returns ran
-    obtain ⟨_, _, ret⟩ := bind_returns ran
-    have same := congrArg (fun out : Usize × Vec Node × I × Vec (Option Usize) => out.2.1)
+  · obtain ⟨width, _, ran⟩ := bind_returns ran
+    obtain ⟨next, appended, ret⟩ := bind_returns ran
+    have same := congrArg (fun out : Usize × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
       (Result.ok_injective ret)
-    dsimp only at same
-    rwa [← same]
-  · have same := congrArg (fun out : Usize × Vec Node × I × Vec (Option Usize) => out.2.1)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+    exact ⟨prefixOf, ⟨[width], (push_return appended).symm⟩⟩
+  · have same := congrArg (fun out : Usize × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
       (Result.ok_injective ran)
-    dsimp only at same
-    rwa [← same]
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+    exact ⟨prefixOf, List.prefix_rfl⟩
 
 private theorem intern_ports_prefix {I : Type} (ops : interning.NodeIndex I) (before : Vec Node)
     (index : I) (widths : Vec (Option Usize)) (left right : Usize) (ports : Option cut_scope.Ports)
     (after : Vec Node) (written : I) (wide : Vec (Option Usize))
     (ran : cut_scope.intern_ports ops before index widths left right = .ok (ports, after, written, wide)) :
-    before.val <+: after.val := by
+    arenaPrefix before widths after wide := by
   unfold cut_scope.intern_ports at ran
   obtain ⟨leftOffset, _, ran⟩ := bind_returns ran
   cases leftOffset with
   | none =>
-    have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => out.2.1)
+    have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
       (Result.ok_injective ran)
-    dsimp only at same
-    rw [← same]
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+    exact ⟨List.prefix_rfl, List.prefix_rfl⟩
   | some leftPos =>
     obtain ⟨rightOffset, _, ran⟩ := bind_returns ran
     cases rightOffset with
     | none =>
-      have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => out.2.1)
+      have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
         (Result.ok_injective ran)
-      dsimp only at same
-      rw [← same]
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      exact ⟨List.prefix_rfl, List.prefix_rfl⟩
     | some rightPos =>
       obtain ⟨⟨idLeft, nodes1, ids1, widths1⟩, first, ran⟩ := bind_returns ran
       obtain ⟨⟨idOuterLeft, nodes2, ids2, widths2⟩, second, ran⟩ := bind_returns ran
       obtain ⟨⟨idRight, nodes3, ids3, widths3⟩, third, ran⟩ := bind_returns ran
       obtain ⟨⟨idOuterRight, nodes4, ids4, widths4⟩, fourth, returned⟩ := bind_returns ran
-      have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => out.2.1)
+      have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
         (Result.ok_injective returned)
-      dsimp only at same
-      rw [← same]
-      exact (intern_scoped_prefix ops before index widths _ idLeft nodes1 ids1 widths1 first).trans
-        ((intern_scoped_prefix ops nodes1 ids1 widths1 _ idOuterLeft nodes2 ids2 widths2 second).trans
-        ((intern_scoped_prefix ops nodes2 ids2 widths2 _ idRight nodes3 ids3 widths3 third).trans
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+      exact arenaPrefix.trans (intern_scoped_prefix ops before index widths _ idLeft nodes1 ids1 widths1 first)
+        (arenaPrefix.trans (intern_scoped_prefix ops nodes1 ids1 widths1 _ idOuterLeft nodes2 ids2 widths2 second)
+        (arenaPrefix.trans (intern_scoped_prefix ops nodes2 ids2 widths2 _ idRight nodes3 ids3 widths3 third)
         (intern_scoped_prefix ops nodes3 ids3 widths3 _ idOuterRight nodes4 ids4 widths4 fourth)))
 
 private theorem prepare_at_prefix {I : Type} (ops : interning.NodeIndex I) (before : Vec Node)
     (index : I) (widths : Vec (Option Usize)) (instruction : plan.Instruction)
     (ports : Option cut_scope.Ports) (after : Vec Node) (written : I) (wide : Vec (Option Usize))
     (ran : cut_scope.prepare_at ops before index widths instruction = .ok (ports, after, written, wide)) :
-    before.val <+: after.val := by
+    arenaPrefix before widths after wide := by
   cases instruction with
   | Call _ lhs rhs => exact intern_ports_prefix ops before index widths lhs rhs ports after written wide ran
   | _ =>
-    have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => out.2.1)
+    have same := congrArg (fun out : Option cut_scope.Ports × Vec Node × I × Vec (Option Usize) => (out.2.1, out.2.2.2))
       (Result.ok_injective ran)
-    dsimp only at same
-    rw [← same]
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+    exact ⟨List.prefix_rfl, List.prefix_rfl⟩
 
 private theorem prepare_ports_loop_prefix {I : Type} (ops : interning.NodeIndex I)
     (source : Slice plan.Instruction) (before : Vec Node) (index : I) (widths : Vec (Option Usize))
     (buffer done : Vec (Option cut_scope.Ports)) (pc : Usize)
     (after : Vec Node) (written : I) (wide : Vec (Option Usize))
     (ran : cut_scope.prepare_ports_loop ops before index widths source buffer pc =
-      .ok (done, after, written, wide)) : before.val <+: after.val := by
+      .ok (done, after, written, wide)) : arenaPrefix before widths after wide := by
   unfold cut_scope.prepare_ports_loop loop at ran
   obtain ⟨step, stepRan, rest⟩ := bind_returns ran
   unfold cut_scope.prepare_ports_loop.body at stepRan
@@ -197,31 +205,33 @@ private theorem prepare_ports_loop_prefix {I : Type} (ops : interning.NodeIndex 
     rw [increased] at incr
     have nextPc : next.val = pc.val + 1 := (WP.spec_ok next).mp incr
     have indexFits : pc.val < source.val.length := by scalar_tac
-    exact prefixOf.trans
+    exact arenaPrefix.trans prefixOf
       (prepare_ports_loop_prefix ops source moreNodes moreIds moreWidths morePorts done next after written wide rest)
   · have same := Result.ok_injective stepRan
     subst step
     have unchanged := congrArg (fun out : Vec (Option cut_scope.Ports) × Vec Node × I ×
-      Vec (Option Usize) => out.2.1) (Result.ok_injective rest)
-    dsimp only at unchanged
-    rw [← unchanged]
+      Vec (Option Usize) => (out.2.1, out.2.2.2)) (Result.ok_injective rest)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj unchanged
+    exact ⟨List.prefix_rfl, List.prefix_rfl⟩
 termination_by source.val.length - pc.val
 
 decreasing_by omega
 
 /-- Preparing completion ports can append arena terms and keeps every original
-    node handle and symbol read unchanged. -/
+    node, its stored scope width, and symbol reads unchanged. -/
 theorem prepare_ports_preserves (source : Slice plan.Instruction) (before after : arena.Arena)
     (ports : Vec (Option cut_scope.Ports))
     (ran : arena.Arena.prepare_ports before source = .ok (ports, after)) :
-    before.nodes.val <+: after.nodes.val ∧ after.symbols = before.symbols := by
+    (before.nodes.val <+: after.nodes.val) ∧ (before.widths.val <+: after.widths.val) ∧
+      after.symbols = before.symbols := by
   unfold arena.Arena.prepare_ports cut_scope.prepare_ports at ran
   obtain ⟨⟨done, nodes, ids, widths⟩, prepared, ret⟩ := bind_returns ran
   have same := congrArg Prod.snd (Result.ok_injective ret)
   dsimp only at same
   subst after
-  exact ⟨prepare_ports_loop_prefix _ source before.nodes before.ids before.widths _ done 0#usize
-    nodes ids widths prepared, rfl⟩
+  obtain ⟨oldNodes, oldWidths⟩ := prepare_ports_loop_prefix _ source before.nodes before.ids before.widths
+    _ done 0#usize nodes ids widths prepared
+  exact ⟨oldNodes, oldWidths, rfl⟩
 
 private theorem extend_tape {before after : Vec plan.Instruction} {suffix : Slice plan.Instruction}
     (ran : Vec.extend_from_slice plan.Instruction.Insts.CoreCloneClone before suffix = .ok after) :
@@ -265,7 +275,10 @@ structure CompileFrame (program : source.SourceProgram) (query : source.Expr) (r
   root : result.root = sourceRoot
   tape : sourceTape.val <+: result.nodes.val
   terms : lowered.store.arena.nodes.val <+: result.arena.nodes.val
+  widths : lowered.store.arena.widths.val <+: result.arena.widths.val
   symbols : result.arena.symbols = lowered.store.arena.symbols
+  metadata : ∃ termSlots, plan.source_metadata result.arena.nodes.deref result.nodes.deref =
+    .ok (termSlots, result.mandatory)
 
 /-- Project the compiler's actual source-lowering result from an exact execution
     of the public Rust function, through all subsequent metadata work. -/
@@ -290,7 +303,8 @@ theorem compile_frame (program : source.SourceProgram) (query : source.Expr) (re
   obtain ⟨calls, _, ran⟩ := bind_returns ran
   obtain ⟨cycle, _, ran⟩ := bind_returns ran
   obtain ⟨⟨portsCompiler, completionPorts⟩, prepared, ran⟩ := bind_returns ran
-  have portsKept : lowered.store.arena.nodes.val <+: portsCompiler.arena.nodes.val ∧
+  have portsKept : (lowered.store.arena.nodes.val <+: portsCompiler.arena.nodes.val) ∧
+      (lowered.store.arena.widths.val <+: portsCompiler.arena.widths.val) ∧
       portsCompiler.arena.symbols = lowered.store.arena.symbols := by
     change (if cycle = true then (do
         let (ports, arena) ← arena.Arena.prepare_ports lowered.store.arena sourceTape.deref
@@ -302,7 +316,7 @@ theorem compile_frame (program : source.SourceProgram) (query : source.Expr) (re
       have same := congrArg Prod.fst (Result.ok_injective prepared)
       change lowered.store = portsCompiler at same
       subst portsCompiler
-      exact ⟨⟨[], by simp⟩, rfl⟩
+      exact ⟨List.prefix_rfl, List.prefix_rfl, rfl⟩
     | true =>
       simp only [ite_true] at prepared
       obtain ⟨⟨ports, addedArena⟩, paired, finished⟩ := bind_returns prepared
@@ -326,14 +340,18 @@ theorem compile_frame (program : source.SourceProgram) (query : source.Expr) (re
       have same := Result.ok_injective finished
       obtain ⟨rfl, rfl, _⟩ := Prod.mk.injEq _ _ _ _ ▸ same
       exact ⟨extend_tape appended, rfl⟩
-  obtain ⟨_, _, ran⟩ := bind_returns ran
-  obtain ⟨_, _, ran⟩ := bind_returns ran
+  obtain ⟨rawTerms, readTerms, ran⟩ := bind_returns ran
+  have exactTerms : rawTerms = readyCompiler.arena.nodes.deref :=
+    (Result.ok_injective readTerms).symm
+  subst rawTerms
+  obtain ⟨⟨termSlots, mandatory⟩, builtMetadata, ran⟩ := bind_returns ran
   obtain ⟨_, _, ran⟩ := bind_returns ran
   obtain ⟨_, _, returned⟩ := bind_returns ran
   obtain rfl := Result.ok_injective returned
   exact ⟨⟨empty, sortedArena, defs, lowered, sourceTape, root, remainder, started, sorted,
     defOrder, core, rfl, cutKept.1, by simpa only [cutKept.2] using portsKept.1,
-    by simpa only [cutKept.2] using portsKept.2⟩⟩
+    by simpa only [cutKept.2] using portsKept.2.1,
+    by simpa only [cutKept.2] using portsKept.2.2, ⟨termSlots, builtMetadata⟩⟩⟩
 
 /-- The concrete arena term readout is indexed by the issued physical handle. -/
 def PatternIn (spelling : Str → Sym) (arena : arena.Arena) : Usize → Pat → Prop :=

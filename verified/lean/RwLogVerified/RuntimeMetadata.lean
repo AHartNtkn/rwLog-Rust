@@ -4,7 +4,7 @@ import RwLogVerified.RuntimeDemandDecoding
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result rwlog_graph
+open Aeneas Aeneas.Std Result rwlog_native_graph
 open Aeneas.Std.alloc.vec (Vec)
 
 abbrev Key := demand.GroundKey
@@ -84,7 +84,7 @@ end RwLogVerified.RuntimeMetadata
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result rwlog_graph
+open Aeneas Aeneas.Std Result rwlog_native_graph
 open RwLog RwLog.Runtime RwLog.Runtime.GroundSummary RuntimeDemand
 
 def Grounds (valid : Usize → Prop) (key : Key) : Prop :=
@@ -154,7 +154,7 @@ at every unchanged instruction index. -/
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result rwlog_graph RwLog
+open Aeneas Aeneas.Std Result rwlog_native_graph RwLog
 open RwLog.Runtime GroundSummary RuntimeDemand
 open Aeneas.Std.alloc.vec (Vec)
 
@@ -281,6 +281,7 @@ theorem mandatory_instruction_spec
       exact ⟨lg.1, .choice same lg.2 rg.2 (choice_empty_right _)⟩
     · rename_i l r
       dsimp only
+      rw [show demand.common l r = rwlog_graph.demand.common l r from rfl]
       step with WP.spec_and
         (common_spec l r lg.1.1 rg.1.1)
         (common_decoded_spec identify l r lg.1.1 rg.1.1) as ⟨result, normal, members, exactChoice⟩
@@ -301,6 +302,7 @@ theorem mandatory_instruction_spec
       have unique : Identifies identify l r :=
         fun ha hb => layout.unique_ground _ _ (lg.1.2 _ _ ha) (rg.1.2 _ _ hb)
       dsimp only
+      rw [show demand.narrow l r = rwlog_graph.demand.narrow l r from rfl]
       step with WP.spec_and
         (narrow_spec l r lg.1.1 rg.1.1)
         (narrow_decoded_spec identify l r lg.1.1 rg.1.1 unique)
@@ -323,6 +325,7 @@ theorem mandatory_instruction_spec
       exact ⟨trivial, .hide same certified.2 (by simp [HideAt, decodeSummary])⟩
     | some key =>
       dsimp only
+      rw [show demand.out_of_hidden_body key count = rwlog_graph.demand.out_of_hidden_body key count from rfl]
       step with WP.spec_and
         (out_of_hidden_body_spec key count certified.1.1)
         (out_of_hidden_body_decoded_spec identify key count certified.1.1)
@@ -351,6 +354,7 @@ theorem mandatory_instruction_spec
         have unique : Identifies identify body body :=
           fun ha hb => layout.unique_ground _ _ (certified.1.2 _ _ ha) (certified.1.2 _ _ hb)
         dsimp only
+        rw [show demand.out_of_call body left right = rwlog_graph.demand.out_of_call body left right from rfl]
         step with WP.spec_and
           (out_of_call_spec body left right certified.1.1)
           (out_of_call_decoded_spec identify body left right certified.1.1 unique)

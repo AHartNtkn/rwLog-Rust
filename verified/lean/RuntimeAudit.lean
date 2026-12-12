@@ -149,6 +149,45 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeProducerServiceDebt.root_copy_aligned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeProducerServiceDebt.root_copy_aligned
 
+/-- info: 'RwLogVerified.NativeCompilerModel.admitted_frame_width' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerModel.admitted_frame_width
+
+/-- info: 'RwLogVerified.NativePlanMetadata.of_compile_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePlanMetadata.of_compile_frame
+
+/-- info: 'RwLogVerified.NativePruning.dispatch_pruned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePruning.dispatch_pruned
+
+/-- info: 'RwLogVerified.NativeJoinJob.prepared' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeJoinJob.prepared
+
+/-- info: 'RwLogVerified.NativeRowReadback.answer_job_readback' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeRowReadback.answer_job_readback
+
+/-- info: 'RwLogVerified.NativeRowReadback.Complete.denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeRowReadback.Complete.denotation
+
+/-- info: 'RwLogVerified.NativeProducerServiceDebt.pump_wake_aligned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeProducerServiceDebt.pump_wake_aligned
+
+/-- info: 'rwlog_engine.PumpStep.frames' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.PumpStep.frames
+
+/-- info: 'rwlog_engine.Query.advance_emitted_suffix' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_emitted_suffix
+
+/-- info: 'rwlog_engine.Query.advance_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_denotation
+
+/-- info: 'rwlog_engine.Query.advance_offers' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_offers
+
+/-- info: 'rwlog_engine.Query.advance_queued_after' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_queued_after
+
+/-- info: 'RwLogVerified.NativeJoinSolve.verified_joined_row' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeJoinSolve.verified_joined_row
+
 /-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
 

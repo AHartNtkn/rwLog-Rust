@@ -2,7 +2,7 @@ import RwLogVerified.RuntimeMetadata
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result ControlFlow rwlog_graph
+open Aeneas Aeneas.Std Result ControlFlow rwlog_native_graph
 open Aeneas.Std.alloc.vec (Vec)
 
 def SlotsSized : demand.Slots → Prop
@@ -91,10 +91,10 @@ end RwLogVerified.RuntimeMetadata
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result ControlFlow rwlog_graph RwLog
+open Aeneas Aeneas.Std Result ControlFlow rwlog_native_graph RwLog
 open Aeneas.Std.alloc.vec (Vec)
 
-abbrev RawNode := rwlog_graph.rwlog_term.view.Node
+abbrev RawNode := rwlog_native_graph.rwlog_term.view.Node
 
 structure OrderedArena (terms : Slice RawNode) (pattern : Nat → Pat) : Prop where
   variable_at : ∀ (pc : Nat) (slot : Usize), terms.val[pc]? = some (.Var slot) →
@@ -184,7 +184,7 @@ end RwLogVerified.RuntimeMetadata
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result rwlog_graph RwLog
+open Aeneas Aeneas.Std Result rwlog_native_graph RwLog
 open RwLog.Runtime GroundSummary
 
 /-- Hash-consed term and symbol indexes identify raw handles by their payload.
@@ -326,7 +326,7 @@ end RwLogVerified.RuntimeMetadata
 
 namespace RwLogVerified.RuntimeMetadata
 
-open Aeneas Aeneas.Std Result rwlog_graph RwLog
+open Aeneas Aeneas.Std Result rwlog_native_graph RwLog
 open RwLog.Runtime GroundSummary
 open Aeneas.Std.alloc.vec (Vec)
 

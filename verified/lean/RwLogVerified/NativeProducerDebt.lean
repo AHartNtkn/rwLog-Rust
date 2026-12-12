@@ -535,5 +535,142 @@ theorem publish_aligned {before after : NativeEngine} {running : Option StartupW
     obtain ⟨path, phase⟩ := cursor
     exact owned_push_aligned middleAligned rfl later.2
 
+/-- Successful and refused constructor outcomes both begin with the exact
+physical producer accounting invariant. -/
+theorem startup_aligned {state : NativeEngine} {plan : rwlog_native_graph.plan.Plan} {sorts : NativeSorts}
+    (started : StartupAt plan sorts state) : Aligned state := by
+  have outcome := started.outcome
+  by_cases valid : plan.root < Vec.len plan.nodes
+  · simp only [ite_eq_left valid] at outcome
+    by_cases capacity : StartupRoom = true
+    · simp only [ite_eq_left capacity] at outcome
+      exact opened_aligned outcome
+    · simp only [ite_eq_right capacity] at outcome
+      exact vacant_aligned outcome
+  · simp only [ite_eq_right valid] at outcome
+    exact vacant_aligned outcome
+
+/-- Alignment at the end of a healthy native trace gives the same seal
+equation, since the actual seal leaves the selected table's debt intact. -/
+theorem seal_accounted_after {before after : NativeEngine} {root : Usize} {table : engine.Table}
+    (aligned : Aligned after) (sealed : SealAt before after root table) :
+    table.producer.outstanding.val =
+      after.pending.countP (fun job =>
+        @decide (Work.owner job.work = .ok (some root)) (Classical.propDecidable _)) := by
+  obtain ⟨_, _, _, written⟩ := sealed.write
+  let sealedTable := { table with producer := { table.producer with closed := true } }
+  have selected : after.tables.val[root.val]? = some sealedTable := by
+    rw [written]
+    change (before.tables.set root sealedTable).val[root.val]? = _
+    rw [Vec.set_val_eq]
+    exact List.getElem?_set_self (l := before.tables.val) (List.getElem?_eq_some_iff.mp sealed.occupied).1
+  exact aligned.accounted (table := sealedTable) selected
+
+private theorem schedule_unowned {before after : List StartupTicket} {ticket : U64}
+    {next : Option U64} {work : StartupWork}
+    (unowned : Work.owner work = .ok none)
+    (returned : _root_.rwlog_engine.rwlog_agenda.queue.schedule fifo before ticket work = .ok (next, after))
+    (slot : Usize) : ownedCount slot after = ownedCount slot before := by
+  rcases schedule_exact returned with same | added
+  · rw [same]
+  · rw [added, count_snoc, owned_of_no_owner unowned]
+    rfl
+
+private theorem scanner_counts {Route : Type}
+    {readers nextReaders : Vec (_root_.rwlog_engine.rwlog_agenda.delivery.Reader Route)}
+    {rows source next limit : Usize} {prior after : List StartupTicket} {ticket allocated : U64}
+    {result : core.result.Result _root_.rwlog_engine.rwlog_agenda.delivery.Woken
+      _root_.rwlog_engine.rwlog_agenda.delivery.DeliveryError}
+    (returned : _root_.rwlog_engine.rwlog_agenda.delivery.service_wake deliveryWriter fifo
+      readers rows source next limit prior ticket = .ok (result, nextReaders, after, allocated))
+    (slot : Usize) : ownedCount slot after = ownedCount slot prior := by
+  unfold _root_.rwlog_engine.rwlog_agenda.delivery.service_wake at returned
+  obtain ⟨⟨status, updated⟩, _, rest⟩ := returnedBind returned
+  cases status with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at rest
+    rw [← rest.2.2.1]
+  | Ok woken =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch] at rest
+    cases armed : woken.armed
+    case' false =>
+      simp [armed] at rest
+      cases successorAt : woken.successor
+      case' none => simp [successorAt] at rest; rw [← rest.2.2.1]
+      case' some successor =>
+        simp only [successorAt] at rest
+        obtain ⟨wake, generated, rest⟩ := returnedBind rest
+        have actual : wake = .Wake source successor limit := (Result.ok_injective generated).symm
+        subst wake
+        obtain ⟨⟨nextTicket, queued⟩, posted, rest⟩ := returnedBind rest
+        have kept := schedule_unowned (work := .Wake source successor limit) rfl posted slot
+        cases nextTicket <;>
+          simp [core.option.Option.ok_or,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from] at rest <;> rw [← rest.2.2.1] <;> exact kept
+    case' true =>
+      simp [armed] at rest
+      obtain ⟨consume, generated, rest⟩ := returnedBind rest
+      have actual : consume = .Consume source next := (Result.ok_injective generated).symm
+      subst consume
+      obtain ⟨⟨nextTicket, queued⟩, posted, rest⟩ := returnedBind rest
+      have kept := schedule_unowned (work := .Consume source next) rfl posted slot
+      cases nextTicket with
+      | none =>
+        simp [core.option.Option.ok_or,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at rest
+        rw [← rest.2.2.1]
+        exact kept
+      | some nextTicket =>
+        simp [core.option.Option.ok_or] at rest
+        cases successorAt : woken.successor
+        case' none => simp [successorAt] at rest; rw [← rest.2.2.1]; exact kept
+        case' some successor =>
+          simp only [successorAt] at rest
+          obtain ⟨wake, generated, rest⟩ := returnedBind rest
+          have actual : wake = .Wake source successor limit := (Result.ok_injective generated).symm
+          subst wake
+          obtain ⟨⟨finalTicket, finalQueue⟩, posted, rest⟩ := returnedBind rest
+          have extended := (schedule_unowned (work := .Wake source successor limit) rfl posted slot).trans kept
+          cases finalTicket <;>
+            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from] at rest <;> rw [← rest.2.2.1] <;> exact extended
+
+/-- A successful native Wake alters reader slots and schedules only Consume
+and Wake tickets. Neither successor charges any producer. -/
+theorem wake_aligned {before after : NativeEngine} {source next limit : Usize}
+    {result : engine.StepEffect} {running : Option StartupWork}
+    (aligned : Aligned before running)
+    (returned : engine.Engine.wake nativeStorage before source next limit = .ok (.Ok result, after)) :
+    Aligned after running := by
+  unfold engine.Engine.wake at returned
+  simp only [Vec.deref_mut, lift, Std.bind_ok] at returned
+  obtain ⟨⟨entry, put⟩, borrowed, rest⟩ := returnedBind returned
+  change Result.ok (before.tables.val[source.val]?, before.tables.slice.set_opt source) = _ at borrowed
+  cases Result.ok_injective borrowed
+  cases found : before.tables.val[source.val]? with
+  | none => simp [found] at rest
+  | some table =>
+    simp only [found] at rest
+    obtain ⟨⟨status, readers, queued, ticket⟩, called, rest⟩ := returnedBind rest
+    have kept slot := scanner_counts called slot
+    cases status with
+    | Err error =>
+      cases error <;>
+        simp [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          engine.EngineError.Insts.CoreConvertFromDeliveryError.from] at rest
+    | Ok woken =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch] at rest
+      obtain ⟨_, rfl⟩ := rest
+      have update : (before.tables.slice.set_opt source (some { table with readers })).val =
+          before.tables.val.set source.val { table with readers } := by
+        rw [Slice.set_opt_val_eq, set_opt_present]
+        rfl
+      exact neutral_replace aligned found update rfl kept
+
 end
 end RwLogVerified.NativeProducerDebt

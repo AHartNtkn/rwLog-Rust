@@ -1,4 +1,5 @@
 import RwLogVerified.GraphNativeAdapter
+import RwLogVerified.GraphArenaStorage
 import RwLogVerified.GraphSortLowering
 import RwLogVerified.NativeCompilerStorage
 import RwLogVerified.NativePlanBridge
@@ -65,6 +66,9 @@ private theorem queryLocal_id (index : native_storage.Index Usize Usize) (key : 
   rw [dite_eq_left fits]
   congr 1
 
+private def nameBytesAt (state : plan.Compiler) : Prop :=
+  ∀ bytes ∈ state.arena.symbols.val, ∃ sourceName, bytes.val = nameBytes sourceName
+
 /-- The bounded proof model reads the native compiler's actual storage fields. -/
 noncomputable def model : StorageModel plan.Compiler where
   nodes state := state.arena.nodes.val
@@ -75,10 +79,10 @@ noncomputable def model : StorageModel plan.Compiler where
   localSize state := state.locals.entries.val.length
   directory state := find state.definitions
   footprint := footprint
-  validNames state := ∀ bytes ∈ state.arena.symbols.val, ∃ sourceName, bytes.val = nameBytes sourceName
+  arenaFacts state := nameBytesAt state ∧ WidthIndex state.arena.nodes.val state.arena.widths.val
 
 private theorem sameArena {old new : plan.Compiler} (same : new.arena = old.arena) : model.SameArena old new := by
-  simp [StorageModel.SameArena, model, same]
+  simp [StorageModel.SameArena, model, nameBytesAt, same]
 
 private theorem entry_law (state : plan.Compiler) (key fallback : Usize)
     (room : model.footprint state < Usize.max) :
@@ -210,7 +214,14 @@ private theorem node_law (state : plan.Compiler) (requested : Node)
     have afterAt : model.ArenaAt {state with arena := after} := by
       refine ⟨nextIndex, ?_, ordered, ?_⟩
       · simpa only [model, spellings, nameIds] using valid.2.1
-      · simpa only [model, spellings] using valid.2.2.2
+      · refine ⟨?_, ?_⟩
+        · simpa only [nameBytesAt, spellings] using valid.2.2.2.1
+        · have widthSpec := ArenaInterning.scope_width_spec state.arena.widths.deref requested
+          change interning.scope_width state.arena.widths.deref requested ⦃ _ ⦄ at widthSpec
+          rw [ranWidth, WP.spec_ok] at widthSpec
+          change WidthIndex after.nodes.val after.widths.val
+          rw [nodes, widths]
+          exact valid.2.2.2.2.append valid.2.2.1 requested children width (by simpa only [Vec.deref, Slice.from_val] using widthSpec)
     have present : after.nodes.val[id.val]? = some requested := by
       rw [nodes, address, List.getElem?_concat_length]
     have growth : footprint {state with arena := after} ≤ footprint state + 1 := by
@@ -282,13 +293,17 @@ private theorem arena_name_law (state : plan.Compiler) (spelling : Name) (valid 
       refine ⟨?_, nextIndex, ?_, ?_⟩
       · simpa only [model, nodes, ids] using valid.1
       · simpa only [model, nodes] using valid.2.2.1
-      · intro raw seen
-        change raw ∈ after.symbols.val at seen
-        rw [appended] at seen
-        rcases List.mem_append.mp seen with earlier | fresh
-        · exact valid.2.2.2 raw earlier
-        · obtain rfl := List.mem_singleton.mp fresh
-          exact ⟨spelling, encoded⟩
+      · refine ⟨?_, ?_⟩
+        · intro raw seen
+          change raw ∈ after.symbols.val at seen
+          rw [appended] at seen
+          rcases List.mem_append.mp seen with earlier | fresh
+          · exact valid.2.2.2.1 raw earlier
+          · obtain rfl := List.mem_singleton.mp fresh
+            exact ⟨spelling, encoded⟩
+        · change WidthIndex after.nodes.val after.widths.val
+          rw [nodes, widths]
+          exact valid.2.2.2.2
     have growth : footprint {state with arena := after} ≤ footprint state + 1 := by
       have envelope := Nat.le_refl (footprint state)
       simp only [footprint, max_le_iff, appended, nodes, widths, ids, List.length_append, List.length_cons,
@@ -360,9 +375,12 @@ private theorem empty_arena {state : arena.Arena} (created : arena.Arena.new = .
   · intro addr node read
     change ([] : List Node)[addr]? = some node at read
     simp at read
-  · intro bytes member
-    change bytes ∈ ([] : List Str) at member
-    simp at member
+  · refine ⟨?_, ?_⟩
+    · intro bytes member
+      change bytes ∈ ([] : List Str) at member
+      simp at member
+    · change WidthIndex [] []
+      exact ⟨rfl, fun _ _ impossible => by simp at impossible⟩
 
 /-- The actual sort pass preserves arena invariants and lowers every declaration
     in source order. Its output is the exact input to the emitted source driver. -/
@@ -443,7 +461,7 @@ private theorem source_plan_eq {program : source.SourceProgram} {query : source.
 
 open GraphProgramDriver GraphExprDriver
 
-private theorem spelling_bytes (state : plan.Compiler) (valid : model.validNames state) :
+private theorem spelling_bytes (state : plan.Compiler) (valid : nameBytesAt state) :
     (model.spellings state).map nameBytes = state.arena.symbols.val.map (fun bytes => bytes.val) := by
   change (state.arena.symbols.val.map decodeName).map nameBytes = _
   rw [List.map_map]
@@ -455,7 +473,7 @@ private theorem spelling_bytes (state : plan.Compiler) (valid : model.validNames
   exact encoded.symm
 
 private theorem physical_spelling_prefix {old new : plan.Compiler}
-    (oldValid : model.validNames old) (newValid : model.validNames new)
+    (oldValid : nameBytesAt old) (newValid : nameBytesAt new)
     (kept : model.spellings old <+: model.spellings new) : old.arena.symbols.val <+: new.arena.symbols.val := by
   have physical := kept.map nameBytes
   rw [spelling_bytes old oldValid, spelling_bytes new newValid] at physical
@@ -483,7 +501,7 @@ private theorem indexed_spellings_nodup {state : plan.Compiler}
 
 /-- One admitted compilation establishes the scoped source relation and retains
     every earlier symbol handle, including those issued when lowering sorts. -/
-theorem admitted_frame {program : source.SourceProgram} {query : source.Expr} {result : plan.Plan}
+private theorem admitted_frame_exact {program : source.SourceProgram} {query : source.Expr} {result : plan.Plan}
     (frame : NativePlanBridge.CompileFrame program query result)
     (initialArena : model.ArenaAt (NativePlanBridge.loweringInput frame.sortedArena).store)
     (definitionFits : ∀ pair ∈ program.defs.val, ExprFits pair.2) (queryFits : ExprFits query)
@@ -492,6 +510,7 @@ theorem admitted_frame {program : source.SourceProgram} {query : source.Expr} {r
       arenaNeeded query ≤ Usize.max) :
     (frame.sortedArena.symbols.val <+: result.arena.symbols.val) ∧
     (result.arena.symbols.val.map decodeName).Nodup ∧
+    WidthIndex frame.lowered.store.arena.nodes.val frame.lowered.store.arena.widths.val ∧
     ∀ sorts, (frame.finalPlan (NativePlanBridge.readTerm decodeName result.arena) sorts).SourceAt
       (NativeValidationEntry.decodeProgram program.defs.val sorts) (NativeValidationEntry.decodeExpr query) := by
   let input := NativePlanBridge.loweringInput frame.sortedArena
@@ -505,9 +524,9 @@ theorem admitted_frame {program : source.SourceProgram} {query : source.Expr} {r
     at runSpec
   rw [frame.core] at runSpec
   obtain ⟨roots, valid, _, _, _, _, _, _, semantic⟩ := (WP.spec_ok _).mp runSpec
-  have kept := physical_spelling_prefix initialArena.2.2.2 valid.1.2.2.2.1 valid.1.2.2.2.2
+  have kept := physical_spelling_prefix initialArena.2.2.2.1 valid.1.2.2.2.1.1 valid.1.2.2.2.2
   have unique := indexed_spellings_nodup (state := frame.lowered.store) valid.1.2.1
-  refine ⟨by rw [frame.symbols]; exact kept, by rw [frame.symbols]; exact unique, ?_⟩
+  refine ⟨by rw [frame.symbols]; exact kept, by rw [frame.symbols]; exact unique, valid.1.2.2.2.1.2, ?_⟩
   intro sorts
   let term := NativePlanBridge.readTerm decodeName result.arena
   have reads : GraphSpanDriver.DecodesTerms tracked.WrappedRep frame.lowered term := by
@@ -518,6 +537,48 @@ theorem admitted_frame {program : source.SourceProgram} {query : source.Expr} {r
   apply frame.sourceAt term term sorts (by intros; rfl)
   rw [source_plan_eq frame roots valid.2 term sorts]
   exact exactSource
+
+/-- The actual compiler preserves the issued symbol prefix and source graph. -/
+theorem admitted_frame {program : source.SourceProgram} {query : source.Expr} {result : plan.Plan}
+    (frame : NativePlanBridge.CompileFrame program query result)
+    (initialArena : model.ArenaAt (NativePlanBridge.loweringInput frame.sortedArena).store)
+    (definitionFits : ∀ pair ∈ program.defs.val, ExprFits pair.2) (queryFits : ExprFits query)
+    (room : 1 + nodesOf program.defs.val + requiredNodes query ≤ Usize.max)
+    (arenaRoom : footprint (NativePlanBridge.loweringInput frame.sortedArena).store + arenaOf program.defs.val +
+      arenaNeeded query ≤ Usize.max) :
+    (frame.sortedArena.symbols.val <+: result.arena.symbols.val) ∧
+    (result.arena.symbols.val.map decodeName).Nodup ∧
+    ∀ sorts, (frame.finalPlan (NativePlanBridge.readTerm decodeName result.arena) sorts).SourceAt
+      (NativeValidationEntry.decodeProgram program.defs.val sorts) (NativeValidationEntry.decodeExpr query) := by
+  obtain ⟨spellingPrefix, unique, _, source⟩ :=
+    admitted_frame_exact frame initialArena definitionFits queryFits room arenaRoom
+  exact ⟨spellingPrefix, unique, source⟩
+
+/-- A represented source operand still reads its exact scope width from the
+    returned arena after completion port preparation. -/
+theorem admitted_frame_width {program : source.SourceProgram} {query : source.Expr}
+    {result : plan.Plan} (frame : NativePlanBridge.CompileFrame program query result)
+    (initialArena : model.ArenaAt (NativePlanBridge.loweringInput frame.sortedArena).store)
+    (definitionFits : ∀ pair ∈ program.defs.val, ExprFits pair.2) (queryFits : ExprFits query)
+    (room : 1 + nodesOf program.defs.val + requiredNodes query ≤ Usize.max)
+    (arenaRoom : footprint (NativePlanBridge.loweringInput frame.sortedArena).store + arenaOf program.defs.val +
+      arenaNeeded query ≤ Usize.max) {handle : Usize} {pattern : Pat}
+    (represented : model.Rep frame.lowered.store handle pattern)
+    (fits : ∀ slot ∈ pattern.vars, slot < Usize.max) :
+    ∃ width, arena.Arena.scope_width result.arena handle = .ok (some width) ∧
+      ∀ bound : Nat, width.val ≤ bound ↔ ∀ slot ∈ pattern.vars, slot < bound := by
+  obtain ⟨_, _, index, _⟩ := admitted_frame_exact frame initialArena definitionFits queryFits room arenaRoom
+  obtain ⟨width, read, exactWidth⟩ := GraphArenaStorage.width_covers_pattern represented index fits
+  have present := Option.join_eq_some_iff.mp read
+  obtain ⟨added, same⟩ := frame.widths
+  have known : result.arena.widths.val[handle.val]? = some (some width) := by
+    rw [← same, List.getElem?_append_left (List.getElem?_eq_some_iff.mp present).1, present]
+  refine ⟨width, ?_, exactWidth⟩
+  have found : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option Usize))
+      result.arena.widths.deref handle = .ok (some (some width)) := by
+    change ok result.arena.widths.deref.val[handle.val]? = _
+    simpa only [Vec.deref, Slice.from_val] using congrArg Result.ok known
+  simp only [arena.Arena.scope_width, found, Std.bind_ok]
 
 /-- An admitted actual compiler run has the scoped source relation on its final
     tape and arena. Bounds are on physical stores and source traversal, while

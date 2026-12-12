@@ -1,4 +1,4 @@
-import RwlogEngine.Pump
+import RwLogVerified.NativePumpFrame
 import RwLogVerified.NativeCopy
 import RwLogVerified.NativePublication
 import RwLogVerified.NativePublicationIndex
@@ -286,34 +286,6 @@ theorem PumpStep.owned_service {before after : NativeEngine} {effect : engine.St
         engine.Engine.service_owned_returned owns called
       exact ⟨first, dispatched, table, remaining, ran, selected, retired, closed⟩
 
-/-- Root-row and agenda frames across the actual owned service epilogue in
-    copy takeover, including a seal which appends a close notice. -/
-private theorem root_service_frame {dispatched after : NativeEngine} {root : Usize} {table : engine.Table}
-    {remaining : Usize} {controller : engine.CompletionSearch}
-    (atRoot : dispatched.root = some root) (present : dispatched.tables.val[root.val]? = some table)
-    (active : dispatched.completion = some controller)
-    (phase : controller.phase = .Drain ∨ ∃ source next limit, controller.phase = .Copy source next limit)
-    (finishing : engine.Engine.try_close nativeStorage
-      { dispatched with
-        tables := dispatched.tables.set root
-          { table with producer := { table.producer with outstanding := remaining } } } root = .ok (.Ok (), after)) :
-    after.root = some root ∧ after.plan = dispatched.plan ∧
-      (⟨after⟩ : Query).rootRows = (⟨dispatched⟩ : Query).rootRows ∧ dispatched.pending <+: after.pending := by
-  let retired : NativeEngine := { dispatched with
-    tables := dispatched.tables.set root
-      { table with producer := { table.producer with outstanding := remaining } } }
-  let charged : engine.Table := { table with producer := { table.producer with outstanding := remaining } }
-  have retiredAt : retired.tables.val[root.val]? = some charged := by
-    have inside := (List.getElem?_eq_some_iff.mp present).1
-    simp only [retired, Vec.set_val_eq, List.getElem?_set_self inside, charged]
-  have retiredRows : (⟨retired⟩ : Query).rootRows = (⟨dispatched⟩ : Query).rootRows := by
-    rw [root_rows_stored (state := retired) atRoot retiredAt, root_rows_stored atRoot present]
-  have closed := try_close_root_copy_drain (before := retired) atRoot retiredAt active phase finishing
-  rcases closed with rfl | ⟨_, sealed⟩
-  · exact ⟨atRoot, rfl, retiredRows, List.prefix_rfl⟩
-  · obtain ⟨rootNow, planKept, rowsKept⟩ := sealed.root_frame atRoot
-    exact ⟨rootNow, planKept, rowsKept.trans retiredRows, sealed.pending_prefix⟩
-
 /-- The actual pump of an in-range copy leaves the captured physical row's
     first publication on the returned FIFO, including the closing epilogue. -/
 theorem PumpStep.copy_publication_queued {before after : NativeEngine} {effect : engine.StepEffect}
@@ -330,10 +302,10 @@ theorem PumpStep.copy_publication_queued {before after : NativeEngine} {effect :
     step.owned_service (work := .CopyCompletion root) healthy head rfl
   let offered : NativeEngine := { before with pending := tail, first_ticket := first }
   have copied : engine.Engine.copy_completion nativeStorage offered root = .ok (.Ok effect, dispatched) := actual
-  obtain ⟨_, sourceTable, row, _, _, sourceRead, selected, _, _, enqueued, rootAt, control, storedControl, takeover⟩ :=
+  obtain ⟨_, sourceTable, row, _, _, sourceRead, selected, _, _, enqueued, _⟩ :=
     copy_completion_publishes (state := offered) active phase inside copied
-  have frame := root_service_frame rootAt occupied storedControl takeover closing
-  exact ⟨sourceTable, row, sourceRead, selected, frame.2.2.2.subset enqueued⟩
+  have frame := retire_close_frame occupied closing
+  exact ⟨sourceTable, row, sourceRead, selected, frame.queue.subset enqueued⟩
 
 open RwLogVerified.NativePublicationIndex (keyOf)
 
@@ -341,12 +313,10 @@ open RwLogVerified.NativePublicationIndex (keyOf)
     FIFO or makes its structural key observable in the retained root buffer. -/
 theorem PumpStep.root_publication_progress {before after : NativeEngine} {root : Usize} {effect : engine.StepEffect}
     {ticket : U64} {tail : List StartupTicket} {task : publication.RowPublication rwlog_native_answers.Answer}
-    {table : engine.Table} {controller : engine.CompletionSearch}
+    {table : engine.Table}
     (step : PumpStep before effect after) (healthy : after.failure = none)
     (head : before.pending = ⟨ticket, .Publish root task⟩ :: tail)
     (atRoot : before.root = some root) (stored : before.tables.val[root.val]? = some table)
-    (active : before.completion = some controller)
-    (takesOver : controller.phase = .Drain ∨ ∃ source next limit, controller.phase = .Copy source next limit)
     (indexed : RwLogVerified.NativePublicationIndex.Indexed table.index table.rows.val)
     {visited : List _root_.rwlog_agenda.publication.KeyCell}
     (cursor : RwLogVerified.NativePublicationIndex.CursorAt table.index task.path task.phase task.row visited) :
@@ -356,34 +326,31 @@ theorem PumpStep.root_publication_progress {before after : NativeEngine} {root :
   let offered : NativeEngine := { before with pending := tail, first_ticket := first }
   have publishes : engine.Engine.publish nativeStorage offered root task = .ok (.Ok effect, dispatched) := actual
   obtain ⟨middle, key, advanced, verdict⟩ := RwLogVerified.NativePublication.publish_returned publishes
-  obtain ⟨entry, _, selectedRoot, control, selected, _⟩ :=
+  obtain ⟨entry, _, selectedRoot, _, selected, _⟩ :=
     RwLogVerified.NativePublication.index_root_readout (query := ⟨offered⟩) (next := ⟨middle⟩)
       atRoot stored advanced
   change middle.root = some root at selectedRoot
-  change middle.completion = before.completion at control
   cases key with
   | some cursor =>
     obtain ⟨path, phase⟩ := cursor
     obtain ⟨_, pushed⟩ := verdict
-    obtain ⟨_, _, _, _, _, _, pending, _, _, controllerKept, rootKept⟩ :=
+    obtain ⟨_, _, _, _, _, _, pending, _⟩ :=
       RwLogVerified.NativePublication.owned_push_queued (target := root) rfl pushed
-    have frame := root_service_frame (rootKept.trans selectedRoot) occupied
-      (controllerKept.trans (control.trans active)) takesOver closing
-    obtain ⟨suffix, queueFrame⟩ := frame.2.2.2
+    have frame := retire_close_frame occupied closing
+    obtain ⟨suffix, queueFrame⟩ := frame.queue
     exact .inl ⟨middle.next_ticket, path, phase, by simp [← queueFrame, pending]⟩
   | none =>
     obtain ⟨event, committed, didCommit⟩ := verdict
-    obtain ⟨_, rootKept, controllerKept, rows, trie, tables, effectAt⟩ :=
+    obtain ⟨_, rootKept, _, _, _, tables, effectAt⟩ :=
       RwLogVerified.NativePublication.engine_commit_publication_fields selected committed
-    have frame := root_service_frame (rootKept.trans selectedRoot) occupied
-      (controllerKept.trans (control.trans active)) takesOver closing
+    have frame := retire_close_frame occupied closing
     cases event with
     | Appended index readers =>
       have inside := (List.getElem?_eq_some_iff.mp selected).1
       have member : task.row ∈ (⟨dispatched⟩ : Query).rootRows := by
         unfold Query.rootRows
         simp [rootKept, selectedRoot, tables, List.getElem?_set_self inside, effectAt.1]
-      exact .inr ⟨task.row, frame.2.2.1.symm ▸ member, rfl⟩
+      exact .inr ⟨task.row, frame.root_rows.subset member, rfl⟩
     | Duplicate =>
       have exactAdvance := RwLogVerified.NativePublicationIndex.engine_advance_exact
         (state := offered) (target := root) stored indexed cursor advanced
@@ -396,7 +363,7 @@ theorem PumpStep.root_publication_progress {before after : NativeEngine} {root :
       have member : prior ∈ (⟨dispatched⟩ : Query).rootRows := by
         rw [root_rows_stored (rootKept.trans selectedRoot) retainedTable]
         exact List.mem_of_getElem? retainedRow
-      exact .inr ⟨prior, frame.2.2.1.symm ▸ member, keyEq⟩
+      exact .inr ⟨prior, frame.root_rows.subset member, keyEq⟩
 
 private theorem pump_has_head {before after : NativeEngine} {effect : engine.StepEffect}
     (step : PumpStep before effect after) : ∃ head tail, before.pending = head :: tail := by
@@ -427,17 +394,11 @@ theorem PumpTrace.root_publication_at_seal
     (healthy : final.failure = none)
     (accounted : sealingTable.producer.outstanding.val =
       final.pending.countP (fun job => @decide (Work.owner job.work = .ok (some root)) (Classical.propDecidable _)))
-    (frames : ∀ {elapsed remaining : Nat} {before after : NativeEngine} {effect : engine.StepEffect},
-      PumpTrace elapsed start before → PumpStep before effect after → PumpTrace remaining after final →
-      (⟨before⟩ : Query).rootRows <+: (⟨after⟩ : Query).rootRows ∧
-      ∀ head tail, before.pending = head :: tail → tail <+: after.pending)
     (rootPublication : ∀ {elapsed remaining : Nat} {before after : NativeEngine} {effect : engine.StepEffect},
       PumpTrace elapsed start before → PumpStep before effect after → PumpTrace remaining after final →
       ∀ ticket cursor tail, before.pending = ⟨ticket, .Publish root cursor⟩ :: tail →
-      ∃ (table : engine.Table) (controller : engine.CompletionSearch),
+      ∃ (table : engine.Table),
         before.root = some root ∧ before.tables.val[root.val]? = some table ∧
-        before.completion = some controller ∧
-        (controller.phase = .Drain ∨ ∃ source next limit, controller.phase = .Copy source next limit) ∧
         RwLogVerified.NativePublicationIndex.Indexed table.index table.rows.val ∧
         ∃ visited, RwLogVerified.NativePublicationIndex.CursorAt table.index cursor.path cursor.phase cursor.row visited) :
     (∃ row ∈ (⟨final⟩ : Query).rootRows, keyOf row = keyOf task.row) ∧
@@ -470,7 +431,7 @@ theorem PumpTrace.root_publication_at_seal
       cases rest with
       | @cons before after final effect remaining step later =>
         intro elapsed seen observed
-        obtain ⟨rows, pending⟩ := frames seen step later
+        obtain ⟨rows, pending⟩ := step.frames
         have advanced : Tracked after := by
           rcases observed with ⟨t, path, phase, waiting⟩ | ⟨row, member, key⟩
           · obtain ⟨head, tail, pendingAt⟩ := pump_has_head step
@@ -481,9 +442,9 @@ theorem PumpTrace.root_publication_at_seal
                 cases later with
                 | zero => exact healthy
                 | cons next _ => exact pump_before_healthy next
-              obtain ⟨table, controller, atRoot, stored, active, owned, indexed, visited, cursorAt⟩ :=
+              obtain ⟨table, atRoot, stored, indexed, visited, cursorAt⟩ :=
                 rootPublication seen step later t { task with path, phase } tail pendingAt
-              have progress := step.root_publication_progress stayedHealthy pendingAt atRoot stored active owned indexed cursorAt
+              have progress := step.root_publication_progress stayedHealthy pendingAt atRoot stored indexed cursorAt
               exact progress
             · exact .inl ⟨t, path, phase, (pending head tail pendingAt).subset still⟩
           · exact .inr ⟨row, rows.subset member, key⟩

@@ -145,7 +145,7 @@ structure StorageModel (S : Type) where
   localSize : S → Nat
   directory : S → Name → Option Usize
   footprint : S → Nat
-  validNames : S → Prop
+  arenaFacts : S → Prop
 
 namespace StorageModel
 
@@ -153,7 +153,7 @@ variable {S : Type} (m : StorageModel S)
 
 def ArenaAt (state : S) : Prop :=
   IndexAt id (m.nodes state) (m.nodeIndex state) ∧
-    IndexAt id (m.spellings state) (m.symbolIndex state) ∧ Ranked (m.nodes state) ∧ m.validNames state
+    IndexAt id (m.spellings state) (m.symbolIndex state) ∧ Ranked (m.nodes state) ∧ m.arenaFacts state
 
 def Rep (state : S) (id : Usize) (pat : Pat) : Prop := PatternAt (m.nodes state) (m.spellings state) id pat
 
@@ -177,15 +177,15 @@ def Scope (roots : Roots) (raw : source.Span) (state : S) (pending : List Usize)
 def SameArena (old new : S) : Prop :=
   m.nodes new = m.nodes old ∧ m.spellings new = m.spellings old ∧
     m.nodeIndex new = m.nodeIndex old ∧ m.symbolIndex new = m.symbolIndex old ∧
-    (m.validNames new ↔ m.validNames old)
+    (m.arenaFacts new ↔ m.arenaFacts old)
 
 def SameLocals (old new : S) : Prop := m.localSize new = m.localSize old ∧ m.localIndex new = m.localIndex old
 
 def ArenaExtends (old new : S) : Prop := m.nodes old <+: m.nodes new ∧ m.spellings old <+: m.spellings new
 
 theorem SameArena.valid {old new : S} (same : m.SameArena old new) (valid : m.ArenaAt old) : m.ArenaAt new := by
-  obtain ⟨nodes, names, termIndex, symbolIndex, validNames⟩ := same
-  simpa only [ArenaAt, nodes, names, termIndex, symbolIndex, validNames] using valid
+  obtain ⟨nodes, names, termIndex, symbolIndex, arenaFacts⟩ := same
+  simpa only [ArenaAt, nodes, names, termIndex, symbolIndex, arenaFacts] using valid
 
 theorem SameArena.extends {old new : S} (same : m.SameArena old new) : m.ArenaExtends old new :=
   ⟨⟨[], by simp [same.1]⟩, ⟨[], by simp [same.2.1]⟩⟩
@@ -253,7 +253,7 @@ structure CorrectStorage {S : Type} (ops : adapter.Storage S) (m : StorageModel 
 
 /-- Carry an initial spelling prefix through the existing arena validity relation. -/
 def StorageModel.trackSpellings {S : Type} (m : StorageModel S) (issued : List Sym) : StorageModel S :=
-  { m with validNames := fun st => m.validNames st ∧ issued <+: m.spellings st }
+  { m with arenaFacts := fun st => m.arenaFacts st ∧ issued <+: m.spellings st }
 
 private theorem StorageModel.ArenaAt.trackSpellings {S : Type} {m : StorageModel S}
     {issued : List Sym} {st : S} (valid : m.ArenaAt st) (kept : issued <+: m.spellings st) :
@@ -267,10 +267,10 @@ private theorem StorageModel.ArenaAt.withoutTrackedSpellings {S : Type} {m : Sto
 private theorem StorageModel.SameArena.trackSpellings {S : Type} {m : StorageModel S}
     {issued : List Sym} {old new : S} (same : m.SameArena old new) :
     (m.trackSpellings issued).SameArena old new := by
-  obtain ⟨nodes, names, termIndex, symbolIndex, validNames⟩ := same
+  obtain ⟨nodes, names, termIndex, symbolIndex, arenaFacts⟩ := same
   refine ⟨nodes, names, termIndex, symbolIndex, ?_⟩
-  change (m.validNames new ∧ issued <+: m.spellings new) ↔ (m.validNames old ∧ issued <+: m.spellings old)
-  rw [names, validNames]
+  change (m.arenaFacts new ∧ issued <+: m.spellings new) ↔ (m.arenaFacts old ∧ issued <+: m.spellings old)
+  rw [names, arenaFacts]
 
 /-- An unchanged arena keeps the issued names, and interning can only append to them. -/
 theorem CorrectStorage.trackSpellings {S : Type} {ops : adapter.Storage S} {m : StorageModel S}

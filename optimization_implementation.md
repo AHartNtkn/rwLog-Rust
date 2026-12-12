@@ -86,12 +86,15 @@ The native key and commit proofs preserve previously indexed rows and
 the exact edges seen by other in-flight cursors. A concrete copy pump
 queues the captured source row. At an actual root seal, the finite
 publication trace proves that a copy reached an equivalent retained row,
-using the recorded trie, FIFO-prefix, and queue/debt invariants.
+using the recorded trie, producer debt, and captured-arena invariants.
+`PumpStep.frames` derives retained rows and the FIFO tail directly
+from every returned native dispatch, including partial-error paths.
 `NativeProducerServiceDebt.root_publish_aligned` proves that a concrete
 root publication step during Copy or Drain preserves the correspondence
 between producer debt and physical queued work through retirement and closure.
 `root_copy_aligned` proves the same for the actual CopyCompletion step,
-including an exhausted cursor.
+including an exhausted cursor. A Wake step preserves the same accounting
+while it schedules unowned delivery work.
 `NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
@@ -100,7 +103,10 @@ output to the final plan. `NativeCompilerModel.admitted_frame`
 establishes that correspondence for the actual Rust lowering under the
 initial arena invariant and bounded source traversal and storage. It
 also proves that the final arena preserves the sort pass's symbol handles
-and has unique spellings. The
+and has unique spellings. `admitted_frame_width` derives the actual
+scope-width read for each represented source operand whose slots fit.
+`NativePlanMetadata.of_compile_frame` verifies the emitted mandatory
+metadata under the physical arena readout and indexing hypotheses. The
 legacy graph extraction imports the canonical lowering types and completion
 layer step, so both proofs use the same emitted definitions.
 `NativeEquationPipeline.verified_equation_row` connects the actual
@@ -111,6 +117,13 @@ Readback can rebase across append-only arena extensions.
 `AnswerJob::start_equation` and carries template construction, allocation,
 matching, and readback to one equation row. Its premises include the
 represented operands, the measured operand widths, and the native trace.
+`NativeJoinJob.prepared` verifies the native join selection and assembly
+against both captured rows. `NativeRowReadback.Complete.denotation`
+links bound readback to the draft using the principal matcher result,
+with exact deduplication of output guards.
+`NativeJoinSolve.verified_joined_row` follows the actual bound and
+unbound join paths to a Ready row and proves that its denotation is the
+conjunction of the two captured operands.
 `NativeCompilerStorage` verifies the concrete compiler's dense slot writes,
 first-definition lookup, metadata writes, and stable term and symbol handles
 under the corresponding capacity and readback invariants.
@@ -125,7 +138,9 @@ actual child keys, destination inputs, and stored reader routes, including
 when two subscriptions refer to the same producer.
 `NativeBoth.activate_scoped_join` connects the actual restricted child
 demands and join readers to scoped conjunction using the certified
-mandatory summaries.
+mandatory summaries. `NativePruning.dispatch_pruned` connects the
+actual Empty dispatch to a certified constructor refutation or mandatory
+key clash and checks the activation debit.
 `NativeDelivery.engine_consume_at` identifies the exact retained row and
 installed consumer served by a native delivery ticket. It checks the cursor
 update, delivery debit, and the actual forwarding, transport, or join call.
@@ -133,7 +148,9 @@ An unread reader appends exactly one continuation for itself. A drained
 reader checks its dispatched destination for closure.
 `Query.advance_trace` relates each returned credit to a concrete FIFO pump
 step on the actual query state. An under-budget return records the physical
-stop condition. `Engine.service_dispatch` connects a serviced ticket to its
+stop condition. `Query.advance_emitted_suffix` identifies the exact appended
+rows. `Query.advance_offers` and `Query.advance_queued_after` track each
+original ticket by its FIFO offset across the charged prefix. `Engine.service_dispatch` connects a serviced ticket to its
 actual dispatch, including dispatch failures and retirement.
 `Query.advance_runs_trace` realizes a finite sequence of these steps from
 its starting snapshot with the corresponding budget.

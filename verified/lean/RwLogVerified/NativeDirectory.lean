@@ -322,7 +322,7 @@ private theorem schedule_suffix (pending : Queue) (ticket : U64) (work : Startup
     cases returned
     exact Or.inr rfl
 
-private theorem register_suffix (readers : Readers) (retained source : Usize) (consumer : Consumer)
+theorem register_suffix (readers : Readers) (retained source : Usize) (consumer : Consumer)
     (debt : Usize) (pending : Queue) (ticket : U64)
     {out : core.result.Result rwlog_engine.rwlog_agenda.delivery.Registered DeliveryError × Readers × Usize × Queue × U64}
     (returned : rwlog_engine.rwlog_agenda.delivery.register_active deliveryWork agenda readers retained source

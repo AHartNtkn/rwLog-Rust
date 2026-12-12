@@ -52,7 +52,7 @@ structure ReifierReturn (before : OutputRow) (bank : Bank) (root : View)
   reified : ∀ handle, result = .Ok (some handle) → after.reifier.pending.val = [] ∧
     Reifies (nodes after.reifier.store) (bankView bank) (codes after.reifier.store) (NativeMatcher.view root) handle
 
-private theorem reifier_output (row : OutputRow) (bank : Bank) (root : View) (state : StateAt row.reifier.store bank)
+theorem reifier_output (row : OutputRow) (bank : Bank) (root : View) (state : StateAt row.reifier.store bank)
     (frames : StackAt row.reifier.store bank row.reifier.pending.val) (room : NativeReadbackArena.Room row.reifier.store.arena) :
     sink.reify row root ⦃ out => ReifierReturn row bank root out.1 out.2 ⦄ := by
   change OutputRow.Insts.Rwlog_answersReadbackRowSinkViewAnswer.reify row root ⦃ _ ⦄
@@ -63,7 +63,7 @@ private theorem reifier_output (row : OutputRow) (bank : Bank) (root : View) (st
   simp
   exact ⟨rfl, rfl, exactStep.step, exactStep.exactTerm⟩
 
-private theorem finish_payload (row : OutputRow) (bank : Bank) (valid : StateAt row.reifier.store bank) :
+theorem finish_payload (row : OutputRow) (bank : Bank) (valid : StateAt row.reifier.store bank) :
     sink.finish row ⦃ out => out.1.columns = row.row.columns ∧ out.1.constraints = row.row.constraints ∧
       out.1.width.val = (codes row.reifier.store).length ∧ out.2.reifier = row.reifier ⦄ := by
   change OutputRow.Insts.Rwlog_answersReadbackRowSinkViewAnswer.finish row ⦃ _ ⦄
@@ -191,7 +191,7 @@ theorem initial_readback_exact (arena : NativeEquation.Arena) (terms : Terms) (b
       (activeOutput (NativeEquation.initialReadback terms bank) arena) bank := by
   constructor
   · constructor
-    · rfl
+    · exact .inl rfl
     · exact issued
     · exact NativeReadbackMap.Alpha.empty
     · intro key handle selected

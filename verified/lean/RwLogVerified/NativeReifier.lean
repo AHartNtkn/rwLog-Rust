@@ -64,6 +64,89 @@ theorem inspect_bound (store : Store) (bank : Bank) (key : View) (scope : store.
         simp [core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, readback.root_from_hop]
         exact ⟨code, validated⟩
 
+/-- The unbound reifier executes the native width read. Its logical binding
+bank contains one absent entry per slot and causes no native allocation. -/
+def blankBank (width : Usize) : Bank :=
+  alloc.vec.Vec.from (List.replicate width.val none) (by simp only [List.length_replicate]; scalar_tac)
+
+theorem binding_values (bank : Bank) :
+    (NativeMatcher.bindings bank).val = bank.val.map (Option.map NativeMatcher.view) := by
+  change (alloc.vec.Vec.from (bank.val.map (Option.map NativeMatcher.view)) _).val = _
+  exact alloc.vec.Vec.from_val _ _
+
+theorem blank_bank_values (width : Usize) : (bankView (blankBank width)).val = List.replicate width.val none := by
+  simp [bankView, blankBank, alloc.vec.Vec.deref, binding_values]
+
+def ScopeAt (scope : Scope) (bank : Bank) : Prop :=
+  scope = .Bound bank ∨ ∃ width, scope = .Unbound width ∧ bank = blankBank width
+
+private theorem raw_read_exact (source : Slice NativeMatcher.NNode) (key : View) (width : Usize) :
+    rwlog_native_answers.rwlog_term.view.read source key width ⦃ out =>
+      match out with
+      | .Ok head => Runtime.Term.HeadAt (NativeMatcher.nodes source) width.val (NativeMatcher.view key) (NativeMatcher.head head)
+      | .Err _ => True ⦄ := by
+  have checked := Runtime.Term.read_spec (NativeMatcher.nodes source) (NativeMatcher.view key) width
+  rw [← NativeMatcher.read_corresponds] at checked
+  cases observed : rwlog_native_answers.rwlog_term.view.read source key width with
+  | ret result =>
+    rw [observed, NativeMatcher.effectMap, bind_ok, WP.spec_ok] at checked
+    cases result with
+    | Ok head =>
+      change Runtime.Term.HeadAt _ _ _ (NativeMatcher.head head) at checked
+      exact (WP.spec_ok _).mpr checked
+    | Err _ => exact (WP.spec_ok _).mpr trivial
+  | vis effect resume =>
+    rw [observed, NativeMatcher.effectMap, bind_vis, WP.spec_vis] at checked
+    exact checked.elim
+  | div =>
+    rw [observed, NativeMatcher.effectMap, bind_div, WP.spec_div] at checked
+    exact checked.elim
+
+theorem inspect_unbound (store : Store) (key : View) (width : Usize) (scope : store.scope = .Unbound width) :
+    live.inspect store key ⦃ response =>
+      match response with
+      | .Ok instruction => RootAt (nodes store) (bankView (blankBank width)) key instruction
+      | .Err reason => reason = .Malformed ⦄ := by
+  change ArenaReadStore.Insts.Rwlog_answersReadbackReadStoreView.inspect store key ⦃ _ ⦄
+  unfold ArenaReadStore.Insts.Rwlog_answersReadbackReadStoreView.inspect Scope.hop
+  rw [scope]
+  simp only [rwlog_native_graph.arena.Arena.impl.nodes, bind_ok, Aeneas.Std.bind_assoc]
+  refine WP.spec_bind (raw_read_exact store.arena.nodes.deref key width) ?_
+  intro response validated
+  have bankWidth : (bankView (blankBank width)).val.length = width.val := by rw [blank_bank_values, List.length_replicate]
+  cases response with
+  | Err reason =>
+    simp [core.result.Result.map, core.result.Result.map_err, Scope.hop.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorAnswerError.call_once,
+      core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+  | Ok root =>
+    cases root with
+    | App left right =>
+      simp [core.result.Result.map, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, readback.root_from_hop,
+        P.Insts.CoreOpsFunctionFnOnceTupleHeadHop.call_once, rwlog_native_answers.rwlog_term.view.Hop.Ready.constructor]
+      exact ⟨by rw [bankWidth]; exact validated, trivial⟩
+    | Var slot =>
+      simp [core.result.Result.map, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, readback.root_from_hop,
+        P.Insts.CoreOpsFunctionFnOnceTupleHeadHop.call_once, rwlog_native_answers.rwlog_term.view.Hop.Ready.constructor]
+      have head : Runtime.Term.HeadAt (nodes store) width.val (NativeMatcher.view key) (.Var slot) := validated
+      obtain ⟨raw, stored, offset, inside⟩ := head
+      refine ⟨by rw [bankWidth]; exact validated, ?_⟩
+      change (bankView (blankBank width)).val[slot.val]? = some none
+      simp [blank_bank_values, inside]
+    | Sym code =>
+      simp [core.result.Result.map, core.result.Result.map_err, core.result.Result.Insts.CoreOpsTry.branch, readback.root_from_hop,
+        P.Insts.CoreOpsFunctionFnOnceTupleHeadHop.call_once, rwlog_native_answers.rwlog_term.view.Hop.Ready.constructor]
+      exact ⟨code, by rw [← bankWidth] at validated; exact ⟨validated, trivial⟩⟩
+
+theorem inspect (store : Store) (bank : Bank) (key : View) (scope : ScopeAt store.scope bank) :
+    live.inspect store key ⦃ response =>
+      match response with
+      | .Ok instruction => RootAt (nodes store) (bankView bank) key instruction
+      | .Err reason => reason = .Malformed ⦄ := by
+  rcases scope with bound | ⟨width, unbound, rfl⟩
+  · exact inspect_bound store bank key bound
+  · exact inspect_unbound store key width unbound
+
 theorem lookup_exact (store : Store) (key : View) :
     ArenaReadStore.Insts.Rwlog_answersReadbackReadStoreView.lookup store key = .ok (memo store key) := by
   unfold ArenaReadStore.Insts.Rwlog_answersReadbackReadStoreView.lookup
@@ -160,7 +243,7 @@ theorem remember_resolved_exact (store : Store) (original cursor : View) (value 
       | Ok _ => simpa [Written] using receipt
 
 structure StateAt (store : Store) (bank : Bank) : Prop where
-  scope : store.scope = .Bound bank
+  scope : ScopeAt store.scope bank
   issued : NativeReadbackArena.Issued store.arena
   alpha : NativeReadbackMap.Alpha.Valid store.variables
   reified : ∀ key handle, memo store key = some handle →
@@ -181,7 +264,7 @@ private theorem install_preserves {before after : Store} {bank : Bank} {keys : L
   obtain ⟨⟨scope, alpha, arena⟩, writes⟩ := writes
   have order : codes after = codes before := congrArg NativeReadbackMap.Alpha.codes alpha
   have terms : nodes after = nodes before := congrArg NativeObservation.termSlice arena
-  refine ⟨⟨scope.trans valid.scope, arena.symm ▸ valid.issued, alpha.symm ▸ valid.alpha, ?_⟩,
+  refine ⟨⟨scope.symm ▸ valid.scope, arena.symm ▸ valid.issued, alpha.symm ▸ valid.alpha, ?_⟩,
     terms.symm ▸ PrefixAt.refl _, ⟨[], by simp [order]⟩⟩
   intro key id selected
   rw [writes key] at selected
@@ -197,7 +280,7 @@ private theorem preserved_cache {before after : Store} {bank : Bank} (valid : St
     (scope : after.scope = before.scope) (alphabet : NativeReadbackMap.Alpha.Valid after.variables)
     (order : ∃ additional, codes after = codes before ++ additional) : AdvanceAt before after bank := by
   obtain ⟨added, grew⟩ := order
-  refine ⟨⟨scope.trans valid.scope, stable.issued, alphabet, ?_⟩, stable.nodes, ⟨added, grew⟩⟩
+  refine ⟨⟨scope.symm ▸ valid.scope, stable.issued, alphabet, ?_⟩, stable.nodes, ⟨added, grew⟩⟩
   intro key id checked
   rw [same key] at checked
   rw [grew]
@@ -500,7 +583,7 @@ theorem process_exact (store : Store) (bank : Bank) (state : StateAt store bank)
           simp
           exact ⟨checked.1, tail_at initial split checked.1.stable⟩
       | none =>
-        step with inspect_bound store bank cursor state.scope as ⟨inspection, accepted⟩
+        step with inspect store bank cursor state.scope as ⟨inspection, accepted⟩
         cases inspection with
         | Err _ => simp
         | Ok observed =>

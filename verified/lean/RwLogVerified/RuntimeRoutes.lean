@@ -24,7 +24,9 @@ private theorem keep_fact_spec (slots : demand.Slots) (cell : Option (Usize × U
       split
       · simp [WP.spec_ok]
       · rename_i size
-        step with contains_slot_spec entries count slot (by scalar_tac)
+        have checked : demand.contains_slot entries count slot ⦃ found => found = true → 0 < count.val ⦄ :=
+          contains_slot_spec entries count slot (by scalar_tac)
+        step with checked
         split <;> simp [WP.spec_ok]
 
 private theorem filter_facts_spec (slots : demand.Slots) (key : Key) (normal : Normal key) :
