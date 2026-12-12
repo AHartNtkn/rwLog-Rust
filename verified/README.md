@@ -15,11 +15,14 @@ the selected result.
   Inspect term and symbol IDs with `Query::node` and `Query::symbol`.
 - `Answer::Family` names a checked family circuit. Use `query.answers().node(id)`
   to inspect singleton pairs, unary recurrences, unions, intersections, and
-  converses through the same interface.
+  converses through the same interface. Calls refer to the compiled family
+  for their body. A join node identifies both operands and the proved shared
+  key, which represents the product of the two restrictions at that key.
 
 The extracted gate checks a proposed circuit against the validated source
 during startup. Each link targets the checked family of the required
-subexpression. Positive service emits an accepted circuit with `Complete`.
+subexpression. The checker uses one pass over the source-sized circuit.
+Positive service emits an accepted circuit with `Complete`.
 Queries outside the compiler's supported fragment and rejected circuits use
 the protected cursor. Protected spans can retain their guards and occur
 through multiple derivations. `Pending`, `Complete`, and runtime failure

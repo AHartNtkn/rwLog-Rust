@@ -25,8 +25,10 @@ remaining backend capabilities are tracked below.
 - [x] Check a shared family circuit against source subdemands and gate its
   early completion. A refused circuit leaves every advance credit available
   to the protected cursor.
-- [ ] Extend the demand tables and exact-family operations to general
-  composition, recursive calls, restriction, and ground membership.
+- [x] Share compiled call bodies and compose exact families on a checked
+  single join key, including nested compositions with symbolic operands.
+- [ ] Extend the demand tables to incremental service, arbitrary join-key
+  sets, recursive components, restriction, and ground membership.
 - [ ] Connect indexed joins, checked sort reduction, deduplication, and
   recursive completion through the same interface.
 
@@ -73,11 +75,12 @@ build audits the exposed theorems.
 
 `rwlog::start` checks the typed source and the ordered sort declarations.
 `Query::advance` runs the extracted gate with the protected lane enabled.
-The live compiler
-uses an instruction-indexed demand map to share completed subexpressions.
-It composes singleton pairs and unary recurrence families through union,
-intersection, and converse. The gate verifies the source instruction
-at every proposed node before enabling family publication and completion.
+The live compiler uses an instruction-indexed demand map to identify active
+dependencies and share compiled subexpressions. It composes singleton pairs
+and unary recurrence families through union, intersection, converse, calls,
+and composition when either operand fixes the join key. A join retains both
+operand handles and the shared key. The gate checks the instruction and
+column evidence at each node before enabling publication and completion.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |

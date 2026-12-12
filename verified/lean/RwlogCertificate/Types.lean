@@ -490,6 +490,13 @@ structure answer.SpanReadout where
 @[reducible]
 def family.FamilyId := Std.Usize
 
+/-- [rwlog_certificate::family::ColumnKeys]
+    Source: 'certificate/src/family.rs', lines 11:0-14:1
+    Visibility: public -/
+structure family.ColumnKeys where
+  left : Option Std.Usize
+  right : Option Std.Usize
+
 /-- [rwlog_certificate::recurrence::RecurrenceClaim]
     Source: 'certificate/src/recurrence.rs', lines 8:0-11:1
     Visibility: public -/
@@ -498,7 +505,7 @@ structure recurrence.RecurrenceClaim where
   successor : Std.Usize
 
 /-- [rwlog_certificate::family::FamilyNode]
-    Source: 'certificate/src/family.rs', lines 11:0-18:1
+    Source: 'certificate/src/family.rs', lines 17:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive family.FamilyNode where
@@ -508,16 +515,23 @@ inductive family.FamilyNode where
 | Union : family.FamilyId → family.FamilyId → family.FamilyNode
 | Meet : family.FamilyId → family.FamilyId → family.FamilyNode
 | Converse : family.FamilyId → family.FamilyNode
+| Alias : family.FamilyId → family.FamilyNode
+| Join :
+  family.FamilyId →
+  family.FamilyId →
+  Std.Usize →
+  family.FamilyNode
 
 /-- [rwlog_certificate::family::ClaimEntry]
-    Source: 'certificate/src/family.rs', lines 21:0-24:1
+    Source: 'certificate/src/family.rs', lines 36:0-40:1
     Visibility: public -/
 structure family.ClaimEntry where
   instruction : Std.Usize
   node : family.FamilyNode
+  keys : family.ColumnKeys
 
 /-- [rwlog_certificate::family::FamilyClaim]
-    Source: 'certificate/src/family.rs', lines 27:0-29:1
+    Source: 'certificate/src/family.rs', lines 43:0-45:1
     Visibility: public -/
 structure family.FamilyClaim where
   entries : alloc.vec.Vec family.ClaimEntry

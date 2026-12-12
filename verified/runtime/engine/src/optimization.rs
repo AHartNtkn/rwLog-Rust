@@ -1,69 +1,130 @@
 //! Compile candidate families for demanded instructions. The gate checks
 //! every entry against the same instructions before publication.
 
-use rwlog_certificate::family::{ClaimEntry, FamilyClaim, FamilyId, FamilyNode};
+use rwlog_certificate::family::{column_keys, ClaimEntry, FamilyClaim, FamilyId, FamilyNode};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
 use std::collections::HashMap;
 
+enum Rule {
+    Union(usize, usize),
+    Meet(usize, usize),
+    Join(usize, usize),
+    Converse(usize),
+    Alias(usize),
+}
+
+impl Rule {
+    fn operands(&self) -> (usize, Option<usize>) {
+        match *self {
+            Self::Union(left, right) | Self::Meet(left, right) | Self::Join(left, right) => {
+                (left, Some(right))
+            }
+            Self::Converse(child) | Self::Alias(child) => (child, None),
+        }
+    }
+
+    fn assemble(
+        self,
+        table: &HashMap<usize, Option<FamilyId>>,
+        entries: &[ClaimEntry],
+    ) -> Option<FamilyNode> {
+        let get = |instruction| table.get(&instruction).copied().flatten();
+        match self {
+            Self::Union(left, right) => Some(FamilyNode::Union(get(left)?, get(right)?)),
+            Self::Meet(left, right) => Some(FamilyNode::Meet(get(left)?, get(right)?)),
+            Self::Converse(body) => Some(FamilyNode::Converse(get(body)?)),
+            Self::Alias(body) => Some(FamilyNode::Alias(get(body)?)),
+            Self::Join(left, right) => {
+                let left = get(left)?;
+                let right = get(right)?;
+                let key = entries[left.0].keys.right.or(entries[right.0].keys.left)?;
+                Some(FamilyNode::Join { left, right, key })
+            }
+        }
+    }
+}
+
+enum Work {
+    Demand(usize),
+    Assemble(usize, Rule),
+}
+
 pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
-    let mut work = vec![(input.root, false)];
-    let mut families = HashMap::new();
+    let mut pending = vec![Work::Demand(input.root)];
+    // An occupied entry without a family marks an active dependency. A cyclic
+    // component needs a backend certificate before it can close.
+    let mut demands: HashMap<usize, Option<FamilyId>> = HashMap::new();
     let mut entries = Vec::new();
-    while let Some((instruction, children_ready)) = work.pop() {
-        if families.contains_key(&instruction) {
-            continue;
-        }
-        let expression = *input.instructions.get(instruction)?;
-        if !children_ready {
-            match expression {
-                Instruction::Or { left, right } | Instruction::And { left, right } => {
-                    if left >= instruction || right >= instruction {
+    while let Some(work) = pending.pop() {
+        let (instruction, node) = match work {
+            Work::Assemble(instruction, rule) => (instruction, rule.assemble(&demands, &entries)?),
+            Work::Demand(instruction) => {
+                if let Some(state) = demands.get(&instruction) {
+                    if state.is_none() {
                         return None;
                     }
-                    work.push((instruction, true));
-                    work.push((right, false));
-                    work.push((left, false));
                     continue;
                 }
-                Instruction::Conv { body } => {
-                    if body >= instruction {
-                        return None;
+                demands.insert(instruction, None);
+                let expression = *input.instructions.get(instruction)?;
+                let rule = match expression {
+                    Instruction::Or { left, right } => Some(Rule::Union(left, right)),
+                    Instruction::And { left, right } => Some(Rule::Meet(left, right)),
+                    Instruction::Seq { left, right } => Some(Rule::Join(left, right)),
+                    Instruction::Conv { body } => Some(Rule::Converse(body)),
+                    _ => None,
+                };
+                if let Some(rule) = rule {
+                    schedule(&mut pending, instruction, rule);
+                    continue;
+                }
+                let node = match expression {
+                    Instruction::Zero => FamilyNode::Empty,
+                    Instruction::Span {
+                        left,
+                        right,
+                        guards,
+                    } if guards.first == guards.end => FamilyNode::Pair {
+                        left: symbol(input, left)?,
+                        right: symbol(input, right)?,
+                    },
+                    Instruction::Call { definition } => {
+                        if let Some(claim) = recurrence(input, definition) {
+                            FamilyNode::Recurrence(claim)
+                        } else {
+                            schedule(
+                                &mut pending,
+                                instruction,
+                                Rule::Alias(*input.bodies.get(definition)?),
+                            );
+                            continue;
+                        }
                     }
-                    work.push((instruction, true));
-                    work.push((body, false));
-                    continue;
-                }
-                _ => (),
+                    _ => return None,
+                };
+                (instruction, node)
             }
-        }
-        let node = match expression {
-            Instruction::Zero => FamilyNode::Empty,
-            Instruction::Span {
-                left,
-                right,
-                guards,
-            } if guards.first == guards.end => FamilyNode::Pair {
-                left: symbol(input, left)?,
-                right: symbol(input, right)?,
-            },
-            Instruction::Call { definition } => {
-                FamilyNode::Recurrence(recurrence(input, definition)?)
-            }
-            Instruction::Or { left, right } => {
-                FamilyNode::Union(*families.get(&left)?, *families.get(&right)?)
-            }
-            Instruction::And { left, right } => {
-                FamilyNode::Meet(*families.get(&left)?, *families.get(&right)?)
-            }
-            Instruction::Conv { body } => FamilyNode::Converse(*families.get(&body)?),
-            Instruction::Span { .. } | Instruction::Seq { .. } => return None,
         };
-        families.insert(instruction, FamilyId(entries.len()));
-        entries.push(ClaimEntry { instruction, node });
+        let keys = column_keys(&entries, node)?;
+        demands.insert(instruction, Some(FamilyId(entries.len())));
+        entries.push(ClaimEntry {
+            instruction,
+            node,
+            keys,
+        });
     }
     Some(FamilyClaim { entries })
+}
+
+fn schedule(pending: &mut Vec<Work>, instruction: usize, rule: Rule) {
+    let (first, second) = rule.operands();
+    pending.push(Work::Assemble(instruction, rule));
+    if let Some(second) = second {
+        pending.push(Work::Demand(second));
+    }
+    pending.push(Work::Demand(first));
 }
 
 fn symbol(input: &Input, handle: usize) -> Option<usize> {
