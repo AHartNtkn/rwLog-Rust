@@ -7,7 +7,7 @@ namespace RwLogVerified.RuntimeConstructors
 open Aeneas Aeneas.Std Result ControlFlow rwlog_graph RwLog
 open RwLog.Runtime ConstructorSummary
 open RuntimeConstructorKeys
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 abbrev Bounds := constructors.Bounds
 abbrev Head := constructors.PatternHead

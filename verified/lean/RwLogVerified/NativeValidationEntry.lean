@@ -40,7 +40,7 @@ decreasing_by omega
 private theorem byteArray_toList (array : ByteArray) : array.toList = array.data.toList := by
   simpa [ByteArray.toList] using byteArray_toList_loop array 0 []
 
-private theorem nameBytes_injective : Function.Injective nameBytes := by
+theorem nameBytes_injective : Function.Injective nameBytes := by
   have byte : Function.Injective (fun x : UInt8 => U8.ofNatCore x.toNat x.toNat_lt_size) := by
     intro a b eq
     apply UInt8.toNat_inj.mp

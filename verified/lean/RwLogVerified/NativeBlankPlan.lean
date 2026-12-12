@@ -292,7 +292,7 @@ open RwLog RwLog.Runtime
 
 /-- Read the literal plan at its actual issued root address. -/
 def decoded : DecodedPlan :=
-  GraphProgramDriver.decodePlan (NativePlanBridge.tapeForm plan.nodes) plan.root [] (fun _ => .var 0) []
+  GraphProgramDriver.decodePlan plan.nodes plan.root [] (fun _ => .var 0) []
 
 /-- The complete native compiler trace for the literal empty query supplies a
     closed instance of the scoped source relation. -/

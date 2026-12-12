@@ -1,3 +1,4 @@
+import RwlogGraph.Funs
 import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphProgramDriver
 import RwLog.Runtime.ScopedPublication
@@ -11,7 +12,7 @@ open RwLog RwLog.Optimized RwLog.Runtime GraphOpenCalls EpochNormalize
 open ScopedEngineCorrect (BackingAt)
 open OpenCalls (Possible possible_choice possible_both possible_hide)
 open GraphLowering (CallTargetsAt)
-open Aeneas Aeneas.Std Result rwlog_graph
+open Aeneas Aeneas.Std Result rwlog_native_graph
 
 structure SameCut (M : Interp) (first second : Graph) : Prop where
   ordinary : ∀ (calls : PRel) σ, first.holds M (fun _ => calls) σ ↔ second.holds M (fun _ => calls) σ
@@ -1006,9 +1007,9 @@ def RetainedLayerAt.of_previous
   rw [ite_eq_right positive] at actual
   exact address ▸ actual.withoutCalls
 theorem retained_instruction_spec (cursor : open_calls.CompletionLayers) (instruction : Usize) :
-    open_calls.CompletionLayers.retained_instruction cursor instruction ⦃ retained =>
+    rwlog_graph.open_calls.CompletionLayers.retained_instruction cursor instruction ⦃ retained =>
       retained = (cursor.previous.val[instruction.val]?).map open_calls.Split.without_calls ⦄ := by
-  unfold open_calls.CompletionLayers.retained_instruction
+  unfold rwlog_graph.open_calls.CompletionLayers.retained_instruction
   dsimp only
   split
   · have inside : instruction.val < cursor.previous.val.length := by scalar_tac
@@ -1022,18 +1023,18 @@ theorem retained_instruction_spec (cursor : open_calls.CompletionLayers) (instru
 
 
 private theorem same_binding_spec (left right : Option (Usize × Usize)) :
-    demand.same_binding left right ⦃ same => same = true ↔ left = right ⦄ := by
-  cases left <;> cases right <;> try simp [demand.same_binding, WP.spec_ok]
+    rwlog_graph.demand.same_binding left right ⦃ same => same = true ↔ left = right ⦄ := by
+  cases left <;> cases right <;> try simp [rwlog_graph.demand.same_binding, WP.spec_ok]
   case some.some left right =>
     obtain ⟨leftSlot, leftTerm⟩ := left
     obtain ⟨rightSlot, rightTerm⟩ := right
     by_cases slots : leftSlot = rightSlot <;> simp [slots, WP.spec_ok]
 
 private theorem key_equality_spec (left right : demand.GroundKey) :
-    demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq left right ⦃ same => same = true ↔ left = right ⦄ := by
+    rwlog_graph.demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq left right ⦃ same => same = true ↔ left = right ⦄ := by
   obtain ⟨leftFirst, leftSecond⟩ := left
   obtain ⟨rightFirst, rightSecond⟩ := right
-  unfold demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
+  unfold rwlog_graph.demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
   refine WP.spec_bind (same_binding_spec leftFirst rightFirst) ?_
   intro same first
   cases same with
@@ -1047,10 +1048,10 @@ private theorem key_equality_spec (left right : demand.GroundKey) :
 /-- The executable gate accepts precisely the saved retained instruction
 under the root's ground key. -/
 theorem accepts_copy_spec (cursor : open_calls.CompletionLayers) (root source : activation.Demand) :
-    open_calls.CompletionLayers.accepts_copy cursor root source ⦃ accepted =>
+    rwlog_graph.open_calls.CompletionLayers.accepts_copy cursor root source ⦃ accepted =>
       accepted = true ↔ source.key = root.key ∧
         (cursor.previous.val[root.instruction.val]?).map open_calls.Split.without_calls = some source.instruction ⦄ := by
-  unfold open_calls.CompletionLayers.accepts_copy
+  unfold rwlog_graph.open_calls.CompletionLayers.accepts_copy
   refine WP.spec_bind (retained_instruction_spec cursor root.instruction) ?_
   intro retained lookup
   cases retained with
@@ -1168,7 +1169,7 @@ theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc
       source callPorts targets count rootInside known room)
     (fun _ ⟨done, ready, tape, recorded, cursor, _⟩ => ⟨done, ready, tape, recorded, cursor⟩)
 
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 private theorem bind_returned {A B : Type} {call : Result A} {next : A → Result B} {out : B}
     (returned : Std.bind call next = .ok out) : ∃ value, call = .ok value ∧ next value = .ok out := by

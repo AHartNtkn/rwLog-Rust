@@ -114,10 +114,10 @@ theorem finite_prefix_probe_absent
     {original : Slice Instruction} {prior : List Instruction} {pc : Usize}
     {term : Usize → Pat} {graphs : Nat → Optimized.Graph} {M : Interp}
     (source : GraphOpenCalls.SourceTape term graphs original.val)
-    (empty : original.val[open_calls.EMPTY.val]? = some .Empty)
+    (empty : original.val[rwlog_native_graph.open_calls.EMPTY.val]? = some .Empty)
     (room : original.val.length + (1 + 5 * original.val.length) ≤ Usize.max)
     {cut : Option open_calls.Cut} {probes : List (Option open_calls.CompletionProbe)}
-    (built : open_calls.build original = .ok cut)
+    (built : rwlog_native_graph.open_calls.build original = .ok cut)
     (directory : probes = (cut.map (fun cut => cut.probes.val)).getD [])
     (kept : original.val <+: prior) (finite : FiniteAt prior pc.val) :
     probes[pc.val]?.join = none := by
@@ -209,7 +209,7 @@ def PreservesRegistrations {S Registration : Type} (readout : RegistrationReadou
     RegisteredAt readout after receipt demand route
 
 open RuntimeRegistry (SubscribedAt)
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 /-- Read the registered demand and reader vector from the same physical
 table slots as the native subscription kernel. -/

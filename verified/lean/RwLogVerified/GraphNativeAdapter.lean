@@ -3,7 +3,7 @@ import RwLogVerified.GraphProgramDriver
 
 /-! The extracted wrapper composes exact standard collection operations into the graph driver. -/
 
-open Aeneas Aeneas.Std Result rwlog_graph RwLog
+open Aeneas Aeneas.Std Result rwlog_native_graph RwLog
 
 namespace RwLogVerified.GraphNativeAdapter
 
@@ -27,19 +27,6 @@ abbrev WrappedScope (roots : Roots) (span : source.Span) (state : Wrapped S) (ke
 abbrev WrappedRep (state : Wrapped S) (code : Usize) (pat : Pat) : Prop := m.Rep state.store code pat
 abbrev wrappedFootprint (state : Wrapped S) : Nat := m.footprint state.store
 
-private theorem within_nodes {state : S} (available : m.footprint state < Usize.max) :
-    (m.nodes state).length < Usize.max := (Nat.le_max_left _ _).trans_lt available
-
-private theorem within_names {state : S} (available : m.footprint state < Usize.max) :
-    (m.spellings state).length < Usize.max := (Nat.le_max_right _ _).trans_lt available
-
-private theorem growth {old next : S} (nodes : (m.nodes next).length ≤ (m.nodes old).length + 1)
-    (names : (m.spellings next).length ≤ (m.spellings old).length + 1) : m.footprint next ≤ m.footprint old + 1 := by
-  unfold GraphAdapterState.StorageModel.footprint
-  apply Nat.max_le.mpr
-  exact ⟨nodes.trans (Nat.add_le_add_right (Nat.le_max_left _ _) 1),
-    names.trans (Nat.add_le_add_right (Nat.le_max_right _ _) 1)⟩
-
 private theorem with_added_nodes {old next : S} (nodes : m.nodes old <+: m.nodes next)
     (names : m.spellings next = m.spellings old) : m.ArenaExtends old next :=
   ⟨nodes, ⟨[], by simp [names]⟩⟩
@@ -50,15 +37,16 @@ private theorem with_added_names {old next : S} (nodes : m.nodes next = m.nodes 
 
 private theorem variable_spec (ops : adapter.Storage S) (exactOps : CorrectStorage ops m) (roots : Roots)
     (raw : source.Span) (st : Wrapped S) (key : Usize) (later : List Usize)
-    (scope : m.WrappedScope roots raw st (key :: later)) (room : m.wrappedFootprint st < Usize.max) :
+    (scope : m.WrappedScope roots raw st (key :: later)) (room : m.wrappedFootprint st + 1 < Usize.max) :
     (terms ops).«variable» st key ⦃ out =>
       m.WrappedScope roots raw out.2 later ∧ m.WrappedRep out.2 out.1 (.var ((spanSlots raw).idxOf key.val)) ∧
-      Preserves m.WrappedRep st out.2 ∧ m.wrappedFootprint out.2 ≤ m.wrappedFootprint st + 1 ⦄ := by
+      Preserves m.WrappedRep st out.2 ∧ m.wrappedFootprint out.2 ≤ m.wrappedFootprint st + 2 ⦄ := by
   obtain ⟨⟨arena, directory⟩, seen, order, slots⟩ := scope
   unfold terms adapter.Adapter.Insts.Rwlog_graphLoweringTermSink adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.variable
   dsimp only
   step with exactOps.size st.store as ⟨count, countEq⟩
-  step with exactOps.entry st.store key count as ⟨slot, locals, slotAt, write, grew, frame, sameDir⟩
+  step with exactOps.entry st.store key count (by dsimp only [wrappedFootprint] at room; omega)
+    as ⟨slot, locals, slotAt, write, grew, frame, sameDir, localsSize⟩
   have prior : LocalsAt (seen.map (fun k => k.val)) count.val (m.localIndex st.store) := by
     rw [countEq]
     exact slots
@@ -68,42 +56,43 @@ private theorem variable_spec (ops : adapter.Storage S) (exactOps : CorrectStora
   have code : slot.val = (spanSlots raw).idxOf key.val := by
     rw [slotAt, prior.slot_full (later := later.map (fun k => k.val))]
     simp [spanSlots, order]
-  have fits : (m.nodes locals).length < Usize.max := by
-    rw [frame.1]
-    exact m.within_nodes room
+  have fits : m.footprint locals < Usize.max := by
+    dsimp only [wrappedFootprint] at room
+    omega
   step with exactOps.node locals (.Var slot) (frame.valid m arena) trivial fits
-    as ⟨id, after, afterArena, descriptor, extended, added, sameNames, keepLocals, keepDir⟩
+    as ⟨id, after, afterArena, descriptor, extended, added, sameNames, keepLocals, keepDir, nextSize⟩
   have kept : m.ArenaExtends st.store after := (frame.extends m).trans m (m.with_added_nodes extended sameNames)
   have nextValid : m.Valid roots after := ⟨afterArena, by rw [keepDir, sameDir]; exact directory⟩
   refine ⟨⟨nextValid, seen ++ [key], by simpa [List.append_assoc] using order,
     StorageModel.LocalsAt.frame m nextScope keepLocals⟩, ?_, kept.preserves m, ?_⟩
   · rw [← code]
     exact PatternAt.var descriptor
-  · apply m.growth
-    · simpa [frame.1] using added
-    · rw [sameNames, frame.2.1]
-      omega
+  · change m.footprint after ≤ m.footprint st.store + 2
+    omega
 
 private theorem symbol_spec (ops : adapter.Storage S) (exactOps : CorrectStorage ops m) (roots : Roots)
     (raw : source.Span) (st : Wrapped S) (spelling : Sym) (later : List Usize)
-    (scopedAt : m.WrappedScope roots raw st later) (room : m.wrappedFootprint st < Usize.max) :
+    (scopedAt : m.WrappedScope roots raw st later)
+    (byteRoom : (NativeValidationEntry.nameBytes spelling).length ≤ Usize.max)
+    (room : m.wrappedFootprint st + 1 < Usize.max) :
     (terms ops).symbol st spelling ⦃ out =>
       m.WrappedScope roots raw out.2 later ∧ m.WrappedRep out.2 out.1 (.sym spelling) ∧
-      Preserves m.WrappedRep st out.2 ∧ m.wrappedFootprint out.2 ≤ m.wrappedFootprint st + 1 ⦄ := by
+      Preserves m.WrappedRep st out.2 ∧ m.wrappedFootprint out.2 ≤ m.wrappedFootprint st + 2 ⦄ := by
   unfold terms adapter.Adapter.Insts.Rwlog_graphLoweringTermSink adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.symbol
   dsimp only
-  step with exactOps.symbol st.store spelling scopedAt.1.1 (m.within_names room)
-    as ⟨code, namesState, namesArena, spelled, namePrefix, nameGrowth, nodesSame, sameLocals, sameDir⟩
-  have fits : (m.nodes namesState).length < Usize.max := by rw [nodesSame]; exact m.within_nodes room
+  step with exactOps.symbol st.store spelling scopedAt.1.1 byteRoom (by dsimp only [wrappedFootprint] at room; omega)
+    as ⟨code, namesState, namesArena, spelled, namePrefix, nameGrowth, nodesSame, sameLocals, sameDir, namesSize⟩
+  have fits : m.footprint namesState < Usize.max := by
+    dsimp only [wrappedFootprint] at room
+    omega
   step with exactOps.node namesState (.Sym code) namesArena trivial fits
-    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, keepsLocals, keepsDir⟩
+    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, keepsLocals, keepsDir, nextSize⟩
   have ext := (m.with_added_names nodesSame namePrefix).trans m (m.with_added_nodes nodePrefix namesSame)
   have afterNames := StorageModel.Scope.frame m scopedAt namesArena sameLocals sameDir
   refine ⟨StorageModel.Scope.frame m afterNames afterArena keepsLocals keepsDir,
     .sym descriptor (by rw [namesSame]; exact spelled), ext.preserves m, ?_⟩
-  apply m.growth
-  · simpa only [nodesSame] using nodeGrowth
-  · simpa only [namesSame] using nameGrowth
+  change m.footprint after ≤ m.footprint st.store + 2
+  omega
 
 private theorem app_spec (ops : adapter.Storage S) (exactOps : CorrectStorage ops m) (roots : Roots)
     (raw : source.Span) (st : Wrapped S) (left right : Usize) (a b : Pat) (later : List Usize)
@@ -115,13 +104,13 @@ private theorem app_spec (ops : adapter.Storage S) (exactOps : CorrectStorage op
   unfold terms adapter.Adapter.Insts.Rwlog_graphLoweringTermSink adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.application
   dsimp only
   have children : ChildrenBefore (.App left right) (m.nodes st.store).length := ⟨first.in_bounds, second.in_bounds⟩
-  step with exactOps.node st.store (.App left right) scopedAt.1.1 children (m.within_nodes room)
-    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, keepsLocals, keepsDir⟩
+  step with exactOps.node st.store (.App left right) scopedAt.1.1 children room
+    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, keepsLocals, keepsDir, nextSize⟩
   have ext := m.with_added_nodes nodePrefix namesSame
-  have bounds := afterArena.2.2 id.val (.App left right) descriptor
+  have bounds := afterArena.2.2.1 id.val (.App left right) descriptor
   refine ⟨StorageModel.Scope.frame m scopedAt afterArena keepsLocals keepsDir,
     .app descriptor bounds.1 bounds.2 (ext.preserves m _ _ first) (ext.preserves m _ _ second),
-    ext.preserves m, m.growth nodeGrowth (by rw [namesSame]; omega)⟩
+    ext.preserves m, nextSize⟩
 
 private theorem endpoint_spec (ops : adapter.Storage S) (exactOps : CorrectStorage ops m) (roots : Roots)
     (st : Wrapped S) (slot : Usize) (valid : m.WrappedValid roots st)
@@ -131,25 +120,25 @@ private theorem endpoint_spec (ops : adapter.Storage S) (exactOps : CorrectStora
       Preserves m.WrappedRep st out.2 ∧ m.wrappedFootprint out.2 ≤ m.wrappedFootprint st + 1 ⦄ := by
   unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.endpoint
   dsimp only
-  step with exactOps.node st.store (.Var slot) valid.1 trivial (m.within_nodes room)
-    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, _, keepsDir⟩
+  step with exactOps.node st.store (.Var slot) valid.1 trivial room
+    as ⟨id, after, afterArena, descriptor, nodePrefix, nodeGrowth, namesSame, _, keepsDir, nextSize⟩
   exact ⟨⟨afterArena, by rw [keepsDir]; exact valid.2⟩, .var descriptor,
-    (m.with_added_nodes nodePrefix namesSame).preserves m, m.growth nodeGrowth (by rw [namesSame]; omega)⟩
+    (m.with_added_nodes nodePrefix namesSame).preserves m, nextSize⟩
 
 /-- The extracted native wrapper refines local allocation, named lookups and arena writes
-under the exact standard collection laws. Each term allocation needs only one reserved slot. -/
+under the exact collection laws and the available room for each write. -/
 theorem adapter_correct (ops : adapter.Storage S) (exactOps : CorrectStorage ops m) :
     CorrectAdapter (native ops) m.WrappedValid m.WrappedRep m.WrappedScope m.wrappedFootprint := by
   constructor
   · intro roots st raw valid
     unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.begin_span
     dsimp only
-    step with exactOps.reset st.store as ⟨after, emptySize, emptyTable, frame, sameDir⟩
+    step with exactOps.reset st.store as ⟨after, emptySize, emptyTable, frame, sameDir, resetSize⟩
     have validAfter : m.Valid roots after := ⟨frame.valid m valid.1, by rw [sameDir]; exact valid.2⟩
     have noLocals : LocalsAt [] (m.localSize after) (m.localIndex after) := by
       rw [emptySize, emptyTable]
       exact LocalsAt.empty
-    exact ⟨⟨validAfter, [], rfl, noLocals⟩, (frame.extends m).preserves m, (frame.footprint m).le⟩
+    exact ⟨⟨validAfter, [], rfl, noLocals⟩, (frame.extends m).preserves m, resetSize⟩
   · exact fun _ _ _ _ h => h.1
   · intro roots raw
     exact ⟨m.variable_spec ops exactOps roots raw, m.symbol_spec ops exactOps roots raw,
@@ -162,25 +151,25 @@ theorem adapter_correct (ops : adapter.Storage S) (exactOps : CorrectStorage ops
     simp only [List.append_nil] at order
     simpa only [spanSlots, order, locals.1] using countEq
   · exact m.endpoint_spec ops exactOps
-  · intro roots st address left right valid
+  · intro roots st address left right valid room
     unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_span
     dsimp only
-    step with exactOps.ports st.store address left right as ⟨after, frame, sameDir⟩
+    step with exactOps.ports st.store address left right room as ⟨after, frame, sameDir, storedSize⟩
     exact ⟨⟨frame.valid m valid.1, by rw [sameDir]; exact valid.2⟩,
-      (frame.extends m).preserves m, (frame.footprint m).le⟩
-  · intro roots st address slot valid
+      (frame.extends m).preserves m, storedSize⟩
+  · intro roots st address slot valid room
     unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.note_join
     dsimp only
-    step with exactOps.boundary st.store address slot as ⟨after, frame, sameDir⟩
+    step with exactOps.boundary st.store address slot room as ⟨after, frame, sameDir, storedSize⟩
     exact ⟨⟨frame.valid m valid.1, by rw [sameDir]; exact valid.2⟩,
-      (frame.extends m).preserves m, (frame.footprint m).le⟩
-  · intro roots st decl addr valid
+      (frame.extends m).preserves m, storedSize⟩
+  · intro roots st decl addr valid room
     unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter
       adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.insert_definition
     dsimp only
-    step with exactOps.remember st.store decl addr as ⟨after, written, frame⟩
+    step with exactOps.remember st.store decl addr room as ⟨after, written, frame, storedSize⟩
     exact ⟨⟨frame.valid m valid.1, valid.2.remember written⟩,
-      (frame.extends m).preserves m, (frame.footprint m).le⟩
+      (frame.extends m).preserves m, storedSize⟩
   · intro roots st decl valid
     unfold native adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup
       adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition

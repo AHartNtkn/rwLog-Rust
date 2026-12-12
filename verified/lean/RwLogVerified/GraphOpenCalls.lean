@@ -7,7 +7,7 @@ semantics are independent of the stage of external calls. -/
 
 namespace RwLogVerified.GraphOpenCalls
 
-open Aeneas Aeneas.Std Result rwlog_graph RwLog RwLog.Optimized RwLog.Runtime
+open Aeneas Aeneas.Std Result rwlog_native_graph RwLog RwLog.Optimized RwLog.Runtime
 open GraphLowering (DecodesTape)
 open RwLog.Runtime.OpenCalls (possible_choice possible_both possible_hide)
 

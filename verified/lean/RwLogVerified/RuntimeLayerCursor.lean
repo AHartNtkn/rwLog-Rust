@@ -45,9 +45,9 @@ and the observed cut that the native plan constructor appends. -/
 theorem TapeAt.of_static_cut {state : S} (source : alloc.vec.Vec plan.Instruction) (term : Usize → Pat)
     (M : Interp) (graphs : Nat → Graph) (sourceAt : GraphOpenCalls.SourceTape term graphs source.val)
     (ordered : GraphLowering.Postorder source.val) (targets : GraphLowering.CallTargetsAt source.val)
-    (empty : source.val[open_calls.EMPTY.val]? = some .Empty)
+    (empty : source.val[rwlog_native_graph.open_calls.EMPTY.val]? = some .Empty)
     (room : source.val.length + (1 + 5 * source.val.length) ≤ Usize.max)
-    {cut : Option open_calls.Cut} (built : open_calls.build source.deref = .ok cut)
+    {cut : Option open_calls.Cut} (built : rwlog_native_graph.open_calls.build source.deref = .ok cut)
     (assembled : (root.tape state).val = source.val ++ (cut.map fun output => output.instructions.val).getD []) :
     TapeAt root state := by
   cases cut with
@@ -84,7 +84,7 @@ def Fresh (P : Program) (query : Rel) (instruction : Usize)
     ∃ context : SourceContext P query instruction roots term,
       input.instruction = instruction ∧ input.ports = context.ports ∧
       context.original.val <+: (root.tape state).val ∧
-      context.original.val[open_calls.EMPTY.val]? = some .Empty ∧
+      context.original.val[rwlog_native_graph.open_calls.EMPTY.val]? = some .Empty ∧
       open_calls.CompletionLayers.Insts.CoreDefaultDefault.default = .ok input.cursor
 
 theorem Fresh.described {P : Program} {query : Rel} {instruction : Usize}
@@ -106,7 +106,7 @@ inductive Step : S → S → Prop where
   | advanced {before after} (input : RuntimeRootDispatch.LayerInput)
       (next : open_calls.CompletionLayers) (result : Option open_calls.LayerStep) :
       root.layerInput before = some input →
-      open_calls.CompletionLayers.step input.cursor (root.tape before) input.ports input.instruction =
+      rwlog_native_graph.open_calls.CompletionLayers.step input.cursor (root.tape before) input.ports input.instruction =
         .ok (result, next, root.tape after) →
       root.layerInput after = some {input with cursor := next} →
       (root.tape before).val.length + 16 ≤ Usize.max →

@@ -1,0 +1,143 @@
+{
+  "imports": [
+    "RwlogGraph.CanonicalTypes"
+  ],
+  "types": [
+    {
+      "rust": "rwlog_graph::plan::Instruction",
+      "lean": "rwlog_native_graph.plan.Instruction",
+      "variants": {
+        "Empty": "Empty",
+        "Unit": "Unit",
+        "Equation": "Equation",
+        "Domain": "Domain",
+        "Call": "Call",
+        "Choice": "Choice",
+        "Both": "Both",
+        "Hide": "Hide"
+      }
+    },
+    {
+      "rust": "rwlog_term::view::Node",
+      "lean": "rwlog_native_graph.rwlog_term.view.Node",
+      "variants": {
+        "Var": "Var",
+        "Sym": "Sym",
+        "App": "App"
+      }
+    },
+    {
+      "rust": "rwlog_graph::lowering::Stack",
+      "lean": "rwlog_native_graph.lowering.Stack",
+      "fields": {
+        "slots": "slots",
+        "used": "used"
+      }
+    },
+    {
+      "rust": "rwlog_graph::activation::Demand",
+      "lean": "rwlog_native_graph.activation.Demand",
+      "fields": {
+        "instruction": "instruction",
+        "key": "key"
+      }
+    },
+    {
+      "rust": "rwlog_graph::demand::GroundKey",
+      "lean": "rwlog_native_graph.demand.GroundKey",
+      "fields": {
+        "first": "first",
+        "second": "second"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::CompletionLayers",
+      "lean": "rwlog_native_graph.open_calls.CompletionLayers",
+      "fields": {
+        "previous": "previous",
+        "current": "current",
+        "source_has_call": "source_has_call",
+        "hole": "hole"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::CompletionProbe",
+      "lean": "rwlog_native_graph.open_calls.CompletionProbe",
+      "fields": {
+        "without_calls": "without_calls",
+        "with_call": "with_call"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::LayerStep",
+      "lean": "rwlog_native_graph.open_calls.LayerStep",
+      "fields": {
+        "progress": "progress",
+        "joins": "joins"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::Split",
+      "lean": "rwlog_native_graph.open_calls.Split",
+      "fields": {
+        "all": "all",
+        "without_calls": "without_calls",
+        "with_call": "with_call"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::Shape",
+      "lean": "rwlog_native_graph.open_calls.Shape",
+      "fields": {
+        "calls": "calls",
+        "choice_with_calls": "choice_with_calls",
+        "constrains": "constrains"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::Cut",
+      "lean": "rwlog_native_graph.open_calls.Cut",
+      "fields": {
+        "instructions": "instructions",
+        "join_origins": "join_origins",
+        "probes": "probes"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::Builder",
+      "lean": "rwlog_native_graph.open_calls.Builder",
+      "fields": {
+        "base": "base",
+        "cut": "cut"
+      }
+    },
+    {
+      "rust": "rwlog_graph::cut_scope::Ports",
+      "lean": "rwlog_native_graph.cut_scope.Ports",
+      "fields": {
+        "inner_left": "inner_left",
+        "outer_left": "outer_left",
+        "inner_right": "inner_right",
+        "outer_right": "outer_right"
+      }
+    },
+    {
+      "rust": "rwlog_graph::open_calls::LayerProgress",
+      "lean": "rwlog_native_graph.open_calls.LayerProgress",
+      "variants": {
+        "Working": "Working",
+        "Ready": "Ready"
+      }
+    }
+  ],
+  "functions": [
+    {
+      "rust": "rwlog_graph::open_calls::build",
+      "lean": "rwlog_native_graph.open_calls.build"
+    },
+    {
+      "rust": "rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step",
+      "lean": "rwlog_native_graph.open_calls.CompletionLayers.step"
+    }
+  ]
+}

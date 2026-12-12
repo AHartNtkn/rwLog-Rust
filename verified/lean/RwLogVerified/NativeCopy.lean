@@ -477,9 +477,6 @@ def SealedSlotsComplete (plan : DecodedPlan) (M : Interp) (names : Nat → Sym)
         ⟨table.demand.instruction.val, bindings identify table.demand⟩ depth σ →
       NativeObservation.tableDenotation M names ⟨state⟩ slot σ
 
-def splitForm (split : rwlog_native_graph.open_calls.Split) : _root_.rwlog_graph.open_calls.Split :=
-  ⟨split.all, split.without_calls, split.with_call⟩
-
 /-- The actual selected retained table covers the source query on the copied
     key after a sealed empty upper table certifies the same recorded split. -/
 theorem retained_table_covers {state : NativeEngine} {upperSlot sourceSlot : Usize}
@@ -500,10 +497,10 @@ theorem retained_table_covers {state : NativeEngine} {upperSlot sourceSlot : Usi
     (compiled : (GraphProgramDriver.decodePlan source rootTable.demand.instruction roots term P.sorts).SourceAt P q)
     (ordered : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
     (depth : Nat) {plan : DecodedPlan}
-    (reads : GraphLowering.DecodesTape plan term (NativePlanBridge.tapeForm state.plan.nodes).val)
-    (splitAt : GraphOpenCalls.SplitAt term P.sorts.interp (NativePlanBridge.tapeForm state.plan.nodes).val
+    (reads : GraphLowering.DecodesTape plan term state.plan.nodes.val)
+    (splitAt : GraphOpenCalls.SplitAt term P.sorts.interp state.plan.nodes.val
       (GraphCompletionLayers.describedLayers source.val ordered term raw depth rootTable.demand.instruction.val)
-      (splitForm split))
+      split)
     {names : Nat → Sym} {identify : Usize → GTerm}
     (complete : SealedSlotsComplete plan P.sorts.interp names identify state) :
     ∀ σ, DemandSemantics.Holds (bindings identify rootTable.demand) σ →

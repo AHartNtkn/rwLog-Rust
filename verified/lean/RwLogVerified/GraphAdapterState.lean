@@ -1,9 +1,10 @@
 import RwLogVerified.GraphSpanDriver
+import RwLogVerified.NativeValidationEntry
 import RwLogVerified.ArenaInterning
 
 /-! Exact state relations for the native map adapters used during graph compilation. -/
 
-open Aeneas Aeneas.Std Result alloc.vec rwlog_graph RwLog
+open Aeneas Aeneas.Std Result alloc.vec rwlog_native_graph RwLog
 
 namespace RwLogVerified.GraphAdapterState
 
@@ -116,7 +117,7 @@ theorem PatternAt.unique {nodes : Nodes} {names : List Sym} {id : Usize} {a b : 
   | var read =>
     cases right with
     | var observed =>
-      cases rwlog_graph.rwlog_term.view.Node.Var.inj (Option.some.inj (read.symm.trans observed))
+      cases rwlog_native_graph.rwlog_term.view.Node.Var.inj (Option.some.inj (read.symm.trans observed))
       rfl
     | sym observed _ => simp [read] at observed
     | app observed _ _ _ _ => simp [read] at observed
@@ -124,7 +125,7 @@ theorem PatternAt.unique {nodes : Nodes} {names : List Sym} {id : Usize} {a b : 
     cases right with
     | var observed => simp [read] at observed
     | sym observed spelling =>
-      cases rwlog_graph.rwlog_term.view.Node.Sym.inj (Option.some.inj (read.symm.trans observed))
+      cases rwlog_native_graph.rwlog_term.view.Node.Sym.inj (Option.some.inj (read.symm.trans observed))
       rw [Option.some.inj (named.symm.trans spelling)]
     | app observed _ _ _ _ => simp [read] at observed
   | app read _ _ _ _ leftIH rightIH =>
@@ -132,7 +133,7 @@ theorem PatternAt.unique {nodes : Nodes} {names : List Sym} {id : Usize} {a b : 
     | var observed => simp [read] at observed
     | sym observed _ => simp [read] at observed
     | app observed _ _ one two =>
-      obtain ⟨rfl, rfl⟩ := rwlog_graph.rwlog_term.view.Node.App.inj (Option.some.inj (read.symm.trans observed))
+      obtain ⟨rfl, rfl⟩ := rwlog_native_graph.rwlog_term.view.Node.App.inj (Option.some.inj (read.symm.trans observed))
       exact congrArg₂ Term.app (leftIH one) (rightIH two)
 
 structure StorageModel (S : Type) where
@@ -143,6 +144,8 @@ structure StorageModel (S : Type) where
   localIndex : S → Nat → Option Usize
   localSize : S → Nat
   directory : S → Name → Option Usize
+  footprint : S → Nat
+  validNames : S → Prop
 
 namespace StorageModel
 
@@ -150,9 +153,7 @@ variable {S : Type} (m : StorageModel S)
 
 def ArenaAt (state : S) : Prop :=
   IndexAt id (m.nodes state) (m.nodeIndex state) ∧
-    IndexAt id (m.spellings state) (m.symbolIndex state) ∧ Ranked (m.nodes state)
-
-def footprint (state : S) : Nat := max (m.nodes state).length (m.spellings state).length
+    IndexAt id (m.spellings state) (m.symbolIndex state) ∧ Ranked (m.nodes state) ∧ m.validNames state
 
 def Rep (state : S) (id : Usize) (pat : Pat) : Prop := PatternAt (m.nodes state) (m.spellings state) id pat
 
@@ -175,19 +176,16 @@ def Scope (roots : Roots) (raw : source.Span) (state : S) (pending : List Usize)
 
 def SameArena (old new : S) : Prop :=
   m.nodes new = m.nodes old ∧ m.spellings new = m.spellings old ∧
-    m.nodeIndex new = m.nodeIndex old ∧ m.symbolIndex new = m.symbolIndex old
+    m.nodeIndex new = m.nodeIndex old ∧ m.symbolIndex new = m.symbolIndex old ∧
+    (m.validNames new ↔ m.validNames old)
 
 def SameLocals (old new : S) : Prop := m.localSize new = m.localSize old ∧ m.localIndex new = m.localIndex old
 
 def ArenaExtends (old new : S) : Prop := m.nodes old <+: m.nodes new ∧ m.spellings old <+: m.spellings new
 
 theorem SameArena.valid {old new : S} (same : m.SameArena old new) (valid : m.ArenaAt old) : m.ArenaAt new := by
-  obtain ⟨nodes, names, termIndex, symbolIndex⟩ := same
-  simpa only [ArenaAt, nodes, names, termIndex, symbolIndex] using valid
-
-theorem SameArena.footprint {old new : S} (same : m.SameArena old new) : m.footprint new = m.footprint old := by
-  unfold StorageModel.footprint
-  rw [same.1, same.2.1]
+  obtain ⟨nodes, names, termIndex, symbolIndex, validNames⟩ := same
+  simpa only [ArenaAt, nodes, names, termIndex, symbolIndex, validNames] using valid
 
 theorem SameArena.extends {old new : S} (same : m.SameArena old new) : m.ArenaExtends old new :=
   ⟨⟨[], by simp [same.1]⟩, ⟨[], by simp [same.2.1]⟩⟩
@@ -217,36 +215,40 @@ abbrev NodeWritten {S : Type} (m : StorageModel S) (st : S)
     (requested : ArenaInterning.Node) (out : Usize × S) : Prop :=
   m.ArenaAt out.2 ∧ (m.nodes out.2)[out.1.val]? = some requested ∧
     (m.nodes st) <+: m.nodes out.2 ∧ (m.nodes out.2).length ≤ (m.nodes st).length + 1 ∧
-    m.spellings out.2 = m.spellings st ∧ m.SameLocals st out.2 ∧ m.directory out.2 = m.directory st
+    m.spellings out.2 = m.spellings st ∧ m.SameLocals st out.2 ∧ m.directory out.2 = m.directory st ∧
+    m.footprint out.2 ≤ m.footprint st + 1
 
 abbrev NameWritten {S : Type} (m : StorageModel S) (st : S)
     (spelling : Sym) (out : Usize × S) : Prop :=
   m.ArenaAt out.2 ∧ (m.spellings out.2)[out.1.val]? = some spelling ∧
     (m.spellings st) <+: m.spellings out.2 ∧ (m.spellings out.2).length ≤ (m.spellings st).length + 1 ∧
-    m.nodes out.2 = m.nodes st ∧ m.SameLocals st out.2 ∧ m.directory out.2 = m.directory st
+    m.nodes out.2 = m.nodes st ∧ m.SameLocals st out.2 ∧ m.directory out.2 = m.directory st ∧
+    m.footprint out.2 ≤ m.footprint st + 1
 
-/-- Explicit std contracts for the live storage adapters. Allocation is required only for a
-reserved node/symbol slot. Directory, local map, and indexing metadata occupy separate fields. -/
+/-- Exact preconditions and effects of the live storage adapters. Each write
+    consumes at most one unit of the measured footprint. -/
 structure CorrectStorage {S : Type} (ops : adapter.Storage S) (m : StorageModel S) : Prop where
   size : ∀ st, ops.local_size st ⦃ out => out.val = m.localSize st ⦄
-  entry : ∀ st key option, ops.local_entry st key option ⦃ out =>
+  entry : ∀ st key option, m.footprint st < Usize.max → ops.local_entry st key option ⦃ out =>
     out.1 = (m.localIndex st key.val).getD option ∧
     FirstWrite (m.localIndex st) (m.localIndex out.2) key.val option ∧
     m.localSize out.2 = m.localSize st + (if (m.localIndex st key.val).isSome then 0 else 1) ∧
-    m.SameArena st out.2 ∧ m.directory out.2 = m.directory st ⦄
+    m.SameArena st out.2 ∧ m.directory out.2 = m.directory st ∧ m.footprint out.2 ≤ m.footprint st + 1 ⦄
   reset : ∀ st, ops.new_locals st ⦃ out =>
     m.localSize out = 0 ∧ m.localIndex out = (fun _ => none) ∧
-      m.SameArena st out ∧ m.directory out = m.directory st ⦄
+      m.SameArena st out ∧ m.directory out = m.directory st ∧ m.footprint out ≤ m.footprint st ⦄
   lookup : ∀ st decl, ops.named_root st decl ⦃ out => out = m.directory st decl ⦄
-  remember : ∀ st decl pc, ops.record_first st decl pc ⦃ out =>
-    FirstWrite (m.directory st) (m.directory out) decl pc ∧ m.SameArena st out ⦄
+  remember : ∀ st decl pc, m.footprint st < Usize.max → ops.record_first st decl pc ⦃ out =>
+    FirstWrite (m.directory st) (m.directory out) decl pc ∧ m.SameArena st out ∧
+      m.footprint out ≤ m.footprint st + 1 ⦄
   node : ∀ st requested, m.ArenaAt st → ChildrenBefore requested (m.nodes st).length →
-    (m.nodes st).length < Usize.max → ops.intern_node st requested ⦃ out => NodeWritten m st requested out ⦄
-  symbol : ∀ st spelling, m.ArenaAt st → (m.spellings st).length < Usize.max →
+    m.footprint st < Usize.max → ops.intern_node st requested ⦃ out => NodeWritten m st requested out ⦄
+  symbol : ∀ st spelling, m.ArenaAt st →
+    (NativeValidationEntry.nameBytes spelling).length ≤ Usize.max → m.footprint st < Usize.max →
     ops.intern_name st spelling ⦃ out => NameWritten m st spelling out ⦄
-  ports : ∀ st pc left right, ops.note_ports st pc left right ⦃ out =>
-    m.SameArena st out ∧ m.directory out = m.directory st ⦄
-  boundary : ∀ st pc slot, ops.note_boundary st pc slot ⦃ out =>
-    m.SameArena st out ∧ m.directory out = m.directory st ⦄
+  ports : ∀ st pc left right, m.footprint st < Usize.max → ops.note_ports st pc left right ⦃ out =>
+    m.SameArena st out ∧ m.directory out = m.directory st ∧ m.footprint out ≤ m.footprint st + 1 ⦄
+  boundary : ∀ st pc slot, m.footprint st < Usize.max → ops.note_boundary st pc slot ⦃ out =>
+    m.SameArena st out ∧ m.directory out = m.directory st ∧ m.footprint out ≤ m.footprint st + 1 ⦄
 
 end RwLogVerified.GraphAdapterState

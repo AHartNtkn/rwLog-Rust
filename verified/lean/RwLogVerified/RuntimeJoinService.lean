@@ -441,7 +441,7 @@ theorem JoinRunBefore.admitted_pair_is_submitted_at_idle
     left, right, submitted⟩
 
 open RwLog.Runtime (HeadKey)
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open RuntimeDelivery (PayloadAt Reader)
 
 structure JoinReaders where

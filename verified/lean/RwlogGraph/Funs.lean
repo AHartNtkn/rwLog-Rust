@@ -2,6 +2,7 @@
 -- [rwlog_graph]: function definitions
 module
 public import Aeneas
+public import RwlogGraph.CanonicalTypes
 public import RwlogGraph.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
@@ -44,8 +45,8 @@ def alloc.vec.Vec.Insts.CoreDefaultDefault.default
 /-- [rwlog_graph::activation::read_instruction]:
     Source: 'graph/src/activation.rs', lines 40:0-42:1 -/
 def activation.read_instruction
-  (nodes : Slice plan.Instruction) (pc : Std.Usize) :
-  Result plan.Instruction
+  (nodes : Slice rwlog_native_graph.plan.Instruction) (pc : Std.Usize) :
+  Result rwlog_native_graph.plan.Instruction
   := do
   Slice.index_usize nodes pc
 
@@ -125,7 +126,7 @@ def demand.keep_fact
 def demand.GroundKey.compact
   (first : Option (Std.Usize × Std.Usize))
   (second : Option (Std.Usize × Std.Usize)) :
-  Result demand.GroundKey
+  Result rwlog_native_graph.demand.GroundKey
   := do
   match first with
   | none => ok { first := second, second := none }
@@ -134,8 +135,8 @@ def demand.GroundKey.compact
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::filter_facts]:
     Source: 'graph/src/demand.rs', lines 266:4-268:5 -/
 def demand.Slots.filter_facts
-  (self : demand.Slots) (key : demand.GroundKey) :
-  Result demand.GroundKey
+  (self : demand.Slots) (key : rwlog_native_graph.demand.GroundKey) :
+  Result rwlog_native_graph.demand.GroundKey
   := do
   let o ← demand.keep_fact self key.first
   let o1 ← demand.keep_fact self key.second
@@ -144,13 +145,15 @@ def demand.Slots.filter_facts
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
     Source: 'graph/src/demand.rs', lines 72:4-77:5 -/
 def demand.GroundKey.one
-  (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
+  (slot : Std.Usize) (term : Std.Usize) :
+  Result rwlog_native_graph.demand.GroundKey
+  := do
   ok { first := (some (slot, term)), second := none }
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
     Source: 'graph/src/demand.rs', lines 58:4-70:5 -/
 def demand.GroundKey.get
-  (self : demand.GroundKey) (slot : Std.Usize) :
+  (self : rwlog_native_graph.demand.GroundKey) (slot : Std.Usize) :
   Result (Option Std.Usize)
   := do
   match self.first with
@@ -178,8 +181,9 @@ def demand.GroundKey.get
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
     Source: 'graph/src/demand.rs', lines 89:4-108:5 -/
 def demand.GroundKey.add
-  (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
-  Result (Option demand.GroundKey)
+  (self : rwlog_native_graph.demand.GroundKey)
+  (fact : Option (Std.Usize × Std.Usize)) :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   match fact with
   | none => ok (some self)
@@ -207,8 +211,9 @@ def demand.GroundKey.add
     Source: 'graph/src/demand.rs', lines 150:0-155:1
     Visibility: public -/
 def demand.narrow
-  (key : demand.GroundKey) (facts : demand.GroundKey) :
-  Result (Option demand.GroundKey)
+  (key : rwlog_native_graph.demand.GroundKey)
+  (facts : rwlog_native_graph.demand.GroundKey) :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   let o ← demand.GroundKey.add key facts.first
   match o with
@@ -218,9 +223,10 @@ def demand.narrow
 /-- [rwlog_graph::plan::narrow_input]:
     Source: 'graph/src/plan.rs', lines 218:0-233:1 -/
 def plan.narrow_input
-  (key : demand.GroundKey) (opposite : Option demand.GroundKey)
+  (key : rwlog_native_graph.demand.GroundKey)
+  (opposite : Option rwlog_native_graph.demand.GroundKey)
   (slots : Option demand.Slots) :
-  Result (Option demand.GroundKey)
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   match opposite with
   | none => ok none
@@ -234,10 +240,12 @@ def plan.narrow_input
 /-- [rwlog_graph::plan::narrow_pair]:
     Source: 'graph/src/plan.rs', lines 235:0-248:1 -/
 def plan.narrow_pair
-  (key : demand.GroundKey) (left : Option demand.GroundKey)
-  (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
-  (right_slots : Option demand.Slots) :
-  Result (Option (demand.GroundKey × demand.GroundKey))
+  (key : rwlog_native_graph.demand.GroundKey)
+  (left : Option rwlog_native_graph.demand.GroundKey)
+  (right : Option rwlog_native_graph.demand.GroundKey)
+  (left_slots : Option demand.Slots) (right_slots : Option demand.Slots) :
+  Result (Option (rwlog_native_graph.demand.GroundKey ×
+    rwlog_native_graph.demand.GroundKey))
   := do
   let left_key ← plan.narrow_input key right left_slots
   let right_key ← plan.narrow_input key left right_slots
@@ -251,23 +259,25 @@ def plan.narrow_pair
 /-- [rwlog_graph::plan::read_summary]:
     Source: 'graph/src/plan.rs', lines 355:0-357:1 -/
 def plan.read_summary
-  (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
-  Result (Option demand.GroundKey)
+  (facts : Slice (Option rwlog_native_graph.demand.GroundKey)) (pc : Std.Usize)
+  :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   Slice.index_usize facts pc
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::EMPTY]
     Source: 'graph/src/demand.rs', lines 40:4-43:6 -/
 @[global_simps, irreducible]
-def demand.GroundKey.EMPTY : demand.GroundKey :=
+def demand.GroundKey.EMPTY : rwlog_native_graph.demand.GroundKey :=
   { first := none, second := none }
 
 /-- [rwlog_graph::plan::read_mandatory]:
     Source: 'graph/src/plan.rs', lines 200:0-209:1 -/
 def plan.read_mandatory
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (pc : Std.Usize) :
-  Result (Option demand.GroundKey)
+  (nodes : Std.Usize)
+  (facts : Slice (Option rwlog_native_graph.demand.GroundKey)) (pc : Std.Usize)
+  :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   let i := Slice.len facts
   if nodes != i
@@ -281,10 +291,13 @@ def plan.read_mandatory
 /-- [rwlog_graph::plan::pair_from]:
     Source: 'graph/src/plan.rs', lines 259:0-275:1 -/
 def plan.pair_from
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
-  (left_slots : Option demand.Slots) (right_slots : Option demand.Slots) :
-  Result (Option (demand.GroundKey × demand.GroundKey))
+  (nodes : Std.Usize)
+  (facts : Slice (Option rwlog_native_graph.demand.GroundKey))
+  (key : rwlog_native_graph.demand.GroundKey) (left : Std.Usize)
+  (right : Std.Usize) (left_slots : Option demand.Slots)
+  (right_slots : Option demand.Slots) :
+  Result (Option (rwlog_native_graph.demand.GroundKey ×
+    rwlog_native_graph.demand.GroundKey))
   := do
   let o ← plan.read_mandatory nodes facts left
   let o1 ← plan.read_mandatory nodes facts right
@@ -293,7 +306,8 @@ def plan.pair_from
 /-- [rwlog_graph::plan::permits_activation]:
     Source: 'graph/src/plan.rs', lines 211:0-216:1 -/
 def plan.permits_activation
-  (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
+  (mandatory : Option rwlog_native_graph.demand.GroundKey)
+  (key : rwlog_native_graph.demand.GroundKey) :
   Result Bool
   := do
   match mandatory with
@@ -305,8 +319,9 @@ def plan.permits_activation
 /-- [rwlog_graph::plan::activation_from]:
     Source: 'graph/src/plan.rs', lines 250:0-257:1 -/
 def plan.activation_from
-  (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
-  (pc : Std.Usize) (key : demand.GroundKey) :
+  (nodes : Std.Usize)
+  (facts : Slice (Option rwlog_native_graph.demand.GroundKey)) (pc : Std.Usize)
+  (key : rwlog_native_graph.demand.GroundKey) :
   Result Bool
   := do
   let o ← plan.read_mandatory nodes facts pc
@@ -315,7 +330,8 @@ def plan.activation_from
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
     Source: 'graph/src/demand.rs', lines 140:4-145:5 -/
 def demand.GroundKey.at_port
-  (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
+  (self : rwlog_native_graph.demand.GroundKey) (slot : Std.Usize)
+  (port : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
   := do
   let o ← demand.GroundKey.get self slot
@@ -327,8 +343,9 @@ def demand.GroundKey.at_port
     Source: 'graph/src/demand.rs', lines 181:0-183:1
     Visibility: public -/
 def demand.into_call
-  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
-  Result demand.GroundKey
+  (key : rwlog_native_graph.demand.GroundKey) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result rwlog_native_graph.demand.GroundKey
   := do
   let o ← demand.GroundKey.at_port key left 0#usize
   let o1 ← demand.GroundKey.at_port key right 1#usize
@@ -353,8 +370,8 @@ def demand.GroundKey.shifted
     Source: 'graph/src/demand.rs', lines 162:0-170:1
     Visibility: public -/
 def demand.into_hidden_body
-  (key : demand.GroundKey) (count : Std.Usize) :
-  Result (Option demand.GroundKey)
+  (key : rwlog_native_graph.demand.GroundKey) (count : Std.Usize) :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   let o ← demand.GroundKey.shifted key.first count
   match o with
@@ -385,9 +402,11 @@ def constructors.refutes
 /-- [rwlog_graph::activation::activation_at]:
     Source: 'graph/src/activation.rs', lines 52:0-155:1 -/
 def activation.activation_at
-  (nodes : Slice plan.Instruction) (constructor_empty : Slice Bool)
-  (mandatory : Slice (Option demand.GroundKey)) (slots : Slice demand.Slots)
-  (pc : Std.Usize) (key : demand.GroundKey) :
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
+  (constructor_empty : Slice Bool)
+  (mandatory : Slice (Option rwlog_native_graph.demand.GroundKey))
+  (slots : Slice demand.Slots) (pc : Std.Usize)
+  (key : rwlog_native_graph.demand.GroundKey) :
   Result (core.result.Result activation.Activation activation.ActivationError)
   := do
   let count := Slice.len nodes
@@ -403,23 +422,23 @@ def activation.activation_at
       then
         let i ← activation.read_instruction nodes pc
         match i with
-        | plan.Instruction.Empty =>
+        | rwlog_native_graph.plan.Instruction.Empty =>
           ok (core.result.Result.Ok activation.Activation.Empty)
-        | plan.Instruction.Unit =>
+        | rwlog_native_graph.plan.Instruction.Unit =>
           ok (core.result.Result.Ok activation.Activation.Unit)
-        | plan.Instruction.Equation left right =>
+        | rwlog_native_graph.plan.Instruction.Equation left right =>
           ok (core.result.Result.Ok (activation.Activation.Equation left
             right))
-        | plan.Instruction.Domain term =>
+        | rwlog_native_graph.plan.Instruction.Domain term =>
           ok (core.result.Result.Ok (activation.Activation.Domain term))
-        | plan.Instruction.Call target left right =>
+        | rwlog_native_graph.plan.Instruction.Call target left right =>
           let gk ← demand.into_call key left right
           ok (core.result.Result.Ok (activation.Activation.Subscribe
             {
               demand := { instruction := target, key := gk },
               route := (activation.Route.Transport left right)
             } none))
-        | plan.Instruction.Choice left right =>
+        | rwlog_native_graph.plan.Instruction.Choice left right =>
           if left >= pc
           then
             ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
@@ -438,7 +457,7 @@ def activation.activation_at
                   demand := { instruction := right, key },
                   route := activation.Route.Forward
                 })))
-        | plan.Instruction.Both left right =>
+        | rwlog_native_graph.plan.Instruction.Both left right =>
           if left >= pc
           then
             ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
@@ -458,7 +477,7 @@ def activation.activation_at
                 ok (core.result.Result.Ok (activation.Activation.Join
                   { instruction := left, key := left_key }
                   { instruction := right, key := right_key }))
-        | plan.Instruction.Hide count1 body =>
+        | rwlog_native_graph.plan.Instruction.Hide count1 body =>
           if body >= pc
           then
             ok (core.result.Result.Err activation.ActivationError.InvalidPlan)
@@ -478,8 +497,9 @@ def activation.activation_at
 /-- [rwlog_graph::activation::read_probe]:
     Source: 'graph/src/activation.rs', lines 162:0-168:1 -/
 def activation.read_probe
-  (probes : Slice (Option open_calls.CompletionProbe)) (pc : Std.Usize) :
-  Result (Option open_calls.CompletionProbe)
+  (probes : Slice (Option rwlog_native_graph.open_calls.CompletionProbe))
+  (pc : Std.Usize) :
+  Result (Option rwlog_native_graph.open_calls.CompletionProbe)
   := do
   let i := Slice.len probes
   if pc < i
@@ -489,10 +509,13 @@ def activation.read_probe
 /-- [rwlog_graph::activation::prepare]:
     Source: 'graph/src/activation.rs', lines 172:0-199:1 -/
 def activation.prepare
-  (nodes : Slice plan.Instruction) (constructor_empty : Slice Bool)
-  (mandatory : Slice (Option demand.GroundKey)) (slots : Slice demand.Slots)
-  (probes : Slice (Option open_calls.CompletionProbe))
-  (demand : activation.Demand) (resolved : Option Std.Usize) :
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
+  (constructor_empty : Slice Bool)
+  (mandatory : Slice (Option rwlog_native_graph.demand.GroundKey))
+  (slots : Slice demand.Slots)
+  (probes : Slice (Option rwlog_native_graph.open_calls.CompletionProbe))
+  (demand : rwlog_native_graph.activation.Demand) (resolved : Option Std.Usize)
+  :
   Result (core.result.Result activation.Prepared activation.ActivationError)
   := do
   let (demand1, instruction) ←
@@ -536,7 +559,8 @@ def activation.prepare
 def activation.install
   {S : Type _} {Reader : Type _} {Error : Type _} (ActivationSinkInst :
   activation.ActivationSink S Reader Error) (sink : S) (target : Std.Usize)
-  (key : demand.GroundKey) (selected : activation.Activation) :
+  (key : rwlog_native_graph.demand.GroundKey)
+  (selected : activation.Activation) :
   Result ((core.result.Result (activation.Installed Reader) Error) × S)
   := do
   match selected with
@@ -720,7 +744,8 @@ def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.application
   Result (Std.Usize × (adapter.Adapter S))
   := do
   let (i, t) ←
-    StorageInst.intern_node self.store (rwlog_term.view.Node.App left right)
+    StorageInst.intern_node self.store
+      (rwlog_native_graph.rwlog_term.view.Node.App left right)
   ok (i, { store := t })
 
 /-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}::symbol]:
@@ -731,7 +756,9 @@ def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.symbol
   Result (Std.Usize × (adapter.Adapter S))
   := do
   let (code, t) ← StorageInst.intern_name self.store spelling
-  let (i, t1) ← StorageInst.intern_node t (rwlog_term.view.Node.Sym code)
+  let (i, t1) ←
+    StorageInst.intern_node t (rwlog_native_graph.rwlog_term.view.Node.Sym
+      code)
   ok (i, { store := t1 })
 
 /-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}::variable]:
@@ -743,7 +770,9 @@ def adapter.Adapter.Insts.Rwlog_graphLoweringTermSink.variable
   := do
   let next ← StorageInst.local_size self.store
   let (slot, t) ← StorageInst.local_entry self.store key next
-  let (i, t1) ← StorageInst.intern_node t (rwlog_term.view.Node.Var slot)
+  let (i, t1) ←
+    StorageInst.intern_node t (rwlog_native_graph.rwlog_term.view.Node.Var
+      slot)
   ok (i, { store := t1 })
 
 /-- Trait implementation: [rwlog_graph::adapter::{impl rwlog_graph::lowering::TermSink for rwlog_graph::adapter::Adapter<S>}]
@@ -797,7 +826,8 @@ def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter.endpoint
   Result (Std.Usize × (adapter.Adapter S))
   := do
   let (i, t) ←
-    StorageInst.intern_node self.store (rwlog_term.view.Node.Var slot)
+    StorageInst.intern_node self.store
+      (rwlog_native_graph.rwlog_term.view.Node.Var slot)
   ok (i, { store := t })
 
 /-- [rwlog_graph::adapter::{impl rwlog_graph::driver::PlanAdapter for rwlog_graph::adapter::Adapter<S>}::local_count]:
@@ -850,46 +880,48 @@ def adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter {S : Type _}
     Source: 'graph/src/lowering.rs', lines 96:0-106:1 -/
 def lowering.resolved_call
   (target : Option Std.Usize) (left : Std.Usize) (right : Std.Usize) :
-  Result plan.Instruction
+  Result rwlog_native_graph.plan.Instruction
   := do
   match target with
-  | none => ok (plan.Instruction.Call lowering.EMPTY left right)
-  | some address => ok (plan.Instruction.Call address left right)
+  | none =>
+    ok (rwlog_native_graph.plan.Instruction.Call lowering.EMPTY left right)
+  | some address =>
+    ok (rwlog_native_graph.plan.Instruction.Call address left right)
 
 /-- [rwlog_graph::lowering::patch_call]:
     Source: 'graph/src/lowering.rs', lines 108:0-121:1 -/
 def lowering.patch_call
-  (nodes : alloc.vec.Vec plan.Instruction) (index : Std.Usize)
-  (target : Option Std.Usize) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (index : Std.Usize) (target : Option Std.Usize) :
+  Result (Bool × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   let (instruction, index_mut_back) ←
     alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-      plan.Instruction) nodes index
+      rwlog_native_graph.plan.Instruction) nodes index
   match instruction with
-  | plan.Instruction.Empty =>
-    let nodes1 := index_mut_back plan.Instruction.Empty
+  | rwlog_native_graph.plan.Instruction.Empty =>
+    let nodes1 := index_mut_back rwlog_native_graph.plan.Instruction.Empty
     ok (false, nodes1)
-  | plan.Instruction.Unit =>
-    let nodes1 := index_mut_back plan.Instruction.Unit
+  | rwlog_native_graph.plan.Instruction.Unit =>
+    let nodes1 := index_mut_back rwlog_native_graph.plan.Instruction.Unit
     ok (false, nodes1)
-  | plan.Instruction.Equation _ _ =>
+  | rwlog_native_graph.plan.Instruction.Equation _ _ =>
     let nodes1 := index_mut_back instruction
     ok (false, nodes1)
-  | plan.Instruction.Domain _ =>
+  | rwlog_native_graph.plan.Instruction.Domain _ =>
     let nodes1 := index_mut_back instruction
     ok (false, nodes1)
-  | plan.Instruction.Call _ left right =>
+  | rwlog_native_graph.plan.Instruction.Call _ left right =>
     let instruction1 ← lowering.resolved_call target left right
     let nodes1 := index_mut_back instruction1
     ok (true, nodes1)
-  | plan.Instruction.Choice _ _ =>
+  | rwlog_native_graph.plan.Instruction.Choice _ _ =>
     let nodes1 := index_mut_back instruction
     ok (false, nodes1)
-  | plan.Instruction.Both _ _ =>
+  | rwlog_native_graph.plan.Instruction.Both _ _ =>
     let nodes1 := index_mut_back instruction
     ok (false, nodes1)
-  | plan.Instruction.Hide _ _ =>
+  | rwlog_native_graph.plan.Instruction.Hide _ _ =>
     let nodes1 := index_mut_back instruction
     ok (false, nodes1)
 
@@ -899,9 +931,10 @@ def lowering.patch_call
 def lowering.patch_calls_loop.body
   {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
   (calls : Slice lowering.CallFixup) (definitions : D)
-  (nodes : alloc.vec.Vec plan.Instruction) (position : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize) (Bool ×
-    (alloc.vec.Vec plan.Instruction)))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (position : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec rwlog_native_graph.plan.Instruction) ×
+    Std.Usize) (Bool × (alloc.vec.Vec rwlog_native_graph.plan.Instruction)))
   := do
   let i := Slice.len calls
   if position < i
@@ -920,9 +953,9 @@ def lowering.patch_calls_loop.body
 @[rust_loop]
 def lowering.patch_calls_loop
   {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
-  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
-  (definitions : D) (position : Std.Usize) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (calls : Slice lowering.CallFixup) (definitions : D) (position : Std.Usize) :
+  Result (Bool × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   loop
     (fun (nodes1, position1) => lowering.patch_calls_loop.body
@@ -934,9 +967,9 @@ def lowering.patch_calls_loop
 @[reducible]
 def lowering.patch_calls
   {D : Type _} (DefinitionLookupInst : lowering.DefinitionLookup D)
-  (nodes : alloc.vec.Vec plan.Instruction) (calls : Slice lowering.CallFixup)
-  (definitions : D) :
-  Result (Bool × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (calls : Slice lowering.CallFixup) (definitions : D) :
+  Result (Bool × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   lowering.patch_calls_loop DefinitionLookupInst nodes calls definitions
     0#usize
@@ -959,8 +992,8 @@ def lowering.composition_slots
 /-- [rwlog_graph::lowering::stack_push]:
     Source: 'graph/src/lowering.rs', lines 31:0-38:1 -/
 def lowering.stack_push
-  {T : Type _} (stack : lowering.Stack T) (value : T) :
-  Result (lowering.Stack T)
+  {T : Type _} (stack : rwlog_native_graph.lowering.Stack T) (value : T) :
+  Result (rwlog_native_graph.lowering.Stack T)
   := do
   let i := alloc.vec.Vec.len stack.slots
   let v ←
@@ -978,9 +1011,10 @@ def lowering.stack_push
 /-- [rwlog_graph::lowering::schedule_expr]:
     Source: 'graph/src/lowering.rs', lines 162:0-197:1 -/
 def lowering.schedule_expr
-  (jobs : lowering.Stack lowering.ExprJob) (expr : source.Expr)
-  (left : Std.Usize) (right : Std.Usize) :
-  Result (lowering.Visit × (lowering.Stack lowering.ExprJob))
+  (jobs : rwlog_native_graph.lowering.Stack lowering.ExprJob)
+  (expr : source.Expr) (left : Std.Usize) (right : Std.Usize) :
+  Result (lowering.Visit × (rwlog_native_graph.lowering.Stack
+    lowering.ExprJob))
   := do
   match expr with
   | source.Expr.Zero => ok (lowering.Visit.Empty, jobs)
@@ -1025,8 +1059,8 @@ def lowering.schedule_expr
 /-- [rwlog_graph::lowering::stack_pop]:
     Source: 'graph/src/lowering.rs', lines 40:0-46:1 -/
 def lowering.stack_pop
-  {T : Type _} (stack : lowering.Stack T) :
-  Result ((Option T) × (lowering.Stack T))
+  {T : Type _} (stack : rwlog_native_graph.lowering.Stack T) :
+  Result ((Option T) × (rwlog_native_graph.lowering.Stack T))
   := do
   if stack.used = 0#usize
   then ok (none, stack)
@@ -1052,8 +1086,9 @@ def lowering.emit
 /-- [rwlog_graph::driver::pop_operands]:
     Source: 'graph/src/driver.rs', lines 56:0-60:1 -/
 def driver.pop_operands
-  (results : lowering.Stack Std.Usize) :
-  Result ((Std.Usize × Std.Usize) × (lowering.Stack Std.Usize))
+  (results : rwlog_native_graph.lowering.Stack Std.Usize) :
+  Result ((Std.Usize × Std.Usize) × (rwlog_native_graph.lowering.Stack
+    Std.Usize))
   := do
   let (o, results1) ← lowering.stack_pop results
   let right ← core.option.Option.expect o (toStr "compiled right child")
@@ -1065,18 +1100,22 @@ def driver.pop_operands
     Source: 'graph/src/lowering.rs', lines 210:4-220:5 -/
 @[rust_loop_body]
 def lowering.emit_span_loop.body
-  (constraints : Slice Std.Usize) (nodes : alloc.vec.Vec plan.Instruction)
+  (constraints : Slice Std.Usize)
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
   (tail : Std.Usize) (remaining : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec plan.Instruction) × Std.Usize ×
-    Std.Usize) ((alloc.vec.Vec plan.Instruction) × Std.Usize))
+  Result (ControlFlow ((alloc.vec.Vec rwlog_native_graph.plan.Instruction) ×
+    Std.Usize × Std.Usize) ((alloc.vec.Vec
+    rwlog_native_graph.plan.Instruction) × Std.Usize))
   := do
   if remaining > 0#usize
   then
     let remaining1 ← remaining - 1#usize
     let i ← Slice.index_usize constraints remaining1
-    let (domain, nodes1) ← lowering.emit nodes (plan.Instruction.Domain i)
+    let (domain, nodes1) ←
+      lowering.emit nodes (rwlog_native_graph.plan.Instruction.Domain i)
     let (tail1, nodes2) ←
-      lowering.emit nodes1 (plan.Instruction.Both domain tail)
+      lowering.emit nodes1 (rwlog_native_graph.plan.Instruction.Both domain
+        tail)
     ok (cont (nodes2, tail1, remaining1))
   else ok (done (nodes, tail))
 
@@ -1084,9 +1123,9 @@ def lowering.emit_span_loop.body
     Source: 'graph/src/lowering.rs', lines 210:4-220:5 -/
 @[rust_loop]
 def lowering.emit_span_loop
-  (nodes : alloc.vec.Vec plan.Instruction) (constraints : Slice Std.Usize)
-  (tail : Std.Usize) (remaining : Std.Usize) :
-  Result ((alloc.vec.Vec plan.Instruction) × Std.Usize)
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (constraints : Slice Std.Usize) (tail : Std.Usize) (remaining : Std.Usize) :
+  Result ((alloc.vec.Vec rwlog_native_graph.plan.Instruction) × Std.Usize)
   := do
   loop
     (fun (nodes1, tail1, remaining1) => lowering.emit_span_loop.body
@@ -1096,25 +1135,28 @@ def lowering.emit_span_loop
 /-- [rwlog_graph::lowering::emit_span]:
     Source: 'graph/src/lowering.rs', lines 199:0-236:1 -/
 def lowering.emit_span
-  (nodes : alloc.vec.Vec plan.Instruction) (left : (Std.Usize × Std.Usize))
-  (right : (Std.Usize × Std.Usize)) (constraints : Slice Std.Usize)
-  (locals : Std.Usize) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize))
+  (constraints : Slice Std.Usize) (locals : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   let (i, i1) := left
-  let (left1, nodes1) ← lowering.emit nodes (plan.Instruction.Equation i i1)
+  let (left1, nodes1) ←
+    lowering.emit nodes (rwlog_native_graph.plan.Instruction.Equation i i1)
   let (i2, i3) := right
   let (right1, nodes2) ←
-    lowering.emit nodes1 (plan.Instruction.Equation i2 i3)
-  let (tail, nodes3) ← lowering.emit nodes2 plan.Instruction.Unit
+    lowering.emit nodes1 (rwlog_native_graph.plan.Instruction.Equation i2 i3)
+  let (tail, nodes3) ←
+    lowering.emit nodes2 rwlog_native_graph.plan.Instruction.Unit
   let remaining := Slice.len constraints
   let (nodes4, tail1) ←
     lowering.emit_span_loop nodes3 constraints tail remaining
   let (rest, nodes5) ←
-    lowering.emit nodes4 (plan.Instruction.Both right1 tail1)
+    lowering.emit nodes4 (rwlog_native_graph.plan.Instruction.Both right1
+      tail1)
   let (body, nodes6) ←
-    lowering.emit nodes5 (plan.Instruction.Both left1 rest)
-  lowering.emit nodes6 (plan.Instruction.Hide locals body)
+    lowering.emit nodes5 (rwlog_native_graph.plan.Instruction.Both left1 rest)
+  lowering.emit nodes6 (rwlog_native_graph.plan.Instruction.Hide locals body)
 
 /-- [rwlog_graph::lowering::span_slots]:
     Source: 'graph/src/lowering.rs', lines 92:0-94:1 -/
@@ -1130,9 +1172,11 @@ def lowering.span_slots
     Source: 'graph/src/lowering.rs', lines 48:0-63:1 -/
 def lowering.schedule_term
   {S : Type _} (TermSinkInst : lowering.TermSink S) (sink : S)
-  (jobs : lowering.Stack lowering.TermJob) (results : lowering.Stack Std.Usize)
+  (jobs : rwlog_native_graph.lowering.Stack lowering.TermJob)
+  (results : rwlog_native_graph.lowering.Stack Std.Usize)
   (term : source.SourceTerm) :
-  Result (S × (lowering.Stack lowering.TermJob) × (lowering.Stack Std.Usize))
+  Result (S × (rwlog_native_graph.lowering.Stack lowering.TermJob) ×
+    (rwlog_native_graph.lowering.Stack Std.Usize))
   := do
   match term with
   | source.SourceTerm.Var index =>
@@ -1156,10 +1200,11 @@ def lowering.schedule_term
 @[rust_loop_body]
 def lowering.compile_term_loop.body
   {S : Type _} (TermSinkInst : lowering.TermSink S)
-  (jobs : lowering.Stack lowering.TermJob) (sink : S)
-  (results : lowering.Stack Std.Usize) :
-  Result (ControlFlow ((lowering.Stack lowering.TermJob) × S ×
-    (lowering.Stack Std.Usize)) (S × (lowering.Stack Std.Usize)))
+  (jobs : rwlog_native_graph.lowering.Stack lowering.TermJob) (sink : S)
+  (results : rwlog_native_graph.lowering.Stack Std.Usize) :
+  Result (ControlFlow ((rwlog_native_graph.lowering.Stack lowering.TermJob) ×
+    S × (rwlog_native_graph.lowering.Stack Std.Usize)) (S ×
+    (rwlog_native_graph.lowering.Stack Std.Usize)))
   := do
   let (o, jobs1) ← lowering.stack_pop jobs
   match o with
@@ -1184,9 +1229,9 @@ def lowering.compile_term_loop.body
 @[rust_loop]
 def lowering.compile_term_loop
   {S : Type _} (TermSinkInst : lowering.TermSink S)
-  (jobs : lowering.Stack lowering.TermJob) (sink : S)
-  (results : lowering.Stack Std.Usize) :
-  Result (S × (lowering.Stack Std.Usize))
+  (jobs : rwlog_native_graph.lowering.Stack lowering.TermJob) (sink : S)
+  (results : rwlog_native_graph.lowering.Stack Std.Usize) :
+  Result (S × (rwlog_native_graph.lowering.Stack Std.Usize))
   := do
   loop
     (fun (jobs1, sink1, results1) => lowering.compile_term_loop.body
@@ -1257,9 +1302,10 @@ def driver.compile_span_loop
     Source: 'graph/src/driver.rs', lines 23:0-54:1 -/
 def driver.compile_span
   {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
-  (nodes : alloc.vec.Vec plan.Instruction) (span : source.Span)
-  (left : Std.Usize) (right : Std.Usize) :
-  Result (Std.Usize × A × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (span : source.Span) (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × A × (alloc.vec.Vec
+    rwlog_native_graph.plan.Instruction))
   := do
   let adapter1 ← PlanAdapterInst.begin_span adapter
   let (left_pattern, adapter2) ←
@@ -1285,11 +1331,12 @@ def driver.compile_span
 @[rust_loop_body]
 def driver.compile_expression_loop.body
   {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
-  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
-  (results : lowering.Stack Std.Usize) :
-  Result (ControlFlow ((lowering.Stack lowering.ExprJob) × A × driver.Tape ×
-    (lowering.Stack Std.Usize)) (A × driver.Tape × (lowering.Stack
-    Std.Usize)))
+  (jobs : rwlog_native_graph.lowering.Stack lowering.ExprJob) (adapter : A)
+  (tape : driver.Tape) (results : rwlog_native_graph.lowering.Stack Std.Usize)
+  :
+  Result (ControlFlow ((rwlog_native_graph.lowering.Stack lowering.ExprJob) ×
+    A × driver.Tape × (rwlog_native_graph.lowering.Stack Std.Usize)) (A ×
+    driver.Tape × (rwlog_native_graph.lowering.Stack Std.Usize)))
   := do
   let (o, jobs1) ← lowering.stack_pop jobs
   match o with
@@ -1310,8 +1357,8 @@ def driver.compile_expression_loop.body
         ok (cont (jobs2, adapter1, { tape with nodes := v1 }, results1))
       | lowering.Visit.Call «name» =>
         let (node, v1) ←
-          lowering.emit tape.nodes (plan.Instruction.Call lowering.EMPTY left
-            right)
+          lowering.emit tape.nodes (rwlog_native_graph.plan.Instruction.Call
+            lowering.EMPTY left right)
         let v2 ←
           alloc.vec.Vec.push tape.calls
             ({ index := node, relation := «name» } : lowering.CallFixup)
@@ -1321,13 +1368,15 @@ def driver.compile_expression_loop.body
     | lowering.ExprJob.Choice =>
       let ((left, right), results1) ← driver.pop_operands results
       let (root, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Choice left right)
+        lowering.emit tape.nodes (rwlog_native_graph.plan.Instruction.Choice
+          left right)
       let results2 ← lowering.stack_push results1 root
       ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
     | lowering.ExprJob.Both slot =>
       let ((left, right), results1) ← driver.pop_operands results
       let (root, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Both left right)
+        lowering.emit tape.nodes (rwlog_native_graph.plan.Instruction.Both left
+          right)
       let adapter1 ← PlanAdapterInst.note_join adapter root slot
       let results2 ← lowering.stack_push results1 root
       ok (cont (jobs1, adapter1, { tape with nodes := v }, results2))
@@ -1335,7 +1384,8 @@ def driver.compile_expression_loop.body
       let (o1, results1) ← lowering.stack_pop results
       let body ← core.option.Option.expect o1 (toStr "compiled composition")
       let (i, v) ←
-        lowering.emit tape.nodes (plan.Instruction.Hide 1#usize body)
+        lowering.emit tape.nodes (rwlog_native_graph.plan.Instruction.Hide
+          1#usize body)
       let results2 ← lowering.stack_push results1 i
       ok (cont (jobs1, adapter, { tape with nodes := v }, results2))
 
@@ -1344,9 +1394,10 @@ def driver.compile_expression_loop.body
 @[rust_loop]
 def driver.compile_expression_loop
   {A : Type _} (PlanAdapterInst : driver.PlanAdapter A)
-  (jobs : lowering.Stack lowering.ExprJob) (adapter : A) (tape : driver.Tape)
-  (results : lowering.Stack Std.Usize) :
-  Result (A × driver.Tape × (lowering.Stack Std.Usize))
+  (jobs : rwlog_native_graph.lowering.Stack lowering.ExprJob) (adapter : A)
+  (tape : driver.Tape) (results : rwlog_native_graph.lowering.Stack Std.Usize)
+  :
+  Result (A × driver.Tape × (rwlog_native_graph.lowering.Stack Std.Usize))
   := do
   loop
     (fun (jobs1, adapter1, tape1, results1) =>
@@ -1420,12 +1471,12 @@ def driver.compile_program
   {A : Type _} (PlanAdapterInst : driver.PlanAdapter A) (adapter : A)
   (definitions : Slice (Option (String × source.Expr))) (query : source.Expr)
   :
-  Result (((alloc.vec.Vec plan.Instruction) × Std.Usize) × A × (Slice
-    (Option (String × source.Expr))))
+  Result (((alloc.vec.Vec rwlog_native_graph.plan.Instruction) × Std.Usize) ×
+    A × (Slice (Option (String × source.Expr))))
   := do
   let v ←
-    alloc.vec.Vec.push (alloc.vec.Vec.new plan.Instruction)
-      plan.Instruction.Empty
+    alloc.vec.Vec.push (alloc.vec.Vec.new rwlog_native_graph.plan.Instruction)
+      rwlog_native_graph.plan.Instruction.Empty
   let (adapter1, definitions1, tape) ←
     driver.compile_program_loop PlanAdapterInst adapter definitions
       { nodes := v, calls := (alloc.vec.Vec.new lowering.CallFixup) } 0#usize
@@ -1444,8 +1495,8 @@ def adapter.compile_with_storage
   {S : Type _} (StorageInst : adapter.Storage S) (context : adapter.Adapter S)
   (definitions : Slice (Option (String × source.Expr))) (query : source.Expr)
   :
-  Result (((alloc.vec.Vec plan.Instruction) × Std.Usize) × (adapter.Adapter
-    S) × (Slice (Option (String × source.Expr))))
+  Result (((alloc.vec.Vec rwlog_native_graph.plan.Instruction) × Std.Usize) ×
+    (adapter.Adapter S) × (Slice (Option (String × source.Expr))))
   := do
   driver.compile_program (adapter.Adapter.Insts.Rwlog_graphDriverPlanAdapter
     StorageInst) context definitions query
@@ -1485,13 +1536,15 @@ def constructors.Bounds.equation
 /-- [rwlog_graph::constructors::rigid_constructor]:
     Source: 'graph/src/constructors.rs', lines 42:0-54:1 -/
 def constructors.rigid_constructor
-  (term : rwlog_term.view.Node) (function : Option constructors.Constructor) :
+  (term : rwlog_native_graph.rwlog_term.view.Node)
+  (function : Option constructors.Constructor) :
   Result (Option constructors.Constructor)
   := do
   match term with
-  | rwlog_term.view.Node.Var _ => ok none
-  | rwlog_term.view.Node.Sym symbol => ok (some { symbol, arity := 0#usize })
-  | rwlog_term.view.Node.App _ _ =>
+  | rwlog_native_graph.rwlog_term.view.Node.Var _ => ok none
+  | rwlog_native_graph.rwlog_term.view.Node.Sym symbol =>
+    ok (some { symbol, arity := 0#usize })
+  | rwlog_native_graph.rwlog_term.view.Node.App _ _ =>
     match function with
     | none => ok none
     | some head =>
@@ -1501,8 +1554,8 @@ def constructors.rigid_constructor
 /-- [rwlog_graph::constructors::read_term]:
     Source: 'graph/src/constructors.rs', lines 82:0-84:1 -/
 def constructors.read_term
-  (terms : Slice rwlog_term.view.Node) (id : Std.Usize) :
-  Result rwlog_term.view.Node
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) (id : Std.Usize) :
+  Result rwlog_native_graph.rwlog_term.view.Node
   := do
   Slice.index_usize terms id
 
@@ -1518,21 +1571,21 @@ def constructors.read_head
     Source: 'graph/src/constructors.rs', lines 86:0-103:1 -/
 def constructors.classify
   {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
-  (term : rwlog_term.view.Node) (heads : Slice constructors.PatternHead)
-  (catalog : I) :
+  (term : rwlog_native_graph.rwlog_term.view.Node)
+  (heads : Slice constructors.PatternHead) (catalog : I) :
   Result (constructors.PatternHead × I)
   := do
   match term with
-  | rwlog_term.view.Node.Var slot =>
+  | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
     ok (constructors.PatternHead.Variable slot, catalog)
-  | rwlog_term.view.Node.Sym _ =>
+  | rwlog_native_graph.rwlog_term.view.Node.Sym _ =>
     let o ← constructors.rigid_constructor term none
     match o with
     | none => ok (constructors.PatternHead.Unknown, catalog)
     | some constructor =>
       let (i, catalog1) ← ConstructorIndexInst.intern catalog constructor
       ok (constructors.PatternHead.Rigid i, catalog1)
-  | rwlog_term.view.Node.App left _ =>
+  | rwlog_native_graph.rwlog_term.view.Node.App left _ =>
     let ph ← constructors.read_head heads left
     let function ←
       match ph with
@@ -1554,7 +1607,7 @@ def constructors.classify
 @[rust_loop_body]
 def constructors.pattern_heads_loop.body
   {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
-  (terms : Slice rwlog_term.view.Node) (index : I)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) (index : I)
   (heads : alloc.vec.Vec constructors.PatternHead) (pc : Std.Usize) :
   Result (ControlFlow (I × (alloc.vec.Vec constructors.PatternHead) ×
     Std.Usize) ((alloc.vec.Vec constructors.PatternHead) × I))
@@ -1575,7 +1628,7 @@ def constructors.pattern_heads_loop.body
 @[rust_loop]
 def constructors.pattern_heads_loop
   {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
-  (terms : Slice rwlog_term.view.Node) (index : I)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) (index : I)
   (heads : alloc.vec.Vec constructors.PatternHead) (pc : Std.Usize) :
   Result ((alloc.vec.Vec constructors.PatternHead) × I)
   := do
@@ -1588,7 +1641,7 @@ def constructors.pattern_heads_loop
     Source: 'graph/src/constructors.rs', lines 105:0-114:1 -/
 def constructors.pattern_heads
   {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
-  (terms : Slice rwlog_term.view.Node) (index : I) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) (index : I) :
   Result ((alloc.vec.Vec constructors.PatternHead) × I)
   := do
   let i := Slice.len terms
@@ -1607,16 +1660,18 @@ def constructors.read_bounds
 /-- [rwlog_graph::constructors::read_instruction]:
     Source: 'graph/src/constructors.rs', lines 120:0-122:1 -/
 def constructors.read_instruction
-  (instructions : Slice plan.Instruction) (index : Std.Usize) :
-  Result plan.Instruction
+  (instructions : Slice rwlog_native_graph.plan.Instruction)
+  (index : Std.Usize) :
+  Result rwlog_native_graph.plan.Instruction
   := do
   Slice.index_usize instructions index
 
 /-- [rwlog_graph::demand::out_of_call]:
     Source: 'graph/src/demand.rs', lines 185:0-192:1 -/
 def demand.out_of_call
-  (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
-  Result (Option demand.GroundKey)
+  (key : rwlog_native_graph.demand.GroundKey) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   let first ← demand.GroundKey.at_port key 0#usize left
   let o ← demand.GroundKey.at_port key 1#usize right
@@ -1640,7 +1695,9 @@ def demand.GroundKey.unshifted
 /-- [rwlog_graph::demand::out_of_hidden_body]:
     Source: 'graph/src/demand.rs', lines 173:0-178:1 -/
 def demand.out_of_hidden_body
-  (key : demand.GroundKey) (count : Std.Usize) : Result demand.GroundKey := do
+  (key : rwlog_native_graph.demand.GroundKey) (count : Std.Usize) :
+  Result rwlog_native_graph.demand.GroundKey
+  := do
   let o ← demand.GroundKey.unshifted key.first count
   let o1 ← demand.GroundKey.unshifted key.second count
   demand.GroundKey.compact o o1
@@ -1648,7 +1705,8 @@ def demand.out_of_hidden_body
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shared_at]:
     Source: 'graph/src/demand.rs', lines 110:4-118:5 -/
 def demand.GroundKey.shared_at
-  (self : demand.GroundKey) (cell : Option (Std.Usize × Std.Usize)) :
+  (self : rwlog_native_graph.demand.GroundKey)
+  (cell : Option (Std.Usize × Std.Usize)) :
   Result (Option (Std.Usize × Std.Usize))
   := do
   match cell with
@@ -1665,8 +1723,9 @@ def demand.GroundKey.shared_at
 /-- [rwlog_graph::demand::common]:
     Source: 'graph/src/demand.rs', lines 157:0-159:1 -/
 def demand.common
-  (key : demand.GroundKey) (other : demand.GroundKey) :
-  Result demand.GroundKey
+  (key : rwlog_native_graph.demand.GroundKey)
+  (other : rwlog_native_graph.demand.GroundKey) :
+  Result rwlog_native_graph.demand.GroundKey
   := do
   let o ← demand.GroundKey.shared_at other key.first
   let o1 ← demand.GroundKey.shared_at other key.second
@@ -1676,7 +1735,7 @@ def demand.common
     Source: 'graph/src/constructors.rs', lines 135:4-179:5 -/
 @[rust_loop_body]
 def constructors.pass_loop.body
-  (instructions : Slice plan.Instruction)
+  (instructions : Slice rwlog_native_graph.plan.Instruction)
   (terms : Slice constructors.PatternHead)
   (previous : Option (Slice (Option constructors.Bounds)))
   (bounds : alloc.vec.Vec (Option constructors.Bounds)) (index : Std.Usize) :
@@ -1690,18 +1749,18 @@ def constructors.pass_loop.body
     let i1 ← constructors.read_instruction instructions index
     let (previous1, summary) ←
       match i1 with
-      | plan.Instruction.Empty => ok (previous, none)
-      | plan.Instruction.Unit =>
+      | rwlog_native_graph.plan.Instruction.Empty => ok (previous, none)
+      | rwlog_native_graph.plan.Instruction.Unit =>
         ok (previous, some constructors.Bounds.UNKNOWN)
-      | plan.Instruction.Equation left right =>
+      | rwlog_native_graph.plan.Instruction.Equation left right =>
         do
         let ph ← constructors.read_head terms left
         let ph1 ← constructors.read_head terms right
         let summary1 ← constructors.Bounds.equation ph ph1
         ok (previous, summary1)
-      | plan.Instruction.Domain _ =>
+      | rwlog_native_graph.plan.Instruction.Domain _ =>
         ok (previous, some constructors.Bounds.UNKNOWN)
-      | plan.Instruction.Call target left right =>
+      | rwlog_native_graph.plan.Instruction.Call target left right =>
         do
         let o ←
           match previous with
@@ -1717,7 +1776,7 @@ def constructors.pass_loop.body
               | none => ok none
               | some caller => ok (some caller)
         ok (previous, o)
-      | plan.Instruction.Choice left right =>
+      | rwlog_native_graph.plan.Instruction.Choice left right =>
         do
         let s := alloc.vec.Vec.deref bounds
         let o ← constructors.read_bounds s left
@@ -1736,7 +1795,7 @@ def constructors.pass_loop.body
                                ok gk
             ok (some b)
         ok (previous, o1)
-      | plan.Instruction.Both left right =>
+      | rwlog_native_graph.plan.Instruction.Both left right =>
         do
         let s := alloc.vec.Vec.deref bounds
         let o ← constructors.read_bounds s left
@@ -1755,7 +1814,7 @@ def constructors.pass_loop.body
               | none => ok none
               | some combined => ok (some combined)
         ok (previous, o2)
-      | plan.Instruction.Hide count body =>
+      | rwlog_native_graph.plan.Instruction.Hide count body =>
         do
         let s := alloc.vec.Vec.deref bounds
         let o ← constructors.read_bounds s body
@@ -1776,7 +1835,7 @@ def constructors.pass_loop.body
     Source: 'graph/src/constructors.rs', lines 135:4-179:5 -/
 @[rust_loop]
 def constructors.pass_loop
-  (instructions : Slice plan.Instruction)
+  (instructions : Slice rwlog_native_graph.plan.Instruction)
   (terms : Slice constructors.PatternHead)
   (previous : Option (Slice (Option constructors.Bounds)))
   (bounds : alloc.vec.Vec (Option constructors.Bounds)) (index : Std.Usize) :
@@ -1790,7 +1849,7 @@ def constructors.pass_loop
 /-- [rwlog_graph::constructors::pass]:
     Source: 'graph/src/constructors.rs', lines 128:0-181:1 -/
 def constructors.pass
-  (instructions : Slice plan.Instruction)
+  (instructions : Slice rwlog_native_graph.plan.Instruction)
   (terms : Slice constructors.PatternHead)
   (previous : Option (Slice (Option constructors.Bounds))) :
   Result (alloc.vec.Vec (Option constructors.Bounds))
@@ -1837,7 +1896,7 @@ def constructors.empty_from_heads_loop
     Source: 'graph/src/constructors.rs', lines 183:0-197:1 -/
 def constructors.empty_from_heads
   (terms : Slice constructors.PatternHead)
-  (instructions : Slice plan.Instruction) :
+  (instructions : Slice rwlog_native_graph.plan.Instruction) :
   Result (alloc.vec.Vec Bool)
   := do
   let without_calls ← constructors.pass instructions terms none
@@ -1851,8 +1910,8 @@ def constructors.empty_from_heads
     Source: 'graph/src/constructors.rs', lines 199:0-206:1 -/
 def constructors.empty_indexed
   {I : Type _} (ConstructorIndexInst : constructors.ConstructorIndex I)
-  (terms : Slice rwlog_term.view.Node) (instructions : Slice plan.Instruction)
-  (catalog : I) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (instructions : Slice rwlog_native_graph.plan.Instruction) (catalog : I) :
   Result ((alloc.vec.Vec Bool) × I)
   := do
   let (heads, catalog1) ←
@@ -1864,27 +1923,30 @@ def constructors.empty_indexed
 /-- [rwlog_graph::cut_scope::link]:
     Source: 'graph/src/cut_scope.rs', lines 154:0-173:1 -/
 def cut_scope.link
-  (nodes : alloc.vec.Vec plan.Instruction) (inner_left : Std.Usize)
-  (outer_left : Std.Usize) (inner_right : Std.Usize) (outer_right : Std.Usize)
-  (body : Std.Usize) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (inner_left : Std.Usize) (outer_left : Std.Usize) (inner_right : Std.Usize)
+  (outer_right : Std.Usize) (body : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   let (left, nodes1) ←
-    lowering.emit nodes (plan.Instruction.Equation inner_left outer_left)
+    lowering.emit nodes (rwlog_native_graph.plan.Instruction.Equation
+      inner_left outer_left)
   let (right, nodes2) ←
-    lowering.emit nodes1 (plan.Instruction.Equation inner_right outer_right)
+    lowering.emit nodes1 (rwlog_native_graph.plan.Instruction.Equation
+      inner_right outer_right)
   let (ports, nodes3) ←
-    lowering.emit nodes2 (plan.Instruction.Both left right)
+    lowering.emit nodes2 (rwlog_native_graph.plan.Instruction.Both left right)
   let (body1, nodes4) ←
-    lowering.emit nodes3 (plan.Instruction.Both ports body)
-  lowering.emit nodes4 (plan.Instruction.Hide 2#usize body1)
+    lowering.emit nodes3 (rwlog_native_graph.plan.Instruction.Both ports body)
+  lowering.emit nodes4 (rwlog_native_graph.plan.Instruction.Hide 2#usize body1)
 
 /-- [rwlog_graph::cut_scope::{rwlog_graph::cut_scope::Ports}::link]:
     Source: 'graph/src/cut_scope.rs', lines 93:4-102:5 -/
 def cut_scope.Ports.link
-  (self : cut_scope.Ports) (nodes : alloc.vec.Vec plan.Instruction)
+  (self : rwlog_native_graph.cut_scope.Ports)
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
   (body : Std.Usize) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   cut_scope.link nodes self.inner_left self.outer_left self.inner_right
     self.outer_right body
@@ -1892,13 +1954,15 @@ def cut_scope.Ports.link
 /-- [rwlog_graph::interning::scope_width]:
     Source: 'graph/src/interning.rs', lines 29:0-40:1 -/
 def interning.scope_width
-  (widths : Slice (Option Std.Usize)) (node : rwlog_term.view.Node) :
+  (widths : Slice (Option Std.Usize))
+  (node : rwlog_native_graph.rwlog_term.view.Node) :
   Result (Option Std.Usize)
   := do
   match node with
-  | rwlog_term.view.Node.Var slot => ok (Usize.checked_add slot 1#usize)
-  | rwlog_term.view.Node.Sym _ => ok (some 0#usize)
-  | rwlog_term.view.Node.App left right =>
+  | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
+    ok (Usize.checked_add slot 1#usize)
+  | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok (some 0#usize)
+  | rwlog_native_graph.rwlog_term.view.Node.App left right =>
     let o ←
       core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
         Std.Usize)) widths left
@@ -1924,18 +1988,19 @@ def interning.scope_width
     Source: 'graph/src/interning.rs', lines 10:0-27:1 -/
 def interning.intern_node
   {I : Type _} (NodeIndexInst : interning.NodeIndex I)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
-  (node : rwlog_term.view.Node) :
-  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I)
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (index : I)
+  (node : rwlog_native_graph.rwlog_term.view.Node) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node)
+    × I)
   := do
   let o ← NodeIndexInst.find_node index node
   match o with
   | none =>
     let node1 ←
       match node with
-      | rwlog_term.view.Node.Var _ => ok node
-      | rwlog_term.view.Node.Sym _ => ok node
-      | rwlog_term.view.Node.App function argument =>
+      | rwlog_native_graph.rwlog_term.view.Node.Var _ => ok node
+      | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok node
+      | rwlog_native_graph.rwlog_term.view.Node.App function argument =>
         do
         let i := alloc.vec.Vec.len nodes
         massert (function < i)
@@ -1951,10 +2016,11 @@ def interning.intern_node
     Source: 'graph/src/interning.rs', lines 42:0-55:1 -/
 def interning.intern_scoped
   {I : Type _} (NodeIndexInst : interning.NodeIndex I)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
-  (widths : alloc.vec.Vec (Option Std.Usize)) (node : rwlog_term.view.Node) :
-  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I ×
-    (alloc.vec.Vec (Option Std.Usize)))
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (index : I)
+  (widths : alloc.vec.Vec (Option Std.Usize))
+  (node : rwlog_native_graph.rwlog_term.view.Node) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node)
+    × I × (alloc.vec.Vec (Option Std.Usize)))
   := do
   let previous := alloc.vec.Vec.len nodes
   let (id, nodes1, index1) ←
@@ -1971,11 +2037,12 @@ def interning.intern_scoped
     Source: 'graph/src/cut_scope.rs', lines 105:0-124:1 -/
 def cut_scope.intern_ports
   {Index : Type _} (interningNodeIndexInst : interning.NodeIndex Index)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (ids : Index)
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (ids : Index)
   (widths : alloc.vec.Vec (Option Std.Usize)) (left : Std.Usize)
   (right : Std.Usize) :
-  Result ((Option cut_scope.Ports) × (alloc.vec.Vec rwlog_term.view.Node) ×
-    Index × (alloc.vec.Vec (Option Std.Usize)))
+  Result ((Option rwlog_native_graph.cut_scope.Ports) × (alloc.vec.Vec
+    rwlog_native_graph.rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option
+    Std.Usize)))
   := do
   let o ← lift (Usize.checked_add left 2#usize)
   match o with
@@ -1987,16 +2054,16 @@ def cut_scope.intern_ports
     | some right1 =>
       let (i, nodes1, ids1, widths1) ←
         interning.intern_scoped interningNodeIndexInst nodes ids widths
-          (rwlog_term.view.Node.Var 0#usize)
+          (rwlog_native_graph.rwlog_term.view.Node.Var 0#usize)
       let (i1, nodes2, ids2, widths2) ←
         interning.intern_scoped interningNodeIndexInst nodes1 ids1 widths1
-          (rwlog_term.view.Node.Var left1)
+          (rwlog_native_graph.rwlog_term.view.Node.Var left1)
       let (i2, nodes3, ids3, widths3) ←
         interning.intern_scoped interningNodeIndexInst nodes2 ids2 widths2
-          (rwlog_term.view.Node.Var 1#usize)
+          (rwlog_native_graph.rwlog_term.view.Node.Var 1#usize)
       let (i3, nodes4, ids4, widths4) ←
         interning.intern_scoped interningNodeIndexInst nodes3 ids3 widths3
-          (rwlog_term.view.Node.Var right1)
+          (rwlog_native_graph.rwlog_term.view.Node.Var right1)
       ok (some
         {
           inner_left := i,
@@ -2009,35 +2076,44 @@ def cut_scope.intern_ports
     Source: 'graph/src/cut_scope.rs', lines 126:0-136:1 -/
 def cut_scope.prepare_at
   {Index : Type _} (interningNodeIndexInst : interning.NodeIndex Index)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (ids : Index)
-  (widths : alloc.vec.Vec (Option Std.Usize)) (source : plan.Instruction) :
-  Result ((Option cut_scope.Ports) × (alloc.vec.Vec rwlog_term.view.Node) ×
-    Index × (alloc.vec.Vec (Option Std.Usize)))
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (ids : Index)
+  (widths : alloc.vec.Vec (Option Std.Usize))
+  (source : rwlog_native_graph.plan.Instruction) :
+  Result ((Option rwlog_native_graph.cut_scope.Ports) × (alloc.vec.Vec
+    rwlog_native_graph.rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option
+    Std.Usize)))
   := do
   match source with
-  | plan.Instruction.Empty => ok (none, nodes, ids, widths)
-  | plan.Instruction.Unit => ok (none, nodes, ids, widths)
-  | plan.Instruction.Equation _ _ => ok (none, nodes, ids, widths)
-  | plan.Instruction.Domain _ => ok (none, nodes, ids, widths)
-  | plan.Instruction.Call _ left right =>
+  | rwlog_native_graph.plan.Instruction.Empty => ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Unit => ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Equation _ _ =>
+    ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Domain _ =>
+    ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Call _ left right =>
     cut_scope.intern_ports interningNodeIndexInst nodes ids widths left right
-  | plan.Instruction.Choice _ _ => ok (none, nodes, ids, widths)
-  | plan.Instruction.Both _ _ => ok (none, nodes, ids, widths)
-  | plan.Instruction.Hide _ _ => ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Choice _ _ =>
+    ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Both _ _ =>
+    ok (none, nodes, ids, widths)
+  | rwlog_native_graph.plan.Instruction.Hide _ _ =>
+    ok (none, nodes, ids, widths)
 
 /-- [rwlog_graph::cut_scope::prepare_ports]: loop body 0:
     Source: 'graph/src/cut_scope.rs', lines 146:4-149:5 -/
 @[rust_loop_body]
 def cut_scope.prepare_ports_loop.body
   {Index : Type _} (interningNodeIndexInst : interning.NodeIndex Index)
-  (source : Slice plan.Instruction)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (ids : Index)
+  (source : Slice rwlog_native_graph.plan.Instruction)
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (ids : Index)
   (widths : alloc.vec.Vec (Option Std.Usize))
-  (ports : alloc.vec.Vec (Option cut_scope.Ports)) (pc : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec rwlog_term.view.Node) × Index ×
-    (alloc.vec.Vec (Option Std.Usize)) × (alloc.vec.Vec (Option
-    cut_scope.Ports)) × Std.Usize) ((alloc.vec.Vec (Option cut_scope.Ports))
-    × (alloc.vec.Vec rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option
+  (ports : alloc.vec.Vec (Option rwlog_native_graph.cut_scope.Ports))
+  (pc : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node)
+    × Index × (alloc.vec.Vec (Option Std.Usize)) × (alloc.vec.Vec (Option
+    rwlog_native_graph.cut_scope.Ports)) × Std.Usize) ((alloc.vec.Vec (Option
+    rwlog_native_graph.cut_scope.Ports)) × (alloc.vec.Vec
+    rwlog_native_graph.rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option
     Std.Usize))))
   := do
   let i := Slice.len source
@@ -2056,11 +2132,14 @@ def cut_scope.prepare_ports_loop.body
 @[rust_loop]
 def cut_scope.prepare_ports_loop
   {Index : Type _} (interningNodeIndexInst : interning.NodeIndex Index)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (ids : Index)
-  (widths : alloc.vec.Vec (Option Std.Usize)) (source : Slice plan.Instruction)
-  (ports : alloc.vec.Vec (Option cut_scope.Ports)) (pc : Std.Usize) :
-  Result ((alloc.vec.Vec (Option cut_scope.Ports)) × (alloc.vec.Vec
-    rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option Std.Usize)))
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (ids : Index)
+  (widths : alloc.vec.Vec (Option Std.Usize))
+  (source : Slice rwlog_native_graph.plan.Instruction)
+  (ports : alloc.vec.Vec (Option rwlog_native_graph.cut_scope.Ports))
+  (pc : Std.Usize) :
+  Result ((alloc.vec.Vec (Option rwlog_native_graph.cut_scope.Ports)) ×
+    (alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) × Index ×
+    (alloc.vec.Vec (Option Std.Usize)))
   := do
   loop
     (fun (nodes1, ids1, widths1, ports1, pc1) =>
@@ -2072,14 +2151,16 @@ def cut_scope.prepare_ports_loop
     Source: 'graph/src/cut_scope.rs', lines 138:0-151:1 -/
 def cut_scope.prepare_ports
   {Index : Type _} (interningNodeIndexInst : interning.NodeIndex Index)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (ids : Index)
-  (widths : alloc.vec.Vec (Option Std.Usize)) (source : Slice plan.Instruction)
-  :
-  Result ((alloc.vec.Vec (Option cut_scope.Ports)) × (alloc.vec.Vec
-    rwlog_term.view.Node) × Index × (alloc.vec.Vec (Option Std.Usize)))
+  (nodes : alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) (ids : Index)
+  (widths : alloc.vec.Vec (Option Std.Usize))
+  (source : Slice rwlog_native_graph.plan.Instruction) :
+  Result ((alloc.vec.Vec (Option rwlog_native_graph.cut_scope.Ports)) ×
+    (alloc.vec.Vec rwlog_native_graph.rwlog_term.view.Node) × Index ×
+    (alloc.vec.Vec (Option Std.Usize)))
   := do
   let i := Slice.len source
-  let ports := alloc.vec.Vec.with_capacity (Option cut_scope.Ports) i
+  let ports :=
+    alloc.vec.Vec.with_capacity (Option rwlog_native_graph.cut_scope.Ports) i
   cut_scope.prepare_ports_loop interningNodeIndexInst nodes ids widths source
     ports 0#usize
 
@@ -2108,7 +2189,10 @@ def demand.same_binding
     Source: 'graph/src/demand.rs', lines 27:4-29:5
     Visibility: public -/
 def demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
-  (self : demand.GroundKey) (other : demand.GroundKey) : Result Bool := do
+  (self : rwlog_native_graph.demand.GroundKey)
+  (other : rwlog_native_graph.demand.GroundKey) :
+  Result Bool
+  := do
   let b ← demand.same_binding self.first other.first
   if b
   then demand.same_binding self.second other.second
@@ -2118,7 +2202,7 @@ def demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
     Source: 'graph/src/demand.rs', lines 49:4-51:5
     Visibility: public -/
 def demand.GroundKey.cells
-  (self : demand.GroundKey) :
+  (self : rwlog_native_graph.demand.GroundKey) :
   Result ((Option (Std.Usize × Std.Usize)) × (Option (Std.Usize ×
     Std.Usize)))
   := do
@@ -2220,110 +2304,12 @@ def interning.intern_name
     Source: 'graph/src/open_calls.rs', lines 5:0-5:44 -/
 @[global_simps, irreducible] def open_calls.EMPTY : Std.Usize := lowering.EMPTY
 
-/-- [rwlog_graph::open_calls::shape]:
-    Source: 'graph/src/open_calls.rs', lines 20:0-49:1 -/
-def open_calls.shape
-  (instruction : plan.Instruction) (seen : Slice open_calls.Shape) :
-  Result open_calls.Shape
-  := do
-  match instruction with
-  | plan.Instruction.Empty =>
-    ok { calls := false, choice_with_calls := false, constrains := true }
-  | plan.Instruction.Unit =>
-    ok { calls := false, choice_with_calls := false, constrains := false }
-  | plan.Instruction.Equation _ _ =>
-    ok { calls := false, choice_with_calls := false, constrains := true }
-  | plan.Instruction.Domain _ =>
-    ok { calls := false, choice_with_calls := false, constrains := true }
-  | plan.Instruction.Call _ _ _ =>
-    ok { calls := true, choice_with_calls := false, constrains := false }
-  | plan.Instruction.Choice left right =>
-    let s ← Slice.index_usize seen left
-    let b ←
-      if s.calls
-      then ok true
-      else do
-           let s1 ← Slice.index_usize seen right
-           ok s1.calls
-    let b1 ←
-      if s.calls
-      then ok true
-      else do
-           let s1 ← Slice.index_usize seen right
-           ok s1.calls
-    if s.constrains
-    then
-      let s1 ← Slice.index_usize seen right
-      ok { s1 with calls := b, choice_with_calls := b1 }
-    else ok { calls := b, choice_with_calls := b1, constrains := false }
-  | plan.Instruction.Both left right =>
-    let s ← Slice.index_usize seen left
-    let b ←
-      if s.calls
-      then ok true
-      else do
-           let s1 ← Slice.index_usize seen right
-           ok s1.calls
-    let b1 ←
-      if s.choice_with_calls
-      then ok true
-      else do
-           let s1 ← Slice.index_usize seen right
-           ok s1.choice_with_calls
-    if s.constrains
-    then ok { calls := b, choice_with_calls := b1, constrains := true }
-    else
-      let s1 ← Slice.index_usize seen right
-      ok { s1 with calls := b, choice_with_calls := b1 }
-  | plan.Instruction.Hide _ body => Slice.index_usize seen body
-
-/-- [rwlog_graph::open_calls::candidate]:
-    Source: 'graph/src/open_calls.rs', lines 51:0-58:1 -/
-def open_calls.candidate
-  (instruction : plan.Instruction) (shapes : Slice open_calls.Shape) :
-  Result Bool
-  := do
-  match instruction with
-  | plan.Instruction.Empty => ok false
-  | plan.Instruction.Unit => ok false
-  | plan.Instruction.Equation _ _ => ok false
-  | plan.Instruction.Domain _ => ok false
-  | plan.Instruction.Call _ _ _ => ok false
-  | plan.Instruction.Choice _ _ => ok false
-  | plan.Instruction.Both left right =>
-    let left1 ← Slice.index_usize shapes left
-    let right1 ← Slice.index_usize shapes right
-    if left1.choice_with_calls
-    then
-      if right1.calls
-      then
-        if right1.choice_with_calls
-        then if left1.calls
-             then ok false
-             else ok left1.constrains
-        else ok false
-      else
-        if right1.constrains
-        then ok true
-        else
-          if right1.choice_with_calls
-          then if left1.calls
-               then ok false
-               else ok left1.constrains
-          else ok false
-    else
-      if right1.choice_with_calls
-      then if left1.calls
-           then ok false
-           else ok left1.constrains
-      else ok false
-  | plan.Instruction.Hide _ _ => ok false
-
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::Builder}::emit]:
     Source: 'graph/src/open_calls.rs', lines 79:4-83:5 -/
 def open_calls.Builder.emit
-  (self : open_calls.Builder) (instruction : plan.Instruction) :
-  Result (Std.Usize × open_calls.Builder)
+  (self : rwlog_native_graph.open_calls.Builder)
+  (instruction : rwlog_native_graph.plan.Instruction) :
+  Result (Std.Usize × rwlog_native_graph.open_calls.Builder)
   := do
   let i := alloc.vec.Vec.len self.cut.instructions
   let index ← self.base + i
@@ -2333,8 +2319,9 @@ def open_calls.Builder.emit
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::Builder}::choice]:
     Source: 'graph/src/open_calls.rs', lines 85:4-93:5 -/
 def open_calls.Builder.choice
-  (self : open_calls.Builder) (left : Std.Usize) (right : Std.Usize) :
-  Result (Std.Usize × open_calls.Builder)
+  (self : rwlog_native_graph.open_calls.Builder) (left : Std.Usize)
+  (right : Std.Usize) :
+  Result (Std.Usize × rwlog_native_graph.open_calls.Builder)
   := do
   if left = open_calls.EMPTY
   then ok (right, self)
@@ -2344,14 +2331,16 @@ def open_calls.Builder.choice
     else
       if right = open_calls.EMPTY
       then ok (left, self)
-      else open_calls.Builder.emit self (plan.Instruction.Choice left right)
+      else
+        open_calls.Builder.emit self
+          (rwlog_native_graph.plan.Instruction.Choice left right)
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::Builder}::both]:
     Source: 'graph/src/open_calls.rs', lines 95:4-103:5 -/
 def open_calls.Builder.both
-  (self : open_calls.Builder) (original : Std.Usize) (left : Std.Usize)
-  (right : Std.Usize) :
-  Result (Std.Usize × open_calls.Builder)
+  (self : rwlog_native_graph.open_calls.Builder) (original : Std.Usize)
+  (left : Std.Usize) (right : Std.Usize) :
+  Result (Std.Usize × rwlog_native_graph.open_calls.Builder)
   := do
   if left = open_calls.EMPTY
   then ok (open_calls.EMPTY, self)
@@ -2360,61 +2349,66 @@ def open_calls.Builder.both
     then ok (open_calls.EMPTY, self)
     else
       let (address, self1) ←
-        open_calls.Builder.emit self (plan.Instruction.Both left right)
+        open_calls.Builder.emit self (rwlog_native_graph.plan.Instruction.Both
+          left right)
       let v ← alloc.vec.Vec.push self1.cut.join_origins (address, original)
       ok (address, { self1 with cut := { self1.cut with join_origins := v } })
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::Builder}::hide]:
     Source: 'graph/src/open_calls.rs', lines 105:4-111:5 -/
 def open_calls.Builder.hide
-  (self : open_calls.Builder) (count : Std.Usize) (body : Std.Usize) :
-  Result (Std.Usize × open_calls.Builder)
+  (self : rwlog_native_graph.open_calls.Builder) (count : Std.Usize)
+  (body : Std.Usize) :
+  Result (Std.Usize × rwlog_native_graph.open_calls.Builder)
   := do
   if body = open_calls.EMPTY
   then ok (open_calls.EMPTY, self)
-  else open_calls.Builder.emit self (plan.Instruction.Hide count body)
+  else
+    open_calls.Builder.emit self (rwlog_native_graph.plan.Instruction.Hide
+      count body)
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::Builder}::split]:
     Source: 'graph/src/open_calls.rs', lines 113:4-158:5 -/
 def open_calls.Builder.split
-  (self : open_calls.Builder) (original : Std.Usize)
-  (instruction : plan.Instruction) (known : Slice open_calls.Split)
-  (hole : Std.Usize) :
-  Result (open_calls.Split × open_calls.Builder)
+  (self : rwlog_native_graph.open_calls.Builder) (original : Std.Usize)
+  (instruction : rwlog_native_graph.plan.Instruction)
+  (known : Slice rwlog_native_graph.open_calls.Split) (hole : Std.Usize) :
+  Result (rwlog_native_graph.open_calls.Split ×
+    rwlog_native_graph.open_calls.Builder)
   := do
   match instruction with
-  | plan.Instruction.Empty =>
+  | rwlog_native_graph.plan.Instruction.Empty =>
     ok
       ({
          all := original,
          without_calls := original,
          with_call := open_calls.EMPTY
        }, self)
-  | plan.Instruction.Unit =>
+  | rwlog_native_graph.plan.Instruction.Unit =>
     ok
       ({
          all := original,
          without_calls := original,
          with_call := open_calls.EMPTY
        }, self)
-  | plan.Instruction.Equation _ _ =>
+  | rwlog_native_graph.plan.Instruction.Equation _ _ =>
     ok
       ({
          all := original,
          without_calls := original,
          with_call := open_calls.EMPTY
        }, self)
-  | plan.Instruction.Domain _ =>
+  | rwlog_native_graph.plan.Instruction.Domain _ =>
     ok
       ({
          all := original,
          without_calls := original,
          with_call := open_calls.EMPTY
        }, self)
-  | plan.Instruction.Call _ _ _ =>
+  | rwlog_native_graph.plan.Instruction.Call _ _ _ =>
     ok ({ all := hole, without_calls := open_calls.EMPTY, with_call := hole },
       self)
-  | plan.Instruction.Choice left right =>
+  | rwlog_native_graph.plan.Instruction.Choice left right =>
     let l ← Slice.index_usize known left
     let r ← Slice.index_usize known right
     let (i, self1) ← open_calls.Builder.choice self l.all r.all
@@ -2422,7 +2416,7 @@ def open_calls.Builder.split
       open_calls.Builder.choice self1 l.without_calls r.without_calls
     let (i2, self3) ← open_calls.Builder.choice self2 l.with_call r.with_call
     ok ({ all := i, without_calls := i1, with_call := i2 }, self3)
-  | plan.Instruction.Both left right =>
+  | rwlog_native_graph.plan.Instruction.Both left right =>
     let l ← Slice.index_usize known left
     let r ← Slice.index_usize known right
     let (left_uses_call, self1) ←
@@ -2435,146 +2429,21 @@ def open_calls.Builder.split
     let (i2, self5) ←
       open_calls.Builder.choice self4 left_uses_call right_uses_call
     ok ({ all := i, without_calls := i1, with_call := i2 }, self5)
-  | plan.Instruction.Hide count body =>
+  | rwlog_native_graph.plan.Instruction.Hide count body =>
     let body1 ← Slice.index_usize known body
     let (i, self1) ← open_calls.Builder.hide self count body1.all
     let (i1, self2) ← open_calls.Builder.hide self1 count body1.without_calls
     let (i2, self3) ← open_calls.Builder.hide self2 count body1.with_call
     ok ({ all := i, without_calls := i1, with_call := i2 }, self3)
 
-/-- [rwlog_graph::open_calls::build]: loop body 0:
-    Source: 'graph/src/open_calls.rs', lines 167:4-172:5 -/
-@[rust_loop_body]
-def open_calls.build_loop0.body
-  (nodes : Slice plan.Instruction) (shapes : alloc.vec.Vec open_calls.Shape)
-  (wanted : Bool) (index : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec open_calls.Shape) × Bool × Std.Usize)
-    ((alloc.vec.Vec open_calls.Shape) × Bool))
-  := do
-  let i := Slice.len nodes
-  if index < i
-  then
-    let instruction ← Slice.index_usize nodes index
-    let s := alloc.vec.Vec.deref shapes
-    let b ← open_calls.candidate instruction s
-    let s1 := alloc.vec.Vec.deref shapes
-    let s2 ← open_calls.shape instruction s1
-    let shapes1 ← alloc.vec.Vec.push shapes s2
-    let index1 ← index + 1#usize
-    ok (cont (shapes1, wanted || b, index1))
-  else ok (done (shapes, wanted))
-
-/-- [rwlog_graph::open_calls::build]: loop 0:
-    Source: 'graph/src/open_calls.rs', lines 167:4-172:5 -/
-@[rust_loop]
-def open_calls.build_loop0
-  (nodes : Slice plan.Instruction) (shapes : alloc.vec.Vec open_calls.Shape)
-  (wanted : Bool) (index : Std.Usize) :
-  Result ((alloc.vec.Vec open_calls.Shape) × Bool)
-  := do
-  loop
-    (fun (shapes1, wanted1, index1) => open_calls.build_loop0.body nodes
-      shapes1 wanted1 index1)
-    (shapes, wanted, index)
-
-/-- [rwlog_graph::open_calls::build]: loop body 1:
-    Source: 'graph/src/open_calls.rs', lines 187:4-209:5 -/
-@[rust_loop_body]
-def open_calls.build_loop1.body
-  (nodes : Slice plan.Instruction) (shapes : alloc.vec.Vec open_calls.Shape)
-  (hole : Std.Usize) (index : Std.Usize) (builder : open_calls.Builder)
-  (known : alloc.vec.Vec open_calls.Split) :
-  Result (ControlFlow (Std.Usize × open_calls.Builder × (alloc.vec.Vec
-    open_calls.Split)) open_calls.Builder)
-  := do
-  let i := Slice.len nodes
-  if index < i
-  then
-    let instruction ← Slice.index_usize nodes index
-    let s ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        open_calls.Shape) shapes index
-    let (builder1, split) ←
-      if s.calls
-      then
-        do
-        let s1 := alloc.vec.Vec.deref known
-        let (split1, builder2) ←
-          open_calls.Builder.split builder index instruction s1 hole
-        ok (builder2, split1)
-      else
-        ok (builder,
-          ({
-             all := index,
-             without_calls := index,
-             with_call := open_calls.EMPTY
-           } : open_calls.Split))
-    let s1 := alloc.vec.Vec.deref shapes
-    let b ← open_calls.candidate instruction s1
-    let (split1, probe) ←
-      if b
-      then
-        ok (split, some
-          ({ without_calls := split.without_calls, with_call := split.with_call
-           } : open_calls.CompletionProbe))
-      else ok (split, none)
-    let v ← alloc.vec.Vec.push builder1.cut.probes probe
-    let known1 ← alloc.vec.Vec.push known split1
-    let index1 ← index + 1#usize
-    ok (cont (index1,
-      { builder1 with cut := { builder1.cut with probes := v } }, known1))
-  else ok (done builder)
-
-/-- [rwlog_graph::open_calls::build]: loop 1:
-    Source: 'graph/src/open_calls.rs', lines 187:4-209:5 -/
-@[rust_loop]
-def open_calls.build_loop1
-  (nodes : Slice plan.Instruction) (shapes : alloc.vec.Vec open_calls.Shape)
-  (index : Std.Usize) (builder : open_calls.Builder) (hole : Std.Usize)
-  (known : alloc.vec.Vec open_calls.Split) :
-  Result open_calls.Builder
-  := do
-  loop
-    (fun (index1, builder1, known1) => open_calls.build_loop1.body nodes shapes
-      hole index1 builder1 known1)
-    (index, builder, known)
-
-/-- [rwlog_graph::open_calls::build]:
-    Source: 'graph/src/open_calls.rs', lines 163:0-211:1 -/
-def open_calls.build
-  (nodes : Slice plan.Instruction) : Result (Option open_calls.Cut) := do
-  let i := Slice.len nodes
-  let shapes := alloc.vec.Vec.with_capacity open_calls.Shape i
-  let (shapes1, wanted) ← open_calls.build_loop0 nodes shapes false 0#usize
-  if wanted
-  then
-    let i1 := Slice.len nodes
-    let i2 := Slice.len nodes
-    let v := alloc.vec.Vec.with_capacity (Option open_calls.CompletionProbe) i2
-    let (hole, builder) ←
-      open_calls.Builder.emit
-        {
-          base := i1,
-          cut :=
-            {
-              instructions := (alloc.vec.Vec.new plan.Instruction),
-              join_origins := (alloc.vec.Vec.new (Std.Usize × Std.Usize)),
-              probes := v
-            }
-        } plan.Instruction.Unit
-    let i3 := Slice.len nodes
-    let known := alloc.vec.Vec.with_capacity open_calls.Split i3
-    let builder1 ←
-      open_calls.build_loop1 nodes shapes1 0#usize builder hole known
-    ok (some builder1.cut)
-  else ok none
-
 /-- [rwlog_graph::open_calls::{impl core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default]:
     Source: 'graph/src/open_calls.rs', lines 215:9-215:16
     Visibility: public -/
 def open_calls.CompletionLayers.Insts.CoreDefaultDefault.default
-  : Result open_calls.CompletionLayers := do
-  let v ← alloc.vec.Vec.Insts.CoreDefaultDefault.default open_calls.Split
+  : Result rwlog_native_graph.open_calls.CompletionLayers := do
+  let v ←
+    alloc.vec.Vec.Insts.CoreDefaultDefault.default
+      rwlog_native_graph.open_calls.Split
   let v1 ← alloc.vec.Vec.Insts.CoreDefaultDefault.default Bool
   let o ← core.option.Option.Insts.CoreDefaultDefault.default Std.Usize
   ok { previous := v, current := v, source_has_call := v1, hole := o }
@@ -2582,7 +2451,8 @@ def open_calls.CompletionLayers.Insts.CoreDefaultDefault.default
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::retained_instruction]:
     Source: 'graph/src/open_calls.rs', lines 225:4-231:5 -/
 def open_calls.CompletionLayers.retained_instruction
-  (self : open_calls.CompletionLayers) (original : Std.Usize) :
+  (self : rwlog_native_graph.open_calls.CompletionLayers)
+  (original : Std.Usize) :
   Result (Option Std.Usize)
   := do
   let i := alloc.vec.Vec.len self.previous
@@ -2590,7 +2460,7 @@ def open_calls.CompletionLayers.retained_instruction
   then
     let s ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        open_calls.Split) self.previous original
+        rwlog_native_graph.open_calls.Split) self.previous original
     ok (some s.without_calls)
   else ok none
 
@@ -2598,8 +2468,9 @@ def open_calls.CompletionLayers.retained_instruction
     Source: 'graph/src/open_calls.rs', lines 234:4-239:5
     Visibility: public -/
 def open_calls.CompletionLayers.accepts_copy
-  (self : open_calls.CompletionLayers) (root : activation.Demand)
-  (source : activation.Demand) :
+  (self : rwlog_native_graph.open_calls.CompletionLayers)
+  (root : rwlog_native_graph.activation.Demand)
+  (source : rwlog_native_graph.activation.Demand) :
   Result Bool
   := do
   let o ←
@@ -2615,48 +2486,54 @@ def open_calls.CompletionLayers.accepts_copy
 /-- [rwlog_graph::open_calls::finish_layer]:
     Source: 'graph/src/open_calls.rs', lines 252:0-264:1 -/
 def open_calls.finish_layer
-  (current : alloc.vec.Vec open_calls.Split)
-  (previous : alloc.vec.Vec open_calls.Split) (root : Std.Usize) :
-  Result (open_calls.CompletionProbe × (alloc.vec.Vec open_calls.Split) ×
-    (alloc.vec.Vec open_calls.Split))
+  (current : alloc.vec.Vec rwlog_native_graph.open_calls.Split)
+  (previous : alloc.vec.Vec rwlog_native_graph.open_calls.Split)
+  (root : Std.Usize) :
+  Result (rwlog_native_graph.open_calls.CompletionProbe × (alloc.vec.Vec
+    rwlog_native_graph.open_calls.Split) × (alloc.vec.Vec
+    rwlog_native_graph.open_calls.Split))
   := do
   let query ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-      open_calls.Split) current root
+      rwlog_native_graph.open_calls.Split) current root
   let (_, previous1) := core.mem.swap current previous
   let i := alloc.vec.Vec.len previous1
-  let current1 := alloc.vec.Vec.with_capacity open_calls.Split i
+  let current1 :=
+    alloc.vec.Vec.with_capacity rwlog_native_graph.open_calls.Split i
   ok ({ without_calls := query.without_calls, with_call := query.with_call },
     current1, previous1)
 
 /-- [rwlog_graph::open_calls::source_has_call]:
     Source: 'graph/src/open_calls.rs', lines 266:0-275:1 -/
 def open_calls.source_has_call
-  (instruction : plan.Instruction) (earlier : Slice Bool) : Result Bool := do
+  (instruction : rwlog_native_graph.plan.Instruction) (earlier : Slice Bool) :
+  Result Bool
+  := do
   match instruction with
-  | plan.Instruction.Empty => ok false
-  | plan.Instruction.Unit => ok false
-  | plan.Instruction.Equation _ _ => ok false
-  | plan.Instruction.Domain _ => ok false
-  | plan.Instruction.Call _ _ _ => ok true
-  | plan.Instruction.Choice left right =>
+  | rwlog_native_graph.plan.Instruction.Empty => ok false
+  | rwlog_native_graph.plan.Instruction.Unit => ok false
+  | rwlog_native_graph.plan.Instruction.Equation _ _ => ok false
+  | rwlog_native_graph.plan.Instruction.Domain _ => ok false
+  | rwlog_native_graph.plan.Instruction.Call _ _ _ => ok true
+  | rwlog_native_graph.plan.Instruction.Choice left right =>
     let b ← Slice.index_usize earlier left
     if b
     then ok true
     else Slice.index_usize earlier right
-  | plan.Instruction.Both left right =>
+  | rwlog_native_graph.plan.Instruction.Both left right =>
     let b ← Slice.index_usize earlier left
     if b
     then ok true
     else Slice.index_usize earlier right
-  | plan.Instruction.Hide _ body => Slice.index_usize earlier body
+  | rwlog_native_graph.plan.Instruction.Hide _ body =>
+    Slice.index_usize earlier body
 
 /-- [rwlog_graph::open_calls::lift_variant]:
     Source: 'graph/src/open_calls.rs', lines 277:0-282:1 -/
 def open_calls.lift_variant
-  (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
-  (body : Std.Usize) :
-  Result (Std.Usize × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (ports : rwlog_native_graph.cut_scope.Ports) (body : Std.Usize) :
+  Result (Std.Usize × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   if body = open_calls.EMPTY
   then ok (open_calls.EMPTY, nodes)
@@ -2665,9 +2542,11 @@ def open_calls.lift_variant
 /-- [rwlog_graph::open_calls::lift_split]:
     Source: 'graph/src/open_calls.rs', lines 284:0-301:1 -/
 def open_calls.lift_split
-  (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
-  (previous : open_calls.Split) :
-  Result (open_calls.Split × (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (ports : rwlog_native_graph.cut_scope.Ports)
+  (previous : rwlog_native_graph.open_calls.Split) :
+  Result (rwlog_native_graph.open_calls.Split × (alloc.vec.Vec
+    rwlog_native_graph.plan.Instruction))
   := do
   let (all, nodes1) ← open_calls.lift_variant nodes ports previous.all
   let (nodes2, without_calls) ←
@@ -2688,52 +2567,56 @@ def open_calls.lift_split
 /-- [rwlog_graph::open_calls::read_ports]:
     Source: 'graph/src/open_calls.rs', lines 303:0-305:1 -/
 def open_calls.read_ports
-  (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize) :
-  Result (Option cut_scope.Ports)
+  (source_ports : Slice (Option rwlog_native_graph.cut_scope.Ports))
+  (index : Std.Usize) :
+  Result (Option rwlog_native_graph.cut_scope.Ports)
   := do
   Slice.index_usize source_ports index
 
 /-- [rwlog_graph::open_calls::unfold_target]:
     Source: 'graph/src/open_calls.rs', lines 307:0-315:1 -/
 def open_calls.unfold_target
-  (instruction : plan.Instruction) (initial : Bool) :
+  (instruction : rwlog_native_graph.plan.Instruction) (initial : Bool) :
   Result (Option Std.Usize)
   := do
   if initial
   then ok none
   else
     match instruction with
-    | plan.Instruction.Empty => ok none
-    | plan.Instruction.Unit => ok none
-    | plan.Instruction.Equation _ _ => ok none
-    | plan.Instruction.Domain _ => ok none
-    | plan.Instruction.Call target _ _ => ok (some target)
-    | plan.Instruction.Choice _ _ => ok none
-    | plan.Instruction.Both _ _ => ok none
-    | plan.Instruction.Hide _ _ => ok none
+    | rwlog_native_graph.plan.Instruction.Empty => ok none
+    | rwlog_native_graph.plan.Instruction.Unit => ok none
+    | rwlog_native_graph.plan.Instruction.Equation _ _ => ok none
+    | rwlog_native_graph.plan.Instruction.Domain _ => ok none
+    | rwlog_native_graph.plan.Instruction.Call target _ _ => ok (some target)
+    | rwlog_native_graph.plan.Instruction.Choice _ _ => ok none
+    | rwlog_native_graph.plan.Instruction.Both _ _ => ok none
+    | rwlog_native_graph.plan.Instruction.Hide _ _ => ok none
 
 /-- [rwlog_graph::plan::{impl core::clone::Clone for rwlog_graph::plan::Instruction}::clone]:
     Source: 'graph/src/plan.rs', lines 14:9-14:14
     Visibility: public -/
 def plan.Instruction.Insts.CoreCloneClone.clone
-  (self : plan.Instruction) : Result plan.Instruction := do
+  (self : rwlog_native_graph.plan.Instruction) :
+  Result rwlog_native_graph.plan.Instruction
+  := do
   ok self
 
 /-- Trait implementation: [rwlog_graph::plan::{impl core::clone::Clone for rwlog_graph::plan::Instruction}]
     Source: 'graph/src/plan.rs', lines 14:9-14:14 -/
 @[reducible]
-def plan.Instruction.Insts.CoreCloneClone : core.clone.Clone plan.Instruction
-  := {
+def plan.Instruction.Insts.CoreCloneClone : core.clone.Clone
+  rwlog_native_graph.plan.Instruction := {
   clone := plan.Instruction.Insts.CoreCloneClone.clone
 }
 
 /-- [rwlog_graph::open_calls::cut_structural]:
     Source: 'graph/src/open_calls.rs', lines 317:0-335:1 -/
 def open_calls.cut_structural
-  (nodes : alloc.vec.Vec plan.Instruction) (current : Slice open_calls.Split)
-  (index : Std.Usize) (instruction : plan.Instruction) (hole : Std.Usize) :
-  Result ((open_calls.Split × (alloc.vec.Vec (Std.Usize × Std.Usize))) ×
-    (alloc.vec.Vec plan.Instruction))
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (current : Slice rwlog_native_graph.open_calls.Split) (index : Std.Usize)
+  (instruction : rwlog_native_graph.plan.Instruction) (hole : Std.Usize) :
+  Result ((rwlog_native_graph.open_calls.Split × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize))) × (alloc.vec.Vec rwlog_native_graph.plan.Instruction))
   := do
   let i := alloc.vec.Vec.len nodes
   let (split, builder) ←
@@ -2742,9 +2625,13 @@ def open_calls.cut_structural
         base := i,
         cut :=
           {
-            instructions := (alloc.vec.Vec.new plan.Instruction),
+            instructions :=
+              (alloc.vec.Vec.new rwlog_native_graph.plan.Instruction),
             join_origins := (alloc.vec.Vec.new (Std.Usize × Std.Usize)),
-            probes := (alloc.vec.Vec.new (Option open_calls.CompletionProbe))
+            probes :=
+              (alloc.vec.Vec.new
+                (Option
+                rwlog_native_graph.open_calls.CompletionProbe))
           }
       } index instruction current hole
   let s := alloc.vec.Vec.deref builder.cut.instructions
@@ -2756,11 +2643,14 @@ def open_calls.cut_structural
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::cut_instruction]:
     Source: 'graph/src/open_calls.rs', lines 338:4-369:5 -/
 def open_calls.CompletionLayers.cut_instruction
-  (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
-  (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize)
-  (instruction : plan.Instruction) (hole : Std.Usize) :
-  Result ((Option (open_calls.Split × (alloc.vec.Vec (Std.Usize ×
-    Std.Usize)))) × (alloc.vec.Vec plan.Instruction))
+  (self : rwlog_native_graph.open_calls.CompletionLayers)
+  (nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction)
+  (source_ports : Slice (Option rwlog_native_graph.cut_scope.Ports))
+  (index : Std.Usize) (instruction : rwlog_native_graph.plan.Instruction)
+  (hole : Std.Usize) :
+  Result ((Option (rwlog_native_graph.open_calls.Split × (alloc.vec.Vec
+    (Std.Usize × Std.Usize)))) × (alloc.vec.Vec
+    rwlog_native_graph.plan.Instruction))
   := do
   let b ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
@@ -2782,7 +2672,7 @@ def open_calls.CompletionLayers.cut_instruction
       | some ports =>
         let s ←
           alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            open_calls.Split) self.previous target
+            rwlog_native_graph.open_calls.Split) self.previous target
         let (s1, nodes1) ← open_calls.lift_split nodes ports s
         ok (some (s1, alloc.vec.Vec.new (Std.Usize × Std.Usize)), nodes1)
   else
@@ -2793,64 +2683,27 @@ def open_calls.CompletionLayers.cut_instruction
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::append_cut]:
     Source: 'graph/src/open_calls.rs', lines 400:4-413:5 -/
 def open_calls.CompletionLayers.append_cut
-  (self : open_calls.CompletionLayers)
-  (p : (open_calls.Split × (alloc.vec.Vec (Std.Usize × Std.Usize))))
-  (source_count : Std.Usize) (root : Std.Usize) :
-  Result (open_calls.LayerStep × open_calls.CompletionLayers)
+  (self : rwlog_native_graph.open_calls.CompletionLayers)
+  (p : (rwlog_native_graph.open_calls.Split × (alloc.vec.Vec (Std.Usize ×
+  Std.Usize)))) (source_count : Std.Usize) (root : Std.Usize) :
+  Result (rwlog_native_graph.open_calls.LayerStep ×
+    rwlog_native_graph.open_calls.CompletionLayers)
   := do
   let (split, joins) := p
   let v ← alloc.vec.Vec.push self.current split
   let i := alloc.vec.Vec.len v
   if i < source_count
   then
-    ok ({ progress := open_calls.LayerProgress.Working, joins },
-      { self with current := v })
+    ok
+      ({ progress := rwlog_native_graph.open_calls.LayerProgress.Working, joins
+       }, { self with current := v })
   else
     let (cp, v1, v2) ← open_calls.finish_layer v self.previous root
-    ok ({ progress := (open_calls.LayerProgress.Ready cp), joins },
-      { self with previous := v2, current := v1 })
-
-/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step]:
-    Source: 'graph/src/open_calls.rs', lines 374:4-398:5 -/
-def open_calls.CompletionLayers.step
-  (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
-  (source_ports : Slice (Option cut_scope.Ports)) (root : Std.Usize) :
-  Result ((Option open_calls.LayerStep) × open_calls.CompletionLayers ×
-    (alloc.vec.Vec plan.Instruction))
-  := do
-  let (i, nodes1, hole) ←
-    match self.hole with
-    | none =>
-      do
-      let (hole1, nodes2) ← lowering.emit nodes plan.Instruction.Unit
-      ok (hole1, nodes2, hole1)
-    | some hole1 => ok (hole1, nodes, hole1)
-  let index := alloc.vec.Vec.len self.current
-  let instruction ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-      plan.Instruction) nodes1 index
-  let i1 := alloc.vec.Vec.len self.source_has_call
-  let v ←
-    if index = i1
-    then
-      do
-      let s := alloc.vec.Vec.deref self.source_has_call
-      let b ← open_calls.source_has_call instruction s
-      alloc.vec.Vec.push self.source_has_call b
-    else ok self.source_has_call
-  let (o, nodes2) ←
-    open_calls.CompletionLayers.cut_instruction
-      { self with source_has_call := v, hole := (some i) } nodes1 source_ports
-      index instruction hole
-  match o with
-  | none =>
-    ok (none, { self with source_has_call := v, hole := (some i) }, nodes2)
-  | some cut =>
-    let i2 := Slice.len source_ports
-    let (ls, self1) ←
-      open_calls.CompletionLayers.append_cut
-        { self with source_has_call := v, hole := (some i) } cut i2 root
-    ok (some ls, self1, nodes2)
+    ok
+      ({
+         progress := (rwlog_native_graph.open_calls.LayerProgress.Ready cp),
+         joins
+       }, { self with previous := v2, current := v1 })
 
 /-- [rwlog_graph::plan::read_slots]:
     Source: 'graph/src/plan.rs', lines 406:0-408:1 -/
@@ -2861,8 +2714,8 @@ def plan.read_slots
 /-- [rwlog_graph::plan::read_term]:
     Source: 'graph/src/plan.rs', lines 402:0-404:1 -/
 def plan.read_term
-  (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
-  Result rwlog_term.view.Node
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) (index : Std.Usize) :
+  Result rwlog_native_graph.rwlog_term.view.Node
   := do
   Slice.index_usize terms index
 
@@ -2870,8 +2723,8 @@ def plan.read_term
     Source: 'graph/src/plan.rs', lines 390:4-398:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
-  (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
-  (index : Std.Usize) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (slots : alloc.vec.Vec demand.Slots) (index : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec demand.Slots) × Std.Usize)
     (alloc.vec.Vec demand.Slots))
   := do
@@ -2881,9 +2734,10 @@ def plan.term_slots_loop.body
     let n ← plan.read_term terms index
     let used ←
       match n with
-      | rwlog_term.view.Node.Var slot => demand.Slots.one slot
-      | rwlog_term.view.Node.Sym _ => ok demand.Slots.EMPTY
-      | rwlog_term.view.Node.App left right =>
+      | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
+        demand.Slots.one slot
+      | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok demand.Slots.EMPTY
+      | rwlog_native_graph.rwlog_term.view.Node.App left right =>
         do
         let s := alloc.vec.Vec.deref slots
         let s1 ← plan.read_slots s left
@@ -2899,8 +2753,8 @@ def plan.term_slots_loop.body
     Source: 'graph/src/plan.rs', lines 390:4-398:5 -/
 @[rust_loop]
 def plan.term_slots_loop
-  (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
-  (index : Std.Usize) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (slots : alloc.vec.Vec demand.Slots) (index : Std.Usize) :
   Result (alloc.vec.Vec demand.Slots)
   := do
   loop
@@ -2910,7 +2764,7 @@ def plan.term_slots_loop
 /-- [rwlog_graph::plan::term_slots]:
     Source: 'graph/src/plan.rs', lines 387:0-400:1 -/
 def plan.term_slots
-  (terms : Slice rwlog_term.view.Node) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
   := do
   let i := Slice.len terms
@@ -2922,7 +2776,7 @@ def plan.term_slots
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
-  Result (Option demand.GroundKey)
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   match left_slot with
   | none =>
@@ -2985,24 +2839,29 @@ def plan.equation_summary
 /-- [rwlog_graph::plan::variable_slot]:
     Source: 'graph/src/plan.rs', lines 359:0-364:1 -/
 def plan.variable_slot
-  (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
+  (term : rwlog_native_graph.rwlog_term.view.Node) :
+  Result (Option Std.Usize)
+  := do
   match term with
-  | rwlog_term.view.Node.Var slot => ok (some slot)
-  | rwlog_term.view.Node.Sym _ => ok none
-  | rwlog_term.view.Node.App _ _ => ok none
+  | rwlog_native_graph.rwlog_term.view.Node.Var slot => ok (some slot)
+  | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok none
+  | rwlog_native_graph.rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
     Source: 'graph/src/plan.rs', lines 310:0-353:1 -/
 def plan.mandatory_instruction
-  (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
-  (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
-  (call_blind : Option (Slice (Option demand.GroundKey))) :
-  Result (Option demand.GroundKey)
+  (instruction : rwlog_native_graph.plan.Instruction)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (term_slots : Slice demand.Slots)
+  (facts : Slice (Option rwlog_native_graph.demand.GroundKey))
+  (call_blind : Option (Slice (Option rwlog_native_graph.demand.GroundKey))) :
+  Result (Option rwlog_native_graph.demand.GroundKey)
   := do
   match instruction with
-  | plan.Instruction.Empty => ok none
-  | plan.Instruction.Unit => ok (some demand.GroundKey.EMPTY)
-  | plan.Instruction.Equation left right =>
+  | rwlog_native_graph.plan.Instruction.Empty => ok none
+  | rwlog_native_graph.plan.Instruction.Unit =>
+    ok (some demand.GroundKey.EMPTY)
+  | rwlog_native_graph.plan.Instruction.Equation left right =>
     let n ← Slice.index_usize terms left
     let o ← plan.variable_slot n
     let n1 ← Slice.index_usize terms right
@@ -3012,8 +2871,9 @@ def plan.mandatory_instruction
     let s1 ← Slice.index_usize term_slots right
     let b1 ← demand.Slots.is_ground s1
     plan.equation_summary left right o o1 b b1
-  | plan.Instruction.Domain _ => ok (some demand.GroundKey.EMPTY)
-  | plan.Instruction.Call target left right =>
+  | rwlog_native_graph.plan.Instruction.Domain _ =>
+    ok (some demand.GroundKey.EMPTY)
+  | rwlog_native_graph.plan.Instruction.Call target left right =>
     match call_blind with
     | none => ok (some demand.GroundKey.EMPTY)
     | some previous =>
@@ -3021,7 +2881,7 @@ def plan.mandatory_instruction
       match o with
       | none => ok none
       | some body => demand.out_of_call body left right
-  | plan.Instruction.Choice left right =>
+  | rwlog_native_graph.plan.Instruction.Choice left right =>
     let o ← Slice.index_usize facts left
     let o1 ← Slice.index_usize facts right
     match o with
@@ -3033,7 +2893,7 @@ def plan.mandatory_instruction
       | none => ok o
       | some second => let gk ← demand.common key second
                        ok (some gk)
-  | plan.Instruction.Both left right =>
+  | rwlog_native_graph.plan.Instruction.Both left right =>
     let o ← Slice.index_usize facts left
     let o1 ← Slice.index_usize facts right
     match o with
@@ -3042,7 +2902,7 @@ def plan.mandatory_instruction
       match o1 with
       | none => ok none
       | some second => demand.narrow first second
-  | plan.Instruction.Hide count body =>
+  | rwlog_native_graph.plan.Instruction.Hide count body =>
     let o ← plan.read_summary facts body
     match o with
     | none => ok none
@@ -3053,12 +2913,15 @@ def plan.mandatory_instruction
     Source: 'graph/src/plan.rs', lines 302:4-306:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
-  (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
   (term_slots : Slice demand.Slots)
-  (call_blind : Option (Slice (Option demand.GroundKey)))
-  (facts : alloc.vec.Vec (Option demand.GroundKey)) (pc : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (Option demand.GroundKey)) × Std.Usize)
-    (alloc.vec.Vec (Option demand.GroundKey)))
+  (call_blind : Option (Slice (Option rwlog_native_graph.demand.GroundKey)))
+  (facts : alloc.vec.Vec (Option rwlog_native_graph.demand.GroundKey))
+  (pc : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Option
+    rwlog_native_graph.demand.GroundKey)) × Std.Usize) (alloc.vec.Vec (Option
+    rwlog_native_graph.demand.GroundKey)))
   := do
   let i := Slice.len nodes
   if pc < i
@@ -3076,11 +2939,13 @@ def plan.mandatory_pass_loop.body
     Source: 'graph/src/plan.rs', lines 302:4-306:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
-  (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
   (term_slots : Slice demand.Slots)
-  (call_blind : Option (Slice (Option demand.GroundKey)))
-  (facts : alloc.vec.Vec (Option demand.GroundKey)) (pc : Std.Usize) :
-  Result (alloc.vec.Vec (Option demand.GroundKey))
+  (call_blind : Option (Slice (Option rwlog_native_graph.demand.GroundKey)))
+  (facts : alloc.vec.Vec (Option rwlog_native_graph.demand.GroundKey))
+  (pc : Std.Usize) :
+  Result (alloc.vec.Vec (Option rwlog_native_graph.demand.GroundKey))
   := do
   loop
     (fun (facts1, pc1) => plan.mandatory_pass_loop.body terms nodes term_slots
@@ -3090,21 +2955,24 @@ def plan.mandatory_pass_loop
 /-- [rwlog_graph::plan::mandatory_pass]:
     Source: 'graph/src/plan.rs', lines 294:0-308:1 -/
 def plan.mandatory_pass
-  (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
   (term_slots : Slice demand.Slots)
-  (call_blind : Option (Slice (Option demand.GroundKey))) :
-  Result (alloc.vec.Vec (Option demand.GroundKey))
+  (call_blind : Option (Slice (Option rwlog_native_graph.demand.GroundKey))) :
+  Result (alloc.vec.Vec (Option rwlog_native_graph.demand.GroundKey))
   := do
   let i := Slice.len nodes
-  let facts := alloc.vec.Vec.with_capacity (Option demand.GroundKey) i
+  let facts :=
+    alloc.vec.Vec.with_capacity (Option rwlog_native_graph.demand.GroundKey) i
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
     Source: 'graph/src/plan.rs', lines 283:0-290:1 -/
 def plan.mandatory_metadata
-  (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.plan.Instruction)
   (term_slots : Slice demand.Slots) :
-  Result (alloc.vec.Vec (Option demand.GroundKey))
+  Result (alloc.vec.Vec (Option rwlog_native_graph.demand.GroundKey))
   := do
   let call_blind ← plan.mandatory_pass terms nodes term_slots none
   let s := alloc.vec.Vec.deref call_blind
@@ -3113,9 +2981,10 @@ def plan.mandatory_metadata
 /-- [rwlog_graph::plan::source_metadata]:
     Source: 'graph/src/plan.rs', lines 277:0-281:1 -/
 def plan.source_metadata
-  (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
+  (terms : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option
-    demand.GroundKey)))
+    rwlog_native_graph.demand.GroundKey)))
   := do
   let slots ← plan.term_slots terms
   let s := alloc.vec.Vec.deref slots
@@ -3361,8 +3230,9 @@ def sort_lowering.lower_sorts
     Source: 'graph/src/source_structure.rs', lines 26:4-36:1 -/
 @[rust_loop_body]
 def source_structure.first_order_loop.body
-  (pending : lowering.Stack source.SourceTerm) :
-  Result (ControlFlow (lowering.Stack source.SourceTerm) Bool)
+  (pending : rwlog_native_graph.lowering.Stack source.SourceTerm) :
+  Result (ControlFlow (rwlog_native_graph.lowering.Stack source.SourceTerm)
+    Bool)
   := do
   let (o, pending1) ← lowering.stack_pop pending
   match o with
@@ -3388,7 +3258,9 @@ def source_structure.first_order_loop.body
     Source: 'graph/src/source_structure.rs', lines 26:4-36:1 -/
 @[rust_loop]
 def source_structure.first_order_loop
-  (pending : lowering.Stack source.SourceTerm) : Result Bool := do
+  (pending : rwlog_native_graph.lowering.Stack source.SourceTerm) :
+  Result Bool
+  := do
   loop
     (fun pending1 => source_structure.first_order_loop.body pending1)
     pending
@@ -3458,9 +3330,9 @@ def source_structure.check_span (span : source.Span) : Result Bool := do
 @[rust_loop_body]
 def source_structure.check_expr_loop.body
   {I : Type _} (DefinitionNamesInst : source_structure.DefinitionNames I)
-  (names : I) (pending : lowering.Stack source.Expr) :
-  Result (ControlFlow (lowering.Stack source.Expr) (core.result.Result Unit
-    source_structure.StructureError))
+  (names : I) (pending : rwlog_native_graph.lowering.Stack source.Expr) :
+  Result (ControlFlow (rwlog_native_graph.lowering.Stack source.Expr)
+    (core.result.Result Unit source_structure.StructureError))
   := do
   let (o, pending1) ← lowering.stack_pop pending
   match o with
@@ -3503,7 +3375,7 @@ def source_structure.check_expr_loop.body
 @[rust_loop]
 def source_structure.check_expr_loop
   {I : Type _} (DefinitionNamesInst : source_structure.DefinitionNames I)
-  (names : I) (pending : lowering.Stack source.Expr) :
+  (names : I) (pending : rwlog_native_graph.lowering.Stack source.Expr) :
   Result (core.result.Result Unit source_structure.StructureError)
   := do
   loop

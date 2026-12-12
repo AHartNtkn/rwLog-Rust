@@ -70,7 +70,7 @@ theorem observe_register_empty {M : Interp} {names : Nat → Sym} {identify : Us
     exact ⟨id, table, (List.getElem?_append_left earlier).trans stored, same, found⟩
 
 open rwlog_agenda
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 /-- Reusing a table, failing to admit one, or installing a vacant producer
 all preserve the current observations. The fresh producer's activation

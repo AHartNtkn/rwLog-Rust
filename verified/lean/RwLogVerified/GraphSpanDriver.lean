@@ -3,7 +3,7 @@ import RwLogVerified.GraphTermLowering
 
 /-! The native span driver lowers all three parts in one first-occurrence local scope. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog RwLog.Runtime
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog RwLog.Runtime
 
 namespace RwLogVerified.GraphSpanDriver
 
@@ -22,7 +22,7 @@ def spanSlots (span : source.Span) : List Nat := ((spanKeys span).map (fun k => 
 
 def termsArena (terms : List source.SourceTerm) : Nat := (terms.map sourceWork).sum
 
-def spanArena (span : source.Span) : Nat := sourceWork span.l + sourceWork span.r + termsArena span.c.val + 2
+def spanArena (span : source.Span) : Nat := sourceWork span.l + sourceWork span.r + termsArena span.c.val + 3
 
 private theorem span_slots_eq (raw : source.Span) :
     spanSlots raw = ((decodeSpan raw).l.vars ++ (decodeSpan raw).r.vars ++
@@ -54,12 +54,12 @@ structure CorrectAdapter {S : Type} (adapter : driver.PlanAdapter S) (valid : Ro
   endpoint : ∀ roots st slot, valid roots st → footprint st < Usize.max → adapter.endpoint st slot ⦃ out =>
     valid roots out.2 ∧ rep out.2 out.1 (.var slot.val) ∧ Preserves rep st out.2 ∧
       footprint out.2 ≤ footprint st + 1 ⦄
-  note_span : ∀ roots st address left right, valid roots st → adapter.note_span st address left right ⦃ out =>
-    valid roots out ∧ Preserves rep st out ∧ footprint out ≤ footprint st ⦄
-  note_join : ∀ roots st address slot, valid roots st → adapter.note_join st address slot ⦃ out =>
-    valid roots out ∧ Preserves rep st out ∧ footprint out ≤ footprint st ⦄
-  insert : ∀ roots st decl addr, valid roots st → adapter.insert_definition st decl addr ⦃ out =>
-    valid (roots ++ [(decl, addr)]) out ∧ Preserves rep st out ∧ footprint out ≤ footprint st ⦄
+  note_span : ∀ roots st address left right, valid roots st → footprint st < Usize.max → adapter.note_span st address left right ⦃ out =>
+    valid roots out ∧ Preserves rep st out ∧ footprint out ≤ footprint st + 1 ⦄
+  note_join : ∀ roots st address slot, valid roots st → footprint st < Usize.max → adapter.note_join st address slot ⦃ out =>
+    valid roots out ∧ Preserves rep st out ∧ footprint out ≤ footprint st + 1 ⦄
+  insert : ∀ roots st decl addr, valid roots st → footprint st < Usize.max → adapter.insert_definition st decl addr ⦃ out =>
+    valid (roots ++ [(decl, addr)]) out ∧ Preserves rep st out ∧ footprint out ≤ footprint st + 1 ⦄
   lookup : ∀ roots st decl, valid roots st → adapter.loweringDefinitionLookupInst.definition st decl ⦃ out =>
     out = roots.lookup decl ⦄
 
@@ -225,7 +225,7 @@ theorem compile_span_spec {S : Type} (adapter : driver.PlanAdapter S) (valid : R
     simpa only [List.length_map] using compiledConstraints.length_eq
   step with emit_span_spec nodes (leftSlot, leftPat) (rightSlot, rightPat) constraints.deref count
     (by rw [constraintCount]; exact tapeRoom) as ⟨address, added, tapePrefix, tapeLen, ordered, calls, structureAt⟩
-  step with correct.note_span roots fromRightSlot address l r validR as ⟨final, validFinal, endKeep, finalSize⟩
+  step with correct.note_span roots fromRightSlot address l r validR (by omega) as ⟨final, validFinal, endKeep, finalSize⟩
   have fromC := slotLKeep.trans (slotRKeep.trans endKeep)
   have fromR := constraintsKeep.trans fromC
   refine ⟨validFinal, firstKeep.trans (Preserves.trans leftKeep (Preserves.trans rightKeep fromR)), by simp only [spanArena]; omega, tapePrefix,

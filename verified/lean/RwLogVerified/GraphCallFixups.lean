@@ -2,7 +2,7 @@ import RwLogVerified.GraphLowering
 
 /-! Named calls are assigned stable tape addresses before the definition directory is complete. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog RwLog.Runtime
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog RwLog.Runtime
 
 namespace RwLogVerified.GraphCallFixups
 

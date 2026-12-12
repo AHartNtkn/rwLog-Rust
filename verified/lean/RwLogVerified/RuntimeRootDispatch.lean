@@ -13,7 +13,7 @@ open RuntimeRootCompletion (Effects Realizes ControllerFrames)
 open RuntimeConsume (NoKernel NoReduction IsKernelTicket IsReductionTicket)
 open RuntimeSubscription (NoKernelOrReduction)
 open completion (RootCompletion RootPhase)
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 private abbrev Tape := Vec rwlog_graph.plan.Instruction
 
@@ -187,7 +187,7 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
     match layerInput before with
     | none => out.1 = .Err invalid ∧ tape out.2 = tape before ∧ layerInput out.2 = none
     | some selected => ∃ result next,
-      rwlog_graph.open_calls.CompletionLayers.step selected.cursor (tape before) selected.ports selected.instruction =
+      rwlog_native_graph.open_calls.CompletionLayers.step selected.cursor (tape before) selected.ports selected.instruction =
         .ok (result, next, tape out.2) ∧
       layerInput out.2 = some { selected with cursor := next } ∧
       out.1 = match result with

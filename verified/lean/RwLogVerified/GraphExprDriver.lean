@@ -2,7 +2,7 @@ import RwLogVerified.GraphSpanDriver
 
 /-! Expression lowering uses the actual Rust postorder driver and append-only tape. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog
 
 namespace RwLogVerified.GraphExprDriver
 
@@ -30,7 +30,8 @@ def requiredNodes : source.Expr → Nat
 
 def arenaNeeded : source.Expr → Nat
   | .Span span => spanArena span
-  | .Or a b | .And a b | .Seq a b => arenaNeeded a + arenaNeeded b
+  | .Or a b => arenaNeeded a + arenaNeeded b
+  | .And a b | .Seq a b => arenaNeeded a + arenaNeeded b + 1
   | .Conv a => arenaNeeded a
   | .Zero | .Call _ => 0
 
@@ -60,7 +61,8 @@ def jobNodes : Job → Nat
 
 def jobArena : Job → Nat
   | .Visit expression _ _ => arenaNeeded expression
-  | .Choice | .Both _ | .Hide => 0
+  | .Both _ => 1
+  | .Choice | .Hide => 0
 
 def jobWork : Job → Nat
   | .Visit expression _ _ => work expression
@@ -580,12 +582,12 @@ private theorem expression_loop_spec {S : Type} (adapter : driver.PlanAdapter S)
           obtain ⟨left, remaining, leftAt, previous, rfl⟩ := List.forall₂_cons_right_iff.mp rightRest
           simp only [jobWork, List.length_cons] at workBefore workRoom
           simp only [jobNodes] at tapeSize
-          simp only [jobArena, Nat.zero_add] at available
+          simp only [jobArena] at available
           step with pop_operands_spec currentResults left right remaining producedAt
             as ⟨leftCode, rightCode, tailResults, matchL, matchR, restAt⟩
           subst leftCode; subst rightCode
           step with emit_spec currentTape.nodes (.Both left right) (by omega) as ⟨root, grown, address, appended⟩
-          step with correct.note_join roots currentSink root slot validSink as ⟨nextSink, validNext, keep, keepsSize⟩
+          step with correct.note_join roots currentSink root slot validSink (by omega) as ⟨nextSink, validNext, keep, keepsSize⟩
           step with stack_push_spec tailResults root remaining restAt (by omega) as ⟨nextResults, nextResultsAt⟩
           let nextTape : Tape := ⟨grown, currentTape.calls⟩
           have extra : currentTape.nodes.val <+: grown.val := ⟨_, appended.symm⟩

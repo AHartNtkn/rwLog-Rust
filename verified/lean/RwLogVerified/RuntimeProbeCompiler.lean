@@ -54,9 +54,9 @@ structure Built where
   term : Usize → Pat
   result : Option open_calls.Cut
   ordered : GraphLowering.Postorder original.val
-  empty : original.val[open_calls.EMPTY.val]? = some .Empty
+  empty : original.val[rwlog_native_graph.open_calls.EMPTY.val]? = some .Empty
   room : original.val.length + (1 + 5 * original.val.length) ≤ Usize.max
-  called : open_calls.build original = .ok result
+  called : rwlog_native_graph.open_calls.build original = .ok result
 
 def Built.probes (compiled : Built) : List (Option open_calls.CompletionProbe) :=
   (compiled.result.map (fun cut => cut.probes.val)).getD []

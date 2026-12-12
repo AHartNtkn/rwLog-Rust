@@ -5,7 +5,7 @@ import RwLogVerified.RuntimeDemandDecoding
 namespace RwLogVerified.RuntimeMetadata
 
 open Aeneas Aeneas.Std Result rwlog_graph
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 abbrev Key := demand.GroundKey
 abbrev Cells := Vec (Option Key)
@@ -156,7 +156,7 @@ namespace RwLogVerified.RuntimeMetadata
 
 open Aeneas Aeneas.Std Result rwlog_graph RwLog
 open RwLog.Runtime GroundSummary RuntimeDemand
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 def DecodeInstruction (pattern : Usize → Pat) : plan.Instruction → DecodedInstruction
   | .Empty => .empty

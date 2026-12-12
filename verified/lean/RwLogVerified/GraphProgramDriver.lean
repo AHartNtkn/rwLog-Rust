@@ -2,7 +2,7 @@ import RwLogVerified.GraphExprDriver
 
 /-! The extracted program driver resolves the open graph roots in source declaration order. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog RwLog.Runtime
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog RwLog.Runtime
 
 namespace RwLogVerified.GraphProgramDriver
 
@@ -17,7 +17,9 @@ def decodeRoots (roots : Roots) : List (Name × Nat) := roots.map fun (decl, pc)
 def tally (cost : source.Expr → Nat) (defs : RawDefs) : Nat := (defs.map fun row => cost row.2).sum
 
 abbrev nodesOf : RawDefs → Nat := tally requiredNodes
-abbrev arenaOf : RawDefs → Nat := tally arenaNeeded
+private abbrev definitionArena (body : source.Expr) : Nat := arenaNeeded body + 1
+
+abbrev arenaOf : RawDefs → Nat := tally definitionArena
 
 def ExprFits (expr : source.Expr) : Prop := termsFit expr ∧ 1 + slotDemand expr ≤ Usize.max ∧ work expr + 4 ≤ Usize.max
 
@@ -134,15 +136,15 @@ private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapt
         rw [exactlyAt] at enough
         change nodesOf (defs.take position.val) + requiredNodes body ≤ nodesOf defs at enough
         omega
-      have storageBudget : footprint sink + arenaNeeded body ≤ Usize.max := by
-        have enough := take_tally_le arenaNeeded defs (position.val + 1)
-        rw [one_more_tally arenaNeeded defs position.val i, exactlyAt] at enough
-        change arenaOf (defs.take position.val) + arenaNeeded body ≤ arenaOf defs at enough
+      have storageBudget : footprint sink + arenaNeeded body + 1 ≤ Usize.max := by
+        have enough := take_tally_le definitionArena defs (position.val + 1)
+        rw [one_more_tally definitionArena defs position.val i, exactlyAt] at enough
+        change arenaOf (defs.take position.val) + (arenaNeeded body + 1) ≤ arenaOf defs at enough
         omega
       step with compile_expression_spec adapter valid rep scope footprint correct roots sink current body dir safe
-        terms slots budget nodeBudget storageBudget as ⟨address, added, expanded, addedValid, addedKeeps, addedSize, expandedAt, tapeStep,
+        terms slots budget nodeBudget (by omega) as ⟨address, added, expanded, addedValid, addedKeeps, addedSize, expandedAt, tapeStep,
           expandedCount, meaning⟩
-      step with correct.insert roots added decl address addedValid as ⟨nextSink, nextValid, insertKeeps, finalSize⟩
+      step with correct.insert roots added decl address addedValid (by omega) as ⟨nextSink, nextValid, insertKeeps, finalSize⟩
       step with Usize.add_spec (x := position) (y := 1#usize) (by scalar_tac) as ⟨next, cursor⟩
       have sameTape := TapeExtends.refl expanded
       have keep := addedKeeps.trans insertKeeps
@@ -161,9 +163,9 @@ private theorem compile_program_loop_spec {S : Type} (adapter : driver.PlanAdapt
       · rw [expandedCount, tapeLen, cursor]
         simp only [nodesOf, one_more_tally requiredNodes defs position.val i, exactlyAt, Nat.add_assoc]
       · rw [cursor]
-        have spend := one_more_tally arenaNeeded defs position.val i
+        have spend := one_more_tally definitionArena defs position.val i
         rw [exactlyAt] at spend
-        change arenaOf (defs.take (position.val + 1)) = arenaOf (defs.take position.val) + arenaNeeded body at spend
+        change arenaOf (defs.take (position.val + 1)) = arenaOf (defs.take position.val) + (arenaNeeded body + 1) at spend
         rw [spend]
         omega
     · have final : position.val = defs.length := by scalar_tac

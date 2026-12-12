@@ -6,7 +6,7 @@ import RwLogVerified.Runtime.Sorts.SortWellFormedNative
 namespace RwLogVerified.Runtime.Sorts.PreparedProjection
 
 open Aeneas Aeneas.Std Result rwlog_sorts RwLog
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open SortMutualAutomata (Decl TableOf ColumnFlag Admits decoded)
 open TreeCardinalityNative (Witness gradeAt decodeGrade GradesAt stateGrades)
 open SortWellFormedNative (CertificateAt InhabitedRows)

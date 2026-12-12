@@ -2,6 +2,7 @@
 -- [rwlog_graph]: type definitions
 module
 public import Aeneas
+public import RwlogGraph.CanonicalTypes
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -30,30 +31,6 @@ structure rwlog_sorts.sort_input.SortDef where
   rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
     Std.Usize))
 
-/-- [rwlog_term::view::Node]
-    Source: 'term/src/view.rs', lines 4:0-4:13
-    Name pattern: [rwlog_term::view::Node]
-    Visibility: public -/
-@[discriminant isize, rust_type "rwlog_term::view::Node"]
-inductive rwlog_term.view.Node where
-| Var : Std.Usize → rwlog_term.view.Node
-| Sym : Std.Usize → rwlog_term.view.Node
-| App : Std.Usize → Std.Usize → rwlog_term.view.Node
-
-/-- [rwlog_graph::demand::GroundKey]
-    Source: 'graph/src/demand.rs', lines 11:0-14:1
-    Visibility: public -/
-structure demand.GroundKey where
-  first : Option (Std.Usize × Std.Usize)
-  second : Option (Std.Usize × Std.Usize)
-
-/-- [rwlog_graph::activation::Demand]
-    Source: 'graph/src/activation.rs', lines 10:0-13:1
-    Visibility: public -/
-structure activation.Demand where
-  instruction : Std.Usize
-  key : demand.GroundKey
-
 /-- [rwlog_graph::activation::Route]
     Source: 'graph/src/activation.rs', lines 15:0-19:1
     Visibility: public -/
@@ -67,7 +44,7 @@ inductive activation.Route where
     Source: 'graph/src/activation.rs', lines 21:0-24:1
     Visibility: public -/
 structure activation.Subscription where
-  demand : activation.Demand
+  demand : rwlog_native_graph.activation.Demand
   route : activation.Route
 
 /-- [rwlog_graph::activation::Activation]
@@ -83,7 +60,10 @@ inductive activation.Activation where
   activation.Subscription →
   Option activation.Subscription →
   activation.Activation
-| Join : activation.Demand → activation.Demand → activation.Activation
+| Join :
+  rwlog_native_graph.activation.Demand →
+  rwlog_native_graph.activation.Demand →
+  activation.Activation
 
 /-- [rwlog_graph::activation::ActivationError]
     Source: 'graph/src/activation.rs', lines 35:0-38:1
@@ -93,20 +73,6 @@ inductive activation.ActivationError where
 | InvalidPlan : activation.ActivationError
 | Capacity : activation.ActivationError
 
-/-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 15:0-37:1
-    Visibility: public -/
-@[discriminant isize]
-inductive plan.Instruction where
-| Empty : plan.Instruction
-| Unit : plan.Instruction
-| Equation : Std.Usize → Std.Usize → plan.Instruction
-| Domain : Std.Usize → plan.Instruction
-| Call : Std.Usize → Std.Usize → Std.Usize → plan.Instruction
-| Choice : Std.Usize → Std.Usize → plan.Instruction
-| Both : Std.Usize → Std.Usize → plan.Instruction
-| Hide : Std.Usize → Std.Usize → plan.Instruction
-
 /-- [rwlog_graph::demand::Slots]
     Source: 'graph/src/demand.rs', lines 196:0-199:1 -/
 @[discriminant isize]
@@ -114,27 +80,20 @@ inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
 | Unknown : demand.Slots
 
-/-- [rwlog_graph::open_calls::CompletionProbe]
-    Source: 'graph/src/open_calls.rs', lines 8:0-11:1
-    Visibility: public -/
-structure open_calls.CompletionProbe where
-  without_calls : Std.Usize
-  with_call : Std.Usize
-
 /-- [rwlog_graph::activation::Prepared]
     Source: 'graph/src/activation.rs', lines 157:0-160:1
     Visibility: public -/
 @[discriminant isize]
 inductive activation.Prepared where
 | Install : activation.Activation → activation.Prepared
-| Probe : open_calls.CompletionProbe → activation.Prepared
+| Probe : rwlog_native_graph.open_calls.CompletionProbe → activation.Prepared
 
 /-- Trait declaration: [rwlog_graph::activation::ActivationSink]
     Source: 'graph/src/activation.rs', lines 201:0-207:1
     Visibility: public -/
 structure activation.ActivationSink (Self : Type _) (Reader : Type _) (Error :
   Type _) where
-  unit : Self → Std.Usize → demand.GroundKey → Result
+  unit : Self → Std.Usize → rwlog_native_graph.demand.GroundKey → Result
     ((core.result.Result Unit Error) × Self)
   equation : Self → Std.Usize → Std.Usize → Std.Usize → Result
     ((core.result.Result Unit Error) × Self)
@@ -142,8 +101,8 @@ structure activation.ActivationSink (Self : Type _) (Reader : Type _) (Error :
     Unit Error) × Self)
   subscribe : Self → Std.Usize → activation.Subscription → Result
     ((core.result.Result Reader Error) × Self)
-  join_input : Self → Std.Usize → activation.Demand → Bool → Result
-    ((core.result.Result Reader Error) × Self)
+  join_input : Self → Std.Usize → rwlog_native_graph.activation.Demand →
+    Bool → Result ((core.result.Result Reader Error) × Self)
 
 /-- [rwlog_graph::activation::Installed]
     Source: 'graph/src/activation.rs', lines 209:0-213:1
@@ -161,10 +120,11 @@ structure activation.ActivationHost (Self : Type _) (Reader : Type _) (Error :
   Type _) where
   ActivationSinkInst : activation.ActivationSink Self Reader Error
   prepare_activation : Self → Std.Usize → Option Std.Usize → Result
-    (core.result.Result (activation.Demand × activation.Prepared) Error)
-  install_probe : Self → Std.Usize → demand.GroundKey →
-    open_calls.CompletionProbe → Result ((core.result.Result Reader Error) ×
-    Self)
+    (core.result.Result (rwlog_native_graph.activation.Demand ×
+    activation.Prepared) Error)
+  install_probe : Self → Std.Usize → rwlog_native_graph.demand.GroundKey
+    → rwlog_native_graph.open_calls.CompletionProbe → Result
+    ((core.result.Result Reader Error) × Self)
   record_inputs : Self → Std.Usize → activation.Installed Reader → Result
     Self
   retire_activation : Self → Result ((core.result.Result Unit Error) × Self)
@@ -177,7 +137,8 @@ structure adapter.Storage (Self : Type _) where
   new_locals : Self → Result Self
   named_root : Self → String → Result (Option Std.Usize)
   record_first : Self → String → Std.Usize → Result Self
-  intern_node : Self → rwlog_term.view.Node → Result (Std.Usize × Self)
+  intern_node : Self → rwlog_native_graph.rwlog_term.view.Node → Result
+    (Std.Usize × Self)
   intern_name : Self → String → Result (Std.Usize × Self)
   note_ports : Self → Std.Usize → Std.Usize → Std.Usize → Result Self
   note_boundary : Self → Std.Usize → Std.Usize → Result Self
@@ -265,12 +226,6 @@ inductive lowering.ExprJob where
 | Both : Std.Usize → lowering.ExprJob
 | Hide : lowering.ExprJob
 
-/-- [rwlog_graph::lowering::Stack]
-    Source: 'graph/src/lowering.rs', lines 26:0-29:1 -/
-structure lowering.Stack (T : Type _) where
-  slots : alloc.vec.Vec (Option T)
-  used : Std.Usize
-
 /-- [rwlog_graph::lowering::TermJob]
     Source: 'graph/src/lowering.rs', lines 20:0-23:1 -/
 @[discriminant isize]
@@ -281,7 +236,7 @@ inductive lowering.TermJob where
 /-- [rwlog_graph::driver::Tape]
     Source: 'graph/src/driver.rs', lines 18:0-21:1 -/
 structure driver.Tape where
-  nodes : alloc.vec.Vec plan.Instruction
+  nodes : alloc.vec.Vec rwlog_native_graph.plan.Instruction
   calls : alloc.vec.Vec lowering.CallFixup
 
 /-- [rwlog_graph::constructors::Constructor]
@@ -301,7 +256,7 @@ inductive constructors.PatternHead where
 /-- [rwlog_graph::constructors::Bounds]
     Source: 'graph/src/constructors.rs', lines 25:0-25:25 -/
 @[reducible]
-def constructors.Bounds := demand.GroundKey
+def constructors.Bounds := rwlog_native_graph.demand.GroundKey
 
 /-- Trait declaration: [rwlog_graph::constructors::ConstructorIndex]
     Source: 'graph/src/constructors.rs', lines 56:0-59:1 -/
@@ -309,19 +264,13 @@ structure constructors.ConstructorIndex (Self : Type _) where
   get : Self → Std.Usize → Result constructors.Constructor
   intern : Self → constructors.Constructor → Result (Std.Usize × Self)
 
-/-- [rwlog_graph::cut_scope::Ports]
-    Source: 'graph/src/cut_scope.rs', lines 85:0-90:1 -/
-structure cut_scope.Ports where
-  inner_left : Std.Usize
-  outer_left : Std.Usize
-  inner_right : Std.Usize
-  outer_right : Std.Usize
-
 /-- Trait declaration: [rwlog_graph::interning::NodeIndex]
     Source: 'graph/src/interning.rs', lines 5:0-8:1 -/
 structure interning.NodeIndex (Self : Type _) where
-  find_node : Self → rwlog_term.view.Node → Result (Option Std.Usize)
-  record_node : Self → rwlog_term.view.Node → Std.Usize → Result Self
+  find_node : Self → rwlog_native_graph.rwlog_term.view.Node → Result
+    (Option Std.Usize)
+  record_node : Self → rwlog_native_graph.rwlog_term.view.Node → Std.Usize
+    → Result Self
 
 /-- Trait declaration: [rwlog_graph::interning::SymbolIndex]
     Source: 'graph/src/interning.rs', lines 57:0-62:1 -/
@@ -330,56 +279,6 @@ structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   allocate_symbol : Str → Result K
   share_symbol : K → Result K
   record_symbol : Self → K → Std.Usize → Result Self
-
-/-- [rwlog_graph::open_calls::Shape]
-    Source: 'graph/src/open_calls.rs', lines 14:0-18:1 -/
-structure open_calls.Shape where
-  calls : Bool
-  choice_with_calls : Bool
-  constrains : Bool
-
-/-- [rwlog_graph::open_calls::Split]
-    Source: 'graph/src/open_calls.rs', lines 61:0-65:1 -/
-structure open_calls.Split where
-  all : Std.Usize
-  without_calls : Std.Usize
-  with_call : Std.Usize
-
-/-- [rwlog_graph::open_calls::Cut]
-    Source: 'graph/src/open_calls.rs', lines 67:0-71:1 -/
-structure open_calls.Cut where
-  instructions : alloc.vec.Vec plan.Instruction
-  join_origins : alloc.vec.Vec (Std.Usize × Std.Usize)
-  probes : alloc.vec.Vec (Option open_calls.CompletionProbe)
-
-/-- [rwlog_graph::open_calls::Builder]
-    Source: 'graph/src/open_calls.rs', lines 73:0-76:1 -/
-structure open_calls.Builder where
-  base : Std.Usize
-  cut : open_calls.Cut
-
-/-- [rwlog_graph::open_calls::CompletionLayers]
-    Source: 'graph/src/open_calls.rs', lines 216:0-221:1
-    Visibility: public -/
-structure open_calls.CompletionLayers where
-  previous : alloc.vec.Vec open_calls.Split
-  current : alloc.vec.Vec open_calls.Split
-  source_has_call : alloc.vec.Vec Bool
-  hole : Option Std.Usize
-
-/-- [rwlog_graph::open_calls::LayerProgress]
-    Source: 'graph/src/open_calls.rs', lines 242:0-245:1
-    Visibility: public -/
-@[discriminant isize]
-inductive open_calls.LayerProgress where
-| Working : open_calls.LayerProgress
-| Ready : open_calls.CompletionProbe → open_calls.LayerProgress
-
-/-- [rwlog_graph::open_calls::LayerStep]
-    Source: 'graph/src/open_calls.rs', lines 247:0-250:1 -/
-structure open_calls.LayerStep where
-  progress : open_calls.LayerProgress
-  joins : alloc.vec.Vec (Std.Usize × Std.Usize)
 
 /-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
     Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/

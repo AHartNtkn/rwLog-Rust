@@ -1,4 +1,5 @@
 import RwLogVerified.GraphLowering
+import RwLogVerified.NativeValidationEntry
 import RwLogVerified.GraphStack
 import RwLog.Trusted.Syntax
 import Mathlib.Data.List.Basic
@@ -6,7 +7,7 @@ import Mathlib.Data.List.Forall2
 
 /-! Refinement of the native owned traversal of scoped source terms. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog
 
 namespace RwLogVerified.GraphTermLowering
 
@@ -59,9 +60,10 @@ theorem local_slot_matches_full (seen later : List Nat) (key size : Nat) (hit : 
   · rfl
   · simpa [sizeEq] using (List.idxOf_eq_length (fun h => existing (List.mem_eraseDups.mp h))).symm
 
-/-- Each visited leaf costs one step; an application has a visit and an assembly step. -/
+/-- Bound traversal work and storage writes, including room to borrow the UTF-8 spelling. -/
 def sourceWork : RawTerm → Nat
-  | .Var _ | .Sym _ => 1
+  | .Var _ => 2
+  | .Sym sym => (NativeValidationEntry.nameBytes sym).length + 2
   | .App function argument => sourceWork function + sourceWork argument + 2
 
 def jobWork : Job → Nat
@@ -125,12 +127,13 @@ private theorem finishes_visit (slot : Usize → Nat) (term : RawTerm)
 operations. Every successful operation must retain all previous term interpretations. -/
 structure CorrectSink {S : Type} (sink : lowering.TermSink S) (valid : S → List Usize → Prop)
     (encoded : S → Usize → Pat → Prop) (slot : Usize → Nat) (footprint : S → Nat) : Prop where
-  «variable» : ∀ st key rem, valid st (key :: rem) → footprint st < Usize.max → sink.«variable» st key ⦃ out =>
+  «variable» : ∀ st key rem, valid st (key :: rem) → footprint st + 1 < Usize.max → sink.«variable» st key ⦃ out =>
     valid out.2 rem ∧ encoded out.2 out.1 (.var (slot key)) ∧
-      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
-  symbol : ∀ st sym rem, valid st rem → footprint st < Usize.max → sink.symbol st sym ⦃ out =>
+      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 2 ⦄
+  symbol : ∀ st sym rem, valid st rem → (NativeValidationEntry.nameBytes sym).length ≤ Usize.max →
+    footprint st + 1 < Usize.max → sink.symbol st sym ⦃ out =>
     valid out.2 rem ∧ encoded out.2 out.1 (.sym sym) ∧
-      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
+      (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 2 ⦄
   application : ∀ st l r a b rem, valid st rem → encoded st l a → encoded st r b → footprint st < Usize.max →
     sink.application st l r ⦃ out => valid out.2 rem ∧ encoded out.2 out.1 (.app a b) ∧
       (∀ id pattern, encoded st id pattern → encoded out.2 id pattern) ∧ footprint out.2 ≤ footprint st + 1 ⦄
@@ -195,10 +198,11 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have pushRoom : produced.length < Usize.max := by simp [jobWork, sourceWork] at space; omega
             have varValid : valid currentSink (key :: (keys todo ++ later)) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
-            step with correct.«variable» currentSink key (keys todo ++ later) varValid available
+            step with correct.«variable» currentSink key (keys todo ++ later) varValid
+              (by simp only [jobWork, sourceWork, originalPending] at capacity; omega)
               as ⟨value, validNext, exactValue, keep, growth⟩
             obtain ⟨id, nextSink⟩ := value
-            change footprint nextSink ≤ footprint currentSink + 1 at growth
+            change footprint nextSink ≤ footprint currentSink + 2 at growth
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
             simp only [jobWork, sourceWork] at space measureBefore capacity
@@ -212,10 +216,12 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have pushRoom : produced.length < Usize.max := by simp [jobWork, sourceWork] at space; omega
             have symValid : valid currentSink (keys todo ++ later) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
-            step with correct.symbol currentSink sym (keys todo ++ later) symValid available
+            step with correct.symbol currentSink sym (keys todo ++ later) symValid
+              (by simp only [jobWork, sourceWork, originalPending] at capacity; omega)
+              (by simp only [jobWork, sourceWork, originalPending] at capacity; omega)
               as ⟨value, validNext, exactValue, keep, growth⟩
             obtain ⟨id, nextSink⟩ := value
-            change footprint nextSink ≤ footprint currentSink + 1 at growth
+            change footprint nextSink ≤ footprint currentSink + 2 at growth
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
             simp only [jobWork, sourceWork] at space measureBefore capacity

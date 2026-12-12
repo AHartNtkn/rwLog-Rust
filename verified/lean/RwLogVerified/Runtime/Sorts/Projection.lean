@@ -9,7 +9,7 @@ It either retains the whole row or finishes every grouped witness check. -/
 namespace RwLogVerified.Runtime.Sorts.Projection
 
 open Aeneas Aeneas.Std Result rwlog_sorts
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open RuntimeRegistry (At)
 open RwLogVerified.Runtime.Term (slice_get_list deref_list)
 open RwLogVerified.Runtime.HiddenSorts (Layout CursorAt Observation)

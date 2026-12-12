@@ -8,7 +8,7 @@ step to the meaning of the row offered for publication. -/
 namespace RwLogVerified.RuntimeReductionMeaning
 
 open Aeneas Aeneas.Std Result RwLog
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open RuntimeRowArena (Captured decode meaning)
 open Runtime.Term (Node)
 open Runtime.Sorts.Filter (CompactedAt)

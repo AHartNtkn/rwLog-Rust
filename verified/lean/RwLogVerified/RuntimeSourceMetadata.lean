@@ -3,7 +3,7 @@ import RwLogVerified.RuntimeMetadata
 namespace RwLogVerified.RuntimeMetadata
 
 open Aeneas Aeneas.Std Result ControlFlow rwlog_graph
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 def SlotsSized : demand.Slots → Prop
   | .Known _ count => count.val ≤ 3
@@ -92,7 +92,7 @@ end RwLogVerified.RuntimeMetadata
 namespace RwLogVerified.RuntimeMetadata
 
 open Aeneas Aeneas.Std Result ControlFlow rwlog_graph RwLog
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 abbrev RawNode := rwlog_graph.rwlog_term.view.Node
 
@@ -328,7 +328,7 @@ namespace RwLogVerified.RuntimeMetadata
 
 open Aeneas Aeneas.Std Result rwlog_graph RwLog
 open RwLog.Runtime GroundSummary
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 
 structure SourceTape (decoded : DecodedPlan) (pattern : Nat → Pat)
     (terms : Slice RawNode) (nodes : Slice plan.Instruction) : Prop where

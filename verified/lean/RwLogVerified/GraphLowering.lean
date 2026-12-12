@@ -1,10 +1,10 @@
-import RwlogGraph.Funs
+import RwlogNativeGraph.Funs
 import RwLogVerified.GraphStack
 import RwLog.Runtime.PlanSemantics
 
 /-! Refinement of the indexed graph emission operations called by `Plan::compile`. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph
 open RwLog RwLog.Optimized RwLog.Runtime
 
 namespace RwLogVerified.GraphLowering

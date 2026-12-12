@@ -112,8 +112,10 @@ theorem ResumeAt.backing {plan : DecodedPlan} {M : Interp} {original instruction
   | true =>
     have same : instruction = resume.probe.without_calls := by simpa [empty, resume.fromSplit] using chosen
     obtain ⟨retained, _, _⟩ := resume.probes _ _ resume.named
-    have without := ((retained.extend resume.keeps).exact_at plan resume.reads depth σ).mp
-      (same ▸ allowed.2)
+    have allowedAt : plan.DerivesWithin M depth resume.probe.without_calls.val σ := by
+      rw [← same]
+      exact allowed.2
+    have without := ((retained.extend resume.keeps).exact_at plan resume.reads depth σ).mp allowedAt
     exact resume.originalAt σ ((resume.graphs original.val).holds_mono M bot_le σ without)
 
 /-- Appending instructions preserves the decoding of the stored

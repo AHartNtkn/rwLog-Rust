@@ -13,7 +13,7 @@ namespace RwLogVerified.RuntimeMatchService
 
 open Aeneas Aeneas.Std Result rwlog_term RwLog
 open RwLog.Runtime.SchedulerInvariant RwLogAnswers Runtime.Term
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open rwlog_answers.solve (DraftSolver SolvePhase SolveStep)
 
 /-- A pending solve job has an ordered allocation, match, or readback

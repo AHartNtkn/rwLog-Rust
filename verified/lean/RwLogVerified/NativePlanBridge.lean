@@ -335,40 +335,15 @@ theorem compile_frame (program : source.SourceProgram) (query : source.Expr) (re
     defOrder, core, rfl, cutKept.1, by simpa only [cutKept.2] using portsKept.1,
     by simpa only [cutKept.2] using portsKept.2⟩⟩
 
-/-- The two emitted modules use distinct nominal enums for the same native
-    instructions. This readout preserves every index and term handle. -/
-def instructionForm : plan.Instruction → GraphLowering.Instruction
-  | .Empty => .Empty
-  | .Unit => .Unit
-  | .Equation lhs rhs => .Equation lhs rhs
-  | .Domain constraint => .Domain constraint
-  | .Call address left right => .Call address left right
-  | .Choice left right => .Choice left right
-  | .Both left right => .Both left right
-  | .Hide count body => .Hide count body
-
-/-- Interpret physical instructions with the existing scoped-tape decoder. -/
-def tapeForm (nodes : Vec plan.Instruction) : Vec GraphLowering.Instruction :=
-  Vec.from (nodes.val.map instructionForm) (by simpa only [List.length_map] using nodes.property)
-
-private theorem tapeForm_keeps {old next : Vec plan.Instruction} (keeps : old.val <+: next.val) :
-    (tapeForm old).val <+: (tapeForm next).val := by
-  simpa only [tapeForm, Vec.from_val] using keeps.map instructionForm
-
-private def nodeForm : Node → ArenaInterning.Node
-  | .Var slot => .Var slot
-  | .Sym symbol => .Sym symbol
-  | .App lhs rhs => .App lhs rhs
-
 /-- The concrete arena term readout is indexed by the issued physical handle. -/
 def PatternIn (spelling : Str → Sym) (arena : arena.Arena) : Usize → Pat → Prop :=
-  GraphAdapterState.PatternAt (arena.nodes.val.map nodeForm) (arena.symbols.val.map spelling)
+  GraphAdapterState.PatternAt arena.nodes.val (arena.symbols.val.map spelling)
 
 theorem CompileFrame.pattern_kept {program : source.SourceProgram} {query : source.Expr} {plan : plan.Plan}
     (frame : CompileFrame program query plan) (spelling : Str → Sym) {id : Usize} {pattern : Pat}
     (read : PatternIn spelling frame.lowered.store.arena id pattern) :
     PatternIn spelling plan.arena id pattern := by
-  apply read.extend (frame.terms.map nodeForm)
+  apply read.extend frame.terms
   rw [frame.symbols]
 
 /-- Logical decoding from the immutable arena relation. Unused addresses have
@@ -389,14 +364,14 @@ theorem readTerm_exact {spelling : Str → Sym} {arena : arena.Arena} {id : Usiz
 /-- The original decoded compiler tape before optimization-only appends. -/
 def CompileFrame.sourcePlan {program : source.SourceProgram} {query : source.Expr} {plan : plan.Plan}
     (frame : CompileFrame program query plan) (term : Usize → Pat) (sorts : Sorts) : DecodedPlan :=
-  GraphProgramDriver.decodePlan (tapeForm frame.sourceTape) frame.sourceRoot
+  GraphProgramDriver.decodePlan frame.sourceTape frame.sourceRoot
     frame.lowered.store.definitions.entries.val term sorts
 
 /-- A view of the actual returned plan, using the directory from its source
     lowering as the witness for resolved calls. -/
 def CompileFrame.finalPlan {program : source.SourceProgram} {query : source.Expr} {plan : plan.Plan}
     (frame : CompileFrame program query plan) (term : Usize → Pat) (sorts : Sorts) : DecodedPlan :=
-  GraphProgramDriver.decodePlan (tapeForm plan.nodes) plan.root
+  GraphProgramDriver.decodePlan plan.nodes plan.root
     frame.lowered.store.definitions.entries.val term sorts
 
 /-- The actual compiler's postprocessing preserves scoped source semantics of
@@ -405,19 +380,15 @@ def CompileFrame.finalPlan {program : source.SourceProgram} {query : source.Expr
 theorem CompileFrame.sourceAt {program : source.SourceProgram} {query : source.Expr} {plan : plan.Plan}
     (frame : CompileFrame program query plan) (earlier later : Usize → Pat) (sorts : Sorts)
     (agree : ∀ row ∈ frame.sourceTape.val,
-      GraphLowering.decodeInstruction earlier (instructionForm row) =
-      GraphLowering.decodeInstruction later (instructionForm row))
+      GraphLowering.decodeInstruction earlier row =
+      GraphLowering.decodeInstruction later row)
     (meaning : (frame.sourcePlan earlier sorts).SourceAt
       (NativeValidationEntry.decodeProgram program.defs.val sorts) (NativeValidationEntry.decodeExpr query)) :
     (frame.finalPlan later sorts).SourceAt
       (NativeValidationEntry.decodeProgram program.defs.val sorts) (NativeValidationEntry.decodeExpr query) := by
   unfold CompileFrame.finalPlan
   rw [frame.root]
-  apply GraphProgramDriver.decodePlan_extend_readout (kept := tapeForm_keeps frame.tape) (compiled := meaning)
-  intro row seen
-  rw [tapeForm, Vec.from_val] at seen
-  obtain ⟨sourceRow, member, rfl⟩ := List.mem_map.mp seen
-  exact agree sourceRow member
+  exact GraphProgramDriver.decodePlan_extend_readout _ _ _ _ _ _ _ frame.tape agree meaning
 
 /-- If the core tape's operands come from its actual arena, any faithful
     decoding of the final arena supplies the same scoped source meanings. -/
@@ -439,10 +410,10 @@ theorem CompileFrame.sourceAt_of_patterns {program : source.SourceProgram} {quer
   | Equation left right =>
     have lhs := readTerm_exact (frame.pattern_kept spelling represented.1)
     have rhs := readTerm_exact (frame.pattern_kept spelling represented.2)
-    simp only [instructionForm, GraphLowering.decodeInstruction, lhs, rhs]
+    simp only [GraphLowering.decodeInstruction, lhs, rhs]
   | Domain constraint =>
     have read := readTerm_exact (frame.pattern_kept spelling represented)
-    simp only [instructionForm, GraphLowering.decodeInstruction, read]
+    simp only [GraphLowering.decodeInstruction, read]
   | _ => rfl
 
 

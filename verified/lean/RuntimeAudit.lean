@@ -11,6 +11,9 @@ import RwlogValidation.Funs
 import RwlogValidation.SortStorageLaw
 import RwlogValidationSource.Funs
 
+/-- info: 'RwLogVerified.NativeCompilerModel.sourceAt_of_admitted_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerModel.sourceAt_of_admitted_frame
+
 /-- info: 'rwlog_engine.start' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start
 

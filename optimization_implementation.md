@@ -82,8 +82,11 @@ duplicate candidate.
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
 transports decoded source correspondence from the canonical compiler's core
-output to the final plan. The canonical lowering proof must still supply that
-correspondence at the core output.
+output to the final plan. `NativeCompilerModel.sourceAt_of_admitted_frame`
+establishes that correspondence for the actual Rust lowering under the
+initial arena invariant and bounded source traversal and storage. The
+legacy graph extraction imports the canonical lowering types and completion
+layer step, so both proofs use the same emitted definitions.
 `NativeCompilerStorage` verifies the concrete compiler's dense slot writes,
 first-definition lookup, metadata writes, and stable term and symbol handles
 under the corresponding capacity and readback invariants.

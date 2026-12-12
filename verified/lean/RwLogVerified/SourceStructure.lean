@@ -22,16 +22,16 @@ abbrev StackAt {T : Type} (stack : Stack T) (items : List T) : Prop :=
 
 private theorem push_eq {T : Type} (stack : Stack T) (item : T) :
     rwlog_validation_source.rwlog_graph.lowering.stack_push stack item = (do
-      let out ← rwlog_graph.lowering.stack_push (toLegacy stack) item
+      let out ← rwlog_native_graph.lowering.stack_push (toLegacy stack) item
       ok (fromLegacy out)) := by
-  unfold rwlog_validation_source.rwlog_graph.lowering.stack_push rwlog_graph.lowering.stack_push
+  unfold rwlog_validation_source.rwlog_graph.lowering.stack_push rwlog_native_graph.lowering.stack_push
   simp only [Aeneas.Std.bind_assoc, bind_ok]
 
 private theorem pop_eq {T : Type} (stack : Stack T) :
     rwlog_validation_source.rwlog_graph.lowering.stack_pop stack = (do
-      let (item, out) ← rwlog_graph.lowering.stack_pop (toLegacy stack)
+      let (item, out) ← rwlog_native_graph.lowering.stack_pop (toLegacy stack)
       ok (item, fromLegacy out)) := by
-  unfold rwlog_validation_source.rwlog_graph.lowering.stack_pop rwlog_graph.lowering.stack_pop
+  unfold rwlog_validation_source.rwlog_graph.lowering.stack_pop rwlog_native_graph.lowering.stack_pop
   by_cases empty : stack.used = 0#usize
   · simp only [empty, ite_true, bind_ok]
     cases stack

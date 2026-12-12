@@ -1,9 +1,9 @@
-import RwlogGraph.Funs
+import RwlogNativeGraph.Funs
 import RwLog.Trusted.Syntax
 
 /-! The compiler reuses occupied stack cells without copying owned syntax. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph
 
 namespace RwLogVerified.GraphStack
 

@@ -87,6 +87,9 @@ extract() {
       --opaque rwlog::validation)
     aeneas_flags+=(-namespace rwlog_engine -abort-on-error -lean-models "$here/lean-models/engine.json")
   elif [[ "$package" == graph ]]; then
+    aeneas_flags+=(-abort-on-error -lean-models "$here/lean-models/graph-types.json")
+    charon_flags+=(--opaque rwlog_graph::open_calls::build
+      --opaque 'rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step')
     roots+=(--include rwlog_sorts::sort_input::SortDef)
     roots+=(--start-from '{core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default'
       --include 'alloc::vec::{core::default::Default for alloc::vec::Vec}::default'
@@ -106,7 +109,8 @@ extract() {
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar "${aeneas_flags[@]}"
 
-  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogValidation ||
+  if [[ "$namespace" == RwlogGraph || "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers ||
+        "$namespace" == RwlogValidation ||
         "$namespace" == RwlogValidationSource || "$namespace" == RwlogEngine ]]; then
     mkdir -p "$destination"
     for name in Types.lean Funs.lean; do

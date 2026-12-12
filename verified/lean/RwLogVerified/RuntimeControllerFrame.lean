@@ -51,7 +51,7 @@ variable {Work Effect Error Queue : Type}
   {construct : delivery.DeliveryWork Work}
   {fifo : queue.Fifo Queue (queue.Ticketed Work)}
 
-open core.result (Result)
+open Aeneas.Std.core.result (Result)
 
 /-- A check window retains the actual closure callback and its output.
 Any remaining actions of the same ticket preserve the table readout. -/

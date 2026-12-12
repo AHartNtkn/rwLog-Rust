@@ -38,7 +38,7 @@ theorem recorded_step_all_interpretations
     (known : ∀ M, DescribedStateAt original order term raw M depth nodes.val state)
     (room : nodes.val.length + 16 ≤ Usize.max)
     {done : open_calls.LayerStep} {next : open_calls.CompletionLayers} {after : alloc.vec.Vec Instruction}
-    (ran : open_calls.CompletionLayers.step state nodes ports root = .ok (some done, next, after)) :
+    (ran : rwlog_native_graph.open_calls.CompletionLayers.step state nodes ports root = .ok (some done, next, after)) :
     ∀ M, RecordedLayer term M (describedLayers original order term raw depth)
       after.val state.current.len root ports.val.length state next done.progress ∧
       DescribedStateAt original order term raw M

@@ -120,6 +120,44 @@ theorem text_view (spelling : String)
   simp only [NativeValidationEntry.nameBytes, List.length_map, dite_eq_left fits]
   exact (WP.spec_ok _).mpr (Slice.from_val ..)
 
+theorem insert_index_size {K V : Type} [DecidableEq K] (index after : native_storage.Index K V)
+    (key : K) (value : V) (ran : native_storage.Model.insert index key value = .ok ((), after)) :
+    after.entries.val.length ≤ index.entries.val.length + 1 := by
+  unfold native_storage.Model.insert at ran
+  dsimp only at ran
+  split at ran
+  · have same := congrArg Prod.snd (Result.ok_injective ran)
+    dsimp only at same
+    subst after
+    rw [Vec.from_val]
+    exact native_storage.Model.set_length_le ..
+  · simp at ran
+
+/-- Issuing a fresh spelling adds at most one entry to the physical symbol index. -/
+theorem fresh_symbol_index_size (state : arena.Arena) (spelling : Str)
+    (fresh : find state.symbol_ids spelling = none)
+    (nameRoom : state.symbols.val.length < Usize.max)
+    (indexRoom : state.symbol_ids.entries.val.length < Usize.max) :
+    arena.Arena.intern_symbol state spelling ⦃ out =>
+      out.2.symbol_ids.entries.val.length ≤ state.symbol_ids.entries.val.length + 1 ⦄ := by
+  unfold arena.Arena.intern_symbol interning.intern_name
+  simp only [native_storage.IndexSharedNameUsize.Insts.Rwlog_graphInterningSymbolIndexSharedName.find_symbol,
+    native_storage.IndexSharedNameUsize.get_spelling, native_storage.Model.get, fresh,
+    native_storage.IndexSharedNameUsize.Insts.Rwlog_graphInterningSymbolIndexSharedName.allocate_symbol,
+    native_storage.SharedName.new,
+    native_storage.IndexSharedNameUsize.Insts.Rwlog_graphInterningSymbolIndexSharedName.share_symbol,
+    native_storage.SharedName.share, Std.bind_ok]
+  unfold lowering.emit
+  step with Vec.push_spec state.symbols spelling nameRoom as ⟨names, appended⟩
+  obtain ⟨updated, inserted, _⟩ := native_storage.Model.insert_exact
+    state.symbol_ids spelling (alloc.vec.Vec.len state.symbols) indexRoom
+  simp only [Std.bind_ok,
+    native_storage.IndexSharedNameUsize.Insts.Rwlog_graphInterningSymbolIndexSharedName.record_symbol,
+    native_storage.IndexSharedNameUsize.insert, inserted]
+  change WP.spec (Std.bind (.ok updated) _) _
+  rw [Std.bind_ok, WP.spec_ok]
+  exact insert_index_size _ _ _ _ inserted
+
 /-- Name interning invokes the actual arena on the original UTF-8 spelling and
     leaves every other compiler field in place. -/
 theorem intern_name (compiler : plan.Compiler) (spelling : String)
@@ -171,6 +209,7 @@ theorem intern_fresh_node (before : arena.Arena) (node : Node) (width : Option U
       out.1.val = before.nodes.val.length ∧ out.2.nodes.val = before.nodes.val ++ [node] ∧
       out.2.widths.val = before.widths.val ++ [width] ∧ out.2.symbols = before.symbols ∧
       out.2.symbol_ids = before.symbol_ids ∧
+      out.2.ids.entries.val.length ≤ before.ids.entries.val.length + 1 ∧
       ∀ query, find out.2.ids query = if node = query then some out.1 else find before.ids query ⦄ := by
   unfold arena.Arena.intern interning.intern_scoped interning.intern_node
   simp only [native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex.find_node,
@@ -199,9 +238,9 @@ theorem intern_fresh_node (before : arena.Arena) (node : Node) (width : Option U
   change WP.spec (Aeneas.Std.bind (ok ids) _) _
   simp only [bind_ok, ite_true, widthRead]
   step with Vec.push_spec before.widths width widthRoom as ⟨widths, wider⟩
-  exact ⟨Vec.len_val _, appended, wider, readAt⟩
+  exact ⟨Vec.len_val _, appended, wider, insert_index_size _ _ _ _ wrote, readAt⟩
 
-private theorem scope_width_return (slots : Slice (Option Usize)) (node : Node) :
+theorem scope_width_return (slots : Slice (Option Usize)) (node : Node) :
     ∃ width, interning.scope_width slots node = .ok width := by
   cases node with
   | Var _ | Sym _ => exact ⟨_, rfl⟩
@@ -256,7 +295,7 @@ theorem intern_node (compiler : plan.Compiler) (node : Node)
   | none =>
     obtain ⟨width, readWidth⟩ := scope_width_return compiler.arena.widths.deref node
     step with intern_fresh_node compiler.arena node width cached nodeRoom indexRoom widthRoom children readWidth
-      as ⟨id, after, fresh, nodes, widths, sameSymbols, sameSymbolIndex, stored⟩
+      as ⟨id, after, fresh, nodes, widths, sameSymbols, sameSymbolIndex, _, stored⟩
     have present : after.nodes.val[id.val]? = some node := by rw [fresh, nodes, List.getElem?_concat_length]
     exact ⟨⟨[node], nodes.symm⟩, ⟨[width], widths.symm⟩, sameSymbols, sameSymbolIndex,
       present, (stored node).trans (by simp)⟩

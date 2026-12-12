@@ -14,7 +14,7 @@ namespace RwLogVerified.RuntimePublication
 open Aeneas Aeneas.Std Result rwlog_agenda
 open RwLog RwLog.Optimized RwLog.Runtime
 open ScopedEngineCorrect RuntimePublicationKey
-open alloc.vec (Vec)
+open Aeneas.Std.alloc.vec (Vec)
 open publication (PublishPhase)
 
 def ObservesRows {Row : Type} (decode : Row → Assignment → Prop)

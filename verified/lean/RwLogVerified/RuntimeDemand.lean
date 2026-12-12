@@ -26,7 +26,7 @@ private def valueAt (key : Key) (slot : Usize) : Option Usize :=
   (findCell key.first slot).or (findCell key.second slot)
 
 private theorem get_eq (key : Key) (slot : Usize) :
-    key.get slot = ok (valueAt key slot) := by
+    demand.GroundKey.get key slot = ok (valueAt key slot) := by
   rcases key with ⟨first, second⟩
   rcases first with _ | ⟨i, t⟩ <;> rcases second with _ | ⟨j, u⟩ <;>
     simp only [demand.GroundKey.get, valueAt, findCell, Option.or] <;>
@@ -55,11 +55,11 @@ private def AddAt (key : Key) (fact : Option Cell) : Option Key → Prop
   | none => ∃ slot first second, (slot, first) ∈ cells key ∧ fact = some (slot, second) ∧ first ≠ second
 
 private theorem add_spec (key : Key) (fact : Option Cell) (normal : Normal key) :
-    key.add fact ⦃ out => AddAt key fact out ⦄ := by
+    demand.GroundKey.add key fact ⦃ out => AddAt key fact out ⦄ := by
   rcases fact with _ | ⟨slot, term⟩
   · simp [demand.GroundKey.add, AddAt, normal]
   · change (do
-      let chosen ← key.get slot
+      let chosen ← demand.GroundKey.get key slot
       match chosen with
       | none =>
         match key.first with
@@ -150,7 +150,7 @@ private theorem cells_compact (first second : Option Cell) :
   cases first <;> simp [cells, compact]
 
 private theorem at_port_eq (key : Key) (slot port : Usize) :
-    key.at_port slot port = ok ((valueAt key slot).map (port, ·)) := by
+    demand.GroundKey.at_port key slot port = ok ((valueAt key slot).map (port, ·)) := by
   simp only [demand.GroundKey.at_port, get_eq, Std.bind_ok]
   cases valueAt key slot <;> rfl
 
@@ -321,7 +321,7 @@ private theorem shared_at_eq (key : Key) (cell : Option Cell) :
   rcases cell with _ | ⟨slot, term⟩
   · rfl
   · change (do
-      let found ← key.get slot
+      let found ← demand.GroundKey.get key slot
       match found with
       | none => ok none
       | some existing => if existing = term then ok (some (slot, term)) else ok none) =
