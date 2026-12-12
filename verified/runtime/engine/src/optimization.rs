@@ -30,13 +30,13 @@ impl Rule {
         }
     }
 
-    fn assemble(
-        self,
-        table: &HashMap<usize, Option<FamilyId>>,
-        entries: &[ClaimEntry],
-    ) -> Option<FamilyNode> {
-        let get = |instruction| table.get(&instruction).copied().flatten();
-        match self {
+    fn absorbs_empty(&self) -> bool {
+        matches!(self, Self::Meet(..) | Self::Join(..))
+    }
+
+    fn assemble(&self, optimizer: &Optimizer) -> Option<FamilyNode> {
+        let get = |instruction| optimizer.family_at(instruction).map(|(id, _)| id);
+        match *self {
             Self::Union(left, right) => Some(FamilyNode::Union(get(left)?, get(right)?)),
             Self::Meet(left, right) => Some(FamilyNode::Meet(get(left)?, get(right)?)),
             Self::Converse(body) => Some(FamilyNode::Converse(get(body)?)),
@@ -44,6 +44,7 @@ impl Rule {
             Self::Join(left, right) => {
                 let left = get(left)?;
                 let right = get(right)?;
+                let entries = &optimizer.entries;
                 let key = entries[left.0].keys.right.or(entries[right.0].keys.left)?;
                 Some(FamilyNode::Join { left, right, key })
             }
@@ -54,12 +55,22 @@ impl Rule {
 enum Work {
     Demand(usize),
     Assemble(usize, Rule),
+    NextOperand {
+        first: usize,
+        second: usize,
+        absorbs_empty: bool,
+    },
+}
+
+enum DemandState {
+    Active,
+    Unsupported,
+    Ready { id: FamilyId, empty: bool },
 }
 
 pub(crate) struct Optimizer {
     pending: Vec<Work>,
-    // An occupied entry without a family marks an active dependency.
-    demands: HashMap<usize, Option<FamilyId>>,
+    demands: HashMap<usize, DemandState>,
     entries: Vec<ClaimEntry>,
     saturation: Option<Saturation>,
     awaiting_table: Option<usize>,
@@ -102,7 +113,8 @@ impl Optimizer {
 
     fn finish(&mut self, root: usize, table: Option<TableClaim>) -> Option<FamilyClaim> {
         // The family checker takes the final circuit entry as its root.
-        if self.demands.get(&root).copied().flatten()?.0 + 1 != self.entries.len() {
+        let (root, _) = self.family_at(root)?;
+        if root.0 + 1 != self.entries.len() {
             return None;
         }
         Some(FamilyClaim {
@@ -113,38 +125,68 @@ impl Optimizer {
 
     fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
         if let Some(instruction) = self.awaiting_table {
-            if self.saturation.as_mut()?.tick(scope)? {
-                self.awaiting_table = None;
-                self.add_family(instruction, FamilyNode::Table(instruction))?;
+            match self.saturation.as_mut()?.tick(scope) {
+                Some(false) => (),
+                Some(true) => {
+                    self.awaiting_table = None;
+                    self.add_family(instruction, FamilyNode::Table(instruction), None)?;
+                }
+                None => {
+                    self.awaiting_table = None;
+                    self.demands.insert(instruction, DemandState::Unsupported);
+                }
             }
             return Some(());
         }
         let input = scope.input;
         let (instruction, node) = match self.pending.pop()? {
+            Work::NextOperand {
+                first,
+                second,
+                absorbs_empty,
+            } => {
+                if !absorbs_empty || self.empty_family(first).is_none() {
+                    self.pending.push(Work::Demand(second));
+                }
+                return Some(());
+            }
             Work::Assemble(instruction, rule) => {
-                if self.demands.get(&instruction).is_some_and(Option::is_some) {
+                if self.family_at(instruction).is_some() {
                     return Some(());
+                }
+                let (left, right) = rule.operands();
+                if rule.absorbs_empty() {
+                    if let Some(child) = self
+                        .empty_family(left)
+                        .or_else(|| right.and_then(|demand| self.empty_family(demand)))
+                    {
+                        return self.add_family(instruction, FamilyNode::Empty, Some(child));
+                    }
                 }
                 let node = if self.has_table(instruction) {
                     FamilyNode::Table(instruction)
-                } else if let Some(node) = rule.assemble(&self.demands, &self.entries) {
+                } else if let Some(node) = rule.assemble(self) {
                     node
-                } else {
+                } else if matches!(rule, Rule::Join(left, right)
+                    if self.family_at(left).is_some() && self.family_at(right).is_some())
+                {
                     return self.request_table(input, instruction);
+                } else {
+                    self.demands.insert(instruction, DemandState::Unsupported);
+                    return Some(());
                 };
                 (instruction, node)
             }
             Work::Demand(instruction) => {
-                if self.demands.get(&instruction).is_some_and(Option::is_some) {
-                    return Some(());
+                if self.has_table(instruction) && self.family_at(instruction).is_none() {
+                    return self.add_family(instruction, FamilyNode::Table(instruction), None);
                 }
-                if self.has_table(instruction) {
-                    return self.add_family(instruction, FamilyNode::Table(instruction));
+                match self.demands.get(&instruction) {
+                    Some(DemandState::Active) => return self.request_table(input, instruction),
+                    Some(_) => return Some(()),
+                    None => (),
                 }
-                if self.demands.contains_key(&instruction) {
-                    return self.request_table(input, instruction);
-                }
-                self.demands.insert(instruction, None);
+                self.demands.insert(instruction, DemandState::Active);
                 let expression = *input.instructions.get(instruction)?;
                 let rule = match expression {
                     Instruction::Or { left, right } => Some(Rule::Union(left, right)),
@@ -154,7 +196,7 @@ impl Optimizer {
                     _ => None,
                 };
                 if let Some(rule) = rule {
-                    schedule(&mut self.pending, instruction, rule);
+                    self.schedule(scope, instruction, rule);
                     return Some(());
                 }
                 let node = match expression {
@@ -162,14 +204,17 @@ impl Optimizer {
                     Instruction::Span { .. } => match ground::seed(scope, instruction) {
                         Seed::Pair(left, right) => FamilyNode::Pair { left, right },
                         Seed::Empty => FamilyNode::Empty,
-                        Seed::Unsupported => return None,
+                        Seed::Unsupported => {
+                            self.demands.insert(instruction, DemandState::Unsupported);
+                            return Some(());
+                        }
                     },
                     Instruction::Call { definition } => {
                         if let Some(claim) = recurrence(input, definition) {
                             FamilyNode::Recurrence(claim)
                         } else {
-                            schedule(
-                                &mut self.pending,
+                            self.schedule(
+                                scope,
                                 instruction,
                                 Rule::Alias(*input.bodies.get(definition)?),
                             );
@@ -181,7 +226,7 @@ impl Optimizer {
                 (instruction, node)
             }
         };
-        self.add_family(instruction, node)
+        self.add_family(instruction, node, None)
     }
 
     fn has_table(&self, instruction: usize) -> bool {
@@ -199,26 +244,68 @@ impl Optimizer {
         Some(())
     }
 
-    fn add_family(&mut self, instruction: usize, node: FamilyNode) -> Option<()> {
+    fn family_at(&self, instruction: usize) -> Option<(FamilyId, bool)> {
+        match self.demands.get(&instruction)? {
+            DemandState::Ready { id, empty } => Some((*id, *empty)),
+            _ => None,
+        }
+    }
+
+    fn empty_family(&self, instruction: usize) -> Option<FamilyId> {
+        let (id, empty) = self.family_at(instruction)?;
+        empty.then_some(id)
+    }
+
+    fn add_family(
+        &mut self,
+        instruction: usize,
+        node: FamilyNode,
+        empty_from: Option<FamilyId>,
+    ) -> Option<()> {
         let keys = column_keys(&self.entries, node)?;
+        let empty = match node {
+            FamilyNode::Empty => true,
+            FamilyNode::Alias(child) | FamilyNode::Converse(child) => self
+                .empty_family(self.entries[child.0].instruction)
+                .is_some(),
+            FamilyNode::Table(demand) => self.saturation.as_ref()?.is_empty(demand),
+            _ => false,
+        };
+        let id = FamilyId(self.entries.len());
         self.demands
-            .insert(instruction, Some(FamilyId(self.entries.len())));
+            .insert(instruction, DemandState::Ready { id, empty });
         self.entries.push(ClaimEntry {
             instruction,
             node,
             keys,
+            empty_from,
         });
         Some(())
     }
-}
 
-fn schedule(pending: &mut Vec<Work>, instruction: usize, rule: Rule) {
-    let (first, second) = rule.operands();
-    pending.push(Work::Assemble(instruction, rule));
-    if let Some(second) = second {
-        pending.push(Work::Demand(second));
+    fn schedule(&mut self, scope: Scope<'_>, instruction: usize, rule: Rule) {
+        let (mut first, mut second) = rule.operands();
+        let absorbs_empty = rule.absorbs_empty();
+        if let Some(other) = second {
+            if absorbs_empty
+                && (self.empty_family(other).is_some()
+                    || matches!(scope.input.instructions.get(other), Some(Instruction::Zero))
+                    || matches!(ground::seed(scope, other), Seed::Empty))
+            {
+                second = Some(first);
+                first = other;
+            }
+        }
+        self.pending.push(Work::Assemble(instruction, rule));
+        if let Some(second) = second {
+            self.pending.push(Work::NextOperand {
+                first,
+                second,
+                absorbs_empty,
+            });
+        }
+        self.pending.push(Work::Demand(first));
     }
-    pending.push(Work::Demand(first));
 }
 
 fn symbol(input: &Input, handle: usize) -> Option<usize> {

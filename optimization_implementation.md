@@ -34,7 +34,8 @@ remaining backend capabilities are tracked below.
   declarations, explicit constructor cases and default exclusions. Use the
   same decision in recursive table validation.
 - [x] Complete proven empty spans and tables without publishing an answer
-  slot, including through shared calls and converse.
+  slot. Use exact empty operands to close conjunctions and compositions,
+  including with recursive or unsupported siblings.
 - [ ] Extend incremental tabling to recursive symbolic families and reduce
   constraints on terms that contain variables.
 - [x] Resume demand discovery, indexed delivery and table export across
@@ -101,6 +102,9 @@ operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion. A
 false ground sort guard certifies an empty span even when its endpoints contain
 variables. Ground-symbol endpoints with accepted guards supply singleton pairs.
+When a conjunction or composition has a checked empty operand, the circuit
+uses that operand as the certificate for an empty result. The optimizer can
+skip the sibling demand.
 For recursive ground-symbol demands and finite joins with multiple separator
 keys, the native table scheduler processes new facts against consumer indexes
 and shares rows across demanded components. Each advance resumes the saved

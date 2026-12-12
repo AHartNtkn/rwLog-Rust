@@ -39,6 +39,7 @@ pub struct ClaimEntry {
     pub instruction: usize,
     pub node: FamilyNode,
     pub keys: ColumnKeys,
+    pub empty_from: Option<FamilyId>,
 }
 
 /// The final entry must cover the query. Links refer to earlier entries.
@@ -160,6 +161,22 @@ pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKey
     }
 }
 
+fn empty_operand(
+    claim: &FamilyClaim,
+    index: usize,
+    instruction: Option<&Instruction>,
+    child: FamilyId,
+) -> bool {
+    let (Some(&Instruction::And { left, right }) | Some(&Instruction::Seq { left, right })) =
+        instruction
+    else {
+        return false;
+    };
+    let entries = &claim.entries;
+    (covers(entries, index, child, left) || covers(entries, index, child, right))
+        && publication_size(claim, child) == 0
+}
+
 fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
     let input = scope.input;
     let entries = &claim.entries;
@@ -171,7 +188,10 @@ fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Clai
             None => false,
         },
         (FamilyNode::Empty, Some(&Instruction::Zero)) => true,
-        (FamilyNode::Empty, _) => matches!(ground::seed(scope, entry.instruction), Seed::Empty),
+        (FamilyNode::Empty, instruction) => match entry.empty_from {
+            Some(child) => empty_operand(claim, index, instruction, child),
+            None => matches!(ground::seed(scope, entry.instruction), Seed::Empty),
+        },
         (FamilyNode::Recurrence(claim), _) => recurrence::check(input, entry.instruction, claim),
         (FamilyNode::Pair { left, right }, _) => match ground::seed(scope, entry.instruction) {
             Seed::Pair(a, b) => left == a && right == b,

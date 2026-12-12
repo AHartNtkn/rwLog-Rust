@@ -226,7 +226,7 @@ private theorem entry_keys {entries : Slice family.ClaimEntry} {index : Nat} {en
     {spell : Nat → Sym} {snapshot : Option table.TableClaim} (found : entries.val[index]? = some entry)
     (verified : NodeKeys entries entry.node entry.keys) (prior : KeyedBefore spell snapshot entries index) :
     Keyed spell entry.keys (pairs spell snapshot entries.val index) := by
-  rcases entry with ⟨instruction, node, keys⟩
+  rcases entry with ⟨instruction, node, keys, evidence⟩
   rw [pairs, found]
   cases verified with
   | empty => simp [Keyed]
@@ -291,6 +291,79 @@ private theorem keyed_join {spell : Nat → Sym} {key : Usize} {a b : PRel}
     rw [← atKey]
     exact ⟨l, r⟩
 
+/-- A completed empty table or span needs no public answer slot. A shared
+body or its converse can reuse the same emptiness decision. -/
+theorem publication_size (spell : Nat → Sym) (claim : family.FamilyClaim) (id : Usize) :
+    ∃ size, family.publication_size claim id = .ok size ∧
+      (size = 1#usize ∨ (size = 0#usize ∧ pairs spell claim.table claim.entries.val id.val = ∅)) := by
+  have invEmpty : (∅ : PRel).inv = ∅ := rfl
+  generalize cursor : id.val = rank
+  induction rank using Nat.strong_induction_on generalizing id with
+  | h rank ih =>
+    unfold family.publication_size family.publication_size_loop
+    rw [loop.eq_1, ← cursor]
+    simp only [family.publication_size_loop.body, read_vec, bind_ok, TableScan.rows_eval]
+    cases found : claim.entries.val[id.val]? with
+    | none => exact ⟨1#usize, by simp, .inl rfl⟩
+    | some entry =>
+      dsimp only
+      cases node : entry.node with
+      | Empty =>
+        exact ⟨0#usize, by simp, .inr ⟨rfl, by simp only [pairs, found, node]⟩⟩
+      | Table demand =>
+        cases held : claim.table with
+        | none => exact ⟨1#usize, by simp, .inl rfl⟩
+        | some snapshot =>
+          cases selected : TableScan.selected snapshot demand with
+          | none => exact ⟨1#usize, by simp [selected], .inl rfl⟩
+          | some rows =>
+            by_cases empty : rows.val = []
+            · refine ⟨0#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inr ⟨rfl, ?_⟩⟩
+              simp only [pairs, found, node, TableCertificate.pairs, selected]
+              simp [TableCertificate.decodedRows, TableScan.Has, empty]
+            · exact ⟨1#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inl rfl⟩
+      | Alias child | Converse child =>
+        by_cases smaller : child < id
+        all_goals first
+        | have stopped : ¬ child < id := by assumption
+          exact ⟨1#usize, by simp [stopped], .inl rfl⟩
+        | have earlier : child.val < id.val := smaller
+          obtain ⟨size, observed, allowed⟩ := ih child.val (cursor ▸ earlier) child rfl
+          refine ⟨size, ?_, ?_⟩
+          · simpa only [smaller, ite_true, bind_ok, family.publication_size,
+              family.publication_size_loop, family.publication_size_loop.body, read_vec,
+              TableScan.rows_eval] using observed
+          · rcases allowed with one | ⟨zero, empty⟩
+            · exact .inl one
+            · refine .inr ⟨zero, ?_⟩
+              simp only [pairs, found, node, earlier, ite_true, empty]
+              all_goals exact invEmpty
+      | _ => exact ⟨1#usize, by simp, .inl rfl⟩
+
+private theorem checked_empty_operand {claim : family.FamilyClaim} {index child left right : Usize}
+    {instruction : source.Instruction}
+    (operator : instruction = .And left right ∨ instruction = .Seq left right)
+    (accepted : family.empty_operand claim index (some instruction) child = .ok true) :
+    (family.covers claim.entries.deref index child left = .ok true ∨
+      family.covers claim.entries.deref index child right = .ok true) ∧
+    family.publication_size claim child = .ok 0#usize := by
+  rcases operator with rfl | rfl <;> simp only [family.empty_operand] at accepted
+  all_goals
+    obtain ⟨first, onLeft, remaining⟩ := returnedBind accepted
+    cases first with
+    | true =>
+      obtain ⟨size, measured, compared⟩ := returnedBind remaining
+      have zero : size = 0#usize := by simpa using compared
+      exact ⟨.inl onLeft, zero ▸ measured⟩
+    | false =>
+      obtain ⟨second, onRight, checked⟩ := returnedBind remaining
+      cases second with
+      | false => simp at checked
+      | true =>
+        obtain ⟨size, measured, compared⟩ := returnedBind checked
+        have zero : size = 0#usize := by simpa using compared
+        exact ⟨.inr onRight, zero ▸ measured⟩
+
 private def AgreeBefore (tape : source.SourceTape) (raw : RawProgram) (spell : Nat → Sym)
     (snapshot : Option table.TableClaim) (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
   ∀ {prior entry expr}, prior < index → entries.val[prior]? = some entry →
@@ -299,15 +372,15 @@ private def AgreeBefore (tape : source.SourceTape) (raw : RawProgram) (spell : N
 private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym}
     {entries : Slice family.ClaimEntry} {claim : family.FamilyClaim} {index : Usize} {node : family.FamilyNode}
-    {instruction : Usize} {keys : family.ColumnKeys}
+    {instruction : Usize} {keys : family.ColumnKeys} {emptyFrom : Option Usize}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (entriesAt : claim.entries.deref = entries)
     (tableAt : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true)
-    (found : entries.val[index.val]? = some ⟨instruction, node, keys⟩)
+    (found : entries.val[index.val]? = some ⟨instruction, node, keys, emptyFrom⟩)
     (typed : ExprAt tape instruction expr)
-    (checked : family.source_valid scope claim index ⟨instruction, node, keys⟩ = .ok true)
+    (checked : family.source_valid scope claim index ⟨instruction, node, keys, emptyFrom⟩ = .ok true)
     (metadata : NodeKeys entries node keys) (known : KeyedBefore spell claim.table entries index.val)
     (prior : AgreeBefore tape raw spell claim.table entries index.val) :
     pairs spell claim.table entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
@@ -320,14 +393,50 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     exact ⟨before, prior before read (target ▸ atGoal)⟩
   cases node with
   | Empty =>
-    by_cases isZero : expr = .Zero
-    · simp [isZero, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
-    · have pruned : ground.seed scope instruction = .ok .Empty := by
-        cases typed <;> simp_all
-        all_goals
-          obtain ⟨candidate, tested, verified⟩ := returnedBind checked
-          cases candidate <;> simp_all
-      exact (GroundCertificate.empty_meaning groundAt typed pruned _).symm
+    cases evidence : emptyFrom with
+    | none =>
+      by_cases isZero : expr = .Zero
+      · simp [isZero, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
+      · have pruned : ground.seed scope instruction = .ok .Empty := by
+          cases typed <;> simp_all
+          all_goals
+            obtain ⟨candidate, tested, verified⟩ := returnedBind checked
+            cases candidate <;> simp_all
+        exact (GroundCertificate.empty_meaning groundAt typed pruned _).symm
+    | some witness =>
+      have emptyChild {goal : Usize} {body : RawExpr} (sourceBody : ExprAt tape goal body)
+          (covers : family.covers claim.entries.deref index witness goal = .ok true)
+          (size : family.publication_size claim witness = .ok 0#usize) :
+          (sourceProgram raw).pairs (sourceRel body) = ∅ := by
+        rw [entriesAt] at covers
+        obtain ⟨_, same⟩ := child sourceBody covers
+        obtain ⟨width, measured, valid⟩ := publication_size spell claim witness
+        obtain rfl := Result.ok_injective (measured.symm.trans size)
+        rcases valid with one | ⟨_, empty⟩
+        · scalar_tac
+        · rw [← same, ← entriesAt, Runtime.Term.deref_list]
+          exact empty
+      cases typed with
+      | zero => rfl
+      | and record _ _ lhs rhs =>
+        simp only [record, evidence] at checked
+        obtain ⟨which, empty⟩ := checked_empty_operand (.inl rfl) checked
+        change ∅ = (sourceProgram raw).pairs _ ∩ (sourceProgram raw).pairs _
+        rcases which with left | right
+        · rw [emptyChild lhs left empty, Set.empty_inter]
+        · rw [emptyChild rhs right empty, Set.inter_empty]
+      | seq record _ _ lhs rhs =>
+        simp only [record, evidence] at checked
+        obtain ⟨which, empty⟩ := checked_empty_operand (.inr rfl) checked
+        change ∅ = ((sourceProgram raw).pairs _).comp ((sourceProgram raw).pairs _)
+        rcases which with left | right
+        · rw [emptyChild lhs left empty]
+          ext point
+          simp [PRel.comp]
+        · rw [emptyChild rhs right empty]
+          ext point
+          simp [PRel.comp]
+      | _ => simp_all [family.empty_operand]
   | Pair fromId toId =>
     obtain ⟨candidate, tested, verified⟩ := returnedBind checked
     cases candidate with
@@ -529,54 +638,5 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
       have circuit := run (by intro other seen; cases Option.some.inj (held.symm.trans seen); exact checked)
         (by simpa using rest)
       simpa only [held] using circuit
-
-/-- A completed empty table or span needs no public answer slot. A shared
-body or its converse can reuse the same emptiness decision. -/
-theorem publication_size (spell : Nat → Sym) (claim : family.FamilyClaim) (id : Usize) :
-    ∃ size, family.publication_size claim id = .ok size ∧
-      (size = 1#usize ∨ (size = 0#usize ∧ pairs spell claim.table claim.entries.val id.val = ∅)) := by
-  have invEmpty : (∅ : PRel).inv = ∅ := rfl
-  generalize cursor : id.val = rank
-  induction rank using Nat.strong_induction_on generalizing id with
-  | h rank ih =>
-    unfold family.publication_size family.publication_size_loop
-    rw [loop.eq_1, ← cursor]
-    simp only [family.publication_size_loop.body, read_vec, bind_ok, TableScan.rows_eval]
-    cases found : claim.entries.val[id.val]? with
-    | none => exact ⟨1#usize, by simp, .inl rfl⟩
-    | some entry =>
-      dsimp only
-      cases node : entry.node with
-      | Empty =>
-        exact ⟨0#usize, by simp, .inr ⟨rfl, by simp only [pairs, found, node]⟩⟩
-      | Table demand =>
-        cases held : claim.table with
-        | none => exact ⟨1#usize, by simp, .inl rfl⟩
-        | some snapshot =>
-          cases selected : TableScan.selected snapshot demand with
-          | none => exact ⟨1#usize, by simp [selected], .inl rfl⟩
-          | some rows =>
-            by_cases empty : rows.val = []
-            · refine ⟨0#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inr ⟨rfl, ?_⟩⟩
-              simp only [pairs, found, node, TableCertificate.pairs, selected]
-              simp [TableCertificate.decodedRows, TableScan.Has, empty]
-            · exact ⟨1#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inl rfl⟩
-      | Alias child | Converse child =>
-        by_cases smaller : child < id
-        all_goals first
-        | have stopped : ¬ child < id := by assumption
-          exact ⟨1#usize, by simp [stopped], .inl rfl⟩
-        | have earlier : child.val < id.val := smaller
-          obtain ⟨size, observed, allowed⟩ := ih child.val (cursor ▸ earlier) child rfl
-          refine ⟨size, ?_, ?_⟩
-          · simpa only [smaller, ite_true, bind_ok, family.publication_size,
-              family.publication_size_loop, family.publication_size_loop.body, read_vec,
-              TableScan.rows_eval] using observed
-          · rcases allowed with one | ⟨zero, empty⟩
-            · exact .inl one
-            · refine .inr ⟨zero, ?_⟩
-              simp only [pairs, found, node, earlier, ite_true, empty]
-              all_goals exact invEmpty
-      | _ => exact ⟨1#usize, by simp, .inl rfl⟩
 
 end RwLogVerified.FamilyCertificate

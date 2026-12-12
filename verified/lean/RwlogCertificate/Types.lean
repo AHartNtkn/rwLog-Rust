@@ -524,12 +524,13 @@ inductive family.FamilyNode where
   family.FamilyNode
 
 /-- [rwlog_certificate::family::ClaimEntry]
-    Source: 'certificate/src/family.rs', lines 38:0-42:1
+    Source: 'certificate/src/family.rs', lines 38:0-43:1
     Visibility: public -/
 structure family.ClaimEntry where
   instruction : Std.Usize
   node : family.FamilyNode
   keys : family.ColumnKeys
+  empty_from : Option family.FamilyId
 
 /-- [rwlog_certificate::table::Row]
     Source: 'certificate/src/table.rs', lines 23:0-26:1
@@ -563,7 +564,7 @@ structure table.TableClaim where
   demands : alloc.vec.Vec (Option (alloc.vec.Vec table.Row))
 
 /-- [rwlog_certificate::family::FamilyClaim]
-    Source: 'certificate/src/family.rs', lines 45:0-48:1
+    Source: 'certificate/src/family.rs', lines 46:0-49:1
     Visibility: public -/
 structure family.FamilyClaim where
   entries : alloc.vec.Vec family.ClaimEntry

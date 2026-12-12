@@ -87,6 +87,13 @@ impl Saturation {
         matches!(self.demands.get(id), Some(Some(_)))
     }
 
+    pub(crate) fn is_empty(&self, id: usize) -> bool {
+        self.demands
+            .get(id)
+            .and_then(Option::as_ref)
+            .is_some_and(|table| table.facts.is_empty())
+    }
+
     fn insert(&mut self, demand: usize, pair: Pair, reason: Reason) -> Option<()> {
         let table = self.demands.get_mut(demand)?.as_mut()?;
         let std::collections::btree_map::Entry::Vacant(slot) = table.facts.entry(pair) else {
