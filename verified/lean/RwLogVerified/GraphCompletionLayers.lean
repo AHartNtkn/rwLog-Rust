@@ -953,6 +953,117 @@ structure DescribedStateAt (original : List Instruction) (order : GraphLowering.
   empty : At term M nodes open_calls.EMPTY (fun _ => False)
   hole : ∀ handle, state.hole = some handle → At term M nodes handle (fun _ => True)
 
+/-- The native cursor remembers the most recent complete layer in
+`previous`. That exact root slot supplies the retained certificate. -/
+def RetainedLayerAt.of_previous
+    (original : alloc.vec.Vec Instruction) (root retained : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph)
+    (P : Program) (q : Rel) (compiled : (GraphProgramDriver.decodePlan original root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder original.val) (source : SourceTape term raw original.val)
+    (M : Interp) {live : DecodedPlan} (liveSource : live.SourceAt P q)
+    (rootAt : root.val = live.root) {nodes : List Instruction} (reads : GraphLowering.DecodesTape live term nodes)
+    {cursor : open_calls.CompletionLayers} {depth : Nat} {split : open_calls.Split}
+    (described : DescribedStateAt original.val order term raw M depth nodes cursor)
+    (previous : cursor.previous.val[root.val]? = some split)
+    (address : split.without_calls = retained) :
+    RetainedLayerAt live M retained root := by
+  refine ⟨P, q, original, roots, term, raw, compiled, order, source, depth - 1,
+    liveSource, rootAt, nodes, reads, ?_⟩
+  have positive : depth ≠ 0 := by
+    rintro rfl
+    have empty : cursor.previous.val = [] := List.length_eq_zero_iff.mp (by simpa using described.olderSize)
+    simp [empty] at previous
+  have actual := described.previous root.val split previous
+  rw [ite_eq_right positive] at actual
+  exact address ▸ actual.withoutCalls
+theorem retained_instruction_spec (cursor : open_calls.CompletionLayers) (instruction : Usize) :
+    open_calls.CompletionLayers.retained_instruction cursor instruction ⦃ retained =>
+      retained = (cursor.previous.val[instruction.val]?).map open_calls.Split.without_calls ⦄ := by
+  unfold open_calls.CompletionLayers.retained_instruction
+  dsimp only
+  split
+  · have inside : instruction.val < cursor.previous.val.length := by scalar_tac
+    step with alloc.vec.Vec.index_usize_spec cursor.previous instruction inside as ⟨found, stored⟩
+    have selected : cursor.previous.val[instruction.val]? = some found :=
+      List.getElem?_eq_some_iff.mpr ⟨inside, stored.symm⟩
+    rw [selected]
+    rfl
+  · have outside : cursor.previous.val.length ≤ instruction.val := by scalar_tac
+    simp [List.getElem?_eq_none_iff.mpr outside, WP.spec_ok]
+
+
+private theorem same_binding_spec (left right : Option (Usize × Usize)) :
+    demand.same_binding left right ⦃ same => same = true ↔ left = right ⦄ := by
+  cases left <;> cases right <;> try simp [demand.same_binding, WP.spec_ok]
+  case some.some left right =>
+    obtain ⟨leftSlot, leftTerm⟩ := left
+    obtain ⟨rightSlot, rightTerm⟩ := right
+    by_cases slots : leftSlot = rightSlot <;> simp [slots, WP.spec_ok]
+
+private theorem key_equality_spec (left right : demand.GroundKey) :
+    demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq left right ⦃ same => same = true ↔ left = right ⦄ := by
+  obtain ⟨leftFirst, leftSecond⟩ := left
+  obtain ⟨rightFirst, rightSecond⟩ := right
+  unfold demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
+  refine WP.spec_bind (same_binding_spec leftFirst rightFirst) ?_
+  intro same first
+  cases same with
+  | false =>
+    have distinct : leftFirst ≠ rightFirst := fun equal => Bool.noConfusion (first.mpr equal)
+    simp [distinct, WP.spec_ok]
+  | true =>
+    have equal : leftFirst = rightFirst := first.mp rfl
+    exact WP.spec_mono (same_binding_spec leftSecond rightSecond) (fun _ known => by simpa [equal] using known)
+
+/-- The executable gate accepts precisely the saved retained instruction
+under the root's ground key. -/
+theorem accepts_copy_spec (cursor : open_calls.CompletionLayers) (root source : activation.Demand) :
+    open_calls.CompletionLayers.accepts_copy cursor root source ⦃ accepted =>
+      accepted = true ↔ source.key = root.key ∧
+        (cursor.previous.val[root.instruction.val]?).map open_calls.Split.without_calls = some source.instruction ⦄ := by
+  unfold open_calls.CompletionLayers.accepts_copy
+  refine WP.spec_bind (retained_instruction_spec cursor root.instruction) ?_
+  intro retained lookup
+  cases retained with
+  | none => simp [← lookup, WP.spec_ok]
+  | some instruction =>
+    by_cases same : instruction = source.instruction
+    · simp only [same]
+      exact WP.spec_mono (key_equality_spec source.key root.key) (fun _ checked => by simpa [← lookup, same] using checked)
+    · simp [same, ← lookup, WP.spec_ok]
+
+/-- The live compiler cursor is described at the original program root
+and on the same tape used by the evaluator. -/
+structure LiveLayerAt (live : DecodedPlan) (M : Interp) (root : Usize)
+    (nodes : List Instruction) (cursor : open_calls.CompletionLayers) where
+  program : Program
+  query : Rel
+  original : alloc.vec.Vec Instruction
+  roots : GraphSpanDriver.Roots
+  term : Usize → Pat
+  raw : Nat → Graph
+  compiled : (GraphProgramDriver.decodePlan original root roots term program.sorts).SourceAt program query
+  order : GraphLowering.Postorder original.val
+  source : SourceTape term raw original.val
+  depth : Nat
+  liveSource : live.SourceAt program query
+  rootAt : root.val = live.root
+  reads : GraphLowering.DecodesTape live term nodes
+  described : DescribedStateAt original.val order term raw M depth nodes cursor
+
+/-- The checked native retained address supplies the layer certificate
+at the physical source demand. -/
+theorem LiveLayerAt.retained {live : DecodedPlan} {M : Interp} {root retained : Usize}
+    {nodes : List Instruction} {cursor : open_calls.CompletionLayers}
+    (layer : LiveLayerAt live M root nodes cursor)
+    (found : (cursor.previous.val[root.val]?).map open_calls.Split.without_calls = some retained) :
+    Nonempty (RetainedLayerAt live M retained root) := by
+  obtain ⟨split, stored, address⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨RetainedLayerAt.of_previous layer.original root retained layer.roots layer.term layer.raw
+    layer.program layer.query layer.compiled layer.order layer.source M layer.liveSource layer.rootAt
+    layer.reads layer.described stored address⟩
+
+
 /-- The actual step preserves the described layer invariant and, on a
 completed probe, leaves the builder ready for the next depth. -/
 theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec Instruction)

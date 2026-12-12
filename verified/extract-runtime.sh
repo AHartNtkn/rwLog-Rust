@@ -110,7 +110,7 @@ for kernel in "${kernels[@]}"; do
       lowering::span_slots lowering::emit_span lowering::compile_term demand::GroundKey::cells demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
-      open_calls::build open_calls::CompletionLayers::step open_calls::finish_layer open_calls::lift_split \
+      open_calls::build open_calls::CompletionLayers::step open_calls::CompletionLayers::accepts_copy open_calls::finish_layer open_calls::lift_split \
       cut_scope::link cut_scope::prepare_ports \
       activation::activation_at activation::prepare activation::install activation::service_activation \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;

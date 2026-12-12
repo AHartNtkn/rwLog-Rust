@@ -42,6 +42,15 @@ def ReturnedAt {Value : Type} (phase : S → Option RootPhase) (invalid : Error)
       | some _ =>
         ∃ value, ret next = .ok value ∧ result = .Ok value ∧ phase after = some next ∧ unchanged stepped after
 
+/-- A checked copy uses the query root's key and the retained
+instruction stored by the native completion cursor. -/
+def RetainedCopyAt {Table : Type} (layers : Option LayerInput) (tables : List Table)
+    (demandOf : Table → rwlog_graph.activation.Demand) (root source : Usize) : Prop :=
+  ∃ layer rootEntry sourceEntry, layers = some layer ∧
+    tables[root.val]? = some rootEntry ∧ tables[source.val]? = some sourceEntry ∧
+    rwlog_graph.open_calls.CompletionLayers.accepts_copy layer.cursor (demandOf rootEntry) (demandOf sourceEntry) =
+      .ok true
+
 /-- Physical readouts of the controller and its Engine callbacks. Graph
 extension and phase assignment preserve the agenda. A retained-row read
 uses the same table slots that back the query's ordinary row delivery. -/
@@ -56,18 +65,23 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
   phase : S → Option RootPhase
   tape : S → Tape
   layerInput : S → Option LayerInput
+  subscription : RuntimeSubscription.Readout service pending first allocated rows storage rwlog_graph.activation.Demand
   build : ∀ before result after, service.dispatched before .BuildCompletion result after →
     match phase before, root before with
     | some current, some root => ReturnedAt phase invalid (fun _ => .ok checked)
         (fun stepped after => StableFields service pending first allocated rows stepped after ∧ tape after = tape stepped)
         (completion.build_root host before root current invalid) result after
     | _, _ => result = .Err invalid ∧ after = before
-  copy : ∀ before root result after, service.dispatched before (.CopyCompletion root) result after →
-    match phase before with
-    | some current => ReturnedAt phase invalid (fun _ => .ok checked)
+  copy : ∀ before target result after, service.dispatched before (.CopyCompletion target) result after →
+    (result = .Err invalid ∧ after = before) ∨
+    ∃ current, root before = some target ∧ phase before = some current ∧
+      (match current with
+      | .Copy source _ _ => RetainedCopyAt (layerInput before) (subscription.tables before).val
+          subscription.demandOf target source
+      | _ => True) ∧
+      ReturnedAt phase invalid (fun _ => .ok checked)
         (fun stepped after => StableFields service pending first allocated rows stepped after ∧ tape after = tape stepped)
-        (completion.copy_root host before root current invalid) result after
-    | none => result = .Err invalid ∧ after = before
+        (completion.copy_root host before target current invalid) result after
   observe : ∀ before table result after, service.closure.observeRoot before table result after →
     if root before = some table then
       match phase before with
@@ -89,7 +103,6 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
         | some step => match step.progress with
           | .Working => .Ok none
           | .Ready probe => .Ok (some (probe.with_call, probe.without_calls)) ⦄
-  subscription : RuntimeSubscription.Readout service pending first allocated rows storage rwlog_graph.activation.Demand
   invalidPlan : Error
   watchError : delivery.DeliveryError → Error
   watch : ∀ before root instruction, host.watch before root instruction ⦃ out =>
@@ -400,16 +413,26 @@ private theorem Readout.copy_frame_spec (readout : Readout storage first allocat
 
 private theorem Readout.copy_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
-    (dispatched : service.dispatched before (.CopyCompletion root) result after) :
-    readout.PublicationFrame (readout.copyPermit before root (readout.phase before)) before after := by
-  have ran := readout.copy _ _ _ _ dispatched
-  cases current : readout.phase before with
-  | none =>
-    rw [current] at ran
-    exact ran.2.symm ▸ readout.publication_refl before
-  | some phase =>
-    rw [current] at ran
-    exact readout.returned_publication_frame (readout.copy_frame_spec before root phase) ran
+    {permits : Usize → Row → Prop}
+    (dispatched : service.dispatched before (.CopyCompletion root) result after)
+    (retained : ∀ source index limit table row,
+      readout.phase before = some (.Copy source index limit) → index.val < limit.val →
+      (readout.subscription.tables before).val[source.val]? = some table →
+      (readout.subscription.rowsOf table)[index.val]? = some row →
+      readout.root before = some root →
+      RetainedCopyAt (readout.layerInput before) (readout.subscription.tables before).val
+        readout.subscription.demandOf root source → permits root row) :
+    readout.PublicationFrame permits before after := by
+  rcases readout.copy _ _ _ _ dispatched with ⟨_, rfl⟩ | ⟨phase, rooted, selectedPhase, admitted, ran⟩
+  · exact readout.publication_refl _
+  · have checked := readout.returned_publication_frame (readout.copy_frame_spec before root phase) ran
+    refine ⟨checked.1, checked.2.mono ?_⟩
+    intro target row allowed
+    cases phase <;> simp only [Readout.copyPermit] at allowed
+    case Copy source index limit =>
+      obtain ⟨rfl, inside, exactRow⟩ := allowed
+      obtain ⟨table, stored, selected⟩ := Option.bind_eq_some_iff.mp exactRow
+      exact retained source index limit table row selectedPhase inside stored selected rooted admitted
 
 /-- Copy dispatch publishes the selected retained row and may enqueue the
 next copy. A failed resume keeps the publication ticket already admitted. -/
@@ -417,16 +440,16 @@ theorem Readout.copy_steps (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     Frame service pending first allocated rows before after :=
-  (readout.copy_framed_steps dispatched).1.1
+  (readout.copy_framed_steps (permits := fun _ _ => True) dispatched (by intros; trivial)).1.1
 
 theorem Readout.copy_tape_prefix (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     (readout.tape before).val <+: (readout.tape after).val :=
-  (readout.copy_framed_steps dispatched).1.2
+  (readout.copy_framed_steps (permits := fun _ _ => True) dispatched (by intros; trivial)).1.2
 
-/-- Every Publish appended by this dispatch comes from its installed Copy
-source and row index, even if scheduling the continuation fails. -/
+/-- Every Publish appended by this dispatch comes from the checked root
+and retained source, even if scheduling the continuation fails. -/
 theorem Readout.copy_publications (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     {permits : Usize → Row → Prop}
@@ -434,18 +457,12 @@ theorem Readout.copy_publications (readout : Readout storage first allocated row
     (retained : ∀ source index limit table row,
       readout.phase before = some (.Copy source index limit) → index.val < limit.val →
       (readout.subscription.tables before).val[source.val]? = some table →
-      (readout.subscription.rowsOf table)[index.val]? = some row → permits root row) :
-    PublishDelta (pending before) (pending after) permits := by
-  apply (readout.copy_framed_steps dispatched).2.mono
-  intro target row allowed
-  cases current : readout.phase before with
-  | none => simp [Readout.copyPermit, current] at allowed
-  | some phase =>
-    cases phase <;> simp only [Readout.copyPermit, current] at allowed
-    case Copy source index limit =>
-      obtain ⟨rfl, inside, exactRow⟩ := allowed
-      obtain ⟨table, stored, selected⟩ := Option.bind_eq_some_iff.mp exactRow
-      exact retained source index limit table row current inside stored selected
+      (readout.subscription.rowsOf table)[index.val]? = some row →
+      readout.root before = some root →
+      RetainedCopyAt (readout.layerInput before) (readout.subscription.tables before).val
+        readout.subscription.demandOf root source → permits root row) :
+    PublishDelta (pending before) (pending after) permits :=
+  (readout.copy_framed_steps dispatched retained).2
 
 private theorem Readout.observe_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}

@@ -33,7 +33,10 @@ def Produced (readout : PumpReadout pump service pending first allocated rows we
   | .CopyCompletion root => table = root ∧ ∃ source index limit entry,
     readout.rootDispatch.phase state = some (.Copy source index limit) ∧ index.val < limit.val ∧
     (readout.rootDispatch.subscription.tables state).val[source.val]? = some entry ∧
-    (readout.rootDispatch.subscription.rowsOf entry)[index.val]? = some row
+    (readout.rootDispatch.subscription.rowsOf entry)[index.val]? = some row ∧
+    readout.rootDispatch.root state = some root ∧
+    RuntimeRootDispatch.RetainedCopyAt (readout.rootDispatch.layerInput state)
+      (readout.rootDispatch.subscription.tables state).val readout.rootDispatch.subscription.demandOf root source
   | _ => False
 
 def Reused (pending : List (queue.Ticketed Work)) (table : Usize) (row : Row) : Prop :=
@@ -133,10 +136,10 @@ theorem step_publications
         (by simpa only [work, Produced] using born)
     | CopyCompletion root =>
       apply readout.rootDispatch.copy_publications (work ▸ actual)
-      intro source index limit table row phase inside stored retained
+      intro source index limit table row phase inside stored retained rooted checked
       apply born
       rw [work]
-      exact ⟨rfl, source, index, limit, table, phase, inside, stored, retained⟩
+      exact ⟨rfl, source, index, limit, table, phase, inside, stored, retained, rooted, checked⟩
     | Publish target held =>
       refine (readout.publicationAgenda.dispatch_with_publications (work ▸ actual)).2.mono ?_
       rintro table row ⟨sameTable, sameRow⟩

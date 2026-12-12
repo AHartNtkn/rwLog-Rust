@@ -739,14 +739,13 @@ structure PublicationSources
     pump.offer before = .ok (.Ready (.Consume source reader), running) →
     RuntimeForwardRegistry.forwardTarget ((readout.consume.read.readers running source).val[reader.val]?.map
       delivery.Reader.route) = RuntimeForwardRegistry.route readout.rootDispatch before source reader
-  copyWatch : ∀ before running (target source index limit : Usize) (sourceTable targetTable : TableRead),
+  copyLayers : ∀ before running (target : Usize) (input : RuntimeRootDispatch.LayerInput) (entry : TableRead),
     wellFormed before → pump.offer before = .ok (.Ready (.CopyCompletion target), running) →
-    readout.rootDispatch.phase running = some (.Copy source index limit) →
-    (registryTables readout.rootDispatch before)[source.val]? = some sourceTable →
-    (registryTables readout.rootDispatch before)[target.val]? = some targetTable →
-    sourceTable.demand.key = targetTable.demand.key ∧
-    Nonempty (GraphCompletionLayers.RetainedLayerAt (plan before) sorts.interp
-      sourceTable.demand.instruction targetTable.demand.instruction)
+    readout.rootDispatch.root running = some target →
+    readout.rootDispatch.layerInput running = some input →
+    (registryTables readout.rootDispatch before)[target.val]? = some entry →
+    Nonempty (GraphCompletionLayers.LiveLayerAt (plan before) sorts.interp entry.demand.instruction
+      (readout.rootDispatch.tape running).val input.cursor)
   unitRow : ∀ before running key row, wellFormed before → readout.activation.unitRow running key row →
     ∃ (Space : Type) (native : rwlog_answers.assemble.Reserve Space),
       Reserves native ∧ rwlog_answers.assemble.restriction native key.first key.second = .ok (.Ok row) ∧
@@ -937,15 +936,30 @@ theorem PublicationSources.supported
         obtain rfl := (Option.some.inj targetDemand).symm
         exact retained source entry stored member (.choice choice)
     case CopyCompletion owner =>
-      obtain ⟨same, source, index, limit, native, phase, _, stored, selected⟩ := origin
+      obtain ⟨same, source, index, limit, native, _, _, stored, selected, rooted, admitted⟩ := origin
       subst owner
+      obtain ⟨input, rootEntry, sourceEntry, cursor, rootStored, sourceStored, checked⟩ := admitted
+      have namedSource := Option.some.inj (sourceStored.symm.trans stored)
+      subst sourceEntry
+      have certified := GraphCompletionLayers.accepts_copy_spec input.cursor
+        (readout.rootDispatch.subscription.demandOf rootEntry) (readout.rootDispatch.subscription.demandOf native)
+      rw [checked, WP.spec_ok] at certified
+      obtain ⟨sameKey, retainedAt⟩ := certified.mp rfl
       let entry : TableRead :=
         ⟨readout.rootDispatch.subscription.demandOf native, readout.rootDispatch.subscription.rowsOf native⟩
       have sourceAt : (registryTables readout.rootDispatch before)[source.val]? = some entry := by
         rw [← frame]
         simp [registryTables, List.getElem?_map, stored, entry]
-      obtain ⟨sameKey, ⟨layer⟩⟩ := sources.copyWatch before running target source index limit entry old
-        ready offered phase sourceAt oldAt
+      have exactRoot : (registryTables readout.rootDispatch before)[target.val]? = some
+          ⟨readout.rootDispatch.subscription.demandOf rootEntry,
+            readout.rootDispatch.subscription.rowsOf rootEntry⟩ := by
+        rw [← frame]
+        simp [registryTables, List.getElem?_map, rootStored]
+      have rootDemand : old.demand = readout.rootDispatch.subscription.demandOf rootEntry :=
+        congrArg TableRead.demand (Option.some.inj (oldAt.symm.trans exactRoot))
+      rw [← rootDemand] at sameKey retainedAt
+      obtain ⟨described⟩ := sources.copyLayers before running target input old ready offered rooted cursor oldAt
+      obtain ⟨layer⟩ := described.retained retainedAt
       exact retained source entry sourceAt (List.mem_of_getElem? selected)
         (.replay (congrArg (decodeBindings identify) sameKey) (layer.backing (demandOf identify old).key))
   refine ⟨current, currentAt, payload.1, ?_⟩

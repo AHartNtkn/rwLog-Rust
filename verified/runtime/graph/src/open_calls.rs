@@ -1,6 +1,6 @@
 //! Finite graph cuts used to refute branches dependent on unresolved calls.
 
-use crate::{cut_scope::Ports, Instruction};
+use crate::{activation::Demand, cut_scope::Ports, Instruction};
 
 const EMPTY: usize = crate::lowering::EMPTY;
 
@@ -218,6 +218,25 @@ pub struct CompletionLayers {
     current: Vec<Split>,
     source_has_call: Vec<bool>,
     hole: Option<usize>,
+}
+
+impl CompletionLayers {
+    /// Read the retained instruction from the most recent complete layer.
+    fn retained_instruction(&self, original: usize) -> Option<usize> {
+        if original < self.previous.len() {
+            Some(self.previous[original].without_calls)
+        } else {
+            None
+        }
+    }
+
+    /// A copy uses the retained instruction under the original ground key.
+    pub fn accepts_copy(&self, root: Demand, source: Demand) -> bool {
+        match self.retained_instruction(root.instruction) {
+            Some(retained) => retained == source.instruction && source.key == root.key,
+            None => false,
+        }
+    }
 }
 
 pub enum LayerProgress {

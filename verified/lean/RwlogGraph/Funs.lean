@@ -42,7 +42,7 @@ def activation.read_slots
   else ok none
 
 /-- [rwlog_graph::demand::contains_slot]: loop body 0:
-    Source: 'graph/src/demand.rs', lines 249:4-256:1 -/
+    Source: 'graph/src/demand.rs', lines 273:4-280:1 -/
 @[rust_loop_body]
 def demand.contains_slot_loop.body
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
@@ -59,7 +59,7 @@ def demand.contains_slot_loop.body
   else ok (done false)
 
 /-- [rwlog_graph::demand::contains_slot]: loop 0:
-    Source: 'graph/src/demand.rs', lines 249:4-256:1 -/
+    Source: 'graph/src/demand.rs', lines 273:4-280:1 -/
 @[rust_loop]
 def demand.contains_slot_loop
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize)
@@ -71,7 +71,7 @@ def demand.contains_slot_loop
     index
 
 /-- [rwlog_graph::demand::contains_slot]:
-    Source: 'graph/src/demand.rs', lines 247:0-256:1 -/
+    Source: 'graph/src/demand.rs', lines 271:0-280:1 -/
 @[reducible]
 def demand.contains_slot
   (slots : Array Std.Usize 3#usize) (count : Std.Usize) (slot : Std.Usize) :
@@ -80,7 +80,7 @@ def demand.contains_slot
   demand.contains_slot_loop slots count slot 0#usize
 
 /-- [rwlog_graph::demand::keep_fact]:
-    Source: 'graph/src/demand.rs', lines 258:0-272:1 -/
+    Source: 'graph/src/demand.rs', lines 282:0-296:1 -/
 def demand.keep_fact
   (slots : demand.Slots) (cell : Option (Std.Usize × Std.Usize)) :
   Result (Option (Std.Usize × Std.Usize))
@@ -101,7 +101,7 @@ def demand.keep_fact
     | demand.Slots.Unknown => ok cell
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::compact]:
-    Source: 'graph/src/demand.rs', lines 55:4-63:5 -/
+    Source: 'graph/src/demand.rs', lines 79:4-87:5 -/
 def demand.GroundKey.compact
   (first : Option (Std.Usize × Std.Usize))
   (second : Option (Std.Usize × Std.Usize)) :
@@ -112,7 +112,7 @@ def demand.GroundKey.compact
   | some _ => ok { first, second }
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::filter_facts]:
-    Source: 'graph/src/demand.rs', lines 242:4-244:5 -/
+    Source: 'graph/src/demand.rs', lines 266:4-268:5 -/
 def demand.Slots.filter_facts
   (self : demand.Slots) (key : demand.GroundKey) :
   Result demand.GroundKey
@@ -122,13 +122,13 @@ def demand.Slots.filter_facts
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::one]:
-    Source: 'graph/src/demand.rs', lines 48:4-53:5 -/
+    Source: 'graph/src/demand.rs', lines 72:4-77:5 -/
 def demand.GroundKey.one
   (slot : Std.Usize) (term : Std.Usize) : Result demand.GroundKey := do
   ok { first := (some (slot, term)), second := none }
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::get]:
-    Source: 'graph/src/demand.rs', lines 34:4-46:5 -/
+    Source: 'graph/src/demand.rs', lines 58:4-70:5 -/
 def demand.GroundKey.get
   (self : demand.GroundKey) (slot : Std.Usize) :
   Result (Option Std.Usize)
@@ -156,7 +156,7 @@ def demand.GroundKey.get
         else ok none
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::add]:
-    Source: 'graph/src/demand.rs', lines 65:4-84:5 -/
+    Source: 'graph/src/demand.rs', lines 89:4-108:5 -/
 def demand.GroundKey.add
   (self : demand.GroundKey) (fact : Option (Std.Usize × Std.Usize)) :
   Result (Option demand.GroundKey)
@@ -184,7 +184,7 @@ def demand.GroundKey.add
                       else ok none
 
 /-- [rwlog_graph::demand::narrow]:
-    Source: 'graph/src/demand.rs', lines 126:0-131:1
+    Source: 'graph/src/demand.rs', lines 150:0-155:1
     Visibility: public -/
 def demand.narrow
   (key : demand.GroundKey) (facts : demand.GroundKey) :
@@ -237,7 +237,7 @@ def plan.read_summary
   Slice.index_usize facts pc
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::EMPTY]
-    Source: 'graph/src/demand.rs', lines 16:4-19:6 -/
+    Source: 'graph/src/demand.rs', lines 40:4-43:6 -/
 @[global_simps, irreducible]
 def demand.GroundKey.EMPTY : demand.GroundKey :=
   { first := none, second := none }
@@ -293,7 +293,7 @@ def plan.activation_from
   plan.permits_activation o key
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::at_port]:
-    Source: 'graph/src/demand.rs', lines 116:4-121:5 -/
+    Source: 'graph/src/demand.rs', lines 140:4-145:5 -/
 def demand.GroundKey.at_port
   (self : demand.GroundKey) (slot : Std.Usize) (port : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -304,7 +304,7 @@ def demand.GroundKey.at_port
   | some term => ok (some (port, term))
 
 /-- [rwlog_graph::demand::into_call]:
-    Source: 'graph/src/demand.rs', lines 157:0-159:1
+    Source: 'graph/src/demand.rs', lines 181:0-183:1
     Visibility: public -/
 def demand.into_call
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
@@ -315,7 +315,7 @@ def demand.into_call
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shifted]:
-    Source: 'graph/src/demand.rs', lines 96:4-104:5 -/
+    Source: 'graph/src/demand.rs', lines 120:4-128:5 -/
 def demand.GroundKey.shifted
   (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
   Result (Option (Option (Std.Usize × Std.Usize)))
@@ -330,7 +330,7 @@ def demand.GroundKey.shifted
     | some outer => ok (some (some (outer, term)))
 
 /-- [rwlog_graph::demand::into_hidden_body]:
-    Source: 'graph/src/demand.rs', lines 138:0-146:1
+    Source: 'graph/src/demand.rs', lines 162:0-170:1
     Visibility: public -/
 def demand.into_hidden_body
   (key : demand.GroundKey) (count : Std.Usize) :
@@ -1569,7 +1569,7 @@ def constructors.read_instruction
   Slice.index_usize instructions index
 
 /-- [rwlog_graph::demand::out_of_call]:
-    Source: 'graph/src/demand.rs', lines 161:0-168:1 -/
+    Source: 'graph/src/demand.rs', lines 185:0-192:1 -/
 def demand.out_of_call
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -1579,7 +1579,7 @@ def demand.out_of_call
   demand.GroundKey.add { first, second := none } o
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::unshifted]:
-    Source: 'graph/src/demand.rs', lines 106:4-114:5 -/
+    Source: 'graph/src/demand.rs', lines 130:4-138:5 -/
 def demand.GroundKey.unshifted
   (cell : Option (Std.Usize × Std.Usize)) (count : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -1594,7 +1594,7 @@ def demand.GroundKey.unshifted
     | some outer => ok (some (outer, term))
 
 /-- [rwlog_graph::demand::out_of_hidden_body]:
-    Source: 'graph/src/demand.rs', lines 149:0-154:1 -/
+    Source: 'graph/src/demand.rs', lines 173:0-178:1 -/
 def demand.out_of_hidden_body
   (key : demand.GroundKey) (count : Std.Usize) : Result demand.GroundKey := do
   let o ← demand.GroundKey.unshifted key.first count
@@ -1602,7 +1602,7 @@ def demand.out_of_hidden_body
   demand.GroundKey.compact o o1
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::shared_at]:
-    Source: 'graph/src/demand.rs', lines 86:4-94:5 -/
+    Source: 'graph/src/demand.rs', lines 110:4-118:5 -/
 def demand.GroundKey.shared_at
   (self : demand.GroundKey) (cell : Option (Std.Usize × Std.Usize)) :
   Result (Option (Std.Usize × Std.Usize))
@@ -1619,7 +1619,7 @@ def demand.GroundKey.shared_at
                        else ok none
 
 /-- [rwlog_graph::demand::common]:
-    Source: 'graph/src/demand.rs', lines 133:0-135:1 -/
+    Source: 'graph/src/demand.rs', lines 157:0-159:1 -/
 def demand.common
   (key : demand.GroundKey) (other : demand.GroundKey) :
   Result demand.GroundKey
@@ -2039,8 +2039,39 @@ def cut_scope.prepare_ports
   cut_scope.prepare_ports_loop interningNodeIndexInst nodes ids widths source
     ports 0#usize
 
+/-- [rwlog_graph::demand::same_binding]:
+    Source: 'graph/src/demand.rs', lines 16:0-24:1 -/
+def demand.same_binding
+  (left : Option (Std.Usize × Std.Usize))
+  (right : Option (Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  match left with
+  | none => match right with
+            | none => ok true
+            | some _ => ok false
+  | some p =>
+    match right with
+    | none => ok false
+    | some p1 =>
+      let (left_slot, left_term) := p
+      let (right_slot, right_term) := p1
+      if left_slot = right_slot
+      then ok (left_term = right_term)
+      else ok false
+
+/-- [rwlog_graph::demand::{impl core::cmp::PartialEq<rwlog_graph::demand::GroundKey> for rwlog_graph::demand::GroundKey}::eq]:
+    Source: 'graph/src/demand.rs', lines 27:4-29:5
+    Visibility: public -/
+def demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq
+  (self : demand.GroundKey) (other : demand.GroundKey) : Result Bool := do
+  let b ← demand.same_binding self.first other.first
+  if b
+  then demand.same_binding self.second other.second
+  else ok false
+
 /-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
-    Source: 'graph/src/demand.rs', lines 25:4-27:5
+    Source: 'graph/src/demand.rs', lines 49:4-51:5
     Visibility: public -/
 def demand.GroundKey.cells
   (self : demand.GroundKey) :
@@ -2050,20 +2081,20 @@ def demand.GroundKey.cells
   ok (self.first, self.second)
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::EMPTY]
-    Source: 'graph/src/demand.rs', lines 178:4-181:6 -/
+    Source: 'graph/src/demand.rs', lines 202:4-205:6 -/
 @[global_simps, irreducible]
 def demand.Slots.EMPTY : demand.Slots :=
   let a := Array.repeat 3#usize 0#usize
   demand.Slots.Known a 0#usize
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::one]:
-    Source: 'graph/src/demand.rs', lines 183:4-188:5 -/
+    Source: 'graph/src/demand.rs', lines 207:4-212:5 -/
 def demand.Slots.one (slot : Std.Usize) : Result demand.Slots := do
   ok (demand.Slots.Known (Array.make 3#usize [ slot, 0#usize, 0#usize ])
     1#usize)
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::is_ground]:
-    Source: 'graph/src/demand.rs', lines 190:4-192:5 -/
+    Source: 'graph/src/demand.rs', lines 214:4-216:5 -/
 def demand.Slots.is_ground (self : demand.Slots) : Result Bool := do
   match self with
   | demand.Slots.Known _ i => match i.val with
@@ -2072,7 +2103,7 @@ def demand.Slots.is_ground (self : demand.Slots) : Result Bool := do
   | demand.Slots.Unknown => ok false
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]: loop body 0:
-    Source: 'graph/src/demand.rs', lines 210:8-222:5 -/
+    Source: 'graph/src/demand.rs', lines 234:8-246:5 -/
 @[rust_loop_body]
 def demand.Slots.union_loop.body
   (added : Array Std.Usize 3#usize) (used : Std.Usize)
@@ -2100,7 +2131,7 @@ def demand.Slots.union_loop.body
   else ok (done (demand.Slots.Known slots count))
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]: loop 0:
-    Source: 'graph/src/demand.rs', lines 210:8-222:5 -/
+    Source: 'graph/src/demand.rs', lines 234:8-246:5 -/
 @[rust_loop]
 def demand.Slots.union_loop
   (slots : Array Std.Usize 3#usize) (count : Std.Usize)
@@ -2113,7 +2144,7 @@ def demand.Slots.union_loop
     (slots, count, index)
 
 /-- [rwlog_graph::demand::{rwlog_graph::demand::Slots}::union]:
-    Source: 'graph/src/demand.rs', lines 194:4-222:5 -/
+    Source: 'graph/src/demand.rs', lines 218:4-246:5 -/
 def demand.Slots.union
   (self : demand.Slots) (other : demand.Slots) : Result demand.Slots := do
   match self with
@@ -2494,8 +2525,41 @@ def open_calls.build
     ok (some builder1.cut)
   else ok none
 
+/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::retained_instruction]:
+    Source: 'graph/src/open_calls.rs', lines 225:4-231:5 -/
+def open_calls.CompletionLayers.retained_instruction
+  (self : open_calls.CompletionLayers) (original : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := alloc.vec.Vec.len self.previous
+  if original < i
+  then
+    let s ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        open_calls.Split) self.previous original
+    ok (some s.without_calls)
+  else ok none
+
+/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::accepts_copy]:
+    Source: 'graph/src/open_calls.rs', lines 234:4-239:5
+    Visibility: public -/
+def open_calls.CompletionLayers.accepts_copy
+  (self : open_calls.CompletionLayers) (root : activation.Demand)
+  (source : activation.Demand) :
+  Result Bool
+  := do
+  let o ←
+    open_calls.CompletionLayers.retained_instruction self root.instruction
+  match o with
+  | none => ok false
+  | some retained =>
+    if retained = source.instruction
+    then
+      demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq source.key root.key
+    else ok false
+
 /-- [rwlog_graph::open_calls::finish_layer]:
-    Source: 'graph/src/open_calls.rs', lines 233:0-245:1 -/
+    Source: 'graph/src/open_calls.rs', lines 252:0-264:1 -/
 def open_calls.finish_layer
   (current : alloc.vec.Vec open_calls.Split)
   (previous : alloc.vec.Vec open_calls.Split) (root : Std.Usize) :
@@ -2512,7 +2576,7 @@ def open_calls.finish_layer
     current1, previous1)
 
 /-- [rwlog_graph::open_calls::source_has_call]:
-    Source: 'graph/src/open_calls.rs', lines 247:0-256:1 -/
+    Source: 'graph/src/open_calls.rs', lines 266:0-275:1 -/
 def open_calls.source_has_call
   (instruction : plan.Instruction) (earlier : Slice Bool) : Result Bool := do
   match instruction with
@@ -2534,7 +2598,7 @@ def open_calls.source_has_call
   | plan.Instruction.Hide _ body => Slice.index_usize earlier body
 
 /-- [rwlog_graph::open_calls::lift_variant]:
-    Source: 'graph/src/open_calls.rs', lines 258:0-263:1 -/
+    Source: 'graph/src/open_calls.rs', lines 277:0-282:1 -/
 def open_calls.lift_variant
   (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
   (body : Std.Usize) :
@@ -2545,7 +2609,7 @@ def open_calls.lift_variant
   else cut_scope.Ports.link ports nodes body
 
 /-- [rwlog_graph::open_calls::lift_split]:
-    Source: 'graph/src/open_calls.rs', lines 265:0-282:1 -/
+    Source: 'graph/src/open_calls.rs', lines 284:0-301:1 -/
 def open_calls.lift_split
   (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
   (previous : open_calls.Split) :
@@ -2568,7 +2632,7 @@ def open_calls.lift_split
     ok ({ all, without_calls, with_call }, nodes3)
 
 /-- [rwlog_graph::open_calls::read_ports]:
-    Source: 'graph/src/open_calls.rs', lines 284:0-286:1 -/
+    Source: 'graph/src/open_calls.rs', lines 303:0-305:1 -/
 def open_calls.read_ports
   (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize) :
   Result (Option cut_scope.Ports)
@@ -2576,7 +2640,7 @@ def open_calls.read_ports
   Slice.index_usize source_ports index
 
 /-- [rwlog_graph::open_calls::unfold_target]:
-    Source: 'graph/src/open_calls.rs', lines 288:0-296:1 -/
+    Source: 'graph/src/open_calls.rs', lines 307:0-315:1 -/
 def open_calls.unfold_target
   (instruction : plan.Instruction) (initial : Bool) :
   Result (Option Std.Usize)
@@ -2610,7 +2674,7 @@ def plan.Instruction.Insts.CoreCloneClone : core.clone.Clone plan.Instruction
 }
 
 /-- [rwlog_graph::open_calls::cut_structural]:
-    Source: 'graph/src/open_calls.rs', lines 298:0-316:1 -/
+    Source: 'graph/src/open_calls.rs', lines 317:0-335:1 -/
 def open_calls.cut_structural
   (nodes : alloc.vec.Vec plan.Instruction) (current : Slice open_calls.Split)
   (index : Std.Usize) (instruction : plan.Instruction) (hole : Std.Usize) :
@@ -2636,7 +2700,7 @@ def open_calls.cut_structural
   ok ((split, builder.cut.join_origins), nodes1)
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::cut_instruction]:
-    Source: 'graph/src/open_calls.rs', lines 319:4-350:5 -/
+    Source: 'graph/src/open_calls.rs', lines 338:4-369:5 -/
 def open_calls.CompletionLayers.cut_instruction
   (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
   (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize)
@@ -2673,7 +2737,7 @@ def open_calls.CompletionLayers.cut_instruction
       alloc.vec.Vec.new (Std.Usize × Std.Usize)), nodes)
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step]:
-    Source: 'graph/src/open_calls.rs', lines 355:4-387:5 -/
+    Source: 'graph/src/open_calls.rs', lines 374:4-406:5 -/
 def open_calls.CompletionLayers.step
   (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
   (source_ports : Slice (Option cut_scope.Ports)) (root : Std.Usize) :

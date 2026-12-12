@@ -1,15 +1,39 @@
 //! Compact normalized conjunctions of exact ground slot equalities.
 
 use rwlog_term::TermId;
+use std::hash::{Hash, Hasher};
 
 type Binding = (usize, TermId);
 
 /// A small demand interface. Kept in increasing slot order, with no repeated
 /// coordinates. The arena supplies canonical ground term handles.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct GroundKey {
     first: Option<Binding>,
     second: Option<Binding>,
+}
+
+fn same_binding(left: Option<Binding>, right: Option<Binding>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some((left_slot, left_term)), Some((right_slot, right_term))) => {
+            left_slot == right_slot && left_term == right_term
+        }
+        _ => false,
+    }
+}
+
+impl PartialEq for GroundKey {
+    fn eq(&self, other: &Self) -> bool {
+        same_binding(self.first, other.first) && same_binding(self.second, other.second)
+    }
+}
+
+impl Hash for GroundKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.first.hash(state);
+        self.second.hash(state);
+    }
 }
 
 impl GroundKey {

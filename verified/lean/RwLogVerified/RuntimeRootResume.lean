@@ -162,13 +162,9 @@ theorem Readout.copy_no_resumes (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     NoResume (pending before) (pending after) := by
-  have ran := readout.copy _ _ _ _ dispatched
-  cases phase : readout.phase before with
-  | none =>
-    rw [phase] at ran
-    exact .stable (congrArg pending ran.2)
-  | some current =>
-    rw [phase] at ran
+  rcases readout.copy _ _ _ _ dispatched with ⟨_, rfl⟩ | ⟨current, _, _, _, ran⟩
+  · exact .stable rfl
+  ·
     let frame := fun a b => NoResume (pending a) (pending b)
     let controller := readout.resume_frames
     have frames : RuntimeRootCompletion.Frames readout.host frame :=

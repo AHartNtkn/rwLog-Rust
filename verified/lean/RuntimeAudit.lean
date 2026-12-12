@@ -1095,6 +1095,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.copy_no_resumes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.copy_no_resumes
 
+/-- info: 'RwLogVerified.GraphCompletionLayers.accepts_copy_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.accepts_copy_spec
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.LiveLayerAt.retained' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.LiveLayerAt.retained
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 

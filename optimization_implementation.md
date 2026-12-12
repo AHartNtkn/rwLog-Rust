@@ -409,9 +409,12 @@ registration results, including a registration that survives failure
 of a later callback. An ordinary subscription appends exactly the
 reader in its successful receipt. A probe preserves all Forward slots,
 even if its close notice fails. Forwarding uses the resulting reader
-origin and the retained row it selects. Copying
-uses the installed retained layer and the root's key, with the compiled
-layer proof supplying source support. The solve and reduction proofs
+origin and the retained row it selects. Before copying, Rust checks
+the physical root and compares the source demand against the retained
+instruction in the current completion cursor and the root's ground key.
+The extracted check verifies that equality and address lookup in Lean.
+The report obtains source support for the copied row from the same
+compiler cursor and checked addresses. The solve and reduction proofs
 interpret the actual returned row from the captured job input.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
@@ -421,5 +424,6 @@ The report theorem still requires physical host projections, including
 reader frames outside native registration and queue frames for handlers
 that do not check closure. The local probe readout must identify the
 compiler's recorded split. The theorem takes provenance for readers
-and resumes present on entry, retained watches, queued solver inputs,
-captured reduction invariants, and source coverage at root seal.
+and resumes present on entry, the live completion cursor's compiler
+invariant, queued solver inputs, captured reduction invariants, and
+source coverage at root seal.

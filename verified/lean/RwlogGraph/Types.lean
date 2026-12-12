@@ -41,7 +41,7 @@ inductive rwlog_term.view.Node where
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
 /-- [rwlog_graph::demand::GroundKey]
-    Source: 'graph/src/demand.rs', lines 10:0-13:1
+    Source: 'graph/src/demand.rs', lines 11:0-14:1
     Visibility: public -/
 structure demand.GroundKey where
   first : Option (Std.Usize × Std.Usize)
@@ -108,7 +108,7 @@ inductive plan.Instruction where
 | Hide : Std.Usize → Std.Usize → plan.Instruction
 
 /-- [rwlog_graph::demand::Slots]
-    Source: 'graph/src/demand.rs', lines 172:0-175:1 -/
+    Source: 'graph/src/demand.rs', lines 196:0-199:1 -/
 @[discriminant isize]
 inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
@@ -368,7 +368,7 @@ structure open_calls.CompletionLayers where
   hole : Option Std.Usize
 
 /-- [rwlog_graph::open_calls::LayerProgress]
-    Source: 'graph/src/open_calls.rs', lines 223:0-226:1
+    Source: 'graph/src/open_calls.rs', lines 242:0-245:1
     Visibility: public -/
 @[discriminant isize]
 inductive open_calls.LayerProgress where
@@ -376,7 +376,7 @@ inductive open_calls.LayerProgress where
 | Ready : open_calls.CompletionProbe → open_calls.LayerProgress
 
 /-- [rwlog_graph::open_calls::LayerStep]
-    Source: 'graph/src/open_calls.rs', lines 228:0-231:1 -/
+    Source: 'graph/src/open_calls.rs', lines 247:0-250:1 -/
 structure open_calls.LayerStep where
   progress : open_calls.LayerProgress
   joins : alloc.vec.Vec (Std.Usize × Std.Usize)

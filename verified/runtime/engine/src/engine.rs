@@ -1527,11 +1527,26 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
     }
 
     fn copy_completion(&mut self, root: usize) -> Result<StepEffect, EngineError> {
-        let phase = self
-            .completion
-            .as_ref()
-            .ok_or(EngineError::InvalidTask)?
-            .phase;
+        if self.root != Some(root) {
+            return Err(EngineError::InvalidTask);
+        }
+        let search = self.completion.as_ref().ok_or(EngineError::InvalidTask)?;
+        let phase = search.phase;
+        if let RootPhase::Copy { source, .. } = phase {
+            let root_demand = self
+                .tables
+                .get(root)
+                .ok_or(EngineError::InvalidTask)?
+                .demand;
+            let source_demand = self
+                .tables
+                .get(source)
+                .ok_or(EngineError::InvalidTask)?
+                .demand;
+            if !search.layers.accepts_copy(root_demand, source_demand) {
+                return Err(EngineError::InvalidTask);
+            }
+        }
         let next = copy_root(self, root, phase, EngineError::InvalidTask)?;
         self.set_completion_phase(next)?;
         Ok(StepEffect::CheckedCompletion)
@@ -1574,6 +1589,31 @@ mod tests {
             .enumerate()
             .all(|(index, step)| step.ticket == index as u64));
         steps
+    }
+
+    #[test]
+    fn copy_requires_a_retained_instruction_from_the_compiled_layer() {
+        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let root = engine.root.unwrap();
+        engine.completion = Some(CompletionSearch {
+            layers: CompletionLayers::default(),
+            phase: RootPhase::Copy {
+                source: root,
+                next: 0,
+                limit: 0,
+            },
+        });
+        let before = engine.next_ticket;
+
+        assert!(matches!(
+            producer::Service::copy_completion(&mut engine, root),
+            Err(EngineError::InvalidTask)
+        ));
+        assert_eq!(engine.next_ticket, before);
+        assert!(matches!(
+            engine.completion.unwrap().phase,
+            RootPhase::Copy { source, next: 0, limit: 0 } if source == root
+        ));
     }
 
     #[test]
