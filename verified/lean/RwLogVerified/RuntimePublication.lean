@@ -1,6 +1,7 @@
 import RwLog.Runtime.ScopedPublication
 import RwLogAnswers.ScopeAssembly
 import RwLogVerified.RuntimeActivation
+import RwLogVerified.RuntimeConsume
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimePublicationKey
@@ -143,18 +144,17 @@ theorem publish_leaf_rows_spec {Row Work Queue : Type}
     (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
     (readers : Usize) (row : Row) (debt : Outstanding) (target : Usize) (storage : Queue) (issued : U64)
     (edges : Edge → Option Usize) (keyOf : Row → List publication.KeyCell)
-    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
+    (ordered : Ordered edges leaves.val.length) (_root : 0 < leaves.val.length)
     (indexed : RowsIndexed edges keyOf leaves.val rows.val)
     (walk : Walk edges 0#usize (keyOf row) path) :
     publication.publish_leaf construct fifo closed leaves path rows readers row debt target storage issued
       ⦃ out => ∀ event, out.1 = .Ok event →
         ∃ record : delivery.Committed, record.publication = event ∧
           CommitRows keyOf rows.val out.2.2.1.val row (.Ok record) ⦄ := by
-  have inside : path.val < leaves.val.length := walk.in_bounds ordered (by simpa using root)
   apply WP.spec_mono (RuntimeDeliveryInvariant.publish_leaf_service_spec construct project constructs
-    fifo view law closed leaves path rows readers row debt target storage issued inside)
+    fifo view law closed leaves path rows readers row debt target storage issued)
   intro out receipt event returned
-  obtain ⟨before, after, record, read, written, committed, same, _, _⟩ := receipt.2.2 event returned
+  obtain ⟨before, after, record, read, written, committed, same, _, _⟩ := receipt.1.2.2 event returned
   exact ⟨record, same, (indexed_write edges keyOf leaves out.2.1 path rows out.2.2.1 readers row debt
     ordered indexed walk (.Ok record) before after read written committed).2⟩
 
@@ -278,7 +278,7 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
     (readers : Vec (delivery.Reader Route)) (candidate : Row) (debt : Outstanding)
     (source : Usize) (pending : Queue) (ticket : U64)
-    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
+    (ordered : Ordered edges leaves.val.length) (_root : 0 < leaves.val.length)
     (indexed : RowsIndexed edges keyOf leaves.val rows.val)
     (walk : Walk edges 0#usize (keyOf candidate) path)
     (sameDenotation : ∀ first second, keyOf first = keyOf second →
@@ -298,13 +298,12 @@ theorem publish_row_operation {Route Row Work Queue : Type}
         Healthy (snapshot out.2.2.1.val.length readers.val source.val
           ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ∧
         ∀ σ, ObservesRows decode out.2.2.1.val σ ↔ before target σ ∨ operation σ ⦄ := by
-  have inside : path.val < leaves.val.length := walk.in_bounds ordered (by simpa using root)
   have service := publish_leaf_service_spec construct project constructs queueLaw view law closed leaves path rows
-    readers.len candidate debt source pending ticket inside
+    readers.len candidate debt source pending ticket
   have readersSafe := publish_leaf_healthy construct project constructs queueLaw view law closed leaves path rows
-    readers candidate debt source pending ticket inside other healthy exactBefore
+    readers candidate debt source pending ticket other healthy exactBefore
   refine WP.spec_mono (WP.spec_and service readersSafe) ?_
-  rintro ⟨result, installed, finalRows, updated, queued, issued⟩ ⟨run, preserved⟩
+  rintro ⟨result, installed, finalRows, updated, queued, issued⟩ ⟨⟨run, _⟩, preserved⟩
   constructor
   · intro demand σ seen
     rcases seen with ⟨rfl, row, member, meaning⟩ | ⟨_, prior⟩
@@ -599,6 +598,135 @@ theorem PublicationReadout.serviced {State Job Reduce Key Effect Error Queue : T
         obtain ⟨row, member, holds⟩ := covers
         have framed := readout.closeRows _ _ _ closed
         exact retained σ ⟨row, framed.subset ((readout.retireRows _ _ _ _ installed).symm ▸ member), holds⟩
+
+section PublicationAgenda
+
+open RuntimeRelay (AgendaStep)
+open RuntimeProducer (workOwner)
+open RuntimeConsume (StorageAt rowWork)
+
+variable {S Job Reduce Key Effect Error : Type}
+variable {service : RuntimeProducer.ServiceView S (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key) Effect Error}
+variable {pending : S → List (queue.Ticketed (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key))}
+variable {construct : delivery.DeliveryWork (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key)}
+variable {storage : StorageAt service pending}
+variable {readout : PublicationReadout service pending construct storage.fifo}
+variable {first allocated : S → U64} {rootRows : S → List rwlog_answers.Answer}
+
+/-- Physical queue, table-cell, and root-buffer projections for the
+publication host's three callbacks. A missing table returns before
+calling the admission or commit kernel. -/
+structure PublicationAgendaReadout (storage : StorageAt service pending)
+    (readout : PublicationReadout service pending construct storage.fifo)
+    (first allocated : S → U64) (rootRows : S → List rwlog_answers.Answer) where
+  root : Usize
+  readRoot : ∀ state, rootRows state = (readout.rows state root).val
+  wake : ∀ table readers, construct.wake table 0#usize readers ⦃ work => work = .Wake table 0#usize readers ⦄
+  dispatchError : ∀ before table held error after,
+    service.dispatched before (.Publish table held) (.Err error) after →
+    publication.service_publication readout.host before table held = .ok (.Err error, after)
+  advance : ∀ before table path phase row result after,
+    readout.events.advance before table path phase row result after →
+    first after = first before ∧ allocated after = allocated before ∧ pending after = pending before ∧
+      rootRows after = rootRows before ∧ ∀ target, rowWork service after target = rowWork service before target
+  resume : ∀ before table held result after, readout.events.resume before table held result after →
+    storage.ResumeAt first allocated rootRows before after table (.Publish table held)
+  commit : ∀ before table path row result after, readout.events.commit before table path row result after →
+    first after = first before ∧ (∀ target, rowWork service after target = rowWork service before target) ∧
+      (root ≠ table → rootRows after = rootRows before) ∧
+      ((match result with | .Err _ => after = before | .Ok _ => False) ∨
+        ∃ closed readers outcome nextLeaves,
+          publication.publish_leaf construct storage.fifo closed (readout.leaves before table) path (readout.rows before table)
+            readers row (storage.debt before) table (storage.storage before) (allocated before) =
+            .ok (outcome, nextLeaves, readout.rows after table, storage.debt after, storage.storage after, allocated after))
+
+private theorem PublicationAgendaReadout.commit_agenda
+    (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
+    {before after : S} {table path : Usize} {row : rwlog_answers.Answer}
+    {result : core.result.Result delivery.Publication Error} (committed : readout.events.commit before table path row result after) :
+    AgendaStep pending first allocated (rowWork service) before after ∧ rootRows before <+: rootRows after := by
+  obtain ⟨sameFirst, sameCounts, otherRows, failedLookup | ⟨closed, readers, outcome, leaves, called⟩⟩ :=
+    agenda.commit _ _ _ _ _ _ committed
+  · cases result with
+    | Err error =>
+      subst after
+      exact ⟨.stable rfl rfl rfl (fun _ => rfl), List.prefix_rfl⟩
+    | Ok done => contradiction
+  have leaf := publish_leaf_service_spec construct readout.project readout.constructLaws storage.fifo storage.entries
+    storage.fifoLaw closed (readout.leaves before table) path (readout.rows before table) readers row (storage.debt before)
+    table (storage.storage before) (allocated before)
+  rw [called, WP.spec_ok] at leaf
+  refine ⟨?_, ?_⟩
+  · have unchanged : ∀ (keep : storage.entries (storage.storage after) = storage.entries (storage.storage before) ∧
+          allocated after = allocated before), AgendaStep pending first allocated (rowWork service) before after :=
+        fun keep => .stable sameFirst keep.2 (by simpa only [storage.aligned] using keep.1) sameCounts
+    have queue := leaf.2
+    change RuntimeDeliveryInvariant.LeafAgendaAt construct table storage.entries (storage.storage before)
+      (allocated before) outcome (storage.storage after) (allocated after) at queue
+    cases outcome with
+    | Err error => exact unchanged queue
+    | Ok publication =>
+      cases publication with
+      | Duplicate => exact unchanged queue
+      | Appended _ limit =>
+        by_cases readers : 0 < limit.val
+        · have ⟨wake, constructed, pendingEq, next⟩ := (show ∃ wake, construct.wake table 0#usize limit = .ok wake ∧
+              storage.entries (storage.storage after) = storage.entries (storage.storage before) ++ [⟨allocated before, wake⟩] ∧
+              (allocated after).val = (allocated before).val + 1 from by
+                simpa only [RuntimeDeliveryInvariant.LeafAgendaAt, ite_eq_left readers] using queue)
+          have named := agenda.wake table limit
+          rw [constructed, WP.spec_ok] at named
+          subst wake
+          exact .enqueue (.Wake table 0#usize limit) sameFirst next
+            (by simpa only [storage.aligned] using pendingEq) (fun target => by simp [workOwner, sameCounts target])
+        · exact unchanged (by simpa only [RuntimeDeliveryInvariant.LeafAgendaAt, ite_eq_right readers] using queue)
+  · by_cases target : agenda.root = table
+    · rw [agenda.readRoot before, agenda.readRoot after, target]
+      rcases leaf.1.1 with same | appended
+      · rw [same]
+      · exact ⟨[row], appended.symm⟩
+    · rw [otherRows target]
+
+/-- A Publish dispatch keeps the old FIFO tickets and retained root rows.
+Its agenda effects are the raw key frame followed by either the exact
+owned resume or the guarded leaf's optional unowned wake. -/
+theorem PublicationAgendaReadout.dispatch_agenda
+    (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
+    {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
+    {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
+    Relation.ReflTransGen (AgendaStep pending first allocated (rowWork service)) before after ∧
+      rootRows before <+: rootRows after := by
+  have complete : ∃ outcome, publication.service_publication readout.host before table held = .ok (outcome, after) := by
+    cases result with
+    | Err error => exact ⟨.Err error, agenda.dispatchError _ _ _ _ _ dispatched⟩
+    | Ok effect =>
+      obtain ⟨progress, called⟩ := readout.dispatch _ _ _ _ _ dispatched
+      exact ⟨.Ok progress, called⟩
+  obtain ⟨outcome, called⟩ := complete
+  have handled := service_publication_spec readout.host readout.events readout.hostLaws before table held
+  rw [called, WP.spec_ok] at handled
+  obtain ⟨advance, stepped, read, routed⟩ := handled
+  obtain ⟨sameFirst, sameAllocated, sameQueue, sameRows, sameCounts⟩ := agenda.advance _ _ _ _ _ _ _ read
+  have keyFrame : AgendaStep pending first allocated (rowWork service) before stepped :=
+    .stable sameFirst sameAllocated sameQueue sameCounts
+  cases advance with
+  | Err error =>
+    obtain ⟨_, rfl⟩ := routed
+    exact ⟨Relation.ReflTransGen.single keyFrame, by rw [sameRows]⟩
+  | Ok next =>
+    cases next with
+    | some cursor =>
+      obtain ⟨path, phase⟩ := cursor
+      obtain ⟨result, resumed, _⟩ := routed
+      obtain ⟨trace, retained⟩ := storage.resumed (task := .Publish table {held with path, phase}) rfl
+        (agenda.resume _ _ _ _ _ resumed)
+      exact ⟨(Relation.ReflTransGen.single keyFrame).trans trace, by rw [retained, sameRows]⟩
+    | none =>
+      obtain ⟨result, committed, _⟩ := routed
+      obtain ⟨frame, retained⟩ := agenda.commit_agenda committed
+      exact ⟨(Relation.ReflTransGen.single keyFrame).tail frame, sameRows ▸ retained⟩
+
+end PublicationAgenda
 
 /-- The live publication ticket carries a fixed candidate and a mutable
 trie cursor. Each nonterminal dispatch queues that candidate again. -/

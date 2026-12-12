@@ -68,7 +68,7 @@ inductive candidates.Wanted where
 | Matching : Std.Usize → Std.Usize → candidates.Wanted
 
 /-- [rwlog_agenda::JoinStep]
-    Source: 'agenda/src/lib.rs', lines 33:0-37:1
+    Source: 'agenda/src/lib.rs', lines 34:0-38:1
     Visibility: public -/
 structure JoinStep where
   left_seen : Std.Usize
@@ -252,7 +252,7 @@ structure completion.RootCompletion (Self : Type _) (Error : Type _) where
     Self)
 
 /-- [rwlog_agenda::CursorStep]
-    Source: 'agenda/src/lib.rs', lines 13:0-17:1
+    Source: 'agenda/src/lib.rs', lines 14:0-18:1
     Visibility: public -/
 structure CursorStep where
   row : Std.Usize
@@ -260,7 +260,7 @@ structure CursorStep where
   more : Bool
 
 /-- [rwlog_agenda::Lifecycle]
-    Source: 'agenda/src/lib.rs', lines 113:0-118:1
+    Source: 'agenda/src/lib.rs', lines 114:0-119:1
     Visibility: public -/
 @[discriminant isize]
 inductive Lifecycle where
@@ -270,7 +270,7 @@ inductive Lifecycle where
 | Unscheduled : Lifecycle
 
 /-- [rwlog_agenda::Outstanding]
-    Source: 'agenda/src/lib.rs', lines 82:0-89:1
+    Source: 'agenda/src/lib.rs', lines 83:0-90:1
     Visibility: public -/
 structure Outstanding where
   activations : Std.Usize
@@ -453,7 +453,7 @@ structure delivery.Committed where
   publication : delivery.Publication
 
 /-- [rwlog_agenda::producer::Work]
-    Source: 'agenda/src/producer.rs', lines 12:0-57:1
+    Source: 'agenda/src/producer.rs', lines 13:0-58:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
@@ -495,7 +495,7 @@ structure registry.ActivateWork (Self : Type _) where
   activate : Std.Usize → Result Self
 
 /-- [rwlog_agenda::producer::Producer]
-    Source: 'agenda/src/producer.rs', lines 107:0-111:1
+    Source: 'agenda/src/producer.rs', lines 108:0-112:1
     Visibility: public -/
 structure producer.Producer where
   closed : Bool
@@ -503,7 +503,7 @@ structure producer.Producer where
   mark : Std.U64
 
 /-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 114:0-117:1
+    Source: 'agenda/src/producer.rs', lines 115:0-118:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.ProducerError where
@@ -552,6 +552,13 @@ structure publication.RowPublication (Row : Type _) where
   path : Std.Usize
   phase : publication.PublishPhase
 
+/-- [rwlog_agenda::reduction::ReductionJob]
+    Source: 'agenda/src/reduction.rs', lines 3:0-6:1
+    Visibility: public -/
+structure reduction.ReductionJob (State : Type _) where
+  id : Std.U64
+  state : State
+
 /-- Trait declaration: [rwlog_agenda::registry::TableReaders]
     Source: 'agenda/src/registry.rs', lines 94:0-98:1
     Visibility: public -/
@@ -572,7 +579,7 @@ structure registry.Registration where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 335:0-354:1
+    Source: 'agenda/src/producer.rs', lines 362:0-381:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where
@@ -670,6 +677,35 @@ structure queue.Pump (Self : Type _) (Work : Type _) (Effect : Type _) (Error :
   offer : Self → Result ((queue.Offer Work) × Self)
   run : Self → Work → Result ((core.result.Result Effect Error) × Self)
   fail : Self → Error → Result (Effect × Self)
+
+/-- [rwlog_agenda::reduction::ReductionStep]
+    Source: 'agenda/src/reduction.rs', lines 8:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reduction.ReductionStep (State : Type _) (Row : Type _) where
+| Pending : State → reduction.ReductionStep State Row
+| Ready : Option Row → reduction.ReductionStep State Row
+
+/-- [rwlog_agenda::reduction::ReductionServiceProgress]
+    Source: 'agenda/src/reduction.rs', lines 13:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reduction.ReductionServiceProgress where
+| Pending : reduction.ReductionServiceProgress
+| Ready : Bool → reduction.ReductionServiceProgress
+
+/-- Trait declaration: [rwlog_agenda::reduction::ReductionHost]
+    Source: 'agenda/src/reduction.rs', lines 18:0-23:1
+    Visibility: public -/
+structure reduction.ReductionHost (Self : Type _) (State : Type _) (Row :
+  Type _) (Error : Type _) where
+  step_reduction : Self → State → Result ((core.result.Result
+    (reduction.ReductionStep State Row) Error) × Self)
+  resume_reduction : Self → Std.Usize → reduction.ReductionJob State →
+    Result ((core.result.Result Unit Error) × Self)
+  retire_reduction : Self → Result ((core.result.Result Unit Error) × Self)
+  publish_reduced : Self → Std.Usize → Row → Result ((core.result.Result
+    Unit Error) × Self)
 
 /-- Trait declaration: [rwlog_agenda::registry::TableRows]
     Source: 'agenda/src/registry.rs', lines 100:0-102:1

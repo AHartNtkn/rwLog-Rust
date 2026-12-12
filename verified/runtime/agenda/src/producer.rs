@@ -5,6 +5,7 @@ use crate::completion::{check_table, note_row_work, ComponentProbe, TableClosure
 use crate::delivery::{Consumer, DeliveryError, DeliveryWork};
 use crate::publication::{PublishPhase, RowPublication};
 use crate::queue::{schedule, Fifo, Ticketed};
+use crate::reduction::ReductionJob;
 use crate::registry::{self, ActivateWork, DemandMap, Registration, TableEntry, TableReaders};
 use crate::Outstanding;
 
@@ -259,6 +260,32 @@ where
         Work::Publish { node, state },
         owner,
         &mut outstanding.publications,
+        storage,
+        probe,
+        ticket,
+    )
+}
+
+/// Admit the first constraint-reduction ticket for a row.
+pub fn start_reduction<Job, Publish, State, Key, Queue>(
+    node: usize,
+    state: State,
+    owner: Option<&mut Producer>,
+    outstanding: &mut Outstanding,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    ticket: &mut u64,
+) -> Result<(), ProducerError>
+where
+    Queue: Fifo<Ticketed<Work<Job, Publish, ReductionJob<State>, Key>>>,
+{
+    start_owned(
+        Work::Reduce {
+            node,
+            state: ReductionJob { id: *ticket, state },
+        },
+        owner,
+        &mut outstanding.reductions,
         storage,
         probe,
         ticket,

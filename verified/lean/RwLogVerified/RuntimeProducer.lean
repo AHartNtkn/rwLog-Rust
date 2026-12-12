@@ -162,6 +162,30 @@ theorem start_kernel_spec {Job Publish Reduce Key Queue : Type}
     cases done
     exact ⟨admitted.2.1, admitted.2.2, admitted.1⟩
 
+/-- A constraint reduction is charged together with its first ticket. -/
+theorem start_reduction_spec {Job Publish State Key Queue : Type}
+    (native : queue.Fifo Queue (queue.Ticketed (producer.Work Job Publish (reduction.ReductionJob State) Key)))
+    (view : Queue → List (queue.Ticketed (producer.Work Job Publish (reduction.ReductionJob State) Key)))
+    (laws : RuntimeQueue.FifoAt native view) (target : Usize) (state : State)
+    (owner : Option producer.Producer) (outstanding : Outstanding) (storage : Queue)
+    (probe : Option completion.ComponentProbe) (ticket : U64) :
+    producer.start_reduction native target state owner outstanding storage probe ticket
+      ⦃ (result, nextOwner, debt, after, nextProbe, next) =>
+        match result with
+        | .Err _ => nextOwner = owner ∧ debt = outstanding ∧ view after = view storage ∧ nextProbe = probe ∧ next = ticket
+        | .Ok () =>
+          debt = { outstanding with reductions := debt.reductions } ∧ debt.reductions.val = outstanding.reductions.val + 1 ∧
+          AdmissionAt (view storage) ticket (.Reduce target ⟨ticket, state⟩)
+            owner probe (.Ok ()) (view after) nextProbe next nextOwner ∧ owner.isSome ⦄ := by
+  unfold producer.start_reduction
+  step with start_owned_spec native view laws (.Reduce target ⟨ticket, state⟩)
+    owner outstanding.reductions storage probe ticket as ⟨result, nextOwner, debt, after, nextProbe, next, admitted⟩
+  cases result with
+  | Err _ => exact ⟨admitted.1, by rw [admitted.2.1], admitted.2.2⟩
+  | Ok done =>
+    cases done
+    exact ⟨admitted.2.1, admitted.2.2, admitted.1⟩
+
 /-- A watch on a closed source admits its unowned check on the shared
 agenda. An open source has no immediate notification. -/
 theorem notify_closed_source_spec {Job Publish Reduce Key Queue : Type}

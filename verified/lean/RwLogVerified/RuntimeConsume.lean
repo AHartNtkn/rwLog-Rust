@@ -52,7 +52,23 @@ abbrev Frame (service : ServiceView S (Work Job Row Reduce Key) Effect Error)
     (rows : S → List Row) (before after : S) : Prop :=
   Relation.ReflTransGen (Step service pending first allocated) before after ∧ rows after = rows before
 
-private theorem StorageAt.owned (storage : StorageAt service pending)
+/-- Frame for callbacks that update solver state, a reader cursor, or
+global work debt without changing the agenda or published rows. -/
+structure StableFields (service : ServiceView S (Work Job Row Reduce Key) Effect Error)
+    (pending : S → List (Ticketed (Work Job Row Reduce Key))) (first allocated : S → U64)
+    (rows : S → List Row) (before after : S) : Prop where
+  first : first after = first before
+  allocated : allocated after = allocated before
+  pending : pending after = pending before
+  charges : ∀ target, rowWork service after target = rowWork service before target
+  rows : rows after = rows before
+
+theorem StableFields.frame {rows : S → List Row} {before after : S}
+    (fields : StableFields service pending first allocated rows before after) :
+    Frame service pending first allocated rows before after :=
+  ⟨.single (.stable fields.first fields.allocated fields.pending fields.charges), fields.rows⟩
+
+theorem StorageAt.owned (storage : StorageAt service pending)
     {before after : S} {target : Usize} {task : (Work Job Row Reduce Key)}
     (owner : workOwner task = some target)
     (fields : OwnedFields service first rows before after target)
@@ -132,7 +148,7 @@ private theorem StorageAt.unowned (storage : StorageAt service pending)
   | Err error =>
     cases error <;> exact .stable sameFirst receipt.2.2.1 receipt.1 sameCounts
 
-private theorem StorageAt.started_publication (storage : StorageAt service pending)
+theorem StorageAt.started_publication (storage : StorageAt service pending)
     {before after : S} {target : Usize} {row : Row} (fields : OwnedFields service first rows before after target)
     {result : core.result.Result Unit producer.ProducerError}
     (call : producer.start_publication storage.fifo target row (storage.cell before target)
@@ -148,7 +164,7 @@ private theorem StorageAt.started_publication (storage : StorageAt service pendi
   | Err error => exact ⟨receipt.1, receipt.2.2.1, receipt.2.2.2.2⟩
   | Ok done => cases done; exact ⟨receipt.2.2.2, receipt.2.2.1⟩
 
-private theorem StorageAt.started_kernel (storage : StorageAt service pending)
+theorem StorageAt.started_kernel (storage : StorageAt service pending)
     {before after : S} {target : Usize} {job : Job} {enforce : Bool}
     (fields : OwnedFields service first rows before after target)
     {result : core.result.Result Unit producer.ProducerError}
@@ -165,6 +181,53 @@ private theorem StorageAt.started_kernel (storage : StorageAt service pending)
   | Err error => exact ⟨receipt.1, receipt.2.2.1, receipt.2.2.2.2⟩
   | Ok done => cases done; exact ⟨receipt.2.2.2, receipt.2.2.1⟩
 
+theorem StorageAt.started_reduction {State : Type}
+    {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
+    (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {state : State}
+    (fields : OwnedFields service first rows before after target)
+    {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_reduction storage.fifo target state (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    Frame service pending first allocated rows before after := by
+  have receipt := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+    target state (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  refine storage.owned (task := .Reduce target ⟨allocated before, state⟩) rfl fields (result := result) ?_
+  cases result with
+  | Err error => exact ⟨receipt.1, receipt.2.2.1, receipt.2.2.2.2⟩
+  | Ok done => cases done; exact ⟨receipt.2.2.2, receipt.2.2.1⟩
+
+/-- Resuming an owned job reads its live producer and admits the exact
+successor. A missing producer rejects the resume before any writes. -/
+def StorageAt.ResumeAt (storage : StorageAt service pending)
+    (first allocated : S → U64) (rows : S → List Row)
+    (before after : S) (target : Usize) (task : Work Job Row Reduce Key) : Prop :=
+  (storage.cell before target = none ∧ after = before) ∨
+    OwnedFields service first rows before after target ∧ (storage.cell before target).isSome ∧
+    ∃ result, producer.admit storage.fifo (storage.storage before) (storage.probe before)
+      (allocated before) task (storage.cell before target) =
+      .ok (result, storage.storage after, storage.probe after, allocated after, storage.cell after target)
+
+theorem StorageAt.resumed (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
+    (owner : workOwner task = some target)
+    (resume : storage.ResumeAt first allocated rows before after target task) :
+    Frame service pending first allocated rows before after := by
+  rcases resume with ⟨_, rfl⟩ | ⟨fields, present, result, call⟩
+  · exact ⟨.refl, rfl⟩
+  · have receipt := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
+      (storage.storage before) (storage.probe before) (allocated before) task (storage.cell before target)
+    rw [call, WP.spec_ok] at receipt
+    refine storage.owned owner fields (result := result) ?_
+    cases result with
+    | Ok done => cases done; exact ⟨present, receipt⟩
+    | Err error =>
+      cases error <;> exact ⟨receipt.2.2.2.1, receipt.1, receipt.2.2.1⟩
+
 /-- Physical callback readouts used by the production Consume handler.
 The native call results below identify the storage and producer cell
 installed by the host, including when an admission is rejected. -/
@@ -180,8 +243,10 @@ structure Readout (service : ServiceView S (Work Job Row Reduce Key) Effect Erro
   transportJob : Row → Usize → Usize → Job
   hideJob : Row → Usize → Job
   enforceKey : S → Usize → Bool
-  install : ∀ before source readers, Frame service pending first allocated rows before (read.install before source readers)
-  record : ∀ before remaining, Frame service pending first allocated rows before (read.recordDebt before remaining)
+  install : ∀ before source readers,
+    StableFields service pending first allocated rows before (read.install before source readers)
+  record : ∀ before remaining,
+    StableFields service pending first allocated rows before (read.recordDebt before remaining)
   forward : ∀ before target row, hooks.forward before target row ⦃ (_, after) =>
     OwnedFields service first rows before after target ∧
     ∃ result, producer.start_publication storage.fifo target row (storage.cell before target)
@@ -297,7 +362,8 @@ theorem Readout.consume_steps (readout : Readout service pending first allocated
     (fun _ => ⟨.refl, rfl⟩) (by
       intro _ _ _ a b
       exact ⟨a.1.trans b.1, b.2.trans a.2⟩)
-    ⟨fun before source _ _ readers _ => readout.install before source readers, readout.record⟩
+    ⟨fun before source _ _ readers _ => (readout.install before source readers).frame,
+      fun before remaining => (readout.record before remaining).frame⟩
     (readout.frames checks closeRows) before source reader
   rw [called, WP.spec_ok] at regulated
   exact regulated.1

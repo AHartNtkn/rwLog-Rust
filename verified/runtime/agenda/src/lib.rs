@@ -7,6 +7,7 @@ pub mod delivery;
 pub mod producer;
 pub mod publication;
 pub mod queue;
+pub mod reduction;
 pub mod registry;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

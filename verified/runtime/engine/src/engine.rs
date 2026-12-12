@@ -1,7 +1,7 @@
 //! The single agenda and shared demand tables for compiled rwLog plans.
 
 use crate::join_index::{head_key, HeadIndex, IndexError};
-use crate::row_constraints::{ReductionStep, RowReduction};
+use crate::row_constraints::RowReduction;
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::candidates::{
@@ -23,6 +23,9 @@ use rwlog_agenda::publication::{
     RowPublication,
 };
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
+use rwlog_agenda::reduction::{
+    service_reduction, ReductionHost, ReductionJob, ReductionServiceProgress, ReductionStep,
+};
 pub use rwlog_agenda::registry::Registration;
 use rwlog_agenda::registry::{self, TableEntry, TableReaders, TableRows};
 use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
@@ -280,11 +283,7 @@ impl TableEntry<Demand> for Table {
 
 type Publication = RowPublication<Arc<Answer>>;
 
-struct Reduction {
-    #[cfg(test)]
-    id: u64,
-    state: RowReduction,
-}
+type Reduction = ReductionJob<RowReduction>;
 
 type Work = producer::Work<AnswerJob, Publication, Reduction, JoinHead>;
 
@@ -567,12 +566,7 @@ impl KernelHost<AnswerJob, Answer, EngineError> for Engine {
     }
 
     fn retire_kernel(&mut self) -> Result<(), EngineError> {
-        self.outstanding.kernels = self
-            .outstanding
-            .kernels
-            .checked_sub(1)
-            .ok_or(EngineError::InvalidTask)?;
-        Ok(())
+        producer::retire(&mut self.outstanding.kernels).map_err(producer_error)
     }
 
     fn satisfies_key(&self, node: usize, row: &Answer) -> bool {
@@ -1159,21 +1153,17 @@ impl Engine {
         if row.constraints.is_empty() {
             return self.start_publication(node, Arc::new(row));
         }
-        let outstanding = self
-            .outstanding
-            .reductions
-            .checked_add(1)
-            .ok_or(EngineError::Capacity)?;
-        self.push(Work::Reduce {
+        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        producer::start_reduction(
             node,
-            state: Reduction {
-                #[cfg(test)]
-                id: self.next_ticket,
-                state: RowReduction::new(row),
-            },
-        })?;
-        self.outstanding.reductions = outstanding;
-        Ok(())
+            RowReduction::new(row),
+            owner,
+            &mut self.outstanding,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 
     fn register_probe(
@@ -1282,6 +1272,29 @@ impl PublicationHost<Arc<Answer>, EngineError> for Engine {
     }
 }
 
+impl ReductionHost<RowReduction, Answer, EngineError> for Engine {
+    fn step_reduction(
+        &mut self,
+        state: RowReduction,
+    ) -> Result<ReductionStep<RowReduction, Answer>, EngineError> {
+        state
+            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
+            .map_err(|_| EngineError::ConstraintKernel)
+    }
+
+    fn resume_reduction(&mut self, node: usize, state: Reduction) -> Result<(), EngineError> {
+        self.push(Work::Reduce { node, state })
+    }
+
+    fn retire_reduction(&mut self) -> Result<(), EngineError> {
+        producer::retire(&mut self.outstanding.reductions).map_err(producer_error)
+    }
+
+    fn publish_reduced(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
+        self.start_publication(node, Arc::new(row))
+    }
+}
+
 impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, EngineError>
     for Engine
 {
@@ -1359,39 +1372,12 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
     }
 
     fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
-        let Reduction {
-            #[cfg(test)]
-            id,
-            state,
-        } = reduction;
-        match state
-            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
-            .map_err(|_| EngineError::ConstraintKernel)?
-        {
-            ReductionStep::Pending(state) => {
-                self.push(Work::Reduce {
-                    node,
-                    state: Reduction {
-                        #[cfg(test)]
-                        id,
-                        state,
-                    },
-                })?;
-                Ok(StepEffect::ReductionPending)
+        Ok(match service_reduction(self, node, reduction)? {
+            ReductionServiceProgress::Pending => StepEffect::ReductionPending,
+            ReductionServiceProgress::Ready { candidate } => {
+                StepEffect::ReductionReady { candidate }
             }
-            ReductionStep::Ready(row) => {
-                self.outstanding.reductions = self
-                    .outstanding
-                    .reductions
-                    .checked_sub(1)
-                    .ok_or(EngineError::InvalidTask)?;
-                let candidate = row.is_some();
-                if let Some(answer) = row {
-                    self.start_publication(node, Arc::new(answer))?;
-                }
-                Ok(StepEffect::ReductionReady { candidate })
-            }
-        }
+        })
     }
 
     fn join(&mut self, work: JoinWork<JoinHead>) -> Result<StepEffect, EngineError> {

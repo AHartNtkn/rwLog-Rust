@@ -1,6 +1,9 @@
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeConsume
+import RwLogVerified.RuntimeKernel
+import RwLogVerified.RuntimePublication
+import RwLogVerified.RuntimeReduction
 import RwLog.Runtime.SchedulerInvariant
 
 namespace RwLogVerified.RuntimeAdvance
@@ -390,8 +393,10 @@ theorem OfferReadout.offers {S Work Effect Error Row : Type} {pump : queue.Pump 
 
 section NativePump
 
-variable {S Job Reduce Key Effect Error Row : Type}
-local notation "Work" => RuntimeConsume.Work Job Row Reduce Key
+variable {S Job ReductionState Key Effect Error : Type}
+local notation "Row" => rwlog_answers.Answer
+local notation "Reduction" => reduction.ReductionJob ReductionState
+local notation "Work" => RuntimeConsume.Work Job Row Reduction Key
 
 /-- The production adapter uses the checked offer and the shared producer
 service. The callback readouts describe only the fields each handler or
@@ -401,7 +406,7 @@ structure PumpReadout (pump : queue.Pump S Work Effect Error)
     (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
     (rows : S → List Row) (wellFormed failed closed : S → Prop) (invalid : Error) where
   offer : OfferReadout pump service pending first allocated rows wellFormed
-  native : producer.Service S Job (publication.RowPublication Row) Reduce Key Effect Error
+  native : producer.Service S Job (publication.RowPublication Row) Reduction Key Effect Error
   closing : completion.TableClosure S Error
   notified : Effect
   handler : RuntimeProducer.ServiceLaws native closing service wellFormed notified
@@ -411,7 +416,14 @@ structure PumpReadout (pump : queue.Pump S Work Effect Error)
   latch : ∀ state error, wellFormed state → pump.fail state error ⦃ out =>
     wellFormed out.2 ∧ failed out.2 ∧ pending out.2 = pending state ∧ rows out.2 = rows state ⦄
   consume : RuntimeConsume.Readout service pending first allocated rows
-  otherDispatch : ∀ state work result after, (¬ ∃ source reader, work = .Consume source reader) →
+  kernel : RuntimeKernel.Readout service pending first allocated rows consume.storage
+  reduction : RuntimeReduction.Readout service pending first allocated rows consume.storage
+  deliveryWork : delivery.DeliveryWork Work
+  publication : RuntimePublication.PublicationReadout service pending deliveryWork consume.storage.fifo
+  publicationAgenda : RuntimePublication.PublicationAgendaReadout consume.storage publication first allocated rows
+  otherDispatch : ∀ state work result after, (match work with
+      | .Consume _ _ | .Kernel _ _ _ _ | .Reduce _ _ | .Publish _ _ => False
+      | _ => True) →
     service.dispatched state work result after →
     Relation.ReflTransGen (RuntimeRelay.AgendaStep pending first allocated
       (fun s target => ((service.outstanding s target).map UScalar.val).getD 0)) state after ∧
@@ -432,11 +444,18 @@ private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Erro
     (dispatched : service.dispatched before work result after) :
     Relation.ReflTransGen (RuntimeConsume.Step service pending first allocated) before after ∧
       rows before <+: rows after := by
-  by_cases consume : ∃ source reader, work = .Consume source reader
-  · obtain ⟨source, reader, rfl⟩ := consume
+  cases work with
+  | Consume source reader =>
     obtain ⟨agenda, kept⟩ := readout.consume.consume_steps readout.checks readout.closeRows dispatched
     exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
-  · exact readout.otherDispatch before work result after consume dispatched
+  | Kernel target id job enforce =>
+    obtain ⟨agenda, kept⟩ := readout.kernel.kernel_steps dispatched
+    exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
+  | Reduce target job =>
+    obtain ⟨agenda, kept⟩ := readout.reduction.reduce_steps dispatched
+    exact ⟨agenda, kept.symm ▸ List.prefix_rfl⟩
+  | Publish target held => exact readout.publicationAgenda.dispatch_agenda dispatched
+  | _ => exact readout.otherDispatch before _ result after trivial dispatched
 
 theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
     {service : RuntimeProducer.ServiceView S Work Effect Error}

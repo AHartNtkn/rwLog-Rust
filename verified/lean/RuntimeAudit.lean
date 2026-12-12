@@ -72,6 +72,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePublication.PublicationReadout.serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationReadout.serviced
 
+/-- info: 'RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_agenda' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_agenda
+
+/-- info: 'RwLogVerified.RuntimeProducer.start_reduction_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.start_reduction_spec
+
+/-- info: 'RwLogVerified.RuntimeReduction.Readout.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReduction.Readout.service_spec
+
+/-- info: 'RwLogVerified.RuntimeReduction.Readout.reduce_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReduction.Readout.reduce_steps
+
 /-- info: 'RwLogVerified.RuntimeProducer.notify_closed_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.notify_closed_source_spec
 
@@ -125,6 +137,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeMatchService.service_job_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.service_job_spec
+
+/-- info: 'RwLogVerified.RuntimeKernel.Readout.kernel_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.Readout.kernel_steps
 
 /-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted

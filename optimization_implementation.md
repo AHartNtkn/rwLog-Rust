@@ -268,6 +268,12 @@ same owned admission as other answer kernels. Joining admits the frozen
 pair cursor when its count is positive. A rejected callback preserves
 the queue changes already made before it, and a rejected native seal
 keeps the allocation frontier in place.
+The answer kernel, constraint reduction, publication, and reader consume
+share the same queue and producer-cell projections in the advance proof.
+A suspended answer or reduction keeps its job ID and receives a fresh
+agenda ticket. A finished answer starts key restriction, constraint reduction,
+or publication through checked admission. A finished reduction pays its
+global reduction charge before admitting a surviving row to publication.
 `RuntimeJoinService.service_pair_spec` checks the live pair dispatch.
 It reads both retained operands from the captured source tables, decreases
 the pair debt once, submits those operands to the matcher, and enqueues

@@ -220,6 +220,20 @@ def PublicationServiceAt {Row Work Queue : Type} (leaves : Vec (Option Usize))
       (view out.2.2.2.2.1).map (fun entry => project entry.work) =
         (view pending).map (fun entry => project entry.work) ++ publicationWake source.val published
 
+/-- The leaf either appends its exact wake at the allocation frontier or
+leaves both the physical queue and allocation frontier as they were. -/
+def LeafAgendaAt {Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (source : Usize) (view : Queue → List (queue.Ticketed Work))
+    (before : Queue) (ticket : U64) (result : Fallible delivery.Publication delivery.DeliveryError)
+    (after : Queue) (next : U64) : Prop :=
+  match result with
+  | .Ok (.Appended _ readers) =>
+    if 0 < readers.val then
+      ∃ wake, construct.wake source 0#usize readers = .ok wake ∧
+        view after = view before ++ [⟨ticket, wake⟩] ∧ next.val = ticket.val + 1
+    else view after = view before ∧ next = ticket
+  | _ => view after = view before ∧ next = ticket
+
 /-- A sealed table refuses a publication before touching its retained
 rows, leaf index, outstanding work, or agenda. -/
 theorem publish_leaf_closed {Row Work Queue : Type} (construct : delivery.DeliveryWork Work)
@@ -237,16 +251,17 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt queueLaw view) (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize)
     (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) (source : Usize)
-    (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) :
+    (pending : Queue) (ticket : U64) :
     publication.publish_leaf construct queueLaw closed leaves path rows readers row debt source pending ticket ⦃ out =>
-      PublicationServiceAt leaves path rows readers row debt source view project pending ticket out ⦄ := by
+      PublicationServiceAt leaves path rows readers row debt source view project pending ticket out ∧
+      LeafAgendaAt construct source view pending ticket out.1 out.2.2.2.2.1 out.2.2.2.2.2 ⦄ := by
   cases closed
-  case true => simp [publish_leaf_closed, PublicationServiceAt, WP.spec_ok]
+  case true => simp [publish_leaf_closed, PublicationServiceAt, LeafAgendaAt, WP.spec_ok]
   unfold publication.publish_leaf
   simp only [Bool.false_eq_true, ite_false]
   step with blocks_publication_spec leaves.deref path readers debt.publications ticket as ⟨blocked, decision⟩
   cases blocked
-  case true => simp [PublicationServiceAt, WP.spec_ok]
+  case true => simp [PublicationServiceAt, LeafAgendaAt, WP.spec_ok]
   simp only [Bool.false_eq_true, ite_false]
   have room (vacant : leaves.val[path.val]? = some none) (hasReaders : 0 < readers.val)
       (hasProducer : 0 < debt.publications.val) : ticket.val < U64.max := by
@@ -256,6 +271,15 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
     have exhausted := UScalar.val_eq_imp ticket core.num.U64.MAX (full.trans maximum.symm)
     exact Bool.noConfusion (decision.mpr ⟨exhausted, hasReaders, hasProducer, by simpa [Vec.deref] using vacant⟩)
 
+  by_cases inside : path.val < leaves.val.length
+  case neg =>
+    have outside : path ≥ leaves.len := by scalar_tac
+    have reject : publication.commit_leaf leaves path rows readers row debt =
+        .ok (.Err .Invalid, leaves, rows) := by
+      simp [publication.commit_leaf, outside]
+    simp [reject, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      PublicationServiceAt, LeafAgendaAt, WP.spec_ok]
   step with RuntimePublicationKey.commit_leaf_spec leaves path rows readers row debt inside as
     ⟨outcome, installed, retained, before, after, oldAt, written, committed⟩
   cases outcome with
@@ -266,7 +290,7 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
       rw [written, sameLeaf, ← (List.getElem?_eq_some_iff.mp oldAt).2, List.set_getElem_self inside]
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      PublicationServiceAt, rowsEq, leavesEq, WP.spec_ok]
+      PublicationServiceAt, LeafAgendaAt, rowsEq, leavesEq, WP.spec_ok]
   | Ok record =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     have shape := committed.2.2
@@ -275,7 +299,7 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
       rw [event] at shape
       have rowsEq : retained.val = rows.val := shape.2.2.1
       rw [WP.spec_ok]
-      refine ⟨Or.inl rowsEq, fun _ failed => (by cases failed), ?_⟩
+      refine ⟨⟨Or.inl rowsEq, fun _ failed => (by cases failed), ?_⟩, ⟨rfl, rfl⟩⟩
       intro tag returned
       have duplicate : tag = .Duplicate := by cases returned; rfl
       subst tag
@@ -287,7 +311,14 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
       split
       · rename_i nonempty
         have positive : 0 < limit.val := by scalar_tac
-        step with constructs.wake source 0#usize limit as ⟨wake, tag⟩
+        have execute : construct.wake source 0#usize limit ⦃ wake =>
+            construct.wake source 0#usize limit = .ok wake ⦄ := by
+          have checked := constructs.wake source 0#usize limit
+          cases called : construct.wake source 0#usize limit using Result.cases with
+          | ret wake => exact (WP.spec_ok _).mpr rfl
+          | vis effect next => exact ((WP.spec_vis _ _).mp (called ▸ checked)).elim
+          | div => exact (WP.spec_div.mp (called ▸ checked)).elim
+        step with WP.spec_and (constructs.wake source 0#usize limit) execute as ⟨wake, tag, actualWake⟩
         step with RuntimeQueue.schedule_spec queueLaw view law pending ticket wake as ⟨issued, queued, scheduled⟩
         cases issued with
         | none =>
@@ -302,14 +333,19 @@ theorem publish_leaf_service_spec {Row Work Queue : Type} (construct : delivery.
         | some next =>
           have append : view queued = view pending ++ [⟨ticket, wake⟩] := scheduled.2
           simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-          refine ⟨Or.inr rowsEq, fun _ failed => (by cases failed), fun published available => ?_⟩
-          have actual : record.publication = published := by cases available; exact event
-          refine ⟨before, after, record, oldAt, written, committed, actual, rfl, ?_⟩
-          simp [append, ← actual, event, publicationWake, positive, tag]
+          refine ⟨⟨Or.inr rowsEq, fun _ failed => (by cases failed), fun published available => ?_⟩, ?_⟩
+          · have actual : record.publication = published := by cases available; exact event
+            refine ⟨before, after, record, oldAt, written, committed, actual, rfl, ?_⟩
+            simp [append, ← actual, event, publicationWake, positive, tag]
+          · simpa [LeafAgendaAt, positive] using
+              (show ∃ item, construct.wake source 0#usize limit = .ok item ∧
+                view queued = view pending ++ [⟨ticket, item⟩] ∧ next.val = ticket.val + 1 from
+                ⟨wake, actualWake, append, scheduled.1⟩)
       · rename_i noReaders
         have empty : ¬ 0 < limit.val := by scalar_tac
         rw [WP.spec_ok]
-        refine ⟨Or.inr rowsEq, fun _ failed => (by cases failed), fun published available => ?_⟩
+        refine ⟨⟨Or.inr rowsEq, fun _ failed => (by cases failed), fun published available => ?_⟩,
+          by simp [LeafAgendaAt, empty]⟩
         have actual : record.publication = published := by cases available; exact event
         exact ⟨before, after, record, oldAt, written, committed, actual, rfl,
           by simp [← actual, event, publicationWake, empty]⟩
@@ -321,7 +357,7 @@ theorem publish_leaf_healthy {Route Row Work Queue : Type} (construct : delivery
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt queueLaw view) (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize)
     (rows : Vec Row) (readers : Vec (Reader Route)) (row : Row) (debt : Outstanding) (source : Usize)
-    (pending : Queue) (ticket : U64) (inside : path.val < leaves.val.length) (other : Nat)
+    (pending : Queue) (ticket : U64) (other : Nat)
     (healthy : Healthy (snapshot rows.val.length readers.val source.val
       ((view pending).map (fun entry => project entry.work))))
     (exactBefore : debt.deliveries.val = owed rows.val.length readers.val + other) :
@@ -332,9 +368,9 @@ theorem publish_leaf_healthy {Route Row Work Queue : Type} (construct : delivery
           ((view out.2.2.2.2.1).map (fun entry => project entry.work))) ⦄ := by
   apply WP.spec_mono
     (publish_leaf_service_spec construct project constructs queueLaw view law closed leaves path rows readers.len row debt
-      source pending ticket inside)
+      source pending ticket)
   rintro ⟨outcome, installed, retained, updated, queued, issued⟩ checked published produced
-  obtain ⟨before, after, record, _, _, receipt, event, changed, scheduled⟩ := checked.2.2 published produced
+  obtain ⟨before, after, record, _, _, receipt, event, changed, scheduled⟩ := checked.1.2.2 published produced
   change updated = record.updated at changed
   change (view queued).map (fun entry => project entry.work) =
     (view pending).map (fun entry => project entry.work) ++ publicationWake source.val published at scheduled

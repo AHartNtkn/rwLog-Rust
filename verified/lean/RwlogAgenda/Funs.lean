@@ -101,7 +101,7 @@ def candidates.freeze_matching
         })
 
 /-- [rwlog_agenda::join_prefix]:
-    Source: 'agenda/src/lib.rs', lines 41:0-67:1
+    Source: 'agenda/src/lib.rs', lines 42:0-68:1
     Visibility: public -/
 def join_prefix
   (arrived_left : Bool) (row : Std.Usize) (left_seen : Std.Usize)
@@ -978,7 +978,7 @@ def completion.observe_root
     else ok (core.result.Result.Ok completion.RootPhase.Drain, host)
 
 /-- [rwlog_agenda::consume_cursor]:
-    Source: 'agenda/src/lib.rs', lines 20:0-30:1
+    Source: 'agenda/src/lib.rs', lines 21:0-31:1
     Visibility: public -/
 def consume_cursor
   (next : Std.Usize) (length : Std.Usize) : Result (Option CursorStep) := do
@@ -1033,7 +1033,7 @@ def completion.copy_root
   | completion.RootPhase.Drain => ok (core.result.Result.Err invalid, host)
 
 /-- [rwlog_agenda::{rwlog_agenda::Outstanding}::is_empty]:
-    Source: 'agenda/src/lib.rs', lines 92:4-99:5
+    Source: 'agenda/src/lib.rs', lines 93:4-100:5
     Visibility: public -/
 def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   if self.activations = 0#usize
@@ -1053,7 +1053,7 @@ def Outstanding.is_empty (self : Outstanding) : Result Bool := do
   else ok false
 
 /-- [rwlog_agenda::classify]:
-    Source: 'agenda/src/lib.rs', lines 121:0-131:1
+    Source: 'agenda/src/lib.rs', lines 122:0-132:1
     Visibility: public -/
 def classify
   (queued : Bool) (outstanding : Outstanding) (failed : Bool) :
@@ -1071,7 +1071,7 @@ def classify
       else ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::checked_lifecycle]:
-    Source: 'agenda/src/lib.rs', lines 133:0-146:1
+    Source: 'agenda/src/lib.rs', lines 134:0-147:1
     Visibility: public -/
 def checked_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -1345,7 +1345,7 @@ def delivery.seal_active
       else ok (core.result.Result.Ok (), true, pending, ticket)
 
 /-- [rwlog_agenda::resume_prefix]:
-    Source: 'agenda/src/lib.rs', lines 69:0-79:1
+    Source: 'agenda/src/lib.rs', lines 70:0-80:1
     Visibility: public -/
 def resume_prefix
   (next : Std.Usize) (limit : Std.Usize) : Result (Option Std.Usize) := do
@@ -1874,7 +1874,7 @@ def delivery.wake_reader
   delivery.wake_reader_checked readers rows next limit 0#u64
 
 /-- [rwlog_agenda::dispatch_ticket]:
-    Source: 'agenda/src/lib.rs', lines 104:0-110:1
+    Source: 'agenda/src/lib.rs', lines 105:0-111:1
     Visibility: public -/
 def dispatch_ticket
   (first : Std.U64) (allocated : Std.U64) (ticket : Std.U64) :
@@ -1889,7 +1889,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::producer::{rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::owner]:
-    Source: 'agenda/src/producer.rs', lines 60:4-76:5
+    Source: 'agenda/src/producer.rs', lines 61:4-77:5
     Visibility: public -/
 def producer.Work.owner
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _}
@@ -1912,7 +1912,7 @@ def producer.Work.owner
   | producer.Work.CopyCompletion node => ok (some node)
 
 /-- [rwlog_agenda::producer::{impl rwlog_agenda::registry::ActivateWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::activate]:
-    Source: 'agenda/src/producer.rs', lines 80:4-82:5
+    Source: 'agenda/src/producer.rs', lines 81:4-83:5
     Visibility: public -/
 def producer.Work.Insts.Rwlog_agendaRegistryActivateWork.activate
   (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
@@ -1922,7 +1922,7 @@ def producer.Work.Insts.Rwlog_agendaRegistryActivateWork.activate
   ok (producer.Work.Activate node)
 
 /-- Trait implementation: [rwlog_agenda::producer::{impl rwlog_agenda::registry::ActivateWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}]
-    Source: 'agenda/src/producer.rs', lines 79:0-83:1 -/
+    Source: 'agenda/src/producer.rs', lines 80:0-84:1 -/
 @[reducible]
 def producer.Work.Insts.Rwlog_agendaRegistryActivateWork (Job : Type _)
   (Publish : Type _) (Reduce : Type _) (Key : Type _) : registry.ActivateWork
@@ -1932,7 +1932,7 @@ def producer.Work.Insts.Rwlog_agendaRegistryActivateWork (Job : Type _)
 }
 
 /-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::close_readers]:
-    Source: 'agenda/src/producer.rs', lines 98:4-104:5
+    Source: 'agenda/src/producer.rs', lines 99:4-105:5
     Visibility: public -/
 def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.close_readers
   (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
@@ -1942,7 +1942,7 @@ def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.close_readers
   ok (producer.Work.CloseReaders source next limit)
 
 /-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::wake]:
-    Source: 'agenda/src/producer.rs', lines 90:4-96:5
+    Source: 'agenda/src/producer.rs', lines 91:4-97:5
     Visibility: public -/
 def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.wake
   (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
@@ -1952,7 +1952,7 @@ def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.wake
   ok (producer.Work.Wake source next limit)
 
 /-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::consume]:
-    Source: 'agenda/src/producer.rs', lines 86:4-88:5
+    Source: 'agenda/src/producer.rs', lines 87:4-89:5
     Visibility: public -/
 def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.consume
   (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
@@ -1962,7 +1962,7 @@ def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.consume
   ok (producer.Work.Consume source reader)
 
 /-- Trait implementation: [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}]
-    Source: 'agenda/src/producer.rs', lines 85:0-105:1 -/
+    Source: 'agenda/src/producer.rs', lines 86:0-106:1 -/
 @[reducible]
 def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork (Job : Type _)
   (Publish : Type _) (Reduce : Type _) (Key : Type _) : delivery.DeliveryWork
@@ -1977,7 +1977,7 @@ def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork (Job : Type _)
 }
 
 /-- [rwlog_agenda::producer::admit]:
-    Source: 'agenda/src/producer.rs', lines 121:0-151:1
+    Source: 'agenda/src/producer.rs', lines 122:0-152:1
     Visibility: public -/
 def producer.admit
   {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
@@ -2095,7 +2095,7 @@ def registry.demand_active
       | some next => ok (some table, tables1, ids1, owed, pending1, next)
 
 /-- [rwlog_agenda::producer::start_query]:
-    Source: 'agenda/src/producer.rs', lines 155:0-187:1
+    Source: 'agenda/src/producer.rs', lines 156:0-188:1
     Visibility: public -/
 def producer.start_query
   {Key : Type _} {Table : Type _} {Index : Type _} {Job : Type _} {Publish :
@@ -2139,7 +2139,7 @@ def producer.start_query
         { outstanding with activations := i }, pending1, ticket1)
 
 /-- [rwlog_agenda::producer::start_owned]:
-    Source: 'agenda/src/producer.rs', lines 189:0-206:1 -/
+    Source: 'agenda/src/producer.rs', lines 190:0-207:1 -/
 def producer.start_owned
   {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
   Queue (queue.Ticketed Work)) (work : Work) (owner : Option producer.Producer)
@@ -2180,7 +2180,7 @@ def producer.start_owned
         ok (r1, some p, outstanding, storage1, probe1, ticket1)
 
 /-- [rwlog_agenda::producer::start_kernel]:
-    Source: 'agenda/src/producer.rs', lines 209:0-236:1
+    Source: 'agenda/src/producer.rs', lines 210:0-237:1
     Visibility: public -/
 def producer.start_kernel
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -2200,7 +2200,7 @@ def producer.start_kernel
   ok (r, owner1, { outstanding with kernels := i }, storage1, probe1, ticket1)
 
 /-- [rwlog_agenda::producer::start_publication]:
-    Source: 'agenda/src/producer.rs', lines 240:0-266:1
+    Source: 'agenda/src/producer.rs', lines 241:0-267:1
     Visibility: public -/
 def producer.start_publication
   {Job : Type _} {Row : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -2227,8 +2227,31 @@ def producer.start_publication
   ok (r, owner1, { outstanding with publications := i }, storage1, probe1,
     ticket1)
 
+/-- [rwlog_agenda::producer::start_reduction]:
+    Source: 'agenda/src/producer.rs', lines 270:0-293:1
+    Visibility: public -/
+def producer.start_reduction
+  {Job : Type _} {Publish : Type _} {State : Type _} {Key : Type _} {Queue :
+  Type _} (queueFifoQueueTicketedWorkJobPublishReductionJobKeyInst : queue.Fifo
+  Queue (queue.Ticketed (producer.Work Job Publish (reduction.ReductionJob
+  State) Key))) (node : Std.Usize) (state : State)
+  (owner : Option producer.Producer) (outstanding : Outstanding)
+  (storage : Queue) (probe : Option completion.ComponentProbe)
+  (ticket : Std.U64) :
+  Result ((core.result.Result Unit producer.ProducerError) × (Option
+    producer.Producer) × Outstanding × Queue × (Option
+    completion.ComponentProbe) × Std.U64)
+  := do
+  let (r, owner1, i, storage1, probe1, ticket1) ←
+    producer.start_owned
+      queueFifoQueueTicketedWorkJobPublishReductionJobKeyInst
+      (producer.Work.Reduce node { id := ticket, state }) owner
+      outstanding.reductions storage probe ticket
+  ok (r, owner1, { outstanding with reductions := i }, storage1, probe1,
+    ticket1)
+
 /-- [rwlog_agenda::producer::notify_closed_source]:
-    Source: 'agenda/src/producer.rs', lines 269:0-290:1
+    Source: 'agenda/src/producer.rs', lines 296:0-317:1
     Visibility: public -/
 def producer.notify_closed_source
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -2308,7 +2331,7 @@ def registry.subscribe
           ticket2)
 
 /-- [rwlog_agenda::producer::subscribe_probe]:
-    Source: 'agenda/src/producer.rs', lines 293:0-324:1
+    Source: 'agenda/src/producer.rs', lines 320:0-351:1
     Visibility: public -/
 def producer.subscribe_probe
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Demand :
@@ -2362,7 +2385,7 @@ def producer.subscribe_probe
     ok (r1, tables1, ids1, outstanding1, pending1, probe, ticket1)
 
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 327:0-333:1
+    Source: 'agenda/src/producer.rs', lines 354:0-360:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -2375,7 +2398,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::dispatch]:
-    Source: 'agenda/src/producer.rs', lines 356:0-395:1 -/
+    Source: 'agenda/src/producer.rs', lines 383:0-422:1 -/
 def producer.dispatch
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
@@ -2416,7 +2439,7 @@ def producer.dispatch
   | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 399:0-420:1
+    Source: 'agenda/src/producer.rs', lines 426:0-447:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
@@ -2787,6 +2810,72 @@ def queue.pulse
   if b
   then ok (some (), state1)
   else ok (none, state1)
+
+/-- [rwlog_agenda::reduction::service_reduction]:
+    Source: 'agenda/src/reduction.rs', lines 27:0-49:1
+    Visibility: public -/
+def reduction.service_reduction
+  {State : Type _} {Row : Type _} {Error : Type _} {Host : Type _}
+  (ReductionHostInst : reduction.ReductionHost Host State Row Error)
+  (host : Host) (target : Std.Usize) (job : reduction.ReductionJob State) :
+  Result ((core.result.Result reduction.ReductionServiceProgress Error) ×
+    Host)
+  := do
+  let (r, host1) ← ReductionHostInst.step_reduction host job.state
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | reduction.ReductionStep.Pending state =>
+      let (r1, host2) ←
+        ReductionHostInst.resume_reduction host1 target { job with state }
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok reduction.ReductionServiceProgress.Pending,
+          host2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            reduction.ReductionServiceProgress (core.convert.FromSame Error)
+            residual
+        ok (r2, host2)
+    | reduction.ReductionStep.Ready row =>
+      let (r1, host2) ← ReductionHostInst.retire_reduction host1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let candidate := core.option.Option.is_some row
+        match row with
+        | none =>
+          ok (core.result.Result.Ok (reduction.ReductionServiceProgress.Ready
+            candidate), host2)
+        | some row1 =>
+          let (r2, host3) ←
+            ReductionHostInst.publish_reduced host2 target row1
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (reduction.ReductionServiceProgress.Ready
+              candidate), host3)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                reduction.ReductionServiceProgress (core.convert.FromSame
+                Error) residual
+            ok (r3, host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            reduction.ReductionServiceProgress (core.convert.FromSame Error)
+            residual
+        ok (r2, host2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        reduction.ReductionServiceProgress (core.convert.FromSame Error)
+        residual
+    ok (r1, host1)
 
 /-- [rwlog_agenda::registry::retained_row]:
     Source: 'agenda/src/registry.rs', lines 105:0-118:1

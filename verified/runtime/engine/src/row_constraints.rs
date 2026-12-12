@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use rwlog_agenda::reduction::ReductionStep;
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
 use rwlog_sorts::filter::{Cursor, GuardPoll, GuardStep, VecGuards};
@@ -16,11 +17,6 @@ pub(crate) struct RowReduction {
     row: Answer,
     phase: ReductionPhase<HashMap<usize, usize>>,
     current: Option<ConstraintJob>,
-}
-
-pub(crate) enum ReductionStep {
-    Pending(RowReduction),
-    Ready(Option<Answer>),
 }
 
 impl From<GroupingError> for ConstraintError {
@@ -83,7 +79,7 @@ impl RowReduction {
         sorts: &PreparedSorts,
         arena: &Arena,
         states: &mut GroundStates,
-    ) -> Result<ReductionStep, ConstraintError> {
+    ) -> Result<ReductionStep<Self, Answer>, ConstraintError> {
         let mut poll = GuardCheck {
             sorts,
             arena,
