@@ -44,8 +44,20 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativePublication.root_append_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.root_append_denotation
 
+/-- info: 'RwLogVerified.NativePublication.dispatch_root_append_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.dispatch_root_append_denotation
+
+/-- info: 'RwLogVerified.NativeBlankPlan.compiled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBlankPlan.compiled
+
 /-- info: 'rwlog_engine.engine.Engine.dispatch_literal_empty_root' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.dispatch_literal_empty_root
+
+/-- info: 'rwlog_engine.start_blank_zero_complete' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start_blank_zero_complete
+
+/-- info: 'RwLogVerified.NativeEquation.observed_equation_at_readback_end' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquation.observed_equation_at_readback_end
 
 /-- info: 'RwLogVerified.NativeReduction.step_check' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_check
@@ -73,6 +85,9 @@ import RwlogValidationSource.Funs
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.advance_loop_returned
 /-- info: 'rwlog_engine.Query.advance_trace' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_trace
+
+/-- info: 'rwlog_engine.Query.advance_runs_trace' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_runs_trace
 /-- info: 'rwlog_engine.dispatch_ticket_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.dispatch_ticket_ready
 

@@ -69,7 +69,8 @@ each arriving row in its corresponding constructor bucket. `capture_rigid`
 proves that freezing the actual bucket slices retains exactly the compatible
 row IDs, with each candidate present once.
 `NativePublication.root_append_denotation` proves that the concrete root
-publication adds exactly the offered row's denotation. Publishing only to a
+publication adds exactly the offered row's denotation. The dispatch proof
+connects that append to the actual key traversal and published row ID. Publishing only to a
 different table preserves the root buffer. A rejected publication preserves
 the retained rows, including at the ticket-capacity limit.
 `NativePlanBridge.compile_frame`
@@ -82,8 +83,17 @@ correspondence at the core output.
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
 actual dispatch, including dispatch failures and retirement.
-`Engine.dispatch_literal_empty_root` proves empty denotation when dispatch
-activates a vacant root whose compiled instruction is `Empty`.
+`Query.advance_runs_trace` realizes a finite sequence of these steps from
+its starting snapshot with the corresponding budget.
+`start_blank_zero_complete` proves that `start` on a blank source program
+with a `Zero` query, followed by one `advance` credit, reports complete
+with an empty public answer slice equal to the reference relation. The
+proof assumes startup reservations succeed and covers validation, compilation,
+activation, retirement, sealing, and public readout.
+`NativeEquation.observed_equation_at_readback_end` connects the actual
+final equation answer to the equation it solves under the binding and
+readback invariants. Those invariants still need to be composed across the
+whole equation job.
 `NativeReduction.step_check` and `step_project` relate the emitted row or
 refutation to the original candidate. They use exact semantic receipts for
 the concrete guard poll and projection step, which still need to be proved

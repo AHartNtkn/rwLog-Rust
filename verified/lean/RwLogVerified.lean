@@ -6,7 +6,9 @@ import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.GraphCompletionPorts
+import RwLogVerified.NativeBlankPlan
 import RwLogVerified.NativeEmpty
+import RwLogVerified.NativeEquation
 import RwLogVerified.NativeHeadIndex
 import RwLogVerified.NativeObservation
 import RwLogVerified.NativePlanBridge

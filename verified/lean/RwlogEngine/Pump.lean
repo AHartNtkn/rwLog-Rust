@@ -232,6 +232,70 @@ theorem engine.Engine.advance_loop_returned {before after : NativeEngine} {work 
       rw [count]
       exact .cons serviced tail
 
+/-- Each recorded FIFO step can be run by the extracted native pump. -/
+theorem PumpStep.runs {before after : NativeEngine} {effect : engine.StepEffect}
+    (step : PumpStep before effect after) :
+    engine.Engine.pump nativeStorage before = .ok (some effect, after) := by
+  cases step with
+  | @rejected head tail offered accepted =>
+    have healthy : core.option.Option.is_some before.failure = false := by simp [offered.healthy]
+    unfold engine.Engine.pump
+    simp only [healthy, Bool.false_eq_true, ite_false, offered.rootOpen, Std.bind_ok, offered.queue]
+    change Std.bind (rwlog_agenda.queue.offer fifo (head :: tail) before.first_ticket before.next_ticket) _ = _
+    rw [offer_cons, accepted]
+    simp only [Std.bind_ok]
+    rfl
+  | @serviced head tail next result after offered accepted service =>
+    have healthy : core.option.Option.is_some before.failure = false := by simp [offered.healthy]
+    unfold engine.Engine.pump
+    simp only [healthy, Bool.false_eq_true, ite_false, offered.rootOpen, Std.bind_ok, offered.queue]
+    change Std.bind (rwlog_agenda.queue.offer fifo (head :: tail) before.first_ticket before.next_ticket) _ = _
+    rw [offer_cons, accepted]
+    simp only [Std.bind_ok]
+    cases result with
+    | Ok event =>
+      change Std.bind (engine.Engine.service nativeStorage
+        { before with pending := tail, first_ticket := next } head.work) _ = .ok (some event, after)
+      rw [service, Std.bind_ok]
+      rfl
+    | Err error =>
+      change Std.bind (engine.Engine.service nativeStorage
+        { before with pending := tail, first_ticket := next } head.work) _ =
+          .ok (some (engine.StepEffect.Failed error), { after with failure := some error })
+      rw [service, Std.bind_ok]
+      rfl
+
+/-- A finite native trace is realized by supplying precisely its remaining
+credits to the extracted loop. -/
+theorem PumpTrace.runs {count : Nat} {before after : NativeEngine}
+    (trace : PumpTrace count before after) {work spent : Usize}
+    (credits : spent.val + count = work.val) :
+    engine.Engine.advance_loop nativeStorage before work spent = .ok (after, work) := by
+  induction trace generalizing spent with
+  | zero before =>
+    have same : spent = work := UScalar.val_eq_imp _ _ (by simpa using credits)
+    subst spent
+    unfold engine.Engine.advance_loop
+    rw [loop]
+    simp [engine.Engine.advance_loop.body]
+  | @cons before middle after effect count head tail ih =>
+    have more : spent < work := by scalar_tac
+    have addition := Usize.add_spec (x := spent) (y := 1#usize) (by scalar_tac)
+    cases added : (spent + 1#usize : Result Usize) using Result.cases with
+    | vis e resume => rw [added, WP.spec_vis] at addition; contradiction
+    | div => rw [added, WP.spec_div] at addition; contradiction
+    | ret incremented =>
+      rw [added, WP.spec_ok] at addition
+      have remaining : incremented.val + count = work.val := by scalar_tac
+      have body : engine.Engine.advance_loop.body nativeStorage work before spent =
+          .ok (.cont (middle, incremented)) := by
+        simp [engine.Engine.advance_loop.body, more, head.runs, added]
+      unfold engine.Engine.advance_loop
+      rw [loop]
+      change Std.bind (engine.Engine.advance_loop.body nativeStorage work before spent) _ = _
+      rw [body, Std.bind_ok]
+      exact ih remaining
+
 /-- A returned public advance charges at most its requested budget, recording
 every serviced or rejected head before its exact stopping boundary. -/
 theorem Query.advance_trace {query next : Query} {work : Usize} {report : engine.Advance}
@@ -250,5 +314,17 @@ theorem Query.advance_trace {query next : Query} {work : Usize} {report : engine
   cases Result.ok_injective packed
   obtain ⟨_, bound, trace, stopped⟩ := engine.Engine.advance_loop_returned (by scalar_tac) ranLoop
   exact ⟨bound, by simpa using trace, stopped⟩
+
+/-- A sequence of actual native steps determines the public advance on the
+same number of credits, with the status and interval read from its endpoints. -/
+theorem Query.advance_runs_trace {query next : Query} {work first last : Usize}
+    {status : engine.EngineStatus} (trace : PumpTrace work.val query.engine next.engine)
+    (earlier : engine.Engine.root_rows nativeStorage query.engine = .ok first)
+    (later : engine.Engine.root_rows nativeStorage next.engine = .ok last)
+    (readStatus : next.status = .ok status) :
+    query.advance work = .ok ({ status, spent := work, emitted := { start := first, «end» := last } }, next) := by
+  have ran := trace.runs (work := work) (spent := 0#usize) (by simp)
+  change engine.Engine.status nativeStorage next.engine = .ok status at readStatus
+  simp [Query.advance, engine.Engine.advance, ran, earlier, later, readStatus]
 
 end rwlog_engine

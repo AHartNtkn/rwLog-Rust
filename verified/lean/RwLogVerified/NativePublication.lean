@@ -344,4 +344,107 @@ theorem root_append_denotation {M : RwLog.Interp} {names : Nat → RwLog.Sym}
     · exact ⟨retained, .inl prior, meaning⟩
     · exact ⟨row, .inr rfl, offered⟩
 
+private theorem index_root_readout {query next : Query} {target path : Usize}
+    {phase : publication.PublishPhase} {row : rwlog_native_answers.Answer} {table : engine.Table}
+    {outcome : core.result.Result (Option (Usize × publication.PublishPhase)) engine.EngineError}
+    (root : query.engine.root = some target)
+    (present : query.engine.tables.val[target.val]? = some table)
+    (returned : engine.Engine.advance_publication_key nativeStorage query.engine target path phase row =
+      .ok (outcome, next.engine)) :
+    ∃ updated, next.engine.plan = query.engine.plan ∧ next.engine.root = some target ∧
+      next.engine.tables.val[target.val]? = some updated ∧ next.rootRows = query.rootRows := by
+  rcases next with ⟨next⟩
+  unfold engine.Engine.advance_publication_key at returned
+  have read : core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice engine.Table)
+      query.engine.tables.slice target =
+        .ok (some table, query.engine.tables.slice.set_opt target) := by
+    change Result.ok (query.engine.tables.val[target.val]?, query.engine.tables.slice.set_opt target) = _
+    rw [present]
+  simp only [Vec.deref_mut, lift, Std.bind_ok] at returned
+  obtain ⟨⟨found, replace⟩, selected, remaining⟩ := returnedBind returned
+  rw [read] at selected
+  cases Result.ok_injective selected
+  obtain ⟨_, _, remaining⟩ := returnedBind remaining
+  obtain ⟨⟨_, index⟩, _, remaining⟩ := returnedBind remaining
+  obtain ⟨_, _, packed⟩ := returnedBind remaining
+  cases Result.ok_injective packed
+  have inside := (List.getElem?_eq_some_iff.mp present).1
+  have stored : (query.engine.tables.slice.set_opt target (some { table with index })).val[target.val]? =
+      some { table with index } := by
+    rw [Slice.set_opt_val_eq, set_opt_some]
+    exact List.getElem?_set_self (l := query.engine.tables.slice.val) inside
+  have readTable : ({ slice := query.engine.tables.slice.set_opt target (some { table with index }) } :
+      Vec engine.Table).val[target.val]? = some { table with index } := stored
+  exact ⟨{ table with index }, rfl, root, stored, by simp [Query.rootRows, root, present, readTable]⟩
+
+private theorem published_commit {before after : NativeEngine} {target index : Usize}
+    {task : publication.RowPublication rwlog_native_answers.Answer}
+    (returned : engine.Engine.publish nativeStorage before target task =
+      .ok (.Ok (.Published ⟨target, index⟩), after)) :
+    ∃ middle readers,
+      engine.Engine.advance_publication_key nativeStorage before target task.path task.phase task.row =
+        .ok (.Ok none, middle) ∧
+      engine.Engine.commit_publication_leaf nativeStorage middle target task.path task.row =
+        .ok (.Ok (.Appended index readers), after) := by
+  unfold engine.Engine.publish at returned
+  obtain ⟨⟨key, middle⟩, indexed, rest⟩ := returnedBind returned
+  cases key with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at rest
+  | Ok key =>
+    change Std.bind (core.result.Result.Insts.CoreOpsTry.branch
+      (.Ok key : core.result.Result _ engine.EngineError)) _ = _ at rest
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at rest
+    cases key with
+    | some cursor =>
+      obtain ⟨⟨pushed, state⟩, _, packed⟩ := returnedBind rest
+      cases pushed <;> simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] at packed
+    | none =>
+      obtain ⟨⟨publication, finished⟩, ran, packed⟩ := returnedBind rest
+      cases publication with
+      | Err error =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at packed
+      | Ok record =>
+        cases record with
+        | Duplicate => simp at packed
+        | Appended newIndex readers =>
+          change Std.bind (core.result.Result.Insts.CoreOpsTry.branch
+            (.Ok (.Appended newIndex readers) : core.result.Result delivery.Publication engine.EngineError))
+              _ = _ at packed
+          simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at packed
+          have alignment := Prod.mk.inj (Result.ok_injective packed)
+          have idEq := engine.StepEffect.Published.inj (core.result.Result.Ok.inj alignment.1)
+          have same : newIndex = index := congrArg (·.index) idEq
+          cases same
+          cases alignment.2
+          exact ⟨middle, readers, indexed, ran⟩
+
+/-- The actual dispatch reports a published root row only after its trie key
+has finished and the leaf commits it. The published relation is the exact
+union of the prior relation and the offered row. -/
+theorem dispatch_root_append_denotation {M : RwLog.Interp} {names : Nat → RwLog.Sym}
+    {query next : Query} {target index : Usize} {table : engine.Table}
+    {task : publication.RowPublication rwlog_native_answers.Answer}
+    (root : query.engine.root = some target)
+    (present : query.engine.tables.val[target.val]? = some table)
+    (dispatched : engine.Engine.dispatch nativeStorage query.engine (.Publish target task) =
+      .ok (.Ok (.Published ⟨target, index⟩), next.engine)) (σ : RwLogAnswers.Assignment) :
+    NativeObservation.rootDenotation M names next σ ↔
+      NativeObservation.rootDenotation M names query σ ∨
+        NativeObservation.answerDenotation M names query task.row σ := by
+  have ran : engine.Engine.publish nativeStorage query.engine target task =
+      .ok (.Ok (.Published ⟨target, index⟩), next.engine) := dispatched
+  obtain ⟨middle, readers, indexed, written⟩ := published_commit ran
+  obtain ⟨_, plan, atRoot, stored, kept⟩ :=
+    index_root_readout (next := ⟨middle⟩) root present indexed
+  have checked := root_append_denotation (query := ⟨middle⟩) (next := next)
+    (M := M) (names := names) atRoot stored written σ
+  rw [checked]
+  change middle.plan = query.engine.plan at plan
+  simp only [NativeObservation.rootDenotation, NativeObservation.answerDenotation, kept, plan]
+
 end RwLogVerified.NativePublication
