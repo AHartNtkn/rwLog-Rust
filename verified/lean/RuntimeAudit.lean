@@ -27,6 +27,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Guard.step_work_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.step_work_decreases
 
+/-- info: 'RwLogVerified.RuntimeMatchService.MatchRun.joined_match_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.MatchRun.joined_match_is_serviced
+
+/-- info: 'RwLogVerified.RuntimeMatchService.solved_read_ticket' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.solved_read_ticket
+
 /-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
 
