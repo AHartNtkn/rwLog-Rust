@@ -33,8 +33,10 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 ## Verification
 
 Lean defines the source semantics and verifies the pinned reference evaluator.
-The certificate crate is the stock Aeneas extraction boundary. Its first
-operation checks shared term-substitution witnesses without allocating.
+Stock Charon and Aeneas extract two verification units. The certificate
+crate checks shared term substitutions and row witnesses. The second unit
+checks sort admissibility during source validation. Both use read-only
+inputs and require no custom standard-library models.
 `rwlog::start` and `Query::advance` still use the existing graph engine, so
 their output and completion remain unverified. The
 [implementation manifest](../optimization_implementation.md) records the
@@ -53,5 +55,5 @@ flake="github:AeneasVerif/aeneas/$AENEAS_COMMIT"
 nix shell "$flake#aeneas" "$flake#charon" -c verified/extract-runtime.sh --check
 ```
 
-The extraction check compares the complete generated directory byte for byte. Run the same
+The extraction check compares both generated directories byte for byte. Run the same
 command without `--check` to regenerate it.

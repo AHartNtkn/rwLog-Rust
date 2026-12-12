@@ -6,19 +6,30 @@ The public Rust evaluator still needs an end-to-end proof.
 
 ## Executable verification boundary
 
-The Rust certificate crate is the extraction unit. Its first operation,
-`check_images`, checks a postordered witness that applies one substitution
-to a batch of term templates. It uses the same term-node type as the runtime
-and reads slices of nodes, bindings, and certificate entries. The checker
-allocates nothing. Charon and Aeneas use their upstream pinned commits and
-the extraction check compares the complete generated directory byte for byte. There are no
+Two non-overlapping Rust checking units use stock extraction. The certificate
+crate checks arena suffixes, shared substitutions and witnesses for row
+subsumption, intersection and composition. It reads slices and allocates
+nothing. Lean's `RwLogVerified.Images.check_images_spec` proves that every
+accepted image denotes the same substitution applied to its template, given
+the arena's term interpretation. The row and arena checks still need their
+semantic proofs and public observation integration.
+
+The existing `rwlog_sorts::sort_wellformed::check_prepared` is the other unit.
+`SortWellFormedNative.check_prepared_spec` proves the finite-intersection
+condition for accepted declarations, given the source decoding and injective
+symbol interpretation. Public startup uses this exact Rust checker for
+nonempty sort lists. Fidelity of the source encoding and of the installed
+membership table remain open at the public entry boundary.
+
+Charon and Aeneas use their upstream pinned commits. Extraction replay
+compares both generated directories byte for byte. The Lake audit allows
+only Lean's standard axioms for the checked declarations. There are no
 project-defined standard-library models, custom axioms, or generated-file
-rewrites in this extraction.
+rewrites in these units.
 
 The source denotation is in `lean/RwLog/Trusted/`. The pinned epoch-1 reference
 and its fixed-sort bridge are in `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean`.
-`lean/AxiomAudit.lean` audits the reference theorems. The Rust image checker's
-semantic theorem and its connection to query observations are open.
+`lean/AxiomAudit.lean` audits the reference theorems.
 
 ## Live runtime inventory
 
@@ -33,7 +44,7 @@ and when it completes. The stock checker has yet to replace that trust.
 | `verified/runtime/term/src/` | Term views, unification, occurs checks, ground inspection, and binding traversal. The node datatype is shared with the extracted checker. |
 | `verified/runtime/answers/src/` | Join and equation answer jobs, transport, readback, and row assembly |
 | `verified/runtime/agenda/src/` | Demand table and publication, delivery, join scheduling, and lifecycle obligations |
-| `verified/runtime/sorts/src/` | Sort validation, projection, constraint checking, and sort-certificate search |
+| `verified/runtime/sorts/src/` | Sort input encoding, projection, constraint checking, and sort-certificate search. The exact admissibility checker is extracted. |
 
 The stock boundary will check source and plan evidence, derivations,
 exact-family certificates, and completion evidence before those results
@@ -51,5 +62,5 @@ from a completion certificate.
 | M01 and ACASE01 | Lean reference bridge in place. General public Rust soundness, point completeness, symbolic coverage, honest completion, and termination preservation are open. |
 | M02–M04, M06, M10–M12 | Single runnable Rust source entry with shared graph, term arena and table engine. Certificate-checked observations and protected service remain open. |
 | M05 | The Rust public family currently holds rows. The common exact-family interface is open. |
-| M20 | One stock extraction and the reference axiom audit build with Lake. The certificate correctness audit remains open. |
+| M20 | Two stock checker extractions and the reference and checker axiom audits build with Lake. Whole-query certificate correctness remains open. |
 | Remaining modules, fragments and acceptance cases | No end-to-end implementation claim. |

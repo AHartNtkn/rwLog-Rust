@@ -31,7 +31,7 @@ inductive rwlog_term.view.Node where
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 9:0-13:1
+    Source: 'certificate/src/lib.rs', lines 11:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -40,11 +40,36 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 16:0-20:1
+    Source: 'certificate/src/lib.rs', lines 18:0-22:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
   output : Std.Usize
   reason : ImageReason
+
+/-- [rwlog_certificate::rows::Span]
+    Source: 'certificate/src/rows.rs', lines 9:0-13:1
+    Visibility: public -/
+structure rows.Span where
+  left : Std.Usize
+  right : Std.Usize
+  guards : Slice Std.Usize
+
+/-- [rwlog_certificate::rows::GuardImage]
+    Source: 'certificate/src/rows.rs', lines 17:0-20:1
+    Visibility: public -/
+structure rows.GuardImage where
+  image : Std.Usize
+  result_guard : Std.Usize
+
+/-- [rwlog_certificate::rows::RowImages]
+    Source: 'certificate/src/rows.rs', lines 23:0-29:1
+    Visibility: public -/
+structure rows.RowImages where
+  slots : Slice Std.Usize
+  images : Slice Image
+  left : Std.Usize
+  right : Std.Usize
+  guards : Slice rows.GuardImage
 
 end rwlog_certificate

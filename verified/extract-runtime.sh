@@ -27,31 +27,46 @@ require_commit charon "$(charon version | sed -n 's/^.*(\(.*\))$/\1/p')" "$CHARO
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-(
-  cd "$here/runtime/certificate"
-  export CARGO_TARGET_DIR="$scratch/target"
-  charon cargo --preset=aeneas --dest-file "$scratch/rwlog_certificate.llbc" \
-    --include rwlog_term::view::Node --start-from rwlog_certificate::check_images -- --locked --lib
-)
-mkdir "$scratch/lean"
-aeneas -backend lean "$scratch/rwlog_certificate.llbc" -dest "$scratch/lean" \
-  -split-files -no-progress-bar -abort-on-error
+extract() {
+  local package="$1" name="$2" namespace="$3"
+  shift 3
+  local output="$scratch/$namespace"
+  local destination="$here/lean/$namespace"
+  local source generated=()
+  (
+    cd "$here/runtime/$package"
+    export CARGO_TARGET_DIR="$scratch/target"
+    charon cargo --preset=aeneas --dest-file "$scratch/$name.llbc" "$@" -- --locked --lib
+  )
+  mkdir "$output"
+  aeneas -backend lean "$scratch/$name.llbc" -dest "$output" \
+    -split-files -no-progress-bar -abort-on-error
 
-destination="$here/lean/RwlogCertificate"
-generated=()
-for source in "$scratch/lean"/*; do
-  case "${source##*/}" in
-    Types.lean|Funs.lean) generated+=("$source") ;;
-    *) echo "unexpected extraction artifact: ${source##*/}" >&2; exit 1 ;;
-  esac
-done
-if [[ ${#generated[@]} != 2 ]]; then
-  echo "missing extraction artifacts" >&2
-  exit 1
-fi
-if [[ "$check" == 1 ]]; then
-  diff -ru "$destination" "$scratch/lean"
-else
-  mkdir -p "$destination"
-  cp "${generated[@]}" "$destination/"
-fi
+  for source in "$output"/*; do
+    case "${source##*/}" in
+      Types.lean|Funs.lean) generated+=("$source") ;;
+      *) echo "unexpected extraction artifact: ${source##*/}" >&2; exit 1 ;;
+    esac
+  done
+  if [[ ${#generated[@]} != 2 ]]; then
+    echo "missing extraction artifacts for $namespace" >&2
+    exit 1
+  fi
+  if [[ "$check" == 1 ]]; then
+    diff -ru "$destination" "$output"
+  else
+    mkdir -p "$destination"
+    cp "${generated[@]}" "$destination/"
+  fi
+}
+
+extract certificate rwlog_certificate RwlogCertificate \
+  --include rwlog_term::view::Node \
+  --start-from rwlog_certificate::check_images \
+  --start-from rwlog_certificate::check_arena_suffix \
+  --start-from rwlog_certificate::rows::check_subsumption \
+  --start-from rwlog_certificate::rows::check_intersection \
+  --start-from rwlog_certificate::rows::check_composition
+
+extract sorts rwlog_sort_certificate RwlogSortCertificate \
+  --start-from rwlog_sorts::sort_wellformed::check_prepared

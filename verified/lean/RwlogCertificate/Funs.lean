@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace rwlog_certificate
 
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 22:0-66:1 -/
+    Source: 'certificate/src/lib.rs', lines 24:0-68:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -105,7 +105,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 72:4-79:1
+    Source: 'certificate/src/lib.rs', lines 74:4-81:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -124,7 +124,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 72:4-79:1
+    Source: 'certificate/src/lib.rs', lines 74:4-81:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -137,7 +137,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 70:0-79:1
+    Source: 'certificate/src/lib.rs', lines 72:0-81:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -146,5 +146,187 @@ def check_images
   Result Bool
   := do
   check_images_loop nodes slots images 0#usize
+
+/-- [rwlog_certificate::check_arena_suffix]: loop body 0:
+    Source: 'certificate/src/lib.rs', lines 1:0-104:1
+    Visibility: public -/
+@[rust_loop_body]
+def check_arena_suffix_loop.body
+  (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
+  (first : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len nodes
+  if first < i
+  then
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        rwlog_term.view.Node) nodes first
+    match o with
+    | none => ok (done false)
+    | some node =>
+      let valid ←
+        match node with
+        | rwlog_term.view.Node.Var _ => ok true
+        | rwlog_term.view.Node.Sym symbol => ok (symbol < symbols)
+        | rwlog_term.view.Node.App left right =>
+          if left < first
+          then ok (right < first)
+          else ok false
+      if valid
+      then let first1 ← first + 1#usize
+           ok (cont first1)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::check_arena_suffix]: loop 0:
+    Source: 'certificate/src/lib.rs', lines 1:0-104:1
+    Visibility: public -/
+@[rust_loop]
+def check_arena_suffix_loop
+  (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
+  (first : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun first1 => check_arena_suffix_loop.body nodes symbols first1)
+    first
+
+/-- [rwlog_certificate::check_arena_suffix]:
+    Source: 'certificate/src/lib.rs', lines 85:0-104:1
+    Visibility: public -/
+def check_arena_suffix
+  (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
+  (first : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len nodes
+  if first > i
+  then ok false
+  else check_arena_suffix_loop nodes symbols first
+
+/-- [rwlog_certificate::rows::matches_image]:
+    Source: 'certificate/src/rows.rs', lines 31:0-36:1 -/
+def rows.matches_image
+  (images : Slice Image) (index : Std.Usize) (template : Std.Usize)
+  (output : Std.Usize) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Image) images
+      index
+  match o with
+  | none => ok false
+  | some image =>
+    if image.template = template
+    then ok (image.output = output)
+    else ok false
+
+/-- [rwlog_certificate::rows::check_row]: loop body 0:
+    Source: 'certificate/src/rows.rs', lines 53:4-64:1 -/
+@[rust_loop_body]
+def rows.check_row_loop.body
+  (s : Slice Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Image)
+  (s3 : Slice rows.GuardImage) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len s
+  if index < i
+  then
+    let link ← Slice.index_usize s3 index
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s1
+        link.result_guard
+    match o with
+    | none => ok (done false)
+    | some guard =>
+      let i1 ← Slice.index_usize s index
+      let b ← rows.matches_image s2 link.image i1 guard
+      if b
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::rows::check_row]: loop 0:
+    Source: 'certificate/src/rows.rs', lines 53:4-64:1 -/
+@[rust_loop]
+def rows.check_row_loop
+  (s : Slice Std.Usize) (s1 : Slice Std.Usize) (s2 : Slice Image)
+  (s3 : Slice rows.GuardImage) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => rows.check_row_loop.body s s1 s2 s3 index1)
+    index
+
+/-- [rwlog_certificate::rows::check_row]:
+    Source: 'certificate/src/rows.rs', lines 38:0-64:1 -/
+def rows.check_row
+  (nodes : Slice rwlog_term.view.Node) (premise : rows.Span)
+  (output : rows.Span) (witness : rows.RowImages) :
+  Result Bool
+  := do
+  let b ← check_images nodes witness.slots witness.images
+  if b
+  then
+    let b1 ←
+      rows.matches_image witness.images witness.left premise.left output.left
+    if b1
+    then
+      let b2 ←
+        rows.matches_image witness.images witness.right premise.right
+          output.right
+      if b2
+      then
+        let i := Slice.len premise.guards
+        let i1 := Slice.len witness.guards
+        if i != i1
+        then ok false
+        else
+          rows.check_row_loop premise.guards output.guards witness.images
+            witness.guards 0#usize
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::rows::check_subsumption]:
+    Source: 'certificate/src/rows.rs', lines 68:0-75:1
+    Visibility: public -/
+def rows.check_subsumption
+  (nodes : Slice rwlog_term.view.Node) (general : rows.Span)
+  (result : rows.Span) (witness : rows.RowImages) :
+  Result Bool
+  := do
+  rows.check_row nodes general result witness
+
+/-- [rwlog_certificate::rows::check_intersection]:
+    Source: 'certificate/src/rows.rs', lines 79:0-88:1
+    Visibility: public -/
+def rows.check_intersection
+  (nodes : Slice rwlog_term.view.Node) (left : rows.Span) (right : rows.Span)
+  (result : rows.Span) (left_witness : rows.RowImages)
+  (right_witness : rows.RowImages) :
+  Result Bool
+  := do
+  let b ← rows.check_row nodes left result left_witness
+  if b
+  then rows.check_row nodes right result right_witness
+  else ok false
+
+/-- [rwlog_certificate::rows::check_composition]:
+    Source: 'certificate/src/rows.rs', lines 92:0-113:1
+    Visibility: public -/
+def rows.check_composition
+  (nodes : Slice rwlog_term.view.Node) (left : rows.Span) (right : rows.Span)
+  (result : rows.Span) (middle : Std.Usize) (left_witness : rows.RowImages)
+  (right_witness : rows.RowImages) :
+  Result Bool
+  := do
+  let b ←
+    rows.check_row nodes left { result with right := middle } left_witness
+  if b
+  then rows.check_row nodes right { result with left := middle } right_witness
+  else ok false
 
 end rwlog_certificate

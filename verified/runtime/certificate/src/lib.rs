@@ -5,6 +5,8 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod rows;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageReason {
     Slot,
@@ -78,6 +80,29 @@ pub fn check_images(nodes: &[Node], slots: &[TermId], images: &[Image]) -> bool 
     true
 }
 
+/// Check the appended records of an arena whose prefix has already been checked.
+/// Backward application references keep the interpretation finite.
+pub fn check_arena_suffix(nodes: &[Node], symbols: usize, mut first: usize) -> bool {
+    if first > nodes.len() {
+        return false;
+    }
+    while first < nodes.len() {
+        let Some(&node) = nodes.get(first) else {
+            return false;
+        };
+        let valid = match node {
+            Node::Var(_) => true,
+            Node::Sym(symbol) => symbol < symbols,
+            Node::App(left, right) => left < first && right < first,
+        };
+        if !valid {
+            return false;
+        }
+        first += 1;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +148,16 @@ mod tests {
             argument: 0,
         };
         assert!(!check_images(&nodes, &[2], &certificate));
+    }
+
+    #[test]
+    fn arena_suffix_rejects_forward_links_and_unissued_symbols() {
+        let nodes = [Node::Var(0), Node::Sym(0), Node::App(1, 0)];
+        assert!(check_arena_suffix(&nodes, 1, 0));
+        assert!(check_arena_suffix(&nodes, 1, 2));
+        assert!(!check_arena_suffix(&nodes, 1, 4));
+        assert!(!check_arena_suffix(&nodes, 0, 1));
+        let cyclic = [Node::Var(0), Node::App(0, 1)];
+        assert!(!check_arena_suffix(&cyclic, 0, 1));
     }
 }
