@@ -54,6 +54,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeProducer.notify_closed_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.notify_closed_source_spec
 
+/-- info: 'RwLogVerified.RuntimeProducer.subscribe_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.subscribe_probe_spec
+
 /-- info: 'RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root
 
@@ -450,7 +453,10 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.finite_prefix_probe_absent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.finite_prefix_probe_absent
 
-/-- info: 'RwLogVerified.RuntimeLayerFinite.installed_readers_within' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'RwLogVerified.RuntimeLayerFinite.registration_of_subscribed_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.registration_of_subscribed_at
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.installed_readers_within' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.installed_readers_within
 
 /-- info: 'RwLogVerified.RuntimeLayerFinite.finite_producer_seals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -644,6 +650,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
+
+/-- info: 'RwLogVerified.RuntimeRegistry.subscribe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.subscribe_spec
 
 /-- info: 'RwLogVerified.RuntimeRegistry.demand_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_active_spec

@@ -1884,7 +1884,7 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::producer::{rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::owner]:
-    Source: 'agenda/src/producer.rs', lines 58:4-74:5
+    Source: 'agenda/src/producer.rs', lines 59:4-75:5
     Visibility: public -/
 def producer.Work.owner
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _}
@@ -1906,8 +1906,73 @@ def producer.Work.owner
   | producer.Work.BuildCompletion => ok none
   | producer.Work.CopyCompletion node => ok (some node)
 
+/-- [rwlog_agenda::producer::{impl rwlog_agenda::registry::ActivateWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::activate]:
+    Source: 'agenda/src/producer.rs', lines 79:4-81:5
+    Visibility: public -/
+def producer.Work.Insts.Rwlog_agendaRegistryActivateWork.activate
+  (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
+  (node : Std.Usize) :
+  Result (producer.Work Job Publish Reduce Key)
+  := do
+  ok (producer.Work.Activate node)
+
+/-- Trait implementation: [rwlog_agenda::producer::{impl rwlog_agenda::registry::ActivateWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}]
+    Source: 'agenda/src/producer.rs', lines 78:0-82:1 -/
+@[reducible]
+def producer.Work.Insts.Rwlog_agendaRegistryActivateWork (Job : Type _)
+  (Publish : Type _) (Reduce : Type _) (Key : Type _) : registry.ActivateWork
+  (producer.Work Job Publish Reduce Key) := {
+  activate := producer.Work.Insts.Rwlog_agendaRegistryActivateWork.activate Job
+    Publish Reduce Key
+}
+
+/-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::close_readers]:
+    Source: 'agenda/src/producer.rs', lines 97:4-103:5
+    Visibility: public -/
+def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.close_readers
+  (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
+  (source : Std.Usize) (next : Std.Usize) (limit : Std.Usize) :
+  Result (producer.Work Job Publish Reduce Key)
+  := do
+  ok (producer.Work.CloseReaders source next limit)
+
+/-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::wake]:
+    Source: 'agenda/src/producer.rs', lines 89:4-95:5
+    Visibility: public -/
+def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.wake
+  (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
+  (source : Std.Usize) (next : Std.Usize) (limit : Std.Usize) :
+  Result (producer.Work Job Publish Reduce Key)
+  := do
+  ok (producer.Work.Wake source next limit)
+
+/-- [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::consume]:
+    Source: 'agenda/src/producer.rs', lines 85:4-87:5
+    Visibility: public -/
+def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.consume
+  (Job : Type _) (Publish : Type _) (Reduce : Type _) (Key : Type _)
+  (source : Std.Usize) (reader : Std.Usize) :
+  Result (producer.Work Job Publish Reduce Key)
+  := do
+  ok (producer.Work.Consume source reader)
+
+/-- Trait implementation: [rwlog_agenda::producer::{impl rwlog_agenda::delivery::DeliveryWork for rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}]
+    Source: 'agenda/src/producer.rs', lines 84:0-104:1 -/
+@[reducible]
+def producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork (Job : Type _)
+  (Publish : Type _) (Reduce : Type _) (Key : Type _) : delivery.DeliveryWork
+  (producer.Work Job Publish Reduce Key) := {
+  consume := producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.consume Job
+    Publish Reduce Key
+  wake := producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.wake Job Publish
+    Reduce Key
+  close_readers :=
+    producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork.close_readers Job
+    Publish Reduce Key
+}
+
 /-- [rwlog_agenda::producer::admit]:
-    Source: 'agenda/src/producer.rs', lines 119:0-149:1
+    Source: 'agenda/src/producer.rs', lines 120:0-150:1
     Visibility: public -/
 def producer.admit
   {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
@@ -1955,7 +2020,7 @@ def producer.admit
               { owner with outstanding := added })
 
 /-- [rwlog_agenda::producer::notify_closed_source]:
-    Source: 'agenda/src/producer.rs', lines 152:0-173:1
+    Source: 'agenda/src/producer.rs', lines 153:0-174:1
     Visibility: public -/
 def producer.notify_closed_source
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -1974,8 +2039,192 @@ def producer.notify_closed_source
     ok (r, storage1, probe1, first_unused1)
   else ok (core.result.Result.Ok (), storage, probe, first_unused)
 
+/-- [rwlog_agenda::registry::demand]:
+    Source: 'agenda/src/registry.rs', lines 42:0-70:1
+    Visibility: public -/
+def registry.demand
+  {Key : Type _} {Table : Type _} {Index : Type _} (coremarkerCopyInst :
+  core.marker.Copy Key) (TableEntryInst : registry.TableEntry Table Key)
+  (DemandMapInst : registry.DemandMap Index Key) (key : Key)
+  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
+  (next_ticket : Std.U64) :
+  Result ((Option registry.Resolved) × (alloc.vec.Vec Table) × Index)
+  := do
+  let o ← DemandMapInst.find ids key
+  match o with
+  | none =>
+    let o1 ← lift (Usize.checked_add activations 1#usize)
+    match o1 with
+    | none => ok (none, tables, ids)
+    | some owed =>
+      let table := alloc.vec.Vec.len tables
+      if next_ticket = core.num.U64.MAX
+      then ok (none, tables, ids)
+      else
+        if table = core.num.Usize.MAX
+        then ok (none, tables, ids)
+        else
+          let (b, tables1) ← TableEntryInst.reserve_one tables
+          if b
+          then
+            let (b1, ids1) ← DemandMapInst.reserve_one ids
+            if b1
+            then
+              let entry ← TableEntryInst.empty key
+              let ids2 ← DemandMapInst.record ids1 key table
+              let tables2 ← alloc.vec.Vec.push tables1 entry
+              ok (some (registry.Resolved.Opened table owed), tables2, ids2)
+            else ok (none, tables1, ids1)
+          else ok (none, tables1, ids)
+  | some table => ok (some (registry.Resolved.Known table), tables, ids)
+
+/-- [rwlog_agenda::registry::demand_active]:
+    Source: 'agenda/src/registry.rs', lines 151:0-182:1
+    Visibility: public -/
+def registry.demand_active
+  {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
+  Type _} (coremarkerCopyInst : core.marker.Copy Key) (TableEntryInst :
+  registry.TableEntry Table Key) (DemandMapInst : registry.DemandMap Index Key)
+  (ActivateWorkInst : registry.ActivateWork Work) (queueFifoQueueTicketedInst :
+  queue.Fifo Queue (queue.Ticketed Work)) (key : Key)
+  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
+  (pending : Queue) (ticket : Std.U64) :
+  Result ((Option Std.Usize) × (alloc.vec.Vec Table) × Index × Std.Usize ×
+    Queue × Std.U64)
+  := do
+  let (o, tables1, ids1) ←
+    registry.demand coremarkerCopyInst TableEntryInst DemandMapInst key tables
+      ids activations ticket
+  match o with
+  | none => ok (none, tables1, ids1, activations, pending, ticket)
+  | some resolved =>
+    match resolved with
+    | registry.Resolved.Known table =>
+      ok (some table, tables1, ids1, activations, pending, ticket)
+    | registry.Resolved.Opened table owed =>
+      let t ← ActivateWorkInst.activate table
+      let (o1, pending1) ←
+        queue.schedule queueFifoQueueTicketedInst pending ticket t
+      match o1 with
+      | none => ok (none, tables1, ids1, activations, pending1, ticket)
+      | some next => ok (some table, tables1, ids1, owed, pending1, next)
+
+/-- [rwlog_agenda::registry::subscribe]:
+    Source: 'agenda/src/registry.rs', lines 102:0-147:1
+    Visibility: public -/
+def registry.subscribe
+  {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
+  Type _} (coremarkerCopyInst : core.marker.Copy Key) (TableEntryInst :
+  registry.TableEntry Table Key) (TableReadersInst : registry.TableReaders
+  Table) (DemandMapInst : registry.DemandMap Index Key) (ActivateWorkInst :
+  registry.ActivateWork Work) (deliveryDeliveryWorkInst : delivery.DeliveryWork
+  Work) (queueFifoQueueTicketedInst : queue.Fifo Queue (queue.Ticketed Work))
+  (key : Key) (consumer : delivery.Consumer) (tables : alloc.vec.Vec Table)
+  (ids : Index) (outstanding : Outstanding) (pending : Queue)
+  (ticket : Std.U64) :
+  Result ((core.result.Result registry.Registration delivery.DeliveryError) ×
+    (alloc.vec.Vec Table) × Index × Outstanding × Queue × Std.U64)
+  := do
+  let (o, tables1, ids1, i, pending1, ticket1) ←
+    registry.demand_active coremarkerCopyInst TableEntryInst DemandMapInst
+      ActivateWorkInst queueFifoQueueTicketedInst key tables ids
+      outstanding.activations pending ticket
+  match o with
+  | none =>
+    ok (core.result.Result.Err delivery.DeliveryError.Capacity, tables1, ids1,
+      { outstanding with activations := i }, pending1, ticket1)
+  | some source =>
+    let i1 := alloc.vec.Vec.len tables1
+    if source >= i1
+    then
+      ok (core.result.Result.Err delivery.DeliveryError.Invalid, tables1, ids1,
+        { outstanding with activations := i }, pending1, ticket1)
+    else
+      let (table, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Table)
+          tables1 source
+      let retained ← TableReadersInst.retained table
+      let (v, readers_mut_back) ← TableReadersInst.readers_mut table
+      let (r, v1, i2, pending2, ticket2) ←
+        delivery.register_active deliveryDeliveryWorkInst
+          queueFifoQueueTicketedInst v retained source consumer
+          outstanding.deliveries pending1 ticket1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let table1 := readers_mut_back v1
+        let tables2 := index_mut_back table1
+        ok (core.result.Result.Ok
+          { source, reader := val.reader, consumer, retained }, tables2, ids1,
+          { outstanding with activations := i, deliveries := i2 }, pending2,
+          ticket2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            registry.Registration (core.convert.FromSame
+            delivery.DeliveryError) residual
+        let table1 := readers_mut_back v1
+        let tables2 := index_mut_back table1
+        ok (r1, tables2, ids1,
+          { outstanding with activations := i, deliveries := i2 }, pending2,
+          ticket2)
+
+/-- [rwlog_agenda::producer::subscribe_probe]:
+    Source: 'agenda/src/producer.rs', lines 177:0-208:1
+    Visibility: public -/
+def producer.subscribe_probe
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Demand :
+  Type _} {Table : Type _} {Index : Type _} {Queue : Type _}
+  (coremarkerCopyInst : core.marker.Copy Demand) (registryTableEntryInst :
+  registry.TableEntry Table Demand) (registryTableReadersInst :
+  registry.TableReaders Table) (registryDemandMapInst : registry.DemandMap
+  Index Demand) (queueFifoQueueTicketedWorkInst : queue.Fifo Queue
+  (queue.Ticketed (producer.Work Job Publish Reduce Key))) (demand : Demand)
+  (target : Std.Usize) (tables : alloc.vec.Vec Table) (ids : Index)
+  (outstanding : Outstanding) (pending : Queue)
+  (probe : Option completion.ComponentProbe) (ticket : Std.U64) :
+  Result ((core.result.Result registry.Registration delivery.DeliveryError) ×
+    (alloc.vec.Vec Table) × Index × Outstanding × Queue × (Option
+    completion.ComponentProbe) × Std.U64)
+  := do
+  let (r, tables1, ids1, outstanding1, pending1, ticket1) ←
+    registry.subscribe coremarkerCopyInst registryTableEntryInst
+      registryTableReadersInst registryDemandMapInst
+      (producer.Work.Insts.Rwlog_agendaRegistryActivateWork Job Publish Reduce
+      Key) (producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork Job Publish
+      Reduce Key) queueFifoQueueTicketedWorkInst demand
+      (delivery.Consumer.Probe target) tables ids outstanding pending ticket
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let t ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Table) tables1
+        val.source
+    let closed ← registryTableReadersInst.closed t
+    let (r1, pending2, probe1, ticket2) ←
+      producer.notify_closed_source queueFifoQueueTicketedWorkInst closed
+        target pending1 probe ticket1
+    match r1 with
+    | core.result.Result.Ok _ =>
+      ok (core.result.Result.Ok val, tables1, ids1, outstanding1, pending2,
+        probe1, ticket2)
+    | core.result.Result.Err pe =>
+      match pe with
+      | producer.ProducerError.Invalid =>
+        ok (core.result.Result.Err delivery.DeliveryError.Invalid, tables1,
+          ids1, outstanding1, pending2, probe1, ticket2)
+      | producer.ProducerError.Capacity =>
+        ok (core.result.Result.Err delivery.DeliveryError.Capacity, tables1,
+          ids1, outstanding1, pending2, probe1, ticket2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        registry.Registration (core.convert.FromSame delivery.DeliveryError)
+        residual
+    ok (r1, tables1, ids1, outstanding1, pending1, probe, ticket1)
+
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 176:0-182:1
+    Source: 'agenda/src/producer.rs', lines 211:0-217:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -1988,7 +2237,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::dispatch]:
-    Source: 'agenda/src/producer.rs', lines 205:0-244:1 -/
+    Source: 'agenda/src/producer.rs', lines 240:0-279:1 -/
 def producer.dispatch
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
@@ -2029,7 +2278,7 @@ def producer.dispatch
   | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 248:0-269:1
+    Source: 'agenda/src/producer.rs', lines 283:0-304:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
@@ -2335,75 +2584,5 @@ def queue.pulse
   if b
   then ok (some (), state1)
   else ok (none, state1)
-
-/-- [rwlog_agenda::registry::demand]:
-    Source: 'agenda/src/registry.rs', lines 38:0-66:1
-    Visibility: public -/
-def registry.demand
-  {Key : Type _} {Table : Type _} {Index : Type _} (coremarkerCopyInst :
-  core.marker.Copy Key) (TableEntryInst : registry.TableEntry Table Key)
-  (DemandMapInst : registry.DemandMap Index Key) (key : Key)
-  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
-  (next_ticket : Std.U64) :
-  Result ((Option registry.Resolved) × (alloc.vec.Vec Table) × Index)
-  := do
-  let o ← DemandMapInst.find ids key
-  match o with
-  | none =>
-    let o1 ← lift (Usize.checked_add activations 1#usize)
-    match o1 with
-    | none => ok (none, tables, ids)
-    | some owed =>
-      let table := alloc.vec.Vec.len tables
-      if next_ticket = core.num.U64.MAX
-      then ok (none, tables, ids)
-      else
-        if table = core.num.Usize.MAX
-        then ok (none, tables, ids)
-        else
-          let (b, tables1) ← TableEntryInst.reserve_one tables
-          if b
-          then
-            let (b1, ids1) ← DemandMapInst.reserve_one ids
-            if b1
-            then
-              let entry ← TableEntryInst.empty key
-              let ids2 ← DemandMapInst.record ids1 key table
-              let tables2 ← alloc.vec.Vec.push tables1 entry
-              ok (some (registry.Resolved.Opened table owed), tables2, ids2)
-            else ok (none, tables1, ids1)
-          else ok (none, tables1, ids)
-  | some table => ok (some (registry.Resolved.Known table), tables, ids)
-
-/-- [rwlog_agenda::registry::demand_active]:
-    Source: 'agenda/src/registry.rs', lines 74:0-105:1
-    Visibility: public -/
-def registry.demand_active
-  {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
-  Type _} (coremarkerCopyInst : core.marker.Copy Key) (TableEntryInst :
-  registry.TableEntry Table Key) (DemandMapInst : registry.DemandMap Index Key)
-  (ActivateWorkInst : registry.ActivateWork Work) (queueFifoQueueTicketedInst :
-  queue.Fifo Queue (queue.Ticketed Work)) (key : Key)
-  (tables : alloc.vec.Vec Table) (ids : Index) (activations : Std.Usize)
-  (pending : Queue) (ticket : Std.U64) :
-  Result ((Option Std.Usize) × (alloc.vec.Vec Table) × Index × Std.Usize ×
-    Queue × Std.U64)
-  := do
-  let (o, tables1, ids1) ←
-    registry.demand coremarkerCopyInst TableEntryInst DemandMapInst key tables
-      ids activations ticket
-  match o with
-  | none => ok (none, tables1, ids1, activations, pending, ticket)
-  | some resolved =>
-    match resolved with
-    | registry.Resolved.Known table =>
-      ok (some table, tables1, ids1, activations, pending, ticket)
-    | registry.Resolved.Opened table owed =>
-      let t ← ActivateWorkInst.activate table
-      let (o1, pending1) ←
-        queue.schedule queueFifoQueueTicketedInst pending ticket t
-      match o1 with
-      | none => ok (none, tables1, ids1, activations, pending1, ticket)
-      | some next => ok (some table, tables1, ids1, owed, pending1, next)
 
 end rwlog_agenda

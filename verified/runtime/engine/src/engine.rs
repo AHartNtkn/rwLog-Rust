@@ -14,14 +14,14 @@ use rwlog_agenda::completion::{
     ReaderFrontier, ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
-    close_notice, consume_active, consume_payload, register_active, seal_active, service_wake,
-    Arrival, Consumer, Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead,
-    RelaySink,
+    close_notice, consume_active, consume_payload, seal_active, service_wake, Arrival, Consumer,
+    Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
-use rwlog_agenda::registry::{demand_active, TableEntry};
+pub use rwlog_agenda::registry::Registration;
+use rwlog_agenda::registry::{self, demand_active, TableEntry, TableReaders};
 use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
@@ -78,23 +78,6 @@ pub struct Advance {
     pub spent: usize,
     /// The root row numbers first published by this advance.
     pub emitted: Range<usize>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Registration {
-    pub source: usize,
-    pub reader: usize,
-    pub consumer: Consumer,
-    pub retained: usize,
-}
-
-impl From<Registration> for Input {
-    fn from(registration: Registration) -> Self {
-        Self {
-            source: registration.source,
-            reader: registration.reader,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -243,6 +226,20 @@ struct Table {
     right_seen: usize,
     left_index: HeadIndex,
     right_index: HeadIndex,
+}
+
+impl TableReaders for Table {
+    fn retained(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn closed(&self) -> bool {
+        self.producer.closed
+    }
+
+    fn readers_mut(&mut self) -> &mut Vec<Reader<Consumer>> {
+        &mut self.readers
+    }
 }
 
 impl TableEntry<Demand> for Table {
@@ -823,9 +820,7 @@ impl RootCompletion<EngineError> for Engine {
 
     fn watch(&mut self, root: usize, instruction: usize) -> Result<usize, EngineError> {
         let key = self.tables[root].demand.key;
-        let input = self.subscribe(instruction, key, Consumer::Probe { target: root })?;
-        self.notify_closed_source(input.source, root)?;
-        Ok(input.source)
+        Ok(self.subscribe_probe(instruction, key, root)?.source)
     }
 
     fn schedule_build(&mut self) -> Result<(), EngineError> {
@@ -1045,17 +1040,6 @@ impl Engine {
         Ok(StepEffect::CheckedClosure)
     }
 
-    fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
-        producer::notify_closed_source(
-            self.tables[source].producer.closed,
-            target,
-            &mut self.pending,
-            &mut self.closure_probe,
-            &mut self.next_ticket,
-        )
-        .map_err(producer_error)
-    }
-
     fn check_node(&self, node: usize) -> Result<(), EngineError> {
         if node < self.plan.nodes.len() {
             Ok(())
@@ -1083,27 +1067,37 @@ impl Engine {
         key: GroundKey,
         consumer: Consumer,
     ) -> Result<Registration, EngineError> {
-        let source = self.demand(instruction, key)?;
-        let table = self
-            .tables
-            .get_mut(source)
-            .ok_or(EngineError::InvalidTask)?;
-        let retained = table.rows.len();
-        let registered = register_active(
-            &mut table.readers,
-            retained,
-            source,
+        self.check_node(instruction)?;
+        registry::subscribe(
+            Demand { instruction, key },
             consumer,
-            &mut self.outstanding.deliveries,
+            &mut self.tables,
+            &mut self.table_ids,
+            &mut self.outstanding,
             &mut self.pending,
             &mut self.next_ticket,
-        )?;
-        Ok(Registration {
-            source,
-            reader: registered.reader,
-            consumer,
-            retained,
-        })
+        )
+        .map_err(EngineError::from)
+    }
+
+    fn subscribe_probe(
+        &mut self,
+        instruction: usize,
+        key: GroundKey,
+        target: usize,
+    ) -> Result<Registration, EngineError> {
+        self.check_node(instruction)?;
+        producer::subscribe_probe(
+            Demand { instruction, key },
+            target,
+            &mut self.tables,
+            &mut self.table_ids,
+            &mut self.outstanding,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(EngineError::from)
     }
 
     fn start_kernel(&mut self, node: usize, state: AnswerJob) -> Result<(), EngineError> {
@@ -1187,9 +1181,7 @@ impl Engine {
         key: GroundKey,
         probe: CompletionProbe,
     ) -> Result<Registration, EngineError> {
-        let registration =
-            self.subscribe(probe.with_call, key, Consumer::Probe { target: node })?;
-        self.notify_closed_source(registration.source, node)?;
+        let registration = self.subscribe_probe(probe.with_call, key, node)?;
         self.tables[node].inputs = Inputs::Probe {
             input: registration.into(),
             without_calls: probe.without_calls,

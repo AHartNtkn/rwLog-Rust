@@ -117,6 +117,17 @@ pinned termination. Under continued native service, the root seals or
 starts Copy by that depth. The final acceptance uses the sealed upper
 buffer at the registered keyed table and the controller's recorded count.
 
+The Engine uses one keyed subscription for ordinary activation and probes.
+`RuntimeRegistry.subscribe_spec` verifies the table and cursor returned by
+the Rust call and carries the activation and catch-up queue receipts
+through the selected table write. Earlier cursors keep their addresses
+and routes even when two inputs subscribe to the same physical table.
+The finite producer proof derives its installed reader layout from those
+receipts. Local probes and root watches share the same native driver,
+which reads the selected table's closed bit and uses the existing notice
+admission kernel. The root watch proof uses that receipt while the root
+remains open.
+
 `RuntimeRelay.seal_active_spec` checks the native seal and queue append
 together. A newly sealed table with readers queues one notice for its
 current reader prefix. Repeating a seal adds no notice, and insufficient

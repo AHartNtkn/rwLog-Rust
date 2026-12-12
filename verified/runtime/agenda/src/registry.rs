@@ -3,6 +3,10 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use crate::completion::Input;
+use crate::delivery::{register_active, Consumer, DeliveryError, DeliveryWork, Reader};
+use crate::Outstanding;
+
 pub trait DemandMap<Key> {
     fn find(&self, demand: Key) -> Option<usize>;
     fn reserve_one(&mut self) -> bool;
@@ -67,6 +71,79 @@ pub fn demand<Key: Copy, Table: TableEntry<Key>, Index: DemandMap<Key>>(
 
 pub trait ActivateWork {
     fn activate(table: usize) -> Self;
+}
+
+/// The physical producer and reader selected by a keyed subscription.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Registration {
+    pub source: usize,
+    pub reader: usize,
+    pub consumer: Consumer,
+    pub retained: usize,
+}
+
+impl From<Registration> for Input {
+    fn from(registration: Registration) -> Self {
+        Self {
+            source: registration.source,
+            reader: registration.reader,
+        }
+    }
+}
+
+pub trait TableReaders {
+    fn retained(&self) -> usize;
+    fn closed(&self) -> bool;
+    fn readers_mut(&mut self) -> &mut Vec<Reader<Consumer>>;
+}
+
+/// Find or allocate the keyed producer and register the reader on that table.
+/// Both the first activation and any catch-up use the shared FIFO.
+pub fn subscribe<
+    Key: Copy,
+    Table: TableEntry<Key> + TableReaders,
+    Index: DemandMap<Key>,
+    Work: ActivateWork + DeliveryWork,
+    Queue: crate::queue::Fifo<crate::queue::Ticketed<Work>>,
+>(
+    key: Key,
+    consumer: Consumer,
+    tables: &mut Vec<Table>,
+    ids: &mut Index,
+    outstanding: &mut Outstanding,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Result<Registration, DeliveryError> {
+    let Some(source) = demand_active(
+        key,
+        tables,
+        ids,
+        &mut outstanding.activations,
+        pending,
+        ticket,
+    ) else {
+        return Err(DeliveryError::Capacity);
+    };
+    if source >= tables.len() {
+        return Err(DeliveryError::Invalid);
+    }
+    let table = &mut tables[source];
+    let retained = table.retained();
+    let registered = register_active(
+        table.readers_mut(),
+        retained,
+        source,
+        consumer,
+        &mut outstanding.deliveries,
+        pending,
+        ticket,
+    )?;
+    Ok(Registration {
+        source,
+        reader: registered.reader,
+        consumer,
+        retained,
+    })
 }
 
 /// A new table installs its activation in the same operation. A reused

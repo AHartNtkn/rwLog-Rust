@@ -125,7 +125,7 @@ for kernel in "${kernels[@]}"; do
       completion::begin_component completion::advance_component completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::advance_key publication::publish_leaf \
-      registry::demand_active producer::Work::owner producer::admit producer::notify_closed_source producer::retire producer::service \
+      registry::demand_active registry::subscribe producer::Work::owner producer::admit producer::notify_closed_source producer::subscribe_probe producer::retire producer::service \
       candidates::admit_delivery candidates::service_pair candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts reduction::step sort_input::encode grouping::record projection::begin projection::step projection::in_scope guard::step guard::classify guard::column_empty guard::ground_sort \

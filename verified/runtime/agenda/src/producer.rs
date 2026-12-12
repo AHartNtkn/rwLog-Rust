@@ -2,9 +2,10 @@
 
 use crate::candidates::JoinWork;
 use crate::completion::{check_table, note_row_work, ComponentProbe, TableClosure};
-use crate::delivery::DeliveryWork;
+use crate::delivery::{Consumer, DeliveryError, DeliveryWork};
 use crate::queue::{schedule, Fifo, Ticketed};
-use crate::registry::ActivateWork;
+use crate::registry::{self, ActivateWork, DemandMap, Registration, TableEntry, TableReaders};
+use crate::Outstanding;
 
 /// Tickets share one scheduler and carry the state needed for the next dispatch.
 pub enum Work<Job, Publish, Reduce, Key> {
@@ -169,6 +170,40 @@ where
         )
     } else {
         Ok(())
+    }
+}
+
+/// Register a probe and notify it immediately if its keyed source is closed.
+pub fn subscribe_probe<Job, Publish, Reduce, Key, Demand, Table, Index, Queue>(
+    demand: Demand,
+    target: usize,
+    tables: &mut Vec<Table>,
+    ids: &mut Index,
+    outstanding: &mut Outstanding,
+    pending: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    ticket: &mut u64,
+) -> Result<Registration, DeliveryError>
+where
+    Demand: Copy,
+    Table: TableEntry<Demand> + TableReaders,
+    Index: DemandMap<Demand>,
+    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
+{
+    let registration = registry::subscribe(
+        demand,
+        Consumer::Probe { target },
+        tables,
+        ids,
+        outstanding,
+        pending,
+        ticket,
+    )?;
+    let closed = tables[registration.source].closed();
+    match notify_closed_source(closed, target, pending, probe, ticket) {
+        Ok(()) => Ok(registration),
+        Err(ProducerError::Invalid) => Err(DeliveryError::Invalid),
+        Err(ProducerError::Capacity) => Err(DeliveryError::Capacity),
     }
 }
 

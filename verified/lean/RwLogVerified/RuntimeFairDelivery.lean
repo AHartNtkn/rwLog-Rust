@@ -33,13 +33,6 @@ private def wakes (source next limit : Nat) (record : delivery.Woken) : List Glo
   (if record.armed then [some (source, .consume next)] else []) ++
   (record.successor.toList.map fun after => some (source, .wake after.val limit))
 
-structure WakeWorkAt {Work : Type} (construct : delivery.DeliveryWork Work)
-    (project : Work → GlobalJob) : Prop where
-  consume : ∀ source reader, construct.consume source reader ⦃ work =>
-    project work = some (source.val, .consume reader.val) ⦄
-  wake : ∀ source next limit, construct.wake source next limit ⦃ work =>
-    project work = some (source.val, .wake next.val limit.val) ⦄
-
 def WakeServiceAt {Route Work Queue : Type} (readers : Vec (Reader Route)) (rows source next limit : Usize)
     (view : Queue → List (queue.Ticketed Work)) (project : Work → GlobalJob) (pending : Queue) (ticket : U64)
     (out : Fallible delivery.Woken delivery.DeliveryError × Vec (Reader Route) × Queue × U64) : Prop :=
@@ -139,75 +132,6 @@ theorem service_wake_healthy {Route Work Queue : Type} (construct : delivery.Del
   change Healthy (snapshot rows.val after.val source.val ((view queued).map (fun entry => project entry.work)))
   rw [successors]
   exact woke_healthy source.val rows next limit readers after _ record receipt healthy
-
-def RegistrationServiceAt {Route Work Queue : Type} (before : Vec (Reader Route)) (retained source : Usize)
-    (route : Route) (debt : Usize) (view : Queue → List (queue.Ticketed Work))
-    (project : Work → GlobalJob) (pending : Queue) (ticket : U64)
-    (out : Fallible delivery.Registered delivery.DeliveryError × Vec (Reader Route) × Usize × Queue × U64) : Prop :=
-  match out.1 with
-  | .Err _ => out.2.1.val = before.val ∧ out.2.2.1 = debt ∧
-      view out.2.2.2.1 = view pending ∧ out.2.2.2.2 = ticket
-  | .Ok record =>
-    RegisterAt before retained route debt (.Ok record, out.2.1) ∧ out.2.2.1 = record.debt ∧
-    (view out.2.2.2.1).map (fun entry => project entry.work) =
-      (view pending).map (fun entry => project entry.work) ++
-        if record.queued then [some (source.val, .consume record.reader.val)] else []
-
-/-- Native registration retains the source prefix and schedules exactly
-one catch-up task whenever that prefix contains any rows. -/
-theorem register_active_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
-    (project : Work → GlobalJob) (constructs : WakeWorkAt construct project)
-    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
-    (law : RuntimeQueue.FifoAt queueLaw view)
-    (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
-    (pending : Queue) (ticket : U64) :
-    delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
-      RegistrationServiceAt readers retained source route debt view project pending ticket out ⦄ := by
-  have test : delivery.blocks_registration retained ticket ⦃ blocked =>
-      blocked = true ↔ ticket = core.num.U64.MAX ∧ 0 < retained.val ⦄ := by
-    unfold delivery.blocks_registration
-    split
-    · rename_i exhausted
-      by_cases hasRows : 0#usize < retained
-      · have positive : 0 < retained.val := by scalar_tac
-        simp [WP.spec_ok, exhausted, hasRows, positive]
-      · have empty : retained.val = 0 := by scalar_tac
-        simp [WP.spec_ok, exhausted, hasRows, empty]
-    · rename_i room
-      simp [WP.spec_ok, room]
-  unfold delivery.register_active
-  step with test as ⟨blocked, decision⟩
-  cases blocked
-  case true => simp [RegistrationServiceAt, WP.spec_ok]
-  simp only [Bool.false_eq_true, ite_false]
-  step with register_spec readers retained route debt as ⟨outcome, installed, native⟩
-  cases outcome with
-  | Err _ =>
-    have same : installed.val = readers.val := native.2.1
-    simp [core.result.Result.Insts.CoreOpsTry.branch, same,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, RegistrationServiceAt, WP.spec_ok]
-  | Ok record =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
-    split
-    · rename_i armed
-      step with constructs.consume source record.reader as ⟨consume, tag⟩
-      step with RuntimeQueue.schedule_spec queueLaw view law pending ticket consume as ⟨issued, queued, scheduled⟩
-      cases issued with
-      | none =>
-        have exhausted : U64.max < ticket.val + 1 := scheduled.1
-        have maxValue : core.num.U64.MAX.val = U64.max := by rw [U64.max_eq]; decide
-        have atMax : ticket.val = U64.max := by
-          have bound := U64.max_eq ▸ U64.le_max ticket
-          omega
-        have exactTicket := UScalar.val_eq_imp _ _ (atMax.trans maxValue.symm)
-        have hasRows : 0 < retained.val := by simpa [native.2.2.1] using armed
-        exact False.elim (Bool.noConfusion (decision.mpr ⟨exactTicket, hasRows⟩))
-      | some after =>
-        have appended : view queued = view pending ++ [⟨ticket, consume⟩] := scheduled.2
-        simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-        exact ⟨native, rfl, by simp [armed, tag, appended]⟩
-    · rename_i idle
-      simp [RegistrationServiceAt, WP.spec_ok, idle, native]
 
 /-- Successful registration preserves reader coverage and updates the
 delivery count by exactly the unread prefix of the new cursor. -/

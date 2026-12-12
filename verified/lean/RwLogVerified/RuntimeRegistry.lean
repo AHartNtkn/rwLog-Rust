@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeQueue
+import RwLogVerified.RuntimeDeliveryInvariant
 import Mathlib.Data.List.TakeDrop
 
 namespace RwLogVerified.RuntimeRegistry
@@ -269,5 +270,152 @@ theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marke
     exact ⟨by simpa [Vec.new] using first, by simp [Vec.new, written, descriptor], found,
       by simpa using madeOwed, by simpa using advanced, by simp [scheduled, vacant, purposeAt],
       by simpa [Vec.new, written] using ready⟩
+
+open RuntimeDeliveryInvariant (RegistrationServiceAt WakeWorkAt)
+open RwLog.Runtime.DeliveryInvariant (Task)
+open delivery (Consumer Reader)
+
+structure ReaderPortAt {Table Key Row : Type} (ports : registry.TableReaders Table)
+    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → Vec (Reader Consumer)) : Prop where
+  retained : ∀ table, ports.retained table ⦃ count => count.val = (rowsOf table).length ⦄
+  closed : ∀ table, ports.closed table ⦃ flag => flag = closedOf table ⦄
+  readers : ∀ table, ports.readers_mut table ⦃ (readers, write) =>
+    readers = readersOf table ∧ ∀ incoming,
+      demandOf (write incoming) = demandOf table ∧ rowsOf (write incoming) = rowsOf table ∧
+      closedOf (write incoming) = closedOf table ∧ readersOf (write incoming) = incoming ⦄
+
+/-- The receipt names the keyed producer and the newly appended cursor.
+Other subscriptions retain their exact readers and producer identity. -/
+structure SubscribedAt {Table Key Row : Type} (demandOf : Table → Key) (rowsOf : Table → List Row)
+    (closedOf : Table → Bool) (readersOf : Table → Vec (Reader Consumer))
+    (before after : List Table) (key : Key) (consumer : Consumer) (receipt : registry.Registration) : Prop where
+  route : receipt.consumer = consumer
+  selected : ∃ entry, after[receipt.source.val]? = some entry ∧ demandOf entry = key ∧
+    (readersOf entry).val[receipt.reader.val]? = some ⟨consumer, 0#usize, decide (0 < receipt.retained.val)⟩ ∧
+    receipt.retained.val = (rowsOf entry).length
+  retained : ∀ (slot : Nat) old, before[slot]? = some old → ∃ current, after[slot]? = some current ∧
+    demandOf current = demandOf old ∧ rowsOf current = rowsOf old ∧ closedOf current = closedOf old ∧
+    (readersOf old).val <+: (readersOf current).val
+
+private theorem ActivationAt.selected {Key Table Index Work Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {key : Key} {tables installed : Vec Table} {ids updated : Index} {owed owedAfter : Usize}
+    {observe : Queue → List (queue.Ticketed Work)} {purpose : Work → Option Usize}
+    {pending queued : Queue} {ticket issued : U64} {source : Usize}
+    (activated : ActivationAt view demandOf initialized key tables ids owed observe purpose pending ticket
+      (some source, installed, updated, owedAfter, queued, issued)) :
+    tables.val <+: installed.val ∧ view updated key = some source := by
+  cases found : view ids key with
+  | none =>
+    simp only [ActivationAt, found] at activated
+    obtain ⟨_, named, _, ⟨new, _, _, appended⟩, _⟩ := activated
+    exact ⟨⟨[new], appended.symm⟩, named⟩
+  | some prior =>
+    simp only [ActivationAt, found] at activated
+    obtain ⟨_, same, written, directory, _⟩ := activated
+    exact ⟨written.symm ▸ List.prefix_rfl, by rw [directory, found, same]⟩
+
+private theorem slot_kept {Table : Type} {before after : List Table} (keeps : before <+: after)
+    {slot : Nat} {entry : Table} (stored : before[slot]? = some entry) : after[slot]? = some entry := by
+  obtain ⟨tail, rfl⟩ := keeps
+  exact (List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1).trans stored
+
+/-- The native subscription selects the table in the live keyed index.
+It keeps all old producer observations and carries both the activation
+and delivery receipts through the write to the selected reader array. -/
+theorem subscribe_spec {Key Table Row Index Work Queue : Type}
+    (copy : core.marker.Copy Key) (entries : registry.TableEntry Table Key) (ports : registry.TableReaders Table)
+    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → Vec (Reader Consumer)) (initialized : Table → Prop)
+    (entry : EntryLaws entries demandOf initialized)
+    (port : ReaderPortAt ports demandOf rowsOf closedOf readersOf)
+    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
+    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (deliveryWork : delivery.DeliveryWork Work) (project : Work → Option (Nat × Task))
+    (dispatch : WakeWorkAt deliveryWork project) (fifo : queue.Fifo Queue (queue.Ticketed Work))
+    (observe : Queue → List (queue.Ticketed Work)) (fifoLaw : RuntimeQueue.FifoAt fifo observe)
+    (key : Key) (consumer : Consumer) (tables : Vec Table) (ids : Index)
+    (outstanding : Outstanding) (pending : Queue) (ticket : U64)
+    (known : At (view ids) (tables.val.map demandOf)) :
+    registry.subscribe copy entries ports directory build deliveryWork fifo key consumer tables ids outstanding
+      pending ticket ⦃ (outcome, finalTables, finalIds, finalDebt, finalQueue, finalTicket) =>
+      At (view finalIds) (finalTables.val.map demandOf) ∧
+      match outcome with
+      | .Err _ => True
+      | .Ok receipt =>
+        SubscribedAt demandOf rowsOf closedOf readersOf tables.val finalTables.val key consumer receipt ∧
+        ∃ resolved before after catchup queued issued,
+          ActivationAt view demandOf initialized key tables ids outstanding.activations observe purpose pending ticket
+            (some receipt.source, resolved, finalIds, finalDebt.activations, queued, issued) ∧
+          resolved.val[receipt.source.val]? = some before ∧
+          finalTables.val = resolved.val.set receipt.source.val after ∧
+          RegistrationServiceAt (readersOf before) receipt.retained receipt.source consumer outstanding.deliveries
+            observe project queued issued (.Ok catchup, readersOf after, finalDebt.deliveries, finalQueue, finalTicket) ∧
+          receipt.reader = catchup.reader ∧
+          finalDebt = { outstanding with activations := finalDebt.activations, deliveries := finalDebt.deliveries } ⦄ := by
+  unfold registry.subscribe
+  step with demand_active_spec copy entries demandOf initialized entry directory view maps build purpose activates
+    fifo observe fifoLaw key tables ids outstanding.activations pending ticket known as
+    ⟨selected, resolved, updated, activatedDebt, queued, issued, activation⟩
+  cases selected with
+  | none => exact (WP.spec_ok _).mpr ⟨activation.1, trivial⟩
+  | some source =>
+    obtain ⟨priorTables, keyed⟩ := activation.selected
+    have keyAt := (activation.1 key source).mp keyed
+    have ⟨table, saved, named⟩ : ∃ table, resolved.val[source.val]? = some table ∧ demandOf table = key := by
+      rw [List.getElem?_map] at keyAt
+      cases atSource : resolved.val[source.val]? with
+      | none => simp [atSource] at keyAt
+      | some table => exact ⟨table, rfl, Option.some.inj (by simpa [atSource] using keyAt)⟩
+    have inside := (List.getElem?_eq_some_iff.mp saved).1
+    have present : ¬ source ≥ Vec.len resolved := by scalar_tac
+    simp only [ite_eq_right present]
+    step with Vec.index_mut_usize_spec resolved source inside as ⟨raw, put, read, written⟩
+    rw [read, (List.getElem?_eq_some_iff.mp saved).2]
+    step with port.retained table as ⟨retained, count⟩
+    step with port.readers table as ⟨current, write, readers, frame⟩
+    subst current
+    step with RuntimeDeliveryInvariant.register_active_spec deliveryWork project dispatch fifo observe fifoLaw
+      (readersOf table) retained source consumer outstanding.deliveries queued issued as
+      ⟨outcome, installed, newDebt, finalQueue, finalTicket, registration⟩
+    obtain ⟨keptKey, keptRows, keptClosed, newReaders⟩ := frame installed
+    have setAt : (put (write installed)).val = resolved.val.set source.val (write installed) := by
+      rw [written]
+      exact Vec.set_val_eq _ _ _
+    have exactKeys : (put (write installed)).val.map demandOf = resolved.val.map demandOf := by
+      have mapAt : (resolved.val.map demandOf)[source.val]? = some (demandOf table) := by
+        rw [List.getElem?_map, saved]
+        rfl
+      rw [setAt, List.map_set, keptKey, ← (List.getElem?_eq_some_iff.mp mapAt).2,
+        List.set_getElem_self (List.getElem?_eq_some_iff.mp mapAt).1]
+    have registry : At (view updated) ((put (write installed)).val.map demandOf) :=
+      exactKeys.symm ▸ activation.1
+    cases outcome with
+    | Err error =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using registry
+    | Ok catchup =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WP.spec_ok]
+      refine ⟨registry, ?_, resolved, table, write installed, catchup, queued, issued,
+        activation, saved, setAt, ?_, rfl, rfl⟩
+      · obtain ⟨position, _, armed, appended⟩ := registration.1
+        have cursor : (readersOf (write installed)).val[catchup.reader.val]? =
+            some ⟨consumer, 0#usize, decide (0 < retained.val)⟩ := by
+          rw [newReaders, appended, position, List.getElem?_concat_length, armed]
+        have selected : (put (write installed)).val[source.val]? = some (write installed) := by
+          rw [setAt, List.getElem?_set_self inside]
+        refine ⟨rfl, ⟨write installed, selected, keptKey.trans named, cursor, count.trans (congrArg List.length keptRows.symm)⟩, ?_⟩
+        intro slot old oldAt
+        have resolution := slot_kept priorTables oldAt
+        by_cases same : slot = source.val
+        · subst slot
+          have sameOld : old = table := Option.some.inj (resolution.symm.trans saved)
+          subst old
+          exact ⟨write installed, selected, keptKey, keptRows, keptClosed,
+            ⟨_, by rw [newReaders, appended]⟩⟩
+        · exact ⟨old, by rw [setAt, List.getElem?_set_ne (Ne.symm same), resolution], rfl, rfl, rfl, List.prefix_rfl⟩
+      · simpa only [newReaders] using registration
 
 end RwLogVerified.RuntimeRegistry

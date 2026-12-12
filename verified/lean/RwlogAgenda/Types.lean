@@ -453,7 +453,7 @@ structure delivery.Committed where
   publication : delivery.Publication
 
 /-- [rwlog_agenda::producer::Work]
-    Source: 'agenda/src/producer.rs', lines 10:0-55:1
+    Source: 'agenda/src/producer.rs', lines 11:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
@@ -488,8 +488,14 @@ inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
 | BuildCompletion : producer.Work Job Publish Reduce Key
 | CopyCompletion : Std.Usize → producer.Work Job Publish Reduce Key
 
+/-- Trait declaration: [rwlog_agenda::registry::ActivateWork]
+    Source: 'agenda/src/registry.rs', lines 72:0-74:1
+    Visibility: public -/
+structure registry.ActivateWork (Self : Type _) where
+  activate : Std.Usize → Result Self
+
 /-- [rwlog_agenda::producer::Producer]
-    Source: 'agenda/src/producer.rs', lines 105:0-109:1
+    Source: 'agenda/src/producer.rs', lines 106:0-110:1
     Visibility: public -/
 structure producer.Producer where
   closed : Bool
@@ -497,15 +503,57 @@ structure producer.Producer where
   mark : Std.U64
 
 /-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 112:0-115:1
+    Source: 'agenda/src/producer.rs', lines 113:0-116:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.ProducerError where
 | Invalid : producer.ProducerError
 | Capacity : producer.ProducerError
 
+/-- [rwlog_agenda::registry::Resolved]
+    Source: 'agenda/src/registry.rs', lines 35:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive registry.Resolved where
+| Known : Std.Usize → registry.Resolved
+| Opened : Std.Usize → Std.Usize → registry.Resolved
+
+/-- Trait declaration: [rwlog_agenda::registry::TableEntry]
+    Source: 'agenda/src/registry.rs', lines 30:0-33:1
+    Visibility: public -/
+structure registry.TableEntry (Self : Type _) (Key : Type _) where
+  reserve_one : alloc.vec.Vec Self → Result (Bool × (alloc.vec.Vec Self))
+  empty : Key → Result Self
+
+/-- Trait declaration: [rwlog_agenda::registry::DemandMap]
+    Source: 'agenda/src/registry.rs', lines 10:0-14:1
+    Visibility: public -/
+structure registry.DemandMap (Self : Type _) (Key : Type _) where
+  find : Self → Key → Result (Option Std.Usize)
+  reserve_one : Self → Result (Bool × Self)
+  record : Self → Key → Std.Usize → Result Self
+
+/-- Trait declaration: [rwlog_agenda::registry::TableReaders]
+    Source: 'agenda/src/registry.rs', lines 94:0-98:1
+    Visibility: public -/
+structure registry.TableReaders (Self : Type _) where
+  retained : Self → Result Std.Usize
+  closed : Self → Result Bool
+  readers_mut : Self → Result ((alloc.vec.Vec (delivery.Reader
+    delivery.Consumer)) × (alloc.vec.Vec (delivery.Reader delivery.Consumer)
+    → Self))
+
+/-- [rwlog_agenda::registry::Registration]
+    Source: 'agenda/src/registry.rs', lines 78:0-83:1
+    Visibility: public -/
+structure registry.Registration where
+  source : Std.Usize
+  reader : Std.Usize
+  consumer : delivery.Consumer
+  retained : Std.Usize
+
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 184:0-203:1
+    Source: 'agenda/src/producer.rs', lines 219:0-238:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where
@@ -591,34 +639,5 @@ structure queue.Pump (Self : Type _) (Work : Type _) (Effect : Type _) (Error :
   offer : Self → Result ((queue.Offer Work) × Self)
   run : Self → Work → Result ((core.result.Result Effect Error) × Self)
   fail : Self → Error → Result (Effect × Self)
-
-/-- Trait declaration: [rwlog_agenda::registry::DemandMap]
-    Source: 'agenda/src/registry.rs', lines 6:0-10:1
-    Visibility: public -/
-structure registry.DemandMap (Self : Type _) (Key : Type _) where
-  find : Self → Key → Result (Option Std.Usize)
-  reserve_one : Self → Result (Bool × Self)
-  record : Self → Key → Std.Usize → Result Self
-
-/-- Trait declaration: [rwlog_agenda::registry::TableEntry]
-    Source: 'agenda/src/registry.rs', lines 26:0-29:1
-    Visibility: public -/
-structure registry.TableEntry (Self : Type _) (Key : Type _) where
-  reserve_one : alloc.vec.Vec Self → Result (Bool × (alloc.vec.Vec Self))
-  empty : Key → Result Self
-
-/-- [rwlog_agenda::registry::Resolved]
-    Source: 'agenda/src/registry.rs', lines 31:0-34:1
-    Visibility: public -/
-@[discriminant isize]
-inductive registry.Resolved where
-| Known : Std.Usize → registry.Resolved
-| Opened : Std.Usize → Std.Usize → registry.Resolved
-
-/-- Trait declaration: [rwlog_agenda::registry::ActivateWork]
-    Source: 'agenda/src/registry.rs', lines 68:0-70:1
-    Visibility: public -/
-structure registry.ActivateWork (Self : Type _) where
-  activate : Std.Usize → Result Self
 
 end rwlog_agenda

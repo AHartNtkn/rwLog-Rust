@@ -3,6 +3,7 @@ import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeLocalDrain
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimeRelay
+import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeSnapshot
 
 /-! A completion layer's producers use the ordinary activation path. After
@@ -207,17 +208,92 @@ def PreservesRegistrations {S Registration : Type} (readout : RegistrationReadou
   ∀ receipt demand route, RegisteredAt readout before receipt demand route →
     RegisteredAt readout after receipt demand route
 
-/-- A successful native callback records the source selected by the keyed
-registry and the reader index returned by registration. A second
-registration keeps those entries, even when it uses the same table. -/
+open RuntimeRegistry (SubscribedAt)
+open alloc.vec (Vec)
+
+/-- Read the registered demand and reader vector from the same physical
+table slots as the native subscription kernel. -/
+structure RegistrationTableReadout {State Token Table : Type}
+    (readout : RegistrationReadout State Token)
+    (tables : State → List Table) (demandOf : Table → activation.Demand)
+    (readersOf : Table → Vec (RuntimeDelivery.Reader Consumer)) : Prop where
+  demand : ∀ state table, readout.demand state table = ((tables state)[table.val]?).map demandOf
+  readers : ∀ state table entry, (tables state)[table.val]? = some entry →
+    readout.readers state table = (readersOf entry).val
+
+/-- A successful native subscription names its actual new reader. The
+other registrations use their old physical indices, including earlier
+readers on the very table that just gained a reader. -/
+theorem registration_of_subscribed_at {State Token Table Row : Type}
+    {readout : RegistrationReadout State Token}
+    {tables : State → List Table} {demandOf : Table → activation.Demand}
+    {rowsOf : Table → List Row} {closedOf : Table → Bool} {readersOf : Table → Vec (RuntimeDelivery.Reader Consumer)}
+    (view : RegistrationTableReadout readout tables demandOf readersOf)
+    {before after : State} {demand : activation.Demand} {route : Consumer} {token : Token}
+    {receipt : rwlog_agenda.registry.Registration}
+    (sourceAt : readout.source token = receipt.source) (readerAt : readout.index token = receipt.reader)
+    (native : SubscribedAt demandOf rowsOf closedOf readersOf (tables before) (tables after) demand route receipt) :
+    RegisteredAt readout after token demand route ∧ PreservesRegistrations readout before after := by
+  obtain ⟨chosen, chosenAt, chosenDemand, actualAt, _⟩ := native.selected
+  constructor
+  · refine ⟨?_, ?_⟩
+    · simp [sourceAt, view.demand after receipt.source, chosenAt, chosenDemand]
+    · rw [sourceAt, readerAt, view.readers after receipt.source chosen chosenAt, List.getElem?_map,
+        actualAt, Option.map_some]
+  · intro prior demand route stored
+    let slot := readout.source prior
+    have oldKey : ((tables before)[slot.val]?).map demandOf = some demand :=
+      (view.demand before slot).symm.trans stored.1
+    obtain ⟨old, oldAt, previousDemand⟩ := Option.map_eq_some_iff.mp oldKey
+    obtain ⟨current, currentAt, sameDemand, _, _, sameReaders⟩ := native.retained slot.val old oldAt
+    refine ⟨?_, ?_⟩
+    · rw [view.demand after slot, currentAt, Option.map_some, sameDemand, previousDemand]
+    · have previousRoute := stored.2
+      rw [view.readers before slot old oldAt] at previousRoute
+      obtain ⟨suffix, appended⟩ := sameReaders.map (fun reader => reader.route)
+      rw [view.readers after slot current currentAt, ← appended,
+        List.getElem?_append_left (List.getElem?_eq_some_iff.mp previousRoute).1]
+      exact previousRoute
+
+/-- Both activation callbacks report the same native subscription
+operation. The table and token projections are shared. -/
 structure RegistrationLaws {S Registration : Type} (effects : Effects S Registration)
-    (readout : RegistrationReadout S Registration) : Prop where
-  subscribe : ∀ before target edge receipt after, effects.subscribe before target edge receipt after →
-    RegisteredAt readout after receipt edge.demand (subscribeRoute target edge.route) ∧
-      PreservesRegistrations readout before after
-  joinInput : ∀ before target demand left receipt after, effects.joinInput before target demand left receipt after →
-    RegisteredAt readout after receipt demand (joinRoute target left) ∧
-      PreservesRegistrations readout before after
+    (readout : RegistrationReadout S Registration) where
+  Table : Type
+  Row : Type
+  tables : S → List Table
+  demandOf : Table → activation.Demand
+  rowsOf : Table → List Row
+  closedOf : Table → Bool
+  readersOf : Table → Vec (RuntimeDelivery.Reader Consumer)
+  tableReadout : RegistrationTableReadout readout tables demandOf readersOf
+  nativeToken : Registration → rwlog_agenda.registry.Registration
+  sourceRead : ∀ token, readout.source token = (nativeToken token).source
+  indexRead : ∀ token, readout.index token = (nativeToken token).reader
+  nativeSubscribe : ∀ before target edge token after, effects.subscribe before target edge token after →
+    SubscribedAt demandOf rowsOf closedOf readersOf (tables before) (tables after)
+      edge.demand (subscribeRoute target edge.route) (nativeToken token)
+  nativeJoinInput : ∀ before target demand left token after, effects.joinInput before target demand left token after →
+    SubscribedAt demandOf rowsOf closedOf readersOf (tables before) (tables after)
+      demand (joinRoute target left) (nativeToken token)
+
+theorem RegistrationLaws.subscribe {S Registration : Type} {effects : Effects S Registration}
+    {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
+    (before : S) (target : Usize) (edge : activation.Subscription) (token : Registration) (after : S)
+    (sent : effects.subscribe before target edge token after) :
+    RegisteredAt readout after token edge.demand (subscribeRoute target edge.route) ∧
+      PreservesRegistrations readout before after :=
+  registration_of_subscribed_at laws.tableReadout (laws.sourceRead token) (laws.indexRead token)
+    (laws.nativeSubscribe before target edge token after sent)
+
+theorem RegistrationLaws.joinInput {S Registration : Type} {effects : Effects S Registration}
+    {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
+    (before : S) (target : Usize) (demand : activation.Demand) (left : Bool) (token : Registration) (after : S)
+    (sent : effects.joinInput before target demand left token after) :
+    RegisteredAt readout after token demand (joinRoute target left) ∧
+      PreservesRegistrations readout before after :=
+  registration_of_subscribed_at laws.tableReadout (laws.sourceRead token) (laws.indexRead token)
+    (laws.nativeJoinInput before target demand left token after sent)
 
 def installedReaders {Registration : Type} : activation.Installed Registration → List Registration
   | .Independent => []

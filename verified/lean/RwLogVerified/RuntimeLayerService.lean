@@ -397,6 +397,7 @@ def WaitsOn (current : RootPhase) (source : Usize) : Prop :=
 open rwlog_agenda.delivery (Consumer)
 open rwlog_agenda.queue (Ticketed)
 open RuntimeDelivery (Reader)
+open RuntimeProducer (ProbeSubscribedAt)
 open RuntimeRelay (SealAt)
 open RuntimeLocalDrain (NoticeRun retained_route)
 
@@ -411,13 +412,20 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
   Reduce : Type
   Key : Type
   Queue : Type
-  nativeFifo : rwlog_agenda.queue.Fifo Queue (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
   entries : Queue → List (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
   nativeQueue : State → Queue
-  fifoLaw : RuntimeQueue.FifoAt nativeFifo entries
   probe : State → Option rwlog_agenda.completion.ComponentProbe
   allocated : State → U64
   work : rwlog_agenda.producer.Work Job Publish Reduce Key → Work
+  Table : Type
+  Row : Type
+  tables : State → List Table
+  demandOf : Table → activation.Demand
+  rowsOf : Table → List Row
+  closedOf : Table → Bool
+  readersOf : Table → alloc.vec.Vec (Reader Consumer)
+  closedRead : ∀ snapshot source entry, (tables snapshot)[source.val]? = some entry →
+    view.closed snapshot source = closedOf entry
   pending : State → List (Ticketed Work)
   nativeRead : ∀ snapshot, pending snapshot =
     (entries (nativeQueue snapshot)).map (fun entry => ⟨entry.ticket, work entry.work⟩)
@@ -428,15 +436,14 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
   checkOut : Nat → Usize → State
   queueRead : ∀ tick, (pending (state tick)).map (·.work) = waiting tick
   readback : ∀ snapshot source, readout.readers snapshot source = (readers snapshot source).val
-  registrationClosed : ∀ registered before dispatched instruction source,
+  registrationClosed : ∀ registered before dispatched instruction source rootDemand,
     view.watch before root instruction source dispatched →
     InstalledWatch readout before dispatched (state registered) root instruction source →
-    view.closed (state registered) source = true →
-    ∃ notified,
-      view.closed notified source = true ∧
-      rwlog_agenda.producer.notify_closed_source nativeFifo (view.closed notified source)
-        root (nativeQueue notified) (probe notified) (allocated notified) =
-        .ok (.Ok (), nativeQueue dispatched, probe dispatched, allocated dispatched) ∧
+    readout.demand before root = some rootDemand → view.closed (state registered) root = false →
+    ∃ receipt, receipt.source = source ∧
+      ProbeSubscribedAt demandOf rowsOf closedOf readersOf entries (tables before) (tables dispatched)
+        ⟨instruction, rootDemand.key⟩ root receipt (probe before) (nativeQueue dispatched) (allocated dispatched) ∧
+      view.closed (state registered) source = view.closed dispatched source ∧
       (pending dispatched) <+: pending (state registered)
   sourceSealed : ∀ tick source,
     view.closed (state tick) source = false → view.closed (state (tick + 1)) source = true →
@@ -471,19 +478,23 @@ theorem WatchNoticeRun.first_seal_checks_root {State Work Registration : Type}
     (installed : InstalledWatch readout before dispatched (state registered) root instruction source)
     (since : registered ≤ sealed)
     (earlierOpen : ∀ earlier, registered ≤ earlier → earlier < sealed → view.closed (state earlier) source = false)
-    (closed : view.closed (state sealed) source = true) :
+    (closed : view.closed (state sealed) source = true)
+    (rootOpen : view.closed (state registered) root = false) :
     ∃ tick, sealed ≤ tick ∧ checked tick := by
   have notices := run.closeReadersRun source
   by_cases same : registered = sealed
   · subst sealed
-    obtain ⟨notified, closedAtNotify, notifiedCall, kept⟩ :=
-      run.registrationClosed registered before dispatched instruction source watch installed closed
-    have admitted := RuntimeProducer.notify_closed_source_spec run.nativeFifo run.entries run.fifoLaw
-      (view.closed notified source) root (run.nativeQueue notified) (run.probe notified) (run.allocated notified)
-    rw [notifiedCall, WP.spec_ok, closedAtNotify] at admitted
-    have ticketed : (⟨run.allocated notified, run.work (.CheckClose root)⟩ : Ticketed Work) ∈
+    have ⟨_, _, rootDemand, _, rootRead, _, _, _, _⟩ := installed
+    obtain ⟨receipt, sourceAt, subscribed, closedFrame, kept⟩ :=
+      run.registrationClosed registered before dispatched instruction source rootDemand watch installed rootRead rootOpen
+    obtain ⟨selected, queued, issued, selectedAt, notice⟩ := subscribed.2
+    have selectedClosed : run.closedOf selected = true := by
+      rw [sourceAt] at selectedAt
+      exact (run.closedRead dispatched source selected selectedAt).symm.trans (closedFrame.symm.trans closed)
+    have appended := (ite_eq_left selectedClosed ▸ notice).2.1
+    have ticketed : (⟨issued, run.work (.CheckClose root)⟩ : Ticketed Work) ∈
         run.pending dispatched := by
-      rw [run.nativeRead, admitted.2.2.1, List.map_append, List.map_singleton]
+      rw [run.nativeRead, appended, List.map_append, List.map_singleton]
       exact List.mem_append_right _ (by simp)
     have queued : run.work (.CheckClose root) ∈ waiting registered := by
       rw [← run.queueRead registered]
@@ -739,6 +750,7 @@ theorem bounded_layers_reach_copy
         watches.reaches_sealed upperWatch registration ranked.1 waits testing
       have testAt := waiting sealed afterWatch le_rfl
       have readyCheck := notifications.first_seal_checks_root upperWatch registration afterWatch upperOpen upperClosed
+        (Bool.eq_false_of_not_eq_true (keepsRunning _ (by omega)))
       obtain ⟨checkedAt, afterSeal, checkServed, untilCheck, next⟩ := upper_seal_advances_root testAt readyCheck
         (fun _ later active due => watches.sealed_read_frontier later waits upperClosed active due)
         (fun tick active overdue => watches.frame tick _ upper waits active overdue)
@@ -767,7 +779,7 @@ theorem bounded_layers_reach_copy
           watches.reaches_sealed retainedWatch retainedRegistration retainedFinite waitingForRead reading
         have readingOnSeal := phaseAt retainedSeal retainedAfter le_rfl
         have notify := notifications.first_seal_checks_root retainedWatch retainedRegistration
-          retainedAfter retainedOpen retainedClosed
+          retainedAfter retainedOpen retainedClosed (Bool.eq_false_of_not_eq_true (keepsRunning _ (by omega)))
         obtain ⟨copyAt, copiedAfter, copyChecked, untilCopy, copying, scheduled⟩ :=
           retained_seal_starts_copy readingOnSeal notify
           (fun _ later active due => watches.sealed_read_frontier later waitingForRead retainedClosed active due)
