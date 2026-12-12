@@ -66,7 +66,9 @@ proves that freezing the actual bucket slices retains exactly the compatible
 row IDs, with each candidate present once.
 `NativePublication.root_append_denotation` proves that the concrete root
 publication adds exactly the offered row's denotation. Publishing only to a
-different table preserves the root buffer. `NativePlanBridge.compile_frame`
+different table preserves the root buffer. A rejected publication preserves
+the retained rows, including at the ticket-capacity limit.
+`NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
 transports decoded source correspondence from the canonical compiler's core
@@ -76,6 +78,12 @@ correspondence at the core output.
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
 actual dispatch, including dispatch failures and retirement.
+`Engine.dispatch_literal_empty_root` proves empty denotation when dispatch
+activates a vacant root whose compiled instruction is `Empty`.
+`NativeReduction.step_check` and `step_project` relate the emitted row or
+refutation to the original candidate. They use exact semantic receipts for
+the concrete guard poll and projection step, which still need to be proved
+from their emitted definitions.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

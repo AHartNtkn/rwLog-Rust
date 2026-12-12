@@ -32,6 +32,15 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativePublication.root_append_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.root_append_denotation
 
+/-- info: 'rwlog_engine.engine.Engine.dispatch_literal_empty_root' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.dispatch_literal_empty_root
+
+/-- info: 'RwLogVerified.NativeReduction.step_check' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_check
+
+/-- info: 'RwLogVerified.NativeReduction.step_project' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_project
+
 /-- info: 'RwLogVerified.NativePlanBridge.compile_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePlanBridge.compile_frame
 

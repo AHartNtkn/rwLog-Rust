@@ -16,7 +16,7 @@ def RowsAt {Row Error : Type} (before : Vec Row) (row : Row)
   match outcome with
   | .Ok (.Appended index _) => after.val = before.val ++ [row] ∧ index.val = before.val.length
   | .Ok .Duplicate => after.val = before.val
-  | .Err _ => after.val = before.val ∨ after.val = before.val ++ [row]
+  | .Err _ => after.val = before.val
 
 private def committed_event (outcome : core.result.Result delivery.Committed delivery.DeliveryError) :
     core.result.Result delivery.Publication delivery.DeliveryError :=
@@ -27,21 +27,30 @@ private def committed_event (outcome : core.result.Result delivery.Committed del
 private theorem commit_rows {Row : Type} (rows : Vec Row) (leaf : Option Usize)
     (readers : Usize) (row : Row) (debt : Outstanding) :
     delivery.commit_publication rows leaf readers row debt ⦃ out =>
-      RowsAt rows row (committed_event out.1) out.2.1 ⦄ := by
+      RowsAt rows row (committed_event out.1) out.2.1 ∧
+        ∀ index limit, committed_event out.1 = .Ok (.Appended index limit) →
+          leaf = none ∧ limit = readers ∧ 0 < debt.publications.val ⦄ := by
   unfold delivery.commit_publication
   simp only [lift, Std.bind_ok]
   cases removed : debt.publications.checked_sub 1#usize with
-  | none => exact (WP.spec_ok _).mpr (Or.inl rfl)
+  | none =>
+    exact (WP.spec_ok _).mpr ⟨rfl, by intros; contradiction⟩
   | some remaining =>
+    have paid := Usize.checked_sub_bv_spec debt.publications 1#usize
+    rw [removed] at paid
+    have owed : 0 < debt.publications.val := by scalar_tac
     cases leaf with
-    | some index => exact (WP.spec_ok _).mpr rfl
+    | some index =>
+      refine (WP.spec_ok _).mpr ⟨rfl, ?_⟩
+      intro index' limit event
+      simp [committed_event] at event
     | none =>
       cases added : debt.deliveries.checked_add readers with
-      | none => exact (WP.spec_ok _).mpr (Or.inl rfl)
+      | none => exact (WP.spec_ok _).mpr ⟨rfl, by intros; contradiction⟩
       | some deliveries =>
         by_cases full : Vec.len rows = core.num.Usize.MAX
         · simp only [ite_eq_left full]
-          exact (WP.spec_ok _).mpr (Or.inl rfl)
+          exact (WP.spec_ok _).mpr ⟨rfl, by intros; contradiction⟩
         · simp only [ite_eq_right full]
           have room : rows.val.length < Usize.max := by
             have bounded := rows.property
@@ -53,21 +62,74 @@ private theorem commit_rows {Row : Type} (rows : Vec Row) (leaf : Option Usize)
             change rows.val.length ≠ Usize.max at ne
             omega
           step with Vec.push_spec rows row room as ⟨updated, appended⟩
-          exact ⟨appended, rfl⟩
+          refine ⟨⟨appended, rfl⟩, ?_⟩
+          intro index limit event
+          change core.result.Result.Ok (.Appended rows.len readers) =
+            (.Ok (.Appended index limit) : core.result.Result delivery.Publication delivery.DeliveryError) at event
+          have same := delivery.Publication.Appended.inj (core.result.Result.Ok.inj event)
+          exact ⟨same.2.symm, owed⟩
 
 private theorem leaf_rows {Row : Type} (leaves : Vec (Option Usize)) (path : Usize)
     (rows : Vec Row) (readers : Usize) (row : Row) (debt : Outstanding) :
     publication.commit_leaf leaves path rows readers row debt ⦃ out =>
-      RowsAt rows row (committed_event out.1) out.2.2 ⦄ := by
+      RowsAt rows row (committed_event out.1) out.2.2 ∧
+        ∀ index limit, committed_event out.1 = .Ok (.Appended index limit) →
+          leaves.val[path.val]? = some none ∧ limit = readers ∧ 0 < debt.publications.val ⦄ := by
   unfold publication.commit_leaf
   dsimp only
   split
-  · exact (WP.spec_ok _).mpr (Or.inl rfl)
+  · exact (WP.spec_ok _).mpr ⟨rfl, by intros; contradiction⟩
   · rename_i inside
     have inBounds : path.val < leaves.val.length := by scalar_tac
-    step with Vec.index_mut_usize_spec leaves path inBounds as ⟨before, put, _, _⟩
-    step with commit_rows rows before readers row debt as ⟨outcome, afterRows, after, effect⟩
-    exact effect
+    step with Vec.index_mut_usize_spec leaves path inBounds as ⟨before, put, read, _⟩
+    step with commit_rows rows before readers row debt as ⟨outcome, afterRows, after, effect, appendConditions⟩
+    refine ⟨effect, ?_⟩
+    intro index limit added
+    obtain ⟨empty, limitEq, owed⟩ := appendConditions index limit added
+    exact ⟨List.getElem?_eq_some_iff.mpr ⟨inBounds, read.symm.trans empty⟩, limitEq, owed⟩
+
+private theorem unblocked_ticket (leaves : Vec (Option Usize)) (path readers publications : Usize)
+    (ticket : U64)
+    (notBlocked : publication.blocks_publication leaves.deref path readers publications ticket = .ok false)
+    (empty : leaves.val[path.val]? = some none) (hasReaders : readers > 0#usize)
+    (owed : 0 < publications.val) :
+    ticket ≠ core.num.U64.MAX := by
+  intro atMax
+  have positive : publications > 0#usize := by scalar_tac
+  have inside : path < leaves.deref.len := by
+    have bound := (List.getElem?_eq_some_iff.mp empty).1
+    have length : leaves.deref.len.val = leaves.val.length := by
+      simp [Vec.deref, Slice.len, Slice.from_val]
+    scalar_tac
+  have read : Slice.index_usize leaves.deref path = .ok none := by
+    have selected : leaves.deref[path]? = some none := by
+      rw [Slice.getElem?_Usize_eq]
+      simpa [Vec.deref, Slice.from_val] using empty
+    unfold Slice.index_usize
+    rw [selected]
+  unfold publication.blocks_publication at notBlocked
+  simp [atMax, hasReaders, positive, inside, read, core.option.Option.is_none] at notBlocked
+
+private theorem scheduled_ticket {Queue Work : Type} (fifo : queue.Fifo Queue (queue.Ticketed Work))
+    (pending : Queue) (ticket : U64) (work : Work) (after : Queue)
+    (ran : queue.schedule fifo pending ticket work = .ok (none, after)) :
+    ticket = core.num.U64.MAX := by
+  unfold queue.schedule at ran
+  simp only [lift, Std.bind_ok] at ran
+  cases checked : ticket.checked_add 1#u64 with
+  | some next =>
+    rw [checked] at ran
+    obtain ⟨updated, _, packed⟩ := returnedBind ran
+    cases Result.ok_injective packed
+  | none =>
+    have overflow := U64.checked_add_bv_spec ticket 1#u64
+    rw [checked] at overflow
+    have maxValue : core.num.U64.MAX.val = U64.max := by rw [U64.max_eq]; decide
+    have bound := U64.max_eq ▸ U64.le_max ticket
+    change U64.max < ticket.val + 1 at overflow
+    apply UScalar.val_eq_imp ticket core.num.U64.MAX
+    rw [maxValue]
+    omega
 
 theorem publish_leaf_rows {Row Work Queue : Type}
     (construct : delivery.DeliveryWork Work) (fifo : queue.Fifo Queue (queue.Ticketed Work))
@@ -84,14 +146,14 @@ theorem publish_leaf_rows {Row Work Queue : Type}
   case true =>
     simp only [↓reduceIte] at returned
     cases Result.ok_injective returned
-    exact Or.inl rfl
+    exact rfl
   simp only [Bool.false_eq_true, ↓reduceIte] at returned
-  obtain ⟨blocked, _, left⟩ := returnedBind returned
+  obtain ⟨blocked, checked, left⟩ := returnedBind returned
   cases blocked
   case true =>
     simp only [↓reduceIte] at left
     cases Result.ok_injective left
-    exact Or.inl rfl
+    exact rfl
   simp only [Bool.false_eq_true, ↓reduceIte] at left
   obtain ⟨⟨status, leaves', rows'⟩, ran, left⟩ := returnedBind left
   have effect := leaf_rows leaves path rows readers row debt
@@ -102,7 +164,7 @@ theorem publish_leaf_rows {Row Work Queue : Type}
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] at left
     subst out
-    exact effect
+    exact effect.1
   | Ok record =>
     change Std.bind
       (core.result.Result.Insts.CoreOpsTry.branch
@@ -113,22 +175,21 @@ theorem publish_leaf_rows {Row Work Queue : Type}
     | Duplicate =>
       simp only [event] at left
       cases Result.ok_injective left
-      simpa [RowsAt, committed_event, event] using effect
+      simpa [RowsAt, committed_event, event] using effect.1
     | Appended index limit =>
       have appended : rows'.val = rows.val ++ [row] ∧ index.val = rows.val.length := by
-        simpa [RowsAt, committed_event, event] using effect
+        simpa [RowsAt, committed_event, event] using effect.1
       simp only [event] at left
       by_cases wakeNeeded : limit > 0#usize
       · simp only [wakeNeeded, ite_eq_left] at left
         obtain ⟨wake, _, left⟩ := returnedBind left
-        obtain ⟨⟨next, scheduled⟩, _, left⟩ := returnedBind left
+        obtain ⟨⟨next, scheduled⟩, queueResult, left⟩ := returnedBind left
         cases next with
         | none =>
-          simp [core.option.Option.ok_or,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from] at left
-          subst out
-          exact Or.inr appended.1
+          obtain ⟨empty, same, owed⟩ := effect.2 index limit (by simp only [committed_event, event])
+          have notMax := unblocked_ticket leaves path readers debt.publications ticket checked empty
+            (same ▸ wakeNeeded) owed
+          exact False.elim (notMax (scheduled_ticket fifo pending ticket wake scheduled queueResult))
         | some issued =>
           simp [core.option.Option.ok_or] at left
           subst out
@@ -216,11 +277,8 @@ private theorem RowsAt.prefix {Row Error : Type} {before after : Vec Row} {row :
       rw [effect.1]
       exact List.prefix_append _ _
   | Err error =>
-    change after.val = before.val ∨ after.val = before.val ++ [row] at effect
-    rcases effect with same | appended
-    · rw [same]
-    · rw [appended]
-      exact List.prefix_append _ _
+    change after.val = before.val at effect
+    rw [effect]
 
 /-- A concrete publication keeps the observed root prefix. If another table
 publishes, the root's entire physical buffer stays unchanged. -/
