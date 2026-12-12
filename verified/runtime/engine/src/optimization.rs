@@ -73,8 +73,12 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
                     .is_some_and(|run| run.contains_demand(instruction))
                 {
                     FamilyNode::Table(instruction)
+                } else if let Some(node) = rule.assemble(&demands, &entries) {
+                    node
                 } else {
-                    rule.assemble(&demands, &entries)?
+                    // A composition with several possible separator keys
+                    // uses the same indexed closure as a recursive demand.
+                    solve_table(&mut saturation, scope, instruction)?
                 };
                 (instruction, node)
             }
@@ -91,16 +95,7 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
                     continue;
                 }
                 if demands.contains_key(&instruction) {
-                    let run = saturation.get_or_insert_with(|| {
-                        Saturation::new(
-                            input.instructions.len(),
-                            input.instructions.len().saturating_mul(128),
-                        )
-                    });
-                    if !run.solve(scope, instruction).ok()? {
-                        return None;
-                    }
-                    let node = FamilyNode::Table(instruction);
+                    let node = solve_table(&mut saturation, scope, instruction)?;
                     add_family(&mut demands, &mut entries, instruction, node)?;
                     continue;
                 }
@@ -151,6 +146,20 @@ pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
         entries,
         table: saturation.map(Saturation::certificate),
     })
+}
+
+fn solve_table(
+    saturation: &mut Option<Saturation>,
+    scope: Scope<'_>,
+    instruction: usize,
+) -> Option<FamilyNode> {
+    let run = saturation.get_or_insert_with(|| {
+        let size = scope.input.instructions.len();
+        Saturation::new(size, size.saturating_mul(128))
+    });
+    run.solve(scope, instruction)
+        .ok()?
+        .then_some(FamilyNode::Table(instruction))
 }
 
 fn add_family(

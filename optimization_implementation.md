@@ -27,9 +27,9 @@ remaining backend capabilities are tracked below.
   to the protected cursor.
 - [x] Share compiled call bodies and compose exact families on a checked
   single join key, including nested compositions with symbolic operands.
-- [x] Run indexed delta joins and deduplicate rows in demanded recursive
-  components over ground-symbol pairs. Verify finite derivations and closure
-  before publishing those tables through the family gate.
+- [x] Run indexed delta joins and deduplicate rows in recursive components and
+  multi-key finite compositions over ground-symbol pairs. Verify finite
+  derivations and closure before publishing tables through the family gate.
 - [x] Check unary sorts on ground symbols at demanded spans, with first-match
   declarations, explicit constructor cases and default exclusions. Use the
   same decision in recursive table validation.
@@ -94,9 +94,9 @@ operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion. A
 false ground sort guard certifies an empty span even when its endpoints contain
 variables. Ground-symbol endpoints with accepted guards supply singleton pairs.
-When a ground-symbol demand cycles, the native table scheduler processes
-new facts against consumer indexes and shares rows across demanded
-components. The speculative table build uses up to 128 scheduler credits per
+For recursive ground-symbol demands and finite joins with multiple separator
+keys, the native table scheduler processes new facts against consumer indexes
+and shares rows across demanded components. The speculative table build uses up to 128 scheduler credits per
 source instruction across the query. The gate checks the candidate before
 it can publish. Unsupported or over-budget demands can use protected service.
 
