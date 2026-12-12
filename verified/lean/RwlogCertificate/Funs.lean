@@ -3,6 +3,7 @@
 module
 public import Aeneas
 public import RwlogCertificate.Types
+public import RwlogCertificate.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,7 +20,3154 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
 namespace rwlog_certificate
+
+/-- Trait implementation: [core::slice::cmp::{impl core::cmp::PartialEq<[U]> for [T]}]
+    Source: '/rustc/library/core/src/slice/cmp.rs', lines 14:0-16:28
+    Name pattern: [core::cmp::PartialEq<[@T], [@U]>] -/
+@[reducible, rust_trait_impl "core::cmp::PartialEq<[@T], [@U]>"]
+def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
+  (cmpPartialEqInst : core.cmp.PartialEq T U) : core.cmp.PartialEq (Slice T)
+  (Slice U) := {
+  eq := core.slice.cmp.PartialEqSlice.eq cmpPartialEqInst
+}
+
+/-- [rwlog_term::direct::take_last]:
+    Source: 'term/src/direct.rs', lines 7:0-7:54
+    Name pattern: [rwlog_term::direct::take_last] -/
+@[rust_fun "rwlog_term::direct::take_last"]
+def rwlog_term.direct.take_last
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
+  (stack : alloc.vec.Vec T) :
+  Result ((Option T) × (alloc.vec.Vec T))
+  := do
+  let length := alloc.vec.Vec.len stack
+  if length = 0#usize
+  then ok (none, stack)
+  else
+    let top ← length - 1#usize
+    let item ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) stack top
+    let stack1 ←
+      alloc.vec.Vec.resize coremarkerCopyInst.cloneInst stack top item
+    ok (some item, stack1)
+
+/-- [rwlog_term::direct::contains]: loop body 0:
+    Source: 'term/src/direct.rs', lines 37:4-45:1
+    Name pattern: [rwlog_term::direct::contains] -/
+@[rust_loop_body, rust_fun "rwlog_term::direct::contains"]
+def rwlog_term.direct.contains_loop.body
+  (memo : Slice rwlog_term.view.View) (candidate : rwlog_term.view.View)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len memo
+  if index < i
+  then
+    let seen ← Slice.index_usize memo index
+    if seen.term = candidate.term
+    then
+      if seen.offset = candidate.offset
+      then ok (done true)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [rwlog_term::direct::contains]: loop 0:
+    Source: 'term/src/direct.rs', lines 37:4-45:1
+    Name pattern: [rwlog_term::direct::contains] -/
+@[rust_loop, rust_fun "rwlog_term::direct::contains"]
+def rwlog_term.direct.contains_loop
+  (memo : Slice rwlog_term.view.View) (candidate : rwlog_term.view.View)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => rwlog_term.direct.contains_loop.body memo candidate index1)
+    index
+
+/-- [rwlog_term::direct::contains]:
+    Source: 'term/src/direct.rs', lines 35:0-35:51
+    Name pattern: [rwlog_term::direct::contains] -/
+@[reducible, rust_fun "rwlog_term::direct::contains"]
+def rwlog_term.direct.contains
+  (memo : Slice rwlog_term.view.View) (candidate : rwlog_term.view.View) :
+  Result Bool
+  := do
+  rwlog_term.direct.contains_loop memo candidate 0#usize
+
+/-- [rwlog_term::direct::remember]:
+    Source: 'term/src/direct.rs', lines 47:0-47:50
+    Name pattern: [rwlog_term::direct::remember] -/
+@[rust_fun "rwlog_term::direct::remember"]
+def rwlog_term.direct.remember
+  (memo : alloc.vec.Vec rwlog_term.view.View)
+  (candidate : rwlog_term.view.View) :
+  Result (alloc.vec.Vec rwlog_term.view.View)
+  := do
+  let i := alloc.vec.Vec.len memo
+  let o ← lift (Usize.checked_add i 1#usize)
+  let b := core.option.Option.is_some o
+  if b
+  then alloc.vec.Vec.push memo candidate
+  else ok memo
+
+/-- [rwlog_term::direct::{impl core::clone::Clone for rwlog_term::direct::ScanFrame}::clone]:
+    Source: 'term/src/direct.rs', lines 53:9-53:14
+    Name pattern: [rwlog_term::direct::{core::clone::Clone<rwlog_term::direct::ScanFrame>}::clone]
+    Visibility: public -/
+@[rust_fun
+  "rwlog_term::direct::{core::clone::Clone<rwlog_term::direct::ScanFrame>}::clone"]
+def rwlog_term.direct.ScanFrame.Insts.CoreCloneClone.clone
+  (self : rwlog_term.direct.ScanFrame) :
+  Result rwlog_term.direct.ScanFrame
+  := do
+  ok self
+
+/-- Trait implementation: [rwlog_term::direct::{impl core::clone::Clone for rwlog_term::direct::ScanFrame}]
+    Source: 'term/src/direct.rs', lines 53:9-53:14
+    Name pattern: [core::clone::Clone<rwlog_term::direct::ScanFrame>] -/
+@[reducible, rust_trait_impl
+  "core::clone::Clone<rwlog_term::direct::ScanFrame>"]
+def rwlog_term.direct.ScanFrame.Insts.CoreCloneClone : core.clone.Clone
+  rwlog_term.direct.ScanFrame := {
+  clone := rwlog_term.direct.ScanFrame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_term::direct::{impl core::marker::Copy for rwlog_term::direct::ScanFrame}]
+    Source: 'term/src/direct.rs', lines 53:16-53:20
+    Name pattern: [core::marker::Copy<rwlog_term::direct::ScanFrame>] -/
+@[reducible, rust_trait_impl
+  "core::marker::Copy<rwlog_term::direct::ScanFrame>"]
+def rwlog_term.direct.ScanFrame.Insts.CoreMarkerCopy : core.marker.Copy
+  rwlog_term.direct.ScanFrame := {
+  cloneInst := rwlog_term.direct.ScanFrame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Kernel}::empty]:
+    Source: 'term/src/direct.rs', lines 70:4-70:46
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Kernel}::empty] -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Kernel}::empty"]
+def rwlog_term.direct.Kernel.empty
+  (equations : alloc.vec.Vec (rwlog_term.view.View × rwlog_term.view.View)) :
+  Result rwlog_term.direct.Kernel
+  := do
+  ok
+    {
+      bindings := (alloc.vec.Vec.new (Option rwlog_term.view.View)),
+      pending := equations,
+      occurs := (alloc.vec.Vec.new rwlog_term.direct.ScanFrame),
+      phase := rwlog_term.direct.Phase.Pending,
+      memo := (alloc.vec.Vec.new rwlog_term.view.View)
+    }
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Kernel}::compare]:
+    Source: 'term/src/direct.rs', lines 80:4-80:94
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Kernel}::compare] -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Kernel}::compare"]
+def rwlog_term.direct.Kernel.compare
+  (self : rwlog_term.direct.Kernel) (left : rwlog_term.view.View)
+  (left_head : rwlog_term.view.Head) (right : rwlog_term.view.View)
+  (right_head : rwlog_term.view.Head) :
+  Result (rwlog_term.direct.Phase × rwlog_term.direct.Kernel)
+  := do
+  if left.term = right.term
+  then
+    if left.offset = right.offset
+    then ok (rwlog_term.direct.Phase.Pending, self)
+    else
+      match left_head with
+      | rwlog_term.view.Head.Var x =>
+        match right_head with
+        | rwlog_term.view.Head.Var y =>
+          if x = y
+          then ok (rwlog_term.direct.Phase.Pending, self)
+          else
+            let v ←
+              alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+                right)
+            ok (rwlog_term.direct.Phase.Occurs x right,
+              { self with occurs := v })
+        | rwlog_term.view.Head.Sym _ =>
+          let v ←
+            alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+              right)
+          ok (rwlog_term.direct.Phase.Occurs x right,
+            { self with occurs := v })
+        | rwlog_term.view.Head.App _ _ =>
+          let v ←
+            alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+              right)
+          ok (rwlog_term.direct.Phase.Occurs x right,
+            { self with occurs := v })
+      | rwlog_term.view.Head.Sym x =>
+        match right_head with
+        | rwlog_term.view.Head.Var y =>
+          let v ←
+            alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+              left)
+          ok (rwlog_term.direct.Phase.Occurs y left, { self with occurs := v })
+        | rwlog_term.view.Head.Sym y =>
+          if x = y
+          then ok (rwlog_term.direct.Phase.Pending, self)
+          else
+            ok (rwlog_term.direct.Phase.Done
+              rwlog_term.direct.Status.NoSolution, self)
+        | rwlog_term.view.Head.App _ _ =>
+          ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.NoSolution,
+            self)
+      | rwlog_term.view.Head.App a b =>
+        match right_head with
+        | rwlog_term.view.Head.Var y =>
+          let v ←
+            alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+              left)
+          ok (rwlog_term.direct.Phase.Occurs y left, { self with occurs := v })
+        | rwlog_term.view.Head.Sym _ =>
+          ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.NoSolution,
+            self)
+        | rwlog_term.view.Head.App c d =>
+          let v ← alloc.vec.Vec.push self.pending (b, d)
+          let v1 ← alloc.vec.Vec.push v (a, c)
+          ok (rwlog_term.direct.Phase.Pending, { self with pending := v1 })
+  else
+    match left_head with
+    | rwlog_term.view.Head.Var x =>
+      match right_head with
+      | rwlog_term.view.Head.Var y =>
+        if x = y
+        then ok (rwlog_term.direct.Phase.Pending, self)
+        else
+          let v ←
+            alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+              right)
+          ok (rwlog_term.direct.Phase.Occurs x right,
+            { self with occurs := v })
+      | rwlog_term.view.Head.Sym _ =>
+        let v ←
+          alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+            right)
+        ok (rwlog_term.direct.Phase.Occurs x right, { self with occurs := v })
+      | rwlog_term.view.Head.App _ _ =>
+        let v ←
+          alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+            right)
+        ok (rwlog_term.direct.Phase.Occurs x right, { self with occurs := v })
+    | rwlog_term.view.Head.Sym x =>
+      match right_head with
+      | rwlog_term.view.Head.Var y =>
+        let v ←
+          alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+            left)
+        ok (rwlog_term.direct.Phase.Occurs y left, { self with occurs := v })
+      | rwlog_term.view.Head.Sym y =>
+        if x = y
+        then ok (rwlog_term.direct.Phase.Pending, self)
+        else
+          ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.NoSolution,
+            self)
+      | rwlog_term.view.Head.App _ _ =>
+        ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.NoSolution,
+          self)
+    | rwlog_term.view.Head.App a b =>
+      match right_head with
+      | rwlog_term.view.Head.Var y =>
+        let v ←
+          alloc.vec.Vec.push self.occurs (rwlog_term.direct.ScanFrame.Visit
+            left)
+        ok (rwlog_term.direct.Phase.Occurs y left, { self with occurs := v })
+      | rwlog_term.view.Head.Sym _ =>
+        ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.NoSolution,
+          self)
+      | rwlog_term.view.Head.App c d =>
+        let v ← alloc.vec.Vec.push self.pending (b, d)
+        let v1 ← alloc.vec.Vec.push v (a, c)
+        ok (rwlog_term.direct.Phase.Pending, { self with pending := v1 })
+
+/-- [rwlog_term::view::read]:
+    Source: 'term/src/view.rs', lines 32:0-32:78
+    Name pattern: [rwlog_term::view::read]
+    Visibility: public -/
+@[rust_fun "rwlog_term::view::read"]
+def rwlog_term.view.read
+  (nodes : Slice rwlog_term.view.Node) (handle : rwlog_term.view.View)
+  (width : Std.Usize) :
+  Result (core.result.Result rwlog_term.view.Head rwlog_term.view.Error)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      rwlog_term.view.Node) nodes handle.term
+  match o with
+  | none => ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var slot =>
+      let o1 ← lift (Usize.checked_add handle.offset slot)
+      match o1 with
+      | none => ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+      | some index =>
+        if index < width
+        then ok (core.result.Result.Ok (rwlog_term.view.Head.Var index))
+        else ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+    | rwlog_term.view.Node.Sym symbol =>
+      ok (core.result.Result.Ok (rwlog_term.view.Head.Sym symbol))
+    | rwlog_term.view.Node.App left right =>
+      if left < handle.term
+      then
+        if right < handle.term
+        then
+          ok (core.result.Result.Ok (rwlog_term.view.Head.App
+            { handle with term := left } { handle with term := right }))
+        else ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+      else ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+
+/-- [rwlog_term::view::hop]:
+    Source: 'term/src/view.rs', lines 60:0-60:89
+    Name pattern: [rwlog_term::view::hop]
+    Visibility: public -/
+@[rust_fun "rwlog_term::view::hop"]
+def rwlog_term.view.hop
+  (nodes : Slice rwlog_term.view.Node)
+  (bindings : Slice (Option rwlog_term.view.View))
+  (handle : rwlog_term.view.View) :
+  Result (core.result.Result rwlog_term.view.Hop rwlog_term.view.Error)
+  := do
+  let i := Slice.len bindings
+  let r ← rwlog_term.view.read nodes handle i
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | rwlog_term.view.Head.Var slot =>
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+          rwlog_term.view.View)) bindings slot
+      match o with
+      | none => ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
+      | some o1 =>
+        match o1 with
+        | none => ok (core.result.Result.Ok (rwlog_term.view.Hop.Ready val))
+        | some next =>
+          ok (core.result.Result.Ok (rwlog_term.view.Hop.Link next))
+    | rwlog_term.view.Head.Sym _ =>
+      ok (core.result.Result.Ok (rwlog_term.view.Hop.Ready val))
+    | rwlog_term.view.Head.App _ _ =>
+      ok (core.result.Result.Ok (rwlog_term.view.Hop.Ready val))
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      rwlog_term.view.Hop (core.convert.FromSame rwlog_term.view.Error)
+      residual
+
+/-- [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::View}::clone]:
+    Source: 'term/src/view.rs', lines 10:9-10:14
+    Name pattern: [rwlog_term::view::{core::clone::Clone<rwlog_term::view::View>}::clone]
+    Visibility: public -/
+@[rust_fun
+  "rwlog_term::view::{core::clone::Clone<rwlog_term::view::View>}::clone"]
+def rwlog_term.view.View.Insts.CoreCloneClone.clone
+  (self : rwlog_term.view.View) : Result rwlog_term.view.View := do
+  ok self
+
+/-- Trait implementation: [rwlog_term::view::{impl core::clone::Clone for rwlog_term::view::View}]
+    Source: 'term/src/view.rs', lines 10:9-10:14
+    Name pattern: [core::clone::Clone<rwlog_term::view::View>] -/
+@[reducible, rust_trait_impl "core::clone::Clone<rwlog_term::view::View>"]
+def rwlog_term.view.View.Insts.CoreCloneClone : core.clone.Clone
+  rwlog_term.view.View := {
+  clone := rwlog_term.view.View.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_term::view::{impl core::marker::Copy for rwlog_term::view::View}]
+    Source: 'term/src/view.rs', lines 10:16-10:20
+    Name pattern: [core::marker::Copy<rwlog_term::view::View>] -/
+@[reducible, rust_trait_impl "core::marker::Copy<rwlog_term::view::View>"]
+def rwlog_term.view.View.Insts.CoreMarkerCopy : core.marker.Copy
+  rwlog_term.view.View := {
+  cloneInst := rwlog_term.view.View.Insts.CoreCloneClone
+}
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Kernel}::scan_occurs]:
+    Source: 'term/src/direct.rs', lines 104:4-104:78
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Kernel}::scan_occurs] -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Kernel}::scan_occurs"]
+def rwlog_term.direct.Kernel.scan_occurs
+  (self : rwlog_term.direct.Kernel) (nodes : Slice rwlog_term.view.Node)
+  (slot : Std.Usize) (rhs : rwlog_term.view.View) :
+  Result (rwlog_term.direct.Phase × rwlog_term.direct.Kernel)
+  := do
+  let (o, v) ←
+    rwlog_term.direct.take_last
+      rwlog_term.direct.ScanFrame.Insts.CoreMarkerCopy self.occurs
+  match o with
+  | none =>
+    let (o1, v1) ←
+      rwlog_term.direct.take_last rwlog_term.view.View.Insts.CoreMarkerCopy
+        self.memo
+    let b := core.option.Option.is_some o1
+    if b
+    then
+      ok (rwlog_term.direct.Phase.Occurs slot rhs,
+        { self with occurs := v, memo := v1 })
+    else
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+          rwlog_term.view.View)) self.bindings slot
+      let v2 := index_mut_back (some rhs)
+      ok (rwlog_term.direct.Phase.Pending,
+        { self with bindings := v2, occurs := v, memo := v1 })
+  | some sf =>
+    match sf with
+    | rwlog_term.direct.ScanFrame.Visit candidate =>
+      let s := alloc.vec.Vec.deref self.memo
+      let b ← rwlog_term.direct.contains s candidate
+      if b
+      then
+        ok (rwlog_term.direct.Phase.Occurs slot rhs, { self with occurs := v })
+      else
+        let s1 := alloc.vec.Vec.deref self.bindings
+        let r ← rwlog_term.view.hop nodes s1 candidate
+        match r with
+        | core.result.Result.Ok h =>
+          match h with
+          | rwlog_term.view.Hop.Ready h1 =>
+            match h1 with
+            | rwlog_term.view.Head.Var found =>
+              if found = slot
+              then
+                ok (rwlog_term.direct.Phase.Done
+                  rwlog_term.direct.Status.NoSolution,
+                  { self with occurs := v })
+              else
+                let v1 ← rwlog_term.direct.remember self.memo candidate
+                ok (rwlog_term.direct.Phase.Occurs slot rhs,
+                  { self with occurs := v, memo := v1 })
+            | rwlog_term.view.Head.Sym _ =>
+              let v1 ← rwlog_term.direct.remember self.memo candidate
+              ok (rwlog_term.direct.Phase.Occurs slot rhs,
+                { self with occurs := v, memo := v1 })
+            | rwlog_term.view.Head.App left right =>
+              let v1 ←
+                alloc.vec.Vec.push v (rwlog_term.direct.ScanFrame.Finish
+                  candidate)
+              let v2 ←
+                alloc.vec.Vec.push v1 (rwlog_term.direct.ScanFrame.Visit right)
+              let v3 ←
+                alloc.vec.Vec.push v2 (rwlog_term.direct.ScanFrame.Visit left)
+              ok (rwlog_term.direct.Phase.Occurs slot rhs,
+                { self with occurs := v3 })
+          | rwlog_term.view.Hop.Link next =>
+            let v1 ←
+              alloc.vec.Vec.push v (rwlog_term.direct.ScanFrame.Finish
+                candidate)
+            let v2 ←
+              alloc.vec.Vec.push v1 (rwlog_term.direct.ScanFrame.Visit next)
+            ok (rwlog_term.direct.Phase.Occurs slot rhs,
+              { self with occurs := v2 })
+        | core.result.Result.Err _ =>
+          ok (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.Malformed,
+            { self with occurs := v })
+    | rwlog_term.direct.ScanFrame.Finish candidate =>
+      let v1 ← rwlog_term.direct.remember self.memo candidate
+      ok (rwlog_term.direct.Phase.Occurs slot rhs,
+        { self with occurs := v, memo := v1 })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Kernel}::step]:
+    Source: 'term/src/direct.rs', lines 146:4-146:38
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Kernel}::step] -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Kernel}::step"]
+def rwlog_term.direct.Kernel.step
+  (self : rwlog_term.direct.Kernel) (nodes : Slice rwlog_term.view.Node) :
+  Result rwlog_term.direct.Kernel
+  := do
+  match self.phase with
+  | rwlog_term.direct.Phase.Pending =>
+    let (o, v) ←
+      rwlog_term.direct.take_last (BuiltinCopy (rwlog_term.view.View ×
+        rwlog_term.view.View)) self.pending
+    match o with
+    | none =>
+      ok
+        {
+          self
+            with
+            pending := v,
+            phase :=
+              (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.Solved)
+        }
+    | some p =>
+      let (left, right) := p
+      ok
+        {
+          self
+            with
+            pending := v, phase := (rwlog_term.direct.Phase.Left left right)
+        }
+  | rwlog_term.direct.Phase.Left left right =>
+    let s := alloc.vec.Vec.deref self.bindings
+    let r ← rwlog_term.view.hop nodes s left
+    match r with
+    | core.result.Result.Ok h =>
+      match h with
+      | rwlog_term.view.Hop.Ready head =>
+        ok
+          { self with phase := (rwlog_term.direct.Phase.Right left head right)
+          }
+      | rwlog_term.view.Hop.Link next =>
+        ok { self with phase := (rwlog_term.direct.Phase.Left next right) }
+    | core.result.Result.Err _ =>
+      ok
+        {
+          self
+            with
+            phase :=
+              (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.Malformed)
+        }
+  | rwlog_term.direct.Phase.Right left head right =>
+    let s := alloc.vec.Vec.deref self.bindings
+    let r ← rwlog_term.view.hop nodes s right
+    match r with
+    | core.result.Result.Ok h =>
+      match h with
+      | rwlog_term.view.Hop.Ready other =>
+        let (p, self1) ←
+          rwlog_term.direct.Kernel.compare self left head right other
+        ok { self1 with phase := p }
+      | rwlog_term.view.Hop.Link next =>
+        ok
+          { self with phase := (rwlog_term.direct.Phase.Right left head next) }
+    | core.result.Result.Err _ =>
+      ok
+        {
+          self
+            with
+            phase :=
+              (rwlog_term.direct.Phase.Done rwlog_term.direct.Status.Malformed)
+        }
+  | rwlog_term.direct.Phase.Occurs slot rhs =>
+    let (p, self1) ← rwlog_term.direct.Kernel.scan_occurs self nodes slot rhs
+    ok { self1 with phase := p }
+  | rwlog_term.direct.Phase.Done _ => ok self
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::new]:
+    Source: 'term/src/direct.rs', lines 175:4-175:62
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::new]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::new"]
+def rwlog_term.direct.Unifier.new
+  (width : Std.Usize)
+  (equations : alloc.vec.Vec (rwlog_term.view.View × rwlog_term.view.View)) :
+  Result rwlog_term.direct.Unifier
+  := do
+  let k ← rwlog_term.direct.Kernel.empty equations
+  ok { width, state := k }
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::step]:
+    Source: 'term/src/direct.rs', lines 183:4-183:52
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::step]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::step"]
+def rwlog_term.direct.Unifier.step
+  (self : rwlog_term.direct.Unifier) (nodes : Slice rwlog_term.view.Node) :
+  Result (rwlog_term.direct.Status × rwlog_term.direct.Unifier)
+  := do
+  let i := alloc.vec.Vec.len self.state.bindings
+  if i < self.width
+  then
+    let v ← alloc.vec.Vec.push self.state.bindings none
+    ok (rwlog_term.direct.Status.Pending,
+      { self with state := { self.state with bindings := v } })
+  else
+    let k ← rwlog_term.direct.Kernel.step self.state nodes
+    match k.phase with
+    | rwlog_term.direct.Phase.Pending =>
+      ok (rwlog_term.direct.Status.Pending, { self with state := k })
+    | rwlog_term.direct.Phase.Left _ _ =>
+      ok (rwlog_term.direct.Status.Pending, { self with state := k })
+    | rwlog_term.direct.Phase.Right _ _ _ =>
+      ok (rwlog_term.direct.Status.Pending, { self with state := k })
+    | rwlog_term.direct.Phase.Occurs _ _ =>
+      ok (rwlog_term.direct.Status.Pending, { self with state := k })
+    | rwlog_term.direct.Phase.Done status =>
+      ok (status, { self with state := k })
+
+/-- [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]:
+    Source: 'term/src/direct.rs', lines 199:4-199:42
+    Name pattern: [rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings]
+    Visibility: public -/
+@[rust_fun "rwlog_term::direct::{rwlog_term::direct::Unifier}::into_bindings"]
+def rwlog_term.direct.Unifier.into_bindings
+  (self : rwlog_term.direct.Unifier) :
+  Result (alloc.vec.Vec (Option rwlog_term.view.View))
+  := do
+  ok self.state.bindings
+
+/-- [rwlog_certificate::source::spelled]:
+    Source: 'certificate/src/source.rs', lines 105:0-110:1 -/
+def source.spelled
+  (symbols : Slice String) (id : Std.Usize) (spelling : String) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice String) symbols
+      id
+  match o with
+  | none => ok false
+  | some symbol =>
+    let s ← alloc.string.String.as_bytes spelling
+    let s1 ← alloc.string.String.as_bytes symbol
+    core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 s s1
+
+/-- [rwlog_certificate::source::shape_optional_name]:
+    Source: 'certificate/src/source.rs', lines 297:0-303:1 -/
+def source.shape_optional_name
+  (symbols : Slice String) (input : Option String) (stored : Option Std.Usize)
+  :
+  Result Bool
+  := do
+  match input with
+  | none => match stored with
+            | none => ok true
+            | some _ => ok false
+  | some raw =>
+    match stored with
+    | none => ok false
+    | some id => source.spelled symbols id raw
+
+/-- [rwlog_certificate::source::covers]:
+    Source: 'certificate/src/source.rs', lines 47:0-49:1 -/
+def source.covers
+  (window : source.Window) (count : Std.Usize) (limit : Std.Usize) :
+  Result Bool
+  := do
+  if window.first <= window.end
+  then
+    if window.end <= limit
+    then let i ← window.end - window.first
+         ok (i = count)
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::source::shape_case]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 314:4-321:5 -/
+@[rust_loop_body]
+def source.shape_case_loop.body
+  (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
+  (arguments : alloc.vec.Vec (Option String)) (index : Std.Usize)
+  (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i := alloc.vec.Vec.len arguments
+    if index < i
+    then
+      let o ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+          String)) arguments index
+      let i1 ← w.first + index
+      let o1 ← Slice.index_usize s1 i1
+      let valid1 ← source.shape_optional_name s o o1
+      let index1 ← index + 1#usize
+      ok (cont (index1, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_case]: loop 0:
+    Source: 'certificate/src/source.rs', lines 314:4-321:5 -/
+@[rust_loop]
+def source.shape_case_loop
+  (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
+  (arguments : alloc.vec.Vec (Option String)) (index : Std.Usize)
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (index1, valid1) => source.shape_case_loop.body s s1 w arguments
+      index1 valid1)
+    (index, valid)
+
+/-- [rwlog_certificate::source::shape_case]:
+    Source: 'certificate/src/source.rs', lines 305:0-323:1 -/
+def source.shape_case
+  (tape : source.SourceTape)
+  (input : (String × (alloc.vec.Vec (Option String))))
+  (stored : source.SortCase) :
+  Result Bool
+  := do
+  let (head, arguments) := input
+  let b ← source.spelled tape.symbols stored.head head
+  if b
+  then
+    let i := alloc.vec.Vec.len arguments
+    let i1 := Slice.len tape.arguments
+    let b1 ← source.covers stored.arguments i i1
+    if b1
+    then
+      source.shape_case_loop tape.symbols tape.arguments stored.arguments
+        arguments 0#usize true
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::source::shape_cases]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 349:4-352:5 -/
+@[rust_loop_body]
+def source.shape_cases_loop.body
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (v : alloc.vec.Vec (String × (alloc.vec.Vec (Option String))))
+  (w : source.Window) (i1 : Std.Usize) (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i2 := alloc.vec.Vec.len v
+    if i1 < i2
+    then
+      let p ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
+          (alloc.vec.Vec (Option String)))) v i1
+      let i3 ← w.first + i1
+      let sc ← Slice.index_usize s11 i3
+      let valid1 ←
+        source.shape_case
+          {
+            symbols := s,
+            sorted_symbols := s1,
+            terms := s2,
+            expressions := s3,
+            guards := s4,
+            definitions := { names := s5, sorted := s6 },
+            bodies := s7,
+            sort_names := { names := s8, sorted := s9 },
+            sorts := s10,
+            cases := s11,
+            arguments := s12,
+            exclusions := s13,
+            root := i
+          } p sc
+      let i4 ← i1 + 1#usize
+      ok (cont (i4, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_cases]: loop 0:
+    Source: 'certificate/src/source.rs', lines 349:4-352:5 -/
+@[rust_loop]
+def source.shape_cases_loop
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (v : alloc.vec.Vec (String × (alloc.vec.Vec (Option String))))
+  (w : source.Window) (i1 : Std.Usize) (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (i2, valid1) => source.shape_cases_loop.body s s1 s2 s3 s4 s5 s6 s7 s8
+      s9 s10 s11 s12 s13 i v w i2 valid1)
+    (i1, valid)
+
+/-- [rwlog_certificate::source::shape_cases]:
+    Source: 'certificate/src/source.rs', lines 343:0-354:1 -/
+def source.shape_cases
+  (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
+  (stored : source.Sort) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len input.cases
+  let i1 := Slice.len tape.cases
+  let b ← source.covers stored.cases i i1
+  if b
+  then
+    source.shape_cases_loop tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names
+      tape.definitions.sorted tape.bodies tape.sort_names.names
+      tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root input.cases stored.cases 0#usize true
+  else ok false
+
+/-- [rwlog_certificate::source::shape_default]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 334:4-339:5 -/
+@[rust_loop_body]
+def source.shape_default_loop.body
+  (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
+  (excludes : alloc.vec.Vec (String × Std.Usize)) (index : Std.Usize)
+  (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i := alloc.vec.Vec.len excludes
+    if index < i
+    then
+      let (head, arity) ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
+          Std.Usize)) excludes index
+      let i1 ← w.first + index
+      let p ← Slice.index_usize s1 i1
+      let (id, _) := p
+      let (_, count) := p
+      let valid1 ←
+        if arity = count
+        then source.spelled s id head
+        else ok false
+      let index1 ← index + 1#usize
+      ok (cont (index1, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_default]: loop 0:
+    Source: 'certificate/src/source.rs', lines 334:4-339:5 -/
+@[rust_loop]
+def source.shape_default_loop
+  (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
+  (excludes : alloc.vec.Vec (String × Std.Usize)) (index : Std.Usize)
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (index1, valid1) => source.shape_default_loop.body s s1 w excludes
+      index1 valid1)
+    (index, valid)
+
+/-- [rwlog_certificate::source::shape_default]:
+    Source: 'certificate/src/source.rs', lines 325:0-341:1 -/
+def source.shape_default
+  (tape : source.SourceTape)
+  (input : ((alloc.vec.Vec (String × Std.Usize)) × (Option String)))
+  (stored : source.SortDefault) :
+  Result Bool
+  := do
+  let (excludes, argument) := input
+  let i := alloc.vec.Vec.len excludes
+  let i1 := Slice.len tape.exclusions
+  let b ← source.covers stored.excluded i i1
+  if b
+  then
+    let b1 ← source.shape_optional_name tape.symbols argument stored.argument
+    if b1
+    then
+      source.shape_default_loop tape.symbols tape.exclusions stored.excluded
+        excludes 0#usize true
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::source::shape_sort]:
+    Source: 'certificate/src/source.rs', lines 356:0-365:1 -/
+def source.shape_sort
+  (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
+  (stored : source.Sort) :
+  Result Bool
+  := do
+  let b ← source.shape_cases tape input stored
+  if b
+  then
+    match input.rest with
+    | none => match stored.rest with
+              | none => ok true
+              | some _ => ok false
+    | some raw =>
+      match stored.rest with
+      | none => ok false
+      | some rest => source.shape_default tape raw rest
+  else ok false
+
+/-- [rwlog_certificate::source::shape_sorts]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 382:4-387:5 -/
+@[rust_loop_body]
+def source.shape_sorts_loop.body
+  (program : rwlog_graph.source.SourceProgram) (s : Slice String)
+  (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (i1 : Std.Usize)
+  (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i2 := alloc.vec.Vec.len program.sorts
+    if i1 < i2
+    then
+      let (spelling, sort) ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
+          rwlog_graph.source.SourceSortDef)) program.sorts i1
+      let i3 ← Slice.index_usize s8 i1
+      let b ← source.spelled s i3 spelling
+      let valid1 ←
+        if b
+        then
+          do
+          let s14 ← Slice.index_usize s10 i1
+          source.shape_sort
+            {
+              symbols := s,
+              sorted_symbols := s1,
+              terms := s2,
+              expressions := s3,
+              guards := s4,
+              definitions := { names := s5, sorted := s6 },
+              bodies := s7,
+              sort_names := { names := s8, sorted := s9 },
+              sorts := s10,
+              cases := s11,
+              arguments := s12,
+              exclusions := s13,
+              root := i
+            } sort s14
+        else ok false
+      let i4 ← i1 + 1#usize
+      ok (cont (i4, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_sorts]: loop 0:
+    Source: 'certificate/src/source.rs', lines 382:4-387:5 -/
+@[rust_loop]
+def source.shape_sorts_loop
+  (program : rwlog_graph.source.SourceProgram) (s : Slice String)
+  (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (i1 : Std.Usize)
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (i2, valid1) => source.shape_sorts_loop.body program s s1 s2 s3 s4 s5
+      s6 s7 s8 s9 s10 s11 s12 s13 i i2 valid1)
+    (i1, valid)
+
+/-- [rwlog_certificate::source::shape_sorts]:
+    Source: 'certificate/src/source.rs', lines 379:0-389:1 -/
+@[reducible]
+def source.shape_sorts
+  (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
+  Result Bool
+  := do
+  source.shape_sorts_loop program tape.symbols tape.sorted_symbols tape.terms
+    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
+    tape.bodies tape.sort_names.names tape.sort_names.sorted tape.sorts
+    tape.cases tape.arguments tape.exclusions tape.root 0#usize true
+
+/-- [rwlog_certificate::source::visit]:
+    Source: 'certificate/src/source.rs', lines 171:0-181:1 -/
+def source.visit
+  {T : Type _} (input : T) (position : Std.Usize)
+  (next : Option (source.Pending T)) :
+  Result (source.Pending T)
+  := do
+  ok (source.Pending.mk (source.Pending.mk input position next).input
+    (source.Pending.mk input position next).position
+    (source.Pending.mk input position next).next)
+
+/-- [rwlog_certificate::source::shape_term]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 188:4-215:5 -/
+@[rust_loop_body]
+def source.shape_term_loop.body
+  (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
+  (valid : Bool) :
+  Result (ControlFlow ((Option (source.Pending rwlog_graph.source.SourceTerm))
+    × Bool) Bool)
+  := do
+  match pending with
+  | none => ok (done valid)
+  | some p =>
+    if valid
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) s1 p.position
+      match o with
+      | none => ok (cont (p.next, false))
+      | some t =>
+        let (tag, first, second) := t
+        match p.input with
+        | rwlog_graph.source.SourceTerm.Var raw =>
+          if tag = 0#u8
+          then
+            if first = raw
+            then ok (cont (p.next, second = 0#usize))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+        | rwlog_graph.source.SourceTerm.Sym raw =>
+          if tag = 1#u8
+          then
+            if second = 0#usize
+            then
+              let valid1 ← source.spelled s first raw
+              ok (cont (p.next, valid1))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+        | rwlog_graph.source.SourceTerm.App f x =>
+          if tag = 2#u8
+          then
+            if first < p.position
+            then
+              if second < p.position
+              then
+                let right ← source.visit x second p.next
+                let p1 ← source.visit f first (some right)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+    else ok (cont (p.next, valid))
+
+/-- [rwlog_certificate::source::shape_term]: loop 0:
+    Source: 'certificate/src/source.rs', lines 188:4-215:5 -/
+@[rust_loop]
+def source.shape_term_loop
+  (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
+  (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (pending1, valid1) => source.shape_term_loop.body s s1 pending1
+      valid1)
+    (pending, valid)
+
+/-- [rwlog_certificate::source::shape_term]:
+    Source: 'certificate/src/source.rs', lines 183:0-217:1 -/
+def source.shape_term
+  (tape : source.SourceTape) (input : rwlog_graph.source.SourceTerm)
+  («at» : Std.Usize) :
+  Result Bool
+  := do
+  let p ← source.visit input «at» none
+  source.shape_term_loop (some p) tape.symbols tape.terms true
+
+/-- [rwlog_certificate::source::shape_span]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 234:4-237:5 -/
+@[rust_loop_body]
+def source.shape_span_loop.body
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (v : alloc.vec.Vec rwlog_graph.source.SourceTerm) (guards : source.Window)
+  (i1 : Std.Usize) (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i2 := alloc.vec.Vec.len v
+    if i1 < i2
+    then
+      let st ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          rwlog_graph.source.SourceTerm) v i1
+      let i3 ← guards.first + i1
+      let i4 ← Slice.index_usize s4 i3
+      let valid1 ←
+        source.shape_term
+          {
+            symbols := s,
+            sorted_symbols := s1,
+            terms := s2,
+            expressions := s3,
+            guards := s4,
+            definitions := { names := s5, sorted := s6 },
+            bodies := s7,
+            sort_names := { names := s8, sorted := s9 },
+            sorts := s10,
+            cases := s11,
+            arguments := s12,
+            exclusions := s13,
+            root := i
+          } st i4
+      let i5 ← i1 + 1#usize
+      ok (cont (i5, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_span]: loop 0:
+    Source: 'certificate/src/source.rs', lines 234:4-237:5 -/
+@[rust_loop]
+def source.shape_span_loop
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (v : alloc.vec.Vec rwlog_graph.source.SourceTerm) (guards : source.Window)
+  (i1 : Std.Usize) (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (i2, valid1) => source.shape_span_loop.body s s1 s2 s3 s4 s5 s6 s7 s8
+      s9 s10 s11 s12 s13 i v guards i2 valid1)
+    (i1, valid)
+
+/-- [rwlog_certificate::source::shape_span]:
+    Source: 'certificate/src/source.rs', lines 219:0-239:1 -/
+def source.shape_span
+  (tape : source.SourceTape) (input : rwlog_graph.source.Span)
+  (left : Std.Usize) (right : Std.Usize) (guards : source.Window) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len input.c
+  let i1 := Slice.len tape.guards
+  let b ← source.covers guards i i1
+  if b
+  then
+    let b1 ← source.shape_term tape input.l left
+    if b1
+    then
+      let b2 ← source.shape_term tape input.r right
+      if b2
+      then
+        source.shape_span_loop tape.symbols tape.sorted_symbols tape.terms
+          tape.expressions tape.guards tape.definitions.names
+          tape.definitions.sorted tape.bodies tape.sort_names.names
+          tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+          tape.exclusions tape.root input.c guards 0#usize true
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::source::shape_expr]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 244:4-293:5 -/
+@[rust_loop_body]
+def source.shape_expr_loop.body
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (pending : Option (source.Pending rwlog_graph.source.Expr)) (valid : Bool) :
+  Result (ControlFlow ((Option (source.Pending rwlog_graph.source.Expr)) ×
+    Bool) Bool)
+  := do
+  match pending with
+  | none => ok (done valid)
+  | some p =>
+    if valid
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          source.Instruction) s3 p.position
+      match o with
+      | none => ok (cont (p.next, false))
+      | some record =>
+        match p.input with
+        | rwlog_graph.source.Expr.Zero =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, true))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Span span =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span left right guards =>
+            let valid1 ←
+              source.shape_span
+                {
+                  symbols := s,
+                  sorted_symbols := s1,
+                  terms := s2,
+                  expressions := s3,
+                  guards := s4,
+                  definitions := { names := s5, sorted := s6 },
+                  bodies := s7,
+                  sort_names := { names := s8, sorted := s9 },
+                  sorts := s10,
+                  cases := s11,
+                  arguments := s12,
+                  exclusions := s13,
+                  root := i
+                } span left right guards
+            ok (cont (p.next, valid1))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Or lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.And lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Seq lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Conv raw =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv body =>
+            if body < p.position
+            then
+              let p1 ← source.visit raw body p.next
+              ok (cont (some p1, true))
+            else ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Call raw =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call definition =>
+            let o1 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                Std.Usize) s5 definition
+            match o1 with
+            | none => ok (cont (p.next, false))
+            | some id =>
+              let valid1 ← source.spelled s id raw
+              ok (cont (p.next, valid1))
+    else ok (cont (p.next, valid))
+
+/-- [rwlog_certificate::source::shape_expr]: loop 0:
+    Source: 'certificate/src/source.rs', lines 244:4-293:5 -/
+@[rust_loop]
+def source.shape_expr_loop
+  (pending : Option (source.Pending rwlog_graph.source.Expr))
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (pending1, valid1) => source.shape_expr_loop.body s s1 s2 s3 s4 s5 s6
+      s7 s8 s9 s10 s11 s12 s13 i pending1 valid1)
+    (pending, valid)
+
+/-- [rwlog_certificate::source::shape_expr]:
+    Source: 'certificate/src/source.rs', lines 241:0-295:1 -/
+def source.shape_expr
+  (tape : source.SourceTape) (input : rwlog_graph.source.Expr)
+  («at» : Std.Usize) :
+  Result Bool
+  := do
+  let p ← source.visit input «at» none
+  source.shape_expr_loop (some p) tape.symbols tape.sorted_symbols tape.terms
+    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
+    tape.bodies tape.sort_names.names tape.sort_names.sorted tape.sorts
+    tape.cases tape.arguments tape.exclusions tape.root true
+
+/-- [rwlog_certificate::source::shape_defs]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 370:4-375:5 -/
+@[rust_loop_body]
+def source.shape_defs_loop.body
+  (program : rwlog_graph.source.SourceProgram) (s : Slice String)
+  (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (i1 : Std.Usize)
+  (valid : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if valid
+  then
+    let i2 := alloc.vec.Vec.len program.defs
+    if i1 < i2
+    then
+      let (spelling, body) ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (String ×
+          rwlog_graph.source.Expr)) program.defs i1
+      let i3 ← Slice.index_usize s5 i1
+      let b ← source.spelled s i3 spelling
+      let valid1 ←
+        if b
+        then
+          do
+          let i4 ← Slice.index_usize s7 i1
+          source.shape_expr
+            {
+              symbols := s,
+              sorted_symbols := s1,
+              terms := s2,
+              expressions := s3,
+              guards := s4,
+              definitions := { names := s5, sorted := s6 },
+              bodies := s7,
+              sort_names := { names := s8, sorted := s9 },
+              sorts := s10,
+              cases := s11,
+              arguments := s12,
+              exclusions := s13,
+              root := i
+            } body i4
+        else ok false
+      let i4 ← i1 + 1#usize
+      ok (cont (i4, valid1))
+    else ok (done valid)
+  else ok (done valid)
+
+/-- [rwlog_certificate::source::shape_defs]: loop 0:
+    Source: 'certificate/src/source.rs', lines 370:4-375:5 -/
+@[rust_loop]
+def source.shape_defs_loop
+  (program : rwlog_graph.source.SourceProgram) (s : Slice String)
+  (s1 : Slice Std.Usize) (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (i1 : Std.Usize)
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (i2, valid1) => source.shape_defs_loop.body program s s1 s2 s3 s4 s5
+      s6 s7 s8 s9 s10 s11 s12 s13 i i2 valid1)
+    (i1, valid)
+
+/-- [rwlog_certificate::source::shape_defs]:
+    Source: 'certificate/src/source.rs', lines 367:0-377:1 -/
+@[reducible]
+def source.shape_defs
+  (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
+  Result Bool
+  := do
+  source.shape_defs_loop program tape.symbols tape.sorted_symbols tape.terms
+    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
+    tape.bodies tape.sort_names.names tape.sort_names.sorted tape.sorts
+    tape.cases tape.arguments tape.exclusions tape.root 0#usize true
+
+/-- [rwlog_certificate::source::binding_order_at]:
+    Source: 'certificate/src/source.rs', lines 138:0-149:1 -/
+def source.binding_order_at
+  (bindings : source.Bindings) (symbols : Std.Usize) (position : Std.Usize) :
+  Result Bool
+  := do
+  let i ← Slice.index_usize bindings.sorted position
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      bindings.names i
+  match o with
+  | none => ok false
+  | some current =>
+    if current >= symbols
+    then ok false
+    else
+      if position = 0#usize
+      then ok true
+      else
+        let i1 ← position - 1#usize
+        let i2 ← Slice.index_usize bindings.sorted i1
+        let i3 ← Slice.index_usize bindings.names i2
+        ok (i3 < current)
+
+/-- [rwlog_certificate::source::sorted_bindings]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 156:4-163:1 -/
+@[rust_loop_body]
+def source.sorted_bindings_loop.body
+  (s : Slice Std.Usize) (s1 : Slice Std.Usize) (symbols : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len s1
+  if i < i1
+  then
+    let b ← source.binding_order_at { names := s, sorted := s1 } symbols i
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::source::sorted_bindings]: loop 0:
+    Source: 'certificate/src/source.rs', lines 156:4-163:1 -/
+@[rust_loop]
+def source.sorted_bindings_loop
+  (s : Slice Std.Usize) (s1 : Slice Std.Usize) (symbols : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => source.sorted_bindings_loop.body s s1 symbols i1)
+    i
+
+/-- [rwlog_certificate::source::sorted_bindings]:
+    Source: 'certificate/src/source.rs', lines 151:0-163:1 -/
+def source.sorted_bindings
+  (bindings : source.Bindings) (symbols : Std.Usize) : Result Bool := do
+  let i := Slice.len bindings.sorted
+  let i1 := Slice.len bindings.names
+  if i != i1
+  then ok false
+  else
+    source.sorted_bindings_loop bindings.names bindings.sorted symbols 0#usize
+
+/-- [rwlog_certificate::source::bytes_lt]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 95:4-97:5 -/
+@[rust_loop_body]
+def source.bytes_lt_loop.body
+  (left : Slice Std.U8) (right : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len left
+  if i < i1
+  then
+    let i2 := Slice.len right
+    if i < i2
+    then
+      let i3 ← Slice.index_usize left i
+      let i4 ← Slice.index_usize right i
+      if i3 = i4
+      then let i5 ← i + 1#usize
+           ok (cont i5)
+      else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [rwlog_certificate::source::bytes_lt]: loop 0:
+    Source: 'certificate/src/source.rs', lines 95:4-97:5 -/
+@[rust_loop]
+def source.bytes_lt_loop
+  (left : Slice Std.U8) (right : Slice Std.U8) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => source.bytes_lt_loop.body left right i1)
+    i
+
+/-- [rwlog_certificate::source::bytes_lt]:
+    Source: 'certificate/src/source.rs', lines 93:0-103:1 -/
+def source.bytes_lt
+  (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
+  let i ← source.bytes_lt_loop left right 0#usize
+  let i1 := Slice.len left
+  if i < i1
+  then
+    let i2 := Slice.len right
+    if i < i2
+    then
+      let i3 ← Slice.index_usize left i
+      let i4 ← Slice.index_usize right i
+      ok (i3 < i4)
+    else let i3 := Slice.len left
+         let i4 := Slice.len right
+         ok (i3 < i4)
+  else let i2 := Slice.len left
+       let i3 := Slice.len right
+       ok (i2 < i3)
+
+/-- [rwlog_certificate::source::symbol_order_at]:
+    Source: 'certificate/src/source.rs', lines 112:0-122:1 -/
+def source.symbol_order_at
+  (symbols : Slice String) (sorted : Slice Std.Usize) (position : Std.Usize) :
+  Result Bool
+  := do
+  let current ← Slice.index_usize sorted position
+  let i := Slice.len symbols
+  if current >= i
+  then ok false
+  else
+    if position = 0#usize
+    then ok true
+    else
+      let i1 ← position - 1#usize
+      let previous ← Slice.index_usize sorted i1
+      let s ← Slice.index_usize symbols previous
+      let s1 ← alloc.string.String.as_bytes s
+      let s2 ← Slice.index_usize symbols current
+      let s3 ← alloc.string.String.as_bytes s2
+      source.bytes_lt s1 s3
+
+/-- [rwlog_certificate::source::sorted_symbols]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 129:4-136:1 -/
+@[rust_loop_body]
+def source.sorted_symbols_loop.body
+  (symbols : Slice String) (sorted : Slice Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len sorted
+  if i < i1
+  then
+    let b ← source.symbol_order_at symbols sorted i
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::source::sorted_symbols]: loop 0:
+    Source: 'certificate/src/source.rs', lines 129:4-136:1 -/
+@[rust_loop]
+def source.sorted_symbols_loop
+  (symbols : Slice String) (sorted : Slice Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => source.sorted_symbols_loop.body symbols sorted i1)
+    i
+
+/-- [rwlog_certificate::source::sorted_symbols]:
+    Source: 'certificate/src/source.rs', lines 124:0-136:1 -/
+def source.sorted_symbols
+  (symbols : Slice String) (sorted : Slice Std.Usize) : Result Bool := do
+  let i := Slice.len sorted
+  let i1 := Slice.len symbols
+  if i != i1
+  then ok false
+  else source.sorted_symbols_loop symbols sorted 0#usize
+
+/-- [rwlog_certificate::source::check_source]:
+    Source: 'certificate/src/source.rs', lines 392:0-403:1
+    Visibility: public -/
+def source.check_source
+  (program : rwlog_graph.source.SourceProgram)
+  (query : rwlog_graph.source.Expr) (tape : source.SourceTape) :
+  Result Bool
+  := do
+  let i := alloc.vec.Vec.len program.defs
+  let i1 := Slice.len tape.definitions.names
+  if i = i1
+  then
+    let i2 := alloc.vec.Vec.len program.defs
+    let i3 := Slice.len tape.bodies
+    if i2 = i3
+    then
+      let i4 := alloc.vec.Vec.len program.sorts
+      let i5 := Slice.len tape.sort_names.names
+      if i4 = i5
+      then
+        let i6 := alloc.vec.Vec.len program.sorts
+        let i7 := Slice.len tape.sorts
+        if i6 = i7
+        then
+          let b ← source.sorted_symbols tape.symbols tape.sorted_symbols
+          if b
+          then
+            let i8 := Slice.len tape.symbols
+            let b1 ← source.sorted_bindings tape.definitions i8
+            if b1
+            then
+              let i9 := Slice.len tape.symbols
+              let b2 ← source.sorted_bindings tape.sort_names i9
+              if b2
+              then
+                let b3 ← source.shape_defs program tape
+                if b3
+                then
+                  let b4 ← source.shape_sorts program tape
+                  if b4
+                  then source.shape_expr tape query tape.root
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::portfolio::{rwlog_certificate::portfolio::Reservation}::graph_first]:
+    Source: 'certificate/src/portfolio.rs', lines 15:4-19:5
+    Visibility: public -/
+def portfolio.Reservation.graph_first : Result portfolio.Reservation := do
+  ok { reference_next := false }
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::new]:
+    Source: 'certificate/src/machine.rs', lines 139:4-160:5
+    Visibility: public -/
+def machine.Reference.new
+  (input : machine.Input) : Result machine.Reference := do
+  let i := alloc.vec.Vec.len input.instructions
+  let cached_leaves ←
+    alloc.vec.Vec.resize (BuiltinClone ((Option Std.Usize) × (Option
+      Std.Usize))) (alloc.vec.Vec.new ((Option Std.Usize) × (Option
+      Std.Usize))) i (none, none)
+  let frames ←
+    alloc.vec.Vec.push (alloc.vec.Vec.new machine.Frame) (machine.Frame.Visit
+      { instruction := input.root, depth := 0#usize, converse := false })
+  ok
+    {
+      input,
+      nodes := (alloc.vec.Vec.new rwlog_term.view.Node),
+      guards := (alloc.vec.Vec.new Std.Usize),
+      rows := (alloc.vec.Vec.new machine.Row),
+      cached_leaves,
+      frames,
+      products := (alloc.vec.Vec.new machine.Product),
+      values := (alloc.vec.Vec.new machine.Range),
+      depth := 0#usize,
+      phase := machine.Phase.Normalize
+    }
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::start]:
+    Source: 'certificate/src/gate.rs', lines 46:4-76:5
+    Visibility: public -/
+def gate.Query.start
+  (program : rwlog_graph.source.SourceProgram)
+  (query : rwlog_graph.source.Expr) (input : machine.Input)
+  (claims : gate.SourceClaims) :
+  Result (Option gate.Query)
+  := do
+  let s := alloc.vec.Vec.deref input.terms
+  let s1 := alloc.vec.Vec.deref input.instructions
+  let s2 := alloc.vec.Vec.deref input.guards
+  let s3 := alloc.vec.Vec.deref input.bodies
+  let b ←
+    source.check_source program query
+      {
+        symbols := claims.symbols,
+        sorted_symbols := claims.sorted_symbols,
+        terms := s,
+        expressions := s1,
+        guards := s2,
+        definitions := claims.definitions,
+        bodies := s3,
+        sort_names := claims.sort_names,
+        sorts := claims.sorts,
+        cases := claims.cases,
+        arguments := claims.arguments,
+        exclusions := claims.exclusions,
+        root := input.root
+      }
+  if b
+  then
+    let r ← machine.Reference.new input
+    let r1 ← portfolio.Reservation.graph_first
+    ok (some
+      {
+        reference := r,
+        reservation := r1,
+        published := (alloc.vec.Vec.new Std.Usize),
+        status := gate.Status.Pending
+      })
+  else ok none
+
+/-- [rwlog_certificate::portfolio::{rwlog_certificate::portfolio::Reservation}::take]:
+    Source: 'certificate/src/portfolio.rs', lines 23:4-31:5
+    Visibility: public -/
+def portfolio.Reservation.take
+  (self : portfolio.Reservation) (graph_live : Bool) :
+  Result (portfolio.Lane × portfolio.Reservation)
+  := do
+  if self.reference_next
+  then ok (portfolio.Lane.Reference, { reference_next := false })
+  else
+    if graph_live
+    then ok (portfolio.Lane.Graph, { reference_next := true })
+    else ok (portfolio.Lane.Reference, { reference_next := false })
+
+/-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Product}::clone]:
+    Source: 'certificate/src/machine.rs', lines 38:9-38:14
+    Visibility: public -/
+def machine.Product.Insts.CoreCloneClone.clone
+  (self : machine.Product) : Result machine.Product := do
+  ok self
+
+/-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Product}]
+    Source: 'certificate/src/machine.rs', lines 38:9-38:14 -/
+@[reducible]
+def machine.Product.Insts.CoreCloneClone : core.clone.Clone machine.Product
+  := {
+  clone := machine.Product.Insts.CoreCloneClone.clone
+}
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::emit]:
+    Source: 'certificate/src/machine.rs', lines 495:4-527:5 -/
+def machine.Reference.emit
+  (self : machine.Reference) (products : machine.Range) (closed : Bool) :
+  Result (machine.Step × machine.Reference)
+  := do
+  if products.first < products.end
+  then
+    let i ← products.first + 1#usize
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        machine.Product) self.products products.first
+    match p with
+    | machine.Product.Closed row =>
+      ok (machine.Step.Emit row,
+        {
+          self
+            with
+            phase :=
+              (machine.Phase.Emitting { products with first := i } closed)
+        })
+    | machine.Product.Open _ _ =>
+      ok (machine.Step.Pending,
+        {
+          self
+            with
+            phase :=
+              (machine.Phase.Emitting { products with first := i } false)
+        })
+  else
+    if closed
+    then
+      ok (machine.Step.Complete, { self with phase := machine.Phase.Complete })
+    else
+      let o ← lift (Usize.checked_add self.depth 1#usize)
+      match o with
+      | none => ok (machine.Step.Malformed, self)
+      | some depth =>
+        let v ←
+          alloc.vec.Vec.resize machine.Product.Insts.CoreCloneClone
+            self.products 0#usize (machine.Product.Open none none)
+        let v1 ←
+          alloc.vec.Vec.push self.frames (machine.Frame.Visit
+            { instruction := self.input.root, depth, converse := false })
+        ok (machine.Step.Pending,
+          { self with frames := v1, products := v, depth })
+
+/-- [rwlog_certificate::readback::take_last]:
+    Source: 'certificate/src/readback.rs', lines 7:0-15:1 -/
+def readback.take_last
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T)
+  (items : alloc.vec.Vec T) :
+  Result ((Option T) × (alloc.vec.Vec T))
+  := do
+  let b ← alloc.vec.Vec.is_empty items
+  if b
+  then ok (none, items)
+  else
+    let i := alloc.vec.Vec.len items
+    let index ← i - 1#usize
+    let item ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) items index
+    let items1 ←
+      alloc.vec.Vec.resize coremarkerCopyInst.cloneInst items index item
+    ok (some item, items1)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::replace_frame]:
+    Source: 'certificate/src/machine.rs', lines 175:4-178:5 -/
+def machine.Reference.replace_frame
+  (self : machine.Reference) (frame : machine.Frame) :
+  Result machine.Reference
+  := do
+  let i := alloc.vec.Vec.len self.frames
+  let top ← i - 1#usize
+  let (_, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+      machine.Frame) self.frames top
+  let v := index_mut_back frame
+  ok { self with frames := v }
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::commit]:
+    Source: 'certificate/src/machine.rs', lines 339:4-355:5 -/
+def machine.Reference.commit
+  (self : machine.Reference) (pair : machine.Cross)
+  (product : Option machine.Product) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let self1 ←
+    match product with
+    | none => ok self
+    | some product1 =>
+      do
+      let v ← alloc.vec.Vec.push self.products product1
+      ok { self with products := v }
+  let right ← pair.right + 1#usize
+  let (i, i1) ←
+    if right = pair.right_end
+    then do
+         let i2 ← pair.left + 1#usize
+         ok (i2, pair.right_start)
+    else ok (pair.left, right)
+  let self2 ←
+    machine.Reference.replace_frame self1 (machine.Frame.Cross
+      { pair with left := i, right := i1 })
+  ok (machine.Step.Pending, self2)
+
+/-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Frame}::clone]:
+    Source: 'certificate/src/machine.rs', lines 91:9-91:14
+    Visibility: public -/
+def machine.Frame.Insts.CoreCloneClone.clone
+  (self : machine.Frame) : Result machine.Frame := do
+  ok self
+
+/-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Frame}]
+    Source: 'certificate/src/machine.rs', lines 91:9-91:14 -/
+@[reducible]
+def machine.Frame.Insts.CoreCloneClone : core.clone.Clone machine.Frame := {
+  clone := machine.Frame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_certificate::machine::{impl core::marker::Copy for rwlog_certificate::machine::Frame}]
+    Source: 'certificate/src/machine.rs', lines 91:16-91:20 -/
+@[reducible]
+def machine.Frame.Insts.CoreMarkerCopy : core.marker.Copy machine.Frame := {
+  cloneInst := machine.Frame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::finish]:
+    Source: 'certificate/src/machine.rs', lines 180:4-187:5 -/
+def machine.Reference.finish
+  (self : machine.Reference) (first : Std.Usize) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let i := alloc.vec.Vec.len self.products
+  let v ←
+    alloc.vec.Vec.push self.values ({ first, «end» := i } : machine.Range)
+  let (_, v1) ←
+    readback.take_last machine.Frame.Insts.CoreMarkerCopy self.frames
+  ok (machine.Step.Pending, { self with frames := v1, values := v })
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::row]:
+    Source: 'certificate/src/machine.rs', lines 168:4-173:5
+    Visibility: public -/
+def machine.Reference.row
+  (self : machine.Reference) (id : Std.Usize) :
+  Result (Option machine.Row)
+  := do
+  let s := alloc.vec.Vec.deref self.rows
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice machine.Row) s
+      id
+  match o with
+  | none => ok none
+  | some _ => ok o
+
+/-- [rwlog_certificate::machine::port]:
+    Source: 'certificate/src/machine.rs', lines 134:0-136:1 -/
+def machine.port
+  (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
+  ok { term, offset }
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Product}::last]:
+    Source: 'certificate/src/machine.rs', lines 52:4-57:5 -/
+def machine.Product.last
+  (self : machine.Product) : Result (Option Std.Usize) := do
+  match self with
+  | machine.Product.Closed row => ok (some row)
+  | machine.Product.Open _ last => ok last
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Product}::first]:
+    Source: 'certificate/src/machine.rs', lines 45:4-50:5 -/
+def machine.Product.first
+  (self : machine.Product) : Result (Option Std.Usize) := do
+  match self with
+  | machine.Product.Closed row => ok (some row)
+  | machine.Product.Open first _ => ok first
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::cross]:
+    Source: 'certificate/src/machine.rs', lines 357:4-399:5 -/
+def machine.Reference.cross
+  (self : machine.Reference) (pair : machine.Cross) :
+  Result (machine.Step × machine.Reference)
+  := do
+  if pair.left = pair.left_end
+  then machine.Reference.finish self pair.output
+  else
+    if pair.right_start = pair.right_end
+    then machine.Reference.finish self pair.output
+    else
+      let left ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          machine.Product) self.products pair.left
+      let right ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          machine.Product) self.products pair.right
+      match pair.operation with
+      | machine.Binary.Union => ok (machine.Step.Malformed, self)
+      | machine.Binary.Compose =>
+        let a ← machine.Product.last left
+        let b ← machine.Product.first right
+        match a with
+        | none =>
+          let o ← machine.Product.first left
+          let o1 ← machine.Product.last right
+          machine.Reference.commit self pair (some (machine.Product.Open o o1))
+        | some a1 =>
+          match b with
+          | none =>
+            let o ← machine.Product.first left
+            let o1 ← machine.Product.last right
+            machine.Reference.commit self pair (some (machine.Product.Open o
+              o1))
+          | some b1 =>
+            let o ← machine.Reference.row self a1
+            let o1 ← machine.Reference.row self b1
+            match o with
+            | none => ok (machine.Step.Malformed, self)
+            | some first =>
+              match o1 with
+              | none => ok (machine.Step.Malformed, self)
+              | some second =>
+                let o2 ← lift (Usize.checked_add first.width second.width)
+                match o2 with
+                | none => ok (machine.Step.Malformed, self)
+                | some width =>
+                  let v ← machine.port first.right 0#usize
+                  let v1 ← machine.port second.left first.width
+                  let equations ←
+                    alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View
+                      × rwlog_term.view.View)) (v, v1)
+                  let u ← rwlog_term.direct.Unifier.new width equations
+                  ok (machine.Step.Pending,
+                    {
+                      self
+                        with
+                        phase :=
+                          (machine.Phase.Matching u { first, second, pair })
+                    })
+      | machine.Binary.Meet =>
+        match left with
+        | machine.Product.Closed a =>
+          match right with
+          | machine.Product.Closed b =>
+            let o ← machine.Reference.row self a
+            let o1 ← machine.Reference.row self b
+            match o with
+            | none => ok (machine.Step.Malformed, self)
+            | some first =>
+              match o1 with
+              | none => ok (machine.Step.Malformed, self)
+              | some second =>
+                let o2 ← lift (Usize.checked_add first.width second.width)
+                match o2 with
+                | none => ok (machine.Step.Malformed, self)
+                | some width =>
+                  let v ← machine.port first.left 0#usize
+                  let v1 ← machine.port second.left first.width
+                  let equations ←
+                    alloc.vec.Vec.push (alloc.vec.Vec.new (rwlog_term.view.View
+                      × rwlog_term.view.View)) (v, v1)
+                  let v2 ← machine.port first.right 0#usize
+                  let v3 ← machine.port second.right first.width
+                  let equations1 ← alloc.vec.Vec.push equations (v2, v3)
+                  let u ← rwlog_term.direct.Unifier.new width equations1
+                  ok (machine.Step.Pending,
+                    {
+                      self
+                        with
+                        phase :=
+                          (machine.Phase.Matching u { first, second, pair })
+                    })
+          | machine.Product.Open _ _ =>
+            machine.Reference.commit self pair (some (machine.Product.Open none
+              none))
+        | machine.Product.Open _ _ =>
+          machine.Reference.commit self pair (some (machine.Product.Open none
+            none))
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::union]:
+    Source: 'certificate/src/machine.rs', lines 310:4-337:5 -/
+def machine.Reference.union
+  (self : machine.Reference) (left : machine.Range) (right : machine.Range)
+  (output : Std.Usize) :
+  Result (machine.Step × machine.Reference)
+  := do
+  if left.first < left.end
+  then
+    let product ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        machine.Product) self.products left.first
+    let v ← alloc.vec.Vec.push self.products product
+    let i ← left.first + 1#usize
+    let self1 ←
+      machine.Reference.replace_frame { self with products := v }
+        (machine.Frame.Union { left with first := i } right output)
+    ok (machine.Step.Pending, self1)
+  else
+    if right.first < right.end
+    then
+      let product ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          machine.Product) self.products right.first
+      let v ← alloc.vec.Vec.push self.products product
+      let i ← right.first + 1#usize
+      let self1 ←
+        machine.Reference.replace_frame { self with products := v }
+          (machine.Frame.Union left { right with first := i } output)
+      ok (machine.Step.Pending, self1)
+    else machine.Reference.finish self output
+
+/-- [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Range}::clone]:
+    Source: 'certificate/src/machine.rs', lines 60:9-60:14
+    Visibility: public -/
+def machine.Range.Insts.CoreCloneClone.clone
+  (self : machine.Range) : Result machine.Range := do
+  ok self
+
+/-- Trait implementation: [rwlog_certificate::machine::{impl core::clone::Clone for rwlog_certificate::machine::Range}]
+    Source: 'certificate/src/machine.rs', lines 60:9-60:14 -/
+@[reducible]
+def machine.Range.Insts.CoreCloneClone : core.clone.Clone machine.Range := {
+  clone := machine.Range.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_certificate::machine::{impl core::marker::Copy for rwlog_certificate::machine::Range}]
+    Source: 'certificate/src/machine.rs', lines 60:16-60:20 -/
+@[reducible]
+def machine.Range.Insts.CoreMarkerCopy : core.marker.Copy machine.Range := {
+  cloneInst := machine.Range.Insts.CoreCloneClone
+}
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::combine]:
+    Source: 'certificate/src/machine.rs', lines 286:4-308:5 -/
+def machine.Reference.combine
+  (self : machine.Reference) (operation : machine.Binary) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let (o, v) ←
+    readback.take_last machine.Range.Insts.CoreMarkerCopy self.values
+  match o with
+  | none => ok (machine.Step.Malformed, { self with values := v })
+  | some right =>
+    let (o1, v1) ← readback.take_last machine.Range.Insts.CoreMarkerCopy v
+    match o1 with
+    | none => ok (machine.Step.Malformed, { self with values := v1 })
+    | some left =>
+      let output := alloc.vec.Vec.len self.products
+      let frame ←
+        match operation with
+        | machine.Binary.Union => ok (machine.Frame.Union left right output)
+        | machine.Binary.Compose =>
+          ok (machine.Frame.Cross
+            {
+              operation := machine.Binary.Compose,
+              left := left.first,
+              left_end := left.end,
+              right := right.first,
+              right_start := right.first,
+              right_end := right.end,
+              output
+            })
+        | machine.Binary.Meet =>
+          ok (machine.Frame.Cross
+            {
+              operation := machine.Binary.Meet,
+              left := left.first,
+              left_end := left.end,
+              right := right.first,
+              right_start := right.first,
+              right_end := right.end,
+              output
+            })
+      let self1 ←
+        machine.Reference.replace_frame { self with values := v1 } frame
+      ok (machine.Step.Pending, self1)
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::new]:
+    Source: 'certificate/src/readback.rs', lines 96:4-104:5 -/
+def readback.Reifier.new : Result readback.Reifier := do
+  ok
+    {
+      phase := readback.TermPhase.Stack,
+      stack := (alloc.vec.Vec.new readback.Frame),
+      values := (alloc.vec.Vec.new Std.Usize),
+      memo := (alloc.vec.Vec.new (rwlog_term.view.View × Std.Usize)),
+      names := (alloc.vec.Vec.new Std.Usize)
+    }
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::new]:
+    Source: 'certificate/src/readback.rs', lines 225:4-252:5 -/
+def readback.Readback.new
+  (scope : readback.Scope) (left : rwlog_term.view.View)
+  (right : rwlog_term.view.View) (first : readback.GuardRange)
+  (second : readback.GuardRange) (output_guard_start : Std.Usize) :
+  Result readback.Readback
+  := do
+  let r ← readback.Reifier.new
+  ok
+    {
+      reifier := r,
+      scope,
+      left,
+      right,
+      first,
+      second,
+      root := readback.Root.Left,
+      running := false,
+      append_guard := none,
+      row :=
+        {
+          left := 0#usize,
+          right := 0#usize,
+          width := 0#usize,
+          visible_width := 0#usize,
+          first_guard := output_guard_start,
+          end_guard := output_guard_start
+        }
+    }
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::GuardRange}::empty]:
+    Source: 'certificate/src/readback.rs', lines 187:4-193:5 -/
+def readback.GuardRange.empty : Result readback.GuardRange := do
+  ok { first := 0#usize, «end» := 0#usize, offset := 0#usize }
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::singleton]:
+    Source: 'certificate/src/machine.rs', lines 189:4-193:5 -/
+def machine.Reference.singleton
+  (self : machine.Reference) (product : machine.Product) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let first := alloc.vec.Vec.len self.products
+  let v ← alloc.vec.Vec.push self.products product
+  machine.Reference.finish { self with products := v } first
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::span]:
+    Source: 'certificate/src/machine.rs', lines 208:4-238:5 -/
+def machine.Reference.span
+  (self : machine.Reference) (visit : machine.Visit) (left : Std.Usize)
+  (right : Std.Usize) (first : Std.Usize) («end» : Std.Usize) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let (forward, backward) ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ((Option
+      Std.Usize) × (Option Std.Usize))) self.cached_leaves visit.instruction
+  let existing ← if visit.converse
+                   then ok backward
+                   else ok forward
+  match existing with
+  | none =>
+    if first > «end»
+    then ok (machine.Step.Malformed, self)
+    else
+      let i := alloc.vec.Vec.len self.input.guards
+      if «end» > i
+      then ok (machine.Step.Malformed, self)
+      else
+        let (left1, right1) ←
+          if visit.converse
+          then ok (right, left)
+          else ok (left, right)
+        let v ← machine.port left1 0#usize
+        let v1 ← machine.port right1 0#usize
+        let gr ← readback.GuardRange.empty
+        let i1 := alloc.vec.Vec.len self.guards
+        let r ←
+          readback.Readback.new readback.Scope.Source v v1
+            { first, «end», offset := 0#usize } gr i1
+        ok (machine.Step.Pending,
+          {
+            self
+              with
+              phase := (machine.Phase.Reading r (machine.ReadFor.Leaf visit))
+          })
+  | some row => machine.Reference.singleton self (machine.Product.Closed row)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::binary]:
+    Source: 'certificate/src/machine.rs', lines 195:4-206:5 -/
+def machine.Reference.binary
+  (self : machine.Reference) (visit : machine.Visit)
+  (operation : machine.Binary) (left : Std.Usize) (right : Std.Usize) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let self1 ←
+    machine.Reference.replace_frame self (machine.Frame.Combine operation)
+  let v ←
+    alloc.vec.Vec.push self1.frames (machine.Frame.Visit
+      { visit with instruction := right })
+  let v1 ←
+    alloc.vec.Vec.push v (machine.Frame.Visit
+      { visit with instruction := left })
+  ok (machine.Step.Pending, { self1 with frames := v1 })
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::visit]:
+    Source: 'certificate/src/machine.rs', lines 240:4-284:5 -/
+def machine.Reference.visit
+  (self : machine.Reference) (visit : machine.Visit) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let s := alloc.vec.Vec.deref self.input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s visit.instruction
+  match o with
+  | none => ok (machine.Step.Malformed, self)
+  | some instruction =>
+    match instruction with
+    | source.Instruction.Zero =>
+      let i := alloc.vec.Vec.len self.products
+      machine.Reference.finish self i
+    | source.Instruction.Span left right guards =>
+      machine.Reference.span self visit left right guards.first guards.end
+    | source.Instruction.Or left right =>
+      machine.Reference.binary self visit machine.Binary.Union left right
+    | source.Instruction.And left right =>
+      machine.Reference.binary self visit machine.Binary.Meet left right
+    | source.Instruction.Seq left right =>
+      let (left1, right1) ←
+        if visit.converse
+        then ok (right, left)
+        else ok (left, right)
+      machine.Reference.binary self visit machine.Binary.Compose left1 right1
+    | source.Instruction.Conv body =>
+      let self1 ←
+        machine.Reference.replace_frame self (machine.Frame.Visit
+          { visit with instruction := body, converse := (¬ visit.converse) })
+      ok (machine.Step.Pending, self1)
+    | source.Instruction.Call definition =>
+      if visit.depth = 0#usize
+      then machine.Reference.singleton self (machine.Product.Open none none)
+      else
+        let s1 := alloc.vec.Vec.deref self.input.bodies
+        let o1 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            Std.Usize) s1 definition
+        match o1 with
+        | none => ok (machine.Step.Malformed, self)
+        | some body =>
+          let i ← visit.depth - 1#usize
+          let self1 ←
+            machine.Reference.replace_frame self (machine.Frame.Visit
+              { visit with instruction := body, depth := i })
+          ok (machine.Step.Pending, self1)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::normalize]:
+    Source: 'certificate/src/machine.rs', lines 479:4-493:5 -/
+def machine.Reference.normalize
+  (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
+  let b ← alloc.vec.Vec.is_empty self.frames
+  if b
+  then
+    let (o, v) ←
+      readback.take_last machine.Range.Insts.CoreMarkerCopy self.values
+    match o with
+    | none => ok (machine.Step.Malformed, { self with values := v })
+    | some products =>
+      ok (machine.Step.Pending,
+        {
+          self
+            with
+            values := v, phase := (machine.Phase.Emitting products true)
+        })
+  else
+    let i := alloc.vec.Vec.len self.frames
+    let i1 ← i - 1#usize
+    let f ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice machine.Frame)
+        self.frames i1
+    match f with
+    | machine.Frame.Visit visit => machine.Reference.visit self visit
+    | machine.Frame.Combine operation =>
+      machine.Reference.combine self operation
+    | machine.Frame.Union left right output =>
+      machine.Reference.union self left right output
+    | machine.Frame.Cross pair => machine.Reference.cross self pair
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::guard_view]:
+    Source: 'certificate/src/readback.rs', lines 254:4-269:5 -/
+def readback.Readback.guard_view
+  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
+  («at» : Std.Usize) (offset : Std.Usize) :
+  Result (Option rwlog_term.view.View)
+  := do
+  let values ←
+    match self.scope with
+    | readback.Scope.Source =>
+      alloc.vec.Vec.index (core.slice.index.SliceIndexRangeFullSlice Std.Usize)
+        input.guards ()
+    | readback.Scope.Solved _ => ok guards
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+      values «at»
+  match o with
+  | none => ok none
+  | some term => ok (some { term, offset })
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::root_view]:
+    Source: 'certificate/src/readback.rs', lines 271:4-279:5 -/
+def readback.Readback.root_view
+  (self : readback.Readback) (input : machine.Input) (guards : Slice Std.Usize)
+  :
+  Result (Option rwlog_term.view.View)
+  := do
+  match self.root with
+  | readback.Root.Left => ok (some self.left)
+  | readback.Root.Right => ok (some self.right)
+  | readback.Root.First «at» =>
+    readback.Readback.guard_view self input guards «at» self.first.offset
+  | readback.Root.Second «at» =>
+    readback.Readback.guard_view self input guards «at» self.second.offset
+  | readback.Root.Done => ok none
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::record]:
+    Source: 'certificate/src/readback.rs', lines 106:4-110:5 -/
+def readback.Reifier.record
+  (self : readback.Reifier) (root : rwlog_term.view.View) (result : Std.Usize)
+  :
+  Result readback.Reifier
+  := do
+  let v ← alloc.vec.Vec.push self.memo (root, result)
+  let v1 ← alloc.vec.Vec.push self.values result
+  ok { self with phase := readback.TermPhase.Stack, values := v1, memo := v }
+
+/-- [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}::clone]:
+    Source: 'certificate/src/readback.rs', lines 66:9-66:14
+    Visibility: public -/
+def readback.Frame.Insts.CoreCloneClone.clone
+  (self : readback.Frame) : Result readback.Frame := do
+  ok self
+
+/-- Trait implementation: [rwlog_certificate::readback::{impl core::clone::Clone for rwlog_certificate::readback::Frame}]
+    Source: 'certificate/src/readback.rs', lines 66:9-66:14 -/
+@[reducible]
+def readback.Frame.Insts.CoreCloneClone : core.clone.Clone readback.Frame := {
+  clone := readback.Frame.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [rwlog_certificate::readback::{impl core::marker::Copy for rwlog_certificate::readback::Frame}]
+    Source: 'certificate/src/readback.rs', lines 66:16-66:20 -/
+@[reducible]
+def readback.Frame.Insts.CoreMarkerCopy : core.marker.Copy readback.Frame := {
+  cloneInst := readback.Frame.Insts.CoreCloneClone
+}
+
+/-- [rwlog_certificate::readback::source_head]:
+    Source: 'certificate/src/readback.rs', lines 30:0-49:1 -/
+def readback.source_head
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (view : rwlog_term.view.View) :
+  Result (Option rwlog_term.view.Head)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) terms view.term
+  match o with
+  | none => ok none
+  | some t =>
+    let (tag, first, second) := t
+    match tag with
+    | 0#uscalar => ok (some (rwlog_term.view.Head.Var first))
+    | 1#uscalar => ok (some (rwlog_term.view.Head.Sym first))
+    | 2#uscalar =>
+      if first < view.term
+      then
+        if second < view.term
+        then
+          ok (some (rwlog_term.view.Head.App
+            { term := first, offset := 0#usize }
+            { term := second, offset := 0#usize }))
+        else ok none
+      else ok none
+    | _ => ok none
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Scope}::inspect]:
+    Source: 'certificate/src/readback.rs', lines 52:4-63:5 -/
+def readback.Scope.inspect
+  (self : readback.Scope) (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (nodes : Slice rwlog_term.view.Node) (view : rwlog_term.view.View) :
+  Result (Option rwlog_term.view.Hop)
+  := do
+  match self with
+  | readback.Scope.Source =>
+    let o ← readback.source_head source view
+    match o with
+    | none => ok none
+    | some head => ok (some (rwlog_term.view.Hop.Ready head))
+  | readback.Scope.Solved bindings =>
+    let s := alloc.vec.Vec.deref bindings
+    let r ← rwlog_term.view.hop nodes s view
+    match r with
+    | core.result.Result.Ok value => ok (some value)
+    | core.result.Result.Err _ => ok none
+
+/-- [rwlog_certificate::readback::same_node]:
+    Source: 'certificate/src/readback.rs', lines 17:0-23:1 -/
+def readback.same_node
+  (left : rwlog_term.view.Node) (right : rwlog_term.view.Node) :
+  Result Bool
+  := do
+  match left with
+  | rwlog_term.view.Node.Var a =>
+    match right with
+    | rwlog_term.view.Node.Var b => ok (a = b)
+    | rwlog_term.view.Node.Sym _ => ok false
+    | rwlog_term.view.Node.App _ _ => ok false
+  | rwlog_term.view.Node.Sym a =>
+    match right with
+    | rwlog_term.view.Node.Var _ => ok false
+    | rwlog_term.view.Node.Sym b => ok (a = b)
+    | rwlog_term.view.Node.App _ _ => ok false
+  | rwlog_term.view.Node.App f x =>
+    match right with
+    | rwlog_term.view.Node.Var _ => ok false
+    | rwlog_term.view.Node.Sym _ => ok false
+    | rwlog_term.view.Node.App g y => if f = g
+                                      then ok (x = y)
+                                      else ok false
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Reifier}::step]:
+    Source: 'certificate/src/readback.rs', lines 112:4-176:5 -/
+def readback.Reifier.step
+  (self : readback.Reifier) (scope : readback.Scope)
+  (source : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (nodes : alloc.vec.Vec rwlog_term.view.Node) :
+  Result (readback.TermStep × readback.Reifier × (alloc.vec.Vec
+    rwlog_term.view.Node))
+  := do
+  match self.phase with
+  | readback.TermPhase.Stack =>
+    let (o, v) ←
+      readback.take_last readback.Frame.Insts.CoreMarkerCopy self.stack
+    match o with
+    | none =>
+      let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
+      match o1 with
+      | none =>
+        ok (readback.TermStep.Malformed,
+          { self with stack := v, values := v1 }, nodes)
+      | some term =>
+        ok (readback.TermStep.Ready term,
+          { self with stack := v, values := v1 }, nodes)
+    | some f =>
+      match f with
+      | readback.Frame.Visit view =>
+        ok (readback.TermStep.Pending,
+          {
+            self
+              with
+              phase := (readback.TermPhase.Memo view 0#usize), stack := v
+          }, nodes)
+      | readback.Frame.Apply view =>
+        let (o1, v1) ← readback.take_last core.marker.CopyUsize self.values
+        match o1 with
+        | none =>
+          ok (readback.TermStep.Malformed,
+            { self with stack := v, values := v1 }, nodes)
+        | some x =>
+          let (o2, v2) ← readback.take_last core.marker.CopyUsize v1
+          match o2 with
+          | none =>
+            ok (readback.TermStep.Malformed,
+              { self with stack := v, values := v2 }, nodes)
+          | some f1 =>
+            ok (readback.TermStep.Pending,
+              {
+                self
+                  with
+                  phase :=
+                    (readback.TermPhase.Intern
+                      view
+                      (rwlog_term.view.Node.App
+                      f1
+                      x)
+                      0#usize),
+                  stack := v,
+                  values := v2
+              }, nodes)
+  | readback.TermPhase.Memo view «at» =>
+    let s := alloc.vec.Vec.deref self.memo
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        (rwlog_term.view.View × Std.Usize)) s «at»
+    match o with
+    | none =>
+      ok (readback.TermStep.Pending,
+        { self with phase := (readback.TermPhase.Inspect view view) }, nodes)
+    | some p =>
+      let (key, value) := p
+      if key.term = view.term
+      then
+        if key.offset = view.offset
+        then
+          let v ← alloc.vec.Vec.push self.values value
+          ok (readback.TermStep.Pending,
+            { self with phase := readback.TermPhase.Stack, values := v },
+            nodes)
+        else
+          let i ← «at» + 1#usize
+          ok (readback.TermStep.Pending,
+            { self with phase := (readback.TermPhase.Memo view i) }, nodes)
+      else
+        let i ← «at» + 1#usize
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Memo view i) }, nodes)
+  | readback.TermPhase.Inspect original view =>
+    let s := alloc.vec.Vec.deref nodes
+    let o ← readback.Scope.inspect scope source s view
+    match o with
+    | none => ok (readback.TermStep.Malformed, self, nodes)
+    | some h =>
+      match h with
+      | rwlog_term.view.Hop.Ready h1 =>
+        match h1 with
+        | rwlog_term.view.Head.Var slot =>
+          ok (readback.TermStep.Pending,
+            {
+              self
+                with
+                phase := (readback.TermPhase.Variable original slot 0#usize)
+            }, nodes)
+        | rwlog_term.view.Head.Sym symbol =>
+          ok (readback.TermStep.Pending,
+            {
+              self
+                with
+                phase :=
+                  (readback.TermPhase.Intern
+                    original
+                    (rwlog_term.view.Node.Sym
+                    symbol)
+                    0#usize)
+            }, nodes)
+        | rwlog_term.view.Head.App left right =>
+          let v ←
+            alloc.vec.Vec.push self.stack (readback.Frame.Apply original)
+          let v1 ← alloc.vec.Vec.push v (readback.Frame.Visit right)
+          let v2 ← alloc.vec.Vec.push v1 (readback.Frame.Visit left)
+          ok (readback.TermStep.Pending,
+            { self with phase := readback.TermPhase.Stack, stack := v2 },
+            nodes)
+      | rwlog_term.view.Hop.Link next =>
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Inspect original next) },
+          nodes)
+  | readback.TermPhase.Variable view original «at» =>
+    let s := alloc.vec.Vec.deref self.names
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) s
+        «at»
+    match o with
+    | none =>
+      let v ← alloc.vec.Vec.push self.names original
+      ok (readback.TermStep.Pending,
+        {
+          self
+            with
+            phase :=
+              (readback.TermPhase.Intern
+                view
+                (rwlog_term.view.Node.Var
+                «at»)
+                0#usize),
+            names := v
+        }, nodes)
+    | some slot =>
+      if slot = original
+      then
+        ok (readback.TermStep.Pending,
+          {
+            self
+              with
+              phase :=
+                (readback.TermPhase.Intern
+                  view
+                  (rwlog_term.view.Node.Var
+                  «at»)
+                  0#usize)
+          }, nodes)
+      else
+        let i ← «at» + 1#usize
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Variable view original i) },
+          nodes)
+  | readback.TermPhase.Intern view node «at» =>
+    let s := alloc.vec.Vec.deref nodes
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        rwlog_term.view.Node) s «at»
+    match o with
+    | none =>
+      let nodes1 ← alloc.vec.Vec.push nodes node
+      let self1 ← readback.Reifier.record self view «at»
+      ok (readback.TermStep.Pending, self1, nodes1)
+    | some found =>
+      let b ← readback.same_node found node
+      if b
+      then
+        let self1 ← readback.Reifier.record self view «at»
+        ok (readback.TermStep.Pending, self1, nodes)
+      else
+        let i ← «at» + 1#usize
+        ok (readback.TermStep.Pending,
+          { self with phase := (readback.TermPhase.Intern view node i) },
+          nodes)
+
+/-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::step]:
+    Source: 'certificate/src/readback.rs', lines 281:4-350:5 -/
+def readback.Readback.step
+  (self : readback.Readback) (input : machine.Input)
+  (nodes : alloc.vec.Vec rwlog_term.view.Node)
+  (guards : alloc.vec.Vec Std.Usize) :
+  Result (readback.ReadStep × readback.Readback × (alloc.vec.Vec
+    rwlog_term.view.Node) × (alloc.vec.Vec Std.Usize))
+  := do
+  match self.append_guard with
+  | none =>
+    match self.root with
+    | readback.Root.Left =>
+      if self.running
+      then
+        let s := alloc.vec.Vec.deref input.terms
+        let (ts, r, nodes1) ←
+          readback.Reifier.step self.reifier self.scope s nodes
+        match ts with
+        | readback.TermStep.Pending =>
+          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+            guards)
+        | readback.TermStep.Ready term =>
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := r,
+                root := readback.Root.Right,
+                running := false,
+                row := { self.row with left := term }
+            }, nodes1, guards)
+        | readback.TermStep.Malformed =>
+          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
+            guards)
+      else
+        let s := alloc.vec.Vec.deref guards
+        let o ← readback.Readback.root_view self input s
+        match o with
+        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+        | some view =>
+          let v ←
+            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := { self.reifier with stack := v }, running := true
+            }, nodes, guards)
+    | readback.Root.Right =>
+      if self.running
+      then
+        let s := alloc.vec.Vec.deref input.terms
+        let (ts, r, nodes1) ←
+          readback.Reifier.step self.reifier self.scope s nodes
+        match ts with
+        | readback.TermStep.Pending =>
+          ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+            guards)
+        | readback.TermStep.Ready term =>
+          let i := alloc.vec.Vec.len r.names
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := r,
+                root := (readback.Root.First self.first.first),
+                running := false,
+                row := { self.row with right := term, visible_width := i }
+            }, nodes1, guards)
+        | readback.TermStep.Malformed =>
+          ok (readback.ReadStep.Malformed, { self with reifier := r }, nodes1,
+            guards)
+      else
+        let s := alloc.vec.Vec.deref guards
+        let o ← readback.Readback.root_view self input s
+        match o with
+        | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+        | some view =>
+          let v ←
+            alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+          ok (readback.ReadStep.Pending,
+            {
+              self
+                with
+                reifier := { self.reifier with stack := v }, running := true
+            }, nodes, guards)
+    | readback.Root.First «at» =>
+      if «at» = self.first.end
+      then
+        ok (readback.ReadStep.Pending,
+          { self with root := (readback.Root.Second self.second.first) },
+          nodes, guards)
+      else
+        if self.running
+        then
+          let s := alloc.vec.Vec.deref input.terms
+          let (ts, r, nodes1) ←
+            readback.Reifier.step self.reifier self.scope s nodes
+          match ts with
+          | readback.TermStep.Pending =>
+            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+              guards)
+          | readback.TermStep.Ready term =>
+            let i ← «at» + 1#usize
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := r,
+                  root := (readback.Root.First i),
+                  running := false,
+                  append_guard := (some (term, self.row.first_guard))
+              }, nodes1, guards)
+          | readback.TermStep.Malformed =>
+            ok (readback.ReadStep.Malformed, { self with reifier := r },
+              nodes1, guards)
+        else
+          let s := alloc.vec.Vec.deref guards
+          let o ← readback.Readback.root_view self input s
+          match o with
+          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+          | some view =>
+            let v ←
+              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := { self.reifier with stack := v }, running := true
+              }, nodes, guards)
+    | readback.Root.Second «at» =>
+      if «at» = self.second.end
+      then
+        ok (readback.ReadStep.Pending,
+          { self with root := readback.Root.Done }, nodes, guards)
+      else
+        if self.running
+        then
+          let s := alloc.vec.Vec.deref input.terms
+          let (ts, r, nodes1) ←
+            readback.Reifier.step self.reifier self.scope s nodes
+          match ts with
+          | readback.TermStep.Pending =>
+            ok (readback.ReadStep.Pending, { self with reifier := r }, nodes1,
+              guards)
+          | readback.TermStep.Ready term =>
+            let i ← «at» + 1#usize
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := r,
+                  root := (readback.Root.Second i),
+                  running := false,
+                  append_guard := (some (term, self.row.first_guard))
+              }, nodes1, guards)
+          | readback.TermStep.Malformed =>
+            ok (readback.ReadStep.Malformed, { self with reifier := r },
+              nodes1, guards)
+        else
+          let s := alloc.vec.Vec.deref guards
+          let o ← readback.Readback.root_view self input s
+          match o with
+          | none => ok (readback.ReadStep.Malformed, self, nodes, guards)
+          | some view =>
+            let v ←
+              alloc.vec.Vec.push self.reifier.stack (readback.Frame.Visit view)
+            ok (readback.ReadStep.Pending,
+              {
+                self
+                  with
+                  reifier := { self.reifier with stack := v }, running := true
+              }, nodes, guards)
+    | readback.Root.Done =>
+      let i := alloc.vec.Vec.len self.reifier.names
+      let i1 := alloc.vec.Vec.len guards
+      ok (readback.ReadStep.Ready
+        { self.row with width := i, end_guard := i1 },
+        { self with row := { self.row with width := i, end_guard := i1 } },
+        nodes, guards)
+  | some p =>
+    let (term, scan) := p
+    let i := alloc.vec.Vec.len guards
+    if scan = i
+    then
+      let guards1 ← alloc.vec.Vec.push guards term
+      ok (readback.ReadStep.Pending, { self with append_guard := none }, nodes,
+        guards1)
+    else
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          guards scan
+      if i1 = term
+      then
+        ok (readback.ReadStep.Pending, { self with append_guard := none },
+          nodes, guards)
+      else
+        let i2 ← scan + 1#usize
+        ok (readback.ReadStep.Pending,
+          { self with append_guard := (some (term, i2)) }, nodes, guards)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::append_row]:
+    Source: 'certificate/src/machine.rs', lines 441:4-466:5 -/
+def machine.Reference.append_row
+  (self : machine.Reference) (how : machine.ReadFor) (row : machine.Row) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let id := alloc.vec.Vec.len self.rows
+  let v ← alloc.vec.Vec.push self.rows row
+  match how with
+  | machine.ReadFor.Leaf visit =>
+    let (forward, backward) ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ((Option
+        Std.Usize) × (Option Std.Usize))) self.cached_leaves visit.instruction
+    let (o, o1) ←
+      if visit.converse
+      then ok (forward, some id)
+      else ok (some id, backward)
+    let (_, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice ((Option
+        Std.Usize) × (Option Std.Usize))) self.cached_leaves visit.instruction
+    let v1 := index_mut_back (o, o1)
+    machine.Reference.singleton { self with rows := v, cached_leaves := v1 }
+      (machine.Product.Closed id)
+  | machine.ReadFor.Fuse pair =>
+    let left ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        machine.Product) self.products pair.left
+    let right ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        machine.Product) self.products pair.right
+    let product ←
+      match left with
+      | machine.Product.Closed _ =>
+        match right with
+        | machine.Product.Closed _ => ok (machine.Product.Closed id)
+        | machine.Product.Open _ _ =>
+          do
+          let o ← machine.Product.last right
+          ok (machine.Product.Open (some id) o)
+      | machine.Product.Open _ _ =>
+        do
+        let (o, o1) ←
+          match right with
+          | machine.Product.Closed _ =>
+            do
+            let o2 ← machine.Product.first left
+            ok (o2, some id)
+          | machine.Product.Open _ _ =>
+            do
+            let o2 ← machine.Product.first left
+            let o3 ← machine.Product.last right
+            ok (o2, o3)
+        ok (machine.Product.Open o o1)
+    machine.Reference.commit { self with rows := v } pair (some product)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::read_step]:
+    Source: 'certificate/src/machine.rs', lines 468:4-477:5 -/
+def machine.Reference.read_step
+  (self : machine.Reference) (reader : readback.Readback)
+  (how : machine.ReadFor) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let (rs, reader1, v, v1) ←
+    readback.Readback.step reader self.input self.nodes self.guards
+  match rs with
+  | readback.ReadStep.Pending =>
+    ok (machine.Step.Pending,
+      {
+        self
+          with
+          nodes := v,
+          guards := v1,
+          phase := (machine.Phase.Reading reader1 how)
+      })
+  | readback.ReadStep.Ready row =>
+    machine.Reference.append_row { self with nodes := v, guards := v1 } how row
+  | readback.ReadStep.Malformed =>
+    ok (machine.Step.Malformed, { self with nodes := v, guards := v1 })
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::match_step]:
+    Source: 'certificate/src/machine.rs', lines 401:4-439:5 -/
+def machine.Reference.match_step
+  (self : machine.Reference) (job : rwlog_term.direct.Unifier)
+  (input : machine.MatchInput) :
+  Result (machine.Step × machine.Reference)
+  := do
+  let s := alloc.vec.Vec.deref self.nodes
+  let (s1, job1) ← rwlog_term.direct.Unifier.step job s
+  match s1 with
+  | rwlog_term.direct.Status.Solved =>
+    match input.pair.operation with
+    | machine.Binary.Union => ok (machine.Step.Malformed, self)
+    | machine.Binary.Compose =>
+      let «end» ← machine.port input.second.right input.first.width
+      let v ← rwlog_term.direct.Unifier.into_bindings job1
+      let v1 ← machine.port input.first.left 0#usize
+      let i := alloc.vec.Vec.len self.guards
+      let r ←
+        readback.Readback.new (readback.Scope.Solved v) v1 «end»
+          {
+            first := input.first.first_guard,
+            «end» := input.first.end_guard,
+            offset := 0#usize
+          }
+          {
+            first := input.second.first_guard,
+            «end» := input.second.end_guard,
+            offset := input.first.width
+          } i
+      ok (machine.Step.Pending,
+        {
+          self
+            with
+            phase :=
+              (machine.Phase.Reading r (machine.ReadFor.Fuse input.pair))
+        })
+    | machine.Binary.Meet =>
+      let «end» ← machine.port input.first.right 0#usize
+      let v ← rwlog_term.direct.Unifier.into_bindings job1
+      let v1 ← machine.port input.first.left 0#usize
+      let i := alloc.vec.Vec.len self.guards
+      let r ←
+        readback.Readback.new (readback.Scope.Solved v) v1 «end»
+          {
+            first := input.first.first_guard,
+            «end» := input.first.end_guard,
+            offset := 0#usize
+          }
+          {
+            first := input.second.first_guard,
+            «end» := input.second.end_guard,
+            offset := input.first.width
+          } i
+      ok (machine.Step.Pending,
+        {
+          self
+            with
+            phase :=
+              (machine.Phase.Reading r (machine.ReadFor.Fuse input.pair))
+        })
+  | rwlog_term.direct.Status.NoSolution =>
+    machine.Reference.commit self input.pair none
+  | rwlog_term.direct.Status.Pending =>
+    ok (machine.Step.Pending,
+      { self with phase := (machine.Phase.Matching job1 input) })
+  | rwlog_term.direct.Status.Malformed => ok (machine.Step.Malformed, self)
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::step]:
+    Source: 'certificate/src/machine.rs', lines 531:4-548:5
+    Visibility: public -/
+def machine.Reference.step
+  (self : machine.Reference) : Result (machine.Step × machine.Reference) := do
+  let (phase, p) := core.mem.replace self.phase machine.Phase.Normalize
+  let (self1, result) ←
+    match phase with
+    | machine.Phase.Normalize =>
+      do
+      let (result1, self2) ←
+        machine.Reference.normalize { self with phase := p }
+      ok (self2, result1)
+    | machine.Phase.Matching job input =>
+      do
+      let (result1, self2) ←
+        machine.Reference.match_step { self with phase := p } job input
+      ok (self2, result1)
+    | machine.Phase.Reading reader how =>
+      do
+      let (result1, self2) ←
+        machine.Reference.read_step { self with phase := p } reader how
+      ok (self2, result1)
+    | machine.Phase.Emitting products closed =>
+      do
+      let (result1, self2) ←
+        machine.Reference.emit { self with phase := p } products closed
+      ok (self2, result1)
+    | machine.Phase.Complete =>
+      ok ({ self with phase := machine.Phase.Complete }, machine.Step.Complete)
+    | machine.Phase.Malformed =>
+      ok ({ self with phase := p }, machine.Step.Malformed)
+  let b ←
+    match result with
+    | machine.Step.Pending => ok false
+    | machine.Step.Emit _ => ok false
+    | machine.Step.Complete => ok false
+    | machine.Step.Malformed => ok true
+  if b
+  then ok (result, { self1 with phase := machine.Phase.Malformed })
+  else ok (result, self1)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop body 0:
+    Source: 'certificate/src/gate.rs', lines 84:8-95:9
+    Visibility: public -/
+@[rust_loop_body]
+def gate.Query.advance_loop.body
+  (work : Std.Usize) (graph_available : Bool) (r : machine.Reference)
+  (r1 : portfolio.Reservation) (v : alloc.vec.Vec Std.Usize) (s : gate.Status)
+  (spent : Std.Usize) (graph_slots : Std.Usize) :
+  Result (ControlFlow (machine.Reference × portfolio.Reservation ×
+    (alloc.vec.Vec Std.Usize) × gate.Status × Std.Usize × Std.Usize)
+    (machine.Reference × portfolio.Reservation × (alloc.vec.Vec Std.Usize) ×
+    gate.Status × Std.Usize × Std.Usize))
+  := do
+  if spent < work
+  then
+    let b ←
+      match s with
+      | gate.Status.Pending => ok true
+      | gate.Status.Complete => ok false
+      | gate.Status.Malformed => ok false
+    if b
+    then
+      let (l, r2) ← portfolio.Reservation.take r1 graph_available
+      let (r3, r4, v1, s1, graph_slots1) ←
+        match l with
+        | portfolio.Lane.Graph =>
+          do
+          let graph_slots2 ← graph_slots + 1#usize
+          ok (r, r2, v, s, graph_slots2)
+        | portfolio.Lane.Reference =>
+          do
+          let (s2, r5) ← machine.Reference.step r
+          let (v2, s3) ←
+            match s2 with
+            | machine.Step.Pending => ok (v, s)
+            | machine.Step.Emit row =>
+              do
+              let v3 ← alloc.vec.Vec.push v row
+              ok (v3, s)
+            | machine.Step.Complete => ok (v, gate.Status.Complete)
+            | machine.Step.Malformed => ok (v, gate.Status.Malformed)
+          ok (r5, r2, v2, s3, graph_slots)
+      let spent1 ← spent + 1#usize
+      ok (cont (r3, r4, v1, s1, spent1, graph_slots1))
+    else ok (done (r, r1, v, s, spent, graph_slots))
+  else ok (done (r, r1, v, s, spent, graph_slots))
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop 0:
+    Source: 'certificate/src/gate.rs', lines 84:8-95:9
+    Visibility: public -/
+@[rust_loop]
+def gate.Query.advance_loop
+  (r : machine.Reference) (r1 : portfolio.Reservation)
+  (v : alloc.vec.Vec Std.Usize) (s : gate.Status) (work : Std.Usize)
+  (graph_available : Bool) (spent : Std.Usize) (graph_slots : Std.Usize) :
+  Result (machine.Reference × portfolio.Reservation × (alloc.vec.Vec
+    Std.Usize) × gate.Status × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (r2, r3, v1, s1, spent1, graph_slots1) => gate.Query.advance_loop.body
+      work graph_available r2 r3 v1 s1 spent1 graph_slots1)
+    (r, r1, v, s, spent, graph_slots)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]:
+    Source: 'certificate/src/gate.rs', lines 80:4-103:5
+    Visibility: public -/
+def gate.Query.advance
+  (self : gate.Query) (work : Std.Usize) (graph_available : Bool) :
+  Result (gate.Advance × gate.Query)
+  := do
+  let first := alloc.vec.Vec.len self.published
+  let (r, r1, v, s, spent, graph_slots) ←
+    gate.Query.advance_loop self.reference self.reservation self.published
+      self.status work graph_available 0#usize 0#usize
+  let i := alloc.vec.Vec.len v
+  ok ({ status := s, spent, first, «end» := i, graph_slots },
+    { reference := r, reservation := r1, published := v, status := s })
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::status]:
+    Source: 'certificate/src/gate.rs', lines 105:4-107:5
+    Visibility: public -/
+def gate.Query.impl.status (self : gate.Query) : Result gate.Status := do
+  ok self.status
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::answer]:
+    Source: 'certificate/src/gate.rs', lines 109:4-115:5
+    Visibility: public -/
+def gate.Query.answer
+  (self : gate.Query) (index : Std.Usize) : Result (Option machine.Row) := do
+  let i := alloc.vec.Vec.len self.published
+  if index < i
+  then
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        self.published index
+    machine.Reference.row self.reference i1
+  else ok none
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::nodes]:
+    Source: 'certificate/src/machine.rs', lines 162:4-164:5
+    Visibility: public -/
+def machine.Reference.impl.nodes
+  (self : machine.Reference) : Result (Slice rwlog_term.view.Node) := do
+  ok (alloc.vec.Vec.deref self.nodes)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::nodes]:
+    Source: 'certificate/src/gate.rs', lines 117:4-119:5
+    Visibility: public -/
+def gate.Query.nodes
+  (self : gate.Query) : Result (Slice rwlog_term.view.Node) := do
+  machine.Reference.impl.nodes self.reference
+
+/-- [rwlog_certificate::machine::{rwlog_certificate::machine::Reference}::guards]:
+    Source: 'certificate/src/machine.rs', lines 165:4-167:5
+    Visibility: public -/
+def machine.Reference.impl.guards
+  (self : machine.Reference) : Result (Slice Std.Usize) := do
+  ok (alloc.vec.Vec.deref self.guards)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::guards]:
+    Source: 'certificate/src/gate.rs', lines 121:4-123:5
+    Visibility: public -/
+def gate.Query.guards (self : gate.Query) : Result (Slice Std.Usize) := do
+  machine.Reference.impl.guards self.reference
 
 /-- [rwlog_certificate::generality::original_scope]:
     Source: 'certificate/src/generality.rs', lines 24:0-26:1 -/
@@ -465,7 +3613,7 @@ def generality.check_generality
   else ok false
 
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 28:0-72:1 -/
+    Source: 'certificate/src/lib.rs', lines 31:0-75:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -548,7 +3696,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 78:4-85:1
+    Source: 'certificate/src/lib.rs', lines 81:4-88:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -567,7 +3715,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 78:4-85:1
+    Source: 'certificate/src/lib.rs', lines 81:4-88:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -580,7 +3728,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 76:0-85:1
+    Source: 'certificate/src/lib.rs', lines 79:0-88:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -591,7 +3739,7 @@ def check_images
   check_images_loop nodes slots images 0#usize
 
 /-- [rwlog_certificate::check_arena_suffix]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-108:1
+    Source: 'certificate/src/lib.rs', lines 1:0-111:1
     Visibility: public -/
 @[rust_loop_body]
 def check_arena_suffix_loop.body
@@ -623,7 +3771,7 @@ def check_arena_suffix_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_arena_suffix]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-108:1
+    Source: 'certificate/src/lib.rs', lines 1:0-111:1
     Visibility: public -/
 @[rust_loop]
 def check_arena_suffix_loop
@@ -636,7 +3784,7 @@ def check_arena_suffix_loop
     first
 
 /-- [rwlog_certificate::check_arena_suffix]:
-    Source: 'certificate/src/lib.rs', lines 89:0-108:1
+    Source: 'certificate/src/lib.rs', lines 92:0-111:1
     Visibility: public -/
 def check_arena_suffix
   (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
@@ -648,23 +3796,8 @@ def check_arena_suffix
   then ok false
   else check_arena_suffix_loop nodes symbols first
 
-/-- [rwlog_certificate::source::APPLICATION]
-    Source: 'certificate/src/source.rs', lines 11:0-11:30
-    Visibility: public -/
-@[global_simps, irreducible] def source.APPLICATION : Std.U8 := 2#u8
-
-/-- [rwlog_certificate::source::SYMBOL]
-    Source: 'certificate/src/source.rs', lines 10:0-10:25
-    Visibility: public -/
-@[global_simps, irreducible] def source.SYMBOL : Std.U8 := 1#u8
-
-/-- [rwlog_certificate::source::VARIABLE]
-    Source: 'certificate/src/source.rs', lines 9:0-9:27
-    Visibility: public -/
-@[global_simps, irreducible] def source.VARIABLE : Std.U8 := 0#u8
-
 /-- [rwlog_certificate::source_term_record_matches]:
-    Source: 'certificate/src/lib.rs', lines 110:0-119:1 -/
+    Source: 'certificate/src/lib.rs', lines 113:0-122:1 -/
 def source_term_record_matches
   (node : rwlog_term.view.Node) (record : (Std.U8 × Std.Usize × Std.Usize)) :
   Result Bool
@@ -672,26 +3805,26 @@ def source_term_record_matches
   let (tag, first, second) := record
   match node with
   | rwlog_term.view.Node.Var slot =>
-    if tag = source.VARIABLE
+    if tag = 0#u8
     then if first = slot
          then ok (second = 0#usize)
          else ok false
     else ok false
   | rwlog_term.view.Node.Sym symbol =>
-    if tag = source.SYMBOL
+    if tag = 1#u8
     then if first = symbol
          then ok (second = 0#usize)
          else ok false
     else ok false
   | rwlog_term.view.Node.App function argument =>
-    if tag = source.APPLICATION
+    if tag = 2#u8
     then if first = function
          then ok (second = argument)
          else ok false
     else ok false
 
 /-- [rwlog_certificate::check_source_term_records]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 127:4-134:1
+    Source: 'certificate/src/lib.rs', lines 130:4-137:1
     Visibility: public -/
 @[rust_loop_body]
 def check_source_term_records_loop.body
@@ -712,7 +3845,7 @@ def check_source_term_records_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_source_term_records]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 127:4-134:1
+    Source: 'certificate/src/lib.rs', lines 130:4-137:1
     Visibility: public -/
 @[rust_loop]
 def check_source_term_records_loop
@@ -725,7 +3858,7 @@ def check_source_term_records_loop
     index
 
 /-- [rwlog_certificate::check_source_term_records]:
-    Source: 'certificate/src/lib.rs', lines 122:0-134:1
+    Source: 'certificate/src/lib.rs', lines 125:0-137:1
     Visibility: public -/
 def check_source_term_records
   (nodes : Slice rwlog_term.view.Node)
@@ -737,20 +3870,6 @@ def check_source_term_records
   if i > i1
   then ok false
   else check_source_term_records_loop nodes records 0#usize
-
-/-- [rwlog_certificate::portfolio::{rwlog_certificate::portfolio::Reservation}::take]:
-    Source: 'certificate/src/portfolio.rs', lines 17:4-25:5
-    Visibility: public -/
-def portfolio.Reservation.take
-  (self : portfolio.Reservation) (graph_live : Bool) :
-  Result (portfolio.Lane × portfolio.Reservation)
-  := do
-  if self.reference_next
-  then ok (portfolio.Lane.Reference, { reference_next := false })
-  else
-    if graph_live
-    then ok (portfolio.Lane.Graph, { reference_next := true })
-    else ok (portfolio.Lane.Reference, { reference_next := false })
 
 /-- [rwlog_certificate::refutation::span_equation]:
     Source: 'certificate/src/refutation.rs', lines 18:0-29:1 -/

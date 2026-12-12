@@ -26,7 +26,9 @@ use rwlog_agenda::registry::{self, DemandMap, TableEntry, TableReaders, TableRow
 use rwlog_agenda::{JoinStep, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
-use rwlog_graph::{Arena, GroundKey, Plan};
+#[cfg(test)]
+use rwlog_graph::Arena;
+use rwlog_graph::{GroundKey, Plan};
 use rwlog_term::{JoinHead, TermId};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -717,12 +719,9 @@ impl<S: EngineStorage> Engine<S> {
         engine
     }
 
+    #[cfg(test)]
     pub fn arena(&self) -> &Arena {
         self.plan.arena()
-    }
-
-    pub(crate) fn reference_parts(&mut self) -> (&mut Arena, &PreparedSorts) {
-        (self.plan.arena_mut(), &self.sorts)
     }
 
     #[cfg(test)]

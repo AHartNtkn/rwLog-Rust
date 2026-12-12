@@ -5,8 +5,11 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod gate;
 pub mod generality;
+pub mod machine;
 pub mod portfolio;
+mod readback;
 pub mod refutation;
 pub mod rows;
 pub mod source;

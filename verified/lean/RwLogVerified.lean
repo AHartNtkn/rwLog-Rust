@@ -1,6 +1,8 @@
 import AxiomAudit
 import RwLogVerified.Arena
 import RwLogVerified.CheckedFusion
+import RwLogVerified.Gate
+import RwLogVerified.DirectTerm.Termination
 import RwLogVerified.GuardCoverage
 import RwLogVerified.Generality
 import RwLogVerified.Images
@@ -80,3 +82,21 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.SourceCertificate.SourceAt.resolve_call' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.SourceAt.resolve_call
+
+/-- info: 'RwLogVerified.Gate.start_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_source
+
+/-- info: 'RwLogVerified.Gate.advance_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.advance_publication
+
+/-- info: 'RwLogVerified.Gate.Service.completed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.Service.completed
+
+/-- info: 'RwLogVerified.Gate.answer_readback' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.answer_readback
+
+/-- info: 'RwLogVerified.Runtime.Term.new_terminates' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.new_terminates
+
+/-- info: 'RwLogVerified.DirectReference.step_observation_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_observation_spec

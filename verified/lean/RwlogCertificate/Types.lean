@@ -20,6 +20,155 @@ set_option maxRecDepth 2048
 
 namespace rwlog_certificate
 
+/-- [rwlog_graph::source::SourceTerm]
+    Source: 'graph/src/source.rs', lines 4:0-4:19
+    Name pattern: [rwlog_graph::source::SourceTerm]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_graph::source::SourceTerm"]
+inductive rwlog_graph.source.SourceTerm where
+| Var : Std.Usize → rwlog_graph.source.SourceTerm
+| Sym : String → rwlog_graph.source.SourceTerm
+| App :
+  rwlog_graph.source.SourceTerm →
+  rwlog_graph.source.SourceTerm →
+  rwlog_graph.source.SourceTerm
+
+/-- [rwlog_graph::source::Span]
+    Source: 'graph/src/source.rs', lines 11:0-11:15
+    Name pattern: [rwlog_graph::source::Span]
+    Visibility: public -/
+@[rust_type "rwlog_graph::source::Span"]
+structure rwlog_graph.source.Span where
+  l : rwlog_graph.source.SourceTerm
+  r : rwlog_graph.source.SourceTerm
+  c : alloc.vec.Vec rwlog_graph.source.SourceTerm
+
+/-- [rwlog_graph::source::Expr]
+    Source: 'graph/src/source.rs', lines 18:0-18:13
+    Name pattern: [rwlog_graph::source::Expr]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_graph::source::Expr"]
+inductive rwlog_graph.source.Expr where
+| Zero : rwlog_graph.source.Expr
+| Span : rwlog_graph.source.Span → rwlog_graph.source.Expr
+| Or :
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr
+| And :
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr
+| Seq :
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr →
+  rwlog_graph.source.Expr
+| Conv : rwlog_graph.source.Expr → rwlog_graph.source.Expr
+| Call : String → rwlog_graph.source.Expr
+
+/-- [rwlog_graph::source::SourceSortDef]
+    Source: 'graph/src/source.rs', lines 33:0-33:24
+    Name pattern: [rwlog_graph::source::SourceSortDef]
+    Visibility: public -/
+@[rust_type "rwlog_graph::source::SourceSortDef"]
+structure rwlog_graph.source.SourceSortDef where
+  cases : alloc.vec.Vec (String × (alloc.vec.Vec (Option String)))
+  rest : Option ((alloc.vec.Vec (String × Std.Usize)) × (Option String))
+
+/-- [rwlog_graph::source::SourceProgram]
+    Source: 'graph/src/source.rs', lines 39:0-39:24
+    Name pattern: [rwlog_graph::source::SourceProgram]
+    Visibility: public -/
+@[rust_type "rwlog_graph::source::SourceProgram"]
+structure rwlog_graph.source.SourceProgram where
+  defs : alloc.vec.Vec (String × rwlog_graph.source.Expr)
+  sorts : alloc.vec.Vec (String × rwlog_graph.source.SourceSortDef)
+
+/-- [rwlog_term::direct::Status]
+    Source: 'term/src/direct.rs', lines 19:0-19:15
+    Name pattern: [rwlog_term::direct::Status]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_term::direct::Status"]
+inductive rwlog_term.direct.Status where
+| Solved : rwlog_term.direct.Status
+| NoSolution : rwlog_term.direct.Status
+| Pending : rwlog_term.direct.Status
+| Malformed : rwlog_term.direct.Status
+
+/-- [rwlog_term::view::View]
+    Source: 'term/src/view.rs', lines 11:0-11:15
+    Name pattern: [rwlog_term::view::View]
+    Visibility: public -/
+@[rust_type "rwlog_term::view::View"]
+structure rwlog_term.view.View where
+  term : Std.Usize
+  offset : Std.Usize
+
+/-- [rwlog_term::view::Head]
+    Source: 'term/src/view.rs', lines 19:0-19:13
+    Name pattern: [rwlog_term::view::Head]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_term::view::Head"]
+inductive rwlog_term.view.Head where
+| Var : Std.Usize → rwlog_term.view.Head
+| Sym : Std.Usize → rwlog_term.view.Head
+| App : rwlog_term.view.View → rwlog_term.view.View → rwlog_term.view.Head
+
+/-- [rwlog_term::direct::Phase]
+    Source: 'term/src/direct.rs', lines 27:0-27:10
+    Name pattern: [rwlog_term::direct::Phase] -/
+@[discriminant isize, rust_type "rwlog_term::direct::Phase"]
+inductive rwlog_term.direct.Phase where
+| Pending : rwlog_term.direct.Phase
+| Left :
+  rwlog_term.view.View →
+  rwlog_term.view.View →
+  rwlog_term.direct.Phase
+| Right :
+  rwlog_term.view.View →
+  rwlog_term.view.Head →
+  rwlog_term.view.View →
+  rwlog_term.direct.Phase
+| Occurs : Std.Usize → rwlog_term.view.View → rwlog_term.direct.Phase
+| Done : rwlog_term.direct.Status → rwlog_term.direct.Phase
+
+/-- [rwlog_term::direct::ScanFrame]
+    Source: 'term/src/direct.rs', lines 54:0-54:14
+    Name pattern: [rwlog_term::direct::ScanFrame] -/
+@[discriminant isize, rust_type "rwlog_term::direct::ScanFrame"]
+inductive rwlog_term.direct.ScanFrame where
+| Visit : rwlog_term.view.View → rwlog_term.direct.ScanFrame
+| Finish : rwlog_term.view.View → rwlog_term.direct.ScanFrame
+
+/-- [rwlog_term::direct::Kernel]
+    Source: 'term/src/direct.rs', lines 61:0-61:13
+    Name pattern: [rwlog_term::direct::Kernel] -/
+@[rust_type "rwlog_term::direct::Kernel"]
+structure rwlog_term.direct.Kernel where
+  bindings : alloc.vec.Vec (Option rwlog_term.view.View)
+  pending : alloc.vec.Vec (rwlog_term.view.View × rwlog_term.view.View)
+  occurs : alloc.vec.Vec rwlog_term.direct.ScanFrame
+  phase : rwlog_term.direct.Phase
+  memo : alloc.vec.Vec rwlog_term.view.View
+
+/-- [rwlog_term::view::Hop]
+    Source: 'term/src/view.rs', lines 55:0-55:12
+    Name pattern: [rwlog_term::view::Hop]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_term::view::Hop"]
+inductive rwlog_term.view.Hop where
+| Ready : rwlog_term.view.Head → rwlog_term.view.Hop
+| Link : rwlog_term.view.View → rwlog_term.view.Hop
+
+/-- [rwlog_term::view::Error]
+    Source: 'term/src/view.rs', lines 26:0-26:14
+    Name pattern: [rwlog_term::view::Error]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_term::view::Error"]
+inductive rwlog_term.view.Error where
+| Malformed : rwlog_term.view.Error
+| Limit : rwlog_term.view.Error
+
 /-- [rwlog_term::view::Node]
     Source: 'term/src/view.rs', lines 4:0-4:13
     Name pattern: [rwlog_term::view::Node]
@@ -29,6 +178,375 @@ inductive rwlog_term.view.Node where
 | Var : Std.Usize → rwlog_term.view.Node
 | Sym : Std.Usize → rwlog_term.view.Node
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
+
+/-- [rwlog_term::direct::Unifier]
+    Source: 'term/src/direct.rs', lines 169:0-169:18
+    Name pattern: [rwlog_term::direct::Unifier]
+    Visibility: public -/
+@[rust_type "rwlog_term::direct::Unifier"]
+structure rwlog_term.direct.Unifier where
+  width : Std.Usize
+  state : rwlog_term.direct.Kernel
+
+/-- [rwlog_certificate::gate::Status]
+    Source: 'certificate/src/gate.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.Status where
+| Pending : gate.Status
+| Complete : gate.Status
+| Malformed : gate.Status
+
+/-- [rwlog_certificate::gate::Advance]
+    Source: 'certificate/src/gate.rs', lines 17:0-23:1
+    Visibility: public -/
+structure gate.Advance where
+  status : gate.Status
+  spent : Std.Usize
+  first : Std.Usize
+  «end» : Std.Usize
+  graph_slots : Std.Usize
+
+/-- [rwlog_certificate::portfolio::Reservation]
+    Source: 'certificate/src/portfolio.rs', lines 10:0-12:1
+    Visibility: public -/
+structure portfolio.Reservation where
+  reference_next : Bool
+
+/-- [rwlog_certificate::readback::Root]
+    Source: 'certificate/src/readback.rs', lines 197:0-203:1 -/
+@[discriminant isize]
+inductive readback.Root where
+| Left : readback.Root
+| Right : readback.Root
+| First : Std.Usize → readback.Root
+| Second : Std.Usize → readback.Root
+| Done : readback.Root
+
+/-- [rwlog_certificate::readback::GuardRange]
+    Source: 'certificate/src/readback.rs', lines 180:0-184:1 -/
+structure readback.GuardRange where
+  first : Std.Usize
+  «end» : Std.Usize
+  offset : Std.Usize
+
+/-- [rwlog_certificate::readback::TermPhase]
+    Source: 'certificate/src/readback.rs', lines 73:0-79:1 -/
+@[discriminant isize]
+inductive readback.TermPhase where
+| Stack : readback.TermPhase
+| Memo : rwlog_term.view.View → Std.Usize → readback.TermPhase
+| Inspect :
+  rwlog_term.view.View →
+  rwlog_term.view.View →
+  readback.TermPhase
+| Variable :
+  rwlog_term.view.View →
+  Std.Usize →
+  Std.Usize →
+  readback.TermPhase
+| Intern :
+  rwlog_term.view.View →
+  rwlog_term.view.Node →
+  Std.Usize →
+  readback.TermPhase
+
+/-- [rwlog_certificate::readback::Frame]
+    Source: 'certificate/src/readback.rs', lines 67:0-70:1 -/
+@[discriminant isize]
+inductive readback.Frame where
+| Visit : rwlog_term.view.View → readback.Frame
+| Apply : rwlog_term.view.View → readback.Frame
+
+/-- [rwlog_certificate::readback::Reifier]
+    Source: 'certificate/src/readback.rs', lines 81:0-87:1 -/
+structure readback.Reifier where
+  phase : readback.TermPhase
+  stack : alloc.vec.Vec readback.Frame
+  values : alloc.vec.Vec Std.Usize
+  memo : alloc.vec.Vec (rwlog_term.view.View × Std.Usize)
+  names : alloc.vec.Vec Std.Usize
+
+/-- [rwlog_certificate::readback::Scope]
+    Source: 'certificate/src/readback.rs', lines 25:0-28:1 -/
+@[discriminant isize]
+inductive readback.Scope where
+| Source : readback.Scope
+| Solved : alloc.vec.Vec (Option rwlog_term.view.View) → readback.Scope
+
+/-- [rwlog_certificate::machine::Row]
+    Source: 'certificate/src/machine.rs', lines 19:0-26:1
+    Visibility: public -/
+structure machine.Row where
+  left : Std.Usize
+  right : Std.Usize
+  width : Std.Usize
+  visible_width : Std.Usize
+  first_guard : Std.Usize
+  end_guard : Std.Usize
+
+/-- [rwlog_certificate::readback::Readback]
+    Source: 'certificate/src/readback.rs', lines 205:0-216:1 -/
+structure readback.Readback where
+  reifier : readback.Reifier
+  scope : readback.Scope
+  left : rwlog_term.view.View
+  right : rwlog_term.view.View
+  first : readback.GuardRange
+  second : readback.GuardRange
+  root : readback.Root
+  running : Bool
+  append_guard : Option (Std.Usize × Std.Usize)
+  row : machine.Row
+
+/-- [rwlog_certificate::machine::Binary]
+    Source: 'certificate/src/machine.rs', lines 74:0-78:1 -/
+@[discriminant isize]
+inductive machine.Binary where
+| Union : machine.Binary
+| Compose : machine.Binary
+| Meet : machine.Binary
+
+/-- [rwlog_certificate::machine::Cross]
+    Source: 'certificate/src/machine.rs', lines 81:0-89:1 -/
+structure machine.Cross where
+  operation : machine.Binary
+  left : Std.Usize
+  left_end : Std.Usize
+  right : Std.Usize
+  right_start : Std.Usize
+  right_end : Std.Usize
+  output : Std.Usize
+
+/-- [rwlog_certificate::machine::Visit]
+    Source: 'certificate/src/machine.rs', lines 67:0-71:1 -/
+structure machine.Visit where
+  instruction : Std.Usize
+  depth : Std.Usize
+  converse : Bool
+
+/-- [rwlog_certificate::machine::ReadFor]
+    Source: 'certificate/src/machine.rs', lines 107:0-110:1 -/
+@[discriminant isize]
+inductive machine.ReadFor where
+| Leaf : machine.Visit → machine.ReadFor
+| Fuse : machine.Cross → machine.ReadFor
+
+/-- [rwlog_certificate::machine::MatchInput]
+    Source: 'certificate/src/machine.rs', lines 100:0-104:1 -/
+structure machine.MatchInput where
+  first : machine.Row
+  second : machine.Row
+  pair : machine.Cross
+
+/-- [rwlog_certificate::machine::Range]
+    Source: 'certificate/src/machine.rs', lines 61:0-64:1 -/
+structure machine.Range where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_certificate::machine::Phase]
+    Source: 'certificate/src/machine.rs', lines 112:0-119:1 -/
+@[discriminant isize]
+inductive machine.Phase where
+| Normalize : machine.Phase
+| Matching : rwlog_term.direct.Unifier → machine.MatchInput → machine.Phase
+| Reading : readback.Readback → machine.ReadFor → machine.Phase
+| Emitting : machine.Range → Bool → machine.Phase
+| Complete : machine.Phase
+| Malformed : machine.Phase
+
+/-- [rwlog_certificate::machine::Frame]
+    Source: 'certificate/src/machine.rs', lines 92:0-97:1 -/
+@[discriminant isize]
+inductive machine.Frame where
+| Visit : machine.Visit → machine.Frame
+| Combine : machine.Binary → machine.Frame
+| Union : machine.Range → machine.Range → Std.Usize → machine.Frame
+| Cross : machine.Cross → machine.Frame
+
+/-- [rwlog_certificate::machine::Product]
+    Source: 'certificate/src/machine.rs', lines 39:0-42:1 -/
+@[discriminant isize]
+inductive machine.Product where
+| Closed : Std.Usize → machine.Product
+| Open : Option Std.Usize → Option Std.Usize → machine.Product
+
+/-- [rwlog_certificate::source::Window]
+    Source: 'certificate/src/source.rs', lines 42:0-45:1
+    Visibility: public -/
+structure source.Window where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_certificate::source::Instruction]
+    Source: 'certificate/src/source.rs', lines 14:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source.Instruction where
+| Zero : source.Instruction
+| Span : Std.Usize → Std.Usize → source.Window → source.Instruction
+| Or : Std.Usize → Std.Usize → source.Instruction
+| And : Std.Usize → Std.Usize → source.Instruction
+| Seq : Std.Usize → Std.Usize → source.Instruction
+| Conv : Std.Usize → source.Instruction
+| Call : Std.Usize → source.Instruction
+
+/-- [rwlog_certificate::machine::Input]
+    Source: 'certificate/src/machine.rs', lines 10:0-16:1
+    Visibility: public -/
+structure machine.Input where
+  terms : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)
+  instructions : alloc.vec.Vec source.Instruction
+  guards : alloc.vec.Vec Std.Usize
+  bodies : alloc.vec.Vec Std.Usize
+  root : Std.Usize
+
+/-- [rwlog_certificate::machine::Reference]
+    Source: 'certificate/src/machine.rs', lines 121:0-132:1
+    Visibility: public -/
+structure machine.Reference where
+  input : machine.Input
+  nodes : alloc.vec.Vec rwlog_term.view.Node
+  guards : alloc.vec.Vec Std.Usize
+  rows : alloc.vec.Vec machine.Row
+  cached_leaves : alloc.vec.Vec ((Option Std.Usize) × (Option Std.Usize))
+  frames : alloc.vec.Vec machine.Frame
+  products : alloc.vec.Vec machine.Product
+  values : alloc.vec.Vec machine.Range
+  depth : Std.Usize
+  phase : machine.Phase
+
+/-- [rwlog_certificate::gate::Query]
+    Source: 'certificate/src/gate.rs', lines 25:0-30:1
+    Visibility: public -/
+structure gate.Query where
+  reference : machine.Reference
+  reservation : portfolio.Reservation
+  published : alloc.vec.Vec Std.Usize
+  status : gate.Status
+
+/-- [rwlog_certificate::source::Bindings]
+    Source: 'certificate/src/source.rs', lines 71:0-74:1
+    Visibility: public -/
+structure source.Bindings where
+  names : Slice Std.Usize
+  sorted : Slice Std.Usize
+
+/-- [rwlog_certificate::source::SortDefault]
+    Source: 'certificate/src/source.rs', lines 58:0-61:1
+    Visibility: public -/
+structure source.SortDefault where
+  excluded : source.Window
+  argument : Option Std.Usize
+
+/-- [rwlog_certificate::source::Sort]
+    Source: 'certificate/src/source.rs', lines 64:0-67:1
+    Visibility: public -/
+structure source.Sort where
+  cases : source.Window
+  rest : Option source.SortDefault
+
+/-- [rwlog_certificate::source::SortCase]
+    Source: 'certificate/src/source.rs', lines 52:0-55:1
+    Visibility: public -/
+structure source.SortCase where
+  head : Std.Usize
+  arguments : source.Window
+
+/-- [rwlog_certificate::gate::SourceClaims]
+    Source: 'certificate/src/gate.rs', lines 33:0-42:1
+    Visibility: public -/
+structure gate.SourceClaims where
+  symbols : Slice String
+  sorted_symbols : Slice Std.Usize
+  definitions : source.Bindings
+  sort_names : source.Bindings
+  sorts : Slice source.Sort
+  cases : Slice source.SortCase
+  arguments : Slice (Option Std.Usize)
+  exclusions : Slice (Std.Usize × Std.Usize)
+
+/-- [rwlog_certificate::source::SourceTape]
+    Source: 'certificate/src/source.rs', lines 77:0-91:1
+    Visibility: public -/
+structure source.SourceTape where
+  symbols : Slice String
+  sorted_symbols : Slice Std.Usize
+  terms : Slice (Std.U8 × Std.Usize × Std.Usize)
+  expressions : Slice source.Instruction
+  guards : Slice Std.Usize
+  definitions : source.Bindings
+  bodies : Slice Std.Usize
+  sort_names : source.Bindings
+  sorts : Slice source.Sort
+  cases : Slice source.SortCase
+  arguments : Slice (Option Std.Usize)
+  exclusions : Slice (Std.Usize × Std.Usize)
+  root : Std.Usize
+
+/-- [rwlog_certificate::source::Pending]
+    Source: 'certificate/src/source.rs', lines 165:0-169:1 -/
+inductive source.Pending (T : Type _) where
+| mk : T → Std.Usize → Option (source.Pending T) → source.Pending T
+
+def source.Pending.input {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk x1 _ _ => x1
+
+def source.Pending.position {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk _ x1 _ => x1
+
+def source.Pending.next {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk _ _ x1 => x1
+
+@[simp]
+theorem source.Pending.input._simpLemma_ {T : Type _} (input : T) (position :
+  Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).input = input := by rfl
+
+@[simp]
+theorem source.Pending.position._simpLemma_ {T : Type _} (input : T) (position
+  : Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).position = position := by rfl
+
+@[simp]
+theorem source.Pending.next._simpLemma_ {T : Type _} (input : T) (position :
+  Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).next = next := by rfl
+
+/-- [rwlog_certificate::portfolio::Lane]
+    Source: 'certificate/src/portfolio.rs', lines 4:0-7:1
+    Visibility: public -/
+@[discriminant isize]
+inductive portfolio.Lane where
+| Graph : portfolio.Lane
+| Reference : portfolio.Lane
+
+/-- [rwlog_certificate::machine::Step]
+    Source: 'certificate/src/machine.rs', lines 29:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive machine.Step where
+| Pending : machine.Step
+| Emit : Std.Usize → machine.Step
+| Complete : machine.Step
+| Malformed : machine.Step
+
+/-- [rwlog_certificate::readback::ReadStep]
+    Source: 'certificate/src/readback.rs', lines 218:0-222:1 -/
+@[discriminant isize]
+inductive readback.ReadStep where
+| Pending : readback.ReadStep
+| Ready : machine.Row → readback.ReadStep
+| Malformed : readback.ReadStep
+
+/-- [rwlog_certificate::readback::TermStep]
+    Source: 'certificate/src/readback.rs', lines 89:0-93:1 -/
+@[discriminant isize]
+inductive readback.TermStep where
+| Pending : readback.TermStep
+| Ready : Std.Usize → readback.TermStep
+| Malformed : readback.TermStep
 
 /-- [rwlog_certificate::refutation::EqualityReason]
     Source: 'certificate/src/refutation.rs', lines 50:0-59:1
@@ -75,7 +593,7 @@ structure generality.Derivation where
   tape : Slice refutation.EqualityStep
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 15:0-19:1
+    Source: 'certificate/src/lib.rs', lines 18:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -84,7 +602,7 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 22:0-26:1
+    Source: 'certificate/src/lib.rs', lines 25:0-29:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
@@ -98,20 +616,6 @@ structure generality.ScopeImages where
   scope : Std.Usize
   images : Slice Image
   proofs : Slice Std.Usize
-
-/-- [rwlog_certificate::portfolio::Lane]
-    Source: 'certificate/src/portfolio.rs', lines 4:0-7:1
-    Visibility: public -/
-@[discriminant isize]
-inductive portfolio.Lane where
-| Graph : portfolio.Lane
-| Reference : portfolio.Lane
-
-/-- [rwlog_certificate::portfolio::Reservation]
-    Source: 'certificate/src/portfolio.rs', lines 10:0-12:1
-    Visibility: public -/
-structure portfolio.Reservation where
-  reference_next : Bool
 
 /-- [rwlog_certificate::refutation::Move]
     Source: 'certificate/src/refutation.rs', lines 198:0-202:1

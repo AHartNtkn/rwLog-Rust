@@ -16,9 +16,11 @@ query resumes.
 The compiler interns terms and resolves recursive calls on one relational
 graph. The graph policy routes restrictions through calls and scoped nodes,
 retains answers per demand, and delivers row deltas. A protected reference
-policy independently resumes the pinned epoch algorithm. The protected policy publishes through the current query wrapper.
-The wrapper discards graph results until their evidence can be checked.
-`Pending`, `Complete`, and runtime failure are distinct.
+policy independently resumes the pinned epoch algorithm. The extracted Rust
+gate owns the published prefix and completion status. Currently it accepts
+only protected emissions. A row can retain its original guards and occur
+more than once through different derivations. `Pending`, `Complete`, and
+runtime failure are distinct.
 
 Build and run the recursive counting example from the repository root. The
 argument is the number of answers to display.
@@ -31,21 +33,14 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 ## Verification
 
 Lean defines the source semantics and verifies the pinned reference evaluator.
-Stock Charon and Aeneas extract three verification units. The term and row
-checker and the source sort admissibility checker use the stock library
-models. The source tape checker adds one UTF-8 view of the stock Lean model
-of Rust's `String`. At `start`, the checker compares the typed input with the
-indexed tape, including exact spellings, embedded NULs, and declaration and
-sort-case order. A rejected tape causes a validation error. The protected
-reference lane retains the checked expression and term tape and assigns dense
-local slots when it reads a span. Connecting those local slots to the checked
-raw variable IDs requires a separate sparse renaming proof.
-Lean proves the optimizer certificate contracts and the sort checker's
-finite-intersection contract under source decoding. The protected policy
-uses the ordinary solver without producing proof tapes. Direct verification
-of the protected execution and public gatekeeper is in progress. The
-[implementation manifest](../optimization_implementation.md) records the
-status of the checker and the live query path.
+Stock Charon and Aeneas extract the gate, protected reference and
+certificate checks together so they share the same types. Sort admissibility
+is extracted separately. At startup, the gate checks the exact owned tape
+against the typed program and query. The checker uses a thin UTF-8 view of
+the stock Lean model of Rust's `String`. The protected cursor computes over
+the integer tape and binds dense slots without proof tapes. The
+[implementation manifest](../optimization_implementation.md) records
+verified behavior and the remaining public-path proof obligations.
 
 ```sh
 cd verified/lean

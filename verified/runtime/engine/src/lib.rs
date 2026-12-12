@@ -2,7 +2,6 @@
 
 mod engine;
 mod join_index;
-mod reference;
 mod row_constraints;
 mod source_tape;
 mod validation;
@@ -17,156 +16,75 @@ pub use rwlog_term::{Node, TermId};
 pub use validation::{ValidationBudget, ValidationError};
 
 use engine::Engine;
-use reference::{Reference, ReferenceStep};
-use row_constraints::RowReduction;
-use rwlog_agenda::reduction::ReductionStep;
-use rwlog_answers::AnswerError;
-use rwlog_certificate::portfolio::{Lane, Reservation};
+use rwlog_certificate::gate::{Query as CheckedQuery, Status};
 use rwlog_graph::Plan;
-use source_tape::CheckedSource;
-use std::collections::HashSet;
 use std::sync::Arc;
-use validation::GroundStates;
 
-/// Owns the validated source snapshot and its suspended evaluation.
+/// The public source cursor and its stable answer readout.
 pub struct Query {
-    engine: Engine,
-    optimized: bool,
-    reservation: Reservation,
-    reference: Reference,
-    reduction: Option<RowReduction>,
-    reference_ground: GroundStates,
-    status: EngineStatus,
+    checked: CheckedQuery,
+    optimizer: Engine,
+    graph_available: bool,
+    symbols: Vec<String>,
     answers: AnswerFamily,
-    checked_terms: usize,
-    seen: HashSet<Arc<Answer>>,
 }
 
-/// Validate and intern a source program, then open its query.
+/// Validate the source and give the checked integer tape to the reference.
 pub fn start(
     program: SourceProgram,
     query: Expr,
     validation_budget: ValidationBudget,
 ) -> Result<Query, ValidationError> {
     validation::validate_structure(&program, &query)?;
-    let source = CheckedSource::build(&program, &query);
+    let source = source_tape::start(&program, &query);
     let plan = Plan::compile(program, query);
     let sorts = validation::prepare_sorts(&plan, validation_budget)?;
-    let reference = Reference::new(source.ok_or(ValidationError::SourceCertificateRejected)?);
+    let (checked, symbols) = source.ok_or(ValidationError::SourceCertificateRejected)?;
     Ok(Query {
-        engine: Engine::new(plan, sorts),
-        optimized: true,
-        reservation: Reservation::default(),
-        reference,
-        reduction: None,
-        reference_ground: GroundStates::default(),
-        status: EngineStatus::Pending,
+        checked,
+        optimizer: Engine::new(plan, sorts),
+        graph_available: true,
+        symbols,
         answers: AnswerFamily::new(),
-        checked_terms: 0,
-        seen: HashSet::new(),
     })
 }
 
+fn engine_status(status: Status) -> EngineStatus {
+    match status {
+        Status::Pending => EngineStatus::Pending,
+        Status::Complete => EngineStatus::Complete,
+        Status::Malformed => EngineStatus::Failed(EngineError::AnswerKernel),
+    }
+}
+
 impl Query {
-    /// Resume the graph and protected reference policies. Each receives every
-    /// other service slot while both can run, including across single-slot calls.
+    /// Resume the extracted gatekeeper. Native graph results are speculative.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let first = self.answers.len();
-        let mut spent = 0;
-        while spent < work && self.status == EngineStatus::Pending {
-            let outcome = match self.reservation.take(self.optimized) {
-                Lane::Reference => self.reference_step(),
-                Lane::Graph => self.optimized_step(),
-            };
-            spent += 1;
-            match outcome {
-                Ok(true) => {
-                    self.status = match self.check_terms() {
-                        Ok(()) => EngineStatus::Complete,
-                        Err(error) => EngineStatus::Failed(error),
-                    };
-                }
-                Ok(false) => {}
-                Err(error) => self.status = EngineStatus::Failed(error),
+        let step = self.checked.advance(work, self.graph_available);
+        for index in step.first..step.end {
+            let row = self.checked.answer(index).expect("published row");
+            self.answers.push(Arc::new(Answer {
+                width: row.width,
+                visible_width: row.visible_width,
+                columns: vec![(0, row.left), (1, row.right)],
+                constraints: self.checked.guards()[row.first_guard..row.end_guard].to_vec(),
+            }));
+        }
+        if step.graph_slots > 0 && step.status == Status::Pending {
+            let proposed = self.optimizer.advance(step.graph_slots);
+            if proposed.status != EngineStatus::Pending || !proposed.emitted.is_empty() {
+                self.graph_available = false;
             }
         }
         Advance {
-            status: self.status,
-            spent,
-            emitted: first..self.answers.len(),
+            status: engine_status(step.status),
+            spent: step.spent,
+            emitted: step.first..step.end,
         }
-    }
-
-    fn optimized_step(&mut self) -> Result<bool, EngineError> {
-        let step = self.engine.advance(1);
-        // The graph engine does not yet attach a certificate to these claims.
-        if !step.emitted.is_empty() || step.status != EngineStatus::Pending {
-            self.optimized = false;
-        }
-        Ok(false)
-    }
-
-    fn reference_step(&mut self) -> Result<bool, EngineError> {
-        let (arena, sorts) = self.engine.reference_parts();
-        if let Some(job) = self.reduction.take() {
-            let step = job
-                .step(sorts, arena, &mut self.reference_ground)
-                .map_err(|_| EngineError::ConstraintKernel)?;
-            match step {
-                ReductionStep::Pending(next) => self.reduction = Some(next),
-                ReductionStep::Ready(Some(row)) => self.publish(Arc::new(row))?,
-                ReductionStep::Ready(None) => {}
-            }
-            return Ok(false);
-        }
-        match self.reference.step(arena).map_err(|error| match error {
-            AnswerError::Capacity => EngineError::Capacity,
-            AnswerError::Malformed => EngineError::AnswerKernel,
-        })? {
-            ReferenceStep::Pending => Ok(false),
-            ReferenceStep::Emit(row) => {
-                if row.constraints.is_empty() {
-                    self.publish(row)?;
-                } else {
-                    self.reduction = Some(RowReduction::new((*row).clone()));
-                }
-                Ok(false)
-            }
-            ReferenceStep::Complete => Ok(true),
-        }
-    }
-
-    fn check_terms(&mut self) -> Result<(), EngineError> {
-        let arena = self.engine.arena();
-        if !rwlog_certificate::check_arena_suffix(
-            arena.nodes(),
-            arena.symbol_count(),
-            self.checked_terms,
-        ) {
-            return Err(EngineError::AnswerKernel);
-        }
-        self.checked_terms = arena.nodes().len();
-        Ok(())
-    }
-
-    fn publish(&mut self, row: Arc<Answer>) -> Result<(), EngineError> {
-        self.check_terms()?;
-        if self.seen.contains(&row) {
-            return Ok(());
-        }
-        self.seen
-            .try_reserve(1)
-            .map_err(|_| EngineError::Capacity)?;
-        self.answers
-            .try_reserve(1)
-            .map_err(|_| EngineError::Capacity)?;
-        self.seen.insert(row.clone());
-        self.answers.push(row);
-        Ok(())
     }
 
     pub fn status(&self) -> EngineStatus {
-        self.status
+        engine_status(self.checked.status())
     }
 
     /// The cumulative, immutable rows that have been published so far.
@@ -176,10 +94,10 @@ impl Query {
 
     /// Inspect a term from a published row. Slot numbers are local to the row.
     pub fn node(&self, id: TermId) -> Option<Node> {
-        self.engine.arena().nodes().get(id).copied()
+        self.checked.nodes().get(id).copied()
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
-        self.engine.arena().symbol(id)
+        self.symbols.get(id).map(String::as_str)
     }
 }

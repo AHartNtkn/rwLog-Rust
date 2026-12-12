@@ -1,5 +1,4 @@
 import RwLogVerified.Images
-import RwlogSourceCertificate.Funs
 
 open Aeneas Aeneas.Std Result
 
@@ -66,8 +65,7 @@ private theorem source_term_matcher (node : Node) (record : TermRecord) :
     source_term_record_matches node record ⦃ accepted => accepted = true ↔ record = termRecord node ⦄ := by
   obtain ⟨tag, first, second⟩ := record
   cases node <;>
-    simp [source_term_record_matches, termRecord, source.VARIABLE, source.SYMBOL,
-      source.APPLICATION] <;> repeat' split <;> simp_all [WP.spec_ok]
+    simp [source_term_record_matches, termRecord] <;> repeat' split <;> simp_all [WP.spec_ok]
 
 private theorem source_term_record_loop (nodes : Slice Node) (records : Slice TermRecord)
     (lengths : records.val.length ≤ nodes.val.length) (initial : Usize) (inside : initial.val ≤ records.val.length) :
@@ -183,7 +181,7 @@ theorem TermAt.interpret {symbols : Slice String} {records : Slice TermRecord} {
     rw [meaning.app (node_read checked (node := .App _ _) record), function, argument]
     rfl
 
-private theorem returnedBind {α β : Type} {m : Result α} {k : α → Result β} {output : β}
+theorem returnedBind {α β : Type} {m : Result α} {k : α → Result β} {output : β}
     (returned : Std.bind m k = .ok output) :
     ∃ value, m = .ok value ∧ k value = .ok output := by
   induction m using Result.cases with

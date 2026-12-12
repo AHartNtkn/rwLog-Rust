@@ -46,7 +46,7 @@ extract() {
     case "${source##*/}" in
       Types.lean|Funs.lean) generated+=("$source") ;;
       FunsExternal_Template.lean)
-        if [[ "$namespace" != RwlogSourceCertificate || ! -f "$destination/FunsExternal.lean" ]] ||
+        if [[ "$namespace" != RwlogCertificate || ! -f "$destination/FunsExternal.lean" ]] ||
            [[ "$(sed -n 's/^axiom \([^ :]*\).*/\1/p' "$source")" != alloc.string.String.as_bytes ]]; then
           echo "unexpected external functions for $namespace" >&2
           exit 1
@@ -60,7 +60,7 @@ extract() {
     exit 1
   fi
   if [[ "$check" == 1 ]]; then
-    if [[ "$namespace" == RwlogSourceCertificate ]]; then
+    if [[ "$namespace" == RwlogCertificate ]]; then
       for source in "${generated[@]}"; do
         diff -u "$destination/${source##*/}" "$source"
       done
@@ -73,8 +73,20 @@ extract() {
   fi
 }
 
+# Extract the shared source and term datatypes once with their consumers.
 extract certificate rwlog_certificate RwlogCertificate \
-  --include rwlog_term::view::Node \
+  --consts values \
+  --include rwlog_term::view \
+  --include rwlog_term::direct \
+  --include rwlog_graph::source \
+  --include rwlog_certificate \
+  --start-from rwlog_certificate::gate::Query::start \
+  --start-from rwlog_certificate::gate::Query::advance \
+  --start-from rwlog_certificate::gate::Query::status \
+  --start-from rwlog_certificate::gate::Query::answer \
+  --start-from rwlog_certificate::gate::Query::nodes \
+  --start-from rwlog_certificate::gate::Query::guards \
+  --start-from rwlog_certificate::source::check_source \
   --start-from rwlog_certificate::check_images \
   --start-from rwlog_certificate::check_arena_suffix \
   --start-from rwlog_certificate::check_source_term_records \
@@ -85,13 +97,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::refutation::span_equations \
   --start-from rwlog_certificate::refutation::check_clash \
   --start-from rwlog_certificate::refutation::check_occurs \
-  --start-from rwlog_certificate::generality::check_generality \
-  --start-from rwlog_certificate::portfolio::Reservation::take
-
-extract certificate rwlog_source_certificate RwlogSourceCertificate \
-  --consts values \
-  --include rwlog_graph::source \
-  --start-from rwlog_certificate::source::check_source
+  --start-from rwlog_certificate::generality::check_generality
 
 extract sorts rwlog_sort_certificate RwlogSortCertificate \
   --start-from rwlog_sorts::sort_wellformed::check_prepared

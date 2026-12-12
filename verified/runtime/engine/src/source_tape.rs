@@ -1,8 +1,10 @@
 //! Build and validate the raw tape retained by the protected reference lane.
 
+use rwlog_certificate::gate::{Query, SourceClaims};
+use rwlog_certificate::machine::Input;
 use rwlog_certificate::source::{
-    check_source, Bindings, Instruction, Sort, SortCase, SortDefault, SourceTape, TermRecord,
-    Window, APPLICATION, SYMBOL, VARIABLE,
+    Bindings, Instruction, Sort, SortCase, SortDefault, TermRecord, Window, APPLICATION, SYMBOL,
+    VARIABLE,
 };
 use rwlog_graph::{Expr, SourceProgram, SourceSortDef, SourceTerm, Span};
 use std::collections::HashMap;
@@ -13,12 +15,6 @@ pub(crate) struct Tape {
     pub terms: Vec<TermRecord>,
     pub expressions: Vec<Instruction>,
     pub guards: Vec<usize>,
-}
-
-pub(crate) struct CheckedSource {
-    tape: Tape,
-    bodies: Vec<usize>,
-    root: usize,
 }
 
 struct Encoder<'a> {
@@ -193,85 +189,72 @@ fn declaration_order(names: &[usize]) -> Vec<usize> {
     positions
 }
 
-impl CheckedSource {
-    pub(crate) fn tape(&self) -> &Tape {
-        &self.tape
+pub(crate) fn start(program: &SourceProgram, query: &Expr) -> Option<(Query, Vec<String>)> {
+    let mut encoder = Encoder {
+        tape: Tape::default(),
+        symbols: HashMap::new(),
+        definitions: program
+            .defs
+            .iter()
+            .enumerate()
+            .map(|(index, (name, _))| (name.as_str(), index))
+            .collect(),
+        cases: Vec::new(),
+        arguments: Vec::new(),
+        exclusions: Vec::new(),
+    };
+
+    let mut definitions = Vec::with_capacity(program.defs.len());
+    let mut bodies = Vec::with_capacity(program.defs.len());
+    for (name, body) in &program.defs {
+        definitions.push(encoder.symbol(name));
+        bodies.push(encoder.expression(body)?);
+    }
+    let root = encoder.expression(query)?;
+
+    let mut sort_names = Vec::with_capacity(program.sorts.len());
+    let mut sorts = Vec::with_capacity(program.sorts.len());
+    for (name, sort) in &program.sorts {
+        sort_names.push(encoder.symbol(name));
+        sorts.push(encoder.sort(sort));
     }
 
-    pub(crate) fn body(&self, definition: usize) -> Option<usize> {
-        self.bodies.get(definition).copied()
-    }
-
-    pub(crate) fn root(&self) -> usize {
-        self.root
-    }
-
-    pub(crate) fn build(program: &SourceProgram, query: &Expr) -> Option<Self> {
-        let mut encoder = Encoder {
-            tape: Tape::default(),
-            symbols: HashMap::new(),
-            definitions: program
-                .defs
-                .iter()
-                .enumerate()
-                .map(|(index, (name, _))| (name.as_str(), index))
-                .collect(),
-            cases: Vec::new(),
-            arguments: Vec::new(),
-            exclusions: Vec::new(),
-        };
-
-        let mut definitions = Vec::with_capacity(program.defs.len());
-        let mut bodies = Vec::with_capacity(program.defs.len());
-        for (name, body) in &program.defs {
-            definitions.push(encoder.symbol(name));
-            bodies.push(encoder.expression(body)?);
-        }
-        let root = encoder.expression(query)?;
-
-        let mut sort_names = Vec::with_capacity(program.sorts.len());
-        let mut sorts = Vec::with_capacity(program.sorts.len());
-        for (name, sort) in &program.sorts {
-            sort_names.push(encoder.symbol(name));
-            sorts.push(encoder.sort(sort));
-        }
-
-        let symbols = &encoder.tape.symbols;
-        let mut sorted_symbols: Vec<_> = (0..symbols.len()).collect();
-        sorted_symbols.sort_unstable_by(|&left, &right| symbols[left].cmp(&symbols[right]));
-        let definition_order = declaration_order(&definitions);
-        let sort_order = declaration_order(&sort_names);
-        if !check_source(
-            program,
-            query,
-            SourceTape {
-                symbols,
-                sorted_symbols: &sorted_symbols,
-                terms: &encoder.tape.terms,
-                expressions: &encoder.tape.expressions,
-                guards: &encoder.tape.guards,
-                definitions: Bindings {
-                    names: &definitions,
-                    sorted: &definition_order,
-                },
-                bodies: &bodies,
-                sort_names: Bindings {
-                    names: &sort_names,
-                    sorted: &sort_order,
-                },
-                sorts: &sorts,
-                cases: &encoder.cases,
-                arguments: &encoder.arguments,
-                exclusions: &encoder.exclusions,
-                root,
-            },
-        ) {
-            return None;
-        }
-        Some(Self {
-            tape: encoder.tape,
+    let Tape {
+        symbols,
+        terms,
+        expressions,
+        guards,
+    } = encoder.tape;
+    let mut sorted_symbols: Vec<_> = (0..symbols.len()).collect();
+    sorted_symbols.sort_unstable_by(|&left, &right| symbols[left].cmp(&symbols[right]));
+    let definition_order = declaration_order(&definitions);
+    let sort_order = declaration_order(&sort_names);
+    let checked = Query::start(
+        program,
+        query,
+        Input {
+            terms,
+            instructions: expressions,
+            guards,
             bodies,
             root,
-        })
-    }
+        },
+        SourceClaims {
+            symbols: &symbols,
+            sorted_symbols: &sorted_symbols,
+            definitions: Bindings {
+                names: &definitions,
+                sorted: &definition_order,
+            },
+            sort_names: Bindings {
+                names: &sort_names,
+                sorted: &sort_order,
+            },
+            sorts: &sorts,
+            cases: &encoder.cases,
+            arguments: &encoder.arguments,
+            exclusions: &encoder.exclusions,
+        },
+    )?;
+    Some((checked, symbols))
 }
