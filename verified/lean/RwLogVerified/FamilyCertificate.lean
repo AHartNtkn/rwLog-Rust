@@ -1,4 +1,4 @@
-import RwLogVerified.RecurrenceCertificate
+import RwLogVerified.TableCertificate
 
 /-! Exactness of the concrete family circuit, checked against its source subdemands. -/
 namespace RwLogVerified.FamilyCertificate
@@ -14,7 +14,8 @@ def recurrencePairs (spell : Nat → Sym) (claim : recurrence.RecurrenceClaim) :
 
 /-- Each circuit link denotes the relation at one earlier entry. The checker
 establishes that every link traversed by a published family is well founded. -/
-def pairs (spell : Nat → Sym) (entries : List family.ClaimEntry) (index : Nat) : PRel :=
+def pairs (spell : Nat → Sym) (snapshot : Option table.TableClaim)
+    (entries : List family.ClaimEntry) (index : Nat) : PRel :=
   match entries[index]? with
   | none => ∅
   | some entry =>
@@ -22,22 +23,26 @@ def pairs (spell : Nat → Sym) (entries : List family.ClaimEntry) (index : Nat)
     | .Empty => ∅
     | .Pair left right => {(.sym (spell left.val), .sym (spell right.val))}
     | .Recurrence claim => recurrencePairs spell claim
+    | .Table demand =>
+      match snapshot with
+      | some rows => TableCertificate.pairs spell rows demand
+      | none => ∅
     | .Union left right =>
       if left.val < index ∧ right.val < index then
-        pairs spell entries left.val ∪ pairs spell entries right.val
+        pairs spell snapshot entries left.val ∪ pairs spell snapshot entries right.val
       else ∅
     | .Meet left right =>
       if left.val < index ∧ right.val < index then
-        pairs spell entries left.val ∩ pairs spell entries right.val
+        pairs spell snapshot entries left.val ∩ pairs spell snapshot entries right.val
       else ∅
     | .Converse child =>
-      if child.val < index then (pairs spell entries child.val).inv else ∅
+      if child.val < index then (pairs spell snapshot entries child.val).inv else ∅
     | .Alias child =>
-      if child.val < index then pairs spell entries child.val else ∅
+      if child.val < index then pairs spell snapshot entries child.val else ∅
     | .Join left right key =>
       if left.val < index ∧ right.val < index then
-        {p | (p.1, .sym (spell key.val)) ∈ pairs spell entries left.val ∧
-          (.sym (spell key.val), p.2) ∈ pairs spell entries right.val}
+        {p | (p.1, .sym (spell key.val)) ∈ pairs spell snapshot entries left.val ∧
+          (.sym (spell key.val), p.2) ∈ pairs spell snapshot entries right.val}
       else ∅
 termination_by index
 
@@ -124,6 +129,7 @@ private theorem and_key (left right : Option Usize) : family.and_key left right 
 upper-bound facts issued to subsequent demands. -/
 private inductive NodeKeys (entries : Slice family.ClaimEntry) : family.FamilyNode → family.ColumnKeys → Prop where
   | empty : NodeKeys entries .Empty ⟨none, none⟩
+  | tabled (demand : Usize) : NodeKeys entries (.Table demand) ⟨none, none⟩
   | pair (left right : Usize) : NodeKeys entries (.Pair left right) ⟨some left, some right⟩
   | recurrence (claim : recurrence.RecurrenceClaim) : NodeKeys entries (.Recurrence claim) ⟨some claim.zero, none⟩
   | union {left right : Usize} {a b : family.ClaimEntry}
@@ -157,6 +163,10 @@ private theorem keys_accepted {entries : Slice family.ClaimEntry} {node : family
     simp [family.column_keys] at checked
     subst keys
     exact .recurrence claim
+  | Table demand =>
+    simp [family.column_keys] at checked
+    subst keys
+    exact .tabled demand
   | Union left right =>
     cases l : entries.val[left.val]? <;> cases r : entries.val[right.val]? <;>
       simp [family.column_keys, read_slice, l, r, or_key] at checked
@@ -192,10 +202,11 @@ private theorem keys_accepted {entries : Slice family.ClaimEntry} {node : family
             exact .join l r (.inr second)
           · simp [family.column_keys, read_slice, l, r, same_key, bound, second] at checked
 
-private theorem entry_receipts {input : machine.Input} {entries : Slice family.ClaimEntry}
+private theorem entry_receipts {input : machine.Input} {claim : family.FamilyClaim}
     {index : Usize} {entry : family.ClaimEntry}
-    (validated : family.entry_valid input entries index entry = .ok true) :
-    family.source_valid input entries index entry = .ok true ∧ NodeKeys entries entry.node entry.keys := by
+    (validated : family.entry_valid input claim index entry = .ok true) :
+    family.source_valid input claim index entry = .ok true ∧
+      NodeKeys claim.entries.deref entry.node entry.keys := by
   unfold family.entry_valid at validated
   obtain ⟨accepted, source, checked⟩ := returnedBind validated
   cases accepted with
@@ -244,18 +255,20 @@ private theorem preferred {spell : Nat → Sym} {left right : Option Usize} {ter
   | none => exact knownRight
   | some _ => exact knownLeft
 
-private def KeyedBefore (spell : Nat → Sym) (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
+private def KeyedBefore (spell : Nat → Sym) (snapshot : Option table.TableClaim)
+    (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
   ∀ {child entry}, child < index → entries.val[child]? = some entry →
-    Keyed spell entry.keys (pairs spell entries.val child)
+    Keyed spell entry.keys (pairs spell snapshot entries.val child)
 
 private theorem entry_keys {entries : Slice family.ClaimEntry} {index : Nat} {entry : family.ClaimEntry}
-    {spell : Nat → Sym} (found : entries.val[index]? = some entry)
-    (verified : NodeKeys entries entry.node entry.keys) (prior : KeyedBefore spell entries index) :
-    Keyed spell entry.keys (pairs spell entries.val index) := by
+    {spell : Nat → Sym} {snapshot : Option table.TableClaim} (found : entries.val[index]? = some entry)
+    (verified : NodeKeys entries entry.node entry.keys) (prior : KeyedBefore spell snapshot entries index) :
+    Keyed spell entry.keys (pairs spell snapshot entries.val index) := by
   rcases entry with ⟨instruction, node, keys⟩
   rw [pairs, found]
   cases verified with
   | empty => simp [Keyed]
+  | tabled _ => simp [Keyed, KeyAt]
   | pair left right => simp [Keyed, KeyAt]
   | recurrence claim =>
     intro point known
@@ -317,30 +330,31 @@ private theorem keyed_join {spell : Nat → Sym} {key : Usize} {a b : PRel}
     exact ⟨l, r⟩
 
 private def AgreeBefore (tape : source.SourceTape) (raw : RawProgram) (spell : Nat → Sym)
-    (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
+    (snapshot : Option table.TableClaim) (entries : Slice family.ClaimEntry) (index : Nat) : Prop :=
   ∀ {prior entry expr}, prior < index → entries.val[prior]? = some entry →
-    ExprAt tape entry.instruction expr → pairs spell entries.val prior = (sourceProgram raw).pairs (sourceRel expr)
+    ExprAt tape entry.instruction expr → pairs spell snapshot entries.val prior = (sourceProgram raw).pairs (sourceRel expr)
 
 private theorem entry_exact {input : machine.Input} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym}
-    {entries : Slice family.ClaimEntry} {index : Usize} {node : family.FamilyNode}
+    {entries : Slice family.ClaimEntry} {claim : family.FamilyClaim} {index : Usize} {node : family.FamilyNode}
     {instruction : Usize} {keys : family.ColumnKeys}
     (sourceAt : SourceAt raw query tape)
     (expressions : tape.expressions.val = input.instructions.val)
     (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
     (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
+    (distinct : Function.Injective spell) (entriesAt : claim.entries.deref = entries)
+    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true)
     (found : entries.val[index.val]? = some ⟨instruction, node, keys⟩)
     (typed : ExprAt tape instruction expr)
-    (checked : family.source_valid input entries index ⟨instruction, node, keys⟩ = .ok true)
-    (metadata : NodeKeys entries node keys) (known : KeyedBefore spell entries index.val)
-    (prior : AgreeBefore tape raw spell entries index.val) :
-    pairs spell entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
+    (checked : family.source_valid input claim index ⟨instruction, node, keys⟩ = .ok true)
+    (metadata : NodeKeys entries node keys) (known : KeyedBefore spell claim.table entries index.val)
+    (prior : AgreeBefore tape raw spell claim.table entries index.val) :
+    pairs spell claim.table entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
   rw [pairs, found]
-  simp only [family.source_valid, read_vec, bind_ok,
-    ← expressions] at checked
+  simp only [family.source_valid, read_vec, bind_ok, entriesAt, ← expressions] at checked
   have child {id goal : Usize} {body : RawExpr} (atGoal : ExprAt tape goal body)
       (accepted : family.covers entries index id goal = .ok true) :
-      id.val < index.val ∧ pairs spell entries.val id.val = (sourceProgram raw).pairs (sourceRel body) := by
+      id.val < index.val ∧ pairs spell claim.table entries.val id.val = (sourceProgram raw).pairs (sourceRel body) := by
     obtain ⟨before, entry, read, target⟩ := cover_accepted accepted
     exact ⟨before, prior before read (target ▸ atGoal)⟩
   cases node with
@@ -364,6 +378,19 @@ private theorem entry_exact {input : machine.Input} {tape : source.SourceTape}
     have matched := RecurrenceCertificate.check_accepted expressions bodies terms checked
     obtain ⟨zero, successor, z, s, same⟩ := matched.exact_pairs_at sourceAt typed
     simpa [recurrencePairs, names z, names s] using same.symm
+  | Table address =>
+    cases kept : claim.table with
+    | none => simp [kept] at checked
+    | some selectedTable =>
+      simp only [kept] at checked
+      split at checked
+      · rename_i exactAddress
+        subst address
+        rw [TableScan.rows_eval, bind_ok] at checked
+        have present : (TableScan.selected selectedTable instruction).isSome := by simpa using checked
+        exact TableCertificate.exact_pairs sourceAt expressions bodies terms names distinct typed
+          (tableAt selectedTable kept) present
+      · simp at checked
   | Union left right =>
     cases typed with
     | or record _ _ lhs rhs =>
@@ -434,28 +461,31 @@ private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
     (expressions : tape.expressions.val = input.instructions.val)
     (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
     (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (root : input.root = tape.root) (entries : Slice family.ClaimEntry) (index : Usize)
-    (last : Option Usize) (inside : index.val ≤ entries.val.length)
-    (prior : AgreeBefore tape raw spell entries index.val)
-    (priorKeys : KeyedBefore spell entries index.val) (lastAt : LastEntry entries index.val last)
-    (accepted : family.check_loop index input.terms input.instructions input.guards input.bodies
-      input.root entries last = .ok true) :
-    ∃ final, final + 1 = entries.val.length ∧
-      pairs spell entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
-  generalize remaining : entries.val.length - index.val = rank
+    (distinct : Function.Injective spell) (root : input.root = tape.root) (claim : family.FamilyClaim)
+    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true) (index : Usize)
+    (last : Option Usize) (inside : index.val ≤ claim.entries.val.length)
+    (prior : AgreeBefore tape raw spell claim.table claim.entries.deref index.val)
+    (priorKeys : KeyedBefore spell claim.table claim.entries.deref index.val) (lastAt : LastEntry claim.entries.deref index.val last)
+    (accepted : family.circuit_valid_loop input.terms input.instructions input.guards input.bodies
+      input.root claim.entries claim.table claim.entries index last = .ok true) :
+    ∃ final, final + 1 = claim.entries.val.length ∧
+      pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
+  generalize remaining : claim.entries.val.length - index.val = rank
   induction rank using Nat.strong_induction_on generalizing index last with
   | h rank ih =>
-    unfold family.check_loop at accepted
+    unfold family.circuit_valid_loop at accepted
     rw [loop.eq_1] at accepted
-    simp only [family.check_loop.body, read_slice, bind_ok] at accepted
-    cases read : entries.val[index.val]? with
+    simp only [family.circuit_valid_loop.body, read_vec, bind_ok] at accepted
+    cases read : claim.entries.val[index.val]? with
     | none =>
       have atEnd := List.getElem?_eq_none_iff.mp read
       rcases lastAt with ⟨_, rfl⟩ | ⟨prev, entry, next, recorded, rfl⟩
       · simp [read] at accepted
       · have foundRoot : entry.instruction = input.root := by simpa [read] using accepted
-        exact ⟨prev, by omega, prior (by omega : prev < index.val) recorded
-          (by rw [foundRoot, root]; exact sourceAt.queryAt)⟩
+        have exactPairs := prior (by omega : prev < index.val) recorded
+          (by rw [foundRoot, root]; exact sourceAt.queryAt)
+        rw [Runtime.Term.deref_list] at exactPairs
+        exact ⟨prev, by omega, exactPairs⟩
     | some entry =>
       simp only [read, Std.bind_assoc] at accepted
       obtain ⟨valid, tested, next⟩ := returnedBind accepted
@@ -467,52 +497,75 @@ private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
         have advance := UScalar.add_equiv index 1#usize
         rw [increased] at advance
         have plusOne : cursor.val = index.val + 1 := advance.2.1
-        have existsEntry : index.val < entries.val.length := by
+        have existsEntry : index.val < claim.entries.val.length := by
           by_contra h
           rw [List.getElem?_eq_none_iff.mpr (by omega)] at read
           contradiction
         obtain ⟨source, metadata⟩ := entry_receipts tested
-        have keyed : KeyedBefore spell entries cursor.val := by
+        have keyed : KeyedBefore spell claim.table claim.entries.deref cursor.val := by
           intro prev value before atEntry
           by_cases earlier : prev < index.val
           · exact priorKeys earlier atEntry
           · have equal : prev = index.val := by omega
             subst prev
+            rw [Runtime.Term.deref_list] at atEntry
             have same := Option.some.inj (atEntry.symm.trans read)
             subst value
-            exact entry_keys read metadata priorKeys
-        have agrees : AgreeBefore tape raw spell entries cursor.val := by
+            exact entry_keys (by rwa [Runtime.Term.deref_list]) metadata priorKeys
+        have agrees : AgreeBefore tape raw spell claim.table claim.entries.deref cursor.val := by
           intro prev value expression before atEntry typed
           by_cases earlier : prev < index.val
           · exact prior earlier atEntry typed
           · have equal : prev = index.val := by omega
             subst prev
+            rw [Runtime.Term.deref_list] at atEntry
             have same := Option.some.inj (atEntry.symm.trans read)
             subst value
             cases entry
-            exact entry_exact sourceAt expressions bodies terms names read typed source metadata priorKeys prior
-        have endAt : LastEntry entries cursor.val (some entry.instruction) :=
-          .inr ⟨index.val, entry, plusOne.symm, read, rfl⟩
-        apply ih (entries.val.length - cursor.val) (by omega) cursor (some entry.instruction)
+            exact entry_exact sourceAt expressions bodies terms names distinct rfl tableAt
+              (by rwa [Runtime.Term.deref_list]) typed source metadata priorKeys prior
+        have endAt : LastEntry claim.entries.deref cursor.val (some entry.instruction) :=
+          .inr ⟨index.val, entry, plusOne.symm, by rwa [Runtime.Term.deref_list], rfl⟩
+        apply ih (claim.entries.val.length - cursor.val) (by omega) cursor (some entry.instruction)
           (by omega) agrees keyed endAt ?_ rfl
-        simpa only [family.check_loop, family.check_loop.body, read_slice, bind_ok] using stepped
+        simpa only [family.circuit_valid_loop, family.circuit_valid_loop.body, read_vec, bind_ok] using stepped
 
 /-- The accepted last node is exact for the actual root. Every compositional
 node obtains its operands from earlier checked subdemands. -/
 theorem check_exact {input : machine.Input} {tape : source.SourceTape}
-    {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {entries : Slice family.ClaimEntry}
+    {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {claim : family.FamilyClaim}
     (sourceAt : SourceAt raw query tape)
     (expressions : tape.expressions.val = input.instructions.val)
     (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
     (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (root : input.root = tape.root) (accepted : family.check input entries = .ok true) :
-    ∃ final, final + 1 = entries.val.length ∧
-      pairs spell entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
+    (distinct : Function.Injective spell) (root : input.root = tape.root)
+    (accepted : family.check input claim = .ok true) :
+    ∃ final, final + 1 = claim.entries.val.length ∧
+      pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
   unfold family.check at accepted
-  dsimp only at accepted
-  split at accepted
-  · simp at accepted
-  · exact checked_loop sourceAt expressions bodies terms names root entries 0#usize none
-      (Nat.zero_le _) (fun h => (Nat.not_lt_zero _ h).elim) (fun h => (Nat.not_lt_zero _ h).elim) (.inl ⟨rfl, rfl⟩) accepted
+  have run (valid : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true)
+      (accepted : family.circuit_valid input claim = .ok true) :
+      ∃ final, final + 1 = claim.entries.val.length ∧
+        pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
+    unfold family.circuit_valid at accepted
+    dsimp only at accepted
+    split at accepted
+    · simp at accepted
+    · exact checked_loop sourceAt expressions bodies terms names distinct root claim valid 0#usize none
+        (Nat.zero_le _) (fun h => (Nat.not_lt_zero _ h).elim) (fun h => (Nat.not_lt_zero _ h).elim)
+        (.inl ⟨rfl, rfl⟩) accepted
+  cases held : claim.table with
+  | none =>
+    have checked := run (by intro snapshot seen; rw [held] at seen; cases seen) (by simpa [held] using accepted)
+    simpa only [held] using checked
+  | some snapshot =>
+    simp only [held] at accepted
+    obtain ⟨good, checked, rest⟩ := returnedBind accepted
+    cases good with
+    | false => simp at rest
+    | true =>
+      have circuit := run (by intro other seen; cases Option.some.inj (held.symm.trans seen); exact checked)
+        (by simpa using rest)
+      simpa only [held] using circuit
 
 end RwLogVerified.FamilyCertificate

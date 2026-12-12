@@ -3897,7 +3897,7 @@ def rwlog_term.direct.Unifier.into_bindings
   ok self.state.bindings
 
 /-- [rwlog_certificate::family::covers]:
-    Source: 'certificate/src/family.rs', lines 47:0-55:1 -/
+    Source: 'certificate/src/family.rs', lines 50:0-58:1 -/
 def family.covers
   (entries : Slice family.ClaimEntry) (index : Std.Usize)
   (child : family.FamilyId) (instruction : Std.Usize) :
@@ -3919,7 +3919,7 @@ def family.covers
 @[global_simps, irreducible] def source.SYMBOL : Std.U8 := 1#u8
 
 /-- [rwlog_certificate::family::symbol]:
-    Source: 'certificate/src/family.rs', lines 57:0-62:1 -/
+    Source: 'certificate/src/family.rs', lines 60:0-65:1 -/
 def family.symbol
   (input : machine.Input) (id : Std.Usize) (expected : Std.Usize) :
   Result Bool
@@ -3939,7 +3939,7 @@ def family.symbol
     else ok false
 
 /-- [rwlog_certificate::family::same_key]:
-    Source: 'certificate/src/family.rs', lines 79:0-85:1 -/
+    Source: 'certificate/src/family.rs', lines 82:0-88:1 -/
 def family.same_key
   (left : Option Std.Usize) (right : Option Std.Usize) : Result Bool := do
   match left with
@@ -3951,7 +3951,7 @@ def family.same_key
               | some b => ok (a = b)
 
 /-- [rwlog_certificate::family::or_key]:
-    Source: 'certificate/src/family.rs', lines 64:0-70:1 -/
+    Source: 'certificate/src/family.rs', lines 67:0-73:1 -/
 def family.or_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3962,7 +3962,7 @@ def family.or_key
   else ok none
 
 /-- [rwlog_certificate::family::and_key]:
-    Source: 'certificate/src/family.rs', lines 72:0-77:1 -/
+    Source: 'certificate/src/family.rs', lines 75:0-80:1 -/
 def family.and_key
   (first : Option Std.Usize) (second : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -3972,7 +3972,7 @@ def family.and_key
   | some _ => ok first
 
 /-- [rwlog_certificate::family::column_keys]:
-    Source: 'certificate/src/family.rs', lines 90:0-165:1
+    Source: 'certificate/src/family.rs', lines 93:0-168:1
     Visibility: public -/
 def family.column_keys
   (entries : Slice family.ClaimEntry) (node : family.FamilyNode) :
@@ -3984,6 +3984,7 @@ def family.column_keys
     ok (some { left := (some left), right := (some right) })
   | family.FamilyNode.Recurrence claim =>
     ok (some { left := (some claim.zero), right := none })
+  | family.FamilyNode.Table _ => ok (some { left := none, right := none })
   | family.FamilyNode.Union left right =>
     let o ←
       core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
@@ -4052,6 +4053,24 @@ def family.column_keys
           if b1
           then ok (some { left1.keys with right := right1.keys.right })
           else ok none
+
+/-- [rwlog_certificate::table::rows]:
+    Source: 'certificate/src/table.rs', lines 251:0-256:1 -/
+def table.rows
+  (snapshot : table.TableClaim) (demand : Std.Usize) :
+  Result (Option (Slice table.Row))
+  := do
+  let s := alloc.vec.Vec.deref snapshot.demands
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
+      (alloc.vec.Vec table.Row))) s demand
+  match o with
+  | none => ok none
+  | some o1 =>
+    match o1 with
+    | none => ok none
+    | some rows => let s1 := alloc.vec.Vec.deref rows
+                   ok (some s1)
 
 /-- [rwlog_certificate::source::APPLICATION]
     Source: 'certificate/src/source.rs', lines 11:0-11:30
@@ -4275,10 +4294,10 @@ def recurrence.check
           | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::family::source_valid]:
-    Source: 'certificate/src/family.rs', lines 167:0-216:1 -/
+    Source: 'certificate/src/family.rs', lines 170:0-226:1 -/
 def family.source_valid
-  (input : machine.Input) (entries : Slice family.ClaimEntry)
-  (index : Std.Usize) (entry : family.ClaimEntry) :
+  (input : machine.Input) (claim : family.FamilyClaim) (index : Std.Usize)
+  (entry : family.ClaimEntry) :
   Result Bool
   := do
   let s := alloc.vec.Vec.deref input.instructions
@@ -4321,8 +4340,17 @@ def family.source_valid
       | source.Instruction.Seq _ _ => ok false
       | source.Instruction.Conv _ => ok false
       | source.Instruction.Call _ => ok false
-  | family.FamilyNode.Recurrence claim =>
-    recurrence.check input entry.instruction claim
+  | family.FamilyNode.Recurrence claim1 =>
+    recurrence.check input entry.instruction claim1
+  | family.FamilyNode.Table demand =>
+    match claim.table with
+    | none => ok false
+    | some snapshot =>
+      if demand = entry.instruction
+      then
+        let o1 ← table.rows snapshot demand
+        ok (core.option.Option.is_some o1)
+      else ok false
   | family.FamilyNode.Union left right =>
     match o with
     | none => ok false
@@ -4331,9 +4359,12 @@ def family.source_valid
       | source.Instruction.Zero => ok false
       | source.Instruction.Span _ _ _ => ok false
       | source.Instruction.Or lhs rhs =>
-        let b ← family.covers entries index left lhs
+        let s1 := alloc.vec.Vec.deref claim.entries
+        let b ← family.covers s1 index left lhs
         if b
-        then family.covers entries index right rhs
+        then
+          let s2 := alloc.vec.Vec.deref claim.entries
+          family.covers s2 index right rhs
         else ok false
       | source.Instruction.And _ _ => ok false
       | source.Instruction.Seq _ _ => ok false
@@ -4348,9 +4379,12 @@ def family.source_valid
       | source.Instruction.Span _ _ _ => ok false
       | source.Instruction.Or _ _ => ok false
       | source.Instruction.And lhs rhs =>
-        let b ← family.covers entries index left lhs
+        let s1 := alloc.vec.Vec.deref claim.entries
+        let b ← family.covers s1 index left lhs
         if b
-        then family.covers entries index right rhs
+        then
+          let s2 := alloc.vec.Vec.deref claim.entries
+          family.covers s2 index right rhs
         else ok false
       | source.Instruction.Seq _ _ => ok false
       | source.Instruction.Conv _ => ok false
@@ -4365,7 +4399,9 @@ def family.source_valid
       | source.Instruction.Or _ _ => ok false
       | source.Instruction.And _ _ => ok false
       | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv body => family.covers entries index child body
+      | source.Instruction.Conv body =>
+        let s1 := alloc.vec.Vec.deref claim.entries
+        family.covers s1 index child body
       | source.Instruction.Call _ => ok false
   | family.FamilyNode.Alias child =>
     match o with
@@ -4385,7 +4421,9 @@ def family.source_valid
             Std.Usize) s1 definition
         match o1 with
         | none => ok false
-        | some body => family.covers entries index child body
+        | some body =>
+          let s2 := alloc.vec.Vec.deref claim.entries
+          family.covers s2 index child body
   | family.FamilyNode.Join left right _ =>
     match o with
     | none => ok false
@@ -4396,24 +4434,28 @@ def family.source_valid
       | source.Instruction.Or _ _ => ok false
       | source.Instruction.And _ _ => ok false
       | source.Instruction.Seq lhs rhs =>
-        let b ← family.covers entries index left lhs
+        let s1 := alloc.vec.Vec.deref claim.entries
+        let b ← family.covers s1 index left lhs
         if b
-        then family.covers entries index right rhs
+        then
+          let s2 := alloc.vec.Vec.deref claim.entries
+          family.covers s2 index right rhs
         else ok false
       | source.Instruction.Conv _ => ok false
       | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::family::entry_valid]:
-    Source: 'certificate/src/family.rs', lines 218:0-228:1 -/
+    Source: 'certificate/src/family.rs', lines 228:0-238:1 -/
 def family.entry_valid
-  (input : machine.Input) (entries : Slice family.ClaimEntry)
-  (index : Std.Usize) (entry : family.ClaimEntry) :
+  (input : machine.Input) (claim : family.FamilyClaim) (index : Std.Usize)
+  (entry : family.ClaimEntry) :
   Result Bool
   := do
-  let b ← family.source_valid input entries index entry
+  let b ← family.source_valid input claim index entry
   if b
   then
-    let o ← family.column_keys entries entry.node
+    let s := alloc.vec.Vec.deref claim.entries
+    let o ← family.column_keys s entry.node
     match o with
     | none => ok false
     | some keys =>
@@ -4423,21 +4465,714 @@ def family.entry_valid
       else ok false
   else ok false
 
-/-- [rwlog_certificate::family::check]: loop body 0:
-    Source: 'certificate/src/family.rs', lines 238:4-249:1 -/
+/-- [rwlog_certificate::table::less]:
+    Source: 'certificate/src/table.rs', lines 152:0-154:1 -/
+def table.less
+  (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (i, i1) := left
+  let (i2, i3) := right
+  if i < i2
+  then ok true
+  else if i = i2
+       then ok (i1 < i3)
+       else ok false
+
+/-- [rwlog_certificate::table::lower_bound]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 159:4-166:5 -/
 @[rust_loop_body]
-def family.check_loop.body
+def table.lower_bound_loop.body
+  (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
+  (first : Std.Usize) («end» : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if first < «end»
+  then
+    let i ← «end» - first
+    let i1 ← i / 2#usize
+    let middle ← first + i1
+    let r ← Slice.index_usize rows middle
+    let b ← table.less r.pair pair
+    if b
+    then let first1 ← middle + 1#usize
+         ok (cont (first1, «end»))
+    else ok (cont (first, middle))
+  else ok (done first)
+
+/-- [rwlog_certificate::table::lower_bound]: loop 0:
+    Source: 'certificate/src/table.rs', lines 159:4-166:5 -/
+@[rust_loop]
+def table.lower_bound_loop
+  (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize))
+  (first : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (first1, end1) => table.lower_bound_loop.body rows pair first1 end1)
+    (first, «end»)
+
+/-- [rwlog_certificate::table::lower_bound]:
+    Source: 'certificate/src/table.rs', lines 156:0-168:1 -/
+def table.lower_bound
+  (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
+  Result Std.Usize
+  := do
+  let «end» := Slice.len rows
+  table.lower_bound_loop rows pair 0#usize «end»
+
+/-- [rwlog_certificate::table::equal]:
+    Source: 'certificate/src/table.rs', lines 84:0-86:1 -/
+def table.equal
+  (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let (i, i1) := left
+  let (i2, i3) := right
+  if i = i2
+  then ok (i1 = i3)
+  else ok false
+
+/-- [rwlog_certificate::table::contains]:
+    Source: 'certificate/src/table.rs', lines 170:0-175:1 -/
+def table.contains
+  (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  let i ← table.lower_bound rows pair
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row) rows
+      i
+  match o with
+  | none => ok false
+  | some row => table.equal row.pair pair
+
+/-- [rwlog_certificate::table::join_bucket]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 226:4-237:1 -/
+@[rust_loop_body]
+def table.join_bucket_loop.body
+  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
+  (middle : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len second
+  if j < i
+  then
+    let r ← Slice.index_usize second j
+    let (key, _) := r.pair
+    let (_, «to») := r.pair
+    if key != middle
+    then ok (done true)
+    else
+      let b ← table.contains output («from», «to»)
+      if b
+      then let j1 ← j + 1#usize
+           ok (cont j1)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::join_bucket]: loop 0:
+    Source: 'certificate/src/table.rs', lines 226:4-237:1 -/
+@[rust_loop]
+def table.join_bucket_loop
+  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
+  (middle : Std.Usize) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 => table.join_bucket_loop.body output second «from» middle j1)
+    j
+
+/-- [rwlog_certificate::table::join_bucket]:
+    Source: 'certificate/src/table.rs', lines 224:0-237:1 -/
+def table.join_bucket
+  (output : Slice table.Row) (second : Slice table.Row) («from» : Std.Usize)
+  (middle : Std.Usize) :
+  Result Bool
+  := do
+  let j ← table.lower_bound second (middle, 0#usize)
+  table.join_bucket_loop output second «from» middle j
+
+/-- [rwlog_certificate::table::join_covers]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 241:4-249:1 -/
+@[rust_loop_body]
+def table.join_covers_loop.body
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len first
+  if i < i1
+  then
+    let r ← Slice.index_usize first i
+    let («from», _) := r.pair
+    let (_, middle) := r.pair
+    let b ← table.join_bucket output second «from» middle
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::join_covers]: loop 0:
+    Source: 'certificate/src/table.rs', lines 241:4-249:1 -/
+@[rust_loop]
+def table.join_covers_loop
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => table.join_covers_loop.body output first second i1)
+    i
+
+/-- [rwlog_certificate::table::join_covers]:
+    Source: 'certificate/src/table.rs', lines 239:0-249:1 -/
+@[reducible]
+def table.join_covers
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) :
+  Result Bool
+  := do
+  table.join_covers_loop output first second 0#usize
+
+/-- [rwlog_certificate::table::meet_covers]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 214:4-222:1 -/
+@[rust_loop_body]
+def table.meet_covers_loop.body
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len first
+  if i < i1
+  then
+    let r ← Slice.index_usize first i
+    let b ← table.contains second r.pair
+    if b
+    then
+      let b1 ← table.contains output r.pair
+      if b1
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::meet_covers]: loop 0:
+    Source: 'certificate/src/table.rs', lines 214:4-222:1 -/
+@[rust_loop]
+def table.meet_covers_loop
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => table.meet_covers_loop.body output first second i1)
+    i
+
+/-- [rwlog_certificate::table::meet_covers]:
+    Source: 'certificate/src/table.rs', lines 212:0-222:1 -/
+@[reducible]
+def table.meet_covers
+  (output : Slice table.Row) (first : Slice table.Row)
+  (second : Slice table.Row) :
+  Result Bool
+  := do
+  table.meet_covers_loop output first second 0#usize
+
+/-- [rwlog_certificate::table::copy_covers]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 201:4-210:1 -/
+@[rust_loop_body]
+def table.copy_covers_loop.body
+  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len input
+  if i < i1
+  then
+    let r ← Slice.index_usize input i
+    let pair ←
+      if converse
+      then let (i2, i3) := r.pair
+           ok (i3, i2)
+      else ok r.pair
+    let b ← table.contains output pair
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::copy_covers]: loop 0:
+    Source: 'certificate/src/table.rs', lines 201:4-210:1 -/
+@[rust_loop]
+def table.copy_covers_loop
+  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => table.copy_covers_loop.body output input converse i1)
+    i
+
+/-- [rwlog_certificate::table::copy_covers]:
+    Source: 'certificate/src/table.rs', lines 199:0-210:1 -/
+@[reducible]
+def table.copy_covers
+  (output : Slice table.Row) (input : Slice table.Row) (converse : Bool) :
+  Result Bool
+  := do
+  table.copy_covers_loop output input converse 0#usize
+
+/-- [rwlog_certificate::table::symbol]:
+    Source: 'certificate/src/table.rs', lines 34:0-39:1 -/
+def table.symbol
+  (input : machine.Input) (term : Std.Usize) : Result (Option Std.Usize) := do
+  let s := alloc.vec.Vec.deref input.terms
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) s term
+  match o with
+  | none => ok none
+  | some t =>
+    let (tag, id, tail) := t
+    if tag = source.SYMBOL
+    then if tail = 0#usize
+         then ok (some id)
+         else ok none
+    else ok none
+
+/-- [rwlog_certificate::table::seed]:
+    Source: 'certificate/src/table.rs', lines 41:0-60:1
+    Visibility: public -/
+def table.seed
+  (input : machine.Input) (demand : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s demand
+  match o with
+  | none => ok none
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok none
+    | source.Instruction.Span left right guards =>
+      if guards.first != guards.end
+      then ok none
+      else
+        let i1 := alloc.vec.Vec.len input.guards
+        if guards.end > i1
+        then ok none
+        else
+          let o1 ← table.symbol input left
+          match o1 with
+          | none => ok none
+          | some left1 =>
+            let o2 ← table.symbol input right
+            match o2 with
+            | none => ok none
+            | some right1 => ok (some (left1, right1))
+    | source.Instruction.Or _ _ => ok none
+    | source.Instruction.And _ _ => ok none
+    | source.Instruction.Seq _ _ => ok none
+    | source.Instruction.Conv _ => ok none
+    | source.Instruction.Call _ => ok none
+
+/-- [rwlog_certificate::table::closed]:
+    Source: 'certificate/src/table.rs', lines 258:0-306:1 -/
+def table.closed
+  (input : machine.Input) (snapshot : table.TableClaim) (demand : Std.Usize)
+  (output : Slice table.Row) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s demand
+  match o with
+  | none => ok false
+  | some instruction =>
+    match instruction with
+    | source.Instruction.Zero => ok true
+    | source.Instruction.Span _ _ _ =>
+      let o1 ← table.seed input demand
+      match o1 with
+      | none => ok false
+      | some pair => table.contains output pair
+    | source.Instruction.Or left right =>
+      let o1 ← table.rows snapshot left
+      match o1 with
+      | none => ok false
+      | some left1 =>
+        let o2 ← table.rows snapshot right
+        match o2 with
+        | none => ok false
+        | some right1 =>
+          let b ← table.copy_covers output left1 false
+          if b
+          then table.copy_covers output right1 false
+          else ok false
+    | source.Instruction.And left right =>
+      let o1 ← table.rows snapshot left
+      match o1 with
+      | none => ok false
+      | some left1 =>
+        let o2 ← table.rows snapshot right
+        match o2 with
+        | none => ok false
+        | some right1 =>
+          let i := Slice.len left1
+          let i1 := Slice.len right1
+          if i <= i1
+          then table.meet_covers output left1 right1
+          else table.meet_covers output right1 left1
+    | source.Instruction.Seq left right =>
+      let o1 ← table.rows snapshot left
+      match o1 with
+      | none => ok false
+      | some left1 =>
+        let o2 ← table.rows snapshot right
+        match o2 with
+        | none => ok false
+        | some right1 => table.join_covers output left1 right1
+    | source.Instruction.Conv body =>
+      let o1 ← table.rows snapshot body
+      match o1 with
+      | none => ok false
+      | some body1 => table.copy_covers output body1 true
+    | source.Instruction.Call definition =>
+      let s1 := alloc.vec.Vec.deref input.bodies
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          s1 definition
+      match o1 with
+      | none => ok false
+      | some body =>
+        let o2 ← table.rows snapshot body
+        match o2 with
+        | none => ok false
+        | some body1 => table.copy_covers output body1 false
+
+/-- [rwlog_certificate::table::all_closed]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 334:4-343:1 -/
+@[rust_loop_body]
+def table.all_closed_loop.body
+  (input : machine.Input) (snapshot : table.TableClaim) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := alloc.vec.Vec.len snapshot.demands
+  if i < i1
+  then
+    let o ← table.rows snapshot i
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some output =>
+      let b ← table.closed input snapshot i output
+      if b
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::all_closed]: loop 0:
+    Source: 'certificate/src/table.rs', lines 334:4-343:1 -/
+@[rust_loop]
+def table.all_closed_loop
+  (input : machine.Input) (snapshot : table.TableClaim) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => table.all_closed_loop.body input snapshot i1)
+    i
+
+/-- [rwlog_certificate::table::all_closed]:
+    Source: 'certificate/src/table.rs', lines 332:0-343:1 -/
+@[reducible]
+def table.all_closed
+  (input : machine.Input) (snapshot : table.TableClaim) : Result Bool := do
+  table.all_closed_loop input snapshot 0#usize
+
+/-- [rwlog_certificate::table::rows_valid]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 180:4-197:1 -/
+@[rust_loop_body]
+def table.rows_valid_loop.body
+  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact)
+  (i : Std.Usize) (last : Option (Std.Usize × Std.Usize)) :
+  Result (ControlFlow (Std.Usize × (Option (Std.Usize × Std.Usize))) Bool)
+  := do
+  let i1 := Slice.len rows
+  if i < i1
+  then
+    let row ← Slice.index_usize rows i
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Fact)
+        facts row.fact
+    match o with
+    | none => ok (done false)
+    | some fact =>
+      if fact.demand != demand
+      then ok (done false)
+      else
+        let b ← table.equal row.pair fact.pair
+        if b
+        then
+          match last with
+          | none => let i2 ← i + 1#usize
+                    ok (cont (i2, some row.pair))
+          | some previous =>
+            let b1 ← table.less previous row.pair
+            if b1
+            then let i2 ← i + 1#usize
+                 ok (cont (i2, some row.pair))
+            else ok (done false)
+        else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::rows_valid]: loop 0:
+    Source: 'certificate/src/table.rs', lines 180:4-197:1 -/
+@[rust_loop]
+def table.rows_valid_loop
+  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact)
+  (i : Std.Usize) (last : Option (Std.Usize × Std.Usize)) :
+  Result Bool
+  := do
+  loop
+    (fun (i1, last1) => table.rows_valid_loop.body rows demand facts i1 last1)
+    (i, last)
+
+/-- [rwlog_certificate::table::rows_valid]:
+    Source: 'certificate/src/table.rs', lines 177:0-197:1 -/
+@[reducible]
+def table.rows_valid
+  (rows : Slice table.Row) (demand : Std.Usize) (facts : Slice table.Fact) :
+  Result Bool
+  := do
+  table.rows_valid_loop rows demand facts 0#usize none
+
+/-- [rwlog_certificate::table::all_rows_valid]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 321:4-330:1 -/
+@[rust_loop_body]
+def table.all_rows_valid_loop.body
+  (snapshot : table.TableClaim) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := alloc.vec.Vec.len snapshot.demands
+  if i < i1
+  then
+    let o ← table.rows snapshot i
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some output =>
+      let s := alloc.vec.Vec.deref snapshot.facts
+      let b ← table.rows_valid output i s
+      if b
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::all_rows_valid]: loop 0:
+    Source: 'certificate/src/table.rs', lines 321:4-330:1 -/
+@[rust_loop]
+def table.all_rows_valid_loop
+  (snapshot : table.TableClaim) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => table.all_rows_valid_loop.body snapshot i1)
+    i
+
+/-- [rwlog_certificate::table::all_rows_valid]:
+    Source: 'certificate/src/table.rs', lines 319:0-330:1 -/
+@[reducible]
+def table.all_rows_valid (snapshot : table.TableClaim) : Result Bool := do
+  table.all_rows_valid_loop snapshot 0#usize
+
+/-- [rwlog_certificate::table::earlier]:
+    Source: 'certificate/src/table.rs', lines 88:0-96:1 -/
+def table.earlier
+  (facts : Slice table.Fact) (index : Std.Usize) (premise : Std.Usize) :
+  Result (Option table.Fact)
+  := do
+  if premise >= index
+  then ok none
+  else
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Fact)
+        facts premise
+    match o with
+    | none => ok none
+    | some _ => ok o
+
+/-- [rwlog_certificate::table::derived]:
+    Source: 'certificate/src/table.rs', lines 98:0-150:1 -/
+def table.derived
+  (input : machine.Input) (facts : Slice table.Fact) (index : Std.Usize)
+  (fact : table.Fact) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s fact.demand
+  match o with
+  | none => ok false
+  | some instruction =>
+    match fact.reason with
+    | table.Reason.Leaf =>
+      let o1 ← table.seed input fact.demand
+      match o1 with
+      | none => ok false
+      | some pair => table.equal fact.pair pair
+    | table.Reason.One premise =>
+      let o1 ← table.earlier facts index premise
+      match o1 with
+      | none => ok false
+      | some premise1 =>
+        match instruction with
+        | source.Instruction.Zero => ok false
+        | source.Instruction.Span _ _ _ => ok false
+        | source.Instruction.Or left right =>
+          if premise1.demand = left
+          then table.equal premise1.pair fact.pair
+          else
+            if premise1.demand = right
+            then table.equal premise1.pair fact.pair
+            else ok false
+        | source.Instruction.And _ _ => ok false
+        | source.Instruction.Seq _ _ => ok false
+        | source.Instruction.Conv body =>
+          if premise1.demand = body
+          then let (i, i1) := premise1.pair
+               table.equal (i1, i) fact.pair
+          else ok false
+        | source.Instruction.Call definition =>
+          let s1 := alloc.vec.Vec.deref input.bodies
+          let o2 ←
+            core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+              Std.Usize) s1 definition
+          match o2 with
+          | none => ok false
+          | some body =>
+            if body = premise1.demand
+            then table.equal premise1.pair fact.pair
+            else ok false
+    | table.Reason.Both left_id right_id =>
+      let o1 ← table.earlier facts index left_id
+      match o1 with
+      | none => ok false
+      | some left =>
+        let o2 ← table.earlier facts index right_id
+        match o2 with
+        | none => ok false
+        | some right =>
+          match instruction with
+          | source.Instruction.Zero => ok false
+          | source.Instruction.Span _ _ _ => ok false
+          | source.Instruction.Or _ _ => ok false
+          | source.Instruction.And a b =>
+            if left.demand = a
+            then
+              if right.demand = b
+              then
+                let b1 ← table.equal left.pair fact.pair
+                if b1
+                then table.equal right.pair fact.pair
+                else ok false
+              else ok false
+            else ok false
+          | source.Instruction.Seq a b =>
+            if left.demand = a
+            then
+              if right.demand = b
+              then
+                let (i, i1) := left.pair
+                let (i2, i3) := right.pair
+                if i1 = i2
+                then table.equal (i, i3) fact.pair
+                else ok false
+              else ok false
+            else ok false
+          | source.Instruction.Conv _ => ok false
+          | source.Instruction.Call _ => ok false
+
+/-- [rwlog_certificate::table::facts_valid]: loop body 0:
+    Source: 'certificate/src/table.rs', lines 310:4-317:1 -/
+@[rust_loop_body]
+def table.facts_valid_loop.body
+  (input : machine.Input) (facts : Slice table.Fact) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len facts
+  if i < i1
+  then
+    let f ← Slice.index_usize facts i
+    let b ← table.derived input facts i f
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [rwlog_certificate::table::facts_valid]: loop 0:
+    Source: 'certificate/src/table.rs', lines 310:4-317:1 -/
+@[rust_loop]
+def table.facts_valid_loop
+  (input : machine.Input) (facts : Slice table.Fact) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => table.facts_valid_loop.body input facts i1)
+    i
+
+/-- [rwlog_certificate::table::facts_valid]:
+    Source: 'certificate/src/table.rs', lines 308:0-317:1 -/
+@[reducible]
+def table.facts_valid
+  (input : machine.Input) (facts : Slice table.Fact) : Result Bool := do
+  table.facts_valid_loop input facts 0#usize
+
+/-- [rwlog_certificate::table::check]:
+    Source: 'certificate/src/table.rs', lines 345:0-350:1 -/
+def table.check
+  (input : machine.Input) (snapshot : table.TableClaim) : Result Bool := do
+  let i := alloc.vec.Vec.len snapshot.demands
+  let i1 := alloc.vec.Vec.len input.instructions
+  if i = i1
+  then
+    let s := alloc.vec.Vec.deref snapshot.facts
+    let b ← table.facts_valid input s
+    if b
+    then
+      let b1 ← table.all_rows_valid snapshot
+      if b1
+      then table.all_closed input snapshot
+      else ok false
+    else ok false
+  else ok false
+
+/-- [rwlog_certificate::family::circuit_valid]: loop body 0:
+    Source: 'certificate/src/family.rs', lines 257:4-268:1 -/
+@[rust_loop_body]
+def family.circuit_valid_loop.body
   (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
   (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
   (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
-  (entries : Slice family.ClaimEntry) (index : Std.Usize)
+  (entries : alloc.vec.Vec family.ClaimEntry) (o : Option table.TableClaim)
+  (entries1 : alloc.vec.Vec family.ClaimEntry) (index : Std.Usize)
   (last : Option Std.Usize) :
   Result (ControlFlow (Std.Usize × (Option Std.Usize)) Bool)
   := do
-  let o ←
+  let s := alloc.vec.Vec.deref entries1
+  let o1 ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      family.ClaimEntry) entries index
-  match o with
+      family.ClaimEntry) s index
+  match o1 with
   | none =>
     match last with
     | none => ok (done false)
@@ -4446,41 +5181,101 @@ def family.check_loop.body
     let b ←
       family.entry_valid
         { terms := v, instructions := v1, guards := v2, bodies := v3, root := i
-        } entries index entry
+        } { entries, table := o } index entry
     if b
     then
       let index1 ← index + 1#usize
       ok (cont (index1, some entry.instruction))
     else ok (done false)
 
-/-- [rwlog_certificate::family::check]: loop 0:
-    Source: 'certificate/src/family.rs', lines 238:4-249:1 -/
+/-- [rwlog_certificate::family::circuit_valid]: loop 0:
+    Source: 'certificate/src/family.rs', lines 257:4-268:1 -/
 @[rust_loop]
-def family.check_loop
-  (index : Std.Usize) (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+def family.circuit_valid_loop
+  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
   (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
   (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
-  (entries : Slice family.ClaimEntry) (last : Option Std.Usize) :
+  (entries : alloc.vec.Vec family.ClaimEntry) (o : Option table.TableClaim)
+  (entries1 : alloc.vec.Vec family.ClaimEntry) (index : Std.Usize)
+  (last : Option Std.Usize) :
   Result Bool
   := do
   loop
-    (fun (index1, last1) => family.check_loop.body v v1 v2 v3 i entries index1
-      last1)
+    (fun (index1, last1) => family.circuit_valid_loop.body v v1 v2 v3 i entries
+      o entries1 index1 last1)
     (index, last)
 
-/-- [rwlog_certificate::family::check]:
-    Source: 'certificate/src/family.rs', lines 232:0-249:1 -/
-def family.check
-  (input : machine.Input) (entries : Slice family.ClaimEntry) :
-  Result Bool
-  := do
-  let i := Slice.len entries
+/-- [rwlog_certificate::family::circuit_valid]:
+    Source: 'certificate/src/family.rs', lines 250:0-268:1 -/
+def family.circuit_valid
+  (input : machine.Input) (claim : family.FamilyClaim) : Result Bool := do
+  let i := alloc.vec.Vec.len claim.entries
   let i1 := alloc.vec.Vec.len input.instructions
   if i > i1
   then ok false
   else
-    family.check_loop 0#usize input.terms input.instructions input.guards
-      input.bodies input.root entries none
+    family.circuit_valid_loop input.terms input.instructions input.guards
+      input.bodies input.root claim.entries claim.table claim.entries 0#usize
+      none
+
+/-- [rwlog_certificate::family::check]:
+    Source: 'certificate/src/family.rs', lines 242:0-248:1 -/
+def family.check
+  (input : machine.Input) (claim : family.FamilyClaim) : Result Bool := do
+  let tables_valid ←
+    match claim.table with
+    | none => ok true
+    | some snapshot => table.check input snapshot
+  if tables_valid
+  then family.circuit_valid input claim
+  else ok false
+
+/-- [rwlog_certificate::table::row_at]:
+    Source: 'certificate/src/table.rs', lines 352:0-360:1 -/
+def table.row_at
+  (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ← table.rows snapshot demand
+  match o with
+  | none => ok none
+  | some rows =>
+    let o1 ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice table.Row)
+        rows index
+    match o1 with
+    | none => ok none
+    | some entry => ok (some entry.pair)
+
+/-- [rwlog_certificate::family::ground_pair]:
+    Source: 'certificate/src/family.rs', lines 271:0-283:1 -/
+def family.ground_pair
+  (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let s := alloc.vec.Vec.deref claim.entries
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) s id
+  match o with
+  | none => ok none
+  | some entry =>
+    match entry.node with
+    | family.FamilyNode.Empty => ok none
+    | family.FamilyNode.Pair left right =>
+      if index = 0#usize
+      then ok (some (left, right))
+      else ok none
+    | family.FamilyNode.Recurrence _ => ok none
+    | family.FamilyNode.Table demand =>
+      match claim.table with
+      | none => ok none
+      | some snapshot => table.row_at snapshot demand index
+    | family.FamilyNode.Union _ _ => ok none
+    | family.FamilyNode.Meet _ _ => ok none
+    | family.FamilyNode.Converse _ => ok none
+    | family.FamilyNode.Alias _ => ok none
+    | family.FamilyNode.Join _ _ _ => ok none
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::PendingStartup}::sorts]:
     Source: 'certificate/src/gate.rs', lines 50:4-52:5
@@ -7450,8 +8245,7 @@ def query.Query.new
   | none => ok { «protected», family := none, exact := none }
   | some claim =>
     let i ← gate.Query.input «protected»
-    let s := alloc.vec.Vec.deref claim.entries
-    let b ← family.check i s
+    let b ← family.check i claim
     if b
     then ok { «protected», family := proposal, exact := none }
     else ok { «protected», family := none, exact := none }
@@ -7582,8 +8376,23 @@ def query.Query.family_node
       | some entry => ok (some entry.node)
   else ok none
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
+    Source: 'certificate/src/query.rs', lines 116:4-123:5
+    Visibility: public -/
+def query.Query.ground_pair
+  (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let b := core.option.Option.is_some self.exact
+  if b
+  then
+    match self.family with
+    | none => ok none
+    | some checked => family.ground_pair checked id index
+  else ok none
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 116:4-118:5
+    Source: 'certificate/src/query.rs', lines 125:4-127:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

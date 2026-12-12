@@ -18,10 +18,14 @@ the selected result.
   converses through the same interface. Calls refer to the compiled family
   for their body. A join node identifies both operands and the proved shared
   key, which represents the product of the two restrictions at that key.
+  A table node holds a finite relation over source symbols. Read its pairs by
+  index with `query.answers().ground_pair(id, index)`.
 
 The extracted gate checks a proposed circuit against the validated source
 during startup. Each link targets the checked family of the required
-subexpression. The checker uses one pass over the source-sized circuit.
+subexpression. Recursive ground-symbol demands use indexed delta tabling.
+The checker validates a finite derivation for each retained row and checks
+that the tables are closed under their source rules.
 Positive service emits an accepted circuit with `Complete`.
 Queries outside the compiler's supported fragment and rejected circuits use
 the protected cursor. Protected spans can retain their guards and occur

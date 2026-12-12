@@ -2,6 +2,7 @@
 
 mod optimization;
 mod source_tape;
+mod table;
 mod validation;
 
 pub use rwlog_certificate::family::{FamilyId, FamilyNode};
@@ -121,6 +122,11 @@ impl AnswerFamily<'_> {
 
     pub fn get(&self, index: usize) -> Option<Answer> {
         self.checked.read_answer(index)
+    }
+
+    /// Read one pair of a finite ground-symbol family.
+    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(SymbolId, SymbolId)> {
+        self.checked.ground_pair(id, index)
     }
 
     /// Read a node of a published family. Links use IDs in the same query.

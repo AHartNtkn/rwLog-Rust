@@ -3,6 +3,7 @@
 use crate::machine::Input;
 use crate::recurrence::{self, RecurrenceClaim};
 use crate::source::{Instruction, SYMBOL};
+use crate::table::{self, Pair, TableClaim};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FamilyId(pub usize);
@@ -21,6 +22,7 @@ pub enum FamilyNode {
         right: usize,
     },
     Recurrence(RecurrenceClaim),
+    Table(usize),
     Union(FamilyId, FamilyId),
     Meet(FamilyId, FamilyId),
     Converse(FamilyId),
@@ -42,6 +44,7 @@ pub struct ClaimEntry {
 /// The final entry must cover the query. Links refer to earlier entries.
 pub struct FamilyClaim {
     pub entries: Vec<ClaimEntry>,
+    pub table: Option<TableClaim>,
 }
 
 fn covers(entries: &[ClaimEntry], index: usize, child: FamilyId, instruction: usize) -> bool {
@@ -89,7 +92,7 @@ fn same_key(left: Option<usize>, right: Option<usize>) -> bool {
 /// enumerating either input relation.
 pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKeys> {
     match node {
-        FamilyNode::Empty => Some(ColumnKeys {
+        FamilyNode::Empty | FamilyNode::Table(_) => Some(ColumnKeys {
             left: None,
             right: None,
         }),
@@ -164,8 +167,15 @@ pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKey
     }
 }
 
-fn source_valid(input: &Input, entries: &[ClaimEntry], index: usize, entry: ClaimEntry) -> bool {
+fn source_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
+    let entries = &claim.entries;
     match (entry.node, input.instructions.get(entry.instruction)) {
+        (FamilyNode::Table(demand), _) => match &claim.table {
+            Some(snapshot) => {
+                demand == entry.instruction && table::rows(snapshot, demand).is_some()
+            }
+            None => false,
+        },
         (FamilyNode::Empty, Some(&Instruction::Zero)) => true,
         (FamilyNode::Recurrence(claim), _) => recurrence::check(input, entry.instruction, claim),
         (
@@ -215,11 +225,11 @@ fn source_valid(input: &Input, entries: &[ClaimEntry], index: usize, entry: Clai
     }
 }
 
-fn entry_valid(input: &Input, entries: &[ClaimEntry], index: usize, entry: ClaimEntry) -> bool {
-    if !source_valid(input, entries, index, entry) {
+fn entry_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
+    if !source_valid(input, claim, index, entry) {
         return false;
     }
-    match column_keys(entries, entry.node) {
+    match column_keys(&claim.entries, entry.node) {
         Some(keys) => {
             same_key(entry.keys.left, keys.left) && same_key(entry.keys.right, keys.right)
         }
@@ -229,14 +239,23 @@ fn entry_valid(input: &Input, entries: &[ClaimEntry], index: usize, entry: Claim
 
 /// Validate a source-sized circuit, using one indexed check per operand.
 /// The proposed storage is retained only after successful checking.
-pub(crate) fn check(input: &Input, entries: &[ClaimEntry]) -> bool {
+pub(crate) fn check(input: &Input, claim: &FamilyClaim) -> bool {
+    let tables_valid = match &claim.table {
+        Some(snapshot) => table::check(input, snapshot),
+        None => true,
+    };
+    tables_valid && circuit_valid(input, claim)
+}
+
+fn circuit_valid(input: &Input, claim: &FamilyClaim) -> bool {
+    let entries = &claim.entries;
     if entries.len() > input.instructions.len() {
         return false;
     }
     let mut index = 0;
     let mut last = None;
     while let Some(&entry) = entries.get(index) {
-        if !entry_valid(input, entries, index, entry) {
+        if !entry_valid(input, claim, index, entry) {
             return false;
         }
         last = Some(entry.instruction);
@@ -245,5 +264,20 @@ pub(crate) fn check(input: &Input, entries: &[ClaimEntry]) -> bool {
     match last {
         Some(instruction) => instruction == input.root,
         None => false,
+    }
+}
+
+/// Observe ground pairs of the finite table and singleton formats.
+pub(crate) fn ground_pair(claim: &FamilyClaim, id: FamilyId, index: usize) -> Option<Pair> {
+    let Some(entry) = claim.entries.get(id.0) else {
+        return None;
+    };
+    match entry.node {
+        FamilyNode::Pair { left, right } if index == 0 => Some((left, right)),
+        FamilyNode::Table(demand) => match &claim.table {
+            Some(snapshot) => table::row_at(snapshot, demand, index),
+            None => None,
+        },
+        _ => None,
     }
 }

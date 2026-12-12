@@ -27,10 +27,13 @@ remaining backend capabilities are tracked below.
   to the protected cursor.
 - [x] Share compiled call bodies and compose exact families on a checked
   single join key, including nested compositions with symbolic operands.
-- [ ] Extend the demand tables to incremental service, arbitrary join-key
-  sets, recursive components, restriction, and ground membership.
-- [ ] Connect indexed joins, checked sort reduction, deduplication, and
-  recursive completion through the same interface.
+- [x] Run indexed delta joins and deduplicate rows in demanded recursive
+  components over unguarded ground-symbol pairs. Verify finite derivations
+  and closure before publishing those tables through the family gate.
+- [ ] Extend incremental tabling to recursive symbolic families and span
+  constraints. Integrate checked sort reduction and pruning.
+- [ ] Resume optimization work across public advances and extend mixed
+  family operations, including ground membership.
 
 ## Executable verification boundary
 
@@ -62,7 +65,10 @@ capacity. `checked_family_contract` extends these results to the live
 `query::Query` shell. It covers any native proposal and uses the same
 fixed interpretation for spans and family circuits.
 `FamilyCertificate.check_exact` proves that circuit composition preserves
-the denotations of the checked source subdemands. `read_answer_decoded`
+the denotations of the checked source subdemands. `TableCertificate.exact_pairs`
+establishes recursive table exactness from the actual closure checker. It
+uses the least fixed point for the upper inclusion and ordered derivations
+for the lower inclusion. `read_answer_decoded`
 checks the selected span's columns and guards. The family readout exposes
 the circuit chosen by the gate without copying its nodes.
 
@@ -81,10 +87,16 @@ and unary recurrence families through union, intersection, converse, calls,
 and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
+When a ground-symbol demand cycles, the native table scheduler processes
+new facts against consumer indexes and shares rows across demanded
+components. The speculative table build uses up to 128 scheduler credits per
+source instruction across the query. The gate checks the candidate before
+it can publish. Unsupported or over-budget demands can use protected service.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
+| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `table.rs` builds closure certificates using hash-indexed rows and a delta queue. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
+| `certificate` | `table::dependencies` supplies input dependencies to the native table producer. The closure checker reads the checked instructions independently. `source.rs` supplies the private UTF-8 adapter. |
 | `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 

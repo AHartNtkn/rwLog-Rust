@@ -7,6 +7,8 @@ use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
 use std::collections::HashMap;
 
+use crate::table::Saturation;
+
 enum Rule {
     Union(usize, usize),
     Meet(usize, usize),
@@ -57,14 +59,47 @@ pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
     // component needs a backend certificate before it can close.
     let mut demands: HashMap<usize, Option<FamilyId>> = HashMap::new();
     let mut entries = Vec::new();
+    let mut saturation: Option<Saturation> = None;
     while let Some(work) = pending.pop() {
         let (instruction, node) = match work {
-            Work::Assemble(instruction, rule) => (instruction, rule.assemble(&demands, &entries)?),
+            Work::Assemble(instruction, rule) => {
+                if demands.get(&instruction).is_some_and(Option::is_some) {
+                    continue;
+                }
+                let node = if saturation
+                    .as_ref()
+                    .is_some_and(|run| run.contains_demand(instruction))
+                {
+                    FamilyNode::Table(instruction)
+                } else {
+                    rule.assemble(&demands, &entries)?
+                };
+                (instruction, node)
+            }
             Work::Demand(instruction) => {
-                if let Some(state) = demands.get(&instruction) {
-                    if state.is_none() {
+                if demands.get(&instruction).is_some_and(Option::is_some) {
+                    continue;
+                }
+                if saturation
+                    .as_ref()
+                    .is_some_and(|run| run.contains_demand(instruction))
+                {
+                    let node = FamilyNode::Table(instruction);
+                    add_family(&mut demands, &mut entries, instruction, node)?;
+                    continue;
+                }
+                if demands.contains_key(&instruction) {
+                    let run = saturation.get_or_insert_with(|| {
+                        Saturation::new(
+                            input.instructions.len(),
+                            input.instructions.len().saturating_mul(128),
+                        )
+                    });
+                    if !run.solve(input, instruction).ok()? {
                         return None;
                     }
+                    let node = FamilyNode::Table(instruction);
+                    add_family(&mut demands, &mut entries, instruction, node)?;
                     continue;
                 }
                 demands.insert(instruction, None);
@@ -107,15 +142,32 @@ pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
                 (instruction, node)
             }
         };
-        let keys = column_keys(&entries, node)?;
-        demands.insert(instruction, Some(FamilyId(entries.len())));
-        entries.push(ClaimEntry {
-            instruction,
-            node,
-            keys,
-        });
+        add_family(&mut demands, &mut entries, instruction, node)?;
     }
-    Some(FamilyClaim { entries })
+    // The family checker takes the final circuit entry as its root.
+    if demands.get(&input.root).copied().flatten()?.0 + 1 != entries.len() {
+        return None;
+    }
+    Some(FamilyClaim {
+        entries,
+        table: saturation.map(Saturation::certificate),
+    })
+}
+
+fn add_family(
+    demands: &mut HashMap<usize, Option<FamilyId>>,
+    entries: &mut Vec<ClaimEntry>,
+    instruction: usize,
+    node: FamilyNode,
+) -> Option<()> {
+    let keys = column_keys(entries, node)?;
+    demands.insert(instruction, Some(FamilyId(entries.len())));
+    entries.push(ClaimEntry {
+        instruction,
+        node,
+        keys,
+    });
+    Some(())
 }
 
 fn schedule(pending: &mut Vec<Work>, instruction: usize, rule: Rule) {

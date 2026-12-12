@@ -485,13 +485,13 @@ structure answer.SpanReadout where
   constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_certificate::family::FamilyId]
-    Source: 'certificate/src/family.rs', lines 8:0-8:31
+    Source: 'certificate/src/family.rs', lines 9:0-9:31
     Visibility: public -/
 @[reducible]
 def family.FamilyId := Std.Usize
 
 /-- [rwlog_certificate::family::ColumnKeys]
-    Source: 'certificate/src/family.rs', lines 11:0-14:1
+    Source: 'certificate/src/family.rs', lines 12:0-15:1
     Visibility: public -/
 structure family.ColumnKeys where
   left : Option Std.Usize
@@ -505,13 +505,14 @@ structure recurrence.RecurrenceClaim where
   successor : Std.Usize
 
 /-- [rwlog_certificate::family::FamilyNode]
-    Source: 'certificate/src/family.rs', lines 17:0-33:1
+    Source: 'certificate/src/family.rs', lines 18:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive family.FamilyNode where
 | Empty : family.FamilyNode
 | Pair : Std.Usize → Std.Usize → family.FamilyNode
 | Recurrence : recurrence.RecurrenceClaim → family.FamilyNode
+| Table : Std.Usize → family.FamilyNode
 | Union : family.FamilyId → family.FamilyId → family.FamilyNode
 | Meet : family.FamilyId → family.FamilyId → family.FamilyNode
 | Converse : family.FamilyId → family.FamilyNode
@@ -523,18 +524,50 @@ inductive family.FamilyNode where
   family.FamilyNode
 
 /-- [rwlog_certificate::family::ClaimEntry]
-    Source: 'certificate/src/family.rs', lines 36:0-40:1
+    Source: 'certificate/src/family.rs', lines 38:0-42:1
     Visibility: public -/
 structure family.ClaimEntry where
   instruction : Std.Usize
   node : family.FamilyNode
   keys : family.ColumnKeys
 
+/-- [rwlog_certificate::table::Row]
+    Source: 'certificate/src/table.rs', lines 23:0-26:1
+    Visibility: public -/
+structure table.Row where
+  pair : (Std.Usize × Std.Usize)
+  fact : Std.Usize
+
+/-- [rwlog_certificate::table::Reason]
+    Source: 'certificate/src/table.rs', lines 9:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive table.Reason where
+| Leaf : table.Reason
+| One : Std.Usize → table.Reason
+| Both : Std.Usize → Std.Usize → table.Reason
+
+/-- [rwlog_certificate::table::Fact]
+    Source: 'certificate/src/table.rs', lines 16:0-20:1
+    Visibility: public -/
+structure table.Fact where
+  demand : Std.Usize
+  pair : (Std.Usize × Std.Usize)
+  reason : table.Reason
+
+/-- [rwlog_certificate::table::TableClaim]
+    Source: 'certificate/src/table.rs', lines 28:0-32:1
+    Visibility: public -/
+structure table.TableClaim where
+  facts : alloc.vec.Vec table.Fact
+  demands : alloc.vec.Vec (Option (alloc.vec.Vec table.Row))
+
 /-- [rwlog_certificate::family::FamilyClaim]
-    Source: 'certificate/src/family.rs', lines 43:0-45:1
+    Source: 'certificate/src/family.rs', lines 45:0-48:1
     Visibility: public -/
 structure family.FamilyClaim where
   entries : alloc.vec.Vec family.ClaimEntry
+  table : Option table.TableClaim
 
 /-- [rwlog_certificate::source::Window]
     Source: 'certificate/src/source.rs', lines 42:0-45:1

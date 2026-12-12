@@ -84,6 +84,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::query::Query::published_len \
   --start-from rwlog_certificate::query::Query::read_answer \
   --start-from rwlog_certificate::query::Query::family_node \
+  --start-from rwlog_certificate::query::Query::ground_pair \
   --start-from rwlog_certificate::query::Query::nodes \
   --start-from rwlog_certificate::recurrence::contains \
   --start-from rwlog_certificate::gate::Query::nodes \

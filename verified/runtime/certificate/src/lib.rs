@@ -9,3 +9,4 @@ pub mod query;
 mod readback;
 pub mod recurrence;
 pub mod source;
+pub mod table;

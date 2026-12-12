@@ -20,7 +20,7 @@ def sourceProgram (raw : SourceCertificate.RawProgram) : Program where
   defs := raw.defs.val.map fun (key, body) => (key, sourceRel body)
   sorts := SortEncode.typedSorts raw
 
-private theorem lookup_member {α : Type} {entries : List (String × α)}
+theorem lookup_member {α : Type} {entries : List (String × α)}
     {key : String} {value : α}
     (unique : (entries.map Prod.fst).Nodup) (member : (key, value) ∈ entries) :
     entries.lookup key = some value := by

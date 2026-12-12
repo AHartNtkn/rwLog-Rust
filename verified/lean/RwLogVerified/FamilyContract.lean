@@ -10,7 +10,7 @@ open RwLog.Optimized
 def observedPairs (spell : Nat → Sym) (M : Interp) (state : query.Query) : PRel :=
   publishedPairs spell state.protected M ∪
     match state.exact, state.family with
-    | some exact, some claim => FamilyCertificate.pairs spell claim.entries.val exact.root.val
+    | some exact, some claim => FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val
     | _, _ => ∅
 
 private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym)
@@ -21,7 +21,7 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       (fun state => state.status = .Complete) started.protected)
     (exactness : ∀ claim, started.family = some claim →
       ∃ final, final + 1 = claim.entries.val.length ∧
-        FamilyCertificate.pairs spell claim.entries.val final = P.pairs root) :
+        FamilyCertificate.pairs spell claim.table claim.entries.val final = P.pairs root) :
     PublicContract P root Run (observedPairs spell P.sorts.interp)
       (fun state => state.status = .ok .Complete) started := by
   have protected_run {after credits} (actual : Run started credits after) :
@@ -34,7 +34,7 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
     exact old.sound trace
   have proven {after credits exact} (actual : Run started credits after) (seen : after.exact = some exact) :
       ∃ claim, after.family = some claim ∧
-        FamilyCertificate.pairs spell claim.entries.val exact.root.val = P.pairs root := by
+        FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val = P.pairs root := by
     obtain ⟨kept, _, known⟩ := actual.protected_service
     obtain ⟨claim, familyAt, rootAt, _, _⟩ := known exact seen unpublished
     obtain ⟨final, last, exactPairs⟩ := exactness claim (kept ▸ familyAt)
@@ -131,8 +131,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
   have terms : (Gate.inputTape input claims).terms.val = base.reference.input.terms.val := by
     rw [← Runtime.Term.deref_list, checked.input.terms]
   obtain ⟨final, last, exactPairs⟩ := FamilyCertificate.check_exact checked.accepted
-    checked.input.instructions.symm checked.bodies.symm terms (checked.input.spells _ _) checked.root approved
-  rw [Runtime.Term.deref_list] at last exactPairs
+    checked.input.instructions.symm checked.bodies.symm terms (checked.input.spells _ _) checked.distinct checked.root approved
   exact ⟨final, last, exactPairs⟩
 
 end RwLogVerified.FamilyGate

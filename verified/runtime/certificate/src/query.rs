@@ -29,7 +29,7 @@ impl Query {
     pub fn new(protected: Protected, proposal: Option<FamilyClaim>) -> Self {
         let mut family = None;
         if let Some(claim) = proposal {
-            if family::check(protected.input(), &claim.entries) {
+            if family::check(protected.input(), &claim) {
                 family = Some(claim);
             }
         }
@@ -108,6 +108,15 @@ impl Query {
                 if let Some(entry) = checked.entries.get(id.0) {
                     return Some(entry.node);
                 }
+            }
+        }
+        None
+    }
+
+    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(usize, usize)> {
+        if self.exact.is_some() {
+            if let Some(checked) = &self.family {
+                return family::ground_pair(checked, id, index);
             }
         }
         None

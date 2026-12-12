@@ -97,7 +97,7 @@ theorem created_family {base : gate.Query} {offer : Option family.FamilyClaim} {
     (created : query.Query.new base offer = .ok started) :
     started.protected = base ∧ started.exact = none ∧
       ∀ claim, started.family = some claim → offer = some claim ∧
-        family.check base.reference.input claim.entries.deref = .ok true := by
+        family.check base.reference.input claim = .ok true := by
   unfold query.Query.new at created
   cases offer with
   | none =>
@@ -193,6 +193,16 @@ theorem read_family_node {state : query.Query} {exact : query.PublishedFamily}
         claim.entries.deref id = .ok claim.entries.deref.val[id.val]? := rfl
     rw [read, Runtime.Term.deref_list, found]
   simp [query.Query.family_node, core.option.Option.is_some, published, stored, read]
+
+theorem read_table_pair {state : query.Query} {exact : query.PublishedFamily}
+    {claim : family.FamilyClaim} {id : family.FamilyId} {index demand : Usize}
+    {entry : family.ClaimEntry} {snapshot : table.TableClaim} {rows : Slice table.Row} {row : table.Row}
+    (published : state.exact = some exact) (stored : state.family = some claim)
+    (entryAt : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand)
+    (tableAt : claim.table = some snapshot) (found : TableScan.selected snapshot demand = some rows)
+    (read : rows.val[index.val]? = some row) : state.ground_pair id index = .ok (some row.pair) := by
+  simp [query.Query.ground_pair, core.option.Option.is_some, published, stored, family.ground_pair,
+    TableScan.read_vec, entryAt, node, tableAt, TableScan.row_at found read]
 
 private theorem delegate {state : query.Query} {work : Usize}
     (nothing : state.exact = none) (noFamily : state.family = none) :
