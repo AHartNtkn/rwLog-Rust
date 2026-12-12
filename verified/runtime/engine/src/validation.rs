@@ -106,7 +106,11 @@ impl ConstructorSet for BTreeSet<u32> {
     }
 
     fn into_ascending(self) -> Vec<u32> {
-        self.into_iter().collect()
+        let mut ordered = Vec::with_capacity(self.len());
+        for symbol in self {
+            ordered.push(symbol);
+        }
+        ordered
     }
 }
 

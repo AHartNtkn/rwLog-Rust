@@ -614,18 +614,18 @@ structure validation.ConstructorSet (Self : Type _) where
   into_ascending : Self → Result (alloc.vec.Vec Std.U32)
 
 /-- [rwlog::validation::Work]
-    Source: 'engine/src/validation.rs', lines 113:0-113:19 -/
+    Source: 'engine/src/validation.rs', lines 117:0-117:19 -/
 @[reducible]
 def validation.Work := Std.Usize
 
 /-- [rwlog::validation::SourceIndex]
-    Source: 'engine/src/validation.rs', lines 137:0-140:1 -/
+    Source: 'engine/src/validation.rs', lines 141:0-144:1 -/
 structure validation.SourceIndex (M : Type _) (C : Type _) where
   first_name : M
   roots : C
 
 /-- [rwlog::validation::SortSource]
-    Source: 'engine/src/validation.rs', lines 154:0-161:1 -/
+    Source: 'engine/src/validation.rs', lines 158:0-165:1 -/
 structure validation.SortSource (M : Type _) where
   declarations : alloc.vec.Vec rwlog_sorts.sort_decision.Declaration
   first_name : M
@@ -635,7 +635,7 @@ structure validation.SortSource (M : Type _) where
   overflow_arity : Std.Usize
 
 /-- [rwlog::validation::SortState]
-    Source: 'engine/src/validation.rs', lines 327:0-332:1 -/
+    Source: 'engine/src/validation.rs', lines 331:0-336:1 -/
 structure validation.SortState where
   root : Std.Usize
   arity : Std.Usize
@@ -643,7 +643,7 @@ structure validation.SortState where
   uniform : alloc.vec.Vec Bool
 
 /-- [rwlog::validation::ReachableTable]
-    Source: 'engine/src/validation.rs', lines 334:0-340:1 -/
+    Source: 'engine/src/validation.rs', lines 338:0-344:1 -/
 structure validation.ReachableTable (I : Type _) where
   states : alloc.vec.Vec validation.SortState
   members : alloc.vec.Vec (alloc.vec.Vec Bool)
@@ -652,7 +652,7 @@ structure validation.ReachableTable (I : Type _) where
   shells : alloc.vec.Vec Std.Usize
 
 /-- [rwlog::validation::PreparedSorts]
-    Source: 'engine/src/validation.rs', lines 615:0-623:1 -/
+    Source: 'engine/src/validation.rs', lines 619:0-627:1 -/
 structure validation.PreparedSorts (M : Type _) where
   roots : M
   names : M
@@ -663,20 +663,20 @@ structure validation.PreparedSorts (M : Type _) where
   width : Std.Usize
 
 /-- [rwlog::validation::ConstraintJob]
-    Source: 'engine/src/validation.rs', lines 761:0-764:1 -/
+    Source: 'engine/src/validation.rs', lines 765:0-768:1 -/
 structure validation.ConstraintJob where
   phase : rwlog_sorts.guard.GuardPhase rwlog_term.guard_head.GuardScan
   frames : alloc.vec.Vec rwlog_term.ground.GroundFrame
 
 /-- [rwlog::validation::ConstraintError]
-    Source: 'engine/src/validation.rs', lines 678:0-681:1 -/
+    Source: 'engine/src/validation.rs', lines 682:0-685:1 -/
 @[discriminant isize]
 inductive validation.ConstraintError where
 | Malformed : validation.ConstraintError
 | Capacity : validation.ConstraintError
 
 /-- Trait declaration: [rwlog::validation::GroundStorage]
-    Source: 'engine/src/validation.rs', lines 692:0-695:1 -/
+    Source: 'engine/src/validation.rs', lines 696:0-699:1 -/
 structure validation.GroundStorage (Self : Type _) where
   ValidationMapSelfUsizeInst : validation.ValidationMap Self Std.Usize
   pop_frame : alloc.vec.Vec rwlog_term.ground.GroundFrame → Result ((Option
@@ -686,23 +686,23 @@ structure validation.GroundStorage (Self : Type _) where
     → Result (Bool × (alloc.vec.Vec rwlog_term.ground.GroundFrame))
 
 /-- [rwlog::validation::GroundStates]
-    Source: 'engine/src/validation.rs', lines 709:0-709:70 -/
+    Source: 'engine/src/validation.rs', lines 713:0-713:70 -/
 @[reducible]
 def validation.GroundStates (G : Type _) := Option G
 
 /-- [rwlog::validation::GroundMemo]
-    Source: 'engine/src/validation.rs', lines 717:0-717:24 -/
+    Source: 'engine/src/validation.rs', lines 721:0-721:24 -/
 @[reducible]
 def validation.GroundMemo (G : Type _) := G
 
 /-- [rwlog::validation::SortMachine]
-    Source: 'engine/src/validation.rs', lines 741:0-744:1 -/
+    Source: 'engine/src/validation.rs', lines 745:0-748:1 -/
 structure validation.SortMachine (M : Type _) where
   sorts : validation.PreparedSorts M
   symbol_count : Std.Usize
 
 /-- [rwlog::validation::ConstraintObserver]
-    Source: 'engine/src/validation.rs', lines 817:0-823:1 -/
+    Source: 'engine/src/validation.rs', lines 821:0-827:1 -/
 structure validation.ConstraintObserver (M : Type _) (G : Type _) where
   sorts : validation.PreparedSorts M
   nodes : Slice rwlog_term.view.Node

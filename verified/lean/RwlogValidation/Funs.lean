@@ -4510,7 +4510,7 @@ def rwlog_term.guard_head.step
       else ok rwlog_term.guard_head.GuardShape.Invalid
 
 /-- [rwlog::validation::{rwlog::validation::Work}::spend]:
-    Source: 'engine/src/validation.rs', lines 116:4-122:5 -/
+    Source: 'engine/src/validation.rs', lines 120:4-126:5 -/
 def validation.Work.spend
   (self : validation.Work) (units : Std.Usize) :
   Result ((core.result.Result Unit validation.ValidationError) ×
@@ -4530,7 +4530,7 @@ def validation.Work.spend
     ok (r1, self)
 
 /-- [rwlog::validation::{rwlog::validation::Work}::product]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 127:8-134:5 -/
+    Source: 'engine/src/validation.rs', lines 131:8-138:5 -/
 @[rust_loop_body]
 def validation.Work.product_loop.body
   (self : validation.Work) (dimensions : Slice Std.Usize) (units : Std.Usize)
@@ -4559,7 +4559,7 @@ def validation.Work.product_loop.body
        ok (done (r, self1))
 
 /-- [rwlog::validation::{rwlog::validation::Work}::product]: loop 0:
-    Source: 'engine/src/validation.rs', lines 127:8-134:5 -/
+    Source: 'engine/src/validation.rs', lines 131:8-138:5 -/
 @[rust_loop]
 def validation.Work.product_loop
   (self : validation.Work) (dimensions : Slice Std.Usize) (units : Std.Usize)
@@ -4573,7 +4573,7 @@ def validation.Work.product_loop
     (units, cursor)
 
 /-- [rwlog::validation::{rwlog::validation::Work}::product]:
-    Source: 'engine/src/validation.rs', lines 124:4-134:5 -/
+    Source: 'engine/src/validation.rs', lines 128:4-138:5 -/
 @[reducible]
 def validation.Work.product
   (self : validation.Work) (dimensions : Slice Std.Usize) :
@@ -4583,7 +4583,7 @@ def validation.Work.product
   validation.Work.product_loop self dimensions 1#usize 0#usize
 
 /-- [rwlog::validation::{impl rwlog_sorts::sort_input::InputObserver for rwlog::validation::SourceIndex<M, C>}::constructor]:
-    Source: 'engine/src/validation.rs', lines 149:4-151:5
+    Source: 'engine/src/validation.rs', lines 153:4-155:5
     Visibility: public -/
 def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver.constructor
   {M : Type _} {C : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
@@ -4595,7 +4595,7 @@ def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver.constructor
   ok { self with roots := t }
 
 /-- [rwlog::validation::{impl rwlog_sorts::sort_input::InputObserver for rwlog::validation::SourceIndex<M, C>}::declaration]:
-    Source: 'engine/src/validation.rs', lines 143:4-147:5
+    Source: 'engine/src/validation.rs', lines 147:4-151:5
     Visibility: public -/
 def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver.declaration
   {M : Type _} {C : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
@@ -4613,7 +4613,7 @@ def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver.declaration
   else ok self
 
 /-- Trait implementation: [rwlog::validation::{impl rwlog_sorts::sort_input::InputObserver for rwlog::validation::SourceIndex<M, C>}]
-    Source: 'engine/src/validation.rs', lines 142:0-152:1 -/
+    Source: 'engine/src/validation.rs', lines 146:0-156:1 -/
 @[reducible]
 def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver {M :
   Type _} {C : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
@@ -4628,7 +4628,7 @@ def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver {M :
 }
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::encode_with]:
-    Source: 'engine/src/validation.rs', lines 164:4-186:5 -/
+    Source: 'engine/src/validation.rs', lines 168:4-190:5 -/
 def validation.SortSource.encode_with
   {M : Type _} {C : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
   Std.U32) (ConstructorSetInst : validation.ConstructorSet C)
@@ -4666,7 +4666,7 @@ def validation.SortSource.encode_with
         validation.ValidationError.SortCertificateRejected, i)
 
 /-- [rwlog::validation::true_flags]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 309:4-311:5 -/
+    Source: 'engine/src/validation.rs', lines 313:4-315:5 -/
 @[rust_loop_body]
 def validation.true_flags_loop.body
   (count : Std.Usize) (result : alloc.vec.Vec Bool) :
@@ -4679,7 +4679,7 @@ def validation.true_flags_loop.body
   else ok (done result)
 
 /-- [rwlog::validation::true_flags]: loop 0:
-    Source: 'engine/src/validation.rs', lines 309:4-311:5 -/
+    Source: 'engine/src/validation.rs', lines 313:4-315:5 -/
 @[rust_loop]
 def validation.true_flags_loop
   (count : Std.Usize) (result : alloc.vec.Vec Bool) :
@@ -4690,14 +4690,14 @@ def validation.true_flags_loop
     result
 
 /-- [rwlog::validation::true_flags]:
-    Source: 'engine/src/validation.rs', lines 307:0-313:1 -/
+    Source: 'engine/src/validation.rs', lines 311:0-317:1 -/
 def validation.true_flags
   (count : Std.Usize) : Result (alloc.vec.Vec Bool) := do
   let result := alloc.vec.Vec.with_capacity Bool count
   validation.true_flags_loop count result
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::atom]:
-    Source: 'engine/src/validation.rs', lines 188:4-195:5 -/
+    Source: 'engine/src/validation.rs', lines 192:4-199:5 -/
 def validation.SortSource.atom
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.SortSource M) (root : Std.Usize) :
@@ -4709,7 +4709,7 @@ def validation.SortSource.atom
   ok { root, arity := 0#usize, passed := v, uniform := v1 }
 
 /-- [rwlog::validation::excluded]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 289:4-297:1 -/
+    Source: 'engine/src/validation.rs', lines 293:4-301:1 -/
 @[rust_loop_body]
 def validation.excluded_loop.body
   (exclusions : Slice (Std.U32 × Std.Usize)) (symbol : Std.U32)
@@ -4733,7 +4733,7 @@ def validation.excluded_loop.body
   else ok (done false)
 
 /-- [rwlog::validation::excluded]: loop 0:
-    Source: 'engine/src/validation.rs', lines 289:4-297:1 -/
+    Source: 'engine/src/validation.rs', lines 293:4-301:1 -/
 @[rust_loop]
 def validation.excluded_loop
   (exclusions : Slice (Std.U32 × Std.Usize)) (symbol : Std.U32)
@@ -4746,7 +4746,7 @@ def validation.excluded_loop
     index
 
 /-- [rwlog::validation::excluded]:
-    Source: 'engine/src/validation.rs', lines 287:0-297:1 -/
+    Source: 'engine/src/validation.rs', lines 291:0-301:1 -/
 @[reducible]
 def validation.excluded
   (exclusions : Slice (Std.U32 × Std.Usize)) (symbol : Std.U32)
@@ -4756,7 +4756,7 @@ def validation.excluded
   validation.excluded_loop exclusions symbol arity 0#usize
 
 /-- [rwlog::validation::first_case]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 277:4-285:1 -/
+    Source: 'engine/src/validation.rs', lines 281:4-289:1 -/
 @[rust_loop_body]
 def validation.first_case_loop.body
   (declaration : rwlog_sorts.sort_decision.Declaration) (symbol : Std.U32)
@@ -4781,7 +4781,7 @@ def validation.first_case_loop.body
   else ok (done none)
 
 /-- [rwlog::validation::first_case]: loop 0:
-    Source: 'engine/src/validation.rs', lines 277:4-285:1 -/
+    Source: 'engine/src/validation.rs', lines 281:4-289:1 -/
 @[rust_loop]
 def validation.first_case_loop
   (declaration : rwlog_sorts.sort_decision.Declaration) (symbol : Std.U32)
@@ -4794,7 +4794,7 @@ def validation.first_case_loop
     case
 
 /-- [rwlog::validation::first_case]:
-    Source: 'engine/src/validation.rs', lines 275:0-285:1 -/
+    Source: 'engine/src/validation.rs', lines 279:0-289:1 -/
 @[reducible]
 def validation.first_case
   (declaration : rwlog_sorts.sort_decision.Declaration) (symbol : Std.U32)
@@ -4804,7 +4804,7 @@ def validation.first_case
   validation.first_case_loop declaration symbol arity 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::member]:
-    Source: 'engine/src/validation.rs', lines 197:4-210:5 -/
+    Source: 'engine/src/validation.rs', lines 201:4-214:5 -/
 def validation.SortSource.member
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.SortSource M) (index : Std.Usize)
@@ -4846,7 +4846,7 @@ def validation.SortSource.member
     else ok false
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::members]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 216:8-220:9 -/
+    Source: 'engine/src/validation.rs', lines 220:8-224:9 -/
 @[rust_loop_body]
 def validation.SortSource.members_loop.body
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -4881,7 +4881,7 @@ def validation.SortSource.members_loop.body
   else ok (done output)
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::members]: loop 0:
-    Source: 'engine/src/validation.rs', lines 216:8-220:9 -/
+    Source: 'engine/src/validation.rs', lines 220:8-224:9 -/
 @[rust_loop]
 def validation.SortSource.members_loop
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -4898,7 +4898,7 @@ def validation.SortSource.members_loop
     (output, case_start, index)
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::members]:
-    Source: 'engine/src/validation.rs', lines 212:4-222:5 -/
+    Source: 'engine/src/validation.rs', lines 216:4-226:5 -/
 def validation.SortSource.members
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.SortSource M) (state : validation.SortState) :
@@ -4911,7 +4911,7 @@ def validation.SortSource.members
     self.overflow_arity state output 0#usize 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::meets]:
-    Source: 'engine/src/validation.rs', lines 224:4-232:5 -/
+    Source: 'engine/src/validation.rs', lines 228:4-236:5 -/
 def validation.SortSource.meets
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.SortSource M) (child : Option Std.U32)
@@ -4927,7 +4927,7 @@ def validation.SortSource.meets
     | some index => Slice.index_usize member index
 
 /-- [rwlog::validation::child_requirement]:
-    Source: 'engine/src/validation.rs', lines 299:0-305:1 -/
+    Source: 'engine/src/validation.rs', lines 303:0-309:1 -/
 def validation.child_requirement
   (children : Slice (Option Std.U32)) (arity : Std.Usize) :
   Result (Option Std.U32)
@@ -4938,7 +4938,7 @@ def validation.child_requirement
   else ok none
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply_cases]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 242:8-247:9 -/
+    Source: 'engine/src/validation.rs', lines 246:8-251:9 -/
 @[rust_loop_body]
 def validation.SortSource.apply_cases_loop.body
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -4977,7 +4977,7 @@ def validation.SortSource.apply_cases_loop.body
   else ok (done passed)
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply_cases]: loop 0:
-    Source: 'engine/src/validation.rs', lines 242:8-247:9 -/
+    Source: 'engine/src/validation.rs', lines 246:8-251:9 -/
 @[rust_loop]
 def validation.SortSource.apply_cases_loop
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -4993,7 +4993,7 @@ def validation.SortSource.apply_cases_loop
     (passed, index)
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply_cases]:
-    Source: 'engine/src/validation.rs', lines 234:4-248:5 -/
+    Source: 'engine/src/validation.rs', lines 238:4-252:5 -/
 @[reducible]
 def validation.SortSource.apply_cases
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -5007,7 +5007,7 @@ def validation.SortSource.apply_cases
     left right_members passed 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 254:8-265:9 -/
+    Source: 'engine/src/validation.rs', lines 258:8-269:9 -/
 @[rust_loop_body]
 def validation.SortSource.apply_loop.body
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -5053,7 +5053,7 @@ def validation.SortSource.apply_loop.body
   else ok (done (self.overflow_arity, passed, uniform))
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply]: loop 0:
-    Source: 'engine/src/validation.rs', lines 254:8-265:9 -/
+    Source: 'engine/src/validation.rs', lines 258:8-269:9 -/
 @[rust_loop]
 def validation.SortSource.apply_loop
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -5070,7 +5070,7 @@ def validation.SortSource.apply_loop
     (passed, uniform, index)
 
 /-- [rwlog::validation::{rwlog::validation::SortSource<M>}::apply]:
-    Source: 'engine/src/validation.rs', lines 250:4-272:5 -/
+    Source: 'engine/src/validation.rs', lines 254:4-276:5 -/
 def validation.SortSource.apply
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.SortSource M) (left : validation.SortState)
@@ -5089,7 +5089,7 @@ def validation.SortSource.apply
   ok { left with arity := i4, passed := passed1, uniform := uniform1 }
 
 /-- [rwlog::validation::{impl core::clone::Clone for rwlog::validation::SortState}::clone]:
-    Source: 'engine/src/validation.rs', lines 326:9-326:14
+    Source: 'engine/src/validation.rs', lines 330:9-330:14
     Visibility: public -/
 def validation.SortState.Insts.CoreCloneClone.clone
   (self : validation.SortState) : Result validation.SortState := do
@@ -5100,7 +5100,7 @@ def validation.SortState.Insts.CoreCloneClone.clone
   ok { root := i, arity := i1, passed := v, uniform := v1 }
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::insert]:
-    Source: 'engine/src/validation.rs', lines 343:4-367:5 -/
+    Source: 'engine/src/validation.rs', lines 347:4-371:5 -/
 def validation.ReachableTable.insert
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
   validation.ValidationMap I validation.SortState) (ValidationMapMU32Inst :
@@ -5180,7 +5180,7 @@ def validation.ReachableTable.insert
   | some index => ok (core.result.Result.Ok index, self, work)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand]:
-    Source: 'engine/src/validation.rs', lines 369:4-390:5 -/
+    Source: 'engine/src/validation.rs', lines 373:4-394:5 -/
 def validation.ReachableTable.expand
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
   validation.ValidationMap I validation.SortState) (ValidationMapMU32Inst :
@@ -5244,7 +5244,7 @@ def validation.ReachableTable.expand
     ok (r1, self, work1)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_shell]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 400:8-412:5 -/
+    Source: 'engine/src/validation.rs', lines 404:8-416:5 -/
 @[rust_loop_body]
 def validation.ReachableTable.expand_shell_loop.body
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5279,7 +5279,7 @@ def validation.ReachableTable.expand_shell_loop.body
     | core.result.Result.Err _ => ok (done (r, self1, work1))
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_shell]: loop 0:
-    Source: 'engine/src/validation.rs', lines 400:8-412:5 -/
+    Source: 'engine/src/validation.rs', lines 404:8-416:5 -/
 @[rust_loop]
 def validation.ReachableTable.expand_shell_loop
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5298,7 +5298,7 @@ def validation.ReachableTable.expand_shell_loop
     (self, work, earlier)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_shell]:
-    Source: 'engine/src/validation.rs', lines 392:4-412:5 -/
+    Source: 'engine/src/validation.rs', lines 396:4-416:5 -/
 @[reducible]
 def validation.ReachableTable.expand_shell
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5313,7 +5313,7 @@ def validation.ReachableTable.expand_shell
     ValidationMapMU32Inst self source cursor cap work 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::insert_atoms]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 421:8-436:5 -/
+    Source: 'engine/src/validation.rs', lines 425:8-440:5 -/
 @[rust_loop_body]
 def validation.ReachableTable.insert_atoms_loop.body
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5342,7 +5342,7 @@ def validation.ReachableTable.insert_atoms_loop.body
       ok (done (core.result.Result.Err error, self1, work1))
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::insert_atoms]: loop 0:
-    Source: 'engine/src/validation.rs', lines 421:8-436:5 -/
+    Source: 'engine/src/validation.rs', lines 425:8-440:5 -/
 @[rust_loop]
 def validation.ReachableTable.insert_atoms_loop
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5361,7 +5361,7 @@ def validation.ReachableTable.insert_atoms_loop
     (self, work, root)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::insert_atoms]:
-    Source: 'engine/src/validation.rs', lines 414:4-436:5 -/
+    Source: 'engine/src/validation.rs', lines 418:4-440:5 -/
 @[reducible]
 def validation.ReachableTable.insert_atoms
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5376,7 +5376,7 @@ def validation.ReachableTable.insert_atoms
     ValidationMapMU32Inst self source cap work 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_all]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 445:8-454:5 -/
+    Source: 'engine/src/validation.rs', lines 449:8-458:5 -/
 @[rust_loop_body]
 def validation.ReachableTable.expand_all_loop.body
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5402,7 +5402,7 @@ def validation.ReachableTable.expand_all_loop.body
     | core.result.Result.Err _ => ok (done (r, self1, work1))
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_all]: loop 0:
-    Source: 'engine/src/validation.rs', lines 445:8-454:5 -/
+    Source: 'engine/src/validation.rs', lines 449:8-458:5 -/
 @[rust_loop]
 def validation.ReachableTable.expand_all_loop
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5421,7 +5421,7 @@ def validation.ReachableTable.expand_all_loop
     (self, work, cursor)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::expand_all]:
-    Source: 'engine/src/validation.rs', lines 438:4-454:5 -/
+    Source: 'engine/src/validation.rs', lines 442:4-458:5 -/
 @[reducible]
 def validation.ReachableTable.expand_all
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
@@ -5436,7 +5436,7 @@ def validation.ReachableTable.expand_all
     ValidationMapMU32Inst self source cap work 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::discover]:
-    Source: 'engine/src/validation.rs', lines 456:4-478:5 -/
+    Source: 'engine/src/validation.rs', lines 460:4-482:5 -/
 def validation.ReachableTable.discover
   {I : Type _} {M : Type _} (ValidationMapISortStateInst :
   validation.ValidationMap I validation.SortState) (ValidationMapMU32Inst :
@@ -5494,7 +5494,7 @@ def validation.ReachableTable.discover
     ok (r1, work1)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::applications]: loop body 1:
-    Source: 'engine/src/validation.rs', lines 486:12-492:13 -/
+    Source: 'engine/src/validation.rs', lines 490:12-496:13 -/
 @[rust_loop_body]
 def validation.ReachableTable.applications_loop0_loop0.body
   (v : alloc.vec.Vec Std.Usize) (width : Std.Usize) (left : Std.Usize)
@@ -5522,7 +5522,7 @@ def validation.ReachableTable.applications_loop0_loop0.body
   else ok (done result)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::applications]: loop 1:
-    Source: 'engine/src/validation.rs', lines 486:12-492:13 -/
+    Source: 'engine/src/validation.rs', lines 490:12-496:13 -/
 @[rust_loop]
 def validation.ReachableTable.applications_loop0_loop0
   (v : alloc.vec.Vec Std.Usize) (width : Std.Usize)
@@ -5536,7 +5536,7 @@ def validation.ReachableTable.applications_loop0_loop0
     (result, right)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::applications]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 484:8-494:9 -/
+    Source: 'engine/src/validation.rs', lines 488:8-498:9 -/
 @[rust_loop_body]
 def validation.ReachableTable.applications_loop0.body
   (v : alloc.vec.Vec Std.Usize) (width : Std.Usize)
@@ -5554,7 +5554,7 @@ def validation.ReachableTable.applications_loop0.body
   else ok (done result)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::applications]: loop 0:
-    Source: 'engine/src/validation.rs', lines 484:8-494:9 -/
+    Source: 'engine/src/validation.rs', lines 488:8-498:9 -/
 @[rust_loop]
 def validation.ReachableTable.applications_loop0
   (v : alloc.vec.Vec Std.Usize) (width : Std.Usize)
@@ -5567,7 +5567,7 @@ def validation.ReachableTable.applications_loop0
     (result, left)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::applications]:
-    Source: 'engine/src/validation.rs', lines 480:4-496:5 -/
+    Source: 'engine/src/validation.rs', lines 484:4-500:5 -/
 def validation.ReachableTable.applications
   {I : Type _} (ValidationMapISortStateInst : validation.ValidationMap I
   validation.SortState) (self : validation.ReachableTable I)
@@ -5579,7 +5579,7 @@ def validation.ReachableTable.applications
   validation.ReachableTable.applications_loop0 self.shells width result 0#usize
 
 /-- [rwlog::validation::tracked_symbols]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 502:4-508:5 -/
+    Source: 'engine/src/validation.rs', lines 506:4-512:5 -/
 @[rust_loop_body]
 def validation.tracked_symbols_loop.body
   (roots : Slice Std.U32)
@@ -5600,7 +5600,7 @@ def validation.tracked_symbols_loop.body
   else ok (done symbols)
 
 /-- [rwlog::validation::tracked_symbols]: loop 0:
-    Source: 'engine/src/validation.rs', lines 502:4-508:5 -/
+    Source: 'engine/src/validation.rs', lines 506:4-512:5 -/
 @[rust_loop]
 def validation.tracked_symbols_loop
   (roots : Slice Std.U32)
@@ -5614,7 +5614,7 @@ def validation.tracked_symbols_loop
     (symbols, index)
 
 /-- [rwlog::validation::tracked_symbols]:
-    Source: 'engine/src/validation.rs', lines 499:0-510:1 -/
+    Source: 'engine/src/validation.rs', lines 503:0-514:1 -/
 def validation.tracked_symbols
   (roots : Slice Std.U32) :
   Result (alloc.vec.Vec rwlog_sorts.tree_automata.SymbolRow)
@@ -5625,7 +5625,7 @@ def validation.tracked_symbols
   validation.tracked_symbols_loop roots symbols 0#usize
 
 /-- [rwlog::validation::states_in_order]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 514:4-516:5 -/
+    Source: 'engine/src/validation.rs', lines 518:4-520:5 -/
 @[rust_loop_body]
 def validation.states_in_order_loop.body
   (width : Std.Usize) (states : alloc.vec.Vec Std.Usize) :
@@ -5640,7 +5640,7 @@ def validation.states_in_order_loop.body
   else ok (done states)
 
 /-- [rwlog::validation::states_in_order]: loop 0:
-    Source: 'engine/src/validation.rs', lines 514:4-516:5 -/
+    Source: 'engine/src/validation.rs', lines 518:4-520:5 -/
 @[rust_loop]
 def validation.states_in_order_loop
   (width : Std.Usize) (states : alloc.vec.Vec Std.Usize) :
@@ -5651,14 +5651,14 @@ def validation.states_in_order_loop
     states
 
 /-- [rwlog::validation::states_in_order]:
-    Source: 'engine/src/validation.rs', lines 512:0-518:1 -/
+    Source: 'engine/src/validation.rs', lines 516:0-522:1 -/
 def validation.states_in_order
   (width : Std.Usize) : Result (alloc.vec.Vec Std.Usize) := do
   let states := alloc.vec.Vec.with_capacity Std.Usize width
   validation.states_in_order_loop width states
 
 /-- [rwlog::validation::append_passed]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 522:4-525:5 -/
+    Source: 'engine/src/validation.rs', lines 526:4-529:5 -/
 @[rust_loop_body]
 def validation.append_passed_loop.body
   (row : Slice Bool) («end» : Std.Usize) (output : alloc.vec.Vec Bool)
@@ -5674,7 +5674,7 @@ def validation.append_passed_loop.body
   else ok (done output)
 
 /-- [rwlog::validation::append_passed]: loop 0:
-    Source: 'engine/src/validation.rs', lines 522:4-525:5 -/
+    Source: 'engine/src/validation.rs', lines 526:4-529:5 -/
 @[rust_loop]
 def validation.append_passed_loop
   (output : alloc.vec.Vec Bool) (row : Slice Bool) («end» : Std.Usize)
@@ -5687,7 +5687,7 @@ def validation.append_passed_loop
     (output, case)
 
 /-- [rwlog::validation::append_passed]:
-    Source: 'engine/src/validation.rs', lines 520:0-526:1 -/
+    Source: 'engine/src/validation.rs', lines 524:0-530:1 -/
 @[reducible]
 def validation.append_passed
   (output : alloc.vec.Vec Bool) (row : Slice Bool) (first : Std.Usize)
@@ -5697,7 +5697,7 @@ def validation.append_passed
   validation.append_passed_loop output row «end» first
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::shapes]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 532:8-539:9 -/
+    Source: 'engine/src/validation.rs', lines 536:8-543:9 -/
 @[rust_loop_body]
 def validation.ReachableTable.shapes_loop.body
   (v : alloc.vec.Vec validation.SortState)
@@ -5720,7 +5720,7 @@ def validation.ReachableTable.shapes_loop.body
   else ok (done output)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::shapes]: loop 0:
-    Source: 'engine/src/validation.rs', lines 532:8-539:9 -/
+    Source: 'engine/src/validation.rs', lines 536:8-543:9 -/
 @[rust_loop]
 def validation.ReachableTable.shapes_loop
   (v : alloc.vec.Vec validation.SortState)
@@ -5734,7 +5734,7 @@ def validation.ReachableTable.shapes_loop
     (output, state)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::shapes]:
-    Source: 'engine/src/validation.rs', lines 529:4-541:5 -/
+    Source: 'engine/src/validation.rs', lines 533:4-545:5 -/
 def validation.ReachableTable.shapes
   {I : Type _} (self : validation.ReachableTable I) :
   Result (alloc.vec.Vec rwlog_sorts.sort_automata.Shape)
@@ -5744,7 +5744,7 @@ def validation.ReachableTable.shapes
   validation.ReachableTable.shapes_loop self.states output 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::column]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 549:8-555:9 -/
+    Source: 'engine/src/validation.rs', lines 553:8-559:9 -/
 @[rust_loop_body]
 def validation.ReachableTable.column_loop.body
   (v : alloc.vec.Vec validation.SortState)
@@ -5778,7 +5778,7 @@ def validation.ReachableTable.column_loop.body
   else ok (done (passed, member, uniform))
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::column]: loop 0:
-    Source: 'engine/src/validation.rs', lines 549:8-555:9 -/
+    Source: 'engine/src/validation.rs', lines 553:8-559:9 -/
 @[rust_loop]
 def validation.ReachableTable.column_loop
   (v : alloc.vec.Vec validation.SortState)
@@ -5795,7 +5795,7 @@ def validation.ReachableTable.column_loop
     (passed, member, uniform, state)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::column]:
-    Source: 'engine/src/validation.rs', lines 543:4-560:5 -/
+    Source: 'engine/src/validation.rs', lines 547:4-564:5 -/
 def validation.ReachableTable.column
   {I : Type _} (self : validation.ReachableTable I) (index : Std.Usize)
   (first : Std.Usize) («end» : Std.Usize) :
@@ -5811,7 +5811,7 @@ def validation.ReachableTable.column
   ok ({ passed, member := member1 }, { uniform := uniform1 })
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::columns]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 570:8-577:9 -/
+    Source: 'engine/src/validation.rs', lines 574:8-581:9 -/
 @[rust_loop_body]
 def validation.ReachableTable.columns_loop.body
   {I : Type _} (self : validation.ReachableTable I)
@@ -5840,7 +5840,7 @@ def validation.ReachableTable.columns_loop.body
   else ok (done (columns, defaults))
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::columns]: loop 0:
-    Source: 'engine/src/validation.rs', lines 570:8-577:9 -/
+    Source: 'engine/src/validation.rs', lines 574:8-581:9 -/
 @[rust_loop]
 def validation.ReachableTable.columns_loop
   {I : Type _} (self : validation.ReachableTable I)
@@ -5858,7 +5858,7 @@ def validation.ReachableTable.columns_loop
     (columns, defaults, first, index)
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::columns]:
-    Source: 'engine/src/validation.rs', lines 562:4-579:5 -/
+    Source: 'engine/src/validation.rs', lines 566:4-583:5 -/
 def validation.ReachableTable.columns
   {I : Type _} (self : validation.ReachableTable I)
   (declarations : Slice rwlog_sorts.sort_decision.Declaration) :
@@ -5877,7 +5877,7 @@ def validation.ReachableTable.columns
     0#usize 0#usize
 
 /-- [rwlog::validation::tracked_root_index]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 585:4-588:5 -/
+    Source: 'engine/src/validation.rs', lines 589:4-592:5 -/
 @[rust_loop_body]
 def validation.tracked_root_index_loop.body
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -5895,7 +5895,7 @@ def validation.tracked_root_index_loop.body
   else ok (done roots)
 
 /-- [rwlog::validation::tracked_root_index]: loop 0:
-    Source: 'engine/src/validation.rs', lines 585:4-588:5 -/
+    Source: 'engine/src/validation.rs', lines 589:4-592:5 -/
 @[rust_loop]
 def validation.tracked_root_index_loop
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -5909,7 +5909,7 @@ def validation.tracked_root_index_loop
     (roots, index)
 
 /-- [rwlog::validation::tracked_root_index]:
-    Source: 'engine/src/validation.rs', lines 582:0-590:1 -/
+    Source: 'engine/src/validation.rs', lines 586:0-594:1 -/
 def validation.tracked_root_index
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (symbols : Slice rwlog_sorts.tree_automata.SymbolRow) :
@@ -5920,7 +5920,7 @@ def validation.tracked_root_index
     0#usize
 
 /-- [rwlog::validation::take_members]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 596:4-601:5 -/
+    Source: 'engine/src/validation.rs', lines 600:4-605:5 -/
 @[rust_loop_body]
 def validation.take_members_loop.body
   (columns : Slice rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -5947,7 +5947,7 @@ def validation.take_members_loop.body
   else ok (done (columns, members, empty))
 
 /-- [rwlog::validation::take_members]: loop 0:
-    Source: 'engine/src/validation.rs', lines 596:4-601:5 -/
+    Source: 'engine/src/validation.rs', lines 600:4-605:5 -/
 @[rust_loop]
 def validation.take_members_loop
   (columns : Slice rwlog_sorts.sort_mutual_automata.DeclarationColumn)
@@ -5962,7 +5962,7 @@ def validation.take_members_loop
     (columns, members, empty, index)
 
 /-- [rwlog::validation::take_members]:
-    Source: 'engine/src/validation.rs', lines 592:0-603:1 -/
+    Source: 'engine/src/validation.rs', lines 596:0-607:1 -/
 def validation.take_members
   (columns : Slice rwlog_sorts.sort_mutual_automata.DeclarationColumn) :
   Result (((alloc.vec.Vec (alloc.vec.Vec Bool)) × (alloc.vec.Vec Bool)) ×
@@ -5977,7 +5977,7 @@ def validation.take_members
   ok ((members1, empty1), columns1)
 
 /-- [rwlog::validation::checked_sort_error]:
-    Source: 'engine/src/validation.rs', lines 605:0-612:1 -/
+    Source: 'engine/src/validation.rs', lines 609:0-616:1 -/
 def validation.checked_sort_error
   (error : rwlog_sorts.sort_automata.CheckError) :
   Result validation.ValidationError
@@ -5991,13 +5991,13 @@ def validation.checked_sort_error
     ok validation.ValidationError.SortBudgetExceeded
 
 /-- [rwlog::validation::singleton_state]:
-    Source: 'engine/src/validation.rs', lines 671:0-675:1 -/
+    Source: 'engine/src/validation.rs', lines 675:0-679:1 -/
 def validation.singleton_state : Result (alloc.vec.Vec Std.Usize) := do
   let states := alloc.vec.Vec.with_capacity Std.Usize 1#usize
   alloc.vec.Vec.push states 0#usize
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::empty]:
-    Source: 'engine/src/validation.rs', lines 626:4-636:5 -/
+    Source: 'engine/src/validation.rs', lines 630:4-640:5 -/
 def validation.PreparedSorts.impl.empty
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (disequality : Option Std.Usize) :
@@ -6017,7 +6017,7 @@ def validation.PreparedSorts.impl.empty
     }
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::start_constraint]:
-    Source: 'engine/src/validation.rs', lines 638:4-643:5 -/
+    Source: 'engine/src/validation.rs', lines 642:4-647:5 -/
 def validation.PreparedSorts.start_constraint
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.PreparedSorts M) (term : Std.Usize) :
@@ -6033,7 +6033,7 @@ def validation.PreparedSorts.start_constraint
     }
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::atom_state]:
-    Source: 'engine/src/validation.rs', lines 645:4-653:5 -/
+    Source: 'engine/src/validation.rs', lines 649:4-657:5 -/
 def validation.PreparedSorts.atom_state
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.PreparedSorts M) (symbol : Std.Usize) :
@@ -6050,7 +6050,7 @@ def validation.PreparedSorts.atom_state
     | some state => ok state
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::sort_column]:
-    Source: 'engine/src/validation.rs', lines 655:4-660:5 -/
+    Source: 'engine/src/validation.rs', lines 659:4-664:5 -/
 def validation.PreparedSorts.sort_column
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.PreparedSorts M) (symbol : Std.Usize) :
@@ -6064,7 +6064,7 @@ def validation.PreparedSorts.sort_column
     ValidationMapMU32Inst.lookup self.names i1
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::membership_table]:
-    Source: 'engine/src/validation.rs', lines 662:4-664:5 -/
+    Source: 'engine/src/validation.rs', lines 666:4-668:5 -/
 def validation.PreparedSorts.membership_table
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.PreparedSorts M) :
@@ -6074,7 +6074,7 @@ def validation.PreparedSorts.membership_table
   ok (s, self.width)
 
 /-- [rwlog::validation::{rwlog::validation::PreparedSorts<M>}::apply_state]:
-    Source: 'engine/src/validation.rs', lines 666:4-668:5 -/
+    Source: 'engine/src/validation.rs', lines 670:4-672:5 -/
 def validation.PreparedSorts.apply_state
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (self : validation.PreparedSorts M) (left : Std.Usize) (right : Std.Usize) :
@@ -6084,7 +6084,7 @@ def validation.PreparedSorts.apply_state
   rwlog_sorts.guard.ground_application s self.width left right
 
 /-- [rwlog::validation::{impl core::convert::From<rwlog_sorts::grouping::GroupingError> for rwlog::validation::ConstraintError}::from]:
-    Source: 'engine/src/validation.rs', lines 684:4-689:5
+    Source: 'engine/src/validation.rs', lines 688:4-693:5
     Visibility: public -/
 def validation.ConstraintError.Insts.CoreConvertFromGroupingError.from
   (error : rwlog_sorts.grouping.GroupingError) :
@@ -6097,7 +6097,7 @@ def validation.ConstraintError.Insts.CoreConvertFromGroupingError.from
     ok validation.ConstraintError.Capacity
 
 /-- [rwlog::validation::{impl core::default::Default for rwlog::validation::GroundStates<G>}::default]:
-    Source: 'engine/src/validation.rs', lines 712:4-714:5
+    Source: 'engine/src/validation.rs', lines 716:4-718:5
     Visibility: public -/
 def validation.GroundStates.Insts.CoreDefaultDefault.default
   {G : Type _} (GroundStorageInst : validation.GroundStorage G) :
@@ -6107,7 +6107,7 @@ def validation.GroundStates.Insts.CoreDefaultDefault.default
   ok (some t)
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Storage for rwlog::validation::GroundMemo<G>}::reserve_branch]:
-    Source: 'engine/src/validation.rs', lines 736:4-738:5
+    Source: 'engine/src/validation.rs', lines 740:4-742:5
     Visibility: public -/
 def validation.GroundMemo.Insts.Rwlog_termGroundStorage.reserve_branch
   {G : Type _} (GroundStorageInst : validation.GroundStorage G)
@@ -6117,7 +6117,7 @@ def validation.GroundMemo.Insts.Rwlog_termGroundStorage.reserve_branch
   GroundStorageInst.reserve_frames frames 3#usize
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Storage for rwlog::validation::GroundMemo<G>}::pop]:
-    Source: 'engine/src/validation.rs', lines 732:4-734:5
+    Source: 'engine/src/validation.rs', lines 736:4-738:5
     Visibility: public -/
 def validation.GroundMemo.Insts.Rwlog_termGroundStorage.pop
   {G : Type _} (GroundStorageInst : validation.GroundStorage G)
@@ -6128,7 +6128,7 @@ def validation.GroundMemo.Insts.Rwlog_termGroundStorage.pop
   GroundStorageInst.pop_frame frames
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Storage for rwlog::validation::GroundMemo<G>}::record]:
-    Source: 'engine/src/validation.rs', lines 724:4-730:5
+    Source: 'engine/src/validation.rs', lines 728:4-734:5
     Visibility: public -/
 def validation.GroundMemo.Insts.Rwlog_termGroundStorage.record
   {G : Type _} (GroundStorageInst : validation.GroundStorage G)
@@ -6144,7 +6144,7 @@ def validation.GroundMemo.Insts.Rwlog_termGroundStorage.record
   else ok (false, t)
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Storage for rwlog::validation::GroundMemo<G>}::find]:
-    Source: 'engine/src/validation.rs', lines 720:4-722:5
+    Source: 'engine/src/validation.rs', lines 724:4-726:5
     Visibility: public -/
 def validation.GroundMemo.Insts.Rwlog_termGroundStorage.find
   {G : Type _} (GroundStorageInst : validation.GroundStorage G)
@@ -6154,7 +6154,7 @@ def validation.GroundMemo.Insts.Rwlog_termGroundStorage.find
   GroundStorageInst.ValidationMapSelfUsizeInst.lookup self term
 
 /-- Trait implementation: [rwlog::validation::{impl rwlog_term::ground::Storage for rwlog::validation::GroundMemo<G>}]
-    Source: 'engine/src/validation.rs', lines 719:0-739:1 -/
+    Source: 'engine/src/validation.rs', lines 723:0-743:1 -/
 @[reducible]
 def validation.GroundMemo.Insts.Rwlog_termGroundStorage {G : Type _}
   (GroundStorageInst : validation.GroundStorage G) : rwlog_term.ground.Storage
@@ -6171,7 +6171,7 @@ def validation.GroundMemo.Insts.Rwlog_termGroundStorage {G : Type _}
 }
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Transitions for rwlog::validation::SortMachine<'_0, M>}::apply]:
-    Source: 'engine/src/validation.rs', lines 755:4-757:5
+    Source: 'engine/src/validation.rs', lines 759:4-761:5
     Visibility: public -/
 def validation.SortMachine.Insts.Rwlog_termGroundTransitions.apply
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -6182,7 +6182,7 @@ def validation.SortMachine.Insts.Rwlog_termGroundTransitions.apply
     right
 
 /-- [rwlog::validation::{impl rwlog_term::ground::Transitions for rwlog::validation::SortMachine<'_0, M>}::atom]:
-    Source: 'engine/src/validation.rs', lines 747:4-753:5
+    Source: 'engine/src/validation.rs', lines 751:4-757:5
     Visibility: public -/
 def validation.SortMachine.Insts.Rwlog_termGroundTransitions.atom
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
@@ -6198,7 +6198,7 @@ def validation.SortMachine.Insts.Rwlog_termGroundTransitions.atom
   else ok none
 
 /-- Trait implementation: [rwlog::validation::{impl rwlog_term::ground::Transitions for rwlog::validation::SortMachine<'_0, M>}]
-    Source: 'engine/src/validation.rs', lines 746:0-758:1 -/
+    Source: 'engine/src/validation.rs', lines 750:0-762:1 -/
 @[reducible]
 def validation.SortMachine.Insts.Rwlog_termGroundTransitions {M : Type _}
   (ValidationMapMU32Inst : validation.ValidationMap M Std.U32) :
@@ -6210,7 +6210,7 @@ def validation.SortMachine.Insts.Rwlog_termGroundTransitions {M : Type _}
 }
 
 /-- [rwlog::validation::{impl rwlog_sorts::guard::GuardWork<rwlog_term::guard_head::GuardScan, rwlog::validation::ConstraintError> for rwlog::validation::ConstraintObserver<'_0, M, G>}::ground]:
-    Source: 'engine/src/validation.rs', lines 851:4-873:5
+    Source: 'engine/src/validation.rs', lines 855:4-877:5
     Visibility: public -/
 def
   validation.ConstraintObserver.Insts.Rwlog_sortsGuardGuardWorkGuardScanConstraintError.ground
@@ -6269,7 +6269,7 @@ def
       { self with states := gm, frames := v })
 
 /-- [rwlog::validation::{impl rwlog_sorts::guard::GuardWork<rwlog_term::guard_head::GuardScan, rwlog::validation::ConstraintError> for rwlog::validation::ConstraintObserver<'_0, M, G>}::seed]:
-    Source: 'engine/src/validation.rs', lines 832:4-849:5
+    Source: 'engine/src/validation.rs', lines 836:4-853:5
     Visibility: public -/
 def
   validation.ConstraintObserver.Insts.Rwlog_sortsGuardGuardWorkGuardScanConstraintError.seed
@@ -6305,7 +6305,7 @@ def
         { self with frames := v })
 
 /-- [rwlog::validation::unary_head]:
-    Source: 'engine/src/validation.rs', lines 901:0-913:1 -/
+    Source: 'engine/src/validation.rs', lines 905:0-917:1 -/
 def validation.unary_head
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (sorts : validation.PreparedSorts M) (symbol : Std.Usize)
@@ -6325,7 +6325,7 @@ def validation.unary_head
     else ok (rwlog_sorts.guard.GuardHeadObservation.Unary column argument)
 
 /-- [rwlog::validation::inspect_head]:
-    Source: 'engine/src/validation.rs', lines 876:0-899:1 -/
+    Source: 'engine/src/validation.rs', lines 880:0-903:1 -/
 def validation.inspect_head
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
   (sorts : validation.PreparedSorts M) (nodes : Slice rwlog_term.view.Node)
@@ -6363,7 +6363,7 @@ def validation.inspect_head
     ok (core.result.Result.Err validation.ConstraintError.Malformed)
 
 /-- [rwlog::validation::{impl rwlog_sorts::guard::GuardWork<rwlog_term::guard_head::GuardScan, rwlog::validation::ConstraintError> for rwlog::validation::ConstraintObserver<'_0, M, G>}::inspect]:
-    Source: 'engine/src/validation.rs', lines 828:4-830:5
+    Source: 'engine/src/validation.rs', lines 832:4-834:5
     Visibility: public -/
 def
   validation.ConstraintObserver.Insts.Rwlog_sortsGuardGuardWorkGuardScanConstraintError.inspect
@@ -6378,7 +6378,7 @@ def
     self.symbol_count scan
 
 /-- Trait implementation: [rwlog::validation::{impl rwlog_sorts::guard::GuardWork<rwlog_term::guard_head::GuardScan, rwlog::validation::ConstraintError> for rwlog::validation::ConstraintObserver<'_0, M, G>}]
-    Source: 'engine/src/validation.rs', lines 825:0-874:1 -/
+    Source: 'engine/src/validation.rs', lines 829:0-878:1 -/
 @[reducible]
 def
   validation.ConstraintObserver.Insts.Rwlog_sortsGuardGuardWorkGuardScanConstraintError
@@ -6398,7 +6398,7 @@ def
 }
 
 /-- [rwlog::validation::{rwlog::validation::ConstraintJob}::advance_on]: loop body 0:
-    Source: 'engine/src/validation.rs', lines 799:21-810:9 -/
+    Source: 'engine/src/validation.rs', lines 803:21-814:9 -/
 @[rust_loop_body]
 def validation.ConstraintJob.advance_on_loop.body
   {M : Type _} {G : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
@@ -6449,7 +6449,7 @@ def validation.ConstraintJob.advance_on_loop.body
     ok (done (gp, work, observer, core.result.Result.Ok value))
 
 /-- [rwlog::validation::{rwlog::validation::ConstraintJob}::advance_on]: loop 0:
-    Source: 'engine/src/validation.rs', lines 799:21-810:9 -/
+    Source: 'engine/src/validation.rs', lines 803:21-814:9 -/
 @[rust_loop]
 def validation.ConstraintJob.advance_on_loop
   {M : Type _} {G : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
@@ -6467,7 +6467,7 @@ def validation.ConstraintJob.advance_on_loop
     (gp, work, observer)
 
 /-- [rwlog::validation::{rwlog::validation::ConstraintJob}::advance_on]:
-    Source: 'engine/src/validation.rs', lines 779:4-814:5 -/
+    Source: 'engine/src/validation.rs', lines 783:4-818:5 -/
 def validation.ConstraintJob.advance_on
   {M : Type _} {G : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
   Std.U32) (GroundStorageInst : validation.GroundStorage G)
@@ -6495,7 +6495,7 @@ def validation.ConstraintJob.advance_on
     ok (result, { phase := gp, frames := observer.frames }, some t, work1)
 
 /-- [rwlog::validation::prepare_sorts_on]:
-    Source: 'engine/src/validation.rs', lines 928:0-1053:1 -/
+    Source: 'engine/src/validation.rs', lines 932:0-1057:1 -/
 def validation.prepare_sorts_on
   {M : Type _} {C : Type _} {I : Type _} (ValidationMapMU32Inst :
   validation.ValidationMap M Std.U32) (ConstructorSetInst :
@@ -6832,7 +6832,7 @@ def validation.prepare_sorts_on
         validation.ValidationError) residual
 
 /-- [rwlog::validation::validate_structure_on]:
-    Source: 'engine/src/validation.rs', lines 1063:0-1078:1 -/
+    Source: 'engine/src/validation.rs', lines 1067:0-1082:1 -/
 def validation.validate_structure_on
   {I : Type _} (rwlog_graphsource_structureDefinitionNamesInst :
   rwlog_graph.source_structure.DefinitionNames I)

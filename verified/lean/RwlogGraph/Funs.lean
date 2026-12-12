@@ -2790,8 +2790,28 @@ def open_calls.CompletionLayers.cut_instruction
       ({ all := index, without_calls := index, with_call := open_calls.EMPTY },
       alloc.vec.Vec.new (Std.Usize × Std.Usize)), nodes)
 
+/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::append_cut]:
+    Source: 'graph/src/open_calls.rs', lines 400:4-413:5 -/
+def open_calls.CompletionLayers.append_cut
+  (self : open_calls.CompletionLayers)
+  (p : (open_calls.Split × (alloc.vec.Vec (Std.Usize × Std.Usize))))
+  (source_count : Std.Usize) (root : Std.Usize) :
+  Result (open_calls.LayerStep × open_calls.CompletionLayers)
+  := do
+  let (split, joins) := p
+  let v ← alloc.vec.Vec.push self.current split
+  let i := alloc.vec.Vec.len v
+  if i < source_count
+  then
+    ok ({ progress := open_calls.LayerProgress.Working, joins },
+      { self with current := v })
+  else
+    let (cp, v1, v2) ← open_calls.finish_layer v self.previous root
+    ok ({ progress := (open_calls.LayerProgress.Ready cp), joins },
+      { self with previous := v2, current := v1 })
+
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step]:
-    Source: 'graph/src/open_calls.rs', lines 374:4-406:5 -/
+    Source: 'graph/src/open_calls.rs', lines 374:4-398:5 -/
 def open_calls.CompletionLayers.step
   (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
   (source_ports : Slice (Option cut_scope.Ports)) (root : Std.Usize) :
@@ -2825,21 +2845,12 @@ def open_calls.CompletionLayers.step
   match o with
   | none =>
     ok (none, { self with source_has_call := v, hole := (some i) }, nodes2)
-  | some p =>
-    let (split, joins) := p
-    let v1 ← alloc.vec.Vec.push self.current split
-    let i2 := alloc.vec.Vec.len v1
-    let i3 := Slice.len source_ports
-    if i2 < i3
-    then
-      ok (some { progress := open_calls.LayerProgress.Working, joins },
-        { self with current := v1, source_has_call := v, hole := (some i) },
-        nodes2)
-    else
-      let (cp, v2, v3) ← open_calls.finish_layer v1 self.previous root
-      ok (some { progress := (open_calls.LayerProgress.Ready cp), joins },
-        { previous := v3, current := v2, source_has_call := v, hole := (some i)
-        }, nodes2)
+  | some cut =>
+    let i2 := Slice.len source_ports
+    let (ls, self1) ←
+      open_calls.CompletionLayers.append_cut
+        { self with source_has_call := v, hole := (some i) } cut i2 root
+    ok (some ls, self1, nodes2)
 
 /-- [rwlog_graph::plan::read_slots]:
     Source: 'graph/src/plan.rs', lines 406:0-408:1 -/

@@ -391,17 +391,24 @@ impl CompletionLayers {
             self.source_has_call
                 .push(source_has_call(instruction, &self.source_has_call));
         }
-        let Some((split, joins)) =
-            self.cut_instruction(nodes, source_ports, index, instruction, hole)
-        else {
-            return None;
-        };
+        match self.cut_instruction(nodes, source_ports, index, instruction, hole) {
+            Some(cut) => Some(self.append_cut(cut, source_ports.len(), root)),
+            None => None,
+        }
+    }
+
+    fn append_cut(
+        &mut self,
+        (split, joins): (Split, Vec<(usize, usize)>),
+        source_count: usize,
+        root: usize,
+    ) -> LayerStep {
         self.current.push(split);
-        let progress = if self.current.len() < source_ports.len() {
+        let progress = if self.current.len() < source_count {
             LayerProgress::Working
         } else {
             LayerProgress::Ready(finish_layer(&mut self.current, &mut self.previous, root))
         };
-        Some(LayerStep { progress, joins })
+        LayerStep { progress, joins }
     }
 }

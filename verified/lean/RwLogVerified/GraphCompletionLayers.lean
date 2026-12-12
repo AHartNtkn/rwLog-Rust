@@ -926,7 +926,7 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
     based ports term M index hole code (graphs index.val) chosen flagInside (by omega)
     (empty.extend extended) unrestricted as ⟨result, after, split, joins, ready, more, _, meaning, cutRefs⟩
   subst result
-  simp only
+  simp only [open_calls.CompletionLayers.append_cut]
   step with alloc.vec.Vec.push_spec state.current split (by omega) as ⟨current, appended⟩
   have nowLen : current.val.length = index.val + 1 := by simp [appended, indexAt]
   have allKnown : KnownSplits term M after.val graphs current.val := by
@@ -934,15 +934,19 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
     exact append_known (fun pc partition seen => (known pc partition seen).extend (extended.trans more))
       (by simpa only [alloc.vec.Vec.len_val] using meaning)
   split
-  · have still : current.val.length < ports.val.length := by scalar_tac
+  · simp only [Std.bind_ok]
+    have still : current.val.length < ports.val.length := by scalar_tac
     have position : current.val.length ≤ nextFlags.val.length := by
       rw [nowLen]
       exact flagInside
     exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
       unrestricted.extend more, ⟨rfl, nowLen, still, allKnown⟩, holeRefs.trans cutRefs⟩
-  · have endOfLayer : current.val.length = ports.val.length := by scalar_tac
+  · simp only [Std.bind_assoc]
+    have endOfLayer : current.val.length = ports.val.length := by scalar_tac
     apply WP.spec_bind (finish_layer_spec current state.previous root (by omega))
     rintro ⟨probe, next, retained⟩ ⟨newEmpty, rfl, partition, found, exactFinite, exactMarked⟩
+    change Std.bind (.ok ((_ : open_calls.LayerStep), (_ : open_calls.CompletionLayers))) _ ⦃ _ ⦄
+    simp only [Std.bind_ok]
     have position : next.val.length ≤ nextFlags.val.length := by simp [newEmpty]
     exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
       unrestricted.extend more, ⟨newEmpty, endOfLayer, allKnown, partition, found, exactFinite, exactMarked,
@@ -1309,12 +1313,8 @@ theorem step_tape_prefix {state next : open_calls.CompletionLayers} {nodes after
     cases selected with
     | none => exact congrArg (fun x => x.2.2) (Result.ok_injective reported)
     | some layer =>
-      obtain ⟨current, _, finished⟩ := bind_returned reported
-      dsimp only at finished
-      split at finished
-      · exact congrArg (fun x => x.2.2) (Result.ok_injective finished)
-      · obtain ⟨⟨completed, current, previous⟩, _, stored⟩ := bind_returned finished
-        exact congrArg (fun x => x.2.2) (Result.ok_injective stored)
+      obtain ⟨⟨progress, retained⟩, _, stored⟩ := bind_returned reported
+      exact congrArg (fun x => x.2.2) (Result.ok_injective stored)
   exact same ▸ newTape
 
 end RwLogVerified.GraphCompletionLayers
