@@ -403,12 +403,12 @@ def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows :
 
 /-- The public emission range consists of the new root rows. Earlier
 emissions retain their meaning as the native arena and instruction tape grow. -/
-theorem advance_root_report {State Job Publish Reduce Key Effect Error Status : Type}
+theorem advance_root_report {State Job Reduce Key Effect Error Status : Type}
     {service : rwlog_agenda.advance.Service State Status}
-    {pump : rwlog_agenda.queue.Pump State (rwlog_agenda.producer.Work Job Publish Reduce Key) Effect Error}
-    {physical : ServiceView State (rwlog_agenda.producer.Work Job Publish Reduce Key) Effect Error} {invalid : Error}
+    {pump : rwlog_agenda.queue.Pump State (RuntimeConsume.Work Job NativeAnswer Reduce Key) Effect Error}
+    {physical : ServiceView State (RuntimeConsume.Work Job NativeAnswer Reduce Key) Effect Error} {invalid : Error}
     {wellFormed failed closed : State → Prop}
-    {pending : State → List (rwlog_agenda.queue.Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))}
+    {pending : State → List (rwlog_agenda.queue.Ticketed (RuntimeConsume.Work Job NativeAnswer Reduce Key))}
     {first allocated : State → U64} {rows : State → List NativeAnswer} {status : State → Status}
     (readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid)
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)

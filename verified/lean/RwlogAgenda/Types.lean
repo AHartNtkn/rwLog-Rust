@@ -572,7 +572,7 @@ structure registry.Registration where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 293:0-312:1
+    Source: 'agenda/src/producer.rs', lines 335:0-354:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where

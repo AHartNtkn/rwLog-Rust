@@ -1127,19 +1127,18 @@ impl Engine {
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<(), EngineError> {
-        let outstanding = self
-            .outstanding
-            .kernels
-            .checked_add(1)
-            .ok_or(EngineError::Capacity)?;
-        self.push(Work::Kernel {
+        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        producer::start_kernel(
             node,
-            id: self.next_ticket,
             state,
             enforce_key,
-        })?;
-        self.outstanding.kernels = outstanding;
-        Ok(())
+            owner,
+            &mut self.outstanding,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 
     fn start_publication(&mut self, node: usize, row: Arc<Answer>) -> Result<(), EngineError> {

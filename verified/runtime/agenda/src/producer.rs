@@ -186,6 +186,55 @@ where
     (Some(root), Ok(()))
 }
 
+fn start_owned<Work, Queue: Fifo<Ticketed<Work>>>(
+    work: Work,
+    owner: Option<&mut Producer>,
+    outstanding: &mut usize,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    ticket: &mut u64,
+) -> Result<(), ProducerError> {
+    let Some(count) = outstanding.checked_add(1) else {
+        return Err(ProducerError::Capacity);
+    };
+    let Some(owner) = owner else {
+        return Err(ProducerError::Invalid);
+    };
+    admit(storage, probe, ticket, work, Some(owner))?;
+    *outstanding = count;
+    Ok(())
+}
+
+/// Admit one answer job at its initial state and charge its kernel work.
+pub fn start_kernel<Job, Publish, Reduce, Key, Queue>(
+    node: usize,
+    job: Job,
+    enforce_key: bool,
+    owner: Option<&mut Producer>,
+    outstanding: &mut Outstanding,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    ticket: &mut u64,
+) -> Result<(), ProducerError>
+where
+    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
+{
+    let work = Work::Kernel {
+        node,
+        id: *ticket,
+        state: job,
+        enforce_key,
+    };
+    start_owned(
+        work,
+        owner,
+        &mut outstanding.kernels,
+        storage,
+        probe,
+        ticket,
+    )
+}
+
 /// Start publication at the first key cell. Charge the publication only
 /// after its first ticket has entered the shared agenda.
 pub fn start_publication<Job, Row, Reduce, Key, Queue>(
@@ -200,27 +249,20 @@ pub fn start_publication<Job, Row, Reduce, Key, Queue>(
 where
     Queue: Fifo<Ticketed<Work<Job, RowPublication<Row>, Reduce, Key>>>,
 {
-    let Some(count) = outstanding.publications.checked_add(1) else {
-        return Err(ProducerError::Capacity);
-    };
-    let Some(owner) = owner else {
-        return Err(ProducerError::Invalid);
-    };
     let state = RowPublication {
         id: *ticket,
         row,
         path: 0,
         phase: PublishPhase::Width,
     };
-    admit(
+    start_owned(
+        Work::Publish { node, state },
+        owner,
+        &mut outstanding.publications,
         storage,
         probe,
         ticket,
-        Work::Publish { node, state },
-        Some(owner),
-    )?;
-    outstanding.publications = count;
-    Ok(())
+    )
 }
 
 /// A subscription to a closed source must still check its new consumer.

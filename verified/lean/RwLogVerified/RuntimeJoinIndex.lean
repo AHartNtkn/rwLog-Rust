@@ -411,6 +411,98 @@ structure ArrivalHostAt {S Key Error : Type} (native : candidates.ArrivalSink S 
     OnSuccess result fun _ => view.enqueued s work after ∧
       view.seen after work.arrival.target = view.seen s work.arrival.target ∧ view.pairs after = view.pairs s ⦄
 
+/-- Frame even the callbacks that reject an index write or a queue append. -/
+structure ArrivalStepsAt {S Key Error : Type} (native : candidates.ArrivalSink S Key Error)
+    (step : S → S → Prop) : Prop where
+  index : ∀ state arrival key, native.index_row state arrival key ⦃ out => step state out.2 ⦄
+  record : ∀ state target update due, native.record_admission state target update due ⦃ after => step state after ⦄
+  enqueue : ∀ state work, native.enqueue_pairs state work ⦃ out => step state out.2 ⦄
+
+section JoinAgenda
+
+open RuntimeRelay (AgendaStep)
+open RuntimeProducer (workOwner)
+
+variable {S Job Publish Reduce Key Error : Type}
+variable {pending : S → List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+variable {first allocated : S → U64} {rowWork : S → Usize → Nat}
+
+private def arrivalFrame
+    (pending : S → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (first allocated : S → U64) (rowWork : S → Usize → Nat) (before after : S) : Prop :=
+  first after = first before ∧ allocated after = allocated before ∧ pending after = pending before ∧
+    ∀ table, rowWork after table = rowWork before table
+
+/-- The Engine pushes the exact frozen `.Join` payload using the selected
+producer cell. A missing table returns before that native admission. -/
+def JoinEnqueueAt (pending : S → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (first allocated : S → U64) (rowWork : S → Usize → Nat)
+    (invalid : Error) (errorOf : producer.ProducerError → Error)
+    (before : S) (work : candidates.JoinWork Key) (result : core.result.Result Unit Error) (after : S) : Prop :=
+  (result = .Err invalid ∧ after = before) ∨
+    ∃ (owner : producer.Producer) (nextOwner : Option producer.Producer)
+      (probe nextProbe : Option completion.ComponentProbe)
+      (nativeResult : core.result.Result Unit producer.ProducerError),
+      result = (match nativeResult with | .Ok _ => .Ok () | .Err error => .Err (errorOf error)) ∧
+      RuntimeProducer.AdmissionAt (pending before) (allocated before) (.Join work) (some owner) probe nativeResult
+        (pending after) nextProbe (allocated after) nextOwner ∧
+      first after = first before ∧ owner.outstanding.val = rowWork before work.arrival.target ∧
+      ∀ table, rowWork after table = if work.arrival.target = table then
+        (nextOwner.map (fun cell => cell.outstanding.val)).getD (rowWork before table) else rowWork before table
+
+/-- The failed native push leaves the producer cell, queue and allocation
+frontier unchanged. Success adds exactly the `.Join` ticket's own charge. -/
+theorem JoinEnqueueAt.agenda_step {before after : S} {work : candidates.JoinWork Key}
+    {invalid : Error} {errorOf : producer.ProducerError → Error} {result : core.result.Result Unit Error}
+    (effect : JoinEnqueueAt pending first allocated rowWork invalid errorOf before work result after) :
+    AgendaStep pending first allocated rowWork before after := by
+  rcases effect with ⟨_, rfl⟩ | ⟨owner, nextOwner, _, _, result, _, receipt, sameFirst, ownerRead, written⟩
+  · exact .stable rfl rfl rfl (fun _ => rfl)
+  cases result with
+  | Ok done =>
+    cases done
+    exact AgendaStep.of_admission receipt sameFirst (by simp [workOwner, ownerRead])
+      (fun table => by simpa [workOwner] using written table)
+  | Err error =>
+    have unchanged : pending after = pending before ∧ allocated after = allocated before ∧ nextOwner = some owner := by
+      cases error <;> exact ⟨receipt.1, receipt.2.2.1, receipt.2.2.2.1⟩
+    obtain ⟨sameQueue, sameAllocated, sameOwner⟩ := unchanged
+    refine .stable sameFirst sameAllocated sameQueue (fun table => ?_)
+    by_cases owned : work.arrival.target = table
+    · simpa [owned, sameOwner, ownerRead] using written table
+    · simpa [owned] using written table
+
+structure ArrivalAgendaAt {Row : Type} (native : candidates.ArrivalSink S Key Error)
+    (pending : S → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (first allocated : S → U64) (rowWork : S → Usize → Nat) (rows : S → List Row)
+    (invalid : Error) (errorOf : producer.ProducerError → Error) : Prop where
+  index : ∀ state arrival key, native.index_row state arrival key
+    ⦃ out => arrivalFrame pending first allocated rowWork state out.2 ∧ rows out.2 = rows state ⦄
+  record : ∀ state target update due, native.record_admission state target update due
+    ⦃ after => arrivalFrame pending first allocated rowWork state after ∧ rows after = rows state ⦄
+  enqueue : ∀ state work, native.enqueue_pairs state work
+    ⦃ (result, after) => JoinEnqueueAt pending first allocated rowWork invalid errorOf state work result after ∧
+      rows after = rows state ⦄
+
+theorem ArrivalAgendaAt.steps {Row : Type} {rows : S → List Row} {native : candidates.ArrivalSink S Key Error}
+    {invalid : Error} {errorOf : producer.ProducerError → Error}
+    (frames : ArrivalAgendaAt native pending first allocated rowWork rows invalid errorOf) :
+    ArrivalStepsAt native (fun before after => AgendaStep pending first allocated rowWork before after ∧
+      rows after = rows before) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro state arrival key
+    exact WP.spec_mono (frames.index state arrival key) fun _ ⟨⟨front, allocation, queue, work⟩, sameRows⟩ =>
+      ⟨.stable front allocation queue work, sameRows⟩
+  · intro state target update due
+    exact WP.spec_mono (frames.record state target update due) fun _ ⟨⟨front, allocation, queue, work⟩, sameRows⟩ =>
+      ⟨.stable front allocation queue work, sameRows⟩
+  · intro state work
+    refine WP.spec_mono (frames.enqueue state work) ?_
+    rintro ⟨result, after⟩ effect
+    exact ⟨effect.1.agenda_step, effect.2⟩
+
+end JoinAgenda
+
 def selectedKey {Key : Type} [DecidableEq Key] (key : Option Key) (openKey : Key) : Option Key :=
   match key with
   | none => none
@@ -451,6 +543,7 @@ sources and arrival position. -/
 theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
     (copy : core.marker.Copy Key) (compare : core.cmp.PartialEq Key Key)
     (native : candidates.ArrivalSink S Key Error) (view : ArrivalView S Key) (law : ArrivalHostAt native view)
+    {step : S → S → Prop} (frames : ArrivalStepsAt native step)
     (state : S) (arrival : candidates.JoinArrival) (key : Option Key) (openKey : Key) (invalid capacity : Error)
     (eqLaw : ∀ head, compare.ne head openKey ⦃ out => out = decide (head ≠ openKey) ⦄)
     (keys : List HeadKey) (decode : Key → HeadKey) (opened : decode openKey = .openSlot)
@@ -463,10 +556,10 @@ theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
     let selected := selectedKey key openKey
     let captured := view.buckets state arrival.target arrival.left (selected.getD openKey)
     candidates.admit_delivery copy compare native state arrival key openKey invalid capacity ⦃ (result, after) =>
-      OnSuccess result fun report => ∃ admission,
+      Relation.ReflTransGen step state after ∧ (OnSuccess result fun report => ∃ admission,
         AdmissionAt arrival.left arrival.row (view.seen state arrival.target).1 (view.seen state arrival.target).2
           keys (decode (selected.getD openKey)) captured.1.val captured.2.val admission ∧
-        ArrivalQueued view state arrival key selected admission report after ⦄ := by
+        ArrivalQueued view state arrival key selected admission report after) ⦄ := by
   dsimp only
   unfold candidates.admit_delivery
   have chooses : (match key with
@@ -517,6 +610,7 @@ theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
   | none =>
     simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+    exact Relation.ReflTransGen.refl
   | some admitted =>
     simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     have indexRow : (match key with
@@ -524,18 +618,17 @@ theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
         | some head => do
           let (result, indexed) ← native.index_row state arrival head
           ok (indexed, result)) ⦃ (indexed, result) =>
-        OnSuccess result fun _ => IndexedArrival view state arrival key indexed ⦄ := by
+        Relation.ReflTransGen step state indexed ∧ (OnSuccess result fun _ => IndexedArrival view state arrival key indexed) ⦄ := by
       cases key with
-      | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+      | none => exact (WP.spec_ok _).mpr ⟨.refl, rfl, rfl⟩
       | some head =>
-        step with law.index state arrival head as ⟨result, indexed, actual⟩
-        cases result with
-        | Err error => trivial
-        | Ok done => exact actual
-    step with indexRow as ⟨indexed, status, indexedAt⟩
+        step with WP.spec_and (frames.index state arrival head) (law.index state arrival head) as
+          ⟨result, indexed, indexStep, actual⟩
+        exact ⟨Relation.ReflTransGen.single indexStep, by cases result <;> exact actual⟩
+    step with indexRow as ⟨indexed, status, indexTrace, indexedAt⟩
     cases status with
     | Err error =>
-      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess] using indexTrace
     | Ok done =>
       simp only [Std.bind_ok]
       step with law.pairs indexed as ⟨debt, readDebt⟩
@@ -544,31 +637,123 @@ theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
       have sum := Usize.checked_add_bv_spec (view.pairs indexed) admitted.frozen.count
       cases added : (view.pairs indexed).checked_add admitted.frozen.count with
       | none =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess] using indexTrace
       | some total =>
         rw [added] at sum
         have counted : total.val = (view.pairs state).val + admitted.frozen.count.val :=
           (congrArg UScalar.val indexedAt.2) ▸ sum.2.1
         simp only [Std.bind_ok]
-        step with law.record indexed arrival.target admitted.update total as ⟨recorded, wrote, seen, pairs⟩
+        step with WP.spec_and (frames.record indexed arrival.target admitted.update total)
+          (law.record indexed arrival.target admitted.update total) as ⟨recorded, recordStep, wrote, seen, pairs⟩
+        have recordTrace := indexTrace.tail recordStep
         by_cases zero : admitted.frozen.count = 0#usize
         · have empty : (admitted.frozen.count != 0#usize) = false := by simp [zero]
           simp only [empty, Bool.false_eq_true, ite_false, WP.spec_ok, OnSuccess]
-          refine ⟨admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
+          refine ⟨recordTrace, admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
             pairs, seen, rfl, rfl, ?_⟩
           simp [zero]
         · have positive : (admitted.frozen.count != 0#usize) = true := bne_iff_ne.mpr zero
           simp only [positive, ite_true]
-          step with law.enqueue recorded ⟨arrival, admitted.update.opposite_limit, selected, admitted.frozen⟩
-            as ⟨result, after, scheduled⟩
+          let job : candidates.JoinWork Key := ⟨arrival, admitted.update.opposite_limit, selected, admitted.frozen⟩
+          step with WP.spec_and (frames.enqueue recorded job) (law.enqueue recorded job)
+            as ⟨result, after, enqueueStep, scheduled⟩
+          have finalTrace := recordTrace.tail enqueueStep
           cases result with
           | Err error =>
-            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+            simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess] using finalTrace
           | Ok done =>
             simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
-            refine ⟨admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
+            refine ⟨finalTrace, admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
               scheduled.2.2.trans pairs, scheduled.2.1.trans seen, rfl, rfl, ?_⟩
             simpa only [ite_eq_right zero] using scheduled.1
+
+/-- The Engine reads the installed pair and chooses its direction before
+entering native admission. An invalid target or a mismatched source
+cannot change the agenda. -/
+theorem arrive_steps_spec {S Key Error : Type} {step : S → S → Prop}
+    (copy : core.marker.Copy Key) (compare : core.cmp.PartialEq Key Key)
+    (native : candidates.ArrivalSink S Key Error) (state : S)
+    (target : Usize) (arrived : candidates.RowId) (left : Bool)
+    (registered : Option (completion.Input × completion.Input))
+    (key : Option Key) (openKey : Key) (invalid capacity : Error)
+    (call : Result (core.result.Result delivery.Arrival Error × S))
+    (actual : call = match registered with
+      | none => ok (.Err invalid, state)
+      | some inputs =>
+        let own := if left then inputs.1 else inputs.2
+        let opposite := if left then inputs.2 else inputs.1
+        if arrived.node = own.source then
+          candidates.admit_delivery copy compare native state
+            ⟨target, arrived.node, opposite.source, arrived.index, left⟩ key openKey invalid capacity
+        else ok (.Err invalid, state))
+    (admitted : ∀ inputs, registered = some inputs →
+      let own := if left then inputs.1 else inputs.2
+      let opposite := if left then inputs.2 else inputs.1
+      arrived.node = own.source →
+      candidates.admit_delivery copy compare native state
+        ⟨target, arrived.node, opposite.source, arrived.index, left⟩ key openKey invalid capacity
+        ⦃ out => Relation.ReflTransGen step state out.2 ⦄) :
+    call ⦃ out => Relation.ReflTransGen step state out.2 ⦄ := by
+  rw [actual]
+  cases inputs : registered with
+  | none => exact (WP.spec_ok _).mpr .refl
+  | some pair =>
+    by_cases valid : arrived.node = (if left then pair.1 else pair.2).source
+    · simpa only [ite_eq_left valid] using admitted pair inputs valid
+    · simpa only [ite_eq_right valid] using
+        (show (ok (.Err invalid, state) : Result (core.result.Result delivery.Arrival Error × S))
+          ⦃ out => Relation.ReflTransGen step state out.2 ⦄ from (WP.spec_ok _).mpr .refl)
+
+/-- Account for the complete joined delivery, including native failures
+after indexing or after the admitted pair count has been written. -/
+theorem arrive_agenda_spec {S Job Publish Reduce Key Error Row : Type} [DecidableEq Key]
+    {pending : S → List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+    {first allocated : S → U64} {rowWork : S → Usize → Nat} {rows : S → List Row}
+    (copy : core.marker.Copy Key) (compare : core.cmp.PartialEq Key Key)
+    (native : candidates.ArrivalSink S Key Error) (view : ArrivalView S Key)
+    (law : ArrivalHostAt native view) (state : S) (target : Usize) (arrived : candidates.RowId)
+    (left : Bool) (registered : Option (completion.Input × completion.Input))
+    (key : Option Key) (openKey : Key) (invalid capacity : Error) (errorOf : producer.ProducerError → Error)
+    (agenda : ArrivalAgendaAt native pending first allocated rowWork rows invalid errorOf)
+    (call : Result (core.result.Result delivery.Arrival Error × S))
+    (actual : call = match registered with
+      | none => ok (.Err invalid, state)
+      | some inputs =>
+        let own := if left then inputs.1 else inputs.2
+        let opposite := if left then inputs.2 else inputs.1
+        if arrived.node = own.source then
+          candidates.admit_delivery copy compare native state
+            ⟨target, arrived.node, opposite.source, arrived.index, left⟩ key openKey invalid capacity
+        else ok (.Err invalid, state))
+    (eqLaw : ∀ head, compare.ne head openKey ⦃ out => out = decide (head ≠ openKey) ⦄)
+    (keys : List HeadKey) (decode : Key → HeadKey) (opened : decode openKey = .openSlot)
+    (rigid : ∀ head, head ≠ openKey → decode head ≠ .openSlot)
+    (observations : ∀ inputs, registered = some inputs →
+      arrived.node = (if left then inputs.1 else inputs.2).source →
+      ((if left then (view.seen state target).2.val else (view.seen state target).1.val) = keys.length) ∧
+      ∀ head, head ≠ openKey →
+        (view.buckets state target left head).1.val.map UScalar.val = bucketFor keys (decode head) ∧
+        (view.buckets state target left head).2.val.map UScalar.val = bucketFor keys .openSlot) :
+    call ⦃ out => Relation.ReflTransGen (RuntimeRelay.AgendaStep pending first allocated rowWork) state out.2 ∧
+      rows out.2 = rows state ⦄ := by
+  have steps := arrive_steps_spec copy compare native state target arrived left registered key openKey invalid capacity
+    call actual (step := fun before after => RuntimeRelay.AgendaStep pending first allocated rowWork before after ∧
+      rows after = rows before) (by
+    intro inputs stored
+    dsimp only
+    intro valid
+    obtain ⟨length, buckets⟩ := observations inputs stored valid
+    refine WP.spec_mono (admit_delivery_spec copy compare native view law agenda.steps state
+      ⟨target, arrived.node, (if left then inputs.2 else inputs.1).source, arrived.index, left⟩
+      key openKey invalid capacity eqLaw keys decode opened rigid length buckets) ?_
+    exact fun _ outcome => outcome.1)
+  refine WP.spec_mono steps ?_
+  rintro ⟨_, after⟩ trace
+  change Relation.ReflTransGen (fun before after =>
+    RuntimeRelay.AgendaStep pending first allocated rowWork before after ∧ rows after = rows before) state after at trace
+  induction trace with
+  | refl => exact ⟨.refl, rfl⟩
+  | tail _ current kept => exact ⟨kept.1.tail current.1, current.2.trans kept.2⟩
 
 /-- Compatibility at the crossing forces a positive frozen count and
 identifies the work queued by the same live admission. -/

@@ -237,6 +237,19 @@ theorem AgendaStep.of_admission {before after : State}
       simpa [belongs, next, increased, oldCount] using written table
   · simp [belongs, written table]
 
+/-- A failed native seal neither appends a notice nor issues a ticket. -/
+theorem SealAt.failed_unchanged {Work : Type}
+    {notice : Usize → Usize → Usize → Work} {before after : List (queue.Ticketed Work)}
+    {source readers count : Usize} {closed sealed : Bool} {ticket next : U64} {error : delivery.DeliveryError}
+    (receipt : SealAt notice source readers count closed before after ticket next (.Err error) sealed) :
+    after = before ∧ next = ticket := by
+  unfold SealAt at receipt
+  split at receipt
+  · exact receipt.2.2
+  · split at receipt
+    · cases receipt.1
+    · exact ⟨receipt.2.2.1, receipt.2.2.2.1⟩
+
 /-- A successful seal either keeps the allocation frontier or appends
 its notice at that frontier. -/
 theorem SealAt.preserves_contiguous {Work : Type}
@@ -297,39 +310,54 @@ whereas the ordinary table seal uses the single native seal receipt. -/
 structure ClosureAgendaAt {Error : Type} (view : ClosureView State Error)
     (pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key))) (first allocated : State → U64)
     (rowWork : State → Usize → Nat) : Prop where
-  root : ∀ before table owned after, view.observeRoot before table (.Ok owned) after →
+  root : ∀ before table result after, view.observeRoot before table result after →
     Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
-  activation : ∀ before table instruction after, view.resume before table instruction (.Ok ()) after →
-    AgendaStep pending first allocated rowWork before after
-  sealTable : ∀ before table after, view.sealTable before table (.Ok ()) after →
-    ∃ readers closed sealed,
+  activation : ∀ before table instruction result after, view.resume before table instruction result after →
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
+  sealTable : ∀ before table result after, view.sealTable before table result after →
+    ∃ readers closed sealed native,
       SealAt producer.Work.CloseReaders table readers (view.pending before table) closed
-        (pending before) (pending after) (allocated before) (allocated after) (.Ok ()) sealed ∧
+        (pending before) (pending after) (allocated before) (allocated after) native sealed ∧
+      (match result, native with | .Ok _, .Ok _ | .Err _, .Err _ => True | _, _ => False) ∧
       first after = first before ∧ ∀ target, rowWork after target = rowWork before target
-  component : ∀ before table after, view.component before table (.Ok ()) after →
-    AgendaStep pending first allocated rowWork before after
+  component : ∀ before table result after, view.component before table result after →
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
 
-/-- The successful extracted close preserves the interval and all
-producer charges. The seal case obtains both facts from the native
-frontiers and receipt, including when no readers need notification. -/
+/-- The extracted close retains the agenda effects of every callback
+that ran, including writes before a later callback reports an error. -/
+theorem closure_agenda_steps {Error : Type} {view : ClosureView State Error}
+    (frames : ClosureAgendaAt view pending first allocated rowWork)
+    {before after : State} {table : Usize} {result : Fallible Unit Error}
+    (checked : ClosureStep view before table result after) :
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after := by
+  cases checked with
+  | sealedFailed _ | alreadySealed _ => exact .refl
+  | rootFailed _ observed | rootOwns _ observed => exact frames.root _ _ _ _ observed
+  | localCheck _ observed localStep =>
+    apply (frames.root _ _ _ _ observed).trans
+    cases localStep with
+    | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => exact .refl
+    | resume _ _ _ scheduled => exact frames.activation _ _ _ _ _ scheduled
+    | sealedReady _ _ _ sealed =>
+      obtain ⟨_, _, _, native, receipt, _, sameFirst, sameWork⟩ := frames.sealTable _ _ _ _ sealed
+      cases native with
+      | Ok done =>
+        cases done
+        exact .single (.sealTable receipt sameFirst sameWork)
+      | Err _ =>
+        obtain ⟨sameQueue, sameAllocated⟩ := receipt.failed_unchanged
+        exact .single (.stable sameFirst sameAllocated sameQueue sameWork)
+    | component _ _ _ _ requested => exact frames.component _ _ _ _ requested
+
+/-- The close preserves the allocated interval and all producer charges
+through the native agenda writes, even when its result is an error. -/
 theorem closure_preserves_accounting {Error : Type} {view : ClosureView State Error}
     (frames : ClosureAgendaAt view pending first allocated rowWork)
-    {before after : State} {table : Usize} {running : Option Usize}
-    (checked : ClosureStep view before table (.Ok ()) after)
+    {before after : State} {table : Usize} {running : Option Usize} {result : Fallible Unit Error}
+    (checked : ClosureStep view before table result after)
     (prior : AgendaAccounting workOwner pending first allocated rowWork running before) :
-    AgendaAccounting workOwner pending first allocated rowWork running after := by
-  cases checked with
-  | alreadySealed => exact prior
-  | rootOwns _ observed => exact agenda_steps_accounted (frames.root _ _ _ _ observed) prior
-  | localCheck _ observed localStep =>
-    have ready := agenda_steps_accounted (frames.root _ _ _ _ observed) prior
-    cases localStep with
-    | pending | probeWait => exact ready
-    | resume _ _ _ scheduled => exact (frames.activation _ _ _ _ scheduled).accounted ready
-    | sealedReady _ _ _ sealed =>
-      obtain ⟨_, _, _, receipt, sameFirst, sameWork⟩ := frames.sealTable _ _ _ sealed
-      exact (AgendaStep.sealTable receipt sameFirst sameWork).accounted ready
-    | component _ _ _ _ requested => exact (frames.component _ _ _ requested).accounted ready
+    AgendaAccounting workOwner pending first allocated rowWork running after :=
+  agenda_steps_accounted (closure_agenda_steps frames checked) prior
 
 end ClosureAccounting
 
@@ -404,6 +432,26 @@ structure Realizes {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
   check : ∀ s id, hooks.check_target s id ⦃ out =>
     OnSuccess out.1 fun _ => view.check s id out.2 ⦄
 
+/-- Physical effects of every mutating relay callback, including native
+errors after a callback has already changed the host. -/
+structure RelayFrames {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (frame : S → S → Prop) : Prop where
+  forward : ∀ s id row, hooks.forward s id row ⦃ out => frame s out.2 ⦄
+  transport : ∀ s id left right row, hooks.transport s id left right row ⦃ out => frame s out.2 ⦄
+  hide : ∀ s id count row, hooks.hide s id count row ⦃ out => frame s out.2 ⦄
+  join : ∀ s id source index left row, hooks.join s id source index left row ⦃ out => frame s out.2 ⦄
+  resume : ∀ s source reader, hooks.resume_reader s source reader ⦃ out => frame s out.2 ⦄
+  check : ∀ s id, hooks.check_target s id ⦃ out => frame s out.2 ⦄
+
+private theorem trivial_relay_frames {S Row Error : Type} {hooks : delivery.RelaySink S Row Error}
+    {view : Effects S Row} (laws : Realizes hooks view) : RelayFrames hooks (fun _ _ => True) where
+  forward := fun s id row => WP.spec_mono (laws.forward s id row) (fun _ _ => trivial)
+  transport := fun s id left right row => WP.spec_mono (laws.transport s id left right row) (fun _ _ => trivial)
+  hide := fun s id count row => WP.spec_mono (laws.hide s id count row) (fun _ _ => trivial)
+  join := fun s id source index left row => WP.spec_mono (laws.join s id source index left row) (fun _ _ => trivial)
+  resume := fun s source reader => WP.spec_mono (laws.resume s source reader) (fun _ _ => trivial)
+  check := fun s id => WP.spec_mono (laws.check s id) (fun _ _ => trivial)
+
 def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Usize)
     (route : delivery.Consumer) (row : Row) (arrival : Option delivery.Arrival) (next : S) : Prop :=
   if view.closed s (target route) then arrival = none ∧ next = s
@@ -416,18 +464,19 @@ def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Us
     | .JoinLeft id => ∃ work, arrival = some work ∧ view.join s id source index true row work next
     | .JoinRight id => ∃ work, arrival = some work ∧ view.join s id source index false row work next
 
-theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
-    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source index : Usize)
-    (route : delivery.Consumer) (row : Row) :
+theorem submit_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s) (frames : RelayFrames hooks frame)
+    (s : S) (source index : Usize) (route : delivery.Consumer) (row : Row) :
     delivery.submit hooks s (target route) source index route row ⦃ out =>
-      OnSuccess out.1 fun arrival => SubmittedAt view s source index route row arrival out.2 ⦄ := by
+      frame s out.2 ∧ OnSuccess out.1 (fun arrival => SubmittedAt view s source index route row arrival out.2) ⦄ := by
   unfold delivery.submit
   apply WP.spec_bind (laws.closed s (target route))
   intro result correct
   cases result with
   | Err error =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, frameRefl]
   | Ok closed =>
     change closed = view.closed s (target route) at correct
     subst closed
@@ -435,20 +484,33 @@ theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error
     split
     · rename_i sealed
       rw [WP.spec_ok]
-      simp [OnSuccess, SubmittedAt, sealed]
+      simp [OnSuccess, SubmittedAt, sealed, frameRefl]
     · rename_i openTarget
       cases route
-      case' Probe id => simp [WP.spec_ok, OnSuccess, SubmittedAt, target]
-      case' Forward id => refine WP.spec_bind (laws.forward s id row) ?_
-      case' Transport id left right => refine WP.spec_bind (laws.transport s id left right row) ?_
-      case' Hide id count => refine WP.spec_bind (laws.hide s id count row) ?_
-      case' JoinLeft id => refine WP.spec_bind (laws.join s id source index true row) ?_
-      case' JoinRight id => refine WP.spec_bind (laws.join s id source index false row) ?_
+      case' Probe id => simp [WP.spec_ok, OnSuccess, SubmittedAt, target, frameRefl]
+      case' Forward id => refine WP.spec_bind (WP.spec_and (frames.forward s id row) (laws.forward s id row)) ?_
+      case' Transport id left right =>
+        refine WP.spec_bind (WP.spec_and (frames.transport s id left right row) (laws.transport s id left right row)) ?_
+      case' Hide id count => refine WP.spec_bind (WP.spec_and (frames.hide s id count row) (laws.hide s id count row)) ?_
+      case' JoinLeft id =>
+        refine WP.spec_bind (WP.spec_and (frames.join s id source index true row) (laws.join s id source index true row)) ?_
+      case' JoinRight id =>
+        refine WP.spec_bind (WP.spec_and (frames.join s id source index false row) (laws.join s id source index false row)) ?_
       all_goals
-        rintro ⟨effect, next⟩ complete
+        rintro ⟨effect, next⟩ ⟨acted, complete⟩
         cases effect
         · simp_all [WP.spec_ok, OnSuccess, SubmittedAt, target]
-        · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, acted]
+
+theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source index : Usize)
+    (route : delivery.Consumer) (row : Row) :
+    delivery.submit hooks s (target route) source index route row ⦃ out =>
+      OnSuccess out.1 fun arrival => SubmittedAt view s source index route row arrival out.2 ⦄ :=
+  WP.spec_mono
+    (submit_with_frame_spec hooks view laws (fun _ _ => True) (fun _ => trivial) (trivial_relay_frames laws)
+      s source index route row)
+    (fun _ receipt => receipt.2)
 
 def RelayedAt {S Row : Type} (view : Effects S Row) (s : S) (source reader : Usize)
     (delivered : delivery.Delivered delivery.Consumer Row) (arrival : Option delivery.Arrival)
@@ -459,41 +521,57 @@ def RelayedAt {S Row : Type} (view : Effects S Row) (s : S) (source reader : Usi
     if delivered.consumed.position.more then view.resume submitted source reader next
     else view.check submitted (target delivered.route) next
 
-/-- A healthy handoff uses the installed route exactly once. The next obligation is
-either another read on the same cursor or a closure check for its target. -/
-theorem relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
-    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source reader : Usize)
-    (delivered : delivery.Delivered delivery.Consumer Row) :
+/-- Every relay preserves the composed host-state relation. A successful
+handoff uses the installed route and either resumes or checks its reader. -/
+theorem relay_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after) (frames : RelayFrames hooks frame)
+    (s : S) (source reader : Usize) (delivered : delivery.Delivered delivery.Consumer Row) :
     delivery.relay hooks s source reader delivered ⦃ out =>
-      OnSuccess out.1 fun arrival => RelayedAt view s source reader delivered arrival out.2 ⦄ := by
+      frame s out.2 ∧ OnSuccess out.1 (fun arrival => RelayedAt view s source reader delivered arrival out.2) ⦄ := by
   unfold delivery.relay
   step with target_spec delivered.route as ⟨id, exactId⟩
   subst id
-  step with submit_spec hooks view laws s source delivered.consumed.position.row
-    delivered.route delivered.row as ⟨result, submitted, dispatched⟩
+  step with submit_with_frame_spec hooks view laws frame frameRefl frames s source delivered.consumed.position.row
+    delivered.route delivered.row as ⟨result, submitted, acted, dispatched⟩
   cases result with
   | Err error =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, acted]
   | Ok arrival =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
     · rename_i moreRows
-      step with laws.resume submitted source reader as ⟨effect, next, queued⟩
+      step with WP.spec_and (frames.resume submitted source reader) (laws.resume submitted source reader) as
+        ⟨effect, next, advanced, queued⟩
+      have composed := frameTrans acted advanced
       cases effect with
       | Err =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
       | Ok =>
         simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
-        exact ⟨submitted, dispatched, by simpa only [OnSuccess, moreRows, ite_true] using queued⟩
+        exact ⟨composed, submitted, dispatched, by simpa only [OnSuccess, moreRows, ite_true] using queued⟩
     · rename_i caughtUp
-      step with laws.check submitted (target delivered.route) as ⟨effect, next, checked⟩
+      step with WP.spec_and (frames.check submitted (target delivered.route))
+        (laws.check submitted (target delivered.route)) as ⟨effect, next, inspected, checked⟩
+      have composed := frameTrans acted inspected
       cases effect with
       | Err =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
       | Ok =>
         simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
-        exact ⟨submitted, dispatched, by simpa only [OnSuccess, ite_eq_right caughtUp] using checked⟩
+        exact ⟨composed, submitted, dispatched, by simpa only [OnSuccess, ite_eq_right caughtUp] using checked⟩
+
+theorem relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source reader : Usize)
+    (delivered : delivery.Delivered delivery.Consumer Row) :
+    delivery.relay hooks s source reader delivered ⦃ out =>
+      OnSuccess out.1 fun arrival => RelayedAt view s source reader delivered arrival out.2 ⦄ :=
+  WP.spec_mono
+    (relay_with_frame_spec hooks view laws (fun _ _ => True) (fun _ => trivial) (by intros; trivial)
+      (trivial_relay_frames laws) s source reader delivered)
+    (fun _ receipt => receipt.2)
 
 structure ReadView (S Row : Type) where
   readers : S → Usize → Vec (Reader delivery.Consumer)
@@ -514,9 +592,54 @@ structure ReadAt {S Row Error : Type} (native : delivery.RegisteredRead S Row Er
         after = view.install s source updated ⦄
   record : ∀ s remaining, native.record_deliveries s remaining ⦃ after => after = view.recordDebt s remaining ⦄
 
-/-- The live consume ticket records the new delivery count before it
-dispatches the exact retained row to its installed route. Its successful
-report carries the same cursor step that advanced that reader. -/
+/-- Frames for successful reader and debt updates. The read adapter
+already guarantees a failed payload read is inert. -/
+structure ReadFrames {S Row : Type} (view : ReadView S Row) (frame : S → S → Prop) : Prop where
+  install : ∀ s source reader delivered updated,
+    PayloadAt (view.readers s source) (view.rows s source) reader (view.debt s) (.Ok delivered, updated) →
+    frame s (view.install s source updated)
+  record : ∀ s remaining, frame s (view.recordDebt s remaining)
+
+/-- Compose the reader update, debt write, submission and continuation.
+The host relation survives each native error branch as well as success. -/
+theorem consume_relay_with_frame_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+    (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)
+    (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (readFrames : ReadFrames readView frame) (frames : RelayFrames hooks frame) (s : S) (source reader : Usize) :
+    delivery.consume_active native hooks s source reader ⦃ (result, after) =>
+      frame s after ∧
+      OnSuccess result (fun (position, arrival) => ∃ delivered updated,
+        position = delivered.consumed.position ∧
+        PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) ∧
+        RelayedAt view (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+          source reader delivered arrival after) ⦄ := by
+  unfold delivery.consume_active
+  step with readerLaw.take s source reader as ⟨result, installed, read⟩
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, read, frameRefl]
+  | Ok delivered =>
+    obtain ⟨updated, stored, rfl⟩ := read
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    step with readerLaw.record (readView.install s source updated) delivered.consumed.debt as ⟨recorded, same⟩
+    subst recorded
+    have recordedFrame := frameTrans (readFrames.install _ _ _ _ _ stored)
+      (readFrames.record _ delivered.consumed.debt)
+    step with relay_with_frame_spec hooks view laws frame frameRefl frameTrans frames _ source reader delivered as
+      ⟨result, after, advanced, routed⟩
+    have composed := frameTrans recordedFrame advanced
+    cases result with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
+    | Ok arrival =>
+      simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
+      exact ⟨composed, delivered, updated, rfl, stored, routed⟩
+
+/-- A successful consume reports the same cursor step that advanced
+its installed reader, then routes its retained payload. -/
 theorem consume_relay_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
     (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)
     (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (s : S) (source reader : Usize) :
@@ -525,25 +648,12 @@ theorem consume_relay_spec {S Row Error : Type} (native : delivery.RegisteredRea
         position = delivered.consumed.position ∧
         PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) ∧
         RelayedAt view (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
-          source reader delivered arrival after ⦄ := by
-  unfold delivery.consume_active
-  step with readerLaw.take s source reader as ⟨result, installed, read⟩
-  cases result with
-  | Err error =>
-    simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
-  | Ok delivered =>
-    obtain ⟨updated, stored, rfl⟩ := read
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
-    step with readerLaw.record (readView.install s source updated) delivered.consumed.debt as ⟨recorded, same⟩
-    subst recorded
-    step with relay_spec hooks view laws _ source reader delivered as ⟨result, after, routed⟩
-    cases result with
-    | Err error =>
-      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
-    | Ok arrival =>
-      simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
-      exact ⟨delivered, updated, rfl, stored, routed⟩
+          source reader delivered arrival after ⦄ :=
+  WP.spec_mono
+    (consume_relay_with_frame_spec native hooks readView view readerLaw laws (fun _ _ => True)
+      (fun _ => trivial) (by intros; trivial) ⟨fun _ _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+      (trivial_relay_frames laws) s source reader)
+    (fun _ receipt => receipt.2)
 
 /-- The live resume admits an unowned consume ticket. The caught-up branch
 calls the same native table completion controller as other dispatches. -/

@@ -15,6 +15,7 @@ import RwLogVerified.RuntimeControllerFrame
 import RwLogVerified.RuntimeCopyPublication
 import RwLogVerified.RuntimeConstructorIndex
 import RwLogVerified.RuntimeConstructors
+import RwLogVerified.RuntimeConsume
 import RwLogVerified.RuntimeDeliveryInvariant
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.Runtime.Guard

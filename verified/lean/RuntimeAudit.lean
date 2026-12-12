@@ -60,6 +60,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeProducer.start_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.start_publication_spec
 
+/-- info: 'RwLogVerified.RuntimeProducer.start_kernel_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.start_kernel_spec
+
 /-- info: 'RwLogVerified.RuntimeRegistry.retained_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.retained_row_spec
 
@@ -306,6 +309,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.closure_preserves_accounting' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_preserves_accounting
 
+/-- info: 'RwLogVerified.RuntimeRelay.closure_agenda_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_agenda_steps
+
 /-- info: 'RwLogVerified.RuntimeComponent.input_ready_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.input_ready_spec
 
@@ -377,6 +383,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeJoinIndex.admit_delivery_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.admit_delivery_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.arrive_agenda_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.arrive_agenda_spec
 
 /-- info: 'RwLogVerified.RuntimeJoinIndex.ArrivalQueued.enqueued_pair' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.ArrivalQueued.enqueued_pair
@@ -743,6 +752,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRelay.consume_relay_queue_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_queue_spec
+
+/-- info: 'RwLogVerified.RuntimeConsume.Readout.consume_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConsume.Readout.consume_steps
 
 /-- info: 'RwLogVerified.RuntimeRelay.consume_relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_spec

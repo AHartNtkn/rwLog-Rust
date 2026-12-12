@@ -2138,8 +2138,69 @@ def producer.start_query
       ok ((o, core.result.Result.Ok ()), tables1, ids1,
         { outstanding with activations := i }, pending1, ticket1)
 
+/-- [rwlog_agenda::producer::start_owned]:
+    Source: 'agenda/src/producer.rs', lines 189:0-206:1 -/
+def producer.start_owned
+  {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
+  Queue (queue.Ticketed Work)) (work : Work) (owner : Option producer.Producer)
+  (outstanding : Std.Usize) (storage : Queue)
+  (probe : Option completion.ComponentProbe) (ticket : Std.U64) :
+  Result ((core.result.Result Unit producer.ProducerError) × (Option
+    producer.Producer) × Std.Usize × Queue × (Option
+    completion.ComponentProbe) × Std.U64)
+  := do
+  let o ← lift (Usize.checked_add outstanding 1#usize)
+  match o with
+  | none =>
+    ok (core.result.Result.Err producer.ProducerError.Capacity, owner,
+      outstanding, storage, probe, ticket)
+  | some count =>
+    match owner with
+    | none =>
+      ok (core.result.Result.Err producer.ProducerError.Invalid, none,
+        outstanding, storage, probe, ticket)
+    | some owner1 =>
+      let (r, storage1, probe1, ticket1, o1) ←
+        producer.admit queueFifoQueueTicketedInst storage probe ticket work
+          owner
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let p := match o1 with
+                 | some p1 => p1
+                 | _ => owner1
+        ok (core.result.Result.Ok (), some p, count, storage1, probe1, ticket1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame producer.ProducerError) residual
+        let p := match o1 with
+                 | some p1 => p1
+                 | _ => owner1
+        ok (r1, some p, outstanding, storage1, probe1, ticket1)
+
+/-- [rwlog_agenda::producer::start_kernel]:
+    Source: 'agenda/src/producer.rs', lines 209:0-236:1
+    Visibility: public -/
+def producer.start_kernel
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
+  Type _} (queueFifoQueueTicketedWorkInst : queue.Fifo Queue (queue.Ticketed
+  (producer.Work Job Publish Reduce Key))) (node : Std.Usize) (job : Job)
+  (enforce_key : Bool) (owner : Option producer.Producer)
+  (outstanding : Outstanding) (storage : Queue)
+  (probe : Option completion.ComponentProbe) (ticket : Std.U64) :
+  Result ((core.result.Result Unit producer.ProducerError) × (Option
+    producer.Producer) × Outstanding × Queue × (Option
+    completion.ComponentProbe) × Std.U64)
+  := do
+  let (r, owner1, i, storage1, probe1, ticket1) ←
+    producer.start_owned queueFifoQueueTicketedWorkInst (producer.Work.Kernel
+      node ticket job enforce_key) owner outstanding.kernels storage probe
+      ticket
+  ok (r, owner1, { outstanding with kernels := i }, storage1, probe1, ticket1)
+
 /-- [rwlog_agenda::producer::start_publication]:
-    Source: 'agenda/src/producer.rs', lines 191:0-224:1
+    Source: 'agenda/src/producer.rs', lines 240:0-266:1
     Visibility: public -/
 def producer.start_publication
   {Job : Type _} {Row : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -2153,46 +2214,21 @@ def producer.start_publication
     producer.Producer) × Outstanding × Queue × (Option
     completion.ComponentProbe) × Std.U64)
   := do
-  let o ← lift (Usize.checked_add outstanding.publications 1#usize)
-  match o with
-  | none =>
-    ok (core.result.Result.Err producer.ProducerError.Capacity, owner,
-      outstanding, storage, probe, ticket)
-  | some count =>
-    match owner with
-    | none =>
-      ok (core.result.Result.Err producer.ProducerError.Invalid, none,
-        outstanding, storage, probe, ticket)
-    | some owner1 =>
-      let (r, storage1, probe1, ticket1, o1) ←
-        producer.admit queueFifoQueueTicketedWorkJobRowPublicationReduceKeyInst
-          storage probe ticket (producer.Work.Publish node
-          {
-            id := ticket,
-            row,
-            path := 0#usize,
-            phase := publication.PublishPhase.Width
-          }) owner
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let p := match o1 with
-                 | some p1 => p1
-                 | _ => owner1
-        ok (core.result.Result.Ok (), some p,
-          { outstanding with publications := count }, storage1, probe1,
-          ticket1)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r1 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Unit (core.convert.FromSame producer.ProducerError) residual
-        let p := match o1 with
-                 | some p1 => p1
-                 | _ => owner1
-        ok (r1, some p, outstanding, storage1, probe1, ticket1)
+  let (r, owner1, i, storage1, probe1, ticket1) ←
+    producer.start_owned
+      queueFifoQueueTicketedWorkJobRowPublicationReduceKeyInst
+      (producer.Work.Publish node
+      {
+        id := ticket,
+        row,
+        path := 0#usize,
+        phase := publication.PublishPhase.Width
+      }) owner outstanding.publications storage probe ticket
+  ok (r, owner1, { outstanding with publications := i }, storage1, probe1,
+    ticket1)
 
 /-- [rwlog_agenda::producer::notify_closed_source]:
-    Source: 'agenda/src/producer.rs', lines 227:0-248:1
+    Source: 'agenda/src/producer.rs', lines 269:0-290:1
     Visibility: public -/
 def producer.notify_closed_source
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
@@ -2272,7 +2308,7 @@ def registry.subscribe
           ticket2)
 
 /-- [rwlog_agenda::producer::subscribe_probe]:
-    Source: 'agenda/src/producer.rs', lines 251:0-282:1
+    Source: 'agenda/src/producer.rs', lines 293:0-324:1
     Visibility: public -/
 def producer.subscribe_probe
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Demand :
@@ -2326,7 +2362,7 @@ def producer.subscribe_probe
     ok (r1, tables1, ids1, outstanding1, pending1, probe, ticket1)
 
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 285:0-291:1
+    Source: 'agenda/src/producer.rs', lines 327:0-333:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -2339,7 +2375,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::dispatch]:
-    Source: 'agenda/src/producer.rs', lines 314:0-353:1 -/
+    Source: 'agenda/src/producer.rs', lines 356:0-395:1 -/
 def producer.dispatch
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
@@ -2380,7 +2416,7 @@ def producer.dispatch
   | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 357:0-378:1
+    Source: 'agenda/src/producer.rs', lines 399:0-420:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :

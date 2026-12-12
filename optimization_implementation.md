@@ -261,7 +261,13 @@ compatible pair at its crossing.
 `RuntimeRelay.consume_relay_queue_spec` preserves the exact FIFO prefix
 installed by that submission through the reader's continuation. A reader
 with more payloads appends its next consume ticket. A caught-up reader
-uses the shared closure controller and its queue frames.
+uses the shared closure controller and its queue frames. The advance
+proof now obtains the complete consume trace from those native callbacks.
+Forwarding starts ordinary publication. Hide and Transport use the
+same owned admission as other answer kernels. Joining admits the frozen
+pair cursor when its count is positive. A rejected callback preserves
+the queue changes already made before it, and a rejected native seal
+keeps the allocation frontier in place.
 `RuntimeJoinService.service_pair_spec` checks the live pair dispatch.
 It reads both retained operands from the captured source tables, decreases
 the pair debt once, submits those operands to the matcher, and enqueues

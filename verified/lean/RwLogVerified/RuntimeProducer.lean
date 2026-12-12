@@ -73,6 +73,44 @@ theorem admit_spec {T Queue : Type} (native : queue.Fifo Queue (queue.Ticketed T
             step with RuntimeComponent.note_row_work_spec active table.mark as ⟨marked, changed⟩
             exact ⟨effect.1, effect.2, sealed, ⟨owed, by rw [sealed], increase.2.1⟩, congrArg some changed⟩
 
+private theorem start_owned_spec {Work Queue : Type}
+    (native : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (laws : RuntimeQueue.FifoAt native view) (work : Work) (owner : Option producer.Producer)
+    (outstanding : Usize) (storage : Queue) (probe : Option completion.ComponentProbe) (ticket : U64) :
+    producer.start_owned native work owner outstanding storage probe ticket
+      ⦃ (result, nextOwner, debt, after, nextProbe, next) =>
+        match result with
+        | .Err _ => nextOwner = owner ∧ debt = outstanding ∧ view after = view storage ∧ nextProbe = probe ∧ next = ticket
+        | .Ok () => owner.isSome ∧ debt.val = outstanding.val + 1 ∧
+          AdmissionAt (view storage) ticket work owner probe (.Ok ()) (view after) nextProbe next nextOwner ⦄ := by
+  unfold producer.start_owned
+  simp only [lift, Std.bind_ok]
+  have increase := Usize.checked_add_bv_spec outstanding 1#usize
+  cases increased : outstanding.checked_add 1#usize with
+  | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | some count =>
+    rw [increased] at increase
+    cases owner with
+    | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, rfl⟩
+    | some old =>
+      step with admit_spec native view laws storage probe ticket
+        work (some old) as
+        ⟨result, after, nextProbe, next, returned, admitted⟩
+      cases result with
+      | Err error =>
+        have framed : view after = view storage ∧ nextProbe = probe ∧ next = ticket ∧ returned = some old := by
+          cases error <;> exact ⟨admitted.1, admitted.2.1, admitted.2.2.1, admitted.2.2.2.1⟩
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from, bind_tc_ok, framed.2.2.2, WP.spec_ok]
+        exact ⟨rfl, rfl, framed.1, framed.2.1, framed.2.2.1⟩
+      | Ok done =>
+        cases done
+        obtain ⟨owed, actual, _⟩ := admitted.2.2.2.1
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, actual, WP.spec_ok]
+        rw [actual] at admitted
+        exact ⟨rfl, increase.2.1, admitted⟩
+
 /-- Publication admission keeps the original payload and assigns the
 allocated ticket as its identity. The row charge and queue update occur
 together, and failure leaves the scheduler state intact. -/
@@ -89,34 +127,40 @@ theorem start_publication_spec {Job Row Reduce Key Queue : Type}
           debt = { outstanding with publications := debt.publications } ∧
           debt.publications.val = outstanding.publications.val + 1 ∧
           AdmissionAt (view storage) ticket (.Publish target ⟨ticket, row, 0#usize, .Width⟩)
-            owner probe (.Ok ()) (view after) nextProbe next nextOwner ⦄ := by
+            owner probe (.Ok ()) (view after) nextProbe next nextOwner ∧ owner.isSome ⦄ := by
   unfold producer.start_publication
-  simp only [lift, Std.bind_ok]
-  have increase := Usize.checked_add_bv_spec outstanding.publications 1#usize
-  cases increased : outstanding.publications.checked_add 1#usize with
-  | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, rfl⟩
-  | some count =>
-    rw [increased] at increase
-    cases owner with
-    | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, rfl⟩
-    | some old =>
-      step with admit_spec native view laws storage probe ticket
-        (.Publish target ⟨ticket, row, 0#usize, .Width⟩) (some old) as
-        ⟨result, after, nextProbe, next, returned, admitted⟩
-      cases result with
-      | Err error =>
-        have framed : view after = view storage ∧ nextProbe = probe ∧ next = ticket ∧ returned = some old := by
-          cases error <;> exact ⟨admitted.1, admitted.2.1, admitted.2.2.1, admitted.2.2.2.1⟩
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from, bind_tc_ok, framed.2.2.2, WP.spec_ok]
-        exact ⟨rfl, rfl, framed.1, framed.2.1, framed.2.2.1⟩
-      | Ok done =>
-        cases done
-        obtain ⟨work, actual, _⟩ := admitted.2.2.2.1
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, actual, WP.spec_ok]
-        rw [actual] at admitted
-        exact ⟨rfl, increase.2.1, admitted⟩
+  step with start_owned_spec native view laws (.Publish target ⟨ticket, row, 0#usize, .Width⟩)
+    owner outstanding.publications storage probe ticket as ⟨result, nextOwner, debt, after, nextProbe, next, admitted⟩
+  cases result with
+  | Err _ => exact ⟨admitted.1, by rw [admitted.2.1], admitted.2.2⟩
+  | Ok done =>
+    cases done
+    exact ⟨admitted.2.1, admitted.2.2, admitted.1⟩
+
+/-- A started native answer job keeps its exact payload and key flag.
+Failure preserves the owner, debt and agenda. -/
+theorem start_kernel_spec {Job Publish Reduce Key Queue : Type}
+    (native : queue.Fifo Queue (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (view : Queue → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (laws : RuntimeQueue.FifoAt native view) (target : Usize) (job : Job) (enforce : Bool)
+    (owner : Option producer.Producer) (outstanding : Outstanding) (storage : Queue)
+    (probe : Option completion.ComponentProbe) (ticket : U64) :
+    producer.start_kernel native target job enforce owner outstanding storage probe ticket
+      ⦃ (result, nextOwner, debt, after, nextProbe, next) =>
+        match result with
+        | .Err _ => nextOwner = owner ∧ debt = outstanding ∧ view after = view storage ∧ nextProbe = probe ∧ next = ticket
+        | .Ok () =>
+          debt = { outstanding with kernels := debt.kernels } ∧ debt.kernels.val = outstanding.kernels.val + 1 ∧
+          AdmissionAt (view storage) ticket (.Kernel target ticket job enforce)
+            owner probe (.Ok ()) (view after) nextProbe next nextOwner ∧ owner.isSome ⦄ := by
+  unfold producer.start_kernel
+  step with start_owned_spec native view laws (.Kernel target ticket job enforce)
+    owner outstanding.kernels storage probe ticket as ⟨result, nextOwner, debt, after, nextProbe, next, admitted⟩
+  cases result with
+  | Err _ => exact ⟨admitted.1, by rw [admitted.2.1], admitted.2.2⟩
+  | Ok done =>
+    cases done
+    exact ⟨admitted.2.1, admitted.2.2, admitted.1⟩
 
 /-- A watch on a closed source admits its unowned check on the shared
 agenda. An open source has no immediate notification. -/

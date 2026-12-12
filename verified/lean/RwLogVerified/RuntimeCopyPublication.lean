@@ -223,7 +223,7 @@ theorem CopyReadout.admitted {Job Reduce Key : Type}
     root row (readout.producerAt before root) (readout.debt before) (readout.storage before)
     (readout.probe before) (readout.issued before)
   rw [readout.submitted stored sent] at receipt
-  obtain ⟨_, debt, admitted⟩ := (WP.spec_ok _).mp receipt
+  obtain ⟨_, debt, admitted, _⟩ := (WP.spec_ok _).mp receipt
   refine ⟨debt, admitted.1, ?_⟩
   rw [← readout.alignedQueue before, ← readout.alignedQueue after]
   exact admitted.2.1
