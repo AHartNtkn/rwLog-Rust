@@ -599,8 +599,24 @@ structure machine.Input where
   bodies : alloc.vec.Vec Std.Usize
   root : Std.Usize
 
+/-- [rwlog_certificate::ground::Scope]
+    Source: 'certificate/src/ground.rs', lines 10:0-13:1
+    Visibility: public -/
+structure ground.Scope where
+  input : machine.Input
+  sorts : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef)
+
+/-- [rwlog_certificate::ground::Seed]
+    Source: 'certificate/src/ground.rs', lines 16:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ground.Seed where
+| Unsupported : ground.Seed
+| Empty : ground.Seed
+| Pair : Std.Usize → Std.Usize → ground.Seed
+
 /-- [rwlog_certificate::gate::Status]
-    Source: 'certificate/src/gate.rs', lines 15:0-19:1
+    Source: 'certificate/src/gate.rs', lines 16:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.Status where
@@ -609,7 +625,7 @@ inductive gate.Status where
 | Malformed : gate.Status
 
 /-- [rwlog_certificate::gate::Advance]
-    Source: 'certificate/src/gate.rs', lines 22:0-28:1
+    Source: 'certificate/src/gate.rs', lines 23:0-29:1
     Visibility: public -/
 structure gate.Advance where
   status : gate.Status
@@ -795,7 +811,7 @@ structure machine.Reference where
   phase : machine.Phase
 
 /-- [rwlog_certificate::gate::Query]
-    Source: 'certificate/src/gate.rs', lines 30:0-35:1
+    Source: 'certificate/src/gate.rs', lines 31:0-36:1
     Visibility: public -/
 structure gate.Query where
   reference : machine.Reference
@@ -804,14 +820,22 @@ structure gate.Query where
   status : gate.Status
 
 /-- [rwlog_certificate::gate::PendingStartup]
-    Source: 'certificate/src/gate.rs', lines 38:0-41:1
+    Source: 'certificate/src/gate.rs', lines 39:0-43:1
     Visibility: public -/
 structure gate.PendingStartup where
   query : gate.Query
   encoded : rwlog_sorts.sort_input.Input
+  declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
+
+/-- [rwlog_certificate::gate::AdmittedSource]
+    Source: 'certificate/src/gate.rs', lines 46:0-49:1
+    Visibility: public -/
+structure gate.AdmittedSource where
+  «protected» : gate.Query
+  declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
 
 /-- [rwlog_certificate::gate::SortStartupError]
-    Source: 'certificate/src/gate.rs', lines 43:0-47:1
+    Source: 'certificate/src/gate.rs', lines 60:0-64:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.SortStartupError where
@@ -848,7 +872,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 73:0-82:1
+    Source: 'certificate/src/gate.rs', lines 96:0-105:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -861,7 +885,7 @@ structure gate.SourceClaims where
   exclusions : Slice (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::gate::CheckedStructure]
-    Source: 'certificate/src/gate.rs', lines 85:0-88:1
+    Source: 'certificate/src/gate.rs', lines 108:0-111:1
     Visibility: public -/
 structure gate.CheckedStructure where
   program : rwlog_graph.source.SourceProgram

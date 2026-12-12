@@ -10,20 +10,20 @@ open RwLogVerified.Runtime.Sorts
 
 abbrev InputRow := Usize × sort_input.SortDef
 
-private def spelling (nm : Option Nat → Sym) (id : Usize) : Sym := nm (some id.val)
+def spelling (nm : Option Nat → Sym) (id : Usize) : Sym := nm (some id.val)
 
-private def sourceCase (nm : Option Nat → Sym) (item : NumericCase) :
+def sourceCase (nm : Option Nat → Sym) (item : NumericCase) :
     Sym × List (Option Name) :=
   (spelling nm item.1, item.2.val.map (Option.map (spelling nm)))
 
-private def sourceExcluded (nm : Option Nat → Sym) (item : Usize × Usize) : Sym × Nat :=
+def sourceExcluded (nm : Option Nat → Sym) (item : Usize × Usize) : Sym × Nat :=
   (spelling nm item.1, item.2.val)
 
-private def sourceRest (nm : Option Nat → Sym)
+def sourceRest (nm : Option Nat → Sym)
     (item : alloc.vec.Vec (Usize × Usize) × Option Usize) : List (Sym × Nat) × Option Name :=
   (item.1.val.map (sourceExcluded nm), item.2.map (spelling nm))
 
-private def sourceDeclaration (nm : Option Nat → Sym) (item : InputRow) : Name × SortDef :=
+def sourceDeclaration (nm : Option Nat → Sym) (item : InputRow) : Name × SortDef :=
   (spelling nm item.1, ⟨item.2.cases.val.map (sourceCase nm), item.2.rest.map (sourceRest nm)⟩)
 
 private theorem used_slot {A : Type} {source : Slice A} {index : Usize} {item : A}
@@ -497,7 +497,7 @@ private theorem owned_sort_meaning {symbols : Slice String} {nm : Option Nat →
     intro original encoded related
     exact Prod.ext (names _ _ related.1) (congrArg UScalar.val related.2))
 
-private theorem owned_meaning {program : SourceCertificate.RawProgram} {symbols : Slice String}
+theorem owned_meaning {program : SourceCertificate.RawProgram} {symbols : Slice String}
     {nm : Option Nat → Sym} {owned : NumericDeclarations}
     (names : ∀ (i : Nat) (raw : String), symbols.val[i]? = some raw → nm (some i) = raw)
     (checked : OwnedSortsAt program symbols owned) :

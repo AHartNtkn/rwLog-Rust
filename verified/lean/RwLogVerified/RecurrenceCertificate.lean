@@ -67,7 +67,7 @@ private theorem variable_at {tape : source.SourceTape} {position slot : Usize} {
     term = .Var slot := by
   cases typed <;> simp_all
 
-private theorem application_at {tape : source.SourceTape} {position head tail : Usize} {term : RawTerm}
+theorem application_at {tape : source.SourceTape} {position head tail : Usize} {term : RawTerm}
     (typed : TermAt tape.symbols tape.terms position term)
     (read : tape.terms.val[position.val]? = some (2#u8, head, tail)) :
     ∃ f a, term = .App f a ∧ TermAt tape.symbols tape.terms head f ∧ TermAt tape.symbols tape.terms tail a := by

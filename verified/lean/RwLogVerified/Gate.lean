@@ -565,9 +565,9 @@ theorem pending_source {Reader : Type}
     {work left : Usize} {pending : gate.PendingStartup}
     (run : gate.Query.start_with_names view reader structureAt input claims work =
       .ok (.Ok (some pending), left)) :
-    ∃ sorts, gate.Query.checked_source view reader structureAt.program structureAt.query input claims =
-      .ok (some (pending.query, sorts)) ∧
-      sort_input.encode sorts.deref claims.symbols.len work = .ok (.Ok pending.encoded, left) := by
+    gate.Query.checked_source view reader structureAt.program structureAt.query input claims =
+      .ok (some (pending.query, pending.declarations)) ∧
+      sort_input.encode pending.declarations.deref claims.symbols.len work = .ok (.Ok pending.encoded, left) := by
   unfold gate.Query.start_with_names at run
   dsimp only at run
   obtain ⟨source, checkedAt, remaining⟩ := returnedBind run
@@ -581,14 +581,14 @@ theorem pending_source {Reader : Type}
     | Ok body =>
       obtain ⟨exactPending, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
       obtain rfl := Option.some.inj (core.result.Result.Ok.inj exactPending)
-      exact ⟨sorts, checkedAt, encodedAt⟩
+      exact ⟨checkedAt, encodedAt⟩
 
 /-- Finishing releases the original protected query only when its own
 encoded declarations have passed the exact checker or are empty. -/
 theorem finish_sorts {pending : gate.PendingStartup}
-    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.Query}
+    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
     (run : pending.finish witness = .ok (.Ok started)) :
-    started = pending.query ∧
+    started.protected = pending.query ∧ started.declarations = pending.declarations ∧
       (pending.encoded.declarations.val = [] ∨ ∃ certificate limits,
         witness = some (certificate, limits) ∧
         sort_wellformed.check_prepared pending.encoded.declarations.deref certificate limits =
@@ -598,7 +598,9 @@ theorem finish_sorts {pending : gate.PendingStartup}
   split at run
   · rename_i empty
     simp at run
-    exact ⟨run.symm, .inl (List.length_eq_zero_iff.mp (of_decide_eq_true empty))⟩
+    exact ⟨congrArg gate.AdmittedSource.protected run.symm,
+      congrArg gate.AdmittedSource.declarations run.symm,
+      .inl (List.length_eq_zero_iff.mp (of_decide_eq_true empty))⟩
   · cases witness with
     | none => simp at run
     | some both =>
@@ -611,7 +613,9 @@ theorem finish_sorts {pending : gate.PendingStartup}
         | false => simp at returned
         | true =>
           simp at returned
-          exact ⟨returned.symm, .inr ⟨certificate, limits, rfl, checkedAt⟩⟩
+          exact ⟨congrArg gate.AdmittedSource.protected returned.symm,
+            congrArg gate.AdmittedSource.declarations returned.symm,
+            .inr ⟨certificate, limits, rfl, checkedAt⟩⟩
 
 /-- Successful native structural checking, source preparation, and release
 establish well-formedness and identify the exact source of the live query. -/
@@ -623,20 +627,22 @@ theorem startup_checked_well_formed {Reader : Type}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {structureAt : gate.CheckedStructure} {input : machine.Input} {claims : gate.SourceClaims}
     {work left : Usize} {pending : gate.PendingStartup}
-    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.Query}
+    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
     (structureRun : gate.check_structure index program query before = .ok (.Ok structureAt, after))
     (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
       .ok (.Ok (some pending), left))
     (finished : pending.finish witness = .ok (.Ok started)) :
     (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) ∧
-      ∃ sorts, gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts)) := by
+      gate.Query.checked_source view reader program query input claims =
+        .ok (some (started.protected, started.declarations)) := by
   obtain ⟨programAt, queryAt, acceptedStructure⟩ := checked_structure_source structureRun
-  obtain ⟨sorts, sourceRun, encoded⟩ := pending_source pendingRun
-  obtain ⟨released, acceptedSorts⟩ := finish_sorts finished
-  rw [programAt, queryAt, ← released] at sourceRun
-  refine ⟨startup_well_formed bytesAt acceptedStructure sourceRun ?_, sorts, sourceRun⟩
+  obtain ⟨sourceRun, encoded⟩ := pending_source pendingRun
+  obtain ⟨released, declarations, acceptedSorts⟩ := finish_sorts finished
+  rw [programAt, queryAt, ← released, ← declarations] at sourceRun
+  refine ⟨startup_well_formed bytesAt acceptedStructure sourceRun ?_, sourceRun⟩
   have sourceAt := (start_source bytesAt sourceRun).1
   have owned := start_sorts bytesAt sourceRun
+  rw [← declarations] at encoded
   rcases acceptedSorts with empty | ⟨certificate, limits, _, checked⟩
   · obtain ⟨nm, _, names⟩ := sourceAt.name_decoding
     have exactSorts := SortEncode.encode_source_sorts names owned encoded

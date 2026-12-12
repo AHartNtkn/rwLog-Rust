@@ -1,7 +1,7 @@
 //! Closure certificates for tabled demands over ground symbol pairs.
 
-use crate::machine::Input;
-use crate::source::{Instruction, SYMBOL};
+use crate::ground::{self, Scope, Seed};
+use crate::source::Instruction;
 
 pub type Pair = (usize, usize);
 
@@ -31,35 +31,8 @@ pub struct TableClaim {
     pub demands: Vec<Option<Vec<Row>>>,
 }
 
-fn symbol(input: &Input, term: usize) -> Option<usize> {
-    match input.terms.get(term) {
-        Some(&(tag, id, tail)) if tag == SYMBOL && tail == 0 => Some(id),
-        _ => None,
-    }
-}
-
-pub fn seed(input: &Input, demand: usize) -> Option<Pair> {
-    let Some(&Instruction::Span {
-        left,
-        right,
-        guards,
-    }) = input.instructions.get(demand)
-    else {
-        return None;
-    };
-    if guards.first != guards.end || guards.end > input.guards.len() {
-        return None;
-    }
-    let Some(left) = symbol(input, left) else {
-        return None;
-    };
-    let Some(right) = symbol(input, right) else {
-        return None;
-    };
-    Some((left, right))
-}
-
-pub fn dependencies(input: &Input, demand: usize) -> Option<(Option<usize>, Option<usize>)> {
+pub fn dependencies(scope: Scope<'_>, demand: usize) -> Option<(Option<usize>, Option<usize>)> {
+    let input = scope.input;
     match input.instructions.get(demand) {
         Some(&Instruction::Or { left, right })
         | Some(&Instruction::And { left, right })
@@ -70,13 +43,10 @@ pub fn dependencies(input: &Input, demand: usize) -> Option<(Option<usize>, Opti
             None => None,
         },
         Some(Instruction::Zero) => Some((None, None)),
-        Some(Instruction::Span { .. }) => {
-            if seed(input, demand).is_some() {
-                Some((None, None))
-            } else {
-                None
-            }
-        }
+        Some(Instruction::Span { .. }) => match ground::seed(scope, demand) {
+            Seed::Unsupported => None,
+            Seed::Empty | Seed::Pair(_, _) => Some((None, None)),
+        },
         None => None,
     }
 }
@@ -95,14 +65,15 @@ fn earlier(facts: &[Fact], index: usize, premise: usize) -> Option<Fact> {
     }
 }
 
-fn derived(input: &Input, facts: &[Fact], index: usize, fact: Fact) -> bool {
+fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
+    let input = scope.input;
     let Some(&instruction) = input.instructions.get(fact.demand) else {
         return false;
     };
     match fact.reason {
-        Reason::Leaf => match seed(input, fact.demand) {
-            Some(pair) => equal(fact.pair, pair),
-            None => false,
+        Reason::Leaf => match ground::seed(scope, fact.demand) {
+            Seed::Pair(a, b) => equal(fact.pair, (a, b)),
+            _ => false,
         },
         Reason::One(premise) => {
             let Some(premise) = earlier(facts, index, premise) else {
@@ -255,15 +226,17 @@ pub(crate) fn rows(snapshot: &TableClaim, demand: usize) -> Option<&[Row]> {
     }
 }
 
-fn closed(input: &Input, snapshot: &TableClaim, demand: usize, output: &[Row]) -> bool {
+fn closed(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, output: &[Row]) -> bool {
+    let input = scope.input;
     let Some(&instruction) = input.instructions.get(demand) else {
         return false;
     };
     match instruction {
         Instruction::Zero => true,
-        Instruction::Span { .. } => match seed(input, demand) {
-            Some(pair) => contains(output, pair),
-            None => false,
+        Instruction::Span { .. } => match ground::seed(scope, demand) {
+            Seed::Pair(a, b) => contains(output, (a, b)),
+            Seed::Empty => true,
+            Seed::Unsupported => false,
         },
         Instruction::Conv { body } => match rows(snapshot, body) {
             Some(body) => copy_covers(output, body, true),
@@ -305,10 +278,10 @@ fn closed(input: &Input, snapshot: &TableClaim, demand: usize, output: &[Row]) -
     }
 }
 
-fn facts_valid(input: &Input, facts: &[Fact]) -> bool {
+fn facts_valid(scope: Scope<'_>, facts: &[Fact]) -> bool {
     let mut i = 0;
     while i < facts.len() {
-        if !derived(input, facts, i, facts[i]) {
+        if !derived(scope, facts, i, facts[i]) {
             return false;
         }
         i += 1;
@@ -329,11 +302,11 @@ fn all_rows_valid(snapshot: &TableClaim) -> bool {
     true
 }
 
-fn all_closed(input: &Input, snapshot: &TableClaim) -> bool {
+fn all_closed(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
     let mut i = 0;
     while i < snapshot.demands.len() {
         if let Some(output) = rows(snapshot, i) {
-            if !closed(input, snapshot, i, output) {
+            if !closed(scope, snapshot, i, output) {
                 return false;
             }
         }
@@ -342,11 +315,11 @@ fn all_closed(input: &Input, snapshot: &TableClaim) -> bool {
     true
 }
 
-pub(crate) fn check(input: &Input, snapshot: &TableClaim) -> bool {
-    snapshot.demands.len() == input.instructions.len()
-        && facts_valid(input, &snapshot.facts)
+pub(crate) fn check(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
+    snapshot.demands.len() == scope.input.instructions.len()
+        && facts_valid(scope, &snapshot.facts)
         && all_rows_valid(snapshot)
-        && all_closed(input, snapshot)
+        && all_closed(scope, snapshot)
 }
 
 pub(crate) fn row_at(snapshot: &TableClaim, demand: usize, index: usize) -> Option<Pair> {

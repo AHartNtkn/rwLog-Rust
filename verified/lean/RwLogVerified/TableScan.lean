@@ -549,13 +549,14 @@ theorem valid_rows {rows : Slice table.Row} {demand : Usize} {facts : Slice tabl
   have accepted := rows_valid_suffix (index := 0#usize) (last := none) accepted
   simpa [ValidSuffix] using accepted
 
-private theorem accepted_facts {input : machine.Input} {facts : Slice table.Fact}
-    (accepted : table.facts_valid input facts = .ok true) :
-    ∀ i : Usize, ∀ fact, facts.val[i.val]? = some fact → table.derived input facts i fact = .ok true := by
+private theorem accepted_facts {scope : ground.Scope} {facts : Slice table.Fact}
+    (accepted : table.facts_valid scope facts = .ok true) :
+    ∀ i : Usize, ∀ fact, facts.val[i.val]? = some fact → table.derived scope facts i fact = .ok true := by
+  rcases scope with ⟨input, sorts⟩
   unfold table.facts_valid table.facts_valid_loop at accepted
-  let good := fun i : Usize => ∀ fact, facts.val[i.val]? = some fact → table.derived input facts i fact = .ok true
+  let good := fun i : Usize => ∀ fact, facts.val[i.val]? = some fact → table.derived ⟨input, sorts⟩ facts i fact = .ok true
   have scan := scan_accepts (length := facts.val.length) (good := good) (start := 0#usize)
-    (body := table.facts_valid_loop.body input facts) ?_ accepted
+    (body := table.facts_valid_loop.body input sorts facts) ?_ accepted
   · intro i fact recorded
     exact scan i (Nat.zero_le _) (List.getElem?_eq_some_iff.mp recorded).choose fact recorded
   · intro i result ran
@@ -622,13 +623,14 @@ private theorem checked_rows {snapshot : table.TableClaim}
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
-private theorem checked_closure {input : machine.Input} {snapshot : table.TableClaim}
-    (accepted : table.all_closed input snapshot = .ok true) :
-    ∀ demand rows, selected snapshot demand = some rows → table.closed input snapshot demand rows = .ok true := by
+private theorem checked_closure {scope : ground.Scope} {snapshot : table.TableClaim}
+    (accepted : table.all_closed scope snapshot = .ok true) :
+    ∀ demand rows, selected snapshot demand = some rows → table.closed scope snapshot demand rows = .ok true := by
+  rcases scope with ⟨input, sorts⟩
   unfold table.all_closed table.all_closed_loop at accepted
-  let good := fun i : Usize => ∀ rows, selected snapshot i = some rows → table.closed input snapshot i rows = .ok true
+  let good := fun i : Usize => ∀ rows, selected snapshot i = some rows → table.closed ⟨input, sorts⟩ snapshot i rows = .ok true
   have scan := scan_accepts (length := snapshot.demands.val.length) (good := good) (start := 0#usize)
-    (body := table.all_closed_loop.body input snapshot) ?_ accepted
+    (body := table.all_closed_loop.body input sorts snapshot) ?_ accepted
   · intro i rows found
     exact scan i (Nat.zero_le _) (selected_inside found) rows found
   · intro i result ran
@@ -661,16 +663,16 @@ private theorem checked_closure {input : machine.Input} {snapshot : table.TableC
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
-structure Accepted (input : machine.Input) (snapshot : table.TableClaim) : Prop where
+structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
   facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →
-    table.derived input snapshot.facts.deref i fact = .ok true
+    table.derived scope snapshot.facts.deref i fact = .ok true
   rows : ∀ demand body, selected snapshot demand = some body →
     Sorted body.val ∧ ∀ row ∈ body.val, RowProof snapshot.facts.val demand row
   closure : ∀ demand body, selected snapshot demand = some body →
-    table.closed input snapshot demand body = .ok true
+    table.closed scope snapshot demand body = .ok true
 
-theorem accepted {input : machine.Input} {snapshot : table.TableClaim}
-    (checked : table.check input snapshot = .ok true) : Accepted input snapshot := by
+theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim}
+    (checked : table.check scope snapshot = .ok true) : Accepted scope snapshot := by
   unfold table.check at checked
   dsimp only at checked
   split at checked

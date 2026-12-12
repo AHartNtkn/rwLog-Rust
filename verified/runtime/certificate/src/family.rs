@@ -1,8 +1,8 @@
 //! Exact family circuits over instruction-addressed subdemands.
 
-use crate::machine::Input;
+use crate::ground::{self, Scope, Seed};
 use crate::recurrence::{self, RecurrenceClaim};
-use crate::source::{Instruction, SYMBOL};
+use crate::source::Instruction;
 use crate::table::{self, Pair, TableClaim};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,13 +53,6 @@ fn covers(entries: &[ClaimEntry], index: usize, child: FamilyId, instruction: us
     }
     match entries.get(child.0) {
         Some(entry) => entry.instruction == instruction,
-        None => false,
-    }
-}
-
-fn symbol(input: &Input, id: usize, expected: usize) -> bool {
-    match input.terms.get(id) {
-        Some(&(tag, symbol, tail)) => tag == SYMBOL && symbol == expected && tail == 0,
         None => false,
     }
 }
@@ -167,7 +160,8 @@ pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKey
     }
 }
 
-fn source_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
+fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
+    let input = scope.input;
     let entries = &claim.entries;
     match (entry.node, input.instructions.get(entry.instruction)) {
         (FamilyNode::Table(demand), _) => match &claim.table {
@@ -177,20 +171,12 @@ fn source_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEn
             None => false,
         },
         (FamilyNode::Empty, Some(&Instruction::Zero)) => true,
+        (FamilyNode::Empty, _) => matches!(ground::seed(scope, entry.instruction), Seed::Empty),
         (FamilyNode::Recurrence(claim), _) => recurrence::check(input, entry.instruction, claim),
-        (
-            FamilyNode::Pair { left, right },
-            Some(&Instruction::Span {
-                left: lhs,
-                right: rhs,
-                guards,
-            }),
-        ) => {
-            guards.first == guards.end
-                && guards.end <= input.guards.len()
-                && symbol(input, lhs, left)
-                && symbol(input, rhs, right)
-        }
+        (FamilyNode::Pair { left, right }, _) => match ground::seed(scope, entry.instruction) {
+            Seed::Pair(a, b) => left == a && right == b,
+            _ => false,
+        },
         (
             FamilyNode::Union(left, right),
             Some(&Instruction::Or {
@@ -225,8 +211,8 @@ fn source_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEn
     }
 }
 
-fn entry_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
-    if !source_valid(input, claim, index, entry) {
+fn entry_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: ClaimEntry) -> bool {
+    if !source_valid(scope, claim, index, entry) {
         return false;
     }
     match column_keys(&claim.entries, entry.node) {
@@ -239,30 +225,30 @@ fn entry_valid(input: &Input, claim: &FamilyClaim, index: usize, entry: ClaimEnt
 
 /// Validate a source-sized circuit, using one indexed check per operand.
 /// The proposed storage is retained only after successful checking.
-pub(crate) fn check(input: &Input, claim: &FamilyClaim) -> bool {
+pub(crate) fn check(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
     let tables_valid = match &claim.table {
-        Some(snapshot) => table::check(input, snapshot),
+        Some(snapshot) => table::check(scope, snapshot),
         None => true,
     };
-    tables_valid && circuit_valid(input, claim)
+    tables_valid && circuit_valid(scope, claim)
 }
 
-fn circuit_valid(input: &Input, claim: &FamilyClaim) -> bool {
+fn circuit_valid(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
     let entries = &claim.entries;
-    if entries.len() > input.instructions.len() {
+    if entries.len() > scope.input.instructions.len() {
         return false;
     }
     let mut index = 0;
     let mut last = None;
     while let Some(&entry) = entries.get(index) {
-        if !entry_valid(input, claim, index, entry) {
+        if !entry_valid(scope, claim, index, entry) {
             return false;
         }
         last = Some(entry.instruction);
         index += 1;
     }
     match last {
-        Some(instruction) => instruction == input.root,
+        Some(instruction) => instruction == scope.input.root,
         None => false,
     }
 }

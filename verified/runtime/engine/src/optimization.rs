@@ -2,6 +2,7 @@
 //! every entry against the same instructions before publication.
 
 use rwlog_certificate::family::{column_keys, ClaimEntry, FamilyClaim, FamilyId, FamilyNode};
+use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
@@ -53,7 +54,8 @@ enum Work {
     Assemble(usize, Rule),
 }
 
-pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
+pub(crate) fn propose(scope: Scope<'_>) -> Option<FamilyClaim> {
+    let input = scope.input;
     let mut pending = vec![Work::Demand(input.root)];
     // An occupied entry without a family marks an active dependency. A cyclic
     // component needs a backend certificate before it can close.
@@ -95,7 +97,7 @@ pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
                             input.instructions.len().saturating_mul(128),
                         )
                     });
-                    if !run.solve(input, instruction).ok()? {
+                    if !run.solve(scope, instruction).ok()? {
                         return None;
                     }
                     let node = FamilyNode::Table(instruction);
@@ -117,13 +119,10 @@ pub(crate) fn propose(input: &Input) -> Option<FamilyClaim> {
                 }
                 let node = match expression {
                     Instruction::Zero => FamilyNode::Empty,
-                    Instruction::Span {
-                        left,
-                        right,
-                        guards,
-                    } if guards.first == guards.end => FamilyNode::Pair {
-                        left: symbol(input, left)?,
-                        right: symbol(input, right)?,
+                    Instruction::Span { .. } => match ground::seed(scope, instruction) {
+                        Seed::Pair(left, right) => FamilyNode::Pair { left, right },
+                        Seed::Empty => FamilyNode::Empty,
+                        Seed::Unsupported => return None,
                     },
                     Instruction::Call { definition } => {
                         if let Some(claim) = recurrence(input, definition) {

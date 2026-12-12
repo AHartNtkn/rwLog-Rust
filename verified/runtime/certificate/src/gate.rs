@@ -1,6 +1,7 @@
 //! Owns required service and the public answer prefix.
 
 use crate::answer::SpanReadout;
+use crate::ground::{Declarations, Scope};
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{
@@ -38,6 +39,22 @@ pub struct Query {
 pub struct PendingStartup {
     query: Query,
     encoded: sort_input::Input,
+    declarations: Declarations,
+}
+
+/// A source whose own structure, tape, and declaration order were checked.
+pub struct AdmittedSource {
+    pub(crate) protected: Query,
+    declarations: Declarations,
+}
+
+impl AdmittedSource {
+    pub fn scope(&self) -> Scope<'_> {
+        Scope {
+            input: self.protected.input(),
+            sorts: &self.declarations,
+        }
+    }
 }
 
 pub enum SortStartupError {
@@ -54,15 +71,21 @@ impl PendingStartup {
     pub fn finish(
         self,
         witness: Option<(sort_wellformed::Certificate<'_>, sort_wellformed::Limits)>,
-    ) -> Result<Query, SortStartupError> {
+    ) -> Result<AdmittedSource, SortStartupError> {
         if self.encoded.declarations.is_empty() {
-            return Ok(self.query);
+            return Ok(AdmittedSource {
+                protected: self.query,
+                declarations: self.declarations,
+            });
         }
         let Some((certificate, limits)) = witness else {
             return Err(SortStartupError::MissingCertificate);
         };
         match sort_wellformed::check_prepared(&self.encoded.declarations, certificate, limits) {
-            Ok(true) => Ok(self.query),
+            Ok(true) => Ok(AdmittedSource {
+                protected: self.query,
+                declarations: self.declarations,
+            }),
             Ok(false) => Err(SortStartupError::IllFormed),
             Err(error) => Err(SortStartupError::Certificate(error)),
         }
@@ -217,6 +240,7 @@ impl Query {
             Ok(encoded) => Ok(Some(PendingStartup {
                 query: checked,
                 encoded,
+                declarations: sorts,
             })),
             Err(error) => Err(error),
         }

@@ -68,44 +68,6 @@ private theorem cover_accepted {entries : Slice family.ClaimEntry} {index child 
     | none => simp [read] at checked
     | some entry => exact ⟨earlier, entry, rfl, by simpa [read] using checked⟩
 
-private theorem symbol_accepted {input : machine.Input} {term symbol : Usize}
-    (checked : family.symbol input term symbol = .ok true) :
-    input.terms.val[term.val]? = some (1#u8, symbol, 0#usize) := by
-  simp only [family.symbol, read_vec, bind_ok] at checked
-  cases read : input.terms.val[term.val]? with
-  | none => simp [read] at checked
-  | some actual =>
-    obtain ⟨tag, number, tail⟩ := actual
-    simp only [read] at checked
-    change (if tag = source.SYMBOL then (if number = symbol then
-      ok (decide (tail = 0#usize)) else ok false) else ok false) = ok true at checked
-    split at checked
-    · split at checked
-      · simp_all [source.SYMBOL]
-      · simp at checked
-    · simp at checked
-
-private theorem pair_meaning {input : machine.Input} {tape : source.SourceTape} {span : SourceCertificate.RawSpan}
-    {left right fromId toId : Usize} {window : source.Window} {spell : Nat → Sym}
-    (typed : SpanAt tape span left right window) (empty : window.first = window.end)
-    (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (fromCheck : family.symbol input left fromId = .ok true)
-    (toCheck : family.symbol input right toId = .ok true) (M : Interp) :
-    (sourceSpan span).denAt M = {(.sym (spell fromId.val), .sym (spell toId.val))} := by
-  obtain ⟨fromText, head, fromRead⟩ :=
-    RecurrenceCertificate.symbol_at typed.lhs (terms.symm ▸ symbol_accepted fromCheck)
-  obtain ⟨toText, tail, toRead⟩ :=
-    RecurrenceCertificate.symbol_at typed.rhs (terms.symm ▸ symbol_accepted toCheck)
-  have emptySpan := RecurrenceCertificate.empty_guards typed empty
-  ext point
-  rcases point with ⟨l, r⟩
-  simp only [sourceSpan, head, tail, emptySpan, List.map_nil, Span.denAt,
-    SourceCertificate.rawPattern, Set.mem_ofPred_eq, Term.bind, List.not_mem_nil,
-    false_implies, implies_true, and_true, Set.mem_singleton_iff,
-    Prod.mk.injEq, names fromRead, names toRead]
-  exact ⟨fun ⟨_, equal⟩ => equal, fun equal => ⟨fun _ => .sym fromText, equal⟩⟩
-
 private def commonKey (left right : Option Usize) : Option Usize :=
   if left = right then left else none
 
@@ -202,10 +164,10 @@ private theorem keys_accepted {entries : Slice family.ClaimEntry} {node : family
             exact .join l r (.inr second)
           · simp [family.column_keys, read_slice, l, r, same_key, bound, second] at checked
 
-private theorem entry_receipts {input : machine.Input} {claim : family.FamilyClaim}
+private theorem entry_receipts {scope : ground.Scope} {claim : family.FamilyClaim}
     {index : Usize} {entry : family.ClaimEntry}
-    (validated : family.entry_valid input claim index entry = .ok true) :
-    family.source_valid input claim index entry = .ok true ∧
+    (validated : family.entry_valid scope claim index entry = .ok true) :
+    family.source_valid scope claim index entry = .ok true ∧
       NodeKeys claim.entries.deref entry.node entry.keys := by
   unfold family.entry_valid at validated
   obtain ⟨accepted, source, checked⟩ := returnedBind validated
@@ -334,24 +296,23 @@ private def AgreeBefore (tape : source.SourceTape) (raw : RawProgram) (spell : N
   ∀ {prior entry expr}, prior < index → entries.val[prior]? = some entry →
     ExprAt tape entry.instruction expr → pairs spell snapshot entries.val prior = (sourceProgram raw).pairs (sourceRel expr)
 
-private theorem entry_exact {input : machine.Input} {tape : source.SourceTape}
+private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query expr : RawExpr} {spell : Nat → Sym}
     {entries : Slice family.ClaimEntry} {claim : family.FamilyClaim} {index : Usize} {node : family.FamilyNode}
     {instruction : Usize} {keys : family.ColumnKeys}
     (sourceAt : SourceAt raw query tape)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (distinct : Function.Injective spell) (entriesAt : claim.entries.deref = entries)
-    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (entriesAt : claim.entries.deref = entries)
+    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true)
     (found : entries.val[index.val]? = some ⟨instruction, node, keys⟩)
     (typed : ExprAt tape instruction expr)
-    (checked : family.source_valid input claim index ⟨instruction, node, keys⟩ = .ok true)
+    (checked : family.source_valid scope claim index ⟨instruction, node, keys⟩ = .ok true)
     (metadata : NodeKeys entries node keys) (known : KeyedBefore spell claim.table entries index.val)
     (prior : AgreeBefore tape raw spell claim.table entries index.val) :
     pairs spell claim.table entries.val index.val = (sourceProgram raw).pairs (sourceRel expr) := by
   rw [pairs, found]
-  simp only [family.source_valid, read_vec, bind_ok, entriesAt, ← expressions] at checked
+  simp only [family.source_valid, read_vec, bind_ok, entriesAt, ← groundAt.expressions] at checked
   have child {id goal : Usize} {body : RawExpr} (atGoal : ExprAt tape goal body)
       (accepted : family.covers entries index id goal = .ok true) :
       id.val < index.val ∧ pairs spell claim.table entries.val id.val = (sourceProgram raw).pairs (sourceRel body) := by
@@ -359,25 +320,28 @@ private theorem entry_exact {input : machine.Input} {tape : source.SourceTape}
     exact ⟨before, prior before read (target ▸ atGoal)⟩
   cases node with
   | Empty =>
-    cases typed <;> simp_all [sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
+    by_cases isZero : expr = .Zero
+    · simp [isZero, sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt]
+    · have pruned : ground.seed scope instruction = .ok .Empty := by
+        cases typed <;> simp_all
+        all_goals
+          obtain ⟨candidate, tested, verified⟩ := returnedBind checked
+          cases candidate <;> simp_all
+      exact (GroundCertificate.empty_meaning groundAt typed pruned _).symm
   | Pair fromId toId =>
-    cases typed with
-    | span record shape =>
-      simp only [record] at checked
-      split at checked
-      · rename_i empty
-        split at checked
-        · obtain ⟨first, fromCheck, toCheck⟩ := returnedBind checked
-          cases first
-          · simp at toCheck
-          · exact (pair_meaning shape empty terms names fromCheck (by simpa using toCheck) _).symm
-        · simp at checked
-      · simp at checked
-    | _ => simp_all
+    obtain ⟨candidate, tested, verified⟩ := returnedBind checked
+    cases candidate with
+    | Unsupported | Empty => simp at verified
+    | Pair a b =>
+      by_cases first : fromId = a
+      · have second : toId = b := by simpa [first] using verified
+        subst a; subst b
+        exact (GroundCertificate.pair_meaning groundAt typed tested _).symm
+      · simp [first] at verified
   | Recurrence claim =>
-    have matched := RecurrenceCertificate.check_accepted expressions bodies terms checked
+    have matched := RecurrenceCertificate.check_accepted groundAt.expressions bodies groundAt.terms checked
     obtain ⟨zero, successor, z, s, same⟩ := matched.exact_pairs_at sourceAt typed
-    simpa [recurrencePairs, names z, names s] using same.symm
+    simpa [recurrencePairs, groundAt.spells _ _ z, groundAt.spells _ _ s] using same.symm
   | Table address =>
     cases kept : claim.table with
     | none => simp [kept] at checked
@@ -388,7 +352,7 @@ private theorem entry_exact {input : machine.Input} {tape : source.SourceTape}
         subst address
         rw [TableScan.rows_eval, bind_ok] at checked
         have present : (TableScan.selected selectedTable instruction).isSome := by simpa using checked
-        exact TableCertificate.exact_pairs sourceAt expressions bodies terms names distinct typed
+        exact TableCertificate.exact_pairs sourceAt groundAt bodies typed
           (tableAt selectedTable kept) present
       · simp at checked
   | Union left right =>
@@ -455,19 +419,18 @@ private def LastEntry (entries : Slice family.ClaimEntry) (index : Nat) (last : 
   (index = 0 ∧ last = none) ∨
     ∃ prev entry, prev + 1 = index ∧ entries.val[prev]? = some entry ∧ last = some entry.instruction
 
-private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
+private theorem checked_loop {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym}
     (sourceAt : SourceAt raw query tape)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (distinct : Function.Injective spell) (root : input.root = tape.root) (claim : family.FamilyClaim)
-    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true) (index : Usize)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (root : scope.input.root = tape.root) (claim : family.FamilyClaim)
+    (tableAt : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true) (index : Usize)
     (last : Option Usize) (inside : index.val ≤ claim.entries.val.length)
     (prior : AgreeBefore tape raw spell claim.table claim.entries.deref index.val)
     (priorKeys : KeyedBefore spell claim.table claim.entries.deref index.val) (lastAt : LastEntry claim.entries.deref index.val last)
-    (accepted : family.circuit_valid_loop input.terms input.instructions input.guards input.bodies
-      input.root claim.entries claim.table claim.entries index last = .ok true) :
+    (accepted : family.circuit_valid_loop scope.input.terms scope.input.instructions scope.input.guards scope.input.bodies
+      scope.input.root scope.sorts claim.entries claim.table claim.entries index last = .ok true) :
     ∃ final, final + 1 = claim.entries.val.length ∧
       pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
   generalize remaining : claim.entries.val.length - index.val = rank
@@ -481,7 +444,7 @@ private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
       have atEnd := List.getElem?_eq_none_iff.mp read
       rcases lastAt with ⟨_, rfl⟩ | ⟨prev, entry, next, recorded, rfl⟩
       · simp [read] at accepted
-      · have foundRoot : entry.instruction = input.root := by simpa [read] using accepted
+      · have foundRoot : entry.instruction = scope.input.root := by simpa [read] using accepted
         have exactPairs := prior (by omega : prev < index.val) recorded
           (by rw [foundRoot, root]; exact sourceAt.queryAt)
         rw [Runtime.Term.deref_list] at exactPairs
@@ -522,7 +485,7 @@ private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
             have same := Option.some.inj (atEntry.symm.trans read)
             subst value
             cases entry
-            exact entry_exact sourceAt expressions bodies terms names distinct rfl tableAt
+            exact entry_exact sourceAt groundAt bodies rfl tableAt
               (by rwa [Runtime.Term.deref_list]) typed source metadata priorKeys prior
         have endAt : LastEntry claim.entries.deref cursor.val (some entry.instruction) :=
           .inr ⟨index.val, entry, plusOne.symm, by rwa [Runtime.Term.deref_list], rfl⟩
@@ -532,26 +495,25 @@ private theorem checked_loop {input : machine.Input} {tape : source.SourceTape}
 
 /-- The accepted last node is exact for the actual root. Every compositional
 node obtains its operands from earlier checked subdemands. -/
-theorem check_exact {input : machine.Input} {tape : source.SourceTape}
+theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
     {raw : RawProgram} {query : RawExpr} {spell : Nat → Sym} {claim : family.FamilyClaim}
     (sourceAt : SourceAt raw query tape)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {text}, tape.symbols.val[id.val]? = some text → spell id.val = text)
-    (distinct : Function.Injective spell) (root : input.root = tape.root)
-    (accepted : family.check input claim = .ok true) :
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (root : scope.input.root = tape.root)
+    (accepted : family.check scope claim = .ok true) :
     ∃ final, final + 1 = claim.entries.val.length ∧
       pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
   unfold family.check at accepted
-  have run (valid : ∀ snapshot, claim.table = some snapshot → table.check input snapshot = .ok true)
-      (accepted : family.circuit_valid input claim = .ok true) :
+  have run (valid : ∀ snapshot, claim.table = some snapshot → table.check scope snapshot = .ok true)
+      (accepted : family.circuit_valid scope claim = .ok true) :
       ∃ final, final + 1 = claim.entries.val.length ∧
         pairs spell claim.table claim.entries.val final = (sourceProgram raw).pairs (sourceRel query) := by
     unfold family.circuit_valid at accepted
     dsimp only at accepted
     split at accepted
     · simp at accepted
-    · exact checked_loop sourceAt expressions bodies terms names distinct root claim valid 0#usize none
+    · exact checked_loop sourceAt groundAt bodies root claim valid 0#usize none
         (Nat.zero_le _) (fun h => (Nat.not_lt_zero _ h).elim) (fun h => (Nat.not_lt_zero _ h).elim)
         (.inl ⟨rfl, rfl⟩) accepted
   cases held : claim.table with

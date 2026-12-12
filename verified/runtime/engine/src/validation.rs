@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
 use rwlog_certificate::gate::{
-    check_structure, CheckedStructure, PendingStartup, Query as Protected, SortStartupError,
+    check_structure, AdmittedSource, CheckedStructure, PendingStartup, SortStartupError,
 };
 use rwlog_graph::source_structure::{DefinitionNames, StructureError};
 use rwlog_graph::{Expr, SourceProgram};
@@ -587,7 +587,7 @@ pub(crate) fn validate_sorts(
     pending: PendingStartup,
     budget: ValidationBudget,
     remaining_work: usize,
-) -> Result<Protected, ValidationError> {
+) -> Result<AdmittedSource, ValidationError> {
     let encoded = pending.sorts();
     if encoded.declarations.is_empty() {
         return pending.finish(None).map_err(sort_startup_error);

@@ -276,7 +276,6 @@ pub(crate) fn start(
         bodies,
         root,
     };
-    let proposal = crate::optimization::propose(&input);
     let mut work = budget.max_sort_work;
     let pending = Protected::start(
         structure,
@@ -299,5 +298,6 @@ pub(crate) fn start(
     .map_err(validation::sort_input_error)?
     .ok_or(ValidationError::SourceCertificateRejected)?;
     let checked = validation::validate_sorts(pending, budget, work)?;
+    let proposal = crate::optimization::propose(checked.scope());
     Ok((Query::new(checked, proposal), symbols))
 }

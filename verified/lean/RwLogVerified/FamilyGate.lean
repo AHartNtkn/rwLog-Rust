@@ -93,18 +93,18 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
 
 /-- The source offered by the native compiler is consumed at checked startup.
 A returned family is exactly an offered circuit accepted on the live tape. -/
-theorem created_family {base : gate.Query} {offer : Option family.FamilyClaim} {started : query.Query}
+theorem created_family {base : gate.AdmittedSource} {offer : Option family.FamilyClaim} {started : query.Query}
     (created : query.Query.new base offer = .ok started) :
-    started.protected = base ∧ started.exact = none ∧
+    started.protected = base.protected ∧ started.exact = none ∧
       ∀ claim, started.family = some claim → offer = some claim ∧
-        family.check base.reference.input claim = .ok true := by
+        family.check ⟨base.protected.reference.input, base.declarations.deref⟩ claim = .ok true := by
   unfold query.Query.new at created
   cases offer with
   | none =>
     obtain rfl := Result.ok_injective created
     simp
   | some offered =>
-    simp only [gate.Query.input, machine.Reference.impl.input, bind_ok] at created
+    simp only [gate.AdmittedSource.scope, gate.Query.input, machine.Reference.impl.input, bind_ok] at created
     obtain ⟨accepted, checked, returned⟩ := returnedBind created
     cases accepted with
     | false =>

@@ -1,5 +1,4 @@
-import RwLogVerified.TableScan
-import RwLogVerified.RecurrenceCertificate
+import RwLogVerified.GroundCertificate
 
 /-! A table certificate gives both a positive derivation for each retained
 row and a closed valuation for the demanded graph. -/
@@ -28,60 +27,6 @@ private theorem decode_injective {spell : Nat → Sym} (distinct : Function.Inje
   exact Prod.ext (UScalar.eq_of_val_eq (distinct (Term.sym.inj fields.1)))
     (UScalar.eq_of_val_eq (distinct (Term.sym.inj fields.2)))
 
-private theorem symbol_read {input : machine.Input} {position id : Usize}
-    (checked : table.symbol input position = .ok (some id)) :
-    input.terms.val[position.val]? = some (1#u8, id, 0#usize) := by
-  simp only [table.symbol, read_vec, bind_ok] at checked
-  cases found : input.terms.val[position.val]? with
-  | none => simp [found] at checked
-  | some actual =>
-    obtain ⟨tag, symbol, rest⟩ := actual
-    simp only [found] at checked
-    by_cases tagAt : tag = 1#u8 <;> by_cases empty : rest = 0#usize <;>
-      simp_all [source.SYMBOL]
-
-private theorem seed_meaning {input : machine.Input} {tape : source.SourceTape}
-    {position : Usize} {expr : RawExpr} {pair : Pair} {spell : Nat → Sym}
-    (expressions : tape.expressions.val = input.instructions.val)
-    (terms : tape.terms.val = input.terms.val)
-    (spelling : ∀ {id : Usize} {label}, tape.symbols.val[id.val]? = some label → spell id.val = label)
-    (typed : ExprAt tape position expr) (checked : table.seed input position = .ok (some pair))
-    (M : Interp) (rho : Name → PRel) :
-    denoteAt M rho (sourceRel expr) = {decode spell pair} := by
-  unfold table.seed at checked
-  simp only [read_vec, bind_ok, ← expressions] at checked
-  cases typed with
-  | @span _ span leftPos rightPos window record shape =>
-    simp only [record] at checked
-    by_cases empty : window.first = window.end
-    · by_cases fits : window.end ≤ input.guards.len
-      · simp [empty, show ¬ input.guards.len < window.end by exact not_lt_of_ge fits] at checked
-        obtain ⟨first, leftRead, leftTail⟩ := returnedBind checked
-        cases first with
-        | none => simp at leftTail
-        | some first =>
-          obtain ⟨last, rightRead, rightTail⟩ := returnedBind leftTail
-          cases last with
-          | none => simp at rightTail
-          | some last =>
-            have atPair : (first, last) = pair := by simpa using rightTail
-            subst pair
-            obtain ⟨left, lhs, leftAt⟩ := RecurrenceCertificate.symbol_at shape.lhs
-              (terms.symm ▸ symbol_read leftRead)
-            obtain ⟨right, rhs, rightAt⟩ := RecurrenceCertificate.symbol_at shape.rhs
-              (terms.symm ▸ symbol_read rightRead)
-            have noGuards := RecurrenceCertificate.empty_guards shape empty
-            ext point
-            rcases point with ⟨a, b⟩
-            simp only [sourceRel, denoteAt, sourceSpan, lhs, rhs, noGuards, List.map_nil, Span.denAt,
-              SourceCertificate.rawPattern, Set.mem_ofPred_eq, Term.bind, List.not_mem_nil,
-              false_implies, implies_true, and_true, Set.mem_singleton_iff, decode, Prod.mk.injEq,
-              spelling leftAt, spelling rightAt]
-            exact ⟨fun ⟨_, same⟩ => same, fun same => ⟨fun _ => .sym left, same⟩⟩
-      · simp [empty, show input.guards.len < window.end from lt_of_not_ge fits] at checked
-    · simp [empty] at checked
-  | _ => simp_all
-
 private theorem earlier_read {facts : Slice table.Fact} {index premise : Usize} {fact : table.Fact}
     (accepted : table.earlier facts index premise = .ok (some fact)) :
     premise.val < index.val ∧ facts.val[premise.val]? = some fact := by
@@ -101,11 +46,10 @@ private theorem instruction_at {tape : source.SourceTape} {position : Usize} {ex
   cases typed <;> exact ⟨_, by assumption⟩
 
 private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    {input : machine.Input} {snapshot : table.TableClaim} {spell : Nat → Sym}
-    (sourceAt : SourceAt raw query tape) (verified : Accepted input snapshot)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {label}, tape.symbols.val[id.val]? = some label → spell id.val = label)
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym}
+    (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
     (index : Usize) (fact : table.Fact) (found : snapshot.facts.val[index.val]? = some fact)
     {expr : RawExpr} (typed : ExprAt tape fact.demand expr) :
     decode spell fact.pair ∈ (sourceProgram raw).pairs (sourceRel expr) := by
@@ -121,19 +65,19 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
       rw [Runtime.Term.deref_list] at read
       exact ih premise.val (by omega) premise child read typed rfl
     obtain ⟨instruction, atInstruction⟩ := instruction_at typed
-    simp only [table.derived, read_vec, bind_ok, ← expressions, atInstruction] at checked
+    simp only [table.derived, read_vec, bind_ok, ← groundAt.expressions, atInstruction] at checked
     cases reason : fact.reason with
     | Leaf =>
       rw [reason] at checked
       obtain ⟨candidate, tested, verified⟩ := returnedBind checked
       cases candidate with
-      | none => simp at verified
-      | some pair =>
-        have same : fact.pair = pair := by simpa [equal_eval] using verified
-        have shape := seed_meaning expressions terms names typed tested
-          (sourceProgram raw).sorts.interp ((sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp)
+      | Unsupported | Empty => simp at verified
+      | Pair a b =>
+        have same : fact.pair = (a, b) := by simpa [equal_eval] using verified
+        have shape := GroundCertificate.pair_meaning groundAt typed tested
+          ((sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp)
         change decode spell fact.pair ∈ denoteAt _ _ (sourceRel expr)
-        simp [shape, same]
+        simp [shape, same, decode]
     | One previous =>
       rw [reason] at checked
       obtain ⟨candidate, tested, verified⟩ := returnedBind checked
@@ -178,7 +122,9 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
             rw [ProgramOf.meaningAt_eq, bodyAt, ← same]
             exact inside
           · simp [sameBody] at verified
-        | _ => simp_all
+        | zero record | span record _ | and record _ _ _ _ | seq record _ _ _ _ =>
+          have shape := Option.some.inj (atInstruction.symm.trans record)
+          simp [shape] at verified
     | Both leftId rightId =>
       rw [reason] at checked
       obtain ⟨leftCandidate, checkedLeft, leftOk⟩ := returnedBind checked
@@ -226,7 +172,9 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
                 · simp [middleAt] at rightOk
               · simp at rightOk
             · simp at rightOk
-          | _ => simp_all
+          | zero record | span record _ | or record _ _ _ _ | conv record _ _ | call record _ _ =>
+            have shape := Option.some.inj (atInstruction.symm.trans record)
+            simp [shape] at rightOk
 
 private theorem selected_rows {snapshot : table.TableClaim} {demand : Usize}
     {proceed : Slice table.Row → Result Bool}
@@ -282,12 +230,11 @@ private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : tabl
     point ∈ decodedRows spell rows}
 
 private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    {input : machine.Input} {snapshot : table.TableClaim} {spell : Nat → Sym}
-    (sourceAt : SourceAt raw query tape) (verified : Accepted input snapshot)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {label}, tape.symbols.val[id.val]? = some label → spell id.val = label)
-    (distinct : Function.Injective spell) {demand : Usize} {expr : RawExpr} (typed : ExprAt tape demand expr)
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym}
+    (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    {demand : Usize} {expr : RawExpr} (typed : ExprAt tape demand expr)
     {output : Slice table.Row} (selectedHere : selected snapshot demand = some output) :
     denoteAt (sourceProgram raw).sorts.interp (upper raw tape snapshot spell) (sourceRel expr) ⊆
       decodedRows spell output := by
@@ -296,20 +243,23 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | span instruction shape =>
     have sorted := (verified.rows _ _ selectedHere).1
     have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
     obtain ⟨candidate, tested, rest⟩ := returnedBind closed
     cases candidate with
-    | none => simp at rest
-    | some pair =>
-      have same := seed_meaning expressions terms names (.span instruction shape) tested
-        (sourceProgram raw).sorts.interp (upper raw tape snapshot spell)
+    | Unsupported => simp at rest
+    | Empty =>
+      rw [GroundCertificate.empty_meaning groundAt (.span instruction shape) tested]
+      exact Set.empty_subset _
+    | Pair a b =>
+      have same := GroundCertificate.pair_meaning groundAt (.span instruction shape) tested
+        (upper raw tape snapshot spell)
       have member := (TableScan.contains_at sorted rest).mp rfl
       rw [same]
-      exact fun point pointAt => ⟨pair, member, (Set.mem_singleton_iff.mp pointAt).symm⟩
+      exact fun point pointAt => ⟨(a, b), member, (Set.mem_singleton_iff.mp pointAt).symm⟩
   | or instruction _ _ _ _ left right =>
     have sorted := (verified.rows _ _ selectedHere).1
     have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
     obtain ⟨a, aAt, next⟩ := selected_rows closed
     obtain ⟨b, bAt, done⟩ := selected_rows next
     obtain ⟨accepted, copiedLeft, copiedRight⟩ := returnedBind done
@@ -322,28 +272,28 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
   | and instruction _ _ _ _ left right =>
     have sorted := (verified.rows _ _ selectedHere).1
     have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
     obtain ⟨a, aAt, next⟩ := selected_rows closed
     obtain ⟨b, bAt, done⟩ := selected_rows next
     intro point member
     change point ∈ _ ∩ _ at member
     have both := And.intro (left aAt member.1) (right bAt member.2)
     split at done
-    · exact intersected distinct sorted (verified.rows _ _ bAt).1 done both
-    · exact intersected distinct sorted (verified.rows _ _ aAt).1 done ⟨both.2, both.1⟩
+    · exact intersected groundAt.distinct sorted (verified.rows _ _ bAt).1 done both
+    · exact intersected groundAt.distinct sorted (verified.rows _ _ aAt).1 done ⟨both.2, both.1⟩
   | seq instruction _ _ _ _ left right =>
     have sorted := (verified.rows _ _ selectedHere).1
     have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
     obtain ⟨a, aAt, next⟩ := selected_rows closed
     obtain ⟨b, bAt, joinedRows⟩ := selected_rows next
     rintro point ⟨middle, earlier, later⟩
-    exact joined distinct sorted (verified.rows _ _ bAt).1 joinedRows
+    exact joined groundAt.distinct sorted (verified.rows _ _ bAt).1 joinedRows
       ⟨middle, left aAt earlier, right bAt later⟩
   | conv instruction _ _ body =>
     have sorted := (verified.rows _ _ selectedHere).1
     have closed := verified.closure _ _ selectedHere
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction] at closed
     obtain ⟨rows, found, copiedRows⟩ := selected_rows closed
     exact fun point member => reversed sorted copiedRows (body found member)
   | @call demand definition symbol spelling instruction named spelled =>
@@ -351,19 +301,17 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
     have closed := verified.closure _ _ selectedHere
     obtain ⟨body, address, declared, bodyAt, _⟩ :=
       sourceAt.resolve_call (.call instruction named spelled) instruction
-    simp only [table.closed, read_vec, bind_ok, ← expressions, instruction, ← bodies, bodyAt] at closed
+    simp only [table.closed, read_vec, bind_ok, ← groundAt.expressions, instruction, ← bodies, bodyAt] at closed
     obtain ⟨rows, found, copiedRows⟩ := selected_rows closed
     intro point member
     have tableMember := member definition.val body address rows declared bodyAt found
     exact copied sorted copiedRows tableMember
 
 private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    {input : machine.Input} {snapshot : table.TableClaim} {spell : Nat → Sym}
-    (sourceAt : SourceAt raw query tape) (verified : Accepted input snapshot)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {label}, tape.symbols.val[id.val]? = some label → spell id.val = label)
-    (distinct : Function.Injective spell) :
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym}
+    (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val) :
     (sourceProgram raw).stepAt (sourceProgram raw).sorts.interp (upper raw tape snapshot spell) ≤
       upper raw tape snapshot spell := by
   intro label point premise j body address rows definition atAddress found
@@ -378,18 +326,17 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
     simp [ProgramOf.body, lookup_member unique member]
   change point ∈ denoteAt _ _ ((sourceProgram raw).body label) at premise
   rw [readsBody] at premise
-  exact covers_source sourceAt verified expressions bodies terms names distinct typed found premise
+  exact covers_source sourceAt verified groundAt bodies typed found premise
 
 /-- Indexed closure checks establish an upper valuation for arbitrary cycles.
 Every row exposed by a table also has a finite, source-checked derivation. -/
 theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
-    {input : machine.Input} {snapshot : table.TableClaim} {spell : Nat → Sym} {demand : Usize}
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {demand : Usize}
     (sourceAt : SourceAt raw query tape)
-    (expressions : tape.expressions.val = input.instructions.val)
-    (bodies : tape.bodies.val = input.bodies.val) (terms : tape.terms.val = input.terms.val)
-    (names : ∀ {id : Usize} {label}, tape.symbols.val[id.val]? = some label → spell id.val = label)
-    (distinct : Function.Injective spell) (typed : ExprAt tape demand expr)
-    (accepted : table.check input snapshot = .ok true) (present : (selected snapshot demand).isSome) :
+    (groundAt : GroundCertificate.ScopeAt tape scope spell (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (typed : ExprAt tape demand expr)
+    (accepted : table.check scope snapshot = .ok true) (present : (selected snapshot demand).isSome) :
     pairs spell snapshot demand = (sourceProgram raw).pairs (sourceRel expr) := by
   have verified := TableScan.accepted accepted
   cases found : selected snapshot demand with
@@ -399,12 +346,12 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     apply Set.Subset.antisymm
     · rintro point ⟨pair, ⟨row, member, rfl⟩, rfl⟩
       obtain ⟨fact, placed, atDemand, same⟩ := (verified.rows _ _ found).2 row member
-      exact same ▸ fact_sound sourceAt verified expressions bodies terms names row.fact fact placed
+      exact same ▸ fact_sound sourceAt verified groundAt bodies row.fact fact placed
         (atDemand.symm ▸ typed)
-    · have model := upper_closed sourceAt verified expressions bodies terms names distinct
+    · have model := upper_closed sourceAt verified groundAt bodies
       have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot spell :=
         OrderHom.lfp_le _ model
       exact (denoteAt_mono _ below _).trans
-        (covers_source sourceAt verified expressions bodies terms names distinct typed found)
+        (covers_source sourceAt verified groundAt bodies typed found)
 
 end RwLogVerified.TableCertificate

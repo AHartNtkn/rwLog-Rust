@@ -104,7 +104,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {raw : SourceCertificate.RawProgram} {root : SourceCertificate.RawExpr} {input : machine.Input}
-    {claims : gate.SourceClaims} {base : gate.Query}
+    {claims : gate.SourceClaims} {base : gate.AdmittedSource}
     {structureAt : gate.CheckedStructure} {pending : gate.PendingStartup}
     {work left : Usize}
     {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.Certificate ×
@@ -116,22 +116,36 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
       .ok (.Ok (some pending), left))
     (finished : pending.finish witness = .ok (.Ok base))
     (created : query.Query.new base offer = .ok started) :
-    ∃ spell, (DirectReference.GateRoom base →
+    ∃ spell, (DirectReference.GateRoom base.protected →
       PublicContract (DirectReference.sourceProgram raw) (SourceCertificate.sourceRel root) Run
         (observedPairs spell (DirectReference.sourceProgram raw).sorts.interp)
         (fun state => state.status = .ok .Complete) started) := by
   obtain ⟨spell, checked, contract⟩ :=
     DirectReference.checked_public_contract bytesAt structureRun pendingRun finished
-  have formed := (Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished).1
+  obtain ⟨formed, sourceRun⟩ := Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
   obtain ⟨atBase, unpublished, admitted⟩ := created_family created
   refine ⟨spell, fun room => compose_contract _ _ spell formed started unpublished (atBase ▸ checked.pending)
     (atBase ▸ checked.empty) (atBase ▸ contract room) ?_⟩
   intro claim offered
   have approved := (admitted claim offered).2
-  have terms : (Gate.inputTape input claims).terms.val = base.reference.input.terms.val := by
+  have terms : (Gate.inputTape input claims).terms.val = base.protected.reference.input.terms.val := by
     rw [← Runtime.Term.deref_list, checked.input.terms]
+  let scope : ground.Scope := ⟨base.protected.reference.input, base.declarations.deref⟩
+  have sortsAt : scope.sorts.val.map
+      (SortEncode.sourceDeclaration (GroundCertificate.decodeName spell)) =
+        (DirectReference.sourceProgram raw).sorts := by
+    change base.declarations.deref.val.map _ = SortEncode.typedSorts raw
+    rw [Runtime.Term.deref_list]
+    refine SortEncode.owned_meaning ?_ (Gate.start_sorts bytesAt sourceRun)
+    intro i label found
+    have below := (List.getElem?_eq_some_iff.mp found).choose
+    let id : Usize := .ofNatCore i (by have bound := claims.symbols.len.hmax; scalar_tac)
+    exact checked.input.spells id label found
+  have groundAt : GroundCertificate.ScopeAt (Gate.inputTape input claims) scope spell
+      (DirectReference.sourceProgram raw).sorts :=
+    ⟨checked.input.instructions.symm, terms, checked.input.guards.symm, checked.input.spells, checked.distinct, sortsAt⟩
   obtain ⟨final, last, exactPairs⟩ := FamilyCertificate.check_exact checked.accepted
-    checked.input.instructions.symm checked.bodies.symm terms (checked.input.spells _ _) checked.distinct checked.root approved
+    groundAt checked.bodies.symm checked.root approved
   exact ⟨final, last, exactPairs⟩
 
 end RwLogVerified.FamilyGate

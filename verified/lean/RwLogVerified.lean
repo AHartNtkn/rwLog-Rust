@@ -125,6 +125,12 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.TableCertificate.exact_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TableCertificate.exact_pairs
 
+/-- info: 'RwLogVerified.GroundCertificate.pair_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.pair_meaning
+
+/-- info: 'RwLogVerified.GroundCertificate.empty_meaning' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GroundCertificate.empty_meaning
+
 /-- info: 'RwLogVerified.TableScan.contains_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.TableScan.contains_spec
 

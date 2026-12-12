@@ -3,7 +3,7 @@
 
 use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
-use crate::gate::{Advance, Query as Protected, Status};
+use crate::gate::{AdmittedSource, Advance, Query as Protected, Status};
 use rwlog_term::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,15 +26,15 @@ pub struct Query {
 }
 
 impl Query {
-    pub fn new(protected: Protected, proposal: Option<FamilyClaim>) -> Self {
+    pub fn new(source: AdmittedSource, proposal: Option<FamilyClaim>) -> Self {
         let mut family = None;
         if let Some(claim) = proposal {
-            if family::check(protected.input(), &claim) {
+            if family::check(source.scope(), &claim) {
                 family = Some(claim);
             }
         }
         Self {
-            protected,
+            protected: source.protected,
             family,
             exact: None,
         }

@@ -28,10 +28,13 @@ remaining backend capabilities are tracked below.
 - [x] Share compiled call bodies and compose exact families on a checked
   single join key, including nested compositions with symbolic operands.
 - [x] Run indexed delta joins and deduplicate rows in demanded recursive
-  components over unguarded ground-symbol pairs. Verify finite derivations
-  and closure before publishing those tables through the family gate.
-- [ ] Extend incremental tabling to recursive symbolic families and span
-  constraints. Integrate checked sort reduction and pruning.
+  components over ground-symbol pairs. Verify finite derivations and closure
+  before publishing those tables through the family gate.
+- [x] Check unary sorts on ground symbols at demanded spans, with first-match
+  declarations, explicit constructor cases and default exclusions. Use the
+  same decision in recursive table validation.
+- [ ] Extend incremental tabling to recursive symbolic families and reduce
+  constraints on terms that contain variables.
 - [ ] Resume optimization work across public advances and extend mixed
   family operations, including ground membership.
 
@@ -50,7 +53,8 @@ shadowed sort declarations. The gate's `start_source` proof ties the accepted
 tape to the initialized cursor. `startup_checked_well_formed` connects the
 extracted structural check, pending startup and release. The pending state
 owns the encoded declarations and checks any submitted witness against them
-before releasing the query. `advance_publication` relates the public
+before releasing the query. The admitted source retains the same declarations
+for checked guard decisions. `advance_publication` relates the public
 prefix to actual protected step results. `advance_executes_native_run` lifts a
 finite native prefix and its completion to the protected-only gate.
 `DirectReference` proves finite readback through the actual guard cursor and
@@ -68,7 +72,8 @@ fixed interpretation for spans and family circuits.
 the denotations of the checked source subdemands. `TableCertificate.exact_pairs`
 establishes recursive table exactness from the actual closure checker. It
 uses the least fixed point for the upper inclusion and ordered derivations
-for the lower inclusion. `read_answer_decoded`
+for the lower inclusion. `GroundCertificate` ties the atomic guard decisions
+to the trusted interpretation used by both checkers. `read_answer_decoded`
 checks the selected span's columns and guards. The family readout exposes
 the circuit chosen by the gate without copying its nodes.
 
@@ -86,7 +91,9 @@ dependencies and share compiled subexpressions. It composes singleton pairs
 and unary recurrence families through union, intersection, converse, calls,
 and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
-column evidence at each node before enabling publication and completion.
+column evidence at each node before enabling publication and completion. A
+false ground sort guard certifies an empty span even when its endpoints contain
+variables. Ground-symbol endpoints with accepted guards supply singleton pairs.
 When a ground-symbol demand cycles, the native table scheduler processes
 new facts against consumer indexes and shares rows across demanded
 components. The speculative table build uses up to 128 scheduler credits per
@@ -108,5 +115,5 @@ in `Utf8Bytes` with `String::as_bytes` and no ownership conversion.
 The native facade also performs symbol lookup and error conversion.
 
 The protected cursor publishes raw constrained rows, including repeated
-derivations. Checked constraint reduction, deduplication and early
+derivations. Symbolic constraint reduction, deduplication and early
 completion for additional families remain open.

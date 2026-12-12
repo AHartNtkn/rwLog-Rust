@@ -291,7 +291,7 @@ theorem checked_public_contract {Reader : Type} {view : source.NameBytes Reader}
     {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {raw : RawProgram} {query : RawExpr} {input : machine.Input}
-    {claims : gate.SourceClaims} {started : gate.Query}
+    {claims : gate.SourceClaims} {started : gate.AdmittedSource}
     {structureAt : gate.CheckedStructure} {pending : gate.PendingStartup}
     {work left : Usize}
     {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.Certificate ×
@@ -301,11 +301,11 @@ theorem checked_public_contract {Reader : Type} {view : source.NameBytes Reader}
     (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
       .ok (.Ok (some pending), left))
     (finished : pending.finish witness = .ok (.Ok started)) :
-    ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started ∧
-      (GateRoom started → PublicContract (sourceProgram raw) (sourceRel query) PublicRun
+    ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started.protected ∧
+      (GateRoom started.protected → PublicContract (sourceProgram raw) (sourceRel query) PublicRun
         (fun state => publishedPairs spell state (sourceProgram raw).sorts.interp)
-        (fun state => state.status = .Complete) started) := by
-  obtain ⟨valid, _, sourceRun⟩ :=
+        (fun state => state.status = .Complete) started.protected) := by
+  obtain ⟨valid, sourceRun⟩ :=
     Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
   obtain ⟨spell, checked⟩ := checked_gate_start bytesAt sourceRun
   refine ⟨spell, checked, fun room => ⟨gate_sound checked room valid,

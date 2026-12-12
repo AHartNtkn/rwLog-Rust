@@ -1,8 +1,9 @@
 //! Demand-driven saturation over the finite ground-symbol fragment.
 
+use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::source::Instruction;
-use rwlog_certificate::table::{dependencies, seed, Fact, Pair, Reason, Row, TableClaim};
+use rwlog_certificate::table::{dependencies, Fact, Pair, Reason, Row, TableClaim};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Default)]
@@ -66,7 +67,7 @@ impl Saturation {
 
     /// Validate the entire requested fragment before changing the active
     /// table graph. An unsupported demand leaves existing tables intact.
-    fn discover(&mut self, input: &Input, root: usize) -> Result<Option<Vec<usize>>, ()> {
+    fn discover(&mut self, scope: Scope<'_>, root: usize) -> Result<Option<Vec<usize>>, ()> {
         let mut pending = vec![root];
         let mut seen = HashSet::new();
         let mut discovered = Vec::new();
@@ -75,7 +76,7 @@ impl Saturation {
             if self.demands.get(demand).ok_or(())?.is_some() || !seen.insert(demand) {
                 continue;
             }
-            let Some((left, right)) = dependencies(input, demand) else {
+            let Some((left, right)) = dependencies(scope, demand) else {
                 return Ok(None);
             };
             discovered.push(demand);
@@ -89,8 +90,8 @@ impl Saturation {
         Ok(Some(discovered))
     }
 
-    pub(crate) fn solve(&mut self, input: &Input, root: usize) -> Result<bool, ()> {
-        let Some(discovered) = self.discover(input, root)? else {
+    pub(crate) fn solve(&mut self, scope: Scope<'_>, root: usize) -> Result<bool, ()> {
+        let Some(discovered) = self.discover(scope, root)? else {
             return Ok(false);
         };
         let previous = self.facts.len();
@@ -98,10 +99,10 @@ impl Saturation {
             self.demands[demand] = Some(Demand::default());
         }
         for demand in discovered {
-            let (left, right) = dependencies(input, demand).ok_or(())?;
+            let (left, right) = dependencies(scope, demand).ok_or(())?;
             if let Some(left) = left {
                 self.subscribe(
-                    input,
+                    scope.input,
                     left,
                     Consumer {
                         demand,
@@ -113,7 +114,7 @@ impl Saturation {
             }
             if let Some(right) = right {
                 self.subscribe(
-                    input,
+                    scope.input,
                     right,
                     Consumer {
                         demand,
@@ -123,13 +124,13 @@ impl Saturation {
                 )
                 .ok_or(())?;
             }
-            if let Some(pair) = seed(input, demand) {
-                self.insert(demand, pair, Reason::Leaf).ok_or(())?;
+            if let Seed::Pair(a, b) = ground::seed(scope, demand) {
+                self.insert(demand, (a, b), Reason::Leaf).ok_or(())?;
             }
         }
         while let Some(fact) = self.ready.pop_front() {
             self.spend().ok_or(())?;
-            self.deliver(input, fact).ok_or(())?;
+            self.deliver(scope.input, fact).ok_or(())?;
         }
         Ok(true)
     }
