@@ -1,3 +1,4 @@
+import Mathlib.Data.List.Lex
 import RwLogVerified.Images
 
 open Aeneas Aeneas.Std Result
@@ -1041,6 +1042,363 @@ private theorem shape_sorts_sound {program : RawProgram} {tape : source.SourceTa
       (sorts_loop_step program tape names sorts) run
   exact ⟨names, sorts, fun j spelling raw => exactSorts.2 j spelling raw (Nat.zero_le _)⟩
 
+private abbrev ByteOrder := List.Lex (fun left right : U8 => left.val < right.val)
+
+private def SharedPrefix (left right : Slice U8) (i : Usize) : Prop :=
+  i.val ≤ left.val.length ∧ i.val ≤ right.val.length ∧
+    (ByteOrder (left.val.drop i.val) (right.val.drop i.val) ↔ ByteOrder left.val right.val)
+
+private theorem bytes_prefix (left right : Slice U8) :
+    source.bytes_lt_loop left right 0#usize ⦃ i =>
+      SharedPrefix left right i ∧
+        (i.val < left.val.length → i.val < right.val.length →
+          left.val[i.val]? ≠ right.val[i.val]?) ⦄ := by
+  unfold source.bytes_lt_loop
+  apply loop.spec_decr_nat (fun i : Usize => left.val.length - i.val) (SharedPrefix left right)
+  · intro i atPrefix
+    obtain ⟨leftBound, rightBound, reduced⟩ := atPrefix
+    unfold source.bytes_lt_loop.body
+    dsimp only
+    split
+    · have insideLeft : i.val < left.val.length := by scalar_tac
+      split
+      · have insideRight : i.val < right.val.length := by scalar_tac
+        step with Slice.index_usize_spec left i insideLeft as ⟨a, readLeft⟩
+        step with Slice.index_usize_spec right i insideRight as ⟨b, readRight⟩
+        split
+        · rename_i same
+          step with Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac) as ⟨next, advanced⟩
+          refine ⟨⟨by omega, by omega, ?_⟩, by omega⟩
+          rw [advanced, ← reduced, List.drop_eq_getElem_cons insideLeft,
+            List.drop_eq_getElem_cons insideRight, ← readLeft, ← readRight, same]
+          simp [List.cons_lex_cons_iff]
+        · rename_i different
+          refine (WP.spec_ok _).mpr ⟨⟨leftBound, rightBound, reduced⟩, ?_⟩
+          intros
+          simpa [List.getElem?_eq_getElem insideLeft, List.getElem?_eq_getElem insideRight,
+            ← readLeft, ← readRight] using different
+      · exact (WP.spec_ok _).mpr ⟨⟨leftBound, rightBound, reduced⟩, fun _ inside => by scalar_tac⟩
+    · exact (WP.spec_ok _).mpr ⟨⟨leftBound, rightBound, reduced⟩, fun inside => by scalar_tac⟩
+  · simp [SharedPrefix]
+
+private theorem nil_order {left right : List U8} {i : Nat}
+    (l : i ≤ left.length) (r : i ≤ right.length)
+    (boundary : left.length ≤ i ∨ right.length ≤ i) :
+    ByteOrder (left.drop i) (right.drop i) ↔ left.length < right.length := by
+  rcases boundary with leftEnd | rightEnd
+  · rw [List.drop_eq_nil_of_le leftEnd, ← not_iff_not, List.not_nil_lex_iff, List.drop_eq_nil_iff]
+    omega
+  · rw [List.drop_eq_nil_of_le rightEnd]
+    simp only [List.not_lex_nil, false_iff]
+    omega
+
+/-- The native comparator implements the strict lexicographic order of the
+checked UTF-8 views. -/
+theorem bytes_lt_spec (left right : Slice U8) :
+    source.bytes_lt left right ⦃ less => less = true ↔ ByteOrder left.val right.val ⦄ := by
+  unfold source.bytes_lt
+  refine WP.spec_bind (bytes_prefix left right) ?_
+  intro i ⟨⟨leftBound, rightBound, reduced⟩, different⟩
+  dsimp only
+  split
+  · have insideLeft : i.val < left.val.length := by scalar_tac
+    split
+    · have insideRight : i.val < right.val.length := by scalar_tac
+      step with Slice.index_usize_spec left i insideLeft as ⟨a, readLeft⟩
+      step with Slice.index_usize_spec right i insideRight as ⟨b, readRight⟩
+      have differs : a ≠ b := by
+        have h := different insideLeft insideRight
+        simpa [List.getElem?_eq_getElem insideLeft, List.getElem?_eq_getElem insideRight,
+          ← readLeft, ← readRight] using h
+      rw [← reduced, List.drop_eq_getElem_cons insideLeft, List.drop_eq_getElem_cons insideRight,
+        ← readLeft, ← readRight]
+      simp [List.cons_lex_cons_iff, differs, UScalar.lt_equiv]
+    · have endRight : right.val.length ≤ i.val := by scalar_tac
+      refine (WP.spec_ok _).mpr ?_
+      rw [← reduced, nil_order leftBound rightBound (.inr endRight)]
+      simp [UScalar.lt_equiv]
+  · have endLeft : left.val.length ≤ i.val := by scalar_tac
+    refine (WP.spec_ok _).mpr ?_
+    rw [← reduced, nil_order leftBound rightBound (.inl endLeft)]
+    simp [UScalar.lt_equiv]
+
+private theorem successful_read {α : Type} {slice : Slice α} {i : Usize} {value : α}
+    (read : Slice.index_usize slice i = .ok value) : slice.val[i.val]? = some value := by
+  unfold Slice.index_usize at read
+  cases observed : slice.val[i.val]? with
+  | none => simp [observed] at read
+  | some readValue =>
+    have same : readValue = value := Result.ok_injective (by simpa [observed] using read)
+    exact congrArg some same
+
+private def orderedValue {α : Type} (values : Slice α) (sorted : Slice Usize) (j : Nat) : Option α :=
+  sorted.val[j]?.bind fun id => values.val[id.val]?
+
+private def AtOrder {α : Type} (precedes : α → α → Prop)
+    (values : Slice α) (sorted : Slice Usize) (j : Nat) : Prop :=
+  ∃ current, orderedValue values sorted j = some current ∧
+    (0 < j → ∃ previous, orderedValue values sorted (j - 1) = some previous ∧
+      precedes previous current)
+
+private abbrev SpellingOrder (left right : String) : Prop :=
+  ByteOrder (spellingBytes left) (spellingBytes right)
+
+private theorem symbol_order_sound {symbols : Slice String} {sorted : Slice Usize} {j : Usize}
+    (okOrder : source.symbol_order_at symbols sorted j = .ok true) :
+    AtOrder SpellingOrder symbols sorted j.val := by
+  simp (config := { zetaHave := true }) only [source.symbol_order_at] at okOrder
+  obtain ⟨id, currentId, rest⟩ := returnedBind okOrder
+  split at rest
+  · simp at rest
+  · rename_i validId
+    have inside : id.val < symbols.val.length := by scalar_tac
+    let current := symbols.val[id.val]
+    have currentAt : orderedValue symbols sorted j.val = some current := by
+      simp [orderedValue, successful_read currentId, List.getElem?_eq_getElem inside, current]
+    refine ⟨current, currentAt, ?_⟩
+    intro positive
+    have nonzero : j ≠ 0#usize := by scalar_tac
+    rw [ite_eq_right nonzero] at rest
+    obtain ⟨previousPos, minusOne, rest⟩ := returnedBind rest
+    have subtracted := Usize.sub_spec (x := j) (y := 1#usize) (by scalar_tac)
+    rw [minusOne, WP.spec_ok] at subtracted
+    obtain ⟨previousId, readPreviousId, rest⟩ := returnedBind rest
+    obtain ⟨previous, readPrevious, rest⟩ := returnedBind rest
+    obtain ⟨previousBytes, gotPreviousBytes, rest⟩ := returnedBind rest
+    obtain ⟨now, readNow, rest⟩ := returnedBind rest
+    obtain ⟨nowBytes, gotNowBytes, accepted⟩ := returnedBind rest
+    have prevAt : orderedValue symbols sorted (j.val - 1) = some previous := by
+      rw [← show previousPos.val = j.val - 1 by simpa using subtracted.1]
+      simp [orderedValue, successful_read readPreviousId, successful_read readPrevious]
+    have currSame : now = current := by
+      exact Option.some.inj ((successful_read readNow).symm.trans (List.getElem?_eq_getElem inside))
+    have exactComparison := bytes_lt_spec previousBytes nowBytes
+    rw [accepted, WP.spec_ok] at exactComparison
+    refine ⟨previous, prevAt, ?_⟩
+    change ByteOrder (spellingBytes previous) (spellingBytes current)
+    rw [← spelling_read gotPreviousBytes, ← currSame, ← spelling_read gotNowBytes]
+    exact exactComparison.mp rfl
+
+private theorem accepted_order_scan (size : Usize) (check : Usize → Result Bool)
+    (property : Nat → Prop) (meaning : ∀ i, check i = .ok true → property i.val)
+    (accepted : loop (fun i => do
+      if i < size then
+        let valid ← check i
+        if valid then
+          let next ← i + 1#usize
+          ok (.cont next)
+        else ok (.done false)
+      else ok (.done true)) (0#usize) = .ok true) :
+    ∀ j < size.val, property j := by
+  let P (i : Usize) := ∀ j, i.val ≤ j → j < size.val → property j
+  intro j bounded
+  refine acceptedLoop _ (fun i => size.val - i.val) P ?_ accepted j (by simp) bounded
+  intro i outcome one
+  split at one
+  · have inside : i.val < size.val := by scalar_tac
+    obtain ⟨valid, checked, next⟩ := returnedBind one
+    cases valid with
+    | false =>
+      have terminal := Result.ok_injective next
+      subst outcome
+      intro impossible
+      cases impossible
+    | true =>
+      simp only [ite_true] at next
+      obtain ⟨advanced, increment, next⟩ := returnedBind next
+      cases Result.ok_injective next
+      have add := Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac)
+      rw [increment, WP.spec_ok] at add
+      have advancedAt : advanced.val = i.val + 1 := by simpa using add
+      refine ⟨by change size.val - advanced.val < size.val - i.val; omega, ?_⟩
+      intro farther k first bound
+      by_cases earlier : k = i.val
+      · exact earlier.symm ▸ meaning i checked
+      · exact farther k (by omega) bound
+  · cases Result.ok_injective one
+    intro _ k first bound
+    have passed : size.val ≤ i.val := by scalar_tac
+    omega
+
+private theorem sorted_symbols_all {symbols : Slice String} {sorted : Slice Usize}
+    (accepted : source.sorted_symbols symbols sorted = .ok true) :
+    sorted.val.length = symbols.val.length ∧ ∀ j < sorted.val.length,
+      AtOrder SpellingOrder symbols sorted j := by
+  simp (config := { zetaHave := true }) only [source.sorted_symbols] at accepted
+  split at accepted
+  · simp at accepted
+  · refine ⟨by scalar_tac, ?_⟩
+    simpa using accepted_order_scan sorted.len (source.symbol_order_at symbols sorted)
+      (AtOrder SpellingOrder symbols sorted) (fun _ => symbol_order_sound) accepted
+
+private theorem ordered_between {α : Type} {values : Slice α} {precedes : α → α → Prop} {sorted : Slice Usize}
+    (trans : ∀ {a b c}, precedes a b → precedes b c → precedes a c)
+    (ordered : ∀ j < sorted.val.length, AtOrder precedes values sorted j)
+    {i j : Nat} (earlier : i < j) (bounded : j < sorted.val.length) :
+    ∃ first last, orderedValue values sorted i = some first ∧
+      orderedValue values sorted j = some last ∧ precedes first last := by
+  induction j with
+  | zero => omega
+  | succ j ih =>
+    obtain ⟨last, readLast, stepOrder⟩ := ordered (j + 1) bounded
+    obtain ⟨prev, readPrev, smaller⟩ := stepOrder (by omega)
+    have readPrev' : orderedValue values sorted j = some prev := by simpa using readPrev
+    by_cases adjacent : i = j
+    · subst i
+      exact ⟨prev, last, readPrev', readLast, smaller⟩
+    · obtain ⟨first, found, readFirst, readFound, orderedBefore⟩ := ih (by omega) (by omega)
+      have same := Option.some.inj (readFound.symm.trans readPrev')
+      subst found
+      exact ⟨first, last, readFirst, readLast, trans orderedBefore smaller⟩
+
+private theorem byte_order_irrefl (list : List U8) : ¬ ByteOrder list list := by
+  induction list with
+  | nil => intro relation; cases relation
+  | cons head rest ih => simp [List.cons_lex_cons_iff, ih]
+
+private theorem sorted_id_bounds {α : Type} {values : Slice α} {precedes : α → α → Prop} {sorted : Slice Usize}
+    (ordered : ∀ j < sorted.val.length, AtOrder precedes values sorted j)
+    (j : Nat) (inside : j < sorted.val.length) : sorted.val[j].val < values.val.length := by
+  obtain ⟨value, read, _⟩ := ordered j inside
+  simp only [orderedValue, List.getElem?_eq_getElem inside, Option.bind_some] at read
+  exact (List.getElem?_eq_some_iff.mp read).choose
+
+private theorem sorted_ids_distinct {α : Type} {values : Slice α} {precedes : α → α → Prop} {sorted : Slice Usize}
+    (irrefl : ∀ a, ¬ precedes a a)
+    (trans : ∀ {a b c}, precedes a b → precedes b c → precedes a c)
+    (ordered : ∀ j < sorted.val.length, AtOrder precedes values sorted j) :
+    (sorted.val.map UScalar.val).Nodup := by
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
+  intro i j iIn jIn before same
+  have atI : i < sorted.val.length := by simpa using iIn
+  have atJ : j < sorted.val.length := by simpa using jIn
+  have valueSame : sorted.val[i].val = sorted.val[j].val := by simpa using same
+  obtain ⟨left, right, l, r, order⟩ := ordered_between (precedes := precedes) (fun earlier later => trans earlier later) ordered before atJ
+  simp only [orderedValue, List.getElem?_eq_getElem atI, List.getElem?_eq_getElem atJ,
+    Option.bind_some] at l r
+  rw [valueSame] at l
+  have eq := Option.some.inj (l.symm.trans r)
+  exact irrefl _ (eq ▸ order)
+
+private theorem all_positions {ids : List Nat} {size : Nat}
+    (distinct : ids.Nodup) (length : ids.length = size)
+    (valid : ∀ id ∈ ids, id < size) :
+    ∀ id < size, id ∈ ids := by
+  intro id inRange
+  by_contra absent
+  have extended : (id :: ids).Nodup := .cons absent distinct
+  have included : (id :: ids) ⊆ List.range size := by
+    intro entry member
+    rcases List.mem_cons.mp member with equal | member
+    · exact List.mem_range.mpr (equal.symm ▸ inRange)
+    · exact List.mem_range.mpr (valid entry member)
+  have lengths := extended.length_le_of_subset included
+  rw [List.length_cons, List.length_range, length] at lengths
+  omega
+
+private theorem ordered_values_nodup {α : Type} {values : Slice α}
+    {sorted : Slice Usize} {precedes : α → α → Prop}
+    (irrefl : ∀ a, ¬ precedes a a)
+    (trans : ∀ {a b c}, precedes a b → precedes b c → precedes a c)
+    (length : sorted.val.length = values.val.length)
+    (ordered : ∀ j < sorted.val.length, AtOrder precedes values sorted j) : values.val.Nodup := by
+  have coverage : ∀ id < values.val.length, ∃ (j : Nat) (atJ : j < sorted.val.length),
+      sorted.val[j].val = id := by
+    intro id inside
+    have valid : ∀ x ∈ sorted.val.map UScalar.val, x < values.val.length := by
+      intro x found
+      obtain ⟨entry, member, rfl⟩ := List.mem_map.mp found
+      obtain ⟨j, selected⟩ := List.mem_iff_getElem?.mp member
+      have lim : j < sorted.val.length := (List.getElem?_eq_some_iff.mp selected).choose
+      have same : sorted.val[j] = entry := by
+        exact (List.getElem?_eq_some_iff.mp selected).choose_spec
+      simpa [same] using sorted_id_bounds ordered j lim
+    have found := all_positions (sorted_ids_distinct (precedes := precedes) irrefl (fun earlier later => trans earlier later) ordered) (by simpa using length) valid id inside
+    obtain ⟨position, read⟩ := List.mem_iff_getElem?.mp found
+    have atMapped := (List.getElem?_eq_some_iff.mp read).choose
+    have index : position < sorted.val.length := by simpa using atMapped
+    exact ⟨position, index, by simpa using (List.getElem?_eq_some_iff.mp read).choose_spec⟩
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
+  intro i j iIn jIn before same
+  obtain ⟨a, atA, idA⟩ := coverage i iIn
+  obtain ⟨b, atB, idB⟩ := coverage j jIn
+  have notEqual : a ≠ b := by
+    intro equal
+    subst b
+    have : i = j := idA.symm.trans idB
+    omega
+  have readA : orderedValue values sorted a = some values.val[i] := by
+    simp [orderedValue, List.getElem?_eq_getElem atA, idA, List.getElem?_eq_getElem iIn]
+  have readB : orderedValue values sorted b = some values.val[j] := by
+    simp [orderedValue, List.getElem?_eq_getElem atB, idB, List.getElem?_eq_getElem jIn]
+  have distinct_order {x y : Nat} {first last : α} (earlier : x < y)
+      (inBounds : y < sorted.val.length) (readFirst : orderedValue values sorted x = some first)
+      (readLast : orderedValue values sorted y = some last) : first ≠ last := by
+    obtain ⟨left, right, foundLeft, foundRight, order⟩ := ordered_between (precedes := precedes) (fun earlier later => trans earlier later) ordered earlier inBounds
+    have l := Option.some.inj (foundLeft.symm.trans readFirst)
+    have r := Option.some.inj (foundRight.symm.trans readLast)
+    intro same
+    exact irrefl _ (by simpa [l, r, same] using order)
+  by_cases ascending : a < b
+  · exact distinct_order ascending atB readA readB same
+  · exact distinct_order (by omega) atA readB readA same.symm
+
+/-- Acceptance of the native symbol order proves each spelling has exactly
+one integer ID in the checked tape. -/
+theorem sorted_symbol_names_distinct {symbols : Slice String} {sorted : Slice Usize}
+    (accepted : source.sorted_symbols symbols sorted = .ok true) : symbols.val.Nodup := by
+  obtain ⟨length, ordered⟩ := sorted_symbols_all accepted
+  exact ordered_values_nodup (precedes := SpellingOrder)
+    (fun spelling => byte_order_irrefl (spellingBytes spelling))
+    (fun earlier later => List.lex_trans (fun ab bc => Nat.lt_trans ab bc) earlier later)
+    length ordered
+
+private abbrev DefinitionOrder (left right : Usize) : Prop := left.val < right.val
+
+private theorem binding_order_sound {bindings : source.Bindings} {symbols i : Usize}
+    (accepted : source.binding_order_at bindings symbols i = .ok true) :
+    AtOrder DefinitionOrder bindings.names bindings.sorted i.val := by
+  simp (config := { zetaHave := true }) only [source.binding_order_at] at accepted
+  obtain ⟨id, selected, rest⟩ := returnedBind accepted
+  rw [getOptional, bind_ok] at rest
+  cases readCurrent : bindings.names.val[id.val]? with
+  | none => simp [readCurrent] at rest
+  | some current =>
+    simp only [readCurrent] at rest
+    split at rest
+    · simp at rest
+    · have currentAt : orderedValue bindings.names bindings.sorted i.val = some current := by
+        simp [orderedValue, successful_read selected, readCurrent]
+      refine ⟨current, currentAt, ?_⟩
+      intro positive
+      have nonzero : i ≠ 0#usize := by scalar_tac
+      rw [ite_eq_right nonzero] at rest
+      obtain ⟨prev, exactSub, rest⟩ := returnedBind rest
+      obtain ⟨prevId, selectedPrev, rest⟩ := returnedBind rest
+      obtain ⟨previous, readPrevious, result⟩ := returnedBind rest
+      have subtracted := Usize.sub_spec (x := i) (y := 1#usize) (by scalar_tac)
+      rw [exactSub, WP.spec_ok] at subtracted
+      have prevAt : orderedValue bindings.names bindings.sorted (i.val - 1) = some previous := by
+        rw [← show prev.val = i.val - 1 by simpa using subtracted.1]
+        simp [orderedValue, successful_read selectedPrev, successful_read readPrevious]
+      have smaller := Result.ok_injective result
+      exact ⟨previous, prevAt, by simpa [DefinitionOrder, UScalar.lt_equiv] using smaller⟩
+
+/-- The accepted definition index assigns a different name ID to every
+declared definition. -/
+theorem sorted_definition_ids_distinct {bindings : source.Bindings} {symbols : Usize}
+    (accepted : source.sorted_bindings bindings symbols = .ok true) : bindings.names.val.Nodup := by
+  simp (config := { zetaHave := true }) only [source.sorted_bindings] at accepted
+  split at accepted
+  · simp at accepted
+  · have length : bindings.sorted.val.length = bindings.names.val.length := by scalar_tac
+    have ordered : ∀ j < bindings.sorted.val.length,
+        AtOrder DefinitionOrder bindings.names bindings.sorted j := by
+      simpa using accepted_order_scan bindings.sorted.len (source.binding_order_at bindings symbols)
+        (AtOrder DefinitionOrder bindings.names bindings.sorted) (fun _ => binding_order_sound) accepted
+    exact ordered_values_nodup (precedes := DefinitionOrder) (fun _ => Nat.lt_irrefl _)
+      (fun earlier later => Nat.lt_trans earlier later) length ordered
+
 /-- Acceptance relates the query and every declaration to the same checked tape. -/
 structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.SourceTape) : Prop where
   names : tape.definitions.names.val.length = program.defs.val.length
@@ -1049,6 +1407,8 @@ structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.Sourc
     DefinitionAt tape j spelling body
   queryAt : ExprAt tape tape.root query
   sortsAt : SortsAt program tape
+  uniqueSymbols : tape.symbols.val.Nodup
+  uniqueDefinitions : tape.definitions.names.val.Nodup
 
 theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     (accepted : source.check_source program query tape = .ok true) :
@@ -1060,15 +1420,16 @@ theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : sour
     · rename_i bodies
       split at accepted
       · split at accepted
-        · obtain ⟨_, afterSymbols⟩ := acceptedCheck accepted
-          obtain ⟨_, afterDefinitions⟩ := acceptedCheck afterSymbols
+        · obtain ⟨symbolsCall, afterSymbols⟩ := acceptedCheck accepted
+          obtain ⟨definitionOrder, afterDefinitions⟩ := acceptedCheck afterSymbols
           obtain ⟨defsCall, afterDefs⟩ := acceptedCheck afterDefinitions
           obtain ⟨sortsCall, afterSortCheck⟩ := acceptedCheck afterDefs
           have nameLength : tape.definitions.names.val.length = program.defs.val.length := by scalar_tac
           have bodyLength : tape.bodies.val.length = program.defs.val.length := by scalar_tac
           exact ⟨nameLength, bodyLength, fun j spelling body read =>
             shape_defs_sound nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
-            shape_expr_sound afterSortCheck, shape_sorts_sound (by scalar_tac) (by scalar_tac) sortsCall⟩
+            shape_expr_sound afterSortCheck, shape_sorts_sound (by scalar_tac) (by scalar_tac) sortsCall,
+            sorted_symbol_names_distinct symbolsCall, sorted_definition_ids_distinct definitionOrder⟩
         · simp at accepted
       · simp at accepted
     · simp at accepted
@@ -1099,5 +1460,105 @@ theorem SourceAt.resolve_call {program : RawProgram} {query : RawExpr} {tape : s
       have sameSpelling := Option.some.inj (spelledName.symm.trans spelled)
       subst actual
       exact ⟨body, entry, rfl, stored, bodyAt⟩
+
+/-- Program definition names are unique on every accepted tape. -/
+theorem SourceAt.definition_names_distinct {program : RawProgram} {query : RawExpr}
+    {tape : source.SourceTape} (sourceAt : SourceAt program query tape) :
+    (program.defs.val.map Prod.fst).Nodup := by
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_iff_getElem]
+  intro i j iIn jIn before same
+  have atI : i < program.defs.val.length := by simpa using iIn
+  have atJ : j < program.defs.val.length := by simpa using jIn
+  let left := program.defs.val[i]
+  let right := program.defs.val[j]
+  have sameName : left.1 = right.1 := by simpa [left, right] using same
+  have fromLeft : program.defs.val[i]? = some left := List.getElem?_eq_getElem atI
+  have fromRight : program.defs.val[j]? = some right := List.getElem?_eq_getElem atJ
+  obtain ⟨idL, entryL, selectedL, spellingL, _, _⟩ :=
+    sourceAt.declarations i left.1 left.2 fromLeft
+  obtain ⟨idR, entryR, selectedR, spellingR, _, _⟩ :=
+    sourceAt.declarations j right.1 right.2 fromRight
+  have idLIn := (List.getElem?_eq_some_iff.mp spellingL).choose
+  have sameId := sourceAt.uniqueSymbols.eq_of_getElem?_eq idLIn
+    (spellingL.trans (congrArg some sameName |>.trans spellingR.symm))
+  have selectedLIn := (List.getElem?_eq_some_iff.mp selectedL).choose
+  have idEq : idL = idR := UScalar.eq_of_val_eq sameId
+  have positions := sourceAt.uniqueDefinitions.eq_of_getElem?_eq selectedLIn
+    (selectedL.trans (congrArg some idEq |>.trans selectedR.symm))
+  omega
+
+private theorem spelling_length_bound {spelling : String} {symbols : List String}
+    (member : spelling ∈ symbols) : spelling.length ≤ (symbols.map String.length).sum := by
+  induction symbols with
+  | nil => simp at member
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.mp member with rfl | found
+    · omega
+    · have := ih found
+      omega
+
+/-- Extend a finite checked spelling table to the symbols used by the
+mathematical sort and matching models. Additional codes use fresh names. -/
+theorem SourceAt.name_decoding {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    (sourceAt : SourceAt program query tape) :
+    ∃ spell : Option Nat → RwLog.Sym, Function.Injective spell ∧
+      ∀ id text, tape.symbols.val[id]? = some text → spell (some id) = text := by
+  let tag : Option Nat → Nat := fun id => id.elim 0 (· + 1)
+  have tagInj : Function.Injective tag := by
+    intro left right same
+    cases left <;> cases right <;> simp_all [tag]
+  let get (id : Option Nat) := id.bind fun index => tape.symbols.val[index]?
+  let cap := (tape.symbols.val.map String.length).sum
+  let extra (id : Option Nat) := String.ofList (List.replicate (cap + tag id + 1) (Char.ofNat 0))
+  have fresh (id : Option Nat) : (extra id).length = cap + tag id + 1 := by
+    simp [extra, String.length_ofList]
+  let spell (id : Option Nat) := (get id).getD (extra id)
+  have knownLength {id : Option Nat} {text : String} (read : get id = some text) :
+      text.length ≤ cap := by
+    cases id with
+    | none => simp [get] at read
+    | some code => exact spelling_length_bound (List.mem_of_getElem? read)
+  refine ⟨spell, ?_, ?_⟩
+  · intro left right same
+    cases readLeft : get left with
+    | none =>
+      cases readRight : get right with
+      | none =>
+        apply tagInj
+        have eq : extra left = extra right := by simpa [spell, readLeft, readRight] using same
+        have measured := congrArg String.length eq
+        rw [fresh, fresh] at measured
+        omega
+      | some text =>
+        have eq : extra left = text := by simpa [spell, readLeft, readRight] using same
+        have measured := congrArg String.length eq
+        rw [fresh] at measured
+        have := knownLength readRight
+        omega
+    | some text =>
+      cases readRight : get right with
+      | none =>
+        have eq : text = extra right := by simpa [spell, readLeft, readRight] using same
+        have measured := congrArg String.length eq
+        rw [fresh] at measured
+        have := knownLength readLeft
+        omega
+      | some other =>
+        have eq : text = other := by simpa [spell, readLeft, readRight] using same
+        subst other
+        cases left with
+        | none => simp [get] at readLeft
+        | some i =>
+          cases right with
+          | none => simp [get] at readRight
+          | some j =>
+            apply congrArg some
+            change tape.symbols.val[i]? = some text at readLeft
+            change tape.symbols.val[j]? = some text at readRight
+            exact sourceAt.uniqueSymbols.eq_of_getElem?_eq
+              ((List.getElem?_eq_some_iff.mp readLeft).choose) (readLeft.trans readRight.symm)
+  · intro id text read
+    simp [spell, get, read]
 
 end RwLogVerified.SourceCertificate

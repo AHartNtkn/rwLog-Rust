@@ -118,3 +118,9 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.Gate.start_sorts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_sorts
+
+/-- info: 'RwLogVerified.SourceCertificate.SourceAt.name_decoding' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceCertificate.SourceAt.name_decoding
+
+/-- info: 'RwLogVerified.DirectReference.source_call_body' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.source_call_body

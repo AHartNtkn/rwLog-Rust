@@ -61,7 +61,6 @@ private theorem lookup_member {α : Type} {entries : List (String × α)}
 theorem source_call_body {raw : SourceCertificate.RawProgram} {query : RawExpr}
     {tape : source.SourceTape} {position definition : Usize} {spelling : String}
     (checked : SourceCertificate.SourceAt raw query tape)
-    (distinct : ((sourceProgram raw).defs.map Prod.fst).Nodup)
     (encoded : ExprAt tape position (.Call spelling))
     (instruction : tape.expressions.val[position.val]? = some (.Call definition)) :
     ∃ entry body, tape.bodies.val[definition.val]? = some entry ∧
@@ -69,6 +68,8 @@ theorem source_call_body {raw : SourceCertificate.RawProgram} {query : RawExpr}
   obtain ⟨body, entry, declared, selected, meaning⟩ := checked.resolve_call encoded instruction
   have member : (spelling, sourceRel body) ∈ (sourceProgram raw).defs :=
     List.mem_map.mpr ⟨(spelling, body), List.mem_of_getElem? declared, rfl⟩
+  have distinct : ((sourceProgram raw).defs.map Prod.fst).Nodup := by
+    simpa only [sourceProgram, List.map_map, Function.comp_def] using checked.definition_names_distinct
   exact ⟨entry, body, selected, meaning, by
     simp [ProgramOf.body, lookup_member distinct member]⟩
 
