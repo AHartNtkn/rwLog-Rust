@@ -1512,10 +1512,6 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
             .get_mut(producer)
             .map(|table| &mut table.producer)
     }
-
-    fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
-        self.try_close(producer)
-    }
 }
 
 #[cfg(test)]

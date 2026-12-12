@@ -1,7 +1,7 @@
 //! Account for work that can add rows before a table is allowed to close.
 
 use crate::candidates::JoinWork;
-use crate::completion::{note_row_work, ComponentProbe};
+use crate::completion::{check_table, note_row_work, ComponentProbe, TableClosure};
 use crate::delivery::DeliveryWork;
 use crate::queue::{schedule, Fifo, Ticketed};
 use crate::registry::ActivateWork;
@@ -176,7 +176,6 @@ pub trait Service<Job, Publish, Reduce, Key, Effect, Error> {
     fn build_completion(&mut self) -> Result<Effect, Error>;
     fn copy_completion(&mut self, node: usize) -> Result<Effect, Error>;
     fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer>;
-    fn check_close(&mut self, producer: usize) -> Result<(), Error>;
 }
 
 fn dispatch<Job, Publish, Reduce, Key, Host, Effect, Error>(
@@ -185,7 +184,7 @@ fn dispatch<Job, Publish, Reduce, Key, Host, Effect, Error>(
     notified_close: Effect,
 ) -> Result<Effect, Error>
 where
-    Host: Service<Job, Publish, Reduce, Key, Effect, Error>,
+    Host: Service<Job, Publish, Reduce, Key, Effect, Error> + TableClosure<Error>,
 {
     match work {
         Work::Activate { node } => host.activate(node, None),
@@ -212,7 +211,7 @@ where
         } => host.close_readers(source, next, limit),
         Work::Closure => host.service_closure(),
         Work::CheckClose { node } => {
-            host.check_close(node)?;
+            check_table(host, node)?;
             Ok(notified_close)
         }
         Work::BuildCompletion => host.build_completion(),
@@ -229,7 +228,7 @@ pub fn service<Job, Publish, Reduce, Key, Host, Effect, Error>(
     notified_close: Effect,
 ) -> Result<Effect, Error>
 where
-    Host: Service<Job, Publish, Reduce, Key, Effect, Error>,
+    Host: Service<Job, Publish, Reduce, Key, Effect, Error> + TableClosure<Error>,
 {
     let owner = work.owner();
     let effect = dispatch(host, work, notified_close)?;
@@ -240,7 +239,7 @@ where
         if let Err(_) = retire(&mut cell.outstanding) {
             return Err(invalid);
         }
-        host.check_close(owner)?;
+        check_table(host, owner)?;
     }
     Ok(effect)
 }

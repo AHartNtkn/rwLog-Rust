@@ -1919,11 +1919,12 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::dispatch]:
-    Source: 'agenda/src/producer.rs', lines 182:0-221:1 -/
+    Source: 'agenda/src/producer.rs', lines 181:0-220:1 -/
 def producer.dispatch
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
-  Host Job Publish Reduce Key Effect Error) (host : Host)
+  Host Job Publish Reduce Key Effect Error) (completionTableClosureInst :
+  completion.TableClosure Host Error) (host : Host)
   (work : producer.Work Job Publish Reduce Key) (notified_close : Effect) :
   Result ((core.result.Result Effect Error) × Host)
   := do
@@ -1944,7 +1945,8 @@ def producer.dispatch
     ServiceInst.close_readers host source next limit
   | producer.Work.Closure => ServiceInst.service_closure host
   | producer.Work.CheckClose node =>
-    let (r, host1) ← ServiceInst.check_close host node
+    let (r, host1) ←
+      completion.check_table completionTableClosureInst host node
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -1958,18 +1960,21 @@ def producer.dispatch
   | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 225:0-246:1
+    Source: 'agenda/src/producer.rs', lines 224:0-245:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
-  Host Job Publish Reduce Key Effect Error) (host : Host)
+  Host Job Publish Reduce Key Effect Error) (completionTableClosureInst :
+  completion.TableClosure Host Error) (host : Host)
   (work : producer.Work Job Publish Reduce Key) (invalid : Error)
   (notified_close : Effect) :
   Result ((core.result.Result Effect Error) × Host)
   := do
   let owner ← producer.Work.owner work
-  let (r, host1) ← producer.dispatch ServiceInst host work notified_close
+  let (r, host1) ←
+    producer.dispatch ServiceInst completionTableClosureInst host work
+      notified_close
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -1986,7 +1991,8 @@ def producer.service
         match r1 with
         | core.result.Result.Ok _ =>
           let host2 := producer_mut_back (some { cell with outstanding := i })
-          let (r2, host3) ← ServiceInst.check_close host2 owner1
+          let (r2, host3) ←
+            completion.check_table completionTableClosureInst host2 owner1
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue _ =>

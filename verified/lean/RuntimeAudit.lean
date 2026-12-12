@@ -438,6 +438,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinService.PairServiced.cursor_service_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.PairServiced.cursor_service_at
 
+/-- info: 'RwLogVerified.RuntimeJoinService.PairServiced.accounts_admissions' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.PairServiced.accounts_admissions
+
 /-- info: 'RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted
 
@@ -785,6 +788,15 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.unit_complete_at_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.unit_complete_at_seal
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.ForwardHistory.retained_rows_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.ForwardHistory.retained_rows_at_idle
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.forward_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.forward_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.choice_progress_at_component' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.choice_progress_at_component
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report

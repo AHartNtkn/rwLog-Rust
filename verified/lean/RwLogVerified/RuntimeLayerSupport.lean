@@ -319,7 +319,6 @@ theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects 
 submitted, published, and observed at the root's native seal. -/
 theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
     {view : RuntimeRootCompletion.Effects State} {service : RuntimeProducer.ServiceView State Work Effect Error}
-    {closure : RuntimeCompletion.ClosureView State Error}
     {state running : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
     {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
     {offered : Nat → Option (rwlog_agenda.queue.Ticketed Work)}
@@ -327,7 +326,7 @@ theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder 
     (copyRun : RuntimeLayerService.CopyRun view state running phase root
       (fun tick => (pending tick).map (·.work)) (fun tick => (offered tick).map (·.work)) copy)
     (run : RuntimeRootDrain.DrainService view service state running phase root pending offered rank start)
-    (closing : RuntimeRootDrain.DrainClosure view service closure phase root)
+    (closing : RuntimeRootDrain.DrainClosure view service phase root)
     (ownedCopy : service.owner copy = some root) (copying : phase (state start) = .Copy source 0#usize limit)
     (queued : copy ∈ (pending start).map (·.work))
     {plan : DecodedPlan} {P : Program} {query : Rel} (compiled : plan.SourceAt P query)
@@ -378,7 +377,7 @@ the same layer, at the upper test and retained copy handoffs. -/
 theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : Type}
     [Preorder Rank] [WellFoundedLT Rank]
     {view : RuntimeRootCompletion.Effects State} {readout : RegistrationReadout State Registration}
-    {service : RuntimeProducer.ServiceView State Work Effect Error} {closure : RuntimeCompletion.ClosureView State Error}
+    {service : RuntimeProducer.ServiceView State Work Effect Error}
     {state running controllerIn controllerOut : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
     {tape : State → List GraphOpenCalls.Instruction}
     {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
@@ -412,7 +411,7 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : T
     (drain : ∀ first producer limit, phase (state first) = .Copy producer 0#usize limit →
       copy ∈ (pending first).map (·.work) →
       RuntimeRootDrain.DrainService view service state running phase root pending offered rank first)
-    (closing : RuntimeRootDrain.DrainClosure view service closure phase root)
+    (closing : RuntimeRootDrain.DrainClosure view service phase root)
     (ownedCopy : service.owner copy = some root)
     (sound : Supported live live.sorts.interp
       (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))))

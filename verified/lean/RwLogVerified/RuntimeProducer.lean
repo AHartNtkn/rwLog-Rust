@@ -97,7 +97,10 @@ structure ServiceView (S Work Effect Error : Type) where
   outstanding : S → Usize → Option Usize
   dispatched : S → Work → core.result.Result Effect Error → S → Prop
   installed : S → Usize → Usize → S → Prop
-  checked : S → Usize → core.result.Result Unit Error → S → Prop
+  closure : RuntimeCompletion.ClosureView S Error
+
+abbrev ServiceView.checked {S Work Effect Error : Type} (view : ServiceView S Work Effect Error) :=
+  RuntimeCompletion.ClosureStep view.closure
 
 def CountUpdate {S Work Effect Error : Type} (view : ServiceView S Work Effect Error)
     (before after : S) (owner remaining : Usize) : Prop :=
@@ -113,6 +116,7 @@ dispatcher selects the appropriate handler and forwards the ticket's
 exact payload. The closure callback also services unowned notices. -/
 structure ServiceLaws {S Job Publish Reduce Key Effect Error : Type}
     (native : producer.Service S Job Publish Reduce Key Effect Error)
+    (closing : completion.TableClosure S Error)
     (view : ServiceView S (producer.Work Job Publish Reduce Key) Effect Error)
     (valid : S → Prop) (notified : Effect) : Prop where
   activate : ∀ state node instruction, valid state → native.activate state node instruction ⦃ (result, after) =>
@@ -143,8 +147,7 @@ structure ServiceLaws {S Job Publish Reduce Key Effect Error : Type}
     ∀ producer remaining, cell = some producer → remaining.val + 1 = producer.outstanding.val →
       let after := release (some { producer with outstanding := remaining })
       valid after ∧ view.installed state owner remaining after ∧ CountUpdate view state after owner remaining ⦄
-  check : ∀ state node, valid state → native.check_close state node ⦃ (result, after) =>
-    valid after ∧ view.checked state node result after ⦄
+  check : RuntimeCompletion.ClosureLaws closing view.closure valid
   notice : ∀ state node result after, view.checked state node result after →
     view.dispatched state (.CheckClose node) (afterCheck notified result) after
 
@@ -202,9 +205,10 @@ local notation "NativeWork" => producer.Work Job Publish Reduce Key
 unchanged fields to the corresponding operation. -/
 theorem dispatch_spec {S Effect Error : Type}
     {native : producer.Service S Job Publish Reduce Key Effect Error}
+    {closing : completion.TableClosure S Error}
     {view : ServiceView S NativeWork Effect Error} {valid : S → Prop} {notified : Effect}
-    (laws : ServiceLaws native view valid notified) (state : S) (work : NativeWork) (ready : valid state) :
-    producer.dispatch native state work notified ⦃ (result, after) =>
+    (laws : ServiceLaws native closing view valid notified) (state : S) (work : NativeWork) (ready : valid state) :
+    producer.dispatch native closing state work notified ⦃ (result, after) =>
       valid after ∧ view.dispatched state work result after ⦄ := by
   unfold producer.dispatch
   cases work with
@@ -221,7 +225,7 @@ theorem dispatch_spec {S Effect Error : Type}
   | BuildCompletion => exact laws.build state ready
   | CopyCompletion node => exact laws.copy state node ready
   | CheckClose node =>
-    refine WP.spec_bind (laws.check state node ready) ?_
+    refine WP.spec_bind (RuntimeCompletion.check_table_spec laws.check state node ready) ?_
     rintro ⟨result, after⟩ ⟨safe, checked⟩
     change Std.bind _ _ ⦃ _ => _ ⦄
     cases result with
@@ -238,10 +242,11 @@ theorem dispatch_spec {S Effect Error : Type}
 dispatch has finished queuing successors. The closure check sees exactly
 the retired count and can report its own error after retirement. -/
 theorem service_spec {S Effect Error : Type} {native : producer.Service S Job Publish Reduce Key Effect Error}
+    {closing : completion.TableClosure S Error}
     {view : ServiceView S NativeWork Effect Error} {valid : S → Prop} {notified : Effect}
-    (laws : ServiceLaws native view valid notified) (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
+    (laws : ServiceLaws native closing view valid notified) (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
     (owns : view.owner work = workOwner work) :
-    producer.service native state work invalid notified ⦃ (result, after) =>
+    producer.service native closing state work invalid notified ⦃ (result, after) =>
       valid after ∧ ServiceStep view state work invalid result after ⦄ := by
   unfold producer.service
   step with work_owner_spec work as ⟨owner, classified⟩
@@ -275,7 +280,7 @@ theorem service_spec {S Effect Error : Type} {native : producer.Service S Job Pu
         | Ok done =>
           let retired := release (some { producer with outstanding := remaining })
           obtain ⟨retireValid, installed, counts⟩ := write producer remaining rfl retiredCount
-          refine WP.spec_bind (laws.check retired target retireValid) ?_
+          refine WP.spec_bind (RuntimeCompletion.check_table_spec laws.check retired target retireValid) ?_
           rintro ⟨checked, after⟩ ⟨afterValid, checkedAt⟩
           change Std.bind _ _ ⦃ _ => _ ⦄
           cases checked with
@@ -290,8 +295,9 @@ theorem service_spec {S Effect Error : Type} {native : producer.Service S Job Pu
 /-- Compose the live service receipt with the FIFO and root-buffer frames
 needed by the public credit pump. -/
 theorem service_appends {S Effect Error Row : Type}
-    {native : producer.Service S Job Publish Reduce Key Effect Error} {view : ServiceView S NativeWork Effect Error}
-    {valid : S → Prop} {notified : Effect} (laws : ServiceLaws native view valid notified)
+    {native : producer.Service S Job Publish Reduce Key Effect Error}
+    {closing : completion.TableClosure S Error} {view : ServiceView S NativeWork Effect Error}
+    {valid : S → Prop} {notified : Effect} (laws : ServiceLaws native closing view valid notified)
     (agenda : S → List NativeWork) (rows : S → List Row)
     (ran : ∀ before work result after, view.dispatched before work result after →
       agenda before <+: agenda after ∧ rows before <+: rows after)
@@ -301,7 +307,7 @@ theorem service_appends {S Effect Error Row : Type}
       agenda before <+: agenda after ∧ rows after = rows before)
     (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
     (owns : view.owner work = workOwner work) :
-    producer.service native state work invalid notified ⦃ out =>
+    producer.service native closing state work invalid notified ⦃ out =>
       valid out.2 ∧ (∃ added, agenda out.2 = agenda state ++ added) ∧
         ∃ added, rows out.2 = rows state ++ added ⦄ := by
   apply WP.spec_mono (service_spec laws state work invalid ready owns)

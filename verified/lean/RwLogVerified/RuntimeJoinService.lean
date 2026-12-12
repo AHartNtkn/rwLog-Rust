@@ -1,3 +1,4 @@
+import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimeRelay
@@ -389,6 +390,110 @@ theorem PairServiced.cursor_service_at {Host Key Row Work : Type} {view : PairVi
     exact ⟨opposite, next, count, actual, bound, paid,
       ⟨lhs, rhs, matchJob, readLeft, readRight, semantic, boundary.subset (retained.subset queued)⟩,
       fun _ => ⟨nextJob, boundary.subset queuedNext, decoded⟩⟩
+
+section PairAccounting
+
+variable {Host Key Row Job Publish Reduce Storage : Type}
+local notation "NativeWork" => producer.Work Job Publish Reduce Key
+
+/-- One successful native pair service pays one pair debt and queues the
+matcher first. A second ticket carries precisely the remaining cursor.
+Both admissions keep the offered join's row-work charge until retirement. -/
+theorem PairServiced.accounts_admissions
+    {view : PairView Host Key Row} {queue : ArrivalView Host Key}
+    {state after : Host} {work : candidates.JoinWork Key} {joined : candidates.Joined}
+    (serviced : PairServiced view queue state work joined after)
+    (native : rwlog_agenda.queue.Fifo Storage (rwlog_agenda.queue.Ticketed NativeWork))
+    (entries : Storage → List (rwlog_agenda.queue.Ticketed NativeWork)) (fifo : RuntimeQueue.FifoAt native entries)
+    (storage : Host → Storage) (probe : Host → Option completion.ComponentProbe) (first allocated : Host → U64)
+    (cells : Host → Usize → Option producer.Producer) (rowWork : Host → Usize → Nat)
+    (cellAt : ∀ before table count, cells before table = some count → count.outstanding.val = rowWork before table)
+    (joinJob : Row → Row → Job) (pushed : Host → NativeWork → Host → Prop)
+    (record : ∀ before due after, view.recorded before due after →
+      storage after = storage before ∧ first after = first before ∧ allocated after = allocated before ∧
+        rowWork after = rowWork before)
+    (matcher : ∀ before after target lhs rhs, view.submitted before target lhs rhs after →
+      pushed before (.Kernel target (allocated before) (joinJob lhs rhs) false) after)
+    (requeue : ∀ before after next, queue.enqueued before next after → pushed before (.Join next) after)
+    (admit : ∀ before task after, pushed before task after → ∃ ownerAfter,
+      ((RuntimeProducer.workOwner task).bind (cells before)).isSome = (RuntimeProducer.workOwner task).isSome ∧
+      producer.admit native (storage before) (probe before) (allocated before) task
+        ((RuntimeProducer.workOwner task).bind (cells before)) =
+        .ok (.Ok (), storage after, probe after, allocated after, ownerAfter) ∧
+      first after = first before ∧
+      ∀ table, rowWork after table = if RuntimeProducer.workOwner task = some table then
+        (ownerAfter.map fun cell => cell.outstanding.val).getD (rowWork before table)
+      else rowWork before table)
+    (aligned : RuntimeQueue.Contiguous (first state).val (allocated state).val (entries (storage state)))
+    (charged : ∀ table, rowWork state table = RuntimeProducer.Owed RuntimeProducer.workOwner table
+      (entries (storage state)) (some work.arrival.target)) :
+    ∃ next count lhs rhs submitted,
+      view.row state joined.left = some lhs ∧ view.row state joined.right = some rhs ∧
+      count.val + 1 = work.frozen.count.val ∧ (queue.pairs after).val + 1 = (queue.pairs state).val ∧
+      (allocated submitted).val = (allocated state).val + 1 ∧
+      entries (storage after) = entries (storage state) ++
+        (⟨allocated state, .Kernel work.arrival.target (allocated state) (joinJob lhs rhs) false⟩ ::
+          if count = 0#usize then []
+          else [⟨allocated submitted, .Join { work with frozen := ⟨next, count⟩ }⟩]) ∧
+      (allocated after).val = (allocated state).val + (if count = 0#usize then 1 else 2) ∧
+      first after = first state ∧
+      RuntimeQueue.Contiguous (first after).val (allocated after).val (entries (storage after)) ∧
+      ∀ table, rowWork after table = RuntimeProducer.Owed RuntimeProducer.workOwner table
+        (entries (storage after)) (some work.arrival.target) := by
+  obtain ⟨opposite, next, count, due, lhs, rhs, recorded, submitted, _, _, paid, spent,
+    left, right, recordedAt, submittedAt, pairCount, addressed, continuation⟩ := serviced
+  obtain ⟨sameStorage, sameFirst, sameAllocated, sameCount⟩ := record state due recorded recordedAt
+  let matchWork : NativeWork := .Kernel work.arrival.target (allocated state) (joinJob lhs rhs) false
+  let nextWork : NativeWork := .Join { work with frozen := ⟨next, count⟩ }
+  have launch : pushed recorded matchWork submitted := by
+    simpa only [sameAllocated] using matcher recorded submitted work.arrival.target lhs rhs submittedAt
+  have enqueue_at {before after : Host} {task : NativeWork} (queued : pushed before task after) :
+      entries (storage after) = entries (storage before) ++ [⟨allocated before, task⟩] ∧
+      (allocated after).val = (allocated before).val + 1 ∧ first after = first before := by
+    obtain ⟨_, _, ran, serviceFrontier, _⟩ := admit before task after queued
+    have receipt := RuntimeProducer.admit_spec native entries fifo (storage before) (probe before)
+      (allocated before) task ((RuntimeProducer.workOwner task).bind (cells before))
+    rw [ran, WP.spec_ok] at receipt
+    exact ⟨receipt.2.1, receipt.1, serviceFrontier⟩
+  obtain ⟨matchQueued, matchAllocated, matchFirst⟩ := enqueue_at launch
+  let step : Host → Host → Prop := fun before after => ∃ task, pushed before task after
+  have firstPush : RuntimeAdvance.Runs step 1 recorded submitted := .snoc (.zero _) ⟨matchWork, launch⟩
+  have sequenced : RuntimeAdvance.Runs step (if count = 0#usize then 1 else 2) recorded after ∧
+      entries (storage after) = entries (storage state) ++
+        (⟨allocated state, matchWork⟩ :: if count = 0#usize then [] else [⟨allocated submitted, nextWork⟩]) ∧
+      first after = first state := by
+    by_cases finished : count = 0#usize
+    · have sameAfter : after = submitted := by simpa only [ite_eq_left finished] using continuation
+      subst after
+      simp only [ite_eq_left finished]
+      exact ⟨firstPush, by simpa only [sameStorage, sameAllocated] using matchQueued, matchFirst.trans sameFirst⟩
+    · have requeued : pushed submitted nextWork after := by
+        apply requeue submitted after
+        simpa only [ite_eq_right finished] using continuation
+      obtain ⟨joinQueued, _, joinFirst⟩ := enqueue_at requeued
+      refine ⟨by simpa [finished] using firstPush.snoc (show step submitted after from ⟨nextWork, requeued⟩),
+        ?_, joinFirst.trans (matchFirst.trans sameFirst)⟩
+      simp only [joinQueued, matchQueued, sameStorage, sameAllocated, ite_eq_right finished, List.append_assoc, List.cons_append, List.nil_append]
+  obtain ⟨_, _, _, frontier, afterAligned, afterCharged⟩ := sequenced.1.native_admissions native entries fifo
+    RuntimeProducer.workOwner storage probe allocated cells rowWork cellAt
+    (by
+      rintro before after ⟨task, queued⟩
+      obtain ⟨ownerAfter, hasOwner, ran, _, installed⟩ := admit before task after queued
+      exact ⟨task, ownerAfter, hasOwner, ran, installed⟩)
+    (first state)
+    (some work.arrival.target) (by simpa only [sameStorage, sameAllocated] using aligned)
+    (by simpa only [sameStorage, sameCount] using charged)
+  refine ⟨next, count, lhs, rhs, submitted, ?_, ?_, paid, ?_, ?_, sequenced.2.1, ?_, sequenced.2.2,
+    ?_, afterCharged⟩
+  · simpa only [addressed] using left
+  · simpa only [addressed] using right
+  · rw [pairCount]
+    exact spent
+  · simpa only [sameAllocated] using matchAllocated
+  · simpa only [sameAllocated] using frontier
+  · simpa only [sequenced.2.2] using afterAligned
+
+end PairAccounting
 
 private theorem admitted_row_addresses
     {i j : Nat} {opposite lSeen rSeen : Usize} {keys : List RwLog.Runtime.HeadKey}

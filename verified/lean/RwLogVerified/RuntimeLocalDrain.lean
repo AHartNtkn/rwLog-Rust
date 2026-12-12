@@ -177,7 +177,6 @@ seal through the closure callback of its final owned dispatch. -/
 theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
     [Preorder Rank] [WellFoundedLT Rank]
     (service : RuntimeProducer.ServiceView State Work Effect Error)
-    (closure : RuntimeCompletion.ClosureView State Error)
     (state : Nat → State) (target : Usize)
     (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
     (fifo : Continues pending offered) (rank : Work → Rank) (start : Nat)
@@ -195,20 +194,18 @@ theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
     (countGrows : ∀ retired last previous next,
       service.outstanding retired target = some previous → service.checked retired target (.Ok ()) last →
       service.outstanding last target = some next → previous.val ≤ next.val)
-    (checked : ∀ retired last, service.checked retired target (.Ok ()) last →
-      RuntimeCompletion.ClosureStep closure retired target (.Ok ()) last)
     (ready : ∀ retired last, service.outstanding retired target = some 0#usize →
       service.checked retired target (.Ok ()) last →
-      closure.sealed retired target = .Ok false ∧
-      (∀ choice observed, closure.observeRoot retired target choice observed → choice = .Ok false) ∧
-      ∀ observed, closure.observeRoot retired target (.Ok false) observed →
-        closure.localProbe observed target = .Ok none ∧
-        ∃ join left right, closure.inputs observed target = .Ok (join, left, right) ∧
-          RuntimeCompletion.Ready (closure.pending observed target).val join left right)
-    (sealed : ∀ before after, closure.sealTable before target (.Ok ()) after →
-      closure.sealed after target = .Ok true)
+      service.closure.sealed retired target = .Ok false ∧
+      (∀ choice observed, service.closure.observeRoot retired target choice observed → choice = .Ok false) ∧
+      ∀ observed, service.closure.observeRoot retired target (.Ok false) observed →
+        service.closure.localProbe observed target = .Ok none ∧
+        ∃ join left right, service.closure.inputs observed target = .Ok (join, left, right) ∧
+          RuntimeCompletion.Ready (service.closure.pending observed target).val join left right)
+    (sealed : ∀ before after, service.closure.sealTable before target (.Ok ()) after →
+      service.closure.sealed after target = .Ok true)
     (busy : (rowWork start).val ≠ 0) :
-    ∃ final, start < final ∧ closure.sealed (state final) target = .Ok true := by
+    ∃ final, start < final ∧ service.closure.sealed (state final) target = .Ok true := by
   have settles := accounted_work_drains service.owner target rank pending offered fifo start
     successors rowWork accounted
   obtain ⟨tick, job, since, served, owns, zero⟩ :=
@@ -219,7 +216,7 @@ theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
       UScalar.eq_of_val_eq (show (rowWork (tick + 1)).val = (0#usize : Usize).val from zero)]
   obtain ⟨retired, retiredIdle, reported⟩ := actual.checks_idle ⟨event, rfl⟩ owns idle countGrows
   obtain ⟨openTable, ordinary, localReady⟩ := ready retired _ retiredIdle reported
-  obtain ⟨observed, _, closed⟩ := (checked retired _ reported).seals_ready openTable ordinary localReady
+  obtain ⟨observed, _, closed⟩ := reported.seals_ready openTable ordinary localReady
   exact ⟨tick + 1, by omega, sealed observed _ closed⟩
 
 end RwLogVerified.RuntimeLocalDrain

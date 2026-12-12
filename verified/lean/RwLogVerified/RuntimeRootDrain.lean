@@ -12,16 +12,14 @@ open completion (RootPhase)
 open RuntimeRootCompletion (Effects ObservedAt)
 open RuntimeLayerService (CopyRun PrefixSubmitted)
 open RuntimeProducer (ServiceView ServiceStep Owed)
-open RuntimeCompletion (ClosureView ClosureStep)
+open RuntimeCompletion (ClosureStep)
 
 /-- Physical projections of the root's retirement, closure check, and
 already-extracted root observer. A Drain check starts in Drain because
 the closure callback does not install that phase. -/
 structure DrainClosure {State Work Effect Error : Type}
     (view : Effects State) (service : ServiceView State Work Effect Error)
-    (closure : ClosureView State Error) (phase : State → RootPhase) (root : Usize) : Prop where
-  tableCheck : ∀ retired next, service.checked retired root (.Ok ()) next →
-    ClosureStep closure retired root (.Ok ()) next
+    (phase : State → RootPhase) (root : Usize) : Prop where
   count : ∀ current amount, service.outstanding current root = some amount →
     view.rowWork current root = amount
   countGrows : ∀ retired next previous after,
@@ -29,23 +27,23 @@ structure DrainClosure {State Work Effect Error : Type}
     service.outstanding next root = some after → previous.val ≤ after.val
   entry : ∀ retired next, service.checked retired root (.Ok ()) next →
     phase next = .Drain → service.outstanding retired root = some 0#usize →
-      phase retired = .Drain ∧ closure.sealed retired root = .Ok false
+      phase retired = .Drain ∧ service.closure.sealed retired root = .Ok false
   observed : ∀ retired next choice, phase retired = .Drain →
-    closure.observeRoot retired root choice next →
+    service.closure.observeRoot retired root choice next →
       choice = .Ok true ∧ ObservedAt view retired root .Drain .Drain next
   sealed : ∀ retired next, view.sealRoot retired root next → view.closed next root = true
 
 theorem DrainClosure.seals_after_idle_check {State Work Effect Error : Type}
     {view : Effects State} {service : ServiceView State Work Effect Error}
-    {closure : ClosureView State Error} {phase : State → RootPhase} {root : Usize}
-    (laws : DrainClosure view service closure phase root) {retired next : State}
+    {phase : State → RootPhase} {root : Usize}
+    (laws : DrainClosure view service phase root) {retired next : State}
     (checked : service.checked retired root (.Ok ()) next)
     (draining : phase next = .Drain) (idle : service.outstanding retired root = some 0#usize) :
     phase retired = .Drain ∧ view.rowWork retired root = 0#usize ∧
       view.sealRoot retired root next ∧ view.closed next root = true := by
   obtain ⟨inDrain, openTable⟩ := laws.entry retired next checked draining idle
   have rowIdle := laws.count retired _ idle
-  have table := laws.tableCheck retired next checked
+  have table : ClosureStep service.closure retired root (.Ok ()) next := checked
   have sealed : view.sealRoot retired root next := by
     cases table with
     | alreadySealed read => simp [openTable] at read
@@ -107,13 +105,13 @@ or at the final retirement of the work it leaves. The sealed snapshot
 still has the submission receipt for every row in the copied prefix. -/
 theorem copy_drains_to_seal {State Work Effect Error Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
     {view : Effects State} {service : ServiceView State Work Effect Error}
-    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
     {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
     {rank : Work → Rank} {copy : Work} {start : Nat} {source first limit : Usize}
     (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
       (fun tick => (offered tick).map (·.work)) copy)
     (run : DrainService view service state running phase root pending offered rank start)
-    (closing : DrainClosure view service closure phase root)
+    (closing : DrainClosure view service phase root)
     (ownedCopy : service.owner copy = some root)
     (copying : phase (state start) = .Copy source first limit)
     (queued : copy ∈ (pending start).map (·.work)) :
@@ -279,13 +277,13 @@ private theorem keeps_queued_copy {Work : Type} {before after : List (queue.Tick
 cannot retain an open zero-work root after the last owned callback. -/
 theorem TakeoverPrefix.classifies {State Work Effect Error : Type}
     {view : Effects State} {service : ServiceView State Work Effect Error}
-    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
     {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
     {copy : Work} {last : Nat}
     (run : TakeoverPrefix view service state running phase root pending offered copy last)
     (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
       (fun tick => (offered tick).map (·.work)) copy)
-    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (closing : DrainClosure view service phase root) (ownedCopy : service.owner copy = some root)
     (tick : Nat) (within : tick ≤ last) :
     (CopyPhase (phase (state tick)) → copy ∈ (pending tick).map (·.work)) ∧
       (phase (state tick) = .Drain → view.closed (state tick) root = false →
@@ -329,13 +327,13 @@ theorem TakeoverPrefix.classifies {State Work Effect Error : Type}
 /-- The root has producing work at every open Copy or Drain boundary. -/
 theorem TakeoverPrefix.busy {State Work Effect Error : Type}
     {view : Effects State} {service : ServiceView State Work Effect Error}
-    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
     {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
     {copy : Work} {last tick : Nat}
     (run : TakeoverPrefix view service state running phase root pending offered copy last)
     (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
       (fun tick => (offered tick).map (·.work)) copy)
-    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (closing : DrainClosure view service phase root) (ownedCopy : service.owner copy = some root)
     (within : tick ≤ last) (openRoot : view.closed (state tick) root = false)
     (takeover : TakesOver (phase (state tick))) :
     (view.rowWork (state tick) root).val ≠ 0 := by
@@ -363,13 +361,13 @@ theorem busy_takeover_declines_component {Host Error : Type}
 open root as busy when the native root controller owns its publication. -/
 theorem TakeoverPrefix.native_component_declines {State Work Effect Error Host ReadError : Type}
     {view : Effects State} {service : ServiceView State Work Effect Error}
-    {closure : ClosureView State Error} {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {state running : Nat → State} {phase : State → RootPhase} {root : Usize}
     {pending : Nat → List (queue.Ticketed Work)} {offered : Nat → Option (queue.Ticketed Work)}
     {copy : Work} {last tick : Nat}
     (run : TakeoverPrefix view service state running phase root pending offered copy last)
     (copyRun : CopyRun view state running phase root (fun tick => (pending tick).map (·.work))
       (fun tick => (offered tick).map (·.work)) copy)
-    (closing : DrainClosure view service closure phase root) (ownedCopy : service.owner copy = some root)
+    (closing : DrainClosure view service phase root) (ownedCopy : service.owner copy = some root)
     (within : tick ≤ last) (openRoot : view.closed (state tick) root = false)
     (takeover : RootPhase.owns_publication (phase (state tick)) = .ok true)
     (native : completion.ReaderFrontiers Host ReadError) (host : Host)

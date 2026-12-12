@@ -59,9 +59,10 @@ the whole trace remains open.
 `RuntimeProducer.work_owner_spec` reads the owner from the actual shared
 ticket type. `RuntimeProducer.dispatch_spec` checks that the live dispatcher
 selects the corresponding handler and passes its exact fields. The native
-service retires its charge through the selected
-table's borrowed producer cell. `RuntimeAdvance.offer_accounts_running`
-transfers the popped ticket's charge into the running item.
+service retires its charge through the selected table's borrowed producer
+cell. Explicit checks and post-retirement checks use the same verified
+closure controller. `RuntimeAdvance.offer_accounts_running` transfers
+the popped ticket's charge into the running item.
 `Runs.native_admissions` retains that charge as successors are appended
 and `service_accounts_retirement` clears it before the closure check.
 The credit pump carries the offered work into its dispatch invariant and
@@ -72,6 +73,11 @@ charge of an independent Empty table to its native seal. Under the
 publication and snapshot contracts, `unit_complete_at_seal` follows the
 guard-free ground restriction for Unit through the shared FIFO and proves
 the idle, sealed table has exactly the demand's allowed assignments.
+`forward_at_component` uses the checked input cursor to find every native
+relay of the source's retained prefix. It follows the receiving table's
+publication queue and transports row meanings across arena appends.
+`choice_progress_at_component` combines the receipts of the two installed
+readers, including when they share a source table.
 
 The native answer-job and snapshot proofs share one interpretation parameter.
 The same results cover the program's actual sorts and the universal guard
@@ -195,6 +201,8 @@ It reads both retained operands from the captured source tables, decreases
 the pair debt once, submits those operands to the matcher, and enqueues
 the exact remaining cursor. `PairServiced.cursor_service_at` supplies
 the cursor trace step under the host row and queue projections.
+`PairServiced.accounts_admissions` derives the exact ordered matcher and
+cursor tickets and keeps the running join charged until retirement.
 `RuntimeJoinService.JoinRun.admitted_pair_is_submitted` identifies the
 FIFO offer for each admitted pair and the match ticket carrying both
 retained operands. The proof follows the original opposite-prefix
