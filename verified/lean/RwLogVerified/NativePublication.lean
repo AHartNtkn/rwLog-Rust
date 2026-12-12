@@ -1,5 +1,6 @@
 import RwlogEngine.Start
 import RwLogVerified.NativeObservation
+import RwLogVerified.RuntimePublication
 
 open Aeneas Aeneas.Std Result alloc.vec
 
@@ -8,6 +9,70 @@ noncomputable section
 namespace RwLogVerified.NativePublication
 
 open rwlog_engine rwlog_engine.rwlog_agenda
+
+private def phaseFields : publication.PublishPhase → _root_.rwlog_agenda.publication.PublishPhase
+  | .Width => .Width
+  | .Column index => .Column index
+  | .Constraint index => .Constraint index
+  | .Finish => .Finish
+
+private def cellFields : publication.KeyCell → _root_.rwlog_agenda.publication.KeyCell
+  | .Width width => .Width width
+  | .Column slot term => .Column slot term
+  | .Constraint term => .Constraint term
+
+private def stepFields : publication.KeyStep → _root_.rwlog_agenda.publication.KeyStep
+  | .Cell cell next => .Cell (cellFields cell) (phaseFields next)
+  | .Skip next => .Skip (phaseFields next)
+  | .Finish => .Finish
+
+private theorem next_cell_corresponds (width : Usize) (columns : Slice (Usize × Usize))
+    (constraints : Slice Usize) (phase : publication.PublishPhase) :
+    Std.bind (publication.next_cell width columns constraints phase) (fun step => .ok (stepFields step)) =
+      _root_.rwlog_agenda.publication.next_cell width columns constraints (phaseFields phase) := by
+  cases phase with
+  | Width | Finish =>
+    simp [publication.next_cell, _root_.rwlog_agenda.publication.next_cell, phaseFields, stepFields, cellFields]
+  | Column index =>
+    by_cases inside : index < Slice.len columns
+    · simp only [publication.next_cell, _root_.rwlog_agenda.publication.next_cell, phaseFields, inside,
+        ite_true, Std.bind_assoc]
+      congr 1
+      funext pair
+      cases pair
+      simp [stepFields, phaseFields, cellFields]
+    · simp [publication.next_cell, _root_.rwlog_agenda.publication.next_cell, phaseFields, stepFields, inside]
+  | Constraint index =>
+    by_cases inside : index < Slice.len constraints <;>
+      simp [publication.next_cell, _root_.rwlog_agenda.publication.next_cell, phaseFields, stepFields, cellFields, inside]
+
+/-- Each actual cursor step consumes one cell or separator from the structural
+key of the immutable row submitted to the native publication trie. -/
+theorem next_cell_exact (width : Usize) (columns : Slice (Usize × Usize))
+    (constraints : Slice Usize) (phase : publication.PublishPhase) :
+    publication.next_cell width columns constraints phase ⦃ step =>
+      RuntimePublicationKey.Receipt ⟨width, columns.val, constraints.val⟩ (phaseFields phase) (stepFields step) ⦄ := by
+  have exactStep := RuntimePublicationKey.next_cell_spec width columns constraints (phaseFields phase)
+  rw [← next_cell_corresponds width columns constraints phase] at exactStep
+  cases ran : publication.next_cell width columns constraints phase using Result.cases with
+  | ret value =>
+    rw [ran, Std.bind_ok, WP.spec_ok] at exactStep
+    exact (WP.spec_ok _).mpr exactStep
+  | vis effect resume => rw [ran, Std.bind_vis, WP.spec_vis] at exactStep; contradiction
+  | div => rw [ran, Std.bind_div, WP.spec_div] at exactStep; contradiction
+
+/-- Equality of completed structural keys implies equality of row denotation
+in the query's physical arena. -/
+theorem key_denotation (M : RwLog.Interp) (names : Nat → RwLog.Sym) (query : Query)
+    {first second : rwlog_native_answers.Answer}
+    (equal : RuntimePublication.nativeRowKey (NativeObservation.rowFields first) =
+      RuntimePublication.nativeRowKey (NativeObservation.rowFields second))
+    (σ : RwLogAnswers.Assignment) :
+    NativeObservation.answerDenotation M names query first σ ↔
+      NativeObservation.answerDenotation M names query second σ :=
+  RuntimePublication.native_key_denotation M
+    (fun width => RuntimeRowArena.decode (NativeObservation.termSlice query.engine.plan.arena) names width.val)
+    equal σ
 
 /-- The concrete publication keeps the retained rows or appends the offered row.
 A successful append identifies the first new offset. -/

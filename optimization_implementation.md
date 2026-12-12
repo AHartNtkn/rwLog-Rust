@@ -73,6 +73,9 @@ publication adds exactly the offered row's denotation. The dispatch proof
 connects that append to the actual key traversal and published row ID.
 Publishing only to a different table preserves the root buffer. A rejected
 publication preserves the retained rows, including at the ticket-capacity limit.
+`NativePublication.next_cell_exact` connects each native key cursor step to
+the structural key and its remaining work. Equal complete keys preserve
+row denotation in the same arena.
 `NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
@@ -88,6 +91,9 @@ table and one activation ticket while preserving prior table addresses.
 `engine_subscribe_at` preserves that directory through reader admission,
 including when the reader cannot be admitted after allocation. The demand
 observation reads the row denotation at the physical slot selected by the key.
+`NativeDelivery.engine_consume_at` identifies the exact retained row and
+installed consumer served by a native delivery ticket. It checks the cursor
+update, delivery debit, and the actual forwarding, transport, or join call.
 `Query.advance_trace` relates each returned credit to a concrete FIFO pump
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
@@ -98,6 +104,11 @@ its starting snapshot with the corresponding budget.
 source tables and reader cursors. The physical reads establish either
 drained inputs or a closed empty join side. The semantic closure proof
 still needs exact delivery, source settlement, and recursive completion.
+The actual recursive completion copy gate selects the retained table at the
+recorded split and checks its demand key. `retained_table_covers` derives
+coverage of that buffer from the layer proof and exactness of sealed source
+tables. The extracted observer proofs connect the sealed, empty upper table
+to the retained reader, capture its closed row prefix, and seal at drain.
 `start_blank_zero_complete` proves that `start` on a blank source program
 with a `Zero` query, followed by one `advance` credit, reports complete
 with an empty public answer slice equal to the reference relation. The
@@ -111,11 +122,17 @@ the actual unit instruction's publication call.
 final equation answer to the equation it solves under the binding and
 readback invariants. Those invariants still need to be composed across the
 whole equation job.
+`NativeMatcher.solved_bindings_principal` transports the verified unifier's
+principal-solution theorem to the actual bounded native resume under the
+occurs memo's set laws and the initial solver invariant.
 `NativeReduction.step_check` and `step_project` relate the emitted row or
 refutation to the original candidate. They use exact semantic receipts for
 the concrete guard poll and projection step, which still need to be proved
 in general. `NativeRigidGuard` proves the actual guard poll refutes bare
 symbols and unary guards whose prepared sort column is certified empty.
+`NativeSortPreparation.take_members_spec` verifies that the concrete startup
+readout retains the certificate's membership columns and their exact empty
+flags in order.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

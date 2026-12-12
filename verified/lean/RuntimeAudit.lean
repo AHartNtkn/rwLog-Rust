@@ -47,6 +47,9 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativePublication.dispatch_root_append_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.dispatch_root_append_denotation
 
+/-- info: 'RwLogVerified.NativePublication.next_cell_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublication.next_cell_exact
+
 /-- info: 'RwLogVerified.NativeBlankPlan.compiled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBlankPlan.compiled
 
@@ -64,6 +67,12 @@ import RwlogValidationSource.Funs
 
 /-- info: 'RwLogVerified.NativeDirectory.engine_subscribe_at' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDirectory.engine_subscribe_at
+
+/-- info: 'RwLogVerified.NativeDelivery.engine_consume_at' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDelivery.engine_consume_at
+
+/-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
 
 /-- info: 'RwLogVerified.NativeGroundKey.restriction_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeGroundKey.restriction_denotation
@@ -83,8 +92,17 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog_engine.InputRead.exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.InputRead.exact
 
+/-- info: 'rwlog_engine.copy_completion_selected' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.copy_completion_selected
+
+/-- info: 'rwlog_engine.retained_table_covers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.retained_table_covers
+
 /-- info: 'RwLogVerified.NativeEquation.observed_equation_at_readback_end' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquation.observed_equation_at_readback_end
+
+/-- info: 'RwLogVerified.NativeMatcher.solved_bindings_principal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeMatcher.solved_bindings_principal
 
 /-- info: 'RwLogVerified.NativeReduction.step_check' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeReduction.step_check
