@@ -14,7 +14,7 @@ use rwlog_agenda::delivery::{
     DeliveryError, DeliveryWork, Publication as Published, Reader, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
-use rwlog_agenda::publication::{next_cell, KeyStep, PublishPhase, RowIndex};
+use rwlog_agenda::publication::{PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
 use rwlog_agenda::{Lifecycle, Outstanding};
@@ -1330,41 +1330,35 @@ impl Engine {
             .tables
             .get_mut(work.node)
             .ok_or(EngineError::InvalidTask)?;
-        let key = next_cell(
+        if let Some((path, next_phase)) = table.index.advance_key(
+            work.path,
             work.row.width,
             &work.row.columns,
             &work.row.constraints,
             work.phase,
-        );
-        let (cell, next_phase) = match key {
-            KeyStep::Cell(cell, phase) => (Some(cell), phase),
-            KeyStep::Skip(phase) => (None, phase),
-            KeyStep::Finish => {
-                let publication = table.index.publish(
-                    work.path,
-                    &mut table.rows,
-                    table.readers.len(),
-                    work.row,
-                    &mut self.outstanding,
-                    work.node,
-                    &mut self.pending,
-                    &mut self.next_ticket,
-                )?;
-                let Published::Appended { row, .. } = publication else {
-                    return Ok(StepEffect::Duplicate);
-                };
-                return Ok(StepEffect::Published(RowId {
-                    node: work.node,
-                    index: row,
-                }));
-            }
-        };
-        if let Some(cell) = cell {
-            work.path = table.index.step(work.path, cell)?;
+        )? {
+            work.path = path;
+            work.phase = next_phase;
+            self.push(Work::Publish(work))?;
+            return Ok(StepEffect::Indexed { next_phase });
         }
-        work.phase = next_phase;
-        self.push(Work::Publish(work))?;
-        Ok(StepEffect::Indexed { next_phase })
+        let publication = table.index.publish(
+            work.path,
+            &mut table.rows,
+            table.readers.len(),
+            work.row,
+            &mut self.outstanding,
+            work.node,
+            &mut self.pending,
+            &mut self.next_ticket,
+        )?;
+        let Published::Appended { row, .. } = publication else {
+            return Ok(StepEffect::Duplicate);
+        };
+        Ok(StepEffect::Published(RowId {
+            node: work.node,
+            index: row,
+        }))
     }
 
     fn wake(

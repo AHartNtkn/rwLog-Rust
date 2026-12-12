@@ -1447,8 +1447,75 @@ def publication.descend
         ok (core.result.Result.Ok «end», leaves1, edges1)
     | some child => ok (core.result.Result.Ok child, leaves, edges)
 
+/-- [rwlog_agenda::publication::next_cell]:
+    Source: 'agenda/src/publication.rs', lines 204:0-232:1
+    Visibility: public -/
+def publication.next_cell
+  (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
+  (constraints : Slice Std.Usize) (phase : publication.PublishPhase) :
+  Result publication.KeyStep
+  := do
+  match phase with
+  | publication.PublishPhase.Width =>
+    ok (publication.KeyStep.Cell (publication.KeyCell.Width width)
+      (publication.PublishPhase.Column 0#usize))
+  | publication.PublishPhase.Column index =>
+    let i := Slice.len columns
+    if index < i
+    then
+      let p ← Slice.index_usize columns index
+      let (slot, _) := p
+      let (_, term) := p
+      let i1 ← index + 1#usize
+      ok (publication.KeyStep.Cell (publication.KeyCell.Column slot term)
+        (publication.PublishPhase.Column i1))
+    else
+      ok (publication.KeyStep.Skip (publication.PublishPhase.Constraint
+        0#usize))
+  | publication.PublishPhase.Constraint index =>
+    let i := Slice.len constraints
+    if index < i
+    then
+      let i1 ← Slice.index_usize constraints index
+      let i2 ← index + 1#usize
+      ok (publication.KeyStep.Cell (publication.KeyCell.Constraint i1)
+        (publication.PublishPhase.Constraint i2))
+    else ok (publication.KeyStep.Skip publication.PublishPhase.Finish)
+  | publication.PublishPhase.Finish => ok publication.KeyStep.Finish
+
+/-- [rwlog_agenda::publication::advance_key]:
+    Source: 'agenda/src/publication.rs', lines 71:0-85:1
+    Visibility: public -/
+def publication.advance_key
+  {I : Type _} (EdgeIndexInst : publication.EdgeIndex I)
+  (leaves : alloc.vec.Vec (Option Std.Usize)) (edges : I) (path : Std.Usize)
+  (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
+  (constraints : Slice Std.Usize) (phase : publication.PublishPhase) :
+  Result ((core.result.Result (Option (Std.Usize × publication.PublishPhase))
+    delivery.DeliveryError) × (alloc.vec.Vec (Option Std.Usize)) × I)
+  := do
+  let ks ← publication.next_cell width columns constraints phase
+  match ks with
+  | publication.KeyStep.Cell cell next =>
+    let (r, leaves1, edges1) ←
+      publication.descend EdgeIndexInst leaves edges path cell
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      ok (core.result.Result.Ok (some (val, next)), leaves1, edges1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Option (Std.Usize × publication.PublishPhase))
+          (core.convert.FromSame delivery.DeliveryError) residual
+      ok (r1, leaves1, edges1)
+  | publication.KeyStep.Skip next =>
+    ok (core.result.Result.Ok (some (path, next)), leaves, edges)
+  | publication.KeyStep.Finish =>
+    ok (core.result.Result.Ok none, leaves, edges)
+
 /-- [rwlog_agenda::publication::commit_leaf]:
-    Source: 'agenda/src/publication.rs', lines 69:0-81:1
+    Source: 'agenda/src/publication.rs', lines 87:0-99:1
     Visibility: public -/
 def publication.commit_leaf
   {Row : Type _} (leaves : alloc.vec.Vec (Option Std.Usize)) (path : Std.Usize)
@@ -1469,7 +1536,7 @@ def publication.commit_leaf
     ok (r, leaves1, rows1)
 
 /-- [rwlog_agenda::publication::blocks_publication]:
-    Source: 'agenda/src/publication.rs', lines 83:0-95:1 -/
+    Source: 'agenda/src/publication.rs', lines 101:0-113:1 -/
 def publication.blocks_publication
   (leaves : Slice (Option Std.Usize)) (path : Std.Usize) (readers : Std.Usize)
   (publications : Std.Usize) (ticket : Std.U64) :
@@ -1492,7 +1559,7 @@ def publication.blocks_publication
   else ok false
 
 /-- [rwlog_agenda::publication::publish_leaf]:
-    Source: 'agenda/src/publication.rs', lines 98:0-124:1
+    Source: 'agenda/src/publication.rs', lines 116:0-142:1
     Visibility: public -/
 def publication.publish_leaf
   {Row : Type _} {Work : Type _} {Queue : Type _} (deliveryDeliveryWorkInst :
@@ -1549,42 +1616,6 @@ def publication.publish_leaf
           delivery.Publication (core.convert.FromSame delivery.DeliveryError)
           residual
       ok (r1, leaves1, rows1, debt, pending, ticket)
-
-/-- [rwlog_agenda::publication::next_cell]:
-    Source: 'agenda/src/publication.rs', lines 171:0-199:1
-    Visibility: public -/
-def publication.next_cell
-  (width : Std.Usize) (columns : Slice (Std.Usize × Std.Usize))
-  (constraints : Slice Std.Usize) (phase : publication.PublishPhase) :
-  Result publication.KeyStep
-  := do
-  match phase with
-  | publication.PublishPhase.Width =>
-    ok (publication.KeyStep.Cell (publication.KeyCell.Width width)
-      (publication.PublishPhase.Column 0#usize))
-  | publication.PublishPhase.Column index =>
-    let i := Slice.len columns
-    if index < i
-    then
-      let p ← Slice.index_usize columns index
-      let (slot, _) := p
-      let (_, term) := p
-      let i1 ← index + 1#usize
-      ok (publication.KeyStep.Cell (publication.KeyCell.Column slot term)
-        (publication.PublishPhase.Column i1))
-    else
-      ok (publication.KeyStep.Skip (publication.PublishPhase.Constraint
-        0#usize))
-  | publication.PublishPhase.Constraint index =>
-    let i := Slice.len constraints
-    if index < i
-    then
-      let i1 ← Slice.index_usize constraints index
-      let i2 ← index + 1#usize
-      ok (publication.KeyStep.Cell (publication.KeyCell.Constraint i1)
-        (publication.PublishPhase.Constraint i2))
-    else ok (publication.KeyStep.Skip publication.PublishPhase.Finish)
-  | publication.PublishPhase.Finish => ok publication.KeyStep.Finish
 
 /-- [rwlog_agenda::queue::offer]:
     Source: 'agenda/src/queue.rs', lines 50:0-63:1

@@ -10,6 +10,7 @@ open Aeneas Aeneas.Std Result rwlog_agenda
 open RwLog RwLog.Optimized RwLog.Runtime
 open ScopedEngineCorrect RuntimePublicationKey
 open alloc.vec (Vec)
+open publication (PublishPhase)
 
 def ObservesRows {Row : Type} (decode : Row → Assignment → Prop)
     (rows : List Row) (σ : Assignment) : Prop :=
@@ -292,5 +293,105 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     have ⟨debtExact, readersHealthy⟩ := preserved published returned
     refine ⟨trie, debtExact, readersHealthy, fun σ => ?_⟩
     rw [committed_denotation decode keyOf sameDenotation changed σ, retained, reduced]
+
+def PublicationServiceAt {Work : Type} (key : RowKey)
+    (ticket : Usize → PublishPhase → Work) (pending : Nat → List Work)
+    (candidate : Set Assignment) (observed : Nat → Set Assignment)
+    (tick : Nat) (path : Usize) (phase : PublishPhase) : Prop :=
+  ∃ step, Receipt key phase step ∧
+    match step with
+    | .Cell _ next => ∃ child, ticket child next ∈ pending (tick + 1)
+    | .Skip next => ticket path next ∈ pending (tick + 1)
+    | .Finish => candidate ⊆ observed (tick + 1)
+
+/-- The live publication ticket carries a fixed candidate and a mutable
+trie cursor. Each nonterminal dispatch queues that candidate again. -/
+structure NativePublicationRun {Work : Type} (key : RowKey)
+    (ticket : Usize → PublishPhase → Work) (pending : Nat → List Work)
+    (offered : Nat → Option Work) (candidate : Set Assignment)
+    (observed : Nat → Set Assignment) : Prop where
+  fifo : RwLog.Runtime.SchedulerInvariant.Continues pending offered
+  service : ∀ tick path phase, offered tick = some (ticket path phase) →
+    PublicationServiceAt key ticket pending candidate observed tick path phase
+
+/-- A queued publication has a finite commit horizon. Interleaved work may
+grow the agenda, while each resumed key cursor consumes one unit of its
+own remaining work. Duplicate commits cover the same candidate relation. -/
+theorem NativePublicationRun.candidate_is_retained {Work : Type} {key : RowKey}
+    {ticket : Usize → PublishPhase → Work} {pending : Nat → List Work} {offered : Nat → Option Work}
+    {candidate : Set Assignment} {observed : Nat → Set Assignment}
+    (run : NativePublicationRun key ticket pending offered candidate observed)
+    {start : Nat} {path : Usize} {phase : PublishPhase} (queued : ticket path phase ∈ pending start) :
+    ∃ later, start < later ∧ candidate ⊆ observed later := by
+  have finish (remaining : Nat) : ∀ start path phase, work key phase = remaining →
+      ticket path phase ∈ pending start → ∃ later, start < later ∧ candidate ⊆ observed later := by
+    induction remaining using Nat.strong_induction_on with
+    | h remaining smaller =>
+      intro start path phase amount queued
+      obtain ⟨offset, atPosition⟩ := List.getElem?_of_mem queued
+      obtain ⟨step, receipt, serviced⟩ := run.service (start + offset) path phase
+        (RwLog.Runtime.SchedulerInvariant.services_position run.fifo start offset atPosition)
+      cases step with
+      | Finish => exact ⟨start + offset + 1, by omega, serviced⟩
+      | Cell cell next =>
+        obtain ⟨child, pendingChild⟩ := serviced
+        have less := receipt.2
+        obtain ⟨later, after, retained⟩ := smaller (work key next) (by omega)
+          (start + offset + 1) child next rfl pendingChild
+        exact ⟨later, by omega, retained⟩
+      | Skip next =>
+        have less := receipt.2
+        obtain ⟨later, after, retained⟩ := smaller (work key next) (by omega)
+          (start + offset + 1) path next rfl serviced
+        exact ⟨later, by omega, retained⟩
+  exact finish (work key phase) start path phase rfl queued
+
+/-- A drained producer has retained each submitted candidate. This also
+applies at a public report where the pump stops with other work pending. -/
+theorem publication_retained_at_drain {Work : Type} {key : RowKey}
+    {ticket : Usize → PublishPhase → Work} {pending : Nat → List Work} {offered : Nat → Option Work}
+    {candidate : Set Assignment} {observed : Nat → Set Assignment}
+    {start final : Nat} {path : Usize} {phase : PublishPhase}
+    (time : start ≤ final) (queued : ticket path phase ∈ pending start)
+    (fifo : ∀ tick, tick < final → ∀ head rest, pending tick = head :: rest →
+      offered tick = some head ∧ RwLog.Runtime.SchedulerInvariant.FifoStep (pending tick) head (pending (tick + 1)))
+    (service : ∀ tick path phase, tick < final → offered tick = some (ticket path phase) →
+      PublicationServiceAt key ticket pending candidate observed tick path phase)
+    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
+    (drained : ∀ path phase, ticket path phase ∉ pending final) :
+    candidate ⊆ observed final := by
+  have keeps (budget : Nat) (bound : start + budget ≤ final) :
+      candidate ⊆ observed (start + budget) ∨
+        ∃ path phase, ticket path phase ∈ pending (start + budget) := by
+    induction budget with
+    | zero => exact Or.inr ⟨path, phase, queued⟩
+    | succ budget ih =>
+      let tick := start + budget
+      have inRun : tick < final := by omega
+      change candidate ⊆ observed (tick + 1) ∨ ∃ path phase, ticket path phase ∈ pending (tick + 1)
+      rcases ih (by omega) with retained | ⟨current, phase, present⟩
+      · exact Or.inl (retained.trans (grows tick inRun))
+      · change ticket current phase ∈ pending tick at present
+        cases before : pending tick with
+        | nil => simp [before] at present
+        | cons head rest =>
+          obtain ⟨atHead, old, appended, beforeAt, afterAt⟩ := fifo tick inRun head rest before
+          have sameRest : old = rest := (List.cons.inj (beforeAt.symm.trans before)).2
+          subst old
+          rw [before, List.mem_cons] at present
+          rcases present with rfl | inRest
+          · obtain ⟨step, _, workAt⟩ := service tick current phase inRun atHead
+            cases step with
+            | Cell _ next =>
+              obtain ⟨child, queuedChild⟩ := workAt
+              exact Or.inr ⟨child, next, queuedChild⟩
+            | Skip next => exact Or.inr ⟨current, next, workAt⟩
+            | Finish => exact Or.inl workAt
+          · exact Or.inr ⟨current, phase, afterAt.symm ▸ List.mem_append_left appended inRest⟩
+  have atEnd := keeps (final - start) (by omega)
+  rw [Nat.add_sub_of_le time] at atEnd
+  rcases atEnd with retained | ⟨path, phase, left⟩
+  · exact retained
+  · exact (drained path phase left).elim
 
 end RwLogVerified.RuntimePublication

@@ -65,6 +65,13 @@ even while ordinary evaluation continues. Finite producer sealing reduces
 to local drainage after the installed child tables have sealed. Each
 child's reader cursor eventually drains its fixed prefix and stays drained.
 
+The extracted publication cursor decreases its remaining key work on
+each requeue and preserves existing trie paths. A queued publication
+therefore reaches its leaf under continued FIFO service. For a finite
+execution, the publication receipt shows that a drained producer retains
+the meaning of each submitted candidate. That result applies to the
+root's copied members even when its final report leaves other work queued.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion

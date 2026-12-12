@@ -66,6 +66,24 @@ pub fn descend<I: EdgeIndex>(
     Ok(end)
 }
 
+/// Advance the held key path by one cell or separator. A finished key
+/// is ready for the shared leaf commit.
+pub fn advance_key<I: EdgeIndex>(
+    leaves: &mut Vec<Option<usize>>,
+    edges: &mut I,
+    path: usize,
+    width: usize,
+    columns: &[(usize, usize)],
+    constraints: &[usize],
+    phase: PublishPhase,
+) -> Result<Option<(usize, PublishPhase)>, DeliveryError> {
+    match next_cell(width, columns, constraints, phase) {
+        KeyStep::Cell(cell, next) => Ok(Some((descend(leaves, edges, path, cell)?, next))),
+        KeyStep::Skip(next) => Ok(Some((path, next))),
+        KeyStep::Finish => Ok(None),
+    }
+}
+
 pub fn commit_leaf<Row>(
     leaves: &mut Vec<Option<usize>>,
     path: usize,
@@ -139,8 +157,23 @@ impl Default for RowIndex {
 }
 
 impl RowIndex {
-    pub fn step(&mut self, parent: usize, cell: KeyCell) -> Result<usize, DeliveryError> {
-        descend(&mut self.leaves, &mut self.edges, parent, cell)
+    pub fn advance_key(
+        &mut self,
+        path: usize,
+        width: usize,
+        columns: &[(usize, usize)],
+        constraints: &[usize],
+        phase: PublishPhase,
+    ) -> Result<Option<(usize, PublishPhase)>, DeliveryError> {
+        advance_key(
+            &mut self.leaves,
+            &mut self.edges,
+            path,
+            width,
+            columns,
+            constraints,
+            phase,
+        )
     }
 
     pub fn publish<Row, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(

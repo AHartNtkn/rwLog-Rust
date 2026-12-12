@@ -186,11 +186,16 @@ structure IndexAt {I : Type} (operations : EdgeIndex I) (view : I → Edge → O
   insert : ∀ edges key child, operations.insert edges key child ⦃ updated =>
     view updated key = some child ∧ ∀ other, other ≠ key → view updated other = view edges other ⦄
 
+def DescentErrorAt (edges : Edge → Option Usize) (size : Nat) (edge : Edge) : delivery.DeliveryError → Prop
+  | .Invalid => size ≤ edge.1.val
+  | .Capacity => edge.1.val < size ∧ size = Usize.max ∧ edges edge = none
+
 def DescentAt {I : Type} (view : I → Edge → Option Usize) (leaves : Vec (Option Usize))
     (edges : I) (key : Edge)
     (result : core.result.Result Usize delivery.DeliveryError × Vec (Option Usize) × I) : Prop :=
   match result.1 with
-  | .Err _ => result.2.1.val = leaves.val ∧ result.2.2 = edges
+  | .Err error => result.2.1.val = leaves.val ∧ result.2.2 = edges ∧
+      DescentErrorAt (view edges) leaves.val.length key error
   | .Ok child =>
     view result.2.2 key = some child ∧
       (∀ prior addr, view edges prior = some addr → view result.2.2 prior = some addr) ∧
@@ -210,7 +215,8 @@ theorem descend_spec {I : Type} (operations : EdgeIndex I) (view : I → Edge �
   unfold descend
   dsimp only
   split
-  · simp [DescentAt, WP.spec_ok]
+  · have outside : leaves.val.length ≤ parent.val := by scalar_tac
+    exact (WP.spec_ok _).mpr ⟨rfl, rfl, outside⟩
   · have parentAt : parent.val < leaves.val.length := by scalar_tac
     refine WP.spec_bind (storage.find edges (parent, cell)) ?_
     intro found exactRead
@@ -221,7 +227,8 @@ theorem descend_spec {I : Type} (operations : EdgeIndex I) (view : I → Edge �
       change (if leaves.len = core.num.Usize.MAX then _ else _) ⦃ result =>
         DescentAt view leaves edges (parent, cell) result ⦄
       split
-      · simp [DescentAt, WP.spec_ok]
+      · have full : leaves.val.length = Usize.max := by scalar_tac
+        exact (WP.spec_ok _).mpr ⟨rfl, rfl, parentAt, full, exactRead.symm⟩
       · rename_i available
         have distinct : leaves.len.val ≠ core.num.Usize.MAX.val :=
           fun eq => available (UScalar.val_eq_imp _ _ eq)
@@ -250,7 +257,7 @@ theorem descend_ordered_spec {I : Type} (operations : EdgeIndex I) (view : I →
   rintro ⟨status, expanded, updated⟩ native
   cases status with
   | Err _ =>
-    obtain ⟨retained, unchanged⟩ := native
+    obtain ⟨retained, unchanged, _⟩ := native
     change expanded.val = leaves.val at retained
     change updated = edges at unchanged
     change Ordered (view updated) expanded.val.length
@@ -456,7 +463,7 @@ theorem descend_indexed_spec {I Row : Type} (operations : EdgeIndex I) (view : I
   rintro ⟨status, allocated, updated⟩ native
   cases status with
   | Err _ =>
-    obtain ⟨sameLeaves, sameMap⟩ := native
+    obtain ⟨sameLeaves, sameMap, _⟩ := native
     change allocated.val = leaves.val at sameLeaves
     change updated = edges at sameMap
     change RowsIndexed (view updated) keyOf allocated.val rows
@@ -496,6 +503,107 @@ theorem descend_indexed_spec {I Row : Type} (operations : EdgeIndex I) (view : I
         rw [List.getElem?_append_left inside] at read
         obtain ⟨row, retained, walk⟩ := known.byLeaf place addr read
         exact ⟨row, retained, walk.kept keepsPaths⟩
+
+def KeyAdvanceAt {I Row : Type} (view : I → Edge → Option Usize) (keyOf : Row → List KeyCell)
+    (rows : List Row) (leaves : Vec (Option Usize)) (edges : I) (path : Usize)
+    (key : RowKey) (phase : PublishPhase) (visited : List KeyCell)
+    (result : core.result.Result (Option (Usize × PublishPhase)) delivery.DeliveryError ×
+      Vec (Option Usize) × I) : Prop :=
+  leaves.val <+: result.2.1.val ∧
+  (∀ edge addr, view edges edge = some addr → view result.2.2 edge = some addr) ∧
+  Ordered (view result.2.2) result.2.1.val.length ∧
+  RowsIndexed (view result.2.2) keyOf result.2.1.val rows ∧
+  match result.1 with
+  | .Err error => result.2.1.val = leaves.val ∧ result.2.2 = edges ∧
+      ∃ cell next, Receipt key phase (.Cell cell next) ∧ DescentErrorAt (view edges) leaves.val.length (path, cell) error
+  | .Ok none =>
+      work key phase = 1 ∧ Walk (view result.2.2) 0#usize (remaining key .Width) path ∧
+      result.2.1.val = leaves.val ∧ result.2.2 = edges
+  | .Ok (some (child, next)) =>
+      ∃ consumed : Option KeyCell,
+        work key phase = work key next + 1 ∧
+        Traversed key next (visited ++ consumed.toList) ∧
+        Walk (view result.2.2) 0#usize (visited ++ consumed.toList) child ∧
+        match consumed with
+        | some cell => Receipt key phase (.Cell cell next)
+        | none =>
+            Receipt key phase (.Skip next) ∧ child = path ∧
+            result.2.1.val = leaves.val ∧ result.2.2 = edges
+
+/-- The live cursor consumes one cell or separator while retaining the
+other publication paths. A ready leaf carries the whole structural key. -/
+theorem advance_key_spec {I Row : Type} (operations : EdgeIndex I) (view : I → Edge → Option Usize)
+    (storage : IndexAt operations view) (leaves : Vec (Option Usize)) (edges : I)
+    (path width : Usize) (columns : Slice (Usize × Usize)) (constraints : Slice Usize)
+    (phase : PublishPhase) (keyOf : Row → List KeyCell) (rows : List Row)
+    (ordered : Ordered (view edges) leaves.val.length) (indexed : RowsIndexed (view edges) keyOf leaves.val rows)
+    {visited : List KeyCell} (traversed : Traversed ⟨width, columns.val, constraints.val⟩ phase visited)
+    (walk : Walk (view edges) 0#usize visited path) :
+    publication.advance_key operations leaves edges path width columns constraints phase ⦃ result =>
+      KeyAdvanceAt view keyOf rows leaves edges path ⟨width, columns.val, constraints.val⟩ phase visited result ⦄ := by
+  unfold publication.advance_key
+  step with next_cell_spec width columns constraints phase as ⟨result, receipt⟩
+  have exactVisit := visited_of_receipt traversed receipt
+  cases result with
+  | Cell cell next =>
+    have descended := WP.spec_and (descend_spec operations view storage leaves edges path cell)
+      (WP.spec_and (descend_ordered_spec operations view storage leaves edges path cell ordered)
+        (descend_indexed_spec operations view storage leaves edges path cell keyOf rows indexed))
+    refine WP.spec_bind descended ?_
+    rintro ⟨status, expanded, updated⟩ ⟨changeAt, orderedNext, indexedNext⟩
+    change Std.bind _ _ ⦃ _ => _ ⦄
+    cases status with
+    | Err error =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+        Std.bind_ok, bind_tc_ok, WP.spec_ok]
+      obtain ⟨sameLeaves, sameEdges, failure⟩ := changeAt
+      change expanded.val = leaves.val at sameLeaves
+      change updated = edges at sameEdges
+      exact ⟨⟨[], by simp [sameLeaves]⟩, fun edge addr stored => by simpa only [sameEdges] using stored,
+        orderedNext, indexedNext, sameLeaves, sameEdges, cell, next, receipt, failure⟩
+    | Ok child =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, WP.spec_ok]
+      obtain ⟨installed, stable, _, allocation⟩ := changeAt
+      have leafPrefix : leaves.val <+: expanded.val := by
+        cases readEdge : view edges (path, cell) with
+        | none =>
+          rw [readEdge] at allocation
+          exact ⟨[none], allocation.2.1.symm⟩
+        | some old =>
+          rw [readEdge] at allocation
+          have sameLeaves : expanded.val = leaves.val := allocation.2.1
+          rw [sameLeaves]
+      exact ⟨leafPrefix, stable, orderedNext, indexedNext,
+        some cell, receipt.2, exactVisit, (walk.kept stable).extend installed, receipt⟩
+  | Skip next =>
+    exact (WP.spec_ok _).mpr ⟨List.prefix_refl _, fun _ _ stored => stored, ordered, indexed,
+      none, receipt.2, by simpa using exactVisit, by simpa using walk, receipt, rfl, rfl, rfl⟩
+  | Finish =>
+    exact (WP.spec_ok _).mpr ⟨List.prefix_refl _, fun _ _ stored => stored, ordered, indexed,
+      receipt.2, exactVisit ▸ walk, rfl, rfl⟩
+
+/-- An in-bounds cursor with room for one new leaf cannot fail the key step. -/
+theorem KeyAdvanceAt.no_error {I Row : Type} {view : I → Edge → Option Usize} {keyOf : Row → List KeyCell}
+    {rows : List Row} {leaves : Vec (Option Usize)} {edges : I} {path : Usize}
+    {key : RowKey} {phase : PublishPhase} {visited : List KeyCell}
+    {result : core.result.Result (Option (Usize × PublishPhase)) delivery.DeliveryError ×
+      Vec (Option Usize) × I}
+    (advanced : KeyAdvanceAt view keyOf rows leaves edges path key phase visited result)
+    (inside : path.val < leaves.val.length) (room : leaves.val.length < Usize.max) :
+    ∃ continuation, result.1 = .Ok continuation := by
+  obtain ⟨status, after, updated⟩ := result
+  cases status with
+  | Ok next => exact ⟨next, rfl⟩
+  | Err error =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, cause⟩ := advanced
+    cases error with
+    | Invalid =>
+      have outside : leaves.val.length ≤ path.val := cause
+      omega
+    | Capacity =>
+      have full : leaves.val.length = Usize.max := cause.2.1
+      omega
 
 theorem RowsIndexed.append {Row : Type} {edges : Edge → Option Usize} {keyOf : Row → List KeyCell}
     {leaves : List (Option Usize)} {rows : List Row} {row : Row} {path index : Usize}

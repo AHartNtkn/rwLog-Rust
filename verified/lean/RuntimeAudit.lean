@@ -339,6 +339,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copy_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copy_publication
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.copy_observed_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copy_observed_at_drain
+
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copied_layer_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_layer_saved
 
@@ -536,6 +539,18 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimePublication.native_key_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.native_key_denotation
+
+/-- info: 'RwLogVerified.RuntimePublicationKey.advance_key_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.advance_key_spec
+
+/-- info: 'RwLogVerified.RuntimePublicationKey.KeyAdvanceAt.no_error' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.KeyAdvanceAt.no_error
+
+/-- info: 'RwLogVerified.RuntimePublication.NativePublicationRun.candidate_is_retained' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.NativePublicationRun.candidate_is_retained
+
+/-- info: 'RwLogVerified.RuntimePublication.publication_retained_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.publication_retained_at_drain
 
 /-- info: 'RwLogVerified.RuntimePublication.map_publication' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.map_publication

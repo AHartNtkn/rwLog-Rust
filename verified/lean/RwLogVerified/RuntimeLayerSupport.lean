@@ -133,6 +133,29 @@ theorem copy_publication {plan : DecodedPlan} {M : Interp} {arena : Slice Node}
   refine ⟨id, source, registered, ?_, row, List.mem_of_getElem? stored, observed⟩
   exact congrArg (Demand.mk source.demand.instruction.val) key
 
+/-- A copied member is visible once the root's publication work drains.
+The dispatcher supplies the queued initial cursor for that exact member. -/
+theorem copy_observed_at_drain {State Work : Type} {view : RuntimeRootCompletion.Effects State}
+    {state : Nat → State} {root source index : Usize} {published : State} {row : NativeAnswer}
+    {tick final : Nat}
+    (ticket : Usize → rwlog_agenda.publication.PublishPhase → Work) (pending : Nat → List Work)
+    (offered : Nat → Option Work) (M : Interp) (arena : Slice Node) (names : Nat → Sym)
+    (observed : Nat → Set Assignment)
+    (beforeDrain : tick < final) (retained : List NativeAnswer) (stored : retained[index.val]? = some row)
+    (copied : view.publish (state tick) root source index published)
+    (queued : retained[index.val]? = some row → view.publish (state tick) root source index published →
+      ticket 0#usize .Width ∈ pending (tick + 1))
+    (fifo : ∀ time, time < final → ∀ head rest, pending time = head :: rest →
+      offered time = some head ∧
+        SchedulerInvariant.FifoStep (pending time) head (pending (time + 1)))
+    (service : ∀ time path phase, time < final → offered time = some (ticket path phase) →
+      RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
+        ticket pending {σ | meaning M arena names row σ} observed time path phase)
+    (grows : ∀ time, time < final → observed time ⊆ observed (time + 1))
+    (drained : ∀ path phase, ticket path phase ∉ pending final) :
+    {σ | meaning M arena names row σ} ⊆ observed final :=
+  RuntimePublication.publication_retained_at_drain (by omega) (queued stored copied) fifo service grows drained
+
 /-- Submitting the whole captured prefix and settling its publications
 supplies the exact retained root observation used by the status check. -/
 theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects State}
