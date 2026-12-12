@@ -91,7 +91,7 @@ phase update and establish that the copy ticket is in the resulting FIFO.
 An exact empty upper buffer under universal guards rules out the marked
 branches under source sorts. `RuntimeLayerSupport.retained_buffer_exact`
 then compares the exact retained buffer to the original query on the
-watched key.
+watched key. Each buffer is read from the snapshot at its own seal.
 One layer record carries the split under every guard interpretation.
 The chosen split and both physical reader registrations survive until
 the retained copy starts.
@@ -142,9 +142,15 @@ The retained operands feed the same native assembly job. Its FIFO
 proof establishes the completed draft from the successive column and
 constraint reads, and the register allocation proof delivers the full
 empty vector to the queued matcher.
+`RuntimeMatchService.solve_pending_decreases` checks that the native
+solver either decreases work inside its current phase or moves from
+allocation to matching to readback.
 The primitive term scan preserves its captured variable scope across
 arena appends. Each pending step decreases the remaining frontier work
 and the work for descriptors the scan has yet to visit.
+`RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted` follows
+the equation and domain scans through the FIFO, verifies ordered column
+assembly, and identifies the queued handoff of the completed draft.
 `RuntimeReadStore.pending_row_decreases` checks the remaining readback
 work against the native row and stack receipts. Each pending step writes
 a column or constraint root, or uses up work on the current root under

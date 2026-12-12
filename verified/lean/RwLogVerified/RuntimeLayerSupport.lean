@@ -190,31 +190,32 @@ theorem retained_buffer_exact
     (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
     (depth : Nat) {nodes : List GraphOpenCalls.Instruction} {live : DecodedPlan}
     (reads : GraphLowering.DecodesTape live term nodes)
-    {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
-    {tables : List TableRead} {upper retained : TableRead} {upperId retainedId : Nat}
+    {upperArena retainedArena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    {upperTables retainedTables : List TableRead} {upper retained : TableRead} {upperId retainedId : Nat}
     (upperAt : GraphOpenCalls.At term ⊤ nodes upper.demand.instruction
       (OpenCalls.Possible ⊤ (GraphCompletionLayers.describedLayers source.val order term raw depth root.val)))
     (retainedAt : GraphOpenCalls.At term P.sorts.interp nodes retained.demand.instruction
       ((GraphCompletionLayers.describedLayers source.val order term raw depth root.val).holds P.sorts.interp ⊥))
-    (upperStored : tables[upperId]? = some upper) (retainedStored : tables[retainedId]? = some retained)
-    (upperOwns : RuntimeSnapshot.Owns identify tables upperId (demandOf identify upper))
-    (retainedOwns : RuntimeSnapshot.Owns identify tables retainedId (demandOf identify retained))
+    (upperStored : upperTables[upperId]? = some upper)
+    (retainedStored : retainedTables[retainedId]? = some retained)
+    (upperOwns : RuntimeSnapshot.Owns identify upperTables upperId (demandOf identify upper))
+    (retainedOwns : RuntimeSnapshot.Owns identify retainedTables retainedId (demandOf identify retained))
     (sameKey : (demandOf identify upper).key = (demandOf identify retained).key)
     (upperComplete : Saved (plan := live) (M := ⊤) (demandOf identify upper)
-      (fun _ => Observes ⊤ names identify arena tables)) (empty : upper.rows = [])
+      (fun _ => Observes ⊤ names identify upperArena upperTables)) (empty : upper.rows = [])
     (retainedSound : SnapshotSupported (plan := live) (M := P.sorts.interp)
-      (Observes P.sorts.interp names identify arena tables))
+      (Observes P.sorts.interp names identify retainedArena retainedTables))
     (retainedComplete : Saved (plan := live) (M := P.sorts.interp) (demandOf identify retained)
-      (fun _ => Observes P.sorts.interp names identify arena tables))
+      (fun _ => Observes P.sorts.interp names identify retainedArena retainedTables))
     (σ : Assignment) (requested : DemandSemantics.Holds (demandOf identify retained).key σ) :
-    ObservesRows (meaning P.sorts.interp arena names) retained.rows σ ↔
+    ObservesRows (meaning P.sorts.interp retainedArena names) retained.rows σ ↔
       (compileGraph q).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ := by
   have refuted := fun values (key : DemandSemantics.Holds (demandOf identify retained).key values) =>
     complete_empty_upper_refutes (M := P.sorts.interp) reads upperAt upperStored upperOwns
       upperComplete empty (sameKey.symm ▸ key)
   have exactLayer := GraphCompletionLayers.compiled_layer_refutation source root roots term raw P q compiled
     order sourceAt P.sorts.interp depth (demandOf identify retained).key refuted σ requested
-  have observed := RuntimeSnapshot.observe_selected (M := P.sorts.interp) (arena := arena) (names := names)
+  have observed := RuntimeSnapshot.observe_selected (M := P.sorts.interp) (arena := retainedArena) (names := names)
     retainedStored retainedOwns σ
   constructor
   · intro found

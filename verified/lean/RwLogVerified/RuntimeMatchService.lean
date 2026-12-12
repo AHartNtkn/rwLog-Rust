@@ -3,6 +3,7 @@ import RwLogAnswers.JoinSlots
 import RwLogVerified.RuntimeJoinService
 import RwLogVerified.RuntimeRowArena
 import RwLog.Runtime.SchedulerInvariant
+import Mathlib.Order.Prod.Lex.Basic
 
 /-! A matching answer job keeps its draft and terms on the live FIFO. The held
 unification state advances only when its ticket is offered. -/
@@ -12,6 +13,80 @@ namespace RwLogVerified.RuntimeMatchService
 open Aeneas Aeneas.Std Result rwlog_term RwLog
 open RwLog.Runtime.SchedulerInvariant RwLogAnswers Runtime.Term
 open alloc.vec (Vec)
+open rwlog_answers.solve (DraftSolver SolvePhase SolveStep)
+
+/-- A pending solve job has an ordered allocation, match, or readback
+phase. A phase successor may start with a new local rank. -/
+def solveWork {State Registers Matching Read Rank : Type}
+    (allocate : State → Registers → Rank) (matchRank : State → Matching → Rank)
+    (read : State → Read → Rank) (state : State) : SolvePhase Registers Matching Read → Nat ×ₗ Rank
+  | .Allocate job => toLex (2, allocate state job)
+  | .Match job => toLex (1, matchRank state job)
+  | .Read job => toLex (0, read state job)
+
+/-- Every pending transition of the extracted solver either advances
+its current phase or hands off to the next phase. -/
+theorem solve_pending_decreases {State Registers Matching Read Row Rank : Type} [LT Rank]
+    (native : DraftSolver State Registers Matching Read Row)
+    (allocate : State → Registers → Rank) (matchRank : State → Matching → Rank)
+    (read : State → Read → Rank) (state : State) (phase : SolvePhase Registers Matching Read)
+    (allocates : ∀ job, phase = .Allocate job →
+      native.allocate state job ⦃ (result, after, next) =>
+        result = .Ok false → allocate after next < allocate state job ⦄)
+    (advancesMatch : ∀ job, phase = .Match job →
+      native.match_step state job 1#usize ⦃ (result, after, next) =>
+        result = .Ok .Pending → matchRank after next < matchRank state job ⦄)
+    (reads : ∀ job, phase = .Read job →
+      native.read_step state job ⦃ (result, after, next) =>
+        result = .Ok none → read after next < read state job ⦄)
+    (beginMatch : ∀ before job, native.begin_match before job ⦃ _ => True ⦄)
+    (beginRead : ∀ before job, native.begin_read before job ⦃ _ => True ⦄) :
+    rwlog_answers.solve.step native state phase ⦃ (result, after) =>
+      match result with
+      | .Ok (.Pending next) => solveWork allocate matchRank read after next < solveWork allocate matchRank read state phase
+      | _ => True ⦄ := by
+  unfold rwlog_answers.solve.step
+  cases phase with
+  | Allocate job =>
+    step with allocates job rfl as ⟨result, after, next, progress⟩
+    cases result with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok finished =>
+      cases finished with
+      | false =>
+        simp [core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok, solveWork, Prod.Lex.lt_iff, progress rfl]
+      | true =>
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, ite_true]
+        step with beginMatch after next as ⟨matching, started⟩
+        simp [solveWork, Prod.Lex.lt_iff]
+  | Match job =>
+    step with advancesMatch job rfl as ⟨result, after, next, progress⟩
+    cases result with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok event =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      cases event with
+      | Pending => simp [WP.spec_ok, solveWork, Prod.Lex.lt_iff, progress rfl]
+      | Impossible => exact (WP.spec_ok _).mpr trivial
+      | Solved =>
+        step with beginRead after next as ⟨reading, started⟩
+        cases reading with
+        | Err _ => simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+        | Ok _ => simp [solveWork, Prod.Lex.lt_iff]
+  | Read job =>
+    step with reads job rfl as ⟨result, after, next, progress⟩
+    cases result with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok outcome =>
+      cases outcome with
+      | none => simp [core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok, solveWork, Prod.Lex.lt_iff, progress rfl]
+      | some _ => simp [core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok]
 
 def MatchHandoff {M Work : Type} (impl : unify.OccursMemo M)
     (matchTicket : KernelState M → Work) (readTicket : Vec (Option View) → Work)

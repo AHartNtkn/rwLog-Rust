@@ -26,6 +26,7 @@ import RwLogVerified.RuntimeLayerSupport
 import RwLogVerified.RuntimeLocalDrain
 import RwLogVerified.RuntimeMatchService
 import RwLogVerified.RuntimeOpenCalls
+import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey

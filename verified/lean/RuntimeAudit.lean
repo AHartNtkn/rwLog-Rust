@@ -57,6 +57,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeMatchService.AllocationRun.match_is_queued' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.AllocationRun.match_is_queued
 
+/-- info: 'RwLogVerified.RuntimeMatchService.solve_pending_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.solve_pending_decreases
+
+/-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted
+
 /-- info: 'RwLogVerified.RuntimeReadStore.pending_row_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.pending_row_decreases
 
