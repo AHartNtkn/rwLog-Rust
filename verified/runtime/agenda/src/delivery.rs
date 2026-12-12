@@ -190,6 +190,31 @@ pub fn relay<Row, Error, Sink: RelaySink<Row, Error>>(
     Ok(arrival)
 }
 
+pub trait RegisteredRead<Row, Error> {
+    fn take_payload(
+        &mut self,
+        source: usize,
+        reader: usize,
+    ) -> Result<Delivered<Consumer, Row>, Error>;
+    fn record_deliveries(&mut self, remaining: usize);
+}
+
+/// Apply an installed reader's delivery and return the actual cursor step.
+pub fn consume_active<Row, Error, Host>(
+    host: &mut Host,
+    source: usize,
+    reader: usize,
+) -> Result<(CursorStep, Option<Arrival>), Error>
+where
+    Host: RegisteredRead<Row, Error> + RelaySink<Row, Error>,
+{
+    let delivered = host.take_payload(source, reader)?;
+    let position = delivered.consumed.position;
+    host.record_deliveries(delivered.consumed.debt);
+    let arrival = relay(host, source, reader, delivered)?;
+    Ok((position, arrival))
+}
+
 /// Apply one wake and schedule the reader and scanner successors in FIFO order.
 pub fn service_wake<Route, Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
     readers: &mut Vec<Reader<Route>>,

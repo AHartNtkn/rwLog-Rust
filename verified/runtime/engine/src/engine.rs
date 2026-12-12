@@ -11,8 +11,9 @@ use rwlog_agenda::completion::{
     ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
-    close_notice, consume_payload, register_active, relay, seal_active, service_wake, Arrival,
-    Consumer, DeliveryError, DeliveryWork, Publication as Published, Reader, RelaySink,
+    close_notice, consume_active, consume_payload, register_active, seal_active, service_wake,
+    Arrival, Consumer, Delivered, DeliveryError, DeliveryWork, Publication as Published, Reader,
+    RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{PublishPhase, RowIndex};
@@ -582,6 +583,29 @@ impl ActivationSink<Registration, EngineError> for Engine {
             Consumer::JoinRight { target }
         };
         self.subscribe(demand.instruction, demand.key, consumer)
+    }
+}
+
+impl RegisteredRead<Arc<Answer>, EngineError> for Engine {
+    fn take_payload(
+        &mut self,
+        source: usize,
+        reader: usize,
+    ) -> Result<Delivered<Consumer, Arc<Answer>>, EngineError> {
+        let table = self
+            .tables
+            .get_mut(source)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(consume_payload(
+            &mut table.readers,
+            &table.rows,
+            reader,
+            self.outstanding.deliveries,
+        )?)
+    }
+
+    fn record_deliveries(&mut self, remaining: usize) {
+        self.outstanding.deliveries = remaining;
     }
 }
 
@@ -1451,19 +1475,7 @@ impl Engine {
     }
 
     fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
-        let table = self
-            .tables
-            .get_mut(source)
-            .ok_or(EngineError::InvalidTask)?;
-        let delivered = consume_payload(
-            &mut table.readers,
-            &table.rows,
-            reader_id,
-            self.outstanding.deliveries,
-        )?;
-        let position = delivered.consumed.position;
-        self.outstanding.deliveries = delivered.consumed.debt;
-        let arrival = relay(self, source, reader_id, delivered)?;
+        let (position, arrival) = consume_active(self, source, reader_id)?;
         Ok(StepEffect::Consumed {
             row: RowId {
                 node: source,

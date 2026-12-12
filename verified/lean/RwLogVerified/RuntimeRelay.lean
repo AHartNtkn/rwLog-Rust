@@ -230,41 +230,54 @@ theorem relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
         simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
         exact ⟨submitted, dispatched, by simpa only [OnSuccess, ite_eq_right caughtUp] using checked⟩
 
-/-- Connecting the live payload and relay calls keeps their row and route tied to
-the retained source prefix. The embedding installs the updated readers and debt
-in the host state before any dispatch. -/
-theorem consume_relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
-    (view : Effects S Row) (laws : Realizes hooks view)
-    (copy : core.marker.Copy delivery.Consumer) (clone : core.clone.Clone Row)
-    (share : ∀ row, clone.clone row ⦃ retained => retained = row ⦄)
-    (readers : Vec (Reader delivery.Consumer)) (rows : Slice Row) (source reader debt : Usize)
-    (install : Vec (Reader delivery.Consumer) → Usize → S) :
-    (do
-      let (outcome, updated) ← delivery.consume_payload copy clone readers rows reader debt
-      match outcome with
-      | .Err _ => ok none
-      | .Ok delivered =>
-        let out ← delivery.relay hooks (install updated delivered.consumed.debt) source reader delivered
-        ok (some out)) ⦃ result =>
-      ∀ outcome next, result = some (outcome, next) → OnSuccess outcome fun arrival =>
-        ∃ delivered updated,
-          PayloadAt readers rows reader debt (.Ok delivered, updated) ∧
-          RelayedAt view (install updated delivered.consumed.debt) source reader delivered arrival next ⦄ := by
-  step with consume_payload_spec copy clone share readers rows reader debt as ⟨result, updated, stored⟩
+structure ReadView (S Row : Type) where
+  readers : S → Usize → Vec (Reader delivery.Consumer)
+  rows : S → Usize → Slice Row
+  debt : S → Usize
+  install : S → Usize → Vec (Reader delivery.Consumer) → S
+  recordDebt : S → Usize → S
+
+/-- The source adapter uses the native payload reader on one retained
+buffer and installs precisely its reader update. -/
+structure ReadAt {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+    (view : ReadView S Row) : Prop where
+  take : ∀ s source reader, native.take_payload s source reader ⦃ (result, after) =>
+    match result with
+    | .Err _ => after = s
+    | .Ok delivered => ∃ updated,
+        PayloadAt (view.readers s source) (view.rows s source) reader (view.debt s) (.Ok delivered, updated) ∧
+        after = view.install s source updated ⦄
+  record : ∀ s remaining, native.record_deliveries s remaining ⦃ after => after = view.recordDebt s remaining ⦄
+
+/-- The live consume ticket records the new delivery count before it
+dispatches the exact retained row to its installed route. Its successful
+report carries the same cursor step that advanced that reader. -/
+theorem consume_relay_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+    (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)
+    (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (s : S) (source reader : Usize) :
+    delivery.consume_active native hooks s source reader ⦃ (result, after) =>
+      OnSuccess result fun (position, arrival) => ∃ delivered updated,
+        position = delivered.consumed.position ∧
+        PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) ∧
+        RelayedAt view (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+          source reader delivered arrival after ⦄ := by
+  unfold delivery.consume_active
+  step with readerLaw.take s source reader as ⟨result, installed, read⟩
   cases result with
-  | Err =>
-    rw [WP.spec_ok]
-    intro outcome next missing
-    cases missing
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
   | Ok delivered =>
-    step with relay_spec hooks view laws (install updated delivered.consumed.debt) source reader delivered
-      as ⟨out, routed⟩
-    rcases out with ⟨result, next⟩
-    intro value after same
-    have pair := Option.some.inj same
-    cases pair
+    obtain ⟨updated, stored, rfl⟩ := read
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    step with readerLaw.record (readView.install s source updated) delivered.consumed.debt as ⟨recorded, same⟩
+    subst recorded
+    step with relay_spec hooks view laws _ source reader delivered as ⟨result, after, routed⟩
     cases result with
-    | Err => trivial
-    | Ok arrival => exact ⟨delivered, updated, stored, routed⟩
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+    | Ok arrival =>
+      simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
+      exact ⟨delivered, updated, rfl, stored, routed⟩
 
 end RwLogVerified.RuntimeRelay
