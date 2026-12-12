@@ -25,10 +25,15 @@ pub struct Row {
     pub fact: usize,
 }
 
+pub struct DemandRows {
+    pub demand: usize,
+    pub rows: Vec<Row>,
+}
+
 pub struct TableClaim {
     pub facts: Vec<Fact>,
-    /// An instruction without a table is outside this closed demand graph.
-    pub demands: Vec<Option<Vec<Row>>>,
+    /// Sorted by source instruction. Absent demands are outside the closed graph.
+    pub demands: Vec<DemandRows>,
 }
 
 pub fn dependencies(scope: Scope<'_>, demand: usize) -> Option<(Option<usize>, Option<usize>)> {
@@ -219,10 +224,31 @@ fn join_covers(output: &[Row], first: &[Row], second: &[Row]) -> bool {
     true
 }
 
+fn find_demand(demands: &[DemandRows], demand: usize) -> Option<usize> {
+    let mut first = 0;
+    let mut end = demands.len();
+    while first < end {
+        let middle = first + (end - first) / 2;
+        let key = demands[middle].demand;
+        if key == demand {
+            return Some(middle);
+        }
+        if key < demand {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    None
+}
+
 pub(crate) fn rows(snapshot: &TableClaim, demand: usize) -> Option<&[Row]> {
-    match snapshot.demands.get(demand) {
-        Some(Some(rows)) => Some(rows),
-        _ => None,
+    let Some(index) = find_demand(&snapshot.demands, demand) else {
+        return None;
+    };
+    match snapshot.demands.get(index) {
+        Some(entry) => Some(&entry.rows),
+        None => None,
     }
 }
 
@@ -292,8 +318,12 @@ fn facts_valid(scope: Scope<'_>, facts: &[Fact]) -> bool {
 fn all_rows_valid(snapshot: &TableClaim) -> bool {
     let mut i = 0;
     while i < snapshot.demands.len() {
-        if let Some(output) = rows(snapshot, i) {
-            if !rows_valid(output, i, &snapshot.facts) {
+        let entry = &snapshot.demands[i];
+        if !rows_valid(&entry.rows, entry.demand, &snapshot.facts) {
+            return false;
+        }
+        if i > 0 {
+            if snapshot.demands[i - 1].demand >= entry.demand {
                 return false;
             }
         }
@@ -305,10 +335,9 @@ fn all_rows_valid(snapshot: &TableClaim) -> bool {
 fn all_closed(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
     let mut i = 0;
     while i < snapshot.demands.len() {
-        if let Some(output) = rows(snapshot, i) {
-            if !closed(scope, snapshot, i, output) {
-                return false;
-            }
+        let entry = &snapshot.demands[i];
+        if !closed(scope, snapshot, entry.demand, &entry.rows) {
+            return false;
         }
         i += 1;
     }
@@ -316,10 +345,7 @@ fn all_closed(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
 }
 
 pub(crate) fn check(scope: Scope<'_>, snapshot: &TableClaim) -> bool {
-    snapshot.demands.len() == scope.input.instructions.len()
-        && facts_valid(scope, &snapshot.facts)
-        && all_rows_valid(snapshot)
-        && all_closed(scope, snapshot)
+    facts_valid(scope, &snapshot.facts) && all_rows_valid(snapshot) && all_closed(scope, snapshot)
 }
 
 pub(crate) fn row_at(snapshot: &TableClaim, demand: usize, index: usize) -> Option<Pair> {

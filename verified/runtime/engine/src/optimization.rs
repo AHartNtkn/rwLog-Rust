@@ -170,7 +170,7 @@ impl Optimizer {
                 } else if matches!(rule, Rule::Join(left, right)
                     if self.family_at(left).is_some() && self.family_at(right).is_some())
                 {
-                    return self.request_table(input, instruction);
+                    return self.request_table(instruction);
                 } else {
                     self.demands.insert(instruction, DemandState::Unsupported);
                     return Some(());
@@ -182,7 +182,7 @@ impl Optimizer {
                     return self.add_family(instruction, FamilyNode::Table(instruction), None);
                 }
                 match self.demands.get(&instruction) {
-                    Some(DemandState::Active) => return self.request_table(input, instruction),
+                    Some(DemandState::Active) => return self.request_table(instruction),
                     Some(_) => return Some(()),
                     None => (),
                 }
@@ -235,10 +235,8 @@ impl Optimizer {
             .is_some_and(|run| run.contains_demand(instruction))
     }
 
-    fn request_table(&mut self, input: &Input, instruction: usize) -> Option<()> {
-        let run = self
-            .saturation
-            .get_or_insert_with(|| Saturation::new(input.instructions.len()));
+    fn request_table(&mut self, instruction: usize) -> Option<()> {
+        let run = self.saturation.get_or_insert_with(Saturation::new);
         run.request(instruction);
         self.awaiting_table = Some(instruction);
         Some(())

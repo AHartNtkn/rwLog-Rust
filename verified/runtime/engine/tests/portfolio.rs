@@ -24,7 +24,7 @@ fn call(name: &str) -> Expr {
     Expr::Call(name.into())
 }
 
-fn guarded_reachability() -> Query {
+fn guarded_reachability(unused_definitions: usize) -> Query {
     let edges = Expr::Or(
         Box::new(guarded_edge("p", "q", "yes")),
         Box::new(Expr::Or(
@@ -36,8 +36,12 @@ fn guarded_reachability() -> Query {
         Box::new(call("edge")),
         Box::new(Expr::Seq(Box::new(call("reach")), Box::new(call("edge")))),
     );
+    let mut defs: Vec<_> = (0..unused_definitions)
+        .map(|index| (format!("unused_{index}"), Expr::Zero))
+        .collect();
+    defs.extend([("edge".into(), edges), ("reach".into(), closure)]);
     let source = SourceProgram {
-        defs: vec![("edge".into(), edges), ("reach".into(), closure)],
+        defs,
         sorts: vec![(
             "Good".into(),
             SourceSortDef {
@@ -49,19 +53,21 @@ fn guarded_reachability() -> Query {
     start(source, call("reach"), Default::default()).expect("guarded reachability is well formed")
 }
 
-fn assert_optimizer_completes_with_budget_chunks(chunks: impl Iterator<Item = usize>) {
-    let mut query = guarded_reachability();
+fn assert_optimizer_completes_with_budget_chunks(
+    mut query: Query,
+    chunks: impl Iterator<Item = usize>,
+) -> usize {
     let mut spent = 0;
     let mut graph_work = 0;
     for budget in chunks.take(4_000) {
         let report = query.advance(budget);
         assert!(report.graph_work <= report.spent);
         assert!(report.spent <= budget);
+        spent += report.spent;
+        graph_work += report.graph_work;
         match report.status {
             EngineStatus::Pending => {
                 assert_eq!(report.spent, budget);
-                spent += report.spent;
-                graph_work += report.graph_work;
                 assert!(spent - graph_work >= spent / 2);
             }
             EngineStatus::Complete => break,
@@ -87,15 +93,32 @@ fn assert_optimizer_completes_with_budget_chunks(chunks: impl Iterator<Item = us
         .map(|(left, right)| (query.symbol(left).unwrap(), query.symbol(right).unwrap()))
         .collect();
     assert_eq!(pairs, BTreeSet::from([("p", "q"), ("p", "r"), ("q", "r")]));
+    graph_work
 }
 
 #[test]
 fn single_credit_advances_resume_guarded_recursive_optimization() {
-    assert_optimizer_completes_with_budget_chunks(std::iter::repeat(1));
+    assert_optimizer_completes_with_budget_chunks(guarded_reachability(0), std::iter::repeat(1));
 }
 
 #[test]
 fn uneven_advance_budgets_share_work_with_the_protected_lane() {
     // A zero-credit advance follows every chance to prepare a late offer.
-    assert_optimizer_completes_with_budget_chunks([0, 1, 0, 3, 0, 1, 0, 2].into_iter().cycle());
+    assert_optimizer_completes_with_budget_chunks(
+        guarded_reachability(0),
+        [0, 1, 0, 3, 0, 1, 0, 2].into_iter().cycle(),
+    );
+}
+
+#[test]
+fn unrelated_definitions_do_not_cost_native_table_work() {
+    let unpadded = assert_optimizer_completes_with_budget_chunks(
+        guarded_reachability(0),
+        std::iter::repeat(1),
+    );
+    let padded = assert_optimizer_completes_with_budget_chunks(
+        guarded_reachability(1_024),
+        std::iter::repeat(1),
+    );
+    assert_eq!(padded, unpadded);
 }

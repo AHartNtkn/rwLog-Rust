@@ -1,5 +1,6 @@
 import RwLogVerified.DirectTerm.Model
 import RwLogVerified.SourceCertificate
+import RwLogVerified.TableLookup
 
 /-! Sorted table lookup and coverage checks used by the finite closure checker. -/
 namespace RwLogVerified.TableScan
@@ -443,27 +444,17 @@ theorem join_accepted {output first second : Slice table.Row} {one two : Pair}
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
-def selected (snapshot : table.TableClaim) (demand : Usize) : Option (Slice table.Row) :=
-  (snapshot.demands.val[demand.val]?.join).map alloc.vec.Vec.deref
+abbrev selected := TableLookup.selected
 
 theorem rows_eval (snapshot : table.TableClaim) (demand : Usize) :
-    table.rows snapshot demand = .ok (selected snapshot demand) := by
-  simp only [table.rows, selected, read_vec, bind_ok]
-  cases snapshot.demands.val[demand.val]? with
-  | none => rfl
-  | some choice => cases choice <;> rfl
+    table.rows snapshot demand = .ok (selected snapshot demand) :=
+  TableLookup.rows_eval snapshot demand
 
 theorem row_at {snapshot : table.TableClaim} {demand index : Usize}
     {rows : Slice table.Row} {row : table.Row}
     (found : selected snapshot demand = some rows) (read : rows.val[index.val]? = some row) :
     table.row_at snapshot demand index = .ok (some row.pair) := by
   simp [table.row_at, rows_eval, found, read_slice, read]
-
-private theorem selected_inside {snapshot : table.TableClaim} {demand : Usize} {rows : Slice table.Row}
-    (found : selected snapshot demand = some rows) : demand.val < snapshot.demands.val.length := by
-  by_contra outside
-  have missing : snapshot.demands.val[demand.val]? = none := List.getElem?_eq_none_iff.mpr (by omega)
-  simp [selected, missing] at found
 
 def RowProof (facts : List table.Fact) (demand : Usize) (row : table.Row) : Prop :=
   ∃ fact, facts[row.fact.val]? = some fact ∧ fact.demand = demand ∧ fact.pair = row.pair
@@ -582,44 +573,89 @@ private theorem accepted_facts {scope : ground.Scope} {facts : Slice table.Fact}
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
+private theorem ordered_demands {entries : List table.DemandRows}
+    (adjacent : ∀ (i : Nat) (inside : i < entries.length) (later : 0 < i),
+      entries[i - 1].demand.val < entries[i].demand.val) :
+    entries.Pairwise (fun a b => a.demand.val < b.demand.val) := by
+  apply List.pairwise_iff_getElem.mpr
+  intro first second left right earlier
+  induction second using Nat.strong_induction_on with
+  | h second ih =>
+    have previous : second - 1 < entries.length := by omega
+    have rises := adjacent second right (by omega)
+    by_cases consecutive : first = second - 1
+    · subst first
+      exact rises
+    · exact (ih (second - 1) (by omega) previous (by omega)).trans rises
+
 private theorem checked_rows {snapshot : table.TableClaim}
     (accepted : table.all_rows_valid snapshot = .ok true) :
-    ∀ demand rows, selected snapshot demand = some rows →
-      table.rows_valid rows demand snapshot.facts.deref = .ok true := by
+    snapshot.demands.val.Pairwise (fun a b => a.demand.val < b.demand.val) ∧
+    (∀ demand rows, selected snapshot demand = some rows →
+      table.rows_valid rows demand snapshot.facts.deref = .ok true) := by
   unfold table.all_rows_valid table.all_rows_valid_loop at accepted
-  let good := fun i : Usize => ∀ rows, selected snapshot i = some rows →
-    table.rows_valid rows i snapshot.facts.deref = .ok true
+  let good := fun i : Usize => ∀ entry : table.DemandRows, snapshot.demands.val[i.val]? = some entry →
+    table.rows_valid entry.rows.deref entry.demand snapshot.facts.deref = .ok true ∧
+    ∀ earlier : table.DemandRows, 0 < i.val → snapshot.demands.val[i.val - 1]? = some earlier →
+      earlier.demand.val < entry.demand.val
   have scan := scan_accepts (length := snapshot.demands.val.length) (good := good) (start := 0#usize)
     (body := table.all_rows_valid_loop.body snapshot) ?_ accepted
-  · intro i rows found
-    exact scan i (Nat.zero_le _) (selected_inside found) rows found
+  · constructor
+    · apply ordered_demands
+      intro i inside later
+      let cursor := Usize.ofNatCore i (inside.trans snapshot.demands.len.hmax)
+      have previous : i - 1 < snapshot.demands.val.length := by omega
+      exact (scan cursor (Nat.zero_le _) inside _ (List.getElem?_eq_getElem inside)).2
+        _ later (List.getElem?_eq_getElem previous)
+    · intro demand rows found
+      obtain ⟨i, entry, stored, key, body⟩ := TableLookup.selected_entry found
+      simpa only [key, body] using (scan i (Nat.zero_le _)
+        (List.getElem?_eq_some_iff.mp stored).choose entry stored).1
   · intro i result ran
     unfold table.all_rows_valid_loop.body at ran
     dsimp only at ran
     split at ran
     · rename_i before
       have inside : i.val < snapshot.demands.val.length := by scalar_tac
-      rw [rows_eval, bind_ok] at ran
-      cases read : selected snapshot i with
-      | none =>
-        rw [read] at ran
-        obtain ⟨cursor, moved, continued⟩ := returnedBind ran
-        exact cont_one (good := good) inside (by intro rows found; simp [read] at found) moved continued
-      | some rows =>
-        rw [read] at ran
-        obtain ⟨verified, checked, finish⟩ := returnedBind ran
-        cases verified with
-        | false =>
-          have ended : result = .done false := (Result.ok_injective finish).symm
-          simp [ended, ScanTick]
-        | true =>
-          simp only [ite_true] at finish
-          obtain ⟨cursor, moved, continued⟩ := returnedBind finish
-          apply cont_one (good := good) inside ?_ moved continued
+      obtain ⟨entry, read, remaining⟩ := returnedBind ran
+      rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize] at read
+      have stored : snapshot.demands.val[i.val]? = some entry := row_read read
+      obtain ⟨verified, checked, finish⟩ := returnedBind remaining
+      cases verified with
+      | false =>
+        have ended : result = .done false := (Result.ok_injective finish).symm
+        simp [ended, ScanTick]
+      | true =>
+        simp only [ite_true] at finish
+        have valid (inOrder : ∀ earlier : table.DemandRows, 0 < i.val →
+            snapshot.demands.val[i.val - 1]? = some earlier →
+            earlier.demand.val < entry.demand.val) : good i := by
           intro found atIndex
-          have same := Option.some.inj (read.symm.trans atIndex)
-          subst found
-          exact checked
+          obtain rfl := Option.some.inj (stored.symm.trans atIndex)
+          exact ⟨checked, inOrder⟩
+        split at finish
+        · obtain ⟨previous, shifted, rest⟩ := returnedBind finish
+          obtain ⟨earlier, readEarlier, test⟩ := returnedBind rest
+          split at test
+          · have ended : result = .done false := (Result.ok_injective test).symm
+            simp [ended, ScanTick]
+          · rename_i notDecreasing
+            obtain ⟨cursor, moved, continued⟩ := returnedBind test
+            apply cont_one inside (valid ?_) moved continued
+            intro value later earlierAt
+            have minus := UScalar.sub_equiv i 1#usize
+            rw [shifted] at minus
+            have previousAt : previous.val = i.val - 1 := by
+              have sumAt := minus.2.1
+              scalar_tac
+            rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize] at readEarlier
+            have readAt : snapshot.demands.val[previous.val]? = some earlier := row_read readEarlier
+            rw [previousAt, earlierAt] at readAt
+            obtain rfl := Option.some.inj readAt
+            scalar_tac
+        · rename_i first
+          obtain ⟨cursor, moved, continued⟩ := returnedBind finish
+          exact cont_one inside (valid (by intro _ later; scalar_tac)) moved continued
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
@@ -628,44 +664,42 @@ private theorem checked_closure {scope : ground.Scope} {snapshot : table.TableCl
     ∀ demand rows, selected snapshot demand = some rows → table.closed scope snapshot demand rows = .ok true := by
   rcases scope with ⟨input, sorts⟩
   unfold table.all_closed table.all_closed_loop at accepted
-  let good := fun i : Usize => ∀ rows, selected snapshot i = some rows → table.closed ⟨input, sorts⟩ snapshot i rows = .ok true
+  let good := fun i : Usize => ∀ entry : table.DemandRows, snapshot.demands.val[i.val]? = some entry →
+    table.closed ⟨input, sorts⟩ snapshot entry.demand entry.rows.deref = .ok true
   have scan := scan_accepts (length := snapshot.demands.val.length) (good := good) (start := 0#usize)
     (body := table.all_closed_loop.body input sorts snapshot) ?_ accepted
-  · intro i rows found
-    exact scan i (Nat.zero_le _) (selected_inside found) rows found
+  · intro demand rows found
+    obtain ⟨i, entry, stored, key, body⟩ := TableLookup.selected_entry found
+    simpa only [key, body] using scan i (Nat.zero_le _)
+      (List.getElem?_eq_some_iff.mp stored).choose entry stored
   · intro i result ran
     unfold table.all_closed_loop.body at ran
     dsimp only at ran
     split at ran
     · rename_i before
       have inside : i.val < snapshot.demands.val.length := by scalar_tac
-      rw [rows_eval, bind_ok] at ran
-      cases read : selected snapshot i with
-      | none =>
-        rw [read] at ran
-        obtain ⟨cursor, moved, continued⟩ := returnedBind ran
-        exact cont_one (good := good) inside (by intro rows found; simp [read] at found) moved continued
-      | some rows =>
-        rw [read] at ran
-        obtain ⟨verified, checked, finish⟩ := returnedBind ran
-        cases verified with
-        | false =>
-          have ended : result = .done false := (Result.ok_injective finish).symm
-          simp [ended, ScanTick]
-        | true =>
-          simp only [ite_true] at finish
-          obtain ⟨cursor, moved, continued⟩ := returnedBind finish
-          apply cont_one (good := good) inside ?_ moved continued
-          intro found atIndex
-          have same := Option.some.inj (read.symm.trans atIndex)
-          subst found
-          exact checked
+      obtain ⟨entry, read, remaining⟩ := returnedBind ran
+      rw [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize] at read
+      have stored : snapshot.demands.val[i.val]? = some entry := row_read read
+      obtain ⟨verified, checked, finish⟩ := returnedBind remaining
+      cases verified with
+      | false =>
+        have ended : result = .done false := (Result.ok_injective finish).symm
+        simp [ended, ScanTick]
+      | true =>
+        simp only [ite_true] at finish
+        obtain ⟨cursor, moved, continued⟩ := returnedBind finish
+        apply cont_one (good := good) inside ?_ moved continued
+        intro found atIndex
+        obtain rfl := Option.some.inj (stored.symm.trans atIndex)
+        exact checked
     · obtain rfl := (Result.ok_injective ran).symm
       exact fun _ => by scalar_tac
 
 structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
   facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →
     table.derived scope snapshot.facts.deref i fact = .ok true
+  ordered : snapshot.demands.val.Pairwise (fun a b => a.demand.val < b.demand.val)
   rows : ∀ demand body, selected snapshot demand = some body →
     Sorted body.val ∧ ∀ row ∈ body.val, RowProof snapshot.facts.val demand row
   closure : ∀ demand body, selected snapshot demand = some body →
@@ -675,22 +709,31 @@ theorem accepted {scope : ground.Scope} {snapshot : table.TableClaim}
     (checked : table.check scope snapshot = .ok true) : Accepted scope snapshot := by
   unfold table.check at checked
   dsimp only at checked
-  split at checked
-  · obtain ⟨facts, tested, rest⟩ := returnedBind checked
-    cases facts with
-    | false => simp at rest
+  obtain ⟨facts, tested, rest⟩ := returnedBind checked
+  cases facts with
+  | false => simp at rest
+  | true =>
+    simp only [ite_true] at rest
+    obtain ⟨rows, byRow, suffix⟩ := returnedBind rest
+    cases rows with
+    | false => simp at suffix
     | true =>
-      simp only [ite_true] at rest
-      obtain ⟨rows, byRow, suffix⟩ := returnedBind rest
-      cases rows with
-      | false => simp at suffix
-      | true =>
-        simp only [ite_true] at suffix
-        refine ⟨?_, fun i body found => ?_, checked_closure suffix⟩
-        · intro i fact read
-          exact accepted_facts tested i fact (by rwa [Runtime.Term.deref_list])
-        · have valid := valid_rows (checked_rows byRow i body found)
-          simpa [Runtime.Term.deref_list] using valid
-  · simp at checked
+      simp only [ite_true] at suffix
+      obtain ⟨ordered, validRows⟩ := checked_rows byRow
+      refine ⟨?_, ordered, fun i body found => ?_, checked_closure suffix⟩
+      · intro i fact read
+        exact accepted_facts tested i fact (by rwa [Runtime.Term.deref_list])
+      · have valid := valid_rows (validRows i body found)
+        simpa [Runtime.Term.deref_list] using valid
+
+/-- Accepted sparse tables resolve exactly the demand keys present in the certificate. -/
+theorem checked_lookup {scope : ground.Scope} {snapshot : table.TableClaim}
+    {demand : Usize} {rows : Slice table.Row} (checked : table.check scope snapshot = .ok true) :
+    selected snapshot demand = some rows ↔
+      ∃ (index : Usize) (entry : table.DemandRows), snapshot.demands.val[index.val]? = some entry ∧
+        entry.demand = demand ∧ entry.rows.deref = rows := by
+  refine ⟨TableLookup.selected_entry, ?_⟩
+  rintro ⟨index, entry, stored, key, body⟩
+  simpa only [key, body] using TableLookup.selected_stored (accepted checked).ordered stored
 
 end RwLogVerified.TableScan

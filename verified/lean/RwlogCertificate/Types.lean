@@ -540,6 +540,13 @@ structure table.Row where
   pair : (Std.Usize × Std.Usize)
   fact : Std.Usize
 
+/-- [rwlog_certificate::table::DemandRows]
+    Source: 'certificate/src/table.rs', lines 28:0-31:1
+    Visibility: public -/
+structure table.DemandRows where
+  demand : Std.Usize
+  rows : alloc.vec.Vec table.Row
+
 /-- [rwlog_certificate::table::Reason]
     Source: 'certificate/src/table.rs', lines 9:0-13:1
     Visibility: public -/
@@ -558,11 +565,11 @@ structure table.Fact where
   reason : table.Reason
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 28:0-32:1
+    Source: 'certificate/src/table.rs', lines 33:0-37:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
-  demands : alloc.vec.Vec (Option (alloc.vec.Vec table.Row))
+  demands : alloc.vec.Vec table.DemandRows
 
 /-- [rwlog_certificate::family::FamilyClaim]
     Source: 'certificate/src/family.rs', lines 46:0-49:1

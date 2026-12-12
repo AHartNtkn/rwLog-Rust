@@ -3,7 +3,7 @@
 use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::source::Instruction;
-use rwlog_certificate::table::{dependencies, Fact, Pair, Reason, Row, TableClaim};
+use rwlog_certificate::table::{dependencies, DemandRows, Fact, Pair, Reason, Row, TableClaim};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 #[derive(Default)]
@@ -64,7 +64,7 @@ enum Delivery {
 }
 
 pub(crate) struct Saturation {
-    demands: Vec<Option<Demand>>,
+    demands: BTreeMap<usize, Demand>,
     facts: Vec<Fact>,
     ready: VecDeque<usize>,
     delivery: Vec<Delivery>,
@@ -72,9 +72,9 @@ pub(crate) struct Saturation {
 }
 
 impl Saturation {
-    pub(crate) fn new(instructions: usize) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            demands: (0..instructions).map(|_| None).collect(),
+            demands: BTreeMap::new(),
             facts: Vec::new(),
             ready: VecDeque::new(),
             delivery: Vec::new(),
@@ -84,18 +84,17 @@ impl Saturation {
 
     /// The compiler only consults this between completed requests.
     pub(crate) fn contains_demand(&self, id: usize) -> bool {
-        matches!(self.demands.get(id), Some(Some(_)))
+        self.demands.contains_key(&id)
     }
 
     pub(crate) fn is_empty(&self, id: usize) -> bool {
         self.demands
-            .get(id)
-            .and_then(Option::as_ref)
+            .get(&id)
             .is_some_and(|table| table.facts.is_empty())
     }
 
     fn insert(&mut self, demand: usize, pair: Pair, reason: Reason) -> Option<()> {
-        let table = self.demands.get_mut(demand)?.as_mut()?;
+        let table = self.demands.get_mut(&demand)?;
         let std::collections::btree_map::Entry::Vacant(slot) = table.facts.entry(pair) else {
             return Some(());
         };
@@ -152,7 +151,7 @@ impl Saturation {
             }
             Stage::Allocate { next, found } => {
                 if let Some(spec) = found.get(next) {
-                    self.demands[spec.id] = Some(Demand::default());
+                    self.demands.insert(spec.id, Demand::default());
                     Some(Stage::Allocate {
                         next: next + 1,
                         found,
@@ -211,7 +210,7 @@ impl Saturation {
     }
 
     fn subscribe(&mut self, source: usize, consumer: Consumer, previous: usize) -> Option<()> {
-        let table = self.demands.get_mut(source)?.as_mut()?;
+        let table = self.demands.get_mut(&source)?;
         table.consumers.push(consumer);
         if let Some(&first) = table.order.first() {
             if first < previous {
@@ -230,7 +229,7 @@ impl Saturation {
         match delivery {
             Delivery::Consumers { fact, next } => {
                 let demand = self.facts[fact].demand;
-                let table = self.demands[demand].as_ref()?;
+                let table = self.demands.get(&demand)?;
                 if let Some(&consumer) = table.consumers.get(next) {
                     self.delivery.push(Delivery::Consumers {
                         fact,
@@ -245,7 +244,7 @@ impl Saturation {
                 next,
                 previous,
             } => {
-                let table = self.demands[source].as_ref()?;
+                let table = self.demands.get(&source)?;
                 if let Some(&fact) = table.order.get(next) {
                     if fact < previous {
                         self.delivery.push(Delivery::Replay {
@@ -265,7 +264,7 @@ impl Saturation {
                 key,
                 next,
             } => {
-                let table = self.demands[opposite].as_ref()?;
+                let table = self.demands.get(&opposite)?;
                 let index = if consumer.from_right {
                     &table.by_right
                 } else {
@@ -308,11 +307,7 @@ impl Saturation {
             }
             Instruction::And { left, right } => {
                 let opposite = if consumer.from_right { left } else { right };
-                let opposite = self.demands[opposite]
-                    .as_ref()?
-                    .facts
-                    .get(&fact.pair)
-                    .copied();
+                let opposite = self.demands.get(&opposite)?.facts.get(&fact.pair).copied();
                 if let Some(other) = opposite {
                     if other <= id {
                         let (left, right) = if consumer.from_right {
@@ -356,30 +351,29 @@ impl Saturation {
 type OrderedRows = std::collections::btree_map::IntoIter<Pair, usize>;
 
 pub(crate) struct TableExport {
-    demands: std::vec::IntoIter<Option<Demand>>,
+    demands: std::collections::btree_map::IntoIter<usize, Demand>,
     facts: Vec<Fact>,
-    current: Option<(OrderedRows, Vec<Row>)>,
-    finished: Vec<Option<Vec<Row>>>,
+    current: Option<(usize, OrderedRows, Vec<Row>)>,
+    finished: Vec<DemandRows>,
 }
 
 impl TableExport {
     pub(crate) fn tick(&mut self) -> Option<TableClaim> {
-        if let Some((source, rows)) = &mut self.current {
+        if let Some((demand, source, rows)) = &mut self.current {
             if let Some((pair, fact)) = source.next() {
                 rows.push(Row { pair, fact });
             } else {
-                self.finished.push(Some(std::mem::take(rows)));
+                self.finished.push(DemandRows {
+                    demand: *demand,
+                    rows: std::mem::take(rows),
+                });
                 self.current = None;
             }
             return None;
         }
         match self.demands.next() {
-            Some(Some(table)) => {
-                self.current = Some((table.facts.into_iter(), Vec::new()));
-                None
-            }
-            Some(None) => {
-                self.finished.push(None);
+            Some((demand, table)) => {
+                self.current = Some((demand, table.facts.into_iter(), Vec::new()));
                 None
             }
             None => Some(TableClaim {

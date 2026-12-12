@@ -42,8 +42,12 @@ remaining backend capabilities are tracked below.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Check each late offer on the bound source before it can
   affect publication or completion.
+- [x] Store and export only reached finite-table demands. Validate their
+  order and resolve closure dependencies by binary search in the checker.
 - [x] Share one public advance budget across the native optimizer and the
   protected reference, with a retained reservation across calls.
+- [ ] Make certificate admission and publication preparation resumable under
+  the same budget. The gate currently checks an offer in one call.
 - [x] Check ground membership through one family operation for finite tables,
   unary recurrences, and their compositions.
 - [ ] Extend exact family operations to additional symbolic formats and
@@ -89,9 +93,10 @@ the denotations of the checked source subdemands. `TableCertificate.exact_pairs`
 establishes recursive table exactness from the actual closure checker. It
 uses the least fixed point for the upper inclusion and ordered derivations
 for the lower inclusion. `GroundCertificate` ties the atomic guard decisions
-to the trusted interpretation used by both checkers. `read_answer_decoded`
-checks the selected span's columns and guards. The family readout exposes
-the circuit chosen by the gate without copying its nodes.
+to the trusted interpretation used by both checkers. `TableScan.checked_lookup`
+proves that an accepted sparse table resolves exactly the stored demand keys.
+`read_answer_decoded` checks the selected span's columns and guards. The
+family readout exposes the circuit chosen by the gate without copying its nodes.
 `public_contains_exact` relates every definitive membership decision to that
 same checked circuit, including after a late offer.
 
@@ -119,8 +124,12 @@ uses that operand as the certificate for an empty result. The optimizer can
 skip the sibling demand.
 For recursive ground-symbol demands and finite joins with multiple separator
 keys, the native table scheduler processes new facts against consumer indexes
-and shares rows across demanded components. The gate allocates slots from
-one budget and retains the next reserved turn across calls. The native
+and shares rows across demanded components. Both native tables and certificate
+entries scale with the number of reached demands. The native producer exports
+entries in instruction order and the gate checks that order. A public-path
+Rust regression checks that padding the program with 1,024 unused definitions
+leaves the optimizer's charged graph work unchanged. The gate allocates slots
+from one budget and retains the next reserved turn across calls. The native
 optimizer resumes only with granted graph slots. An offer it prepares can
 be checked on the next positive-budget advance. When the optimizer has
 finished, the protected reference can use the full budget.
