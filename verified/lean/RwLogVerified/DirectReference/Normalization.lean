@@ -160,16 +160,6 @@ inductive Normalizing (P : Program) (tape : source.SourceTape) (row : Usize → 
       Normalizing P tape row state result
 
 
-theorem Normalizing.mapRow {P tape state result} {left right : Usize → Span → Prop}
-    (keep : ∀ {id span}, left id span → right id span) (known : Normalizing P tape left state result) :
-    Normalizing P tape right state result := by
-  cases known with
-  | dispatch phase stack remaining =>
-    exact .dispatch phase (stack.imp fun _ _ value => value.mapRow keep) remaining
-  | union phase stack top work denotes remaining =>
-    exact .union phase (stack.imp fun _ _ value => value.mapRow keep) top work
-      (denotes.imp fun _ _ value => value.mapRow keep) remaining
-
 theorem values_append_pool {row : Usize → Span → Prop} {before after : machine.Reference}
     {windows : List machine.Range} {values : List ProductList}
     (known : List.Forall₂ (RangeAt row before) windows values)

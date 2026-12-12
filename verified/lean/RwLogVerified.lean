@@ -1,5 +1,6 @@
 import RwLogVerified.DirectReference.CrossPair
 import RwLogVerified.DirectReference.LeafVisit
+import RwLogVerified.DirectReference.ProtectedTrace
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.Arena
@@ -162,3 +163,9 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.visit_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.visit_finishes
+
+/-- info: 'RwLogVerified.DirectReference.finish_protected_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.finish_protected_round
+
+/-- info: 'RwLogVerified.DirectReference.finish_protected_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.finish_protected_prefix

@@ -21,29 +21,28 @@ private theorem empty_unread {values : List machine.Product} {first stop : Nat} 
 
 /-- An observed round either closes at the pinned final flag or installs
 the next pinned normalization obligation on the same input and row arena. -/
-structure RoundExit (P : Program) (tape : source.SourceTape) (row : Usize → Span → Prop)
-    (query : SourceCertificate.RawExpr) (before after : machine.Reference)
+structure RoundExit (before after : machine.Reference)
     (status : gate.Status) (closed : Bool) : Prop where
   keeps_input : after.input = before.input
   keeps_nodes : after.nodes = before.nodes
   keeps_guards : after.guards = before.guards
   keeps_rows : after.rows = before.rows
+  keeps_cache : after.cached_leaves = before.cached_leaves
   result : if closed then status = .Complete ∧ after.phase = .Complete
     else status = .Pending ∧ after.depth.val = before.depth.val + 1 ∧
-      Normalizing P tape row after (normalize P after.depth.val false (sourceRel query))
+      after.phase = .Normalize ∧ after.frames.val = [.Visit ⟨after.input.root, after.depth, false⟩] ∧
+      after.values.val = []
 
 /-- Every remaining observation is a finite native step. This reaches the
 next round or completes without depending on another evaluation policy. -/
-theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize → Span → Prop)
-    {query : SourceCertificate.RawExpr} {before : machine.Reference} {start : Nat}
+theorem finish_emitting {before : machine.Reference} {start : Nat}
     {range : machine.Range} {closed : Bool} {past : List Usize}
     (known : EmittingPrefix before start range closed past)
-    (root : SourceCertificate.ExprAt tape before.input.root query)
     (values : before.values.val = [])
     (nextDepthRoom : before.depth.val + 1 ≤ Usize.max) :
     ∃ after status, Gate.ReferenceRun before (range.end.val - range.first.val + 1)
       ((window before.products.val range.first.val range.end.val).filterMap emission) status after ∧
-      RoundExit P tape row query before after status (allClosed (window before.products.val start range.end.val)) := by
+      RoundExit before after status (allClosed (window before.products.val start range.end.val)) := by
   generalize rankAt : range.end.val - range.first.val = rank
   induction rank using Nat.strong_induction_on generalizing before range closed past with
   | h rank ih =>
@@ -59,7 +58,7 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
       have shorter : cursor.end.val - cursor.first.val < rank := by
         rw [retained, advanced]
         omega
-      obtain ⟨final, status, run, outgoing⟩ := ih _ shorter seen root values nextDepthRoom rfl
+      obtain ⟨final, status, run, outgoing⟩ := ih _ shorter seen values nextDepthRoom rfl
       refine ⟨final, status, ?_, ?_⟩
       · rw [retained, advanced] at run
         rw [unread_cons read inside, List.filterMap_cons]
@@ -67,7 +66,7 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
         rw [show range.end.val - range.first.val + 1 =
           range.end.val - (range.first.val + 1) + 1 + 1 by omega]
         exact .emit step run
-      · refine ⟨outgoing.keeps_input, outgoing.keeps_nodes, outgoing.keeps_guards, outgoing.keeps_rows, ?_⟩
+      · refine ⟨outgoing.keeps_input, outgoing.keeps_nodes, outgoing.keeps_guards, outgoing.keeps_rows, outgoing.keeps_cache, ?_⟩
         simpa only [retained] using outgoing.result
     | @openProduct lhs rhs next read inside advance =>
       have later := known.observe (EmitTransition.openProduct read inside advance)
@@ -75,7 +74,7 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
       · have shorter : cursor.end.val - cursor.first.val < rank := by
           rw [retained, advanced]
           omega
-        obtain ⟨final, status, run, outgoing⟩ := ih _ shorter seen root values nextDepthRoom rfl
+        obtain ⟨final, status, run, outgoing⟩ := ih _ shorter seen values nextDepthRoom rfl
         refine ⟨final, status, ?_, ?_⟩
         · rw [retained, advanced] at run
           rw [unread_cons read inside, List.filterMap_cons]
@@ -83,7 +82,7 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
           rw [show range.end.val - range.first.val + 1 =
             range.end.val - (range.first.val + 1) + 1 + 1 by omega]
           exact .pending step run
-        · refine ⟨outgoing.keeps_input, outgoing.keeps_nodes, outgoing.keeps_guards, outgoing.keeps_rows, ?_⟩
+        · refine ⟨outgoing.keeps_input, outgoing.keeps_nodes, outgoing.keeps_guards, outgoing.keeps_rows, outgoing.keeps_cache, ?_⟩
           simpa only [retained] using outgoing.result
       · have equal := congrArg (fun i : Usize => i.val) exhausted.1
         omega
@@ -91,7 +90,7 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
       have observed := known.observe (EmitTransition.complete exhausted all)
       have empty := empty_unread (values := before.products.val) exhausted
       rw [empty, List.filterMap_nil, Nat.sub_eq_zero_of_le exhausted, Nat.zero_add]
-      exact ⟨_, .Complete, .complete step, ⟨rfl, rfl, rfl, rfl, by simp [observed.2.1]⟩⟩
+      exact ⟨_, .Complete, .complete step, ⟨rfl, rfl, rfl, rfl, rfl, by simp [observed.2.1]⟩⟩
     | @nextRound depth products frames exhausted openProduct advance cleared restart =>
       have observed := known.observe (EmitTransition.nextRound exhausted openProduct advance cleared restart)
       rcases observed with ⟨_, _, _, impossible⟩ | ⟨_, actualFlag, _, _, _, restarted, _⟩
@@ -99,32 +98,24 @@ theorem finish_emitting (P : Program) (tape : source.SourceTape) (row : Usize �
         cases phase
       rw [empty_unread (values := before.products.val) exhausted, List.filterMap_nil,
         Nat.sub_eq_zero_of_le exhausted, Nat.zero_add]
-      refine ⟨_, .Pending, .pending step (.pause _), ⟨rfl, rfl, rfl, rfl, ?_⟩⟩
+      refine ⟨_, .Pending, .pending step (.pause _), ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩⟩
       simp only [actualFlag, Bool.false_eq_true, ite_false]
-      refine ⟨trivial, advance, .dispatch (values := []) rfl ?_ ?_⟩
-      · change List.Forall₂ _ before.values.val []
-        rw [values]
-        exact .nil
-      · change Continuation P tape frames.val [] _
-        rw [restarted]
-        exact Continuation.visit (outer := []) (values := [])
-          (visit := ⟨before.input.root, depth, false⟩) root (.done _)
+      exact ⟨trivial, advance, by trivial, restarted, values⟩
     | limit _ _ exceeds =>
       exact False.elim (by omega)
 
 /-- The concrete round cursor emits the pinned span list in order and
 enters the next depth exactly when the pinned final flag is false. -/
-theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usize → Span → Prop)
+theorem observe_pinned_round (P : Program) (row : Usize → Span → Prop)
     {query : SourceCertificate.RawExpr} {before : machine.Reference} {range : machine.Range}
     (phase : before.phase = .Normalize) (frames : before.frames.val = [])
     (values : before.values.val = [range])
-    (root : SourceCertificate.ExprAt tape before.input.root query)
     (represented : RangeAt row before range (normalize P before.depth.val false (sourceRel query)))
     (nextDepthRoom : before.depth.val + 1 ≤ Usize.max) :
     ∃ after status rows,
       Gate.ReferenceRun before (range.end.val - range.first.val + 2) rows status after ∧
       List.Forall₂ row rows (roundSpans P (sourceRel query) before.depth.val) ∧
-      RoundExit P tape row query before after status (roundFinal P (sourceRel query) before.depth.val) := by
+      RoundExit before after status (roundFinal P (sourceRel query) before.depth.val) := by
   obtain ⟨⟨event, observing⟩, opened, pending, empty, same, started⟩ := Gate.result_witness
     (step_round_entry before range phase frames values represented.ordered represented.bounded)
   subst event
@@ -137,16 +128,14 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
   have sameDepth : observing.depth = before.depth := by
     have projection := congrArg machine.Reference.depth same
     exact projection
-  have atRoot : SourceCertificate.ExprAt tape observing.input.root query := by
-    simpa only [sameInput] using root
   have rangeFits : observing.depth.val + 1 ≤ Usize.max := by simpa only [sameDepth] using nextDepthRoom
-  obtain ⟨after, status, run, exit⟩ := finish_emitting P tape row started atRoot empty rangeFits
+  obtain ⟨after, status, run, exit⟩ := finish_emitting started empty rangeFits
   rw [sameProducts] at run exit
   have collected := collect_products represented.exact
   rw [normalize_products, filterProductSpans_eq_roundSpans, allProductSpan_isSome_eq_roundFinal] at collected
   refine ⟨after, status, _, .pending opened run, collected.1, ?_⟩
   rw [← collected.2]
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact exit.keeps_input.trans sameInput
   · have projection := congrArg machine.Reference.nodes same
     exact exit.keeps_nodes.trans projection
@@ -154,6 +143,8 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
     exact exit.keeps_guards.trans projection
   · have projection := congrArg machine.Reference.rows same
     exact exit.keeps_rows.trans projection
+  · have projection := congrArg machine.Reference.cached_leaves same
+    exact exit.keeps_cache.trans projection
   · have exited := exit.result
     by_cases closed : allClosed (rangeProducts before range) = true
     · have closed' : allClosed (window before.products.val range.first.val range.end.val) = true := closed
@@ -167,14 +158,13 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
 /-- Once the concrete normalizer has produced the pinned products, the
 public gate can execute that round from its original suspended query.
 The exact native budget includes both normalization and observation. -/
-theorem advance_pinned_round (P : Program) (tape : source.SourceTape) (row : Usize → Span → Prop)
+theorem advance_pinned_round (P : Program) (row : Usize → Span → Prop)
     {query : SourceCertificate.RawExpr} {before : gate.Query} {normalized : machine.Reference}
     {normalizeSteps : Nat} {range : machine.Range}
     (pending : before.status = .Pending)
     (normalizeRun : Gate.ReferenceRun before.reference normalizeSteps [] .Pending normalized)
     (phase : normalized.phase = .Normalize) (frames : normalized.frames.val = [])
     (values : normalized.values.val = [range])
-    (root : SourceCertificate.ExprAt tape normalized.input.root query)
     (represented : RangeAt row normalized range (normalize P normalized.depth.val false (sourceRel query)))
     (nextDepthRoom : normalized.depth.val + 1 ≤ Usize.max)
     (room : before.published.val.length +
@@ -182,10 +172,10 @@ theorem advance_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
     ∃ work : Usize, before.advance work false ⦃ output after =>
       ∃ rows, after.published.val = before.published.val ++ rows ∧ output.status = after.status ∧
         List.Forall₂ row rows (roundSpans P (sourceRel query) normalized.depth.val) ∧
-        RoundExit P tape row query normalized after.reference after.status
+        RoundExit normalized after.reference after.status
           (roundFinal P (sourceRel query) normalized.depth.val) ⦄ := by
   obtain ⟨final, status, rows, observed, reports, exit⟩ :=
-    observe_pinned_round P tape row phase frames values root represented nextDepthRoom
+    observe_pinned_round P row phase frames values represented nextDepthRoom
   let credits := normalizeSteps + (range.end.val - range.first.val + 2)
   have bound : credits ≤ Usize.max := by dsimp [credits]; omega
   let work := Usize.ofNatCore credits (by

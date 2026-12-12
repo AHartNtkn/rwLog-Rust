@@ -10,8 +10,8 @@ criteria. ACASE01 remains open for general well-formed source queries.
   protected cursor over the checked integer tape. Protected matching runs
   directly without runtime proof tapes. Graph rows and completion notices
   are discarded.
-- [ ] Compose the native span, fusion and Cartesian runs into a finite
-  normalization run for each depth.
+- [x] Compose native leaves, fusion, and Cartesian traversal into finite
+  protected rounds under the native capacity bounds.
 - [x] Relate checked source structure and sort encoding to the fixed
   source interpretation, using the sort validator's actual success cases.
 - [ ] Account for the remaining native startup and public readout adapters.
@@ -39,8 +39,10 @@ tape to the initialized cursor. `advance_publication` relates the public
 prefix to actual protected step results. `advance_executes_native_run` lifts a
 finite native prefix and its completion to the protected-only gate.
 `DirectReference` proves finite readback through the actual guard cursor and
-finite observation and restart of represented pinned rounds. The Cartesian
+finite normalization, observation and restart of pinned rounds. The Cartesian
 cursor preserves ordered coverage using the exact per-pair fusion result.
+`finish_protected_prefix` proves the ordered sequence through a requested
+depth or earlier pinned completion on actual extracted steps.
 The direct unifier proves exact matching and finite execution under arena
 and stack bounds.
 
