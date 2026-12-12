@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeProducer
+import RwLogVerified.RuntimeRelay
 import RwLog.Runtime.SchedulerInvariant
 
 /-! An admitted conjunction cursor submits its frozen pairs through the
@@ -308,5 +309,367 @@ theorem JoinRunBefore.admitted_pair_is_submitted_at_idle
   obtain ⟨left, right⟩ := admitted_row_addresses admission arrival compatible exactRow
   exact ⟨tick, served, before, after, debt, opposite, later, bounded, offeredAt, receipt, ran, limit ▸ bound,
     left, right, submitted⟩
+
+open RwLog.Runtime (HeadKey)
+open alloc.vec (Vec)
+open RuntimeDelivery (PayloadAt Reader)
+
+structure JoinReaders where
+  target : Usize
+  source : Bool → Usize
+  reader : Bool → Usize
+
+def JoinReaders.route (inputs : JoinReaders) (left : Bool) : delivery.Consumer :=
+  if left then .JoinLeft inputs.target else .JoinRight inputs.target
+
+def JoinReaders.cursorOrigin (inputs : JoinReaders) (left : Bool) (row limit : Usize) : JoinOrigin :=
+  ⟨inputs.target, inputs.source left, inputs.source (!left), row, left, limit⟩
+
+/-- A successful join callback installs the native prefix update and,
+when there are candidates, enqueues that exact frozen cursor. -/
+structure ArrivalAdmitted {Work : Type} (inputs : JoinReaders) (left : Bool) (row : Usize)
+    (before after : Bool → Usize) (heads : Bool → Nat → HeadKey) (report : delivery.Arrival)
+    (queued : List Work) (ticket : Work → Option (JoinOrigin × Cursor × Usize))
+    (keys : List HeadKey) (key : HeadKey) (sameRows openRows : List Usize)
+    (admitted : candidates.Admission) : Prop where
+  capture : AdmissionAt left row (before true) (before false) keys key sameRows openRows admitted
+  incoming : key = heads left row.val
+  opposite : ∀ index < (before (!left)).val, keys[index]? = some (heads (!left) index)
+  update : after true = admitted.update.left_seen ∧ after false = admitted.update.right_seen
+  reported : report.opposite_limit = admitted.update.opposite_limit ∧ report.scheduled_pairs = admitted.frozen.count
+  enqueued : 0 < admitted.frozen.count.val → ∃ work ∈ queued,
+    ticket work = some (inputs.cursorOrigin left row admitted.update.opposite_limit,
+      admitted.frozen.cursor, admitted.frozen.count)
+
+/-- The extracted arrival result supplies the captured counters and cursor.
+The host projects the installed row heads and frames the new queue entry
+through the rest of the relay. -/
+theorem ArrivalAdmitted.of_native {State Key : Type}
+    {view : RuntimeJoinIndex.ArrivalView State Key} {beforeNative afterNative : State}
+    {inputs : JoinReaders} {left : Bool} {row : Usize} {before after : Bool → Usize}
+    {heads : Bool → Nat → HeadKey} {keys : List HeadKey} {head : HeadKey} {sameRows openRows : List Usize}
+    {key selected : Option Key} {admitted : candidates.Admission} {report : delivery.Arrival}
+    {queued : List Work}
+    (captured : AdmissionAt left row (view.seen beforeNative inputs.target).1
+      (view.seen beforeNative inputs.target).2 keys head sameRows openRows admitted)
+    (native : RuntimeJoinIndex.ArrivalQueued view beforeNative
+      ⟨inputs.target, inputs.source left, inputs.source (!left), row, left⟩ key selected admitted report afterNative)
+    (atBefore : view.seen beforeNative inputs.target = (before true, before false))
+    (atAfter : view.seen afterNative inputs.target = (after true, after false))
+    (incoming : head = heads left row.val)
+    (opposite : ∀ index < (before (!left)).val, keys[index]? = some (heads (!left) index))
+    (wrap : candidates.JoinWork Key → Work)
+    (readsJoin : ∀ work, ticket (wrap work) =
+      some (⟨work.arrival.target, work.arrival.source, work.arrival.opposite, work.arrival.row,
+          work.arrival.left, work.opposite_limit⟩, work.frozen.cursor, work.frozen.count))
+    (retained : ∀ recorded work, view.enqueued recorded work afterNative → wrap work ∈ queued) :
+    ArrivalAdmitted inputs left row before after heads report queued ticket keys head sameRows openRows admitted := by
+  obtain ⟨_, recorded, _, _, _, _, _, seenAfter, limit, scheduled, committed⟩ := native
+  refine ⟨?_, incoming, opposite, Prod.mk.inj (atAfter.symm.trans seenAfter), ⟨limit, scheduled⟩, ?_⟩
+  · simpa only [atBefore] using captured
+  · intro positive
+    have nonzero : admitted.frozen.count ≠ 0#usize := by
+      intro zero
+      simp [zero] at positive
+    simp only [ite_eq_right nonzero] at committed
+    exact ⟨_, retained recorded _ committed, readsJoin _⟩
+
+private def afterPayload {State Row : Type} (read : RuntimeRelay.ReadView State Row)
+    (before : State) (source : Usize) (delivered : delivery.Delivered delivery.Consumer Row)
+    (updated : Vec (Reader delivery.Consumer)) : State :=
+  read.recordDebt (read.install before source updated) delivered.consumed.debt
+
+/-- The finite ordinary conjunction history uses its two installed
+readers independently, including when both subscribe to the same source. -/
+structure JoinHistory {State Row Work : Type} (inputs : JoinReaders)
+    (read : RuntimeRelay.ReadView State Row) (relay : RuntimeRelay.Effects State Row)
+    (state : Nat → State) (cursor seen : Nat → Bool → Usize) (heads : Bool → Nat → HeadKey)
+    (queued : Nat → List Work) (offered : Nat → Option Work) (consume : Work → Option RowAddress)
+    (ticket : Work → Option (JoinOrigin × Cursor × Usize)) (start final : Nat) : Prop where
+  installed : ∀ tick, start ≤ tick → tick ≤ final → ∀ left,
+    ((read.readers (state tick) (inputs.source left)).val[(inputs.reader left).val]?).map
+      (fun old => (old.route, old.next)) = some (inputs.route left, cursor tick left)
+  delivers : ∀ tick left, start ≤ tick → tick < final →
+    (offered tick).bind consume = some (inputs.source left, inputs.reader left) →
+    ∃ delivered updated report,
+      PayloadAt (read.readers (state tick) (inputs.source left)) (read.rows (state tick) (inputs.source left))
+        (inputs.reader left) (read.debt (state tick)) (.Ok delivered, updated) ∧
+      RuntimeRelay.RelayedAt relay (afterPayload read (state tick) (inputs.source left) delivered updated)
+        (inputs.source left) (inputs.reader left) delivered (some report) (state (tick + 1)) ∧
+      cursor (tick + 1) left = delivered.consumed.position.next ∧
+      cursor (tick + 1) (!left) = cursor tick (!left)
+  admits : ∀ tick left delivered updated report submitted, start ≤ tick → tick < final →
+    relay.join (afterPayload read (state tick) (inputs.source left) delivered updated) inputs.target
+      (inputs.source left) delivered.consumed.position.row left delivered.row report submitted →
+    (if delivered.consumed.position.more then relay.resume submitted (inputs.source left) (inputs.reader left) (state (tick + 1))
+     else relay.check submitted inputs.target (state (tick + 1))) →
+    ∃ keys key sameRows openRows admitted,
+      ArrivalAdmitted inputs left delivered.consumed.position.row (seen tick) (seen (tick + 1)) heads report
+        (queued (tick + 1)) ticket keys key sameRows openRows admitted
+  frame : ∀ tick, start ≤ tick → tick < final →
+    (∀ left, (offered tick).bind consume ≠ some (inputs.source left, inputs.reader left)) →
+    ∀ left, cursor (tick + 1) left = cursor tick left ∧ seen (tick + 1) left = seen tick left
+
+section History
+
+variable {State : Type} {inputs : JoinReaders} {read : RuntimeRelay.ReadView State Row}
+variable {relay : RuntimeRelay.Effects State Row} {state : Nat → State}
+variable {cursor seen : Nat → Bool → Usize} {heads : Bool → Nat → HeadKey}
+variable {consume : Work → Option RowAddress} {start : Nat}
+
+private theorem JoinHistory.arrival_admitted
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    {tick : Nat} {left : Bool} (since : start ≤ tick) (before : tick < final)
+    (offeredRead : (offered tick).bind consume = some (inputs.source left, inputs.reader left)) :
+    ∃ row keys key sameRows openRows report admitted,
+      row = cursor tick left ∧ (cursor (tick + 1) left).val = row.val + 1 ∧
+      cursor (tick + 1) (!left) = cursor tick (!left) ∧
+      ArrivalAdmitted inputs left row (seen tick) (seen (tick + 1)) heads report (pending (tick + 1)) ticket
+        keys key sameRows openRows admitted := by
+  obtain ⟨delivered, updated, report, consumed, relayed, advanced, kept⟩ :=
+    trace.delivers tick left since before offeredRead
+  obtain ⟨_, old, stored, _, _, sameRow, next, _, _⟩ := consumed.1
+  have registration := trace.installed tick since (by omega) left
+  rw [stored] at registration
+  have oldFields : old.route = inputs.route left ∧ old.next = cursor tick left := by
+    simpa only [Option.map_some, Option.some.injEq, Prod.mk.injEq] using registration
+  have installedRoute := consumed.2.2.1
+  rw [stored] at installedRoute
+  have route : delivered.route = inputs.route left :=
+    (Option.some.inj installedRoute).symm.trans oldFields.1
+  obtain ⟨submitted, sent, resumed⟩ := relayed
+  rw [route] at sent resumed
+  have targetRoute : RuntimeRelay.target (inputs.route left) = inputs.target := by
+    cases left <;> rfl
+  rw [targetRoute] at resumed
+  have joined : relay.join (afterPayload read (state tick) (inputs.source left) delivered updated) inputs.target
+      (inputs.source left) delivered.consumed.position.row left delivered.row report submitted := by
+    unfold RuntimeRelay.SubmittedAt at sent
+    rw [targetRoute] at sent
+    split at sent
+    · simp at sent
+    · cases left <;> simp only [JoinReaders.route, Bool.false_eq_true, ite_false, ite_true] at sent <;>
+        obtain ⟨actual, equality, joined⟩ := sent <;> exact (Option.some.inj equality) ▸ joined
+  obtain ⟨keys, key, sameRows, openRows, admitted, receipt⟩ :=
+    trace.admits tick left delivered updated report submitted since before joined resumed
+  exact ⟨_, keys, key, sameRows, openRows, report, admitted, sameRow.trans oldFields.2,
+    by rw [advanced, next, sameRow], kept, receipt⟩
+
+def readerCounts (cursors : Bool → Usize) : Prefix :=
+  ((cursors true).val, (cursors false).val)
+
+private def advancePrefix (counts : Prefix) (left : Bool) : Prefix :=
+  if left then (counts.1 + 1, counts.2) else (counts.1, counts.2 + 1)
+
+private theorem ArrivalAdmitted.seen_step
+    {left : Bool} {row : Usize} {before after : Bool → Usize} {report : delivery.Arrival}
+    {queued : List Work} {keys : List HeadKey} {key : HeadKey} {sameRows openRows : List Usize}
+    {admitted : candidates.Admission}
+    (receipt : ArrivalAdmitted inputs left row before after heads report queued ticket keys key sameRows openRows admitted) :
+    readerCounts after = advancePrefix (readerCounts before) left := by
+  have ⟨atRow, counters⟩ := receipt.capture.counters
+  have ⟨afterLeft, afterRight⟩ := receipt.update
+  cases left
+  · obtain ⟨leftKept, rightMoved, _⟩ := counters
+    refine Prod.ext (congrArg UScalar.val (afterLeft.trans leftKept)) ?_
+    change (after false).val = (before false).val + 1
+    rw [afterRight, rightMoved, show row.val = (before false).val from atRow]
+  · obtain ⟨leftMoved, rightKept, _⟩ := counters
+    refine Prod.ext ?_ (congrArg UScalar.val (afterRight.trans rightKept))
+    change (after true).val = (before true).val + 1
+    rw [afterLeft, leftMoved, show row.val = (before true).val from atRow]
+
+private theorem JoinHistory.prefix_step
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    {tick : Nat} (since : start ≤ tick) (before : tick < final) :
+    (readerCounts (seen tick) = readerCounts (cursor tick) →
+      readerCounts (seen (tick + 1)) = readerCounts (cursor (tick + 1))) ∧
+    ((readerCounts (seen tick)).1 ≤ (readerCounts (seen (tick + 1))).1 ∧
+      (readerCounts (seen tick)).2 ≤ (readerCounts (seen (tick + 1))).2) := by
+  by_cases offeredRead : ∃ left, (offered tick).bind consume = some (inputs.source left, inputs.reader left)
+  · obtain ⟨left, atHead⟩ := offeredRead
+    obtain ⟨row, _, _, _, _, _, _, rowAt, advanced, kept, admitted⟩ := trace.arrival_admitted since before atHead
+    have nativeStep := admitted.seen_step
+    have nextCursor : (cursor (tick + 1) left).val = (cursor tick left).val + 1 := by
+      rw [advanced, rowAt]
+    have cursorStep : readerCounts (cursor (tick + 1)) = advancePrefix (readerCounts (cursor tick)) left := by
+      cases left
+      · exact Prod.ext (congrArg UScalar.val kept) nextCursor
+      · exact Prod.ext nextCursor (congrArg UScalar.val kept)
+    refine ⟨fun agrees => by rw [nativeStep, cursorStep, agrees], ?_⟩
+    rw [nativeStep]
+    cases left <;> simp [advancePrefix]
+  · have unchanged := trace.frame tick since before (fun _ h => offeredRead ⟨_, h⟩)
+    obtain ⟨cursorL, seenL⟩ := unchanged true
+    obtain ⟨cursorR, seenR⟩ := unchanged false
+    simp [readerCounts, cursorL, cursorR, seenL, seenR]
+
+/-- An installed reader and its native join counter advance together
+throughout the finite ordinary delivery prefix. -/
+theorem JoinHistory.cursors_agree
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    (initial : readerCounts (seen start) = readerCounts (cursor start))
+    {tick : Nat} (since : start ≤ tick) (before : tick ≤ final) :
+    readerCounts (seen tick) = readerCounts (cursor tick) := by
+  have agrees (elapsed : Nat) (bounded : start + elapsed ≤ final) :
+      readerCounts (seen (start + elapsed)) = readerCounts (cursor (start + elapsed)) := by
+    induction elapsed with
+    | zero => exact initial
+    | succ elapsed prior =>
+      exact (trace.prefix_step (tick := start + elapsed) (by omega) (by omega)).1 (prior (by omega))
+  simpa only [Nat.add_sub_of_le since] using agrees (tick - start) (by omega)
+
+private theorem JoinHistory.counts_grow
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    {first last : Nat} (since : start ≤ first) (inOrder : first ≤ last) (before : last ≤ final) :
+    (readerCounts (seen first)).1 ≤ (readerCounts (seen last)).1 ∧
+      (readerCounts (seen first)).2 ≤ (readerCounts (seen last)).2 := by
+  have grows (elapsed : Nat) (bounded : first + elapsed ≤ final) :
+      (readerCounts (seen first)).1 ≤ (readerCounts (seen (first + elapsed))).1 ∧
+        (readerCounts (seen first)).2 ≤ (readerCounts (seen (first + elapsed))).2 := by
+    induction elapsed with
+    | zero => exact ⟨le_rfl, le_rfl⟩
+    | succ elapsed prior =>
+      obtain ⟨oldLeft, oldRight⟩ := prior (by omega)
+      obtain ⟨nextLeft, nextRight⟩ := (trace.prefix_step (tick := first + elapsed) (by omega) (by omega)).2
+      exact ⟨oldLeft.trans nextLeft, oldRight.trans nextRight⟩
+  simpa only [Nat.add_sub_of_le inOrder] using grows (last - first) (by omega)
+
+private theorem JoinHistory.unique_crossing
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    (within : start ≤ final)
+    (initial : readerCounts (seen start) = readerCounts (cursor start))
+    (zeros : readerCounts (cursor start) = (0, 0)) {i j : Nat}
+    (available : Available (readerCounts (cursor final)) i j) :
+    ∃ event, start ≤ event ∧ event < final ∧
+      Enters (readerCounts (seen event)) (readerCounts (seen (event + 1))) i j ∧
+      ∀ other, start ≤ other → other < final →
+        Enters (readerCounts (seen other)) (readerCounts (seen (other + 1))) i j → other = event := by
+  let clipped (elapsed : Nat) := readerCounts (seen (min (start + elapsed) final))
+  have begins : clipped 0 = (0, 0) := by
+    simpa [clipped, Nat.min_eq_left within] using initial.trans zeros
+  have grows : ∀ a b, a ≤ b → (clipped a).1 ≤ (clipped b).1 ∧ (clipped a).2 ≤ (clipped b).2 := by
+    intro a b ordered
+    exact trace.counts_grow (le_min (by omega) within) (min_le_min_right final (by omega)) (min_le_right ..)
+  have current : Available (clipped (final - start)) i j := by
+    rw [show clipped (final - start) = readerCounts (seen final) by simp [clipped, Nat.add_sub_of_le within],
+      trace.cursors_agree initial within le_rfl]
+    exact available
+  obtain ⟨elapsed, ⟨bounded, event⟩, unique⟩ := unique_arrival clipped (final - start) i j begins grows current
+  have clip_eq (offset : Nat) (bound : start + offset ≤ final) :
+      clipped offset = readerCounts (seen (start + offset)) := by simp [clipped, Nat.min_eq_left bound]
+  rw [clip_eq _ (by omega), clip_eq _ (by omega), Nat.add_succ] at event
+  refine ⟨start + elapsed, by omega, by omega, event, ?_⟩
+  intro other since before crossing
+  have elapsedOther : other - start < final - start := by omega
+  have otherStart : start + (other - start) = other := Nat.add_sub_of_le since
+  have actual : Enters (clipped (other - start)) (clipped (other - start + 1)) i j := by
+    rwa [clip_eq _ (by omega), clip_eq _ (by omega), Nat.add_succ, otherStart]
+  have same := unique (other - start) elapsedOther actual
+  omega
+
+/-- A compatible pair visible to both installed readers has one earlier
+arrival. That arrival carries the original native selection and its enqueued
+cursor for this pair. -/
+theorem JoinHistory.admitted_pair_before_boundary
+    (trace : JoinHistory inputs read relay state cursor seen heads pending offered consume ticket start final)
+    (within : start ≤ final)
+    (initial : readerCounts (seen start) = readerCounts (cursor start))
+    (zeros : readerCounts (cursor start) = (0, 0)) {i j : Nat}
+    (available : Available (readerCounts (cursor final)) i j)
+    (compatible : (heads true i).Compatible (heads false j)) :
+    ∃ event left row keys key sameRows openRows report admitted work,
+      start ≤ event ∧ event < final ∧
+      (offered event).bind consume = some (inputs.source left, inputs.reader left) ∧
+      row = cursor event left ∧
+      ArrivalAdmitted inputs left row (seen event) (seen (event + 1)) heads report (pending (event + 1)) ticket
+        keys key sameRows openRows admitted ∧
+      Enters (readerCounts (seen event)) (admitted.update.left_seen.val, admitted.update.right_seen.val) i j ∧
+      Eligible keys key (if left then j else i) ∧ work ∈ pending (event + 1) ∧
+      ticket work = some (inputs.cursorOrigin left row admitted.update.opposite_limit,
+        admitted.frozen.cursor, admitted.frozen.count) ∧
+      ∀ other, start ≤ other → other < final →
+        Enters (readerCounts (seen other)) (readerCounts (seen (other + 1))) i j → other = event := by
+  obtain ⟨event, since, before, crossing, unique⟩ := trace.unique_crossing within initial zeros available
+  have offeredRead : ∃ left, (offered event).bind consume = some (inputs.source left, inputs.reader left) := by
+    by_contra noRead
+    have unchanged := trace.frame event since before (fun left h => noRead ⟨left, h⟩)
+    have noTransition : readerCounts (seen (event + 1)) = readerCounts (seen event) := by
+      simp [readerCounts, (unchanged true).2, (unchanged false).2]
+    rw [noTransition] at crossing
+    exact crossing.2 crossing.1
+  obtain ⟨left, offeredRead⟩ := offeredRead
+  obtain ⟨row, keys, key, sameRows, openRows, report, admitted, rowAt, _, _, receipt⟩ :=
+    trace.arrival_admitted since before offeredRead
+  have advanced := crossing
+  rw [receipt.seen_step] at advanced
+  have arrived : (if left then i else j) = row.val ∧ (if left then j else i) < (seen event (!left)).val := by
+    have atRow := receipt.capture.counters.1
+    cases left
+    · obtain ⟨earlier, current⟩ := (right_enters _ _ i j).mp advanced
+      exact ⟨current.trans atRow.symm, earlier⟩
+    · obtain ⟨current, earlier⟩ := (left_enters _ _ i j).mp advanced
+      exact ⟨current.trans atRow.symm, earlier⟩
+  have pairCompatible : key.Compatible (heads (!left) (if left then j else i)) := by
+    rw [receipt.incoming, ← arrived.1]
+    cases left
+    · rcases compatible with lhsOpen | rhsOpen | same
+      · exact Or.inr (Or.inl lhsOpen)
+      · exact Or.inl rhsOpen
+      · exact Or.inr (Or.inr same.symm)
+    · exact compatible
+  have eligible : Eligible keys key (if left then j else i) :=
+    ⟨_, receipt.opposite _ arrived.2, pairCompatible⟩
+  have included := (receipt.capture.frozen.exact _).mpr eligible
+  have positive := List.length_pos_of_mem included
+  obtain ⟨work, enqueued, decoded⟩ := receipt.enqueued (receipt.capture.frozen.count.symm ▸ positive)
+  have actualCrossing : Enters (readerCounts (seen event))
+      (admitted.update.left_seen.val, admitted.update.right_seen.val) i j := by
+    simpa only [readerCounts, receipt.update.1, receipt.update.2] using crossing
+  exact ⟨event, left, row, keys, key, sameRows, openRows, report, admitted, work, since, before,
+    offeredRead, rowAt, receipt, actualCrossing, eligible, enqueued, decoded, unique⟩
+
+/-- The historical owning delivery and the finite cursor service submit the
+two original rows to the destination's answer kernel before it is idle. -/
+theorem JoinHistory.compatible_pair_is_submitted_at_idle
+    (trace : JoinHistory inputs read relay state cursor seen heads
+      (fun tick => (waiting tick).map (·.work)) offered consume ticket start final)
+    (sameBuckets : Bool → HeadKey → Nat → Slice Usize) (openBuckets : Bool → Nat → Slice Usize)
+    (runs : ∀ event left row keys key sameRows openRows report admitted, start ≤ event → event < final →
+      ArrivalAdmitted inputs left row (seen event) (seen (event + 1)) heads report
+        ((waiting (event + 1)).map (·.work)) ticket keys key sameRows openRows admitted →
+      JoinRunBefore (inputs.cursorOrigin left row admitted.update.opposite_limit) sameRows openRows
+        event final (sameBuckets left key) (openBuckets left) waiting offered ticket readRow kernel)
+    (owner : Work → Option Usize)
+    (owns : ∀ work captured cursor amount, ticket work = some (captured, cursor, amount) →
+      owner work = some captured.target)
+    (idle : RuntimeProducer.Owed owner inputs.target (waiting final) none = 0)
+    (within : start ≤ final)
+    (initial : readerCounts (seen start) = readerCounts (cursor start))
+    (zeros : readerCounts (cursor start) = (0, 0)) {i j : Nat}
+    (available : Available (readerCounts (cursor final)) i j)
+    (compatible : (heads true i).Compatible (heads false j)) :
+    ∃ tick, ∃ leftIndex rightIndex : Usize, ∃ lhs rhs work,
+      start < tick ∧ tick < final ∧ leftIndex.val = i ∧ rightIndex.val = j ∧
+      readRow tick (inputs.source true, leftIndex) = some lhs ∧
+      readRow tick (inputs.source false, rightIndex) = some rhs ∧
+      kernel work inputs.target lhs rhs ∧ work ∈ (waiting (tick + 1)).map (·.work) := by
+  obtain ⟨event, left, row, keys, key, sameRows, openRows, report, admitted, work, since, before,
+    _, _, receipt, crossing, eligible, queued, decoded, _⟩ :=
+    trace.admitted_pair_before_boundary within initial zeros available compatible
+  let captured := inputs.cursorOrigin left row admitted.update.opposite_limit
+  have run := runs event left row keys key sameRows openRows report admitted since before receipt
+  obtain ⟨tick, _, _, _, _, opposite, afterEvent, inTime, _, _, _, _, indexL, indexR, submitted⟩ :=
+    run.admitted_pair_is_submitted_at_idle owner (owns · captured) idle receipt.capture rfl
+      (show event + 1 ≤ final by omega) (Nat.le_succ _) queued decoded crossing eligible
+  obtain ⟨lhs, rhs, kernelWork, readL, readR, job, enqueued⟩ := submitted
+  have addressL : (captured.rows opposite).1 = (inputs.source true, (captured.rows opposite).1.2) := by
+    cases left <;> rfl
+  have addressR : (captured.rows opposite).2 = (inputs.source false, (captured.rows opposite).2.2) := by
+    cases left <;> rfl
+  exact ⟨tick, _, _, lhs, rhs, kernelWork, by omega, inTime, indexL, indexR, addressL ▸ readL,
+    addressR ▸ readR, job, enqueued⟩
+
+end History
 
 end RwLogVerified.RuntimeJoinService

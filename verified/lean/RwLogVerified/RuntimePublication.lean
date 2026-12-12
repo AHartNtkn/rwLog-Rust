@@ -761,6 +761,69 @@ theorem ScopedPublicationRun.covers_at_drain {Work : Type}
 
 open RwLogAnswers.JoinAssembly (InputsAt decodedDraft)
 
+/-- A queued conjunction kernel with two compatible rows reaches its
+actual reduction handoff before the target is idle. -/
+theorem ScopedPublicationRun.join_seeds_at_drain {Space S Reg Matching Read Work : Type}
+    {storage : Reserve Space} (reserves : Reserves storage)
+    {left right : Answer}
+    {initial : NativeDraft}
+    (empty : initial.terms.columns.val = [] ∧ initial.equations.val = [] ∧
+      initial.terms.constraints.val = [])
+    (lhs rhs : RwLogAnswers.Row) (term : NativeView → Pat) (inputs : InputsAt left right lhs rhs term)
+    (native : DraftSolver S Reg Matching Read Answer)
+    (model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer)
+    (interp : Interp) (law : RwLogAnswers.SolveFlow.SolverAtInterp native model interp)
+    {state : Nat → S} {joinTicket : RwLogAnswers.JoinSelect.Position → NativeDraft → Work}
+    {solveTicket : NativeDraft → SolvePhase Reg Matching Read → Work}
+    (beginSolve : NativeDraft → SolvePhase Reg Matching Read)
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {ready : Nat → S → Option Answer → Prop} {event final : Nat} (beforeSeal : event < final)
+    (queued : joinTicket RwLogAnswers.JoinAssembly.firstPosition initial ∈ (waiting (event + 1)).map (·.work))
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (joins : ∀ tick position draft, event < tick → tick < final →
+      offered tick = some (joinTicket position draft) →
+      AssemblyServiceAt (rwlog_answers.assemble.join storage left right) joinTicket
+        (fun draft => solveTicket draft (beginSolve draft))
+        (fun tick => (waiting tick).map (·.work)) tick position draft)
+    (solves : ∀ tick draft phase, event < tick → tick < final →
+      RwLogAnswers.JoinAssembly.Compiled storage left right RwLogAnswers.JoinAssembly.firstPosition initial draft →
+      offered tick = some (solveTicket draft phase) →
+      SolveServiceAt native (state tick) (solveTicket draft) (fun tick => (waiting tick).map (·.work)) ready tick phase ∧
+      RwLogAnswers.SolveFlow.PhaseAt model (decodedDraft term draft) (state tick) phase)
+    {owner : Work → Option Usize} {target : Usize} {external : Assignment}
+    {observed : Nat → Set Assignment}
+    (leftValid : lhs.ValidInterp interp external) (rightValid : rhs.ValidInterp interp external)
+    (run : ScopedPublicationRun waiting offered owner target final external observed)
+    (reduces : ∀ tick after row, event < tick → tick < final → ready tick after (some row) →
+      (model.decode after row).ValidInterp interp external →
+      ScopedPublicationQueued run.ticket ((waiting (tick + 1)).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting (tick + 1)).map (·.work), run.tracked job)
+    (ownsJoin : ∀ position draft, owner (joinTicket position draft) = some target)
+    (ownsSolve : ∀ draft phase, owner (solveTicket draft phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
+    ∃ tick, event < tick ∧ tick ≤ final ∧
+      (ScopedPublicationQueued run.ticket ((waiting tick).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting tick).map (·.work), run.tracked job) := by
+  obtain ⟨assembledAt, afterEvent, byFinal, draft, compiled, assembled⟩ :=
+    assembly_submitted_at_drain RwLogAnswers.JoinAssembly.Compiled.done RwLogAnswers.JoinAssembly.Compiled.next
+      (show event + 1 ≤ final by omega) queued fifo
+      (fun tick position draft since before atHead => joins tick position draft (by omega) before atHead)
+      owner target ownsJoin idle
+  have live tick phase (since : assembledAt ≤ tick) (before : tick < final)
+      (atHead : offered tick = some (solveTicket draft phase)) :=
+    solves tick draft phase (by omega) before compiled atHead
+  obtain ⟨tick, since, before, phase, after, value, atHead, stepped, handedOff⟩ :=
+    solve_value_at_drain byFinal assembled fifo (fun tick phase since before atHead =>
+      (live tick phase since before atHead).1) owner target (ownsSolve draft) idle
+  have meaning := RwLogAnswers.JoinAssembly.ready_assembled_join reserves compiled empty lhs rhs term inputs
+    native model interp law (live tick phase since before atHead).2 .start
+  rw [stepped, WP.spec_ok] at meaning
+  have supports := (meaning value rfl external).mpr ⟨leftValid, rightValid⟩
+  cases value with
+  | none => exact False.elim supports
+  | some row =>
+    exact ⟨tick + 1, by omega, by omega, reduces tick after row (by omega) before handedOff supports⟩
+
 /-- From the Transport restriction callback, follow the join with the
 actual installed key row until its surviving result reaches reduction. -/
 theorem ScopedPublicationRun.restriction_seeds_at_drain {Space S Reg Matching Read Work : Type}
@@ -811,25 +874,9 @@ theorem ScopedPublicationRun.restriction_seeds_at_drain {Space S Reg Matching Re
         ∃ job ∈ (waiting tick).map (·.work), run.tracked job) := by
   have rightSpec := RuntimeKeyRestriction.restriction_spec storage reserves key.first key.second
   rw [built, WP.spec_ok] at rightSpec
-  obtain ⟨assembledAt, afterEvent, byFinal, draft, compiled, assembled⟩ :=
-    assembly_submitted_at_drain RwLogAnswers.JoinAssembly.Compiled.done RwLogAnswers.JoinAssembly.Compiled.next
-      (show event + 1 ≤ final by omega) queued fifo
-      (fun tick position draft since before atHead => joins tick position draft (by omega) before atHead)
-      owner target ownsJoin idle
-  have live tick phase (since : assembledAt ≤ tick) (before : tick < final)
-      (atHead : offered tick = some (solveTicket draft phase)) :=
-    solves tick draft phase (by omega) before compiled atHead
-  obtain ⟨tick, since, before, phase, after, value, atHead, stepped, handedOff⟩ :=
-    solve_value_at_drain byFinal assembled fifo (fun tick phase since before atHead =>
-      (live tick phase since before atHead).1) owner target (ownsSolve draft) idle
-  have meaning := RuntimeKeyRestriction.ready_restricted reserves (rightSpec right rfl) compiled
-    empty lhs term identify inputs ground native model interp law (live tick phase since before atHead).2 .start
-  rw [stepped, WP.spec_ok] at meaning
-  have supports := (meaning value rfl external).mpr ⟨valid, keyed⟩
-  cases value with
-  | none => exact False.elim supports
-  | some row =>
-    exact ⟨tick + 1, by omega, by omega, reduces tick after row (by omega) before handedOff supports⟩
+  have rightValid := (RuntimeKeyRestriction.restriction_den (rightSpec right rfl) interp term identify ground external).mpr keyed
+  exact run.join_seeds_at_drain reserves empty lhs (inputRow right term) term inputs native model interp law
+    beginSolve beforeSeal queued fifo joins solves valid rightValid reduces ownsJoin ownsSolve idle
 
 def ScopeKeyAt (route : PortMap) (key : DemandSemantics.Bindings) (external : Assignment) : Prop :=
   match route with

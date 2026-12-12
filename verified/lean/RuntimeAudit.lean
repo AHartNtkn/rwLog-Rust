@@ -423,6 +423,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinService.JoinRunBefore.admitted_pair_is_submitted_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRunBefore.admitted_pair_is_submitted_at_idle
 
+/-- info: 'RwLogVerified.RuntimeJoinService.ArrivalAdmitted.of_native' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.ArrivalAdmitted.of_native
+
+/-- info: 'RwLogVerified.RuntimeJoinService.JoinHistory.cursors_agree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinHistory.cursors_agree
+
+/-- info: 'RwLogVerified.RuntimeJoinService.JoinHistory.admitted_pair_before_boundary' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinHistory.admitted_pair_before_boundary
+
+/-- info: 'RwLogVerified.RuntimeJoinService.JoinHistory.compatible_pair_is_submitted_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinHistory.compatible_pair_is_submitted_at_idle
+
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 
@@ -542,6 +554,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain
+
+/-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.join_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.join_seeds_at_drain
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced

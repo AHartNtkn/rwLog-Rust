@@ -176,6 +176,13 @@ cursor as the index grows.
 `JoinRunBefore.admitted_pair_is_submitted_at_idle` follows that cursor
 through the finite trace up to a destination with zero owned work.
 Every admitted pair reaches the matcher before that boundary.
+`JoinHistory.compatible_pair_is_submitted_at_idle` identifies the unique
+reader arrival that makes both rows available and follows its native
+enqueue to the matcher. The host frames relate reader and head reads to
+the registered tables and preserve the enqueue through relay completion.
+`join_seeds_at_drain` follows the queued kernel through assembly and
+solving for an assignment satisfying both retained rows. The resulting
+row starts reduction or publication before the destination is idle.
 The retained operands feed the same native assembly job. Its FIFO
 proof establishes the completed draft from the successive column and
 constraint reads, and the register allocation proof delivers the full
