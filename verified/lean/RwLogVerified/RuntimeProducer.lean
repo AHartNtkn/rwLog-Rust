@@ -104,25 +104,49 @@ def CountUpdate {S Work Effect Error : Type} (view : ServiceView S Work Effect E
   ∀ table, view.outstanding after table =
     if table = owner then some remaining else view.outstanding before table
 
-/-- The host lends the selected producer cell. Returning it unchanged
-preserves the host, and writing the retired count replaces that one cell.
-The closure callback receives the host after the borrow ends. -/
-structure ServiceLaws {S Work Effect Error : Type} (native : producer.Service S Work Effect Error)
-    (view : ServiceView S Work Effect Error) (valid : S → Prop) : Prop where
-  dispatch : ∀ state work, valid state → native.dispatch state work ⦃ (result, after) =>
-    valid after ∧ view.dispatched state work result after ⦄
+def afterCheck {Effect Error : Type} (effect : Effect) : core.result.Result Unit Error → core.result.Result Effect Error
+  | .Ok _ => .Ok effect
+  | .Err error => .Err error
+
+/-- Each handler supplies its own state transition. The extracted
+dispatcher selects the appropriate handler and forwards the ticket's
+exact payload. The closure callback also services unowned notices. -/
+structure ServiceLaws {S Job Publish Reduce Key Effect Error : Type}
+    (native : producer.Service S Job Publish Reduce Key Effect Error)
+    (view : ServiceView S (producer.Work Job Publish Reduce Key) Effect Error)
+    (valid : S → Prop) (notified : Effect) : Prop where
+  activate : ∀ state node instruction, valid state → native.activate state node instruction ⦃ (result, after) =>
+    valid after ∧ view.dispatched state
+      (match instruction with | none => .Activate node | some pc => .ResumeActivation node pc) result after ⦄
+  kernel : ∀ state node id job enforce, valid state → native.kernel state node id job enforce ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Kernel node id job enforce) result after ⦄
+  publish : ∀ state node job, valid state → native.publish state node job ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Publish node job) result after ⦄
+  reduce : ∀ state node job, valid state → native.reduce state node job ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Reduce node job) result after ⦄
+  join : ∀ state pair, valid state → native.join state pair ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Join pair) result after ⦄
+  wake : ∀ state source next limit, valid state → native.wake state source next limit ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Wake source next limit) result after ⦄
+  consume : ∀ state source reader, valid state → native.consume state source reader ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.Consume source reader) result after ⦄
+  closeReaders : ∀ state source next limit, valid state → native.close_readers state source next limit ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.CloseReaders source next limit) result after ⦄
+  closure : ∀ state, valid state → native.service_closure state ⦃ (result, after) =>
+    valid after ∧ view.dispatched state .Closure result after ⦄
+  build : ∀ state, valid state → native.build_completion state ⦃ (result, after) =>
+    valid after ∧ view.dispatched state .BuildCompletion result after ⦄
+  copy : ∀ state node, valid state → native.copy_completion state node ⦃ (result, after) =>
+    valid after ∧ view.dispatched state (.CopyCompletion node) result after ⦄
   borrow : ∀ state owner, valid state → native.producer_mut state owner ⦃ (cell, release) =>
     cell.map producer.Producer.outstanding = view.outstanding state owner ∧ release cell = state ∧
     ∀ producer remaining, cell = some producer → remaining.val + 1 = producer.outstanding.val →
       let after := release (some { producer with outstanding := remaining })
       valid after ∧ view.installed state owner remaining after ∧ CountUpdate view state after owner remaining ⦄
-  check : ∀ state owner remaining, valid state → view.outstanding state owner = some remaining →
-    native.check_close state owner ⦃ (result, after) =>
-      valid after ∧ view.checked state owner result after ⦄
-
-def afterCheck {Effect Error : Type} (effect : Effect) : core.result.Result Unit Error → core.result.Result Effect Error
-  | .Ok _ => .Ok effect
-  | .Err error => .Err error
+  check : ∀ state node, valid state → native.check_close state node ⦃ (result, after) =>
+    valid after ∧ view.checked state node result after ⦄
+  notice : ∀ state node result after, view.checked state node result after →
+    view.dispatched state (.CheckClose node) (afterCheck notified result) after
 
 /-- A service receipt records which callbacks ran, including the exact
 intermediate host states for a successful dispatch and its retirement. -/
@@ -174,19 +198,55 @@ section NativeService
 variable {Job Publish Reduce Key : Type}
 local notation "NativeWork" => producer.Work Job Publish Reduce Key
 
+/-- The live dispatcher reads the native work constructor and passes its
+unchanged fields to the corresponding operation. -/
+theorem dispatch_spec {S Effect Error : Type}
+    {native : producer.Service S Job Publish Reduce Key Effect Error}
+    {view : ServiceView S NativeWork Effect Error} {valid : S → Prop} {notified : Effect}
+    (laws : ServiceLaws native view valid notified) (state : S) (work : NativeWork) (ready : valid state) :
+    producer.dispatch native state work notified ⦃ (result, after) =>
+      valid after ∧ view.dispatched state work result after ⦄ := by
+  unfold producer.dispatch
+  cases work with
+  | Activate node => exact laws.activate state node none ready
+  | ResumeActivation node pc => exact laws.activate state node (some pc) ready
+  | Kernel node id job enforce => exact laws.kernel state node id job enforce ready
+  | Publish node job => exact laws.publish state node job ready
+  | Reduce node job => exact laws.reduce state node job ready
+  | Join pair => exact laws.join state pair ready
+  | Wake source next limit => exact laws.wake state source next limit ready
+  | Consume source reader => exact laws.consume state source reader ready
+  | CloseReaders source next limit => exact laws.closeReaders state source next limit ready
+  | Closure => exact laws.closure state ready
+  | BuildCompletion => exact laws.build state ready
+  | CopyCompletion node => exact laws.copy state node ready
+  | CheckClose node =>
+    refine WP.spec_bind (laws.check state node ready) ?_
+    rintro ⟨result, after⟩ ⟨safe, checked⟩
+    change Std.bind _ _ ⦃ _ => _ ⦄
+    cases result with
+    | Err error =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
+      exact ⟨safe, laws.notice state node (.Err error) after checked⟩
+    | Ok done =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok, WP.spec_ok]
+      exact ⟨safe, laws.notice state node (.Ok done) after checked⟩
+
 /-- Each live handler runs once. An owned handler stays charged until its
 dispatch has finished queuing successors. The closure check sees exactly
 the retired count and can report its own error after retirement. -/
-theorem service_spec {S Effect Error : Type} {native : producer.Service S NativeWork Effect Error}
-    {view : ServiceView S NativeWork Effect Error} {valid : S → Prop}
-    (laws : ServiceLaws native view valid) (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
+theorem service_spec {S Effect Error : Type} {native : producer.Service S Job Publish Reduce Key Effect Error}
+    {view : ServiceView S NativeWork Effect Error} {valid : S → Prop} {notified : Effect}
+    (laws : ServiceLaws native view valid notified) (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
     (owns : view.owner work = workOwner work) :
-    producer.service native state work invalid ⦃ (result, after) =>
+    producer.service native state work invalid notified ⦃ (result, after) =>
       valid after ∧ ServiceStep view state work invalid result after ⦄ := by
   unfold producer.service
   step with work_owner_spec work as ⟨owner, classified⟩
   have readsOwner := classified.trans owns.symm
-  refine WP.spec_bind (laws.dispatch state work ready) ?_
+  refine WP.spec_bind (dispatch_spec laws state work ready) ?_
   rintro ⟨result, dispatched⟩ ⟨dispatchValid, dispatchedAt⟩
   change Std.bind _ _ ⦃ _ => _ ⦄
   cases result with
@@ -215,9 +275,7 @@ theorem service_spec {S Effect Error : Type} {native : producer.Service S Native
         | Ok done =>
           let retired := release (some { producer with outstanding := remaining })
           obtain ⟨retireValid, installed, counts⟩ := write producer remaining rfl retiredCount
-          have remainingAt : view.outstanding retired target = some remaining := by
-            rw [counts target, ite_eq_left rfl]
-          refine WP.spec_bind (laws.check retired target remaining retireValid remainingAt) ?_
+          refine WP.spec_bind (laws.check retired target retireValid) ?_
           rintro ⟨checked, after⟩ ⟨afterValid, checkedAt⟩
           change Std.bind _ _ ⦃ _ => _ ⦄
           cases checked with
@@ -232,8 +290,8 @@ theorem service_spec {S Effect Error : Type} {native : producer.Service S Native
 /-- Compose the live service receipt with the FIFO and root-buffer frames
 needed by the public credit pump. -/
 theorem service_appends {S Effect Error Row : Type}
-    {native : producer.Service S NativeWork Effect Error} {view : ServiceView S NativeWork Effect Error}
-    {valid : S → Prop} (laws : ServiceLaws native view valid)
+    {native : producer.Service S Job Publish Reduce Key Effect Error} {view : ServiceView S NativeWork Effect Error}
+    {valid : S → Prop} {notified : Effect} (laws : ServiceLaws native view valid notified)
     (agenda : S → List NativeWork) (rows : S → List Row)
     (ran : ∀ before work result after, view.dispatched before work result after →
       agenda before <+: agenda after ∧ rows before <+: rows after)
@@ -243,7 +301,7 @@ theorem service_appends {S Effect Error Row : Type}
       agenda before <+: agenda after ∧ rows after = rows before)
     (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
     (owns : view.owner work = workOwner work) :
-    producer.service native state work invalid ⦃ out =>
+    producer.service native state work invalid notified ⦃ out =>
       valid out.2 ∧ (∃ added, agenda out.2 = agenda state ++ added) ∧
         ∃ added, rows out.2 = rows state ++ added ⦄ := by
   apply WP.spec_mono (service_spec laws state work invalid ready owns)

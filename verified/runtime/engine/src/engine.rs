@@ -396,28 +396,17 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
     }
 
     fn run(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        producer::service(self, work, EngineError::InvalidTask)
+        producer::service(
+            self,
+            work,
+            EngineError::InvalidTask,
+            StepEffect::NotifiedClose,
+        )
     }
 
     fn fail(&mut self, error: EngineError) -> StepEffect {
         self.failure = Some(error);
         StepEffect::Failed(error)
-    }
-}
-
-impl producer::Service<Work, StepEffect, EngineError> for Engine {
-    fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        Engine::dispatch(self, work)
-    }
-
-    fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer> {
-        self.tables
-            .get_mut(producer)
-            .map(|table| &mut table.producer)
-    }
-
-    fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
-        self.try_close(producer)
     }
 }
 
@@ -1058,29 +1047,6 @@ impl Engine {
         Ok(())
     }
 
-    fn build_completion(&mut self) -> Result<StepEffect, EngineError> {
-        let phase = self
-            .completion
-            .as_ref()
-            .ok_or(EngineError::InvalidTask)?
-            .phase;
-        let root = self.root.ok_or(EngineError::InvalidTask)?;
-        let next = build_root(self, root, phase, EngineError::InvalidTask)?;
-        self.set_completion_phase(next)?;
-        Ok(StepEffect::CheckedCompletion)
-    }
-
-    fn copy_completion(&mut self, root: usize) -> Result<StepEffect, EngineError> {
-        let phase = self
-            .completion
-            .as_ref()
-            .ok_or(EngineError::InvalidTask)?
-            .phase;
-        let next = copy_root(self, root, phase, EngineError::InvalidTask)?;
-        self.set_completion_phase(next)?;
-        Ok(StepEffect::CheckedCompletion)
-    }
-
     /// Waiting roots share one agenda ticket with the active walk.
     fn finish_closure_step(&mut self) -> Result<StepEffect, EngineError> {
         if self.closure_probe.is_some() || !self.closure_waiting.is_empty() {
@@ -1089,48 +1055,6 @@ impl Engine {
             self.closure_scheduled = false;
         }
         Ok(StepEffect::CheckedClosure)
-    }
-
-    fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
-        let probe = match self.closure_probe.take() {
-            Some(probe) => probe,
-            None => {
-                let node = self
-                    .closure_waiting
-                    .pop_front()
-                    .ok_or(EngineError::InvalidTask)?;
-                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
-                if table.producer.closed || table.producer.outstanding != 0 {
-                    table.closure_requested = false;
-                    return self.finish_closure_step();
-                }
-                // The just-consumed ticket gives the walk a fresh stamp.
-                begin_component(self, node, self.first_ticket)?
-            }
-        };
-        advance_component(self, probe)?;
-        self.finish_closure_step()
-    }
-
-    /// Each notice rechecks one registered consumer at the closed frontier.
-    fn close_readers(
-        &mut self,
-        source: usize,
-        next: usize,
-        limit: usize,
-    ) -> Result<StepEffect, EngineError> {
-        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        let (target, resume) = close_notice(&table.readers, table.producer.closed, next, limit)
-            .ok_or(EngineError::InvalidTask)?;
-        self.try_close(target)?;
-        if let Some(after) = resume {
-            self.push(Work::CloseReaders {
-                source,
-                next: after,
-                limit,
-            })?;
-        }
-        Ok(StepEffect::NotifiedClose)
     }
 
     fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
@@ -1265,55 +1189,6 @@ impl Engine {
         Ok(())
     }
 
-    fn kernel(
-        &mut self,
-        node: usize,
-        id: u64,
-        state: AnswerJob,
-        enforce_key: bool,
-    ) -> Result<StepEffect, EngineError> {
-        match service_job(self, node, id, state, enforce_key)? {
-            KernelStep::Pending => Ok(StepEffect::KernelPending),
-            KernelStep::Ready { candidate } => Ok(StepEffect::KernelReady { candidate }),
-        }
-    }
-
-    fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
-        let Reduction {
-            #[cfg(test)]
-            id,
-            state,
-        } = reduction;
-        match state
-            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
-            .map_err(|_| EngineError::ConstraintKernel)?
-        {
-            ReductionStep::Pending(state) => {
-                self.push(Work::Reduce {
-                    node,
-                    state: Reduction {
-                        #[cfg(test)]
-                        id,
-                        state,
-                    },
-                })?;
-                Ok(StepEffect::ReductionPending)
-            }
-            ReductionStep::Ready(row) => {
-                self.outstanding.reductions = self
-                    .outstanding
-                    .reductions
-                    .checked_sub(1)
-                    .ok_or(EngineError::InvalidTask)?;
-                let candidate = row.is_some();
-                if let Some(answer) = row {
-                    self.start_publication(node, Arc::new(answer))?;
-                }
-                Ok(StepEffect::ReductionReady { candidate })
-            }
-        }
-    }
-
     fn register_probe(
         &mut self,
         node: usize,
@@ -1330,6 +1205,49 @@ impl Engine {
         Ok(registration)
     }
 
+    fn arrive(
+        &mut self,
+        target: usize,
+        arrived: RowId,
+        arrived_left: bool,
+        row: &Answer,
+    ) -> Result<Arrival, EngineError> {
+        let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
+        let Inputs::Join([left, right]) = table.inputs else {
+            return Err(EngineError::InvalidTask);
+        };
+        let (own, opposite) = if arrived_left {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        if arrived.node != own.source {
+            return Err(EngineError::InvalidTask);
+        }
+        let key = self
+            .plan
+            .join_slot(table.demand.instruction)
+            .map(|slot| head_key(row, slot, &self.plan.arena));
+        admit_delivery(
+            self,
+            JoinArrival {
+                target,
+                source: arrived.node,
+                opposite: opposite.source,
+                row: arrived.index,
+                left: arrived_left,
+            },
+            key,
+            JoinHead::Open,
+            EngineError::InvalidTask,
+            EngineError::Capacity,
+        )
+    }
+}
+
+impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, EngineError>
+    for Engine
+{
     fn activate(
         &mut self,
         node: usize,
@@ -1379,6 +1297,19 @@ impl Engine {
         })
     }
 
+    fn kernel(
+        &mut self,
+        node: usize,
+        id: u64,
+        state: AnswerJob,
+        enforce_key: bool,
+    ) -> Result<StepEffect, EngineError> {
+        match service_job(self, node, id, state, enforce_key)? {
+            KernelStep::Pending => Ok(StepEffect::KernelPending),
+            KernelStep::Ready { candidate } => Ok(StepEffect::KernelReady { candidate }),
+        }
+    }
+
     /// Walk one structural key cell or commit a completed key. Cells compare
     /// by value even when their hashes collide.
     fn publish(&mut self, node: usize, mut work: Publication) -> Result<StepEffect, EngineError> {
@@ -1411,81 +1342,40 @@ impl Engine {
         Ok(StepEffect::Published(RowId { node, index: row }))
     }
 
-    fn wake(
-        &mut self,
-        source: usize,
-        next: usize,
-        limit: usize,
-    ) -> Result<StepEffect, EngineError> {
-        let table = self
-            .tables
-            .get_mut(source)
-            .ok_or(EngineError::InvalidTask)?;
-        let outcome = service_wake(
-            &mut table.readers,
-            table.rows.len(),
-            source,
-            next,
-            limit,
-            &mut self.pending,
-            &mut self.next_ticket,
-        )?;
-        Ok(StepEffect::Woke {
-            armed: outcome.armed,
-        })
-    }
-
-    fn arrive(
-        &mut self,
-        target: usize,
-        arrived: RowId,
-        arrived_left: bool,
-        row: &Answer,
-    ) -> Result<Arrival, EngineError> {
-        let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
-        let Inputs::Join([left, right]) = table.inputs else {
-            return Err(EngineError::InvalidTask);
-        };
-        let (own, opposite) = if arrived_left {
-            (left, right)
-        } else {
-            (right, left)
-        };
-        if arrived.node != own.source {
-            return Err(EngineError::InvalidTask);
+    fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
+        let Reduction {
+            #[cfg(test)]
+            id,
+            state,
+        } = reduction;
+        match state
+            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
+            .map_err(|_| EngineError::ConstraintKernel)?
+        {
+            ReductionStep::Pending(state) => {
+                self.push(Work::Reduce {
+                    node,
+                    state: Reduction {
+                        #[cfg(test)]
+                        id,
+                        state,
+                    },
+                })?;
+                Ok(StepEffect::ReductionPending)
+            }
+            ReductionStep::Ready(row) => {
+                self.outstanding.reductions = self
+                    .outstanding
+                    .reductions
+                    .checked_sub(1)
+                    .ok_or(EngineError::InvalidTask)?;
+                let candidate = row.is_some();
+                if let Some(answer) = row {
+                    self.start_publication(node, Arc::new(answer))?;
+                }
+                Ok(StepEffect::ReductionReady { candidate })
+            }
         }
-        let key = self
-            .plan
-            .join_slot(table.demand.instruction)
-            .map(|slot| head_key(row, slot, &self.plan.arena));
-        admit_delivery(
-            self,
-            JoinArrival {
-                target,
-                source: arrived.node,
-                opposite: opposite.source,
-                row: arrived.index,
-                left: arrived_left,
-            },
-            key,
-            JoinHead::Open,
-            EngineError::InvalidTask,
-            EngineError::Capacity,
-        )
-    }
-
-    fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
-        let (position, arrival) = consume_active(self, source, reader_id)?;
-        Ok(StepEffect::Consumed {
-            row: RowId {
-                node: source,
-                index: position.row,
-            },
-            reader: reader_id,
-            next: position.next,
-            opposite_limit: arrival.as_ref().map(|joined| joined.opposite_limit),
-            scheduled_pairs: arrival.map_or(0, |joined| joined.scheduled_pairs),
-        })
     }
 
     fn join(&mut self, work: JoinWork<JoinHead>) -> Result<StepEffect, EngineError> {
@@ -1514,38 +1404,117 @@ impl Engine {
         })
     }
 
-    fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        match work {
-            Work::Activate { node } => self.activate(node, None),
-            Work::ResumeActivation { node, instruction } => self.activate(node, Some(instruction)),
-            Work::Wake {
+    fn wake(
+        &mut self,
+        source: usize,
+        next: usize,
+        limit: usize,
+    ) -> Result<StepEffect, EngineError> {
+        let table = self
+            .tables
+            .get_mut(source)
+            .ok_or(EngineError::InvalidTask)?;
+        let outcome = service_wake(
+            &mut table.readers,
+            table.rows.len(),
+            source,
+            next,
+            limit,
+            &mut self.pending,
+            &mut self.next_ticket,
+        )?;
+        Ok(StepEffect::Woke {
+            armed: outcome.armed,
+        })
+    }
+
+    fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
+        let (position, arrival) = consume_active(self, source, reader_id)?;
+        Ok(StepEffect::Consumed {
+            row: RowId {
+                node: source,
+                index: position.row,
+            },
+            reader: reader_id,
+            next: position.next,
+            opposite_limit: arrival.as_ref().map(|joined| joined.opposite_limit),
+            scheduled_pairs: arrival.map_or(0, |joined| joined.scheduled_pairs),
+        })
+    }
+
+    /// Each notice rechecks one registered consumer at the closed frontier.
+    fn close_readers(
+        &mut self,
+        source: usize,
+        next: usize,
+        limit: usize,
+    ) -> Result<StepEffect, EngineError> {
+        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+        let (target, resume) = close_notice(&table.readers, table.producer.closed, next, limit)
+            .ok_or(EngineError::InvalidTask)?;
+        self.try_close(target)?;
+        if let Some(after) = resume {
+            self.push(Work::CloseReaders {
                 source,
-                next,
+                next: after,
                 limit,
-            } => self.wake(source, next, limit),
-            Work::Consume { source, reader } => self.consume(source, reader),
-            Work::CloseReaders {
-                source,
-                next,
-                limit,
-            } => self.close_readers(source, next, limit),
-            Work::Closure => self.service_closure(),
-            Work::CheckClose { node } => {
-                self.try_close(node)?;
-                Ok(StepEffect::NotifiedClose)
-            }
-            Work::BuildCompletion => self.build_completion(),
-            Work::CopyCompletion { node } => self.copy_completion(node),
-            Work::Publish { node, state } => self.publish(node, state),
-            Work::Kernel {
-                node,
-                id,
-                state,
-                enforce_key,
-            } => self.kernel(node, id, state, enforce_key),
-            Work::Reduce { node, state } => self.reduce(node, state),
-            Work::Join(work) => self.join(work),
+            })?;
         }
+        Ok(StepEffect::NotifiedClose)
+    }
+
+    fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
+        let probe = match self.closure_probe.take() {
+            Some(probe) => probe,
+            None => {
+                let node = self
+                    .closure_waiting
+                    .pop_front()
+                    .ok_or(EngineError::InvalidTask)?;
+                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+                if table.producer.closed || table.producer.outstanding != 0 {
+                    table.closure_requested = false;
+                    return self.finish_closure_step();
+                }
+                // The just-consumed ticket gives the walk a fresh stamp.
+                begin_component(self, node, self.first_ticket)?
+            }
+        };
+        advance_component(self, probe)?;
+        self.finish_closure_step()
+    }
+
+    fn build_completion(&mut self) -> Result<StepEffect, EngineError> {
+        let phase = self
+            .completion
+            .as_ref()
+            .ok_or(EngineError::InvalidTask)?
+            .phase;
+        let root = self.root.ok_or(EngineError::InvalidTask)?;
+        let next = build_root(self, root, phase, EngineError::InvalidTask)?;
+        self.set_completion_phase(next)?;
+        Ok(StepEffect::CheckedCompletion)
+    }
+
+    fn copy_completion(&mut self, root: usize) -> Result<StepEffect, EngineError> {
+        let phase = self
+            .completion
+            .as_ref()
+            .ok_or(EngineError::InvalidTask)?
+            .phase;
+        let next = copy_root(self, root, phase, EngineError::InvalidTask)?;
+        self.set_completion_phase(next)?;
+        Ok(StepEffect::CheckedCompletion)
+    }
+
+    fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer> {
+        self.tables
+            .get_mut(producer)
+            .map(|table| &mut table.producer)
+    }
+
+    fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
+        self.try_close(producer)
     }
 }
 

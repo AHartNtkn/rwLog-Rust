@@ -57,7 +57,9 @@ answers at previously sealed inputs. The engine-to-contract refinement for
 the whole trace remains open.
 
 `RuntimeProducer.work_owner_spec` reads the owner from the actual shared
-ticket type. The native service retires its charge through the selected
+ticket type. `RuntimeProducer.dispatch_spec` checks that the live dispatcher
+selects the corresponding handler and passes its exact fields. The native
+service retires its charge through the selected
 table's borrowed producer cell. `RuntimeAdvance.offer_accounts_running`
 transfers the popped ticket's charge into the running item.
 `Runs.native_admissions` retains that charge as successors are appended

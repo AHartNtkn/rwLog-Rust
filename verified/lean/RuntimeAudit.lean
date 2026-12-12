@@ -504,6 +504,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeProducer.work_owner_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.work_owner_spec
 
+/-- info: 'RwLogVerified.RuntimeProducer.dispatch_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.dispatch_spec
+
 /-- info: 'RwLogVerified.RuntimeProducer.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_spec
 

@@ -505,12 +505,31 @@ inductive producer.ProducerError where
 | Capacity : producer.ProducerError
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 160:0-164:1
+    Source: 'agenda/src/producer.rs', lines 160:0-180:1
     Visibility: public -/
-structure producer.Service (Self : Type _) (Work : Type _) (Effect : Type _)
-  (Error : Type _) where
-  dispatch : Self → Work → Result ((core.result.Result Effect Error) ×
+structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
+  (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where
+  activate : Self → Std.Usize → Option Std.Usize → Result
+    ((core.result.Result Effect Error) × Self)
+  kernel : Self → Std.Usize → Std.U64 → Job → Bool → Result
+    ((core.result.Result Effect Error) × Self)
+  publish : Self → Std.Usize → Publish → Result ((core.result.Result
+    Effect Error) × Self)
+  reduce : Self → Std.Usize → Reduce → Result ((core.result.Result Effect
+    Error) × Self)
+  join : Self → candidates.JoinWork Key → Result ((core.result.Result
+    Effect Error) × Self)
+  wake : Self → Std.Usize → Std.Usize → Std.Usize → Result
+    ((core.result.Result Effect Error) × Self)
+  consume : Self → Std.Usize → Std.Usize → Result ((core.result.Result
+    Effect Error) × Self)
+  close_readers : Self → Std.Usize → Std.Usize → Std.Usize → Result
+    ((core.result.Result Effect Error) × Self)
+  service_closure : Self → Result ((core.result.Result Effect Error) × Self)
+  build_completion : Self → Result ((core.result.Result Effect Error) ×
     Self)
+  copy_completion : Self → Std.Usize → Result ((core.result.Result Effect
+    Error) × Self)
   producer_mut : Self → Std.Usize → Result ((Option producer.Producer) ×
     (Option producer.Producer → Self))
   check_close : Self → Std.Usize → Result ((core.result.Result Unit Error)

@@ -157,10 +157,67 @@ pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
     Ok(())
 }
 
-pub trait Service<Work, Effect, Error> {
-    fn dispatch(&mut self, work: Work) -> Result<Effect, Error>;
+pub trait Service<Job, Publish, Reduce, Key, Effect, Error> {
+    fn activate(&mut self, node: usize, instruction: Option<usize>) -> Result<Effect, Error>;
+    fn kernel(
+        &mut self,
+        node: usize,
+        id: u64,
+        state: Job,
+        enforce_key: bool,
+    ) -> Result<Effect, Error>;
+    fn publish(&mut self, node: usize, state: Publish) -> Result<Effect, Error>;
+    fn reduce(&mut self, node: usize, state: Reduce) -> Result<Effect, Error>;
+    fn join(&mut self, work: JoinWork<Key>) -> Result<Effect, Error>;
+    fn wake(&mut self, source: usize, next: usize, limit: usize) -> Result<Effect, Error>;
+    fn consume(&mut self, source: usize, reader: usize) -> Result<Effect, Error>;
+    fn close_readers(&mut self, source: usize, next: usize, limit: usize) -> Result<Effect, Error>;
+    fn service_closure(&mut self) -> Result<Effect, Error>;
+    fn build_completion(&mut self) -> Result<Effect, Error>;
+    fn copy_completion(&mut self, node: usize) -> Result<Effect, Error>;
     fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer>;
     fn check_close(&mut self, producer: usize) -> Result<(), Error>;
+}
+
+fn dispatch<Job, Publish, Reduce, Key, Host, Effect, Error>(
+    host: &mut Host,
+    work: Work<Job, Publish, Reduce, Key>,
+    notified_close: Effect,
+) -> Result<Effect, Error>
+where
+    Host: Service<Job, Publish, Reduce, Key, Effect, Error>,
+{
+    match work {
+        Work::Activate { node } => host.activate(node, None),
+        Work::ResumeActivation { node, instruction } => host.activate(node, Some(instruction)),
+        Work::Kernel {
+            node,
+            id,
+            state,
+            enforce_key,
+        } => host.kernel(node, id, state, enforce_key),
+        Work::Publish { node, state } => host.publish(node, state),
+        Work::Reduce { node, state } => host.reduce(node, state),
+        Work::Join(work) => host.join(work),
+        Work::Wake {
+            source,
+            next,
+            limit,
+        } => host.wake(source, next, limit),
+        Work::Consume { source, reader } => host.consume(source, reader),
+        Work::CloseReaders {
+            source,
+            next,
+            limit,
+        } => host.close_readers(source, next, limit),
+        Work::Closure => host.service_closure(),
+        Work::CheckClose { node } => {
+            host.check_close(node)?;
+            Ok(notified_close)
+        }
+        Work::BuildCompletion => host.build_completion(),
+        Work::CopyCompletion { node } => host.copy_completion(node),
+    }
 }
 
 /// A dispatched producer keeps its charge until its handler has installed
@@ -169,12 +226,13 @@ pub fn service<Job, Publish, Reduce, Key, Host, Effect, Error>(
     host: &mut Host,
     work: Work<Job, Publish, Reduce, Key>,
     invalid: Error,
+    notified_close: Effect,
 ) -> Result<Effect, Error>
 where
-    Host: Service<Work<Job, Publish, Reduce, Key>, Effect, Error>,
+    Host: Service<Job, Publish, Reduce, Key, Effect, Error>,
 {
     let owner = work.owner();
-    let effect = host.dispatch(work)?;
+    let effect = dispatch(host, work, notified_close)?;
     if let Some(owner) = owner {
         let Some(cell) = host.producer_mut(owner) else {
             return Err(invalid);

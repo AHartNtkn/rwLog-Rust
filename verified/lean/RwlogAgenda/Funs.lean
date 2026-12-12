@@ -1918,27 +1918,65 @@ def producer.retire
     ok (core.result.Result.Err producer.ProducerError.Invalid, outstanding)
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
+/-- [rwlog_agenda::producer::dispatch]:
+    Source: 'agenda/src/producer.rs', lines 182:0-221:1 -/
+def producer.dispatch
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
+  Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
+  Host Job Publish Reduce Key Effect Error) (host : Host)
+  (work : producer.Work Job Publish Reduce Key) (notified_close : Effect) :
+  Result ((core.result.Result Effect Error) × Host)
+  := do
+  match work with
+  | producer.Work.Activate node => ServiceInst.activate host node none
+  | producer.Work.ResumeActivation node instruction =>
+    ServiceInst.activate host node (some instruction)
+  | producer.Work.Kernel node id state enforce_key =>
+    ServiceInst.kernel host node id state enforce_key
+  | producer.Work.Publish node state => ServiceInst.publish host node state
+  | producer.Work.Reduce node state => ServiceInst.reduce host node state
+  | producer.Work.Join work1 => ServiceInst.join host work1
+  | producer.Work.Wake source next limit =>
+    ServiceInst.wake host source next limit
+  | producer.Work.Consume source reader =>
+    ServiceInst.consume host source reader
+  | producer.Work.CloseReaders source next limit =>
+    ServiceInst.close_readers host source next limit
+  | producer.Work.Closure => ServiceInst.service_closure host
+  | producer.Work.CheckClose node =>
+    let (r, host1) ← ServiceInst.check_close host node
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok notified_close, host1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Effect (core.convert.FromSame Error) residual
+      ok (r1, host1)
+  | producer.Work.BuildCompletion => ServiceInst.build_completion host
+  | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
+
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 168:0-188:1
+    Source: 'agenda/src/producer.rs', lines 225:0-246:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
-  Type _} {Effect : Type _} {Error : Type _} (ServiceHostWorkEffectErrorInst :
-  producer.Service Host (producer.Work Job Publish Reduce Key) Effect Error)
-  (host : Host) (work : producer.Work Job Publish Reduce Key) (invalid : Error)
-  :
+  Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
+  Host Job Publish Reduce Key Effect Error) (host : Host)
+  (work : producer.Work Job Publish Reduce Key) (invalid : Error)
+  (notified_close : Effect) :
   Result ((core.result.Result Effect Error) × Host)
   := do
   let owner ← producer.Work.owner work
-  let (r, host1) ← ServiceHostWorkEffectErrorInst.dispatch host work
+  let (r, host1) ← producer.dispatch ServiceInst host work notified_close
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
     match owner with
     | none => ok (core.result.Result.Ok val, host1)
     | some owner1 =>
-      let (o, producer_mut_back) ←
-        ServiceHostWorkEffectErrorInst.producer_mut host1 owner1
+      let (o, producer_mut_back) ← ServiceInst.producer_mut host1 owner1
       match o with
       | none =>
         let host2 := producer_mut_back none
@@ -1948,8 +1986,7 @@ def producer.service
         match r1 with
         | core.result.Result.Ok _ =>
           let host2 := producer_mut_back (some { cell with outstanding := i })
-          let (r2, host3) ←
-            ServiceHostWorkEffectErrorInst.check_close host2 owner1
+          let (r2, host3) ← ServiceInst.check_close host2 owner1
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
