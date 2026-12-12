@@ -1,9 +1,10 @@
 //! Reference span fusion and substitution receipts from the shared solved readback.
 
 use super::{append_checked, at, insert, Answer, AnswerError, AnswerJob, Draft, Phase, Reifier};
+use crate::fusion_generality::{Builder as GeneralityBuilder, Proposal};
 use rwlog_certificate::{refutation, rows, Image, ImageReason};
 use rwlog_graph::Arena;
-use rwlog_term::{Equation, Node, TermId};
+use rwlog_term::{evidence::Solution, Equation, Node, TermId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -164,18 +165,16 @@ impl FusionAnswer {
     /// The original (premise, local slot) of each free result representative.
     /// Some representatives occur only in the existential middle witness.
     pub fn representatives(&self) -> impl Iterator<Item = (usize, (usize, usize))> + '_ {
-        self.receipt.renamed.iter().map(|(&source, &result)| {
-            let scope = if source < self.receipt.right_offset {
-                (0, source)
-            } else {
-                (1, source - self.receipt.right_offset)
-            };
-            (result, scope)
-        })
+        self.receipt
+            .generality
+            .representatives
+            .iter()
+            .copied()
+            .enumerate()
     }
 
     /// Check the proposed images before the reference lane retains the row.
-    /// An accepted receipt establishes inclusion and exact guard coverage.
+    /// An accepted receipt establishes exact factorization and guard coverage.
     pub fn check(
         &self,
         nodes: &[Node],
@@ -183,11 +182,16 @@ impl FusionAnswer {
         left: &Answer,
         right: &Answer,
     ) -> bool {
+        let Ok(original) = operation.refutation_equations(left, right) else {
+            return false;
+        };
         let (Ok(left), Ok(right), Ok(output)) = (span(left), span(right), span(&self.row)) else {
             return false;
         };
         let left_images = self.receipt.left.as_images();
         let right_images = self.receipt.right.as_images();
+        let left_tape = left_images.images;
+        let right_tape = right_images.images;
         if !rows::check_guard_coverage(
             output,
             left_images.guards,
@@ -196,7 +200,7 @@ impl FusionAnswer {
         ) {
             return false;
         }
-        match (operation, self.receipt.middle) {
+        let includes = match (operation, self.receipt.middle) {
             (SpanOperation::Meet, None) => {
                 rows::check_intersection(nodes, left, right, output, left_images, right_images)
             }
@@ -210,7 +214,12 @@ impl FusionAnswer {
                 right_images,
             ),
             _ => false,
-        }
+        };
+        includes
+            && self
+                .receipt
+                .generality
+                .check(nodes, original, left_tape, right_tape)
     }
 }
 
@@ -219,8 +228,7 @@ pub(crate) struct Receipt {
     right: Images,
     middle: Option<TermId>,
     guard_backlinks: Vec<rows::GuardBacklink>,
-    renamed: HashMap<usize, usize>,
-    right_offset: usize,
+    generality: Proposal,
 }
 
 #[derive(Default)]
@@ -393,10 +401,12 @@ pub(crate) struct WitnessJob {
     guard_coverage: GuardCoverage,
     guards_indexed: usize,
     left_done: bool,
+    solution: Option<Solution>,
+    generality: Option<GeneralityBuilder>,
 }
 
 impl WitnessJob {
-    pub(crate) fn new(row: Answer, premises: Premises) -> Self {
+    pub(crate) fn new(row: Answer, premises: Premises, solution: Solution) -> Self {
         Self {
             row,
             premises,
@@ -405,6 +415,8 @@ impl WitnessJob {
             guard_coverage: GuardCoverage::default(),
             guards_indexed: 0,
             left_done: false,
+            solution: Some(solution),
+            generality: None,
         }
     }
 
@@ -413,6 +425,17 @@ impl WitnessJob {
         arena: &mut Arena,
         reifier: &mut Reifier,
     ) -> Result<Option<(Answer, Receipt)>, AnswerError> {
+        if let Some(builder) = &mut self.generality {
+            if !builder.tick(arena, [&self.left.images.tape, &self.right.images.tape])? {
+                return Ok(None);
+            }
+            let generality = self
+                .generality
+                .take()
+                .ok_or(AnswerError::Malformed)?
+                .into_proposal()?;
+            return Ok(Some(self.finish(generality)));
+        }
         if let Some(&guard) = self.row.constraints.get(self.guards_indexed) {
             insert(
                 &mut self.guard_coverage.positions,
@@ -443,6 +466,21 @@ impl WitnessJob {
         )? {
             return Ok(None);
         }
+        let solution = self.solution.take().ok_or(AnswerError::Malformed)?;
+        let equations = self
+            .premises
+            .operation
+            .refutation_equations(&self.premises.left, &self.premises.right)?;
+        self.generality = Some(GeneralityBuilder::new(
+            solution,
+            std::mem::take(&mut reifier.store.variables),
+            self.premises.left.width,
+            equations,
+        )?);
+        Ok(None)
+    }
+
+    fn finish(&mut self, generality: Proposal) -> (Answer, Receipt) {
         let left = std::mem::take(&mut self.left.images);
         let middle = match self.premises.operation {
             SpanOperation::Meet => None,
@@ -453,15 +491,11 @@ impl WitnessJob {
             right: std::mem::take(&mut self.right.images),
             middle,
             guard_backlinks: std::mem::take(&mut self.guard_coverage.backlinks),
-            renamed: std::mem::take(&mut reifier.store.variables),
-            right_offset: self.premises.left.width,
+            generality,
         };
         // Leave the row's original width intact. The certificate can refer to
         // additional locals used only for its existential middle term.
-        Ok(Some((
-            std::mem::replace(&mut self.row, Answer::unit()),
-            receipt,
-        )))
+        (std::mem::replace(&mut self.row, Answer::unit()), receipt)
     }
 }
 
@@ -498,6 +532,38 @@ mod tests {
             }
         }
         panic!("finite span fusion must complete");
+    }
+
+    #[test]
+    fn generality_reads_a_shared_binding_without_expanding_its_tree() {
+        let mut arena = Arena::new();
+        let branch = atom(&mut arena, "pair");
+        let x = arena.intern(Node::Var(0));
+        let mut shared = x;
+        for _ in 0..11 {
+            let function = arena.intern(Node::App(branch, shared));
+            shared = arena.intern(Node::App(function, shared));
+        }
+        let sort = atom(&mut arena, "guard");
+        let constraint = arena.intern(Node::App(sort, x));
+        let left = row(1, x, shared, vec![]);
+        let right = row(1, x, x, vec![constraint]);
+        let mut job = SpanFusion::new(SpanOperation::Compose, left.clone(), right.clone()).unwrap();
+        for _ in 0..1_000 {
+            match job.step(&mut arena).unwrap() {
+                FusionStep::Pending(next) => job = next,
+                FusionStep::Refuted(_) => panic!("the original scopes have a common solution"),
+                FusionStep::Ready(solved) => {
+                    assert!(solved.check(arena.nodes(), SpanOperation::Compose, &left, &right));
+                    assert_eq!(solved.row.columns, [(0, x), (1, shared)]);
+                    assert_eq!(solved.representatives().collect::<Vec<_>>(), [(0, (0, 0))]);
+                    let expected_guard = arena.intern(Node::App(sort, shared));
+                    assert_eq!(solved.row.constraints, [expected_guard]);
+                    return;
+                }
+            }
+        }
+        panic!("certificate work should scale with the retained DAG");
     }
 
     #[test]

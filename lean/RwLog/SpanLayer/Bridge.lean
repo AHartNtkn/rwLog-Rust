@@ -74,7 +74,7 @@ theorem Span.meet_denAt (M : Interp) (left right : Span) :
   | none => simp [denO, GRel.at]
   | some row => exact row.denAt_eq M
 
-private theorem Span.unconstrained_nonempty (row : Span) : (row.denAt Set.univ).Nonempty := by
+theorem Span.denAt_univ_nonempty (row : Span) : (row.denAt Set.univ).Nonempty := by
   let value : Nat → GTerm := fun _ => .sym ""
   exact ⟨(row.l.bind value, row.r.bind value), value, rfl, rfl, fun _ _ => Set.mem_univ _⟩
 
@@ -86,7 +86,7 @@ theorem Span.compose_isSome_iff (left right : Span) :
   rw [← left.compose_denAt Set.univ]
   cases left.compose right with
   | none => simp
-  | some row => simpa using row.unconstrained_nonempty
+  | some row => simpa using row.denAt_univ_nonempty
 
 theorem Span.meet_isSome_iff (left right : Span) :
     (left.meet right).isSome = true ↔
@@ -94,7 +94,7 @@ theorem Span.meet_isSome_iff (left right : Span) :
   rw [← left.meet_denAt Set.univ]
   cases left.meet right with
   | none => simp
-  | some row => simpa using row.unconstrained_nonempty
+  | some row => simpa using row.denAt_univ_nonempty
 
 theorem Span.compose_matches (left right : Span) :
     (left.compose right).isSome = true ↔

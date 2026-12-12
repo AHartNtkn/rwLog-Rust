@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::evidence::{Event, Paths, Recording, Refutation};
+use crate::evidence::{Event, Paths, Recording, Refutation, Solution};
 use crate::view::{charge, hop, Bindings, Head, Hop, Node, View};
 
 pub type Equation = (View, View);
@@ -129,6 +129,14 @@ impl<M: OccursMemo> Unification<M> {
             return None;
         }
         self.evidence.take()?.finish()
+    }
+
+    /// Move out the equality ancestry after successful reference matching.
+    pub fn take_solution_evidence(&mut self) -> Option<Solution> {
+        if !matches!(self.phase, Phase::Done(Status::Solved)) {
+            return None;
+        }
+        Some(self.evidence.take()?.solved())
     }
 
     fn note(&mut self, nodes: &[Node], event: Event) -> Paths {

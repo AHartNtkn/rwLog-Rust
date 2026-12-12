@@ -34,6 +34,42 @@ private theorem cross_holds (term : Usize → Pat) (a b : Nat → GTerm) (l r : 
 def referenceFusion (meet : Bool) (left right : Span) : Option Span :=
   if meet then left.meet right else left.compose right
 
+theorem reference_denotation (meet : Bool) (left right : Span) (M : Interp) :
+    ((referenceFusion meet left right).map (Span.denAt M)).getD ∅ =
+      if meet then left.denAt M ∩ right.denAt M else PRel.comp (left.denAt M) (right.denAt M) := by
+  cases meet
+  · exact left.compose_denAt M right
+  · exact left.meet_denAt M right
+
+/-- A uniformly exact candidate ensures the reference retains the product
+and produces a span with the same denotation in every interpretation. -/
+theorem reference_of_exact (meet : Bool) (left right actual : Span)
+    (exact : ∀ M, actual.denAt M =
+      if meet then left.denAt M ∩ right.denAt M else PRel.comp (left.denAt M) (right.denAt M)) :
+    ∃ reference, referenceFusion meet left right = some reference ∧
+      ∀ M, actual.denAt M = reference.denAt M := by
+  have same (M : Interp) := (exact M).trans (reference_denotation meet left right M).symm
+  cases fused : referenceFusion meet left right with
+  | none =>
+    have impossible : actual.denAt Set.univ = ∅ := by simpa [fused] using same Set.univ
+    exact (Set.not_nonempty_empty (impossible ▸ actual.denAt_univ_nonempty)).elim
+  | some row =>
+    exact ⟨row, rfl, fun M => by simpa [fused] using same M⟩
+
+/-- The reference drops a product exactly when its boundary equations have
+no finite-term solution under the unrestricted interpretation. -/
+theorem reference_none_iff (meet : Bool) (left right : Span) :
+    referenceFusion meet left right = none ↔
+      (if meet then left.denAt Set.univ ∩ right.denAt Set.univ
+        else PRel.comp (left.denAt Set.univ) (right.denAt Set.univ)) = ∅ := by
+  rw [← reference_denotation meet left right Set.univ]
+  cases referenceFusion meet left right with
+  | none => simp
+  | some row =>
+    simp only [Option.some_ne_none, Option.map_some, Option.getD_some, false_iff]
+    intro empty
+    exact Set.not_nonempty_empty (empty ▸ row.denAt_univ_nonempty)
+
 private theorem solution_of_reference_match (meet : Bool) (left right : rows.Span)
     (term : Usize → Pat) (inputs : Slice Equation) (exact : inputs.val = premises meet left right)
     (matchExists : (referenceFusion meet (Rows.decode term left) (Rows.decode term right)).isSome = true) :

@@ -23,9 +23,12 @@ links and an existential composition witness. `GuardCoverage` checks that
 every unreduced result guard is the image of a premise guard and that both
 premise guard stores are preserved. `CheckedFusion.intersection_exact` and
 `CheckedFusion.composition_exact` prove equality when the most-generality
-checker accepts evidence on the original endpoint equations as well.
-Native successful matching still needs to supply that evidence. Row
-reduction and the root publication proof remain open.
+checker accepts evidence on the original endpoint equations. The
+protected lane now generates and checks that evidence from the shared
+solver's actual binding ancestry and retained row images. Its successful
+fusions denote the same relation as the corresponding pinned operation
+under every interpretation. Row reduction, whole reference rounds, and
+the root publication proof remain open.
 
 The same native matcher records contradiction candidates for the protected
 lane. A failed fusion prunes only when the stock checker accepts a rigid
@@ -78,7 +81,7 @@ contain extracted declarations.
 | `engine` | `lib.rs`, `engine.rs`, `reference.rs`, `validation.rs`, `join_index.rs`, `row_constraints.rs` |
 | `graph` | `activation.rs`, `adapter.rs`, `arena.rs`, `constructors.rs`, `demand.rs`, `driver.rs`, `interning.rs`, `lowering.rs`, `native_storage.rs`, `plan.rs`, `sort_lowering.rs`, `source.rs`, `source_structure.rs` |
 | `term` | `evidence.rs`, `ground.rs`, `guard_head.rs`, `locals.rs`, `unify.rs`, `view.rs`. The node datatype in `view.rs` is shared with the extracted checker. |
-| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `fusion.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
+| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `fusion.rs`, `fusion_generality.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
 | `agenda` | `lib.rs`, `advance.rs`, `candidates.rs`, `completion.rs`, `component_request.rs`, `delivery.rs`, `producer.rs`, `publication.rs`, `queue.rs`, `reduction.rs`, `registry.rs` |
 | `sorts` | `filter.rs`, `grouping.rs`, `guard.rs`, `projection.rs`, `reduction.rs`, `sort_input.rs`, `tree_cardinality_synth.rs`. The admissibility checker extracts the reachable checks from `sort_automata.rs`, `sort_decision.rs`, `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `sort_wellformed.rs`, `tree_automata.rs` and `tree_cardinality.rs`. |
 
@@ -95,8 +98,7 @@ The native trait implementations include the following runtime operations.
 
 Native error conversions, defaults, equality, hashing and handle sharing also
 run outside extraction. The current Lean theorems use the stock semantics for
-checked slices, scalar operations, enum cases and read-only vectors. They do
-not assume laws for the native hash and tree indexes.
+checked slices, scalar operations, enum cases and read-only vectors.
 
 The public query alternates graph and reference service. The reference
 has its own epoch depth, normalization continuation, and constraint-checking

@@ -3,6 +3,7 @@
 mod assemble;
 mod columns;
 mod fusion;
+mod fusion_generality;
 mod readback;
 mod slots;
 mod solve;
@@ -216,6 +217,7 @@ impl Reifier {
 #[derive(Default)]
 struct Terms {
     fusion: Option<fusion::Premises>,
+    fusion_solution: Option<rwlog_term::evidence::Solution>,
     columns: Vec<(usize, View)>,
     constraints: Vec<View>,
 }
@@ -317,7 +319,12 @@ impl Readback {
             return Ok(None);
         };
         if let Some(premises) = self.terms.fusion.take() {
-            self.witness = Some(Box::new(fusion::WitnessJob::new(row, premises)));
+            let solution = self
+                .terms
+                .fusion_solution
+                .take()
+                .ok_or(AnswerError::Malformed)?;
+            self.witness = Some(Box::new(fusion::WitnessJob::new(row, premises, solution)));
             Ok(None)
         } else {
             Ok(Some(SolvedRow { row, fusion: None }))
@@ -548,7 +555,14 @@ impl DraftSolver<Registers, Matching, Readback, SolvedRow> for Arena {
         }
     }
 
-    fn begin_read(&mut self, (terms, matching): Matching) -> Result<Readback, AnswerError> {
+    fn begin_read(&mut self, (mut terms, mut matching): Matching) -> Result<Readback, AnswerError> {
+        if terms.fusion.is_some() {
+            terms.fusion_solution = Some(
+                matching
+                    .take_solution_evidence()
+                    .ok_or(AnswerError::Malformed)?,
+            );
+        }
         let solved = take_solved_bindings(matching).ok_or(AnswerError::Malformed)?;
         Ok(Readback::new(Scope::Bound(solved), terms))
     }

@@ -61,6 +61,12 @@ pub struct Refutation {
     pub conclusion: Contradiction,
 }
 
+/// Candidate equalities and binding ancestry retained by a solved reference run.
+pub struct Solution {
+    pub steps: Vec<Step>,
+    pub binding_proofs: HashMap<usize, usize>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Event {
     Begin,
@@ -315,6 +321,13 @@ impl Recording {
             }
         }
         Some(paths)
+    }
+
+    pub(crate) fn solved(self) -> Solution {
+        Solution {
+            steps: self.steps,
+            binding_proofs: self.bindings,
+        }
     }
 
     pub(crate) fn finish(self) -> Option<Refutation> {

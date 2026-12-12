@@ -11,7 +11,7 @@ fn scoped(view: evidence::ScopedTerm) -> ScopedTerm {
     }
 }
 
-fn step(proposal: evidence::Step) -> EqualityStep {
+pub fn equality_step(proposal: evidence::Step) -> EqualityStep {
     let reason = match proposal.reason {
         evidence::Reason::Input(index) => EqualityReason::Input(index),
         evidence::Reason::Symmetry(index) => EqualityReason::Symmetry(index),
@@ -84,7 +84,7 @@ impl RecordedRefutation {
                     if self.tape.try_reserve(1).is_err() {
                         return Status::Unavailable;
                     }
-                    self.tape.push(step(inference));
+                    self.tape.push(equality_step(inference));
                     Preparation::Tape(index + 1)
                 }
                 None => match self.proposal.conclusion {

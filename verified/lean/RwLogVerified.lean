@@ -67,3 +67,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.CheckedFusion.composition_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.CheckedFusion.composition_exact
+
+/-- info: 'RwLogVerified.SpanRefutation.reference_of_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.reference_of_exact
