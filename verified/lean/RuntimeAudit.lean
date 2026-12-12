@@ -6,6 +6,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeCompletion.check_table_seals_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.check_table_seals_ready
 
+/-- info: 'RwLogVerified.RuntimeRelay.seal_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.seal_active_spec
+
+/-- info: 'RwLogVerified.RuntimeRelay.SealAt.queued_notice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queued_notice
+
 /-- info: 'RwLogVerified.RuntimeLocalDrain.accounted_work_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.accounted_work_drains
 

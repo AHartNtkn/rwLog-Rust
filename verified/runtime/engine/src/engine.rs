@@ -11,8 +11,8 @@ use rwlog_agenda::completion::{
     TableClosure,
 };
 use rwlog_agenda::delivery::{
-    close_notice, consume_payload, register_active, relay, service_wake, Arrival, Consumer,
-    DeliveryError, DeliveryWork, Publication as Published, Reader, RelaySink,
+    close_notice, consume_payload, register_active, relay, seal_active, service_wake, Arrival,
+    Consumer, DeliveryError, DeliveryWork, Publication as Published, Reader, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{PublishPhase, RowIndex};
@@ -356,6 +356,14 @@ impl DeliveryWork for Work {
 
     fn wake(source: usize, next: usize, limit: usize) -> Self {
         Self::Agenda(TaskTag::Wake {
+            source,
+            next,
+            limit,
+        })
+    }
+
+    fn close_readers(source: usize, next: usize, limit: usize) -> Self {
+        Self::Agenda(TaskTag::CloseReaders {
             source,
             next,
             limit,
@@ -955,18 +963,13 @@ impl Engine {
 
     fn seal_table(&mut self, node: usize) -> Result<(), EngineError> {
         let table = &mut self.tables[node];
-        if table.closed {
-            return Ok(());
-        }
-        let limit = table.readers.len();
-        if limit != 0 {
-            self.enqueue(TaskTag::CloseReaders {
-                source: node,
-                next: 0,
-                limit,
-            })?;
-        }
-        self.tables[node].closed = true;
+        seal_active(
+            &mut table.closed,
+            table.readers.len(),
+            node,
+            &mut self.pending,
+            &mut self.next_ticket,
+        )?;
         Ok(())
     }
 
@@ -1068,11 +1071,7 @@ impl Engine {
             .ok_or(EngineError::InvalidTask)?;
         self.try_close(target)?;
         if let Some(after) = resume {
-            self.enqueue(TaskTag::CloseReaders {
-                source,
-                next: after,
-                limit,
-            })?;
+            self.push(Work::close_readers(source, after, limit))?;
         }
         Ok(StepEffect::NotifiedClose)
     }
@@ -1655,6 +1654,41 @@ mod tests {
         assert_eq!(engine.outstanding(), outstanding);
         assert_eq!(engine.table_ids.len(), 1);
         assert_eq!(engine.pending.len(), 1);
+    }
+
+    #[test]
+    fn sealing_captures_the_reader_prefix_once() {
+        let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
+        let root = engine.root.unwrap();
+        engine.tables[root].readers.push(Reader {
+            route: Consumer::Probe { target: root },
+            next: 0,
+            queued: false,
+        });
+        let next = engine.next_ticket;
+        let queued = engine.pending.len();
+        engine.next_ticket = u64::MAX;
+        assert_eq!(engine.seal_table(root), Err(EngineError::Capacity));
+        assert!(!engine.tables[root].closed);
+        assert_eq!(engine.pending.len(), queued);
+        assert_eq!(engine.next_ticket, u64::MAX);
+
+        engine.next_ticket = next;
+        assert_eq!(engine.seal_table(root), Ok(()));
+        assert!(engine.tables[root].closed);
+        assert_eq!(engine.seal_table(root), Ok(()));
+        assert_eq!(engine.pending.len(), queued + 1);
+        assert_eq!(engine.next_ticket, next + 1);
+        let notice = engine.pending.back().unwrap();
+        assert_eq!(notice.ticket, next);
+        assert_eq!(
+            notice.work.tag(),
+            TaskTag::CloseReaders {
+                source: root,
+                next: 0,
+                limit: 1
+            }
+        );
     }
 
     #[test]

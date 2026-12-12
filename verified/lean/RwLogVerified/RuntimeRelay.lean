@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeDelivery
+import RwLogVerified.RuntimeQueue
 
 /-! The native delivery controller passes the retained row to the installed consumer,
 then resumes that reader or schedules its target's closure check. -/
@@ -16,6 +17,56 @@ def target (route : delivery.Consumer) : Usize :=
 theorem target_spec (route : delivery.Consumer) :
     delivery.Consumer.target route ⦃ id => id = target route ⦄ := by
   cases route <;> rw [delivery.Consumer.target, WP.spec_ok] <;> rfl
+
+def SealAt {Work : Type} (notice : Usize → Usize → Usize → Work) (source readers : Usize)
+    (closed : Bool) (before after : List (queue.Ticketed Work)) (ticket next : U64)
+    (result : Fallible Unit delivery.DeliveryError) (sealed : Bool) : Prop :=
+  if closed ∨ readers = 0#usize then
+    result = .Ok () ∧ sealed = true ∧ after = before ∧ next = ticket
+  else
+    match result with
+    | .Ok _ => sealed = true ∧
+        after = before ++ [⟨ticket, notice source 0#usize readers⟩] ∧ next.val = ticket.val + 1
+    | .Err error => error = .Capacity ∧ sealed = false ∧
+        after = before ∧ next = ticket ∧ U64.max < ticket.val + 1
+
+/-- Sealing a producer captures its current reader count in one notice.
+Ticket exhaustion leaves the table open and preserves the pending queue. -/
+theorem seal_active_spec {Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (storage : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (fifo : RuntimeQueue.FifoAt storage view) (notice : Usize → Usize → Usize → Work)
+    (readers source : Usize) (closed : Bool) (pending : Queue) (ticket : U64)
+    (constructs : construct.close_readers source 0#usize readers ⦃ out =>
+      out = notice source 0#usize readers ⦄) :
+    delivery.seal_active construct storage closed readers source pending ticket
+      ⦃ (result, sealed, after, next) =>
+        SealAt notice source readers closed (view pending) (view after) ticket next result sealed ⦄ := by
+  cases closed with
+  | true => simp [delivery.seal_active, WP.spec_ok, SealAt]
+  | false =>
+    by_cases empty : readers = 0#usize
+    · simp [delivery.seal_active, WP.spec_ok, SealAt, empty]
+    · have notify : (readers != 0#usize) = true := by simpa using empty
+      simp only [delivery.seal_active, ↓reduceIte, empty, notify, SealAt,
+        Bool.false_eq_true, false_or]
+      step with constructs as ⟨work, named⟩
+      step with RuntimeQueue.schedule_spec storage view fifo pending ticket work as ⟨allocated, updated, effect⟩
+      cases allocated with
+      | none =>
+        simpa [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using
+          And.intro effect.2 effect.1
+      | some next =>
+        simpa [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, WP.spec_ok, named] using
+          And.intro effect.2 effect.1
+
+theorem SealAt.queued_notice {Work : Type} {notice : Usize → Usize → Usize → Work}
+    {source readers : Usize} {before after : List (queue.Ticketed Work)} {ticket next : U64}
+    {sealed : Bool} (nonempty : readers ≠ 0#usize)
+    (step : SealAt notice source readers false before after ticket next (.Ok ()) sealed) :
+    sealed = true ∧ notice source 0#usize readers ∈ after.map (·.work) := by
+  simp only [SealAt, Bool.false_eq_true, false_or, nonempty, ↓reduceIte] at step
+  exact ⟨step.1, by simp [step.2.1]⟩
 
 def CloseNoticeAt (readers : Slice (Reader delivery.Consumer)) (closed : Bool)
     (next limit : Usize) (result : Option (Usize × Option Usize)) : Prop :=

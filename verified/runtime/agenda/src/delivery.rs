@@ -12,12 +12,32 @@ pub enum DeliveryError {
 pub trait DeliveryWork: Sized {
     fn consume(source: usize, reader: usize) -> Self;
     fn wake(source: usize, next: usize, limit: usize) -> Self;
+    fn close_readers(source: usize, next: usize, limit: usize) -> Self;
 }
 
 pub struct Delivered<Route, Row> {
     pub consumed: Consumed,
     pub route: Route,
     pub row: Row,
+}
+
+/// Seal once and schedule the reader prefix before setting the closed bit.
+pub fn seal_active<Work: DeliveryWork, Queue: Fifo<Ticketed<Work>>>(
+    closed: &mut bool,
+    readers: usize,
+    source: usize,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> Result<(), DeliveryError> {
+    if *closed {
+        return Ok(());
+    }
+    if readers != 0 {
+        *ticket = schedule(pending, *ticket, Work::close_readers(source, 0, readers))
+            .ok_or(DeliveryError::Capacity)?;
+    }
+    *closed = true;
+    Ok(())
 }
 
 /// Read one consumer in the snapshot captured when its producer sealed.

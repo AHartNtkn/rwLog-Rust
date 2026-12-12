@@ -17,6 +17,10 @@ impl DeliveryWork for Work {
     fn wake(_: usize, _: usize, _: usize) -> Self {
         Work
     }
+
+    fn close_readers(_: usize, _: usize, _: usize) -> Self {
+        Work
+    }
 }
 
 #[test]

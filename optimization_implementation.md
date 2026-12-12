@@ -49,6 +49,11 @@ captured reader a finite horizon for its closure check. The public status
 proof uses a complete retained root observation, which can come from
 ordinary closure or publication of an exact finite layer.
 
+`RuntimeRelay.seal_active_spec` checks the native seal and queue append
+together. A newly sealed table with readers queues one notice for its
+current reader prefix. Repeating a seal adds no notice, and insufficient
+ticket space leaves an open table and its queue unchanged.
+
 The extracted producer service checks closure after dispatch has queued
 successors and retired the running charge. Its append theorem connects
 these callback effects to the public credit pump. Under continued FIFO
