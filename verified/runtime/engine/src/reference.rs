@@ -1,6 +1,6 @@
 //! Protected epoch-1 reference work. Each round supplies candidates for checking.
 
-use rwlog_answers::{Answer, AnswerError, AnswerJob, JobStep};
+use rwlog_answers::{Answer, AnswerError, FusionStep, SpanFusion, SpanOperation};
 use rwlog_graph::{Arena, Expr, SourceProgram, SourceTerm, Span};
 use rwlog_term::{Node, TermId};
 use std::collections::HashMap;
@@ -209,21 +209,13 @@ struct ReadLeaf {
     handles: Vec<TermId>,
 }
 
-/// A composition renames its common endpoint to column zero and then hides
-/// it. All term matching, occurs checking, and residual readback are shared.
-enum FusionStage {
-    LeftPorts,
-    RightPorts(Arc<Answer>),
-    Join(Arc<Answer>, Arc<Answer>),
-    Hide(Arc<Answer>),
-}
-
+/// Reuse the shared solver and check its substitution receipt before retaining
+/// any successful normalized span.
 struct Fusion {
-    operation: Binary,
+    operation: SpanOperation,
     left: Arc<Answer>,
     right: Arc<Answer>,
-    stage: FusionStage,
-    job: Option<AnswerJob>,
+    job: Option<SpanFusion>,
 }
 
 enum FusionResult {
@@ -233,62 +225,37 @@ enum FusionResult {
 
 impl Fusion {
     fn new(operation: Binary, left: Arc<Answer>, right: Arc<Answer>) -> Self {
-        let stage = match operation {
-            Binary::Compose => FusionStage::LeftPorts,
-            Binary::Meet => FusionStage::Join(left.clone(), right.clone()),
+        let operation = match operation {
+            Binary::Compose => SpanOperation::Compose,
+            Binary::Meet => SpanOperation::Meet,
             Binary::Union => unreachable!("union does not fuse spans"),
         };
         Self {
             operation,
             left,
             right,
-            stage,
             job: None,
         }
     }
 
     fn step(&mut self, arena: &mut Arena) -> Result<FusionResult, AnswerError> {
-        // A failing job owns its step. Retaining the input rows and phase
-        // restarts only that job on retry, at the same product pair.
-        let job = self.job.take().unwrap_or_else(|| match &self.stage {
-            FusionStage::LeftPorts => AnswerJob::start_transport(self.left.clone(), 1, 0),
-            FusionStage::RightPorts(_) => AnswerJob::start_transport(self.right.clone(), 0, 2),
-            FusionStage::Join(left, right) => AnswerJob::start_join(left.clone(), right.clone()),
-            FusionStage::Hide(row) => AnswerJob::start_hide_prefix(row.clone(), 1),
-        });
-        let answer = match job.step(arena)? {
-            JobStep::Pending(next) => {
-                self.job = Some(next);
-                return Ok(FusionResult::Pending);
-            }
-            JobStep::Ready(answer) => answer,
+        let job = match self.job.take() {
+            Some(job) => job,
+            None => SpanFusion::new(self.operation, self.left.clone(), self.right.clone())?,
         };
-        match (&self.stage, self.operation) {
-            (FusionStage::LeftPorts, _) => {
-                self.stage =
-                    FusionStage::RightPorts(Arc::new(answer.ok_or(AnswerError::Malformed)?));
+        match job.step(arena)? {
+            FusionStep::Pending(next) => {
+                self.job = Some(next);
+                Ok(FusionResult::Pending)
             }
-            (FusionStage::RightPorts(left), _) => {
-                self.stage = FusionStage::Join(
-                    left.clone(),
-                    Arc::new(answer.ok_or(AnswerError::Malformed)?),
-                );
-            }
-            (FusionStage::Join(..), Binary::Compose) => {
-                let Some(answer) = answer else {
-                    return Ok(FusionResult::Ready(None));
-                };
-                self.stage = FusionStage::Hide(Arc::new(answer));
-            }
-            (FusionStage::Join(..), Binary::Meet) | (FusionStage::Hide(_), Binary::Compose) => {
-                if matches!(self.stage, FusionStage::Hide(_)) && answer.is_none() {
+            FusionStep::Ready(Some(solved)) => {
+                if !solved.check(arena.nodes(), self.operation, &self.left, &self.right) {
                     return Err(AnswerError::Malformed);
                 }
-                return Ok(FusionResult::Ready(answer.map(Arc::new)));
+                Ok(FusionResult::Ready(Some(Arc::new(solved.row))))
             }
-            _ => unreachable!("fusion operation and phase agree"),
+            FusionStep::Ready(None) => Ok(FusionResult::Ready(None)),
         }
-        Ok(FusionResult::Pending)
     }
 }
 

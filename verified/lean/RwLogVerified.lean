@@ -1,5 +1,7 @@
 import AxiomAudit
+import RwLogVerified.Arena
 import RwLogVerified.Images
+import RwLogVerified.Refutation
 import RwLogVerified.Rows
 import RwLogVerified.SortCertificate.SortWellFormedNative
 
@@ -17,3 +19,12 @@ import RwLogVerified.SortCertificate.SortWellFormedNative
 
 /-- info: 'RwLogVerified.Rows.check_composition_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Rows.check_composition_spec
+
+/-- info: 'RwLogVerified.Arena.check_arena_suffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Arena.check_arena_suffix_spec
+
+/-- info: 'RwLogVerified.Refutation.check_clash_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Refutation.check_clash_sound
+
+/-- info: 'RwLogVerified.Refutation.check_occurs_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Refutation.check_occurs_sound

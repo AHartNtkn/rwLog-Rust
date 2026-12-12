@@ -31,7 +31,7 @@ inductive rwlog_term.view.Node where
 | App : Std.Usize → Std.Usize → rwlog_term.view.Node
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 11:0-15:1
+    Source: 'certificate/src/lib.rs', lines 12:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -40,12 +40,60 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 18:0-22:1
+    Source: 'certificate/src/lib.rs', lines 19:0-23:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
   output : Std.Usize
   reason : ImageReason
+
+/-- [rwlog_certificate::refutation::ScopedTerm]
+    Source: 'certificate/src/refutation.rs', lines 7:0-10:1
+    Visibility: public -/
+structure refutation.ScopedTerm where
+  term : Std.Usize
+  scope : Std.Usize
+
+/-- [rwlog_certificate::refutation::Equation]
+    Source: 'certificate/src/refutation.rs', lines 13:0-16:1
+    Visibility: public -/
+structure refutation.Equation where
+  left : refutation.ScopedTerm
+  right : refutation.ScopedTerm
+
+/-- [rwlog_certificate::refutation::EqualityReason]
+    Source: 'certificate/src/refutation.rs', lines 19:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive refutation.EqualityReason where
+| Input : Std.Usize → refutation.EqualityReason
+| Symmetry : Std.Usize → refutation.EqualityReason
+| Transitivity : Std.Usize → Std.Usize → refutation.EqualityReason
+| Function : Std.Usize → refutation.EqualityReason
+| Argument : Std.Usize → refutation.EqualityReason
+
+/-- [rwlog_certificate::refutation::EqualityStep]
+    Source: 'certificate/src/refutation.rs', lines 28:0-31:1
+    Visibility: public -/
+structure refutation.EqualityStep where
+  equation : refutation.Equation
+  reason : refutation.EqualityReason
+
+/-- [rwlog_certificate::refutation::Move]
+    Source: 'certificate/src/refutation.rs', lines 146:0-150:1
+    Visibility: public -/
+@[discriminant isize]
+inductive refutation.Move where
+| Equal : Std.Usize → refutation.Move
+| Function : refutation.Move
+| Argument : refutation.Move
+
+/-- [rwlog_certificate::refutation::Link]
+    Source: 'certificate/src/refutation.rs', lines 153:0-156:1
+    Visibility: public -/
+structure refutation.Link where
+  next : refutation.ScopedTerm
+  movement : refutation.Move
 
 /-- [rwlog_certificate::rows::Span]
     Source: 'certificate/src/rows.rs', lines 9:0-13:1

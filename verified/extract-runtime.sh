@@ -66,7 +66,9 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::check_arena_suffix \
   --start-from rwlog_certificate::rows::check_subsumption \
   --start-from rwlog_certificate::rows::check_intersection \
-  --start-from rwlog_certificate::rows::check_composition
+  --start-from rwlog_certificate::rows::check_composition \
+  --start-from rwlog_certificate::refutation::check_clash \
+  --start-from rwlog_certificate::refutation::check_occurs
 
 extract sorts rwlog_sort_certificate RwlogSortCertificate \
   --start-from rwlog_sorts::sort_wellformed::check_prepared

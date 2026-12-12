@@ -1,7 +1,7 @@
 # Optimization implementation
 
 The [specification](optimization_specification.md) defines the acceptance
-criteria. The current audit covers the Lean language and reference evaluator.
+criteria. The current audit covers the Lean reference and extracted certificate checks.
 The public Rust evaluator still needs an end-to-end proof.
 
 ## Executable verification boundary
@@ -13,8 +13,20 @@ nothing. Lean's `RwLogVerified.Images.check_images_spec` interprets every
 accepted image as a symbolic substitution under the arena interpretation.
 The three `RwLogVerified.Rows` theorems check inclusion in the general span,
 intersection, or composition specified by each accepted witness. Publication
-and completion in `Query::advance` now check the arena's appended node
-records. The row witnesses still need to gate public results.
+and completion in `Query::advance` check the arena's appended node records.
+`RwLogVerified.Arena.check_arena_suffix_spec` proves the exact check, and
+`Arena.records_extend` and `Arena.arenaAt` establish finite term decoding
+from the checked records given immutable arena extension. Each successful
+reference intersection or composition checks its row against both premises
+before retaining it. The shared solver supplies substitution images, guard
+links and an existential composition witness. This checks one inclusion.
+Most-generality, row reduction and the root publication proof remain open.
+
+The equality-tape checkers verify rigid-root clashes and proper occurs
+cycles. An accepted refutation rules out finite-term solutions to the
+supplied equations under the stated arena interpretation. Native matching
+still needs to emit these certificates before a failed fusion can justify
+pruning in the protected reference lane.
 
 The existing `rwlog_sorts::sort_wellformed::check_prepared` is the other unit.
 `SortWellFormedNative.check_prepared_spec` proves the finite-intersection

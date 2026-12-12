@@ -2,6 +2,7 @@
 
 mod assemble;
 mod columns;
+mod fusion;
 mod readback;
 mod slots;
 mod solve;
@@ -15,6 +16,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
+pub use fusion::{FusionAnswer, FusionStep, SpanFusion, SpanOperation};
 pub use solve::{service_job, JobProgress, KernelHost, KernelStep};
 use solve::{DraftSolver, MatchProgress, SolvePhase, SolveStep};
 
@@ -213,6 +215,7 @@ impl Reifier {
 
 #[derive(Default)]
 struct Terms {
+    fusion: Option<fusion::Premises>,
     columns: Vec<(usize, View)>,
     constraints: Vec<View>,
 }
@@ -237,7 +240,13 @@ impl Draft {
     }
 }
 
+struct SolvedRow {
+    row: Answer,
+    fusion: Option<fusion::Receipt>,
+}
+
 struct Readback {
+    witness: Option<Box<fusion::WitnessJob>>,
     terms: Terms,
     cursor: readback::RowCursor,
     output: OutputRow,
@@ -275,6 +284,7 @@ impl readback::RowSink<View, Answer> for OutputRow {
 impl Readback {
     fn new(scope: Scope, terms: Terms) -> Self {
         Self {
+            witness: None,
             terms,
             cursor: readback::RowCursor::default(),
             output: OutputRow {
@@ -285,7 +295,14 @@ impl Readback {
         }
     }
 
-    fn step(&mut self, arena: &mut Arena) -> Result<Option<Answer>, AnswerError> {
+    fn step(&mut self, arena: &mut Arena) -> Result<Option<SolvedRow>, AnswerError> {
+        if let Some(witness) = &mut self.witness {
+            let done = witness.step(arena, &mut self.output.reifier)?;
+            return Ok(done.map(|(row, fusion)| SolvedRow {
+                row,
+                fusion: Some(fusion),
+            }));
+        }
         // Keep the arena owned by the row sink during the call and restore it
         // before returning either progress or an error.
         std::mem::swap(arena, &mut self.output.reifier.store.arena);
@@ -296,7 +313,15 @@ impl Readback {
             &mut self.cursor,
         );
         std::mem::swap(arena, &mut self.output.reifier.store.arena);
-        outcome
+        let Some(row) = outcome? else {
+            return Ok(None);
+        };
+        if let Some(premises) = self.terms.fusion.take() {
+            self.witness = Some(Box::new(fusion::WitnessJob::new(row, premises)));
+            Ok(None)
+        } else {
+            Ok(Some(SolvedRow { row, fusion: None }))
+        }
     }
 }
 
@@ -491,7 +516,7 @@ impl Select {
 type Registers = (Draft, Bindings);
 type Matching = (Terms, Unification);
 
-impl DraftSolver<Registers, Matching, Readback, Answer> for Arena {
+impl DraftSolver<Registers, Matching, Readback, SolvedRow> for Arena {
     fn allocate(&mut self, (draft, bindings): &mut Registers) -> Result<bool, AnswerError> {
         slots::prepare::<View, slots::CheckedSlots>(bindings, draft.width)
     }
@@ -518,7 +543,7 @@ impl DraftSolver<Registers, Matching, Readback, Answer> for Arena {
         Ok(Readback::new(Scope::Bound(solved), terms))
     }
 
-    fn read_step(&mut self, job: &mut Readback) -> Result<Option<Answer>, AnswerError> {
+    fn read_step(&mut self, job: &mut Readback) -> Result<Option<SolvedRow>, AnswerError> {
         job.step(self)
     }
 }
@@ -526,6 +551,7 @@ impl DraftSolver<Registers, Matching, Readback, Answer> for Arena {
 enum Phase {
     Template(Template),
     Select(Select),
+    Fusion(fusion::Select),
     Solve(SolvePhase<Registers, Matching, Readback>),
 }
 
@@ -587,15 +613,23 @@ impl AnswerJob {
     /// Advance one edge/column/bookkeeping item, one unification transition
     /// or one canonical readback item. Pausing retains the exact local work.
     pub fn step(self, arena: &mut Arena) -> Result<JobStep, AnswerError> {
+        Ok(match self.run_step(arena)? {
+            JobProgress::Pending(job) => JobProgress::Pending(job),
+            JobProgress::Ready(row) => JobProgress::Ready(row.map(|solved| solved.row)),
+        })
+    }
+
+    fn run_step(self, arena: &mut Arena) -> Result<JobProgress<Self, SolvedRow>, AnswerError> {
         let phase = match self.phase {
             Phase::Template(template) => template.step(arena)?,
             Phase::Select(select) => select.step()?,
+            Phase::Fusion(select) => select.step()?,
             Phase::Solve(working) => match solve::step(arena, working)? {
                 SolveStep::Pending(next) => Phase::Solve(next),
-                SolveStep::Ready(answer) => return Ok(JobStep::Ready(answer)),
+                SolveStep::Ready(answer) => return Ok(JobProgress::Ready(answer)),
             },
         };
-        Ok(JobStep::Pending(Self { phase }))
+        Ok(JobProgress::Pending(Self { phase }))
     }
 }
 

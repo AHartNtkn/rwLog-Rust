@@ -5,6 +5,7 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod refutation;
 pub mod rows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
