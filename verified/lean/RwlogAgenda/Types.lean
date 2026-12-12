@@ -101,8 +101,23 @@ structure candidates.JoinWork (Key : Type _) where
   key : Option Key
   frozen : candidates.Frozen
 
+/-- [rwlog_agenda::candidates::RowId]
+    Source: 'agenda/src/candidates.rs', lines 102:0-105:1
+    Visibility: public -/
+structure candidates.RowId where
+  node : Std.Usize
+  index : Std.Usize
+
+/-- [rwlog_agenda::candidates::Joined]
+    Source: 'agenda/src/candidates.rs', lines 107:0-111:1
+    Visibility: public -/
+structure candidates.Joined where
+  target : Std.Usize
+  left : candidates.RowId
+  right : candidates.RowId
+
 /-- Trait declaration: [rwlog_agenda::candidates::ArrivalSink]
-    Source: 'agenda/src/candidates.rs', lines 101:0-108:1
+    Source: 'agenda/src/candidates.rs', lines 113:0-120:1
     Visibility: public -/
 structure candidates.ArrivalSink (Self : Type _) (Key : Type _) (Error :
   Type _) where
@@ -117,6 +132,18 @@ structure candidates.ArrivalSink (Self : Type _) (Key : Type _) (Error :
   enqueue_pairs : Self → candidates.JoinWork Key → Result
     ((core.result.Result Unit Error) × Self)
 
+/-- Trait declaration: [rwlog_agenda::candidates::PairSink]
+    Source: 'agenda/src/candidates.rs', lines 122:0-127:1
+    Visibility: public -/
+structure candidates.PairSink (Self : Type _) (Key : Type _) (Row : Type _)
+  (Error : Type _) where
+  opposite_buckets : Self → candidates.JoinArrival → Key → Result ((Slice
+    Std.Usize) × (Slice Std.Usize))
+  read_row : Self → candidates.RowId → Result (Option Row)
+  record_pairs : Self → Std.Usize → Result Self
+  submit_match : Self → Std.Usize → Row → Row → Result
+    ((core.result.Result Unit Error) × Self)
+
 /-- [rwlog_agenda::delivery::Arrival]
     Source: 'agenda/src/delivery.rs', lines 109:0-112:1
     Visibility: public -/
@@ -125,7 +152,7 @@ structure delivery.Arrival where
   scheduled_pairs : Std.Usize
 
 /-- [rwlog_agenda::candidates::Next]
-    Source: 'agenda/src/candidates.rs', lines 164:0-168:1
+    Source: 'agenda/src/candidates.rs', lines 236:0-240:1
     Visibility: public -/
 @[discriminant isize]
 inductive candidates.Next where

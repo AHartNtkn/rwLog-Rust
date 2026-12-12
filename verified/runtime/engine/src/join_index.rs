@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rwlog_agenda::candidates::{self, Cursor, Next};
+use rwlog_agenda::candidates;
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
 use rwlog_term::{checked_join_head, JoinHead as HeadKey};
@@ -41,14 +41,22 @@ impl HeadIndex {
     }
 
     pub(super) fn bucket_lengths(&self, key: HeadKey) -> (usize, usize) {
-        (self.rows(key).len(), self.rows(HeadKey::Open).len())
+        let (same, open) = self.bucket_slices(key);
+        (same.len(), open.len())
     }
 
-    pub(super) fn next(&self, key: Option<HeadKey>, pending: &mut Cursor) -> Option<usize> {
-        let (same, open) = match key {
-            Some(key) => (self.rows(key), self.rows(HeadKey::Open)),
-            None => (&[][..], &[][..]),
-        };
+    pub(super) fn bucket_slices(&self, key: HeadKey) -> (&[usize], &[usize]) {
+        (self.rows(key), self.rows(HeadKey::Open))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use candidates::{Cursor, Next, Wanted};
+
+    fn next(index: &HeadIndex, key: HeadKey, pending: &mut Cursor) -> Option<usize> {
+        let (same, open) = index.bucket_slices(key);
         match candidates::step(*pending, same, open) {
             Next::Invalid | Next::Finished => None,
             Next::Row { index, cursor } => {
@@ -57,12 +65,6 @@ impl HeadIndex {
             }
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use candidates::Wanted;
 
     #[test]
     fn retained_cursor_ignores_later_compatible_bucket_appends() {
@@ -82,15 +84,15 @@ mod tests {
             .frozen;
         let mut captured = frozen.cursor;
         assert_eq!(frozen.count, 4);
-        assert_eq!(index.next(Some(a), &mut captured), Some(0));
+        assert_eq!(next(&index, a, &mut captured), Some(0));
         assert!(index.insert(HeadKey::Open, 6).is_ok());
         assert!(index.insert(a, 7).is_ok());
 
-        assert_eq!(index.next(Some(a), &mut captured), Some(1));
-        assert_eq!(index.next(Some(a), &mut captured), Some(4));
-        assert_eq!(index.next(Some(a), &mut captured), Some(5));
+        assert_eq!(next(&index, a, &mut captured), Some(1));
+        assert_eq!(next(&index, a, &mut captured), Some(4));
+        assert_eq!(next(&index, a, &mut captured), Some(5));
         assert!(candidates::is_empty(captured));
-        assert_eq!(index.next(Some(a), &mut captured), None);
+        assert_eq!(next(&index, a, &mut captured), None);
         assert!(matches!(index.insert(a, 7), Err(IndexError::Invalid)));
 
         let (same, open) = index.bucket_lengths(a);
@@ -101,7 +103,7 @@ mod tests {
         assert_eq!(frozen.count, 6);
         assert_eq!(
             (0..frozen.count)
-                .map(|_| index.next(Some(a), &mut later).unwrap())
+                .map(|_| next(&index, a, &mut later).unwrap())
                 .collect::<Vec<_>>(),
             [0, 1, 4, 5, 6, 7]
         );

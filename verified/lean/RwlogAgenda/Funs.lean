@@ -149,7 +149,7 @@ def candidates.admit
       | some frozen => ok (some { update, frozen })
 
 /-- [rwlog_agenda::candidates::admit_delivery]:
-    Source: 'agenda/src/candidates.rs', lines 111:0-154:1
+    Source: 'agenda/src/candidates.rs', lines 130:0-173:1
     Visibility: public -/
 def candidates.admit_delivery
   {Key : Type _} {Error : Type _} {Host : Type _} (coremarkerCopyInst :
@@ -246,19 +246,8 @@ def candidates.admit_delivery
         delivery.Arrival (core.convert.FromSame Error) residual
     ok (r1, host)
 
-/-- [rwlog_agenda::candidates::is_empty]:
-    Source: 'agenda/src/candidates.rs', lines 156:0-161:1
-    Visibility: public -/
-def candidates.is_empty (cursor : candidates.Cursor) : Result Bool := do
-  match cursor with
-  | candidates.Cursor.All rows => ok (rows.next = rows.end)
-  | candidates.Cursor.Matching same «open» =>
-    if same.next = same.end
-    then ok («open».next = «open».end)
-    else ok false
-
 /-- [rwlog_agenda::candidates::head]:
-    Source: 'agenda/src/candidates.rs', lines 170:0-176:1 -/
+    Source: 'agenda/src/candidates.rs', lines 242:0-248:1 -/
 def candidates.head
   (rows : Slice Std.Usize) (range : candidates.Interval) :
   Result (Option Std.Usize)
@@ -269,7 +258,7 @@ def candidates.head
   else ok none
 
 /-- [rwlog_agenda::candidates::step]:
-    Source: 'agenda/src/candidates.rs', lines 180:0-229:1
+    Source: 'agenda/src/candidates.rs', lines 252:0-301:1
     Visibility: public -/
 def candidates.step
   (cursor : candidates.Cursor) (same_rows : Slice Std.Usize)
@@ -332,8 +321,147 @@ def candidates.step
                     ok (candidates.Next.Row b1 (candidates.Cursor.Matching same
                       { «open» with next := i2 }))
 
+/-- [rwlog_agenda::candidates::is_empty]:
+    Source: 'agenda/src/candidates.rs', lines 228:0-233:1
+    Visibility: public -/
+def candidates.is_empty (cursor : candidates.Cursor) : Result Bool := do
+  match cursor with
+  | candidates.Cursor.All rows => ok (rows.next = rows.end)
+  | candidates.Cursor.Matching same «open» =>
+    if same.next = same.end
+    then ok («open».next = «open».end)
+    else ok false
+
+/-- [rwlog_agenda::candidates::service_pair]:
+    Source: 'agenda/src/candidates.rs', lines 176:0-226:1
+    Visibility: public -/
+def candidates.service_pair
+  {Key : Type _} {Row : Type _} {Error : Type _} {Host : Type _}
+  (coremarkerCopyInst : core.marker.Copy Key) (coremarkerCopyInst1 :
+  core.marker.Copy Error) (ArrivalSinkInst : candidates.ArrivalSink Host Key
+  Error) (PairSinkInst : candidates.PairSink Host Key Row Error) (host : Host)
+  (work : candidates.JoinWork Key) (invalid : Error) :
+  Result ((core.result.Result candidates.Joined Error) × Host)
+  := do
+  let (o, same, «open») ←
+    match work.key with
+    | none =>
+      do
+      let s ←
+        core.array.Array.index (core.ops.index.IndexSlice
+          (core.slice.index.SliceIndexRangeFullSlice Std.Usize))
+          (Std.Array.empty Std.Usize) ()
+      ok (none, s, s)
+    | some key =>
+      do
+      let (s, s1) ← PairSinkInst.opposite_buckets host work.arrival key
+      ok (work.key, s, s1)
+  let n ← candidates.step work.frozen.cursor same «open»
+  match n with
+  | candidates.Next.Invalid => ok (core.result.Result.Err invalid, host)
+  | candidates.Next.Finished => ok (core.result.Result.Err invalid, host)
+  | candidates.Next.Row index cursor =>
+    if index >= work.opposite_limit
+    then ok (core.result.Result.Err invalid, host)
+    else
+      let (i, i1, i2, i3) ←
+        if work.arrival.left
+        then
+          ok (work.arrival.source, work.arrival.row, work.arrival.opposite,
+            index)
+        else
+          ok (work.arrival.opposite, index, work.arrival.source,
+            work.arrival.row)
+      let o1 ← PairSinkInst.read_row host { node := i, index := i1 }
+      let r ← core.option.Option.ok_or o1 invalid
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let o2 ← PairSinkInst.read_row host { node := i2, index := i3 }
+        let r1 ← core.option.Option.ok_or o2 invalid
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let o3 ← lift (Usize.checked_sub work.frozen.count 1#usize)
+          let r2 ← core.option.Option.ok_or o3 invalid
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            let b ← candidates.is_empty cursor
+            if b != (val2 = 0#usize)
+            then ok (core.result.Result.Err invalid, host)
+            else
+              let i4 ← ArrivalSinkInst.pairs host
+              let o4 ← lift (Usize.checked_sub i4 1#usize)
+              let r3 ← core.option.Option.ok_or o4 invalid
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue val3 =>
+                let host1 ← PairSinkInst.record_pairs host val3
+                let (r4, host2) ←
+                  PairSinkInst.submit_match host1 work.arrival.target val val1
+                let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+                match cf4 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  if val2 != 0#usize
+                  then
+                    let (r5, host3) ←
+                      ArrivalSinkInst.enqueue_pairs host2
+                        {
+                          work
+                            with
+                            key := o, frozen := { cursor, count := val2 }
+                        }
+                    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r5
+                    match cf5 with
+                    | core.ops.control_flow.ControlFlow.Continue _ =>
+                      ok (core.result.Result.Ok
+                        {
+                          target := work.arrival.target,
+                          left := { node := i, index := i1 },
+                          right := { node := i2, index := i3 }
+                        }, host3)
+                    | core.ops.control_flow.ControlFlow.Break residual =>
+                      let r6 ←
+                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                          candidates.Joined (core.convert.FromSame Error)
+                          residual
+                      ok (r6, host3)
+                  else
+                    ok (core.result.Result.Ok
+                      {
+                        target := work.arrival.target,
+                        left := { node := i, index := i1 },
+                        right := { node := i2, index := i3 }
+                      }, host2)
+                | core.ops.control_flow.ControlFlow.Break residual =>
+                  let r5 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      candidates.Joined (core.convert.FromSame Error) residual
+                  ok (r5, host2)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r4 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    candidates.Joined (core.convert.FromSame Error) residual
+                ok (r4, host)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                candidates.Joined (core.convert.FromSame Error) residual
+            ok (r3, host)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r2 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              candidates.Joined (core.convert.FromSame Error) residual
+          ok (r2, host)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            candidates.Joined (core.convert.FromSame Error) residual
+        ok (r1, host)
+
 /-- [rwlog_agenda::candidates::append_index]:
-    Source: 'agenda/src/candidates.rs', lines 233:0-243:1
+    Source: 'agenda/src/candidates.rs', lines 305:0-315:1
     Visibility: public -/
 def candidates.append_index
   (bucket : alloc.vec.Vec Std.Usize) (row : Std.Usize) :

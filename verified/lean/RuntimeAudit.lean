@@ -417,6 +417,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.installed_inputs_stop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.installed_inputs_stop
 
+/-- info: 'RwLogVerified.RuntimeJoinService.service_pair_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.service_pair_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinService.PairServiced.cursor_service_at' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.PairServiced.cursor_service_at
+
 /-- info: 'RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted
 
@@ -602,6 +608,18 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRelay.relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.relay_spec
+
+/-- info: 'RwLogVerified.RuntimeRelay.SealAt.queue_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queue_prefix
+
+/-- info: 'RwLogVerified.RuntimeRelay.closure_queue_prefix' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_queue_prefix
+
+/-- info: 'RwLogVerified.RuntimeRelay.continuation_retains_work' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.continuation_retains_work
+
+/-- info: 'RwLogVerified.RuntimeRelay.consume_relay_queue_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_queue_spec
 
 /-- info: 'RwLogVerified.RuntimeRelay.consume_relay_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.consume_relay_spec

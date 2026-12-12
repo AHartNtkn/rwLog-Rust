@@ -1,5 +1,5 @@
 import RwLogVerified.RuntimeDelivery
-import RwLogVerified.RuntimeQueue
+import RwLogVerified.RuntimeProducer
 
 /-! The native delivery controller passes the retained row to the installed consumer,
 then resumes that reader or schedules its target's closure check. -/
@@ -67,6 +67,46 @@ theorem SealAt.queued_notice {Work : Type} {notice : Usize → Usize → Usize �
     sealed = true ∧ notice source 0#usize readers ∈ after.map (·.work) := by
   simp only [SealAt, Bool.false_eq_true, false_or, nonempty, ↓reduceIte] at step
   exact ⟨step.1, by simp [step.2.1]⟩
+
+/-- A successful seal either preserves the agenda or appends its one
+notice. Both branches preserve every old ticket in order. -/
+theorem SealAt.queue_prefix {Work : Type} {notice : Usize → Usize → Usize → Work}
+    {source readers : Usize} {closed sealed : Bool} {before after : List (queue.Ticketed Work)}
+    {ticket next : U64} (receipt : SealAt notice source readers closed before after ticket next (.Ok ()) sealed) :
+    before <+: after := by
+  unfold SealAt at receipt
+  split at receipt
+  · rw [receipt.2.2.1]
+  · exact ⟨_, receipt.2.1.symm⟩
+
+open RuntimeCompletion (ClosureView ClosureStep)
+
+/-- Queue frames of the four successful callbacks used by the native
+closure controller. A seal frame follows from `SealAt.queue_prefix`. -/
+structure ClosureQueueAt {S Work Error : Type} (view : ClosureView S Error) (pending : S → List Work) : Prop where
+  root : ∀ state target owned after, view.observeRoot state target (.Ok owned) after →
+    pending state <+: pending after
+  activation : ∀ state target instruction after, view.resume state target instruction (.Ok ()) after →
+    pending state <+: pending after
+  sealTable : ∀ state target after, view.sealTable state target (.Ok ()) after →
+    pending state <+: pending after
+  component : ∀ state target after, view.component state target (.Ok ()) after →
+    pending state <+: pending after
+
+theorem closure_queue_prefix {S Work Error : Type} {view : ClosureView S Error} {pending : S → List Work}
+    (frames : ClosureQueueAt view pending) {state after : S} {target : Usize}
+    (checked : ClosureStep view state target (.Ok ()) after) :
+    pending state <+: pending after := by
+  cases checked with
+  | alreadySealed => exact List.prefix_rfl
+  | rootOwns _ observed => exact frames.root _ _ _ _ observed
+  | localCheck _ observed localCheck =>
+    apply (frames.root _ _ _ _ observed).trans
+    cases localCheck with
+    | pending | probeWait => exact List.prefix_rfl
+    | resume _ _ _ activated => exact frames.activation _ _ _ _ activated
+    | sealedReady _ _ _ sealed => exact frames.sealTable _ _ _ sealed
+    | component _ _ _ _ requested => exact frames.component _ _ _ requested
 
 def CloseNoticeAt (readers : Slice (Reader delivery.Consumer)) (closed : Bool)
     (next limit : Usize) (result : Option (Usize × Option Usize)) : Prop :=
@@ -279,5 +319,113 @@ theorem consume_relay_spec {S Row Error : Type} (native : delivery.RegisteredRea
     | Ok arrival =>
       simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
       exact ⟨delivered, updated, rfl, stored, routed⟩
+
+/-- The live resume admits an unowned consume ticket. The caught-up branch
+calls the same native table completion controller as other dispatches. -/
+structure ContinuationQueueAt {S Row Storage Work Error : Type}
+    (view : Effects S Row) (closure : ClosureView S Error)
+    (native : queue.Fifo Storage (queue.Ticketed Work)) (waiting : S → Storage)
+    (probe : S → Option completion.ComponentProbe) (allocated : S → U64)
+    (consume : Usize → Usize → Work) : Prop where
+  resume : ∀ before source reader after, view.resume before source reader after →
+    ∃ admission, producer.admit native (waiting before) (probe before) (allocated before) (consume source reader) none =
+      .ok (.Ok admission, waiting after, probe after)
+  check : ∀ before target after, view.check before target after →
+    ClosureStep closure before target (.Ok ()) after
+
+section QueueContinuation
+
+variable {S Row Storage Work Error : Type} {view : Effects S Row} {closure : ClosureView S Error}
+variable {native : queue.Fifo Storage (queue.Ticketed Work)} {waiting : S → Storage}
+variable {probe : S → Option completion.ComponentProbe} {allocated : S → U64} {consume : Usize → Usize → Work}
+variable {entries : Storage → List (queue.Ticketed Work)}
+
+private theorem ContinuationQueueAt.resume_append
+    (effects : ContinuationQueueAt view closure native waiting probe allocated consume)
+    (fifo : RuntimeQueue.FifoAt native entries)
+    {before after : S} {source reader : Usize} (resumed : view.resume before source reader after) :
+    entries (waiting after) = entries (waiting before) ++ [⟨allocated before, consume source reader⟩] := by
+  obtain ⟨_, ran⟩ := effects.resume before source reader after resumed
+  have receipt := RuntimeProducer.admit_spec native entries fifo (waiting before) (probe before)
+    (allocated before) (consume source reader) none
+  rw [ran, WP.spec_ok] at receipt
+  exact receipt.2.1
+
+/-- A successful relay continuation leaves the submission's queue intact.
+If the reader has more rows, its consume is the exact suffix. -/
+theorem continuation_queue_prefix
+    (effects : ContinuationQueueAt view closure native waiting probe allocated consume)
+    (fifo : RuntimeQueue.FifoAt native entries)
+    (closureFrames : ClosureQueueAt closure (fun s => entries (waiting s)))
+    {submitted after : S} {source reader target : Usize} {more : Bool}
+    (continued : if more then view.resume submitted source reader after else view.check submitted target after) :
+    entries (waiting submitted) <+: entries (waiting after) ∧
+      (more = true → entries (waiting after) =
+        entries (waiting submitted) ++ [⟨allocated submitted, consume source reader⟩]) := by
+  cases more with
+  | false =>
+    exact ⟨closure_queue_prefix closureFrames (effects.check submitted target after continued), by simp⟩
+  | true =>
+    have appended := effects.resume_append fifo continued
+    exact ⟨⟨_, appended.symm⟩, fun _ => appended⟩
+
+/-- The cursor enqueued by admission is still in the actual FIFO at the end
+of the consume dispatch. The continuation need only frame its native
+submission state, even if closure queues additional work. -/
+theorem continuation_retains_work
+    (effects : ContinuationQueueAt view closure native waiting probe allocated consume)
+    (fifo : RuntimeQueue.FifoAt native entries)
+    (closureFrames : ClosureQueueAt closure (fun s => entries (waiting s)))
+    {submitted after : S} {source reader target : Usize} {more : Bool}
+    (continued : if more then view.resume submitted source reader after else view.check submitted target after)
+    {work : Work} (queued : work ∈ (entries (waiting submitted)).map (·.work)) :
+    work ∈ (entries (waiting after)).map (·.work) := by
+  obtain ⟨⟨added, appended⟩, _⟩ := continuation_queue_prefix effects fifo closureFrames continued
+  rw [← appended, List.map_append]
+  exact List.mem_append_left _ queued
+
+theorem RelayedAt.queue_prefix
+    {state after : S} {source reader : Usize} {delivered : delivery.Delivered delivery.Consumer Row}
+    {arrival : Option delivery.Arrival}
+    (relayed : RelayedAt view state source reader delivered arrival after)
+    (effects : ContinuationQueueAt view closure native waiting probe allocated consume)
+    (fifo : RuntimeQueue.FifoAt native entries) (closureFrames : ClosureQueueAt closure (fun s => entries (waiting s))) :
+    ∃ submitted,
+      SubmittedAt view state source delivered.consumed.position.row delivered.route delivered.row arrival submitted ∧
+      entries (waiting submitted) <+: entries (waiting after) ∧
+      (delivered.consumed.position.more = true → entries (waiting after) =
+        entries (waiting submitted) ++ [⟨allocated submitted, consume source reader⟩]) := by
+  obtain ⟨submitted, sent, continued⟩ := relayed
+  exact ⟨submitted, sent, continuation_queue_prefix effects fifo closureFrames continued⟩
+
+/-- The successful native consume identifies the retained payload and the
+submission whose queue is an exact prefix of the dispatch's final queue. -/
+theorem consume_relay_queue_spec {ReadError : Type}
+    (nativeRead : delivery.RegisteredRead S Row ReadError) (hooks : delivery.RelaySink S Row ReadError)
+    (readView : ReadView S Row) (readerLaw : ReadAt nativeRead readView) (laws : Realizes hooks view)
+    (effects : ContinuationQueueAt view closure native waiting probe allocated consume)
+    (fifo : RuntimeQueue.FifoAt native entries) (closureFrames : ClosureQueueAt closure (fun s => entries (waiting s)))
+    (state : S) (source reader : Usize) :
+    delivery.consume_active nativeRead hooks state source reader ⦃ (result, after) =>
+      OnSuccess result fun (position, arrival) => ∃ delivered updated submitted,
+        position = delivered.consumed.position ∧
+        PayloadAt (readView.readers state source) (readView.rows state source) reader (readView.debt state)
+          (.Ok delivered, updated) ∧
+        SubmittedAt view (readView.recordDebt (readView.install state source updated) delivered.consumed.debt)
+          source delivered.consumed.position.row delivered.route delivered.row arrival submitted ∧
+        entries (waiting submitted) <+: entries (waiting after) ∧
+        (delivered.consumed.position.more = true → entries (waiting after) =
+          entries (waiting submitted) ++ [⟨allocated submitted, consume source reader⟩]) ⦄ := by
+  refine WP.spec_mono (consume_relay_spec nativeRead hooks readView view readerLaw laws state source reader) ?_
+  rintro ⟨result, after⟩ read
+  cases result with
+  | Err _ => trivial
+  | Ok result =>
+    obtain ⟨position, arrival⟩ := result
+    obtain ⟨delivered, updated, moved, payload, relayed⟩ := read
+    obtain ⟨submitted, sent, appended⟩ := relayed.queue_prefix effects fifo closureFrames
+    exact ⟨delivered, updated, submitted, moved, payload, sent, appended⟩
+
+end QueueContinuation
 
 end RwLogVerified.RuntimeRelay

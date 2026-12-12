@@ -169,6 +169,15 @@ It freezes the opposite prefix, updates the reader and pair counts, and
 queues the exact cursor with both installed sources and the arrival
 position. `ArrivalQueued.enqueued_pair` identifies that queued work for a
 compatible pair at its crossing.
+`RuntimeRelay.consume_relay_queue_spec` preserves the exact FIFO prefix
+installed by that submission through the reader's continuation. A reader
+with more payloads appends its next consume ticket. A caught-up reader
+uses the shared closure controller and its queue frames.
+`RuntimeJoinService.service_pair_spec` checks the live pair dispatch.
+It reads both retained operands from the captured source tables, decreases
+the pair debt once, submits those operands to the matcher, and enqueues
+the exact remaining cursor. `PairServiced.cursor_service_at` supplies
+the cursor trace step under the host row and queue projections.
 `RuntimeJoinService.JoinRun.admitted_pair_is_submitted` identifies the
 FIFO offer for each admitted pair and the match ticket carrying both
 retained operands. The proof follows the original opposite-prefix

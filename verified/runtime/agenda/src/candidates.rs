@@ -98,6 +98,18 @@ pub struct JoinWork<Key> {
     pub frozen: Frozen,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RowId {
+    pub node: usize,
+    pub index: usize,
+}
+
+pub struct Joined {
+    pub target: usize,
+    pub left: RowId,
+    pub right: RowId,
+}
+
 pub trait ArrivalSink<Key, Error> {
     fn seen(&self, target: usize) -> (usize, usize);
     fn bucket_lengths(&self, target: usize, left: bool, key: Key) -> (usize, usize);
@@ -105,6 +117,13 @@ pub trait ArrivalSink<Key, Error> {
     fn pairs(&self) -> usize;
     fn record_admission(&mut self, target: usize, update: JoinStep, outstanding: usize);
     fn enqueue_pairs(&mut self, work: JoinWork<Key>) -> Result<(), Error>;
+}
+
+pub trait PairSink<Key, Row, Error> {
+    fn opposite_buckets(&self, arrival: JoinArrival, key: Key) -> (&[usize], &[usize]);
+    fn read_row(&self, row: RowId) -> Option<Row>;
+    fn record_pairs(&mut self, outstanding: usize);
+    fn submit_match(&mut self, target: usize, left: Row, right: Row) -> Result<(), Error>;
 }
 
 /// Capture the opposite prefix at delivery and queue precisely that cursor.
@@ -150,6 +169,59 @@ pub fn admit_delivery<Key: Copy + PartialEq, Error, Host: ArrivalSink<Key, Error
     Ok(Arrival {
         opposite_limit: limit,
         scheduled_pairs: scheduled,
+    })
+}
+
+/// Submit the next frozen pair, retaining the same cursor for any successors.
+pub fn service_pair<Key: Copy, Row, Error: Copy, Host>(
+    host: &mut Host,
+    mut work: JoinWork<Key>,
+    invalid: Error,
+) -> Result<Joined, Error>
+where
+    Host: ArrivalSink<Key, Error> + PairSink<Key, Row, Error>,
+{
+    let arrival = work.arrival;
+    let (same, open) = match work.key {
+        Some(key) => host.opposite_buckets(arrival, key),
+        None => (&[][..], &[][..]),
+    };
+    let Next::Row { index, cursor } = step(work.frozen.cursor, same, open) else {
+        return Err(invalid);
+    };
+    if index >= work.opposite_limit {
+        return Err(invalid);
+    }
+    let incoming = RowId {
+        node: arrival.source,
+        index: arrival.row,
+    };
+    let previous = RowId {
+        node: arrival.opposite,
+        index,
+    };
+    let (left, right) = if arrival.left {
+        (incoming, previous)
+    } else {
+        (previous, incoming)
+    };
+    let lhs = host.read_row(left).ok_or(invalid)?;
+    let rhs = host.read_row(right).ok_or(invalid)?;
+    let count = work.frozen.count.checked_sub(1).ok_or(invalid)?;
+    if is_empty(cursor) != (count == 0) {
+        return Err(invalid);
+    }
+    let outstanding = host.pairs().checked_sub(1).ok_or(invalid)?;
+    host.record_pairs(outstanding);
+    host.submit_match(arrival.target, lhs, rhs)?;
+    if count != 0 {
+        work.frozen = Frozen { cursor, count };
+        host.enqueue_pairs(work)?;
+    }
+    Ok(Joined {
+        target: arrival.target,
+        left,
+        right,
     })
 }
 
