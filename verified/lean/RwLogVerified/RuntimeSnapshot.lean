@@ -723,6 +723,73 @@ variable {pump : queue.Pump S
     (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key))}
   {first allocated : S → U64} {rows : S → List NativeAnswer} {wellFormed failed closed : S → Prop} {invalid : Error}
 
+open RuntimePrimitiveService (PrimitiveOp DraftReceipt)
+
+private def activationWork (target : Usize) :
+    Option Usize → RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key
+  | none => .Activate target
+  | some instruction => .ResumeActivation target instruction
+
+/-- The raw admission and assembly readout for an equation or sort job.
+The admission ticket and logical job ID agree at birth. A retry changes
+the physical ticket while retaining the logical ID and key flag. -/
+structure PrimitiveDraftAt
+    (readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid)
+    (plan : S → DecodedPlan) (M : Interp) (before : S) (target : Usize) (id : U64)
+    (job : Job) (enforce : Bool) (demand : rwlog_graph.activation.Demand) (draft : RwLogAnswers.Draft) where
+  birth : S
+  running : S
+  submitted : S
+  result : core.result.Result Effect Error
+  initial : Job
+  resolved : Option Usize
+  ready : wellFormed birth
+  offered : pump.offer birth = .ok (.Ready (activationWork target resolved), running)
+  dispatched : physical.dispatched running (activationWork target resolved) result submitted
+  fresh : (⟨id, .Kernel target id initial enforce⟩ : queue.Ticketed _) ∉ pending running
+  queued : (⟨id, .Kernel target id initial enforce⟩ : queue.Ticketed _) ∈ pending submitted
+  continued : readout.kernel.Continues target id enforce initial job
+  demandAt : readout.activation.demandOf running target = some demand
+  checkKey : readout.activation.enforce running target = !(cells demand.key).isEmpty
+  tape : (plan birth).nodes.toList <+: (plan before).nodes.toList
+  resumed : ∀ instruction, resolved = some instruction →
+    Nonempty (RuntimeOpenCalls.ResumeAt (plan birth) M demand.instruction instruction)
+  term : RwLogAnswers.JoinAssembly.NativeView → Pat
+  assembly : ∀ op : PrimitiveOp, readout.activation.PrimitiveKernelAt running target op.activation
+    ⟨id, .Kernel target id initial enforce⟩ → DraftReceipt op term draft
+
+theorem PrimitiveDraftAt.operation
+    {readout : RuntimeAdvance.PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid}
+    {plan : S → DecodedPlan} {M : Interp} {before : S} {target : Usize} {id : U64}
+    {job : Job} {enforce : Bool} {demand : rwlog_graph.activation.Demand} {draft : RwLogAnswers.Draft}
+    (input : PrimitiveDraftAt readout plan M before target id job enforce demand draft) :
+    (enforce = !(cells demand.key).isEmpty) ∧
+    ∃ op : PrimitiveOp, readout.activation.selected input.running demand input.resolved (.Install op.activation) ∧
+      DraftReceipt op input.term draft := by
+  let native := readout.rootDispatch.subscription
+  let mapError := readout.rootDispatch.watchError
+  have delta := readout.activation.activation_kernel_tickets
+    (RuntimeActivationDispatch.RegistryPort.ofNative_subscribe_no_kernels native mapError)
+    (RuntimeActivationDispatch.RegistryPort.ofNative_probe_no_kernels native mapError)
+    (target := target) input.resolved input.dispatched
+  let ticket : queue.Ticketed (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key) :=
+    ⟨id, .Kernel target id input.initial enforce⟩
+  have isKernel : RuntimeSubscription.IsKernelTicket ticket := ⟨target, id, input.initial, enforce, rfl⟩
+  obtain ⟨selectedDemand, event, demandAt, selected, exactTicket⟩ :=
+    ((delta ticket input.queued).resolve_left input.fresh) isKernel
+  rw [input.demandAt] at demandAt
+  have same := Option.some.inj demandAt
+  subst selectedDemand
+  let flag (entry : queue.Ticketed
+      (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key)) :=
+    match entry.work with | .Kernel _ _ _ checked => checked | _ => false
+  cases event <;> try (change False at exactTicket; exact exactTicket.elim)
+  case Equation left right =>
+    exact ⟨(congrArg flag exactTicket).trans input.checkKey, .equation left right,
+      selected, input.assembly _ exactTicket⟩
+  case Domain guard =>
+    exact ⟨(congrArg flag exactTicket).trans input.checkKey, .domain guard, selected, input.assembly _ exactTicket⟩
+
 /-- Field projections and source authorizations used by publication
 producers. Solver ports describe the queued input and project the
 returned handles; the native kernel theorems establish their meaning. -/
@@ -765,6 +832,7 @@ structure PublicationSources
     RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
     pump.offer before = .ok (.Ready (.Kernel target ticket job enforce), running) →
     (registryTables readout.rootDispatch before)[target.val]? = some entry →
+    readout.kernel.PublicationOrigin running target job enforce target row →
     ∃ (solver : RuntimeKernel.SolverReadout readout.kernel.host sorts.interp) (draft : RwLogAnswers.Draft),
       RuntimeKernel.CapturedDraft solver running job draft ∧
       (∀ stepped, readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
@@ -774,8 +842,23 @@ structure PublicationSources
             Runtime.Term.TermAt (arena stepped) names row.width.val ⟨handle, 0#usize⟩ (term handle)) ∧
       (∀ stepped, readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
         RwLogAnswers.PrefixAt (arena stepped) (arena after)) ∧
-      (∀ σ, draft.ValidInterp sorts.interp σ →
-        ∃ depth, Allowed (plan before) sorts.interp (demandOf identify entry) depth σ)
+      ((∃ (input : PrimitiveDraftAt readout plan sorts.interp before target ticket job enforce entry.demand draft),
+        (∀ (op : PrimitiveOp) (fields : RuntimeActivation.PrepareReadout (plan input.birth) identify),
+          readout.activation.selected input.running entry.demand input.resolved
+          (.Install op.activation) →
+          rwlog_graph.activation.prepare fields.nodes fields.empty fields.mandatory fields.slots fields.probes
+            entry.demand input.resolved = .ok (.Ok (.Install op.activation)) →
+          ∀ id ∈ op.roots, input.term ⟨id, 0#usize⟩ = fields.pattern id.val) ∧
+        (∀ stepped retired, readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
+          readout.kernel.host.retire_kernel stepped = .ok (.Ok (), retired) →
+          readout.kernel.view.keyed retired target row = true →
+          ∃ (first second : Option Usize),
+            rwlog_answers.columns.covers_ground row.columns.deref
+              (entry.demand.key.first, first) (entry.demand.key.second, second) = .ok true ∧
+            ∀ cell ∈ cells entry.demand.key, Runtime.Term.TermAt (arena after) names 0
+              ⟨cell.2, 0#usize⟩ ((identify cell.2).rename Empty.elim))) ∨
+        (∀ σ, draft.ValidInterp sorts.interp σ →
+          ∃ depth, Allowed (plan before) sorts.interp (demandOf identify entry) depth σ))
   reduction : ∀ before running (target : Usize) job (entry : TableRead),
     wellFormed before → pump.offer before = .ok (.Ready (.Reduce target job), running) →
     (registryTables readout.rootDispatch before)[target.val]? = some entry →
@@ -900,10 +983,38 @@ theorem PublicationSources.supported
       have same := origin.1
       subst owner
       obtain ⟨solver, draft, represents, readback, kept, valid⟩ :=
-        sources.kernel before after running target ticket job enforce row old ready step offered oldAt
+        sources.kernel before after running target ticket job enforce row old ready step offered oldAt origin
       obtain ⟨_, found, exactMeaning⟩ :=
         RuntimeKernel.Readout.PublicationOrigin.ready_meaning origin solver represents arena names readback kept
-      exact ⟨found, fun σ seen => valid σ ((exactMeaning σ).mp seen)⟩
+      refine ⟨found, fun σ seen => ?_⟩
+      have admissible := (exactMeaning σ).mp seen
+      rcases valid with ⟨primitive, operands, key⟩ | input
+      · obtain ⟨_, _, stepped, retired, produced, paid, accepted⟩ := origin
+        obtain ⟨checkKey, op, selected, receipt⟩ := primitive.operation
+        have holdsKey : DemandSemantics.Holds (demandOf identify old).key σ := by
+          by_cases check : enforce = true
+          · have keyed : readout.kernel.view.keyed retired target row = true := by
+              simpa [check] using accepted
+            obtain ⟨_, _, covered, handles⟩ := key stepped retired produced paid keyed
+            exact RuntimeKeyRestriction.covers_ground_arena covered handles seen
+          · have empty : cells old.demand.key = [] := by
+              simpa [Bool.eq_false_of_not_eq_true check] using checkKey
+            simp [demandOf, decodeBindings, empty, DemandSemantics.Holds]
+        obtain ⟨fields, inside, normal, grounded, prepared⟩ := sources.activation primitive.birth primitive.running
+          target old.demand primitive.resolved (.Install op.activation)
+          primitive.ready primitive.offered primitive.demandAt selected
+        have activated := (fields.selected (M := sorts.interp) inside normal grounded prepared).1
+        have backing : BackingAt (plan primitive.birth) sorts.interp (demandOf identify old)
+            (primitive.resolved.getD old.demand.instruction).val σ := by
+          cases resolved : primitive.resolved with
+          | none => exact fun depth allowed => ⟨depth, allowed.2⟩
+          | some instruction =>
+            obtain ⟨resumed⟩ := primitive.resumed instruction resolved
+            exact resumed.backing (demandOf identify old).key σ
+        obtain ⟨depth, keyed, derived⟩ :=
+          receipt.allowed activated (operands op fields selected prepared) backing holdsKey admissible
+        exact ⟨depth, keyed, DecodedPlan.DerivesWithin.extend _ derived primitive.tape⟩
+      · exact input σ admissible
     case Reduce owner job =>
       obtain ⟨same, stepped, actual⟩ := origin
       subst owner

@@ -221,9 +221,14 @@ variable {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
 
 /-- The resumed work retains the original job identity. Its new physical
 ticket is allocated from the frontier at the resume callback. -/
-def resumeView (view : KernelEffects S Job Row) (pending : S → List (Ticketed (Work Job Row Reduce Key)))
+def resumeView (host : KernelHost S Job Row Error) (view : KernelEffects S Job Row)
+    (pending : S → List (Ticketed (Work Job Row Reduce Key)))
     (allocated : S → U64) : KernelEffects S Job Row :=
-  { view with resumed := fun before target id job enforce after =>
+  { view with
+    stepped := fun before job progress after =>
+      view.stepped before job progress after ∧ host.step_job before job = .ok (.Ok progress, after) ∧
+        pending after = pending before ∧ allocated after = allocated before
+    resumed := fun before target id job enforce after =>
       view.resumed before target id job enforce after ∧
         pending after = pending before ++ [⟨allocated before, .Kernel target id job enforce⟩] }
 
@@ -316,8 +321,14 @@ private theorem Readout.frames (readout : Readout service pending first allocate
       exact storage.started_publication fields called
 
 private theorem Readout.semantics (readout : Readout service pending first allocated rows storage) :
-    KernelHostAt readout.host (resumeView readout.view pending allocated) where
-  step := readout.law.step
+    KernelHostAt readout.host (resumeView readout.host readout.view pending allocated) where
+  step := fun before job => by
+    refine WP.spec_mono (RuntimeMatchService.with_return
+      (WP.spec_and (readout.law.step before job) (readout.step before job))) ?_
+    rintro ⟨reply, after⟩ ⟨⟨stepped, stable⟩, called⟩
+    cases reply with
+    | Err => trivial
+    | Ok => exact ⟨stepped, called, stable.pending, stable.allocated⟩
   resume := fun before target id job enforce => by
     refine WP.spec_mono (WP.spec_and (readout.law.resume before target id job enforce)
       (readout.resume_spec before target id job enforce)) ?_
@@ -336,7 +347,8 @@ theorem Readout.service_spec {rows : S → List Row} (readout : Readout service 
     (before : S) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
     rwlog_answers.solve.service_job readout.host before target id job enforce ⦃ (reply, after) =>
       Frame service pending first allocated rows before after ∧
-        OnSuccess reply (KernelDispatchAt (resumeView readout.view pending allocated) before target id job enforce after) ⦄ :=
+        OnSuccess reply (KernelDispatchAt (resumeView readout.host readout.view pending allocated)
+          before target id job enforce after) ⦄ :=
   service_job_with_frame_spec readout.host _ readout.semantics (Frame service pending first allocated rows)
     (by
       intro _ _ _ a b
@@ -421,16 +433,38 @@ theorem Readout.kernel_publications (readout : Readout service pending first all
   rw [called, WP.spec_ok] at publications
   exact publications
 
-/-- A native Pending result has appended exactly the resumed payload
-to the agenda at the frontier read by the callback. -/
+/-- The exact host step produces the successor stored in the appended
+ticket. Stepping the job itself preserves the queue and its frontier. -/
 theorem Readout.pending_ticket (readout : Readout service pending first allocated rows storage)
     {before after : S} {target : Usize} {id : U64} {job : Job} {enforce : Bool}
     (called : rwlog_answers.solve.service_job readout.host before target id job enforce = .ok (.Ok .Pending, after)) :
-    ∃ stepped next, readout.view.stepped before job (.Pending next) stepped ∧
-      readout.view.resumed stepped target id next enforce after ∧
-      pending after = pending stepped ++ [⟨allocated stepped, .Kernel target id next enforce⟩] := by
+    ∃ stepped next,
+      readout.host.step_job before job = .ok (.Ok (.Pending next), stepped) ∧
+      pending after = pending before ++ [⟨allocated before, .Kernel target id next enforce⟩] := by
   have receipt := readout.service_spec before target id job enforce
   rw [called, WP.spec_ok] at receipt
-  exact receipt.2
+  obtain ⟨stepped, next, ⟨_, ran, sameAgenda, sameFrontier⟩, _, queued⟩ := receipt.2
+  exact ⟨stepped, next, ran, by simpa only [sameAgenda, sameFrontier] using queued⟩
+
+/-- The native continuations of an admitted job keep its logical owner,
+ID, and key policy as the successor payload replaces the old one. -/
+inductive Readout.Continues (readout : Readout service pending first allocated rows storage)
+    (target : Usize) (id : U64) (enforce : Bool) (initial : Job) : Job → Prop where
+  | start : Continues readout target id enforce initial initial
+  | pause {before after stepped : S} {job next : Job} :
+      Continues readout target id enforce initial job →
+      readout.host.step_job before job = .ok (.Ok (.Pending next), stepped) →
+      pending after = pending before ++ [⟨allocated before, .Kernel target id next enforce⟩] →
+      Continues readout target id enforce initial next
+
+theorem Readout.Continues.after_pause
+    {readout : Readout service pending first allocated rows storage} {before after : S}
+    {target : Usize} {id : U64} {enforce : Bool} {initial job : Job}
+    (input : readout.Continues target id enforce initial job)
+    (called : rwlog_answers.solve.service_job readout.host before target id job enforce = .ok (.Ok .Pending, after)) :
+    ∃ next, readout.Continues target id enforce initial next ∧
+      pending after = pending before ++ [⟨allocated before, .Kernel target id next enforce⟩] := by
+  obtain ⟨_, next, stepped, queued⟩ := readout.pending_ticket called
+  exact ⟨next, .pause input stepped queued, queued⟩
 
 end RwLogVerified.RuntimeKernel

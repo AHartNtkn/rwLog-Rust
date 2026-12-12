@@ -263,6 +263,75 @@ private theorem Attached.draft_exact {atWidth : Usize → Option Usize} {columns
       WP.spec_ok] at ready
     exact ready rfl
 
+open RwLog.Runtime (DecodedPlan)
+open RwLog.Runtime.ScopedEngineCorrect (Allowed BackingAt)
+
+/-- A queued primitive draft retains the exact native handoff result and
+the columns drained from its scanned local handles. -/
+def DraftReceipt (op : PrimitiveOp) (term : NativeView → Pat) (draft : RwLogAnswers.Draft) : Prop :=
+  ∃ (Space : Type) (storage : assemble.Reserve Space) (width : Usize → Option Usize) (columns assembled : NativeDraft),
+    Reserves storage ∧ Attached storage width op columns assembled ∧
+    columns.equations.val = [] ∧ columns.terms.constraints.val = [] ∧
+    Covers (decodedDraft term columns).columns ((op.decodedRoots term).flatMap (·.2.vars)) ∧
+    draft = decodedDraft term assembled
+
+/-- Ordered-local emission preserves the empty equation and constraint
+buffers until the native primitive handoff fills them. -/
+theorem DraftReceipt.of_drained {columns assembled initial : NativeDraft}
+    {collected : Slots} {widthAt : Usize → Option Usize} (reserves : Reserves storage) (exactQueue : QueueAt heap items)
+    (drained : Drained storage heap collected initial columns)
+    (empty : initial.equations.val = [] ∧ initial.terms.constraints.val = [])
+    (attached : Attached storage widthAt op columns assembled) (term : NativeView → Pat)
+    (covered : Covers (decodedDraft term columns).columns ((op.decodedRoots term).flatMap (·.2.vars))) :
+    DraftReceipt op term (decodedDraft term assembled) := by
+  have frame := drained.exact reserves exactQueue
+  exact ⟨Space, storage, widthAt, columns, assembled, reserves, attached,
+    by rw [frame.2.1, empty.1], by rw [frame.2.2.1, empty.2], covered, rfl⟩
+
+theorem DraftReceipt.exact {op : PrimitiveOp} {term : NativeView → Pat} {draft : RwLogAnswers.Draft}
+    (receipt : DraftReceipt op term draft) (M : Interp) :
+    ∀ σ, draft.ValidInterp M σ ↔ op.Holds term M σ := by
+  obtain ⟨_, native, _, _, _, reserves, attached, equations, constraints, covers, rfl⟩ := receipt
+  exact attached.draft_exact reserves ⟨equations, constraints⟩ term M covers
+
+def PrimitiveOp.activation : PrimitiveOp → rwlog_graph.activation.Activation
+  | .equation left right => .Equation left right
+  | .domain guard => .Domain guard
+
+/-- The actual activation selects the primitive at the effective source
+address. Agreement at the original handles makes the matched primitive a
+depth-zero proof of the decoded instruction. -/
+theorem PrimitiveOp.derives {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop} {pc : Usize} {key : rwlog_graph.demand.GroundKey}
+    {op : PrimitiveOp} {term : NativeView → Pat} {σ : RwLogAnswers.Assignment}
+    (selected : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok op.activation))
+    (operands : ∀ id ∈ op.roots, term ⟨id, 0#usize⟩ = pattern id.val)
+    (holds : op.Holds term M σ) :
+    plan.DerivesWithin M 0 pc.val σ := by
+  cases op with
+  | equation left right =>
+    have lhs := operands left (by simp [PrimitiveOp.roots])
+    have rhs := operands right (by simp [PrimitiveOp.roots])
+    exact .equation selected (by simpa only [PrimitiveOp.Holds, lhs, rhs] using holds)
+  | domain guard =>
+    have decoded := operands guard (by simp [PrimitiveOp.roots])
+    exact .domain selected (by simpa only [PrimitiveOp.Holds, decoded] using holds)
+
+/-- A valid primitive draft assignment can feed its keyed table. A
+resumed instruction uses its checked backing for the original demand. -/
+theorem DraftReceipt.allowed {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop} {pc : Usize} {key : rwlog_graph.demand.GroundKey}
+    {op : PrimitiveOp} {term : NativeView → Pat} {draft : RwLogAnswers.Draft}
+    {demand : RwLog.Runtime.ScopedEngineCorrect.Demand} {σ : RwLogAnswers.Assignment}
+    (receipt : DraftReceipt op term draft)
+    (selected : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok op.activation))
+    (operands : ∀ id ∈ op.roots, term ⟨id, 0#usize⟩ = pattern id.val)
+    (backs : BackingAt plan M demand pc.val σ) (keyed : RwLog.Runtime.DemandSemantics.Holds demand.key σ)
+    (holds : draft.ValidInterp M σ) : ∃ depth, Allowed plan M demand depth σ := by
+  have found := PrimitiveOp.derives selected operands ((receipt.exact M σ).mp holds)
+  obtain ⟨depth, backed⟩ := backs 0 ⟨keyed, found⟩
+  exact ⟨depth, keyed, backed⟩
+
 open rwlog_answers.solve (DraftSolver SolvePhase)
 
 /-- The queued equation or domain keeps the same primitive through arena
@@ -311,10 +380,7 @@ theorem TemplateRun.primitive_solver_handoff {S Reg Matching Read : Type}
       _, drained, covered, attached, handed⟩ :=
     run.primitive_draft_is_submitted absent laws reserves exactQueue available captured
       sinceCapture time queued scanning empty.1 handles inputs term reads
-  have frame := drained.exact reserves exactQueue
-  have emptyAfter : columns.equations.val = [] ∧ columns.terms.constraints.val = [] :=
-    ⟨by rw [frame.2.1, empty.2.1], by rw [frame.2.2.1, empty.2.2]⟩
-  have exactDraft := attached.draft_exact reserves emptyAfter term interp covered
+  have exactDraft := (DraftReceipt.of_drained reserves exactQueue drained empty.2 attached term covered).exact interp
   rw [startsSolve] at handed
   have serviced tick phase (since : attachedAt + 1 ≤ tick) (bound : tick < final)
       (atHead : offered tick = some (solveTicket assembled phase)) :=

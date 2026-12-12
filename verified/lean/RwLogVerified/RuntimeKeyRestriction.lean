@@ -191,6 +191,28 @@ theorem covers_ground_redundant (row : NativeAnswer) (key : Key) (first second :
       · simpa [alloc.vec.Vec.deref] using checkedSecond yes rhs
     exact ⟨fun rowValid => ⟨rowValid, key_in_row covered interpretation term identify ground rowValid⟩, And.left⟩
 
+/-- For a ready candidate, the native column check gives a demand fact
+about all assignments read from the candidate's arena. -/
+theorem covers_ground_arena {row : NativeAnswer} {key : Key} {first second : Option Usize}
+    {nodes : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    (checked : columns.covers_ground row.columns.deref (key.first, first) (key.second, second) = .ok true)
+    (ground : ∀ cell ∈ cells key,
+      TermAt nodes names 0 ⟨cell.2, 0#usize⟩ ((identify cell.2).rename Empty.elim))
+    {M : Interp} {σ : Optimized.Assignment} (valid : meaning M nodes names row σ) :
+    Holds (decodeBindings identify key) σ := by
+  have width : row.width.val ≤ 2^UScalarTy.Usize.numBits :=
+    Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
+  have denote cell (present : cell ∈ cells key) (witness : Optimized.Assignment) :
+      (decode nodes names row.width.val (localView cell.2)).bind witness = identify cell.2 := by
+    have stored := (ground cell present).widen (Nat.zero_le row.width.val) width
+    rw [decode_eq (view := localView cell.2) stored, RwLog.rename_bind]
+    have noVariables : witness ∘ (Empty.elim : Empty → Nat) = Term.var := by
+      funext impossible
+      exact impossible.elim
+    rw [noVariables, Term.bind_var_id]
+  have keyCheck := covers_ground_redundant row key first second M _ identify denote
+  rw [checked, WP.spec_ok] at keyCheck
+  exact ((keyCheck rfl σ).mp valid).2
 
 open RwLogAnswers
 open RwLogAnswers.JoinAssembly (Compiled InputsAt NativeDraft ready_assembled_join decodedDraft)

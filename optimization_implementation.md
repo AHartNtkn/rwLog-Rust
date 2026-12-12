@@ -419,8 +419,13 @@ The report obtains source support for the copied row from the same
 compiler cursor and checked addresses. Lean establishes the cursor
 invariant from Rust's extracted default and carries it through the
 native layer step. A later watch or scheduling failure preserves the
-description of the cursor already written by that step. The solve and reduction proofs
-interpret the actual returned row from the captured job input.
+description of the cursor already written by that step. The report can
+derive source support for a directly published equation or sort result
+from the native activation admission, the primitive assembly, and the
+native key check. The admission proof identifies the exact instruction
+and initial job, including when a later callback fails. A native pause
+preserves the logical job ID and appends the exact successor. A solve-phase
+pause preserves the captured draft in that successor.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
@@ -431,6 +436,9 @@ that do not check closure. The local probe readout identifies its
 original and retained addresses in the compiler's probe table. The
 cursor proof uses the physical tape and cursor frames, the compiler's
 original source and port descriptions, and the native capacity
-bound. The report also takes provenance for readers and resumes
-present on entry, queued solver inputs, captured reduction invariants,
-and source coverage at root seal.
+bound. The report also takes provenance for readers and resumes present
+on entry. It receives the primitive job's admission and continuation
+history as a host projection. The proof still needs to carry that
+history through the full native queue trace, establish support for other
+solver inputs and reduction candidates, and derive source coverage at
+root seal.

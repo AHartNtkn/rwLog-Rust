@@ -38,7 +38,7 @@ structure SolverReadout (host : solve.KernelHost S Job Row Error) (M : Interp) w
     | some phase => ∃ output, solve.step native (state before) phase = .ok (output, state after) ∧
       match output with
       | .Err _ => ∃ error, reply = .Err error
-      | .Ok (.Pending _) => ∃ next, reply = .Ok (.Pending next)
+      | .Ok (.Pending phase) => ∃ next, reply = .Ok (.Pending next) ∧ phaseOf next = some phase
       | .Ok (.Ready value) => reply = .Ok (.Ready value)
 
 /-- The captured draft describes the solver phase stored in this exact
@@ -68,8 +68,9 @@ theorem SolverReadout.ready_phase {host : solve.KernelHost S Job Row Error} {M :
     | Ok step =>
       cases step with
       | Pending next =>
-        obtain ⟨_, impossible⟩ := returned
-        cases impossible
+        obtain ⟨_, impossible, _⟩ := returned
+        injection impossible with different
+        cases different
       | Ready row =>
         cases returned
         exact ⟨selected, rfl, ran⟩
@@ -84,6 +85,40 @@ theorem SolverReadout.ready_exact_interp {host : solve.KernelHost S Job Row Erro
     (captured phase selected) .start
   rw [ran, WP.spec_ok] at output
   exact output (some row) rfl
+
+/-- A solve-phase suspension transfers the captured draft to the exact
+successor returned by the host. -/
+theorem SolverReadout.pending_exact {host : solve.KernelHost S Job Row Error} {M : Interp}
+    (readout : SolverReadout host M) {before after : S} {job next : Job} {draft : RwLogAnswers.Draft}
+    {phase : solve.SolvePhase readout.Registers readout.Matching readout.Read}
+    (selected : readout.phaseOf job = some phase)
+    (pending : host.step_job before job = .ok (.Ok (.Pending next), after))
+    (captured : CapturedDraft readout before job draft) :
+    (readout.phaseOf next).isSome ∧ CapturedDraft readout after next draft := by
+  have call := readout.step _ _ _ _ pending
+  rw [selected] at call
+  obtain ⟨output, ran, returned⟩ := call
+  cases output with
+  | Err error =>
+    obtain ⟨_, impossible⟩ := returned
+    cases impossible
+  | Ok progress =>
+    cases progress with
+    | Ready value => cases returned
+    | Pending successor =>
+      obtain ⟨nextJob, same, installed⟩ := returned
+      have sameJob : next = nextJob := by
+        injection same with progress
+        injection progress
+      subst nextJob
+      refine ⟨by simp [installed], ?_⟩
+      intro stored read
+      have equal : successor = stored := Option.some.inj (installed.symm.trans read)
+      subst stored
+      have valid := RwLogAnswers.SolveFlow.step_exact_interp readout.native readout.model M draft
+        readout.laws (readout.state before) phase (captured phase selected)
+      rw [ran, WP.spec_ok] at valid
+      exact valid
 
 section Publication
 

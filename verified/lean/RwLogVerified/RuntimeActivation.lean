@@ -311,9 +311,9 @@ structure FramedSinkFor {S Reader Error : Type} (native : activation.ActivationS
     (key : Key) (event : activation.Activation) : Prop where
   unit : event = .Unit → native.unit before target key ⦃ (outcome, after) =>
     frame before after ∧ WhenOk outcome (fun _ => effects.unit before target key after) ⦄
-  equation : ∀ left right, native.equation before target left right ⦃ (outcome, after) =>
+  equation : ∀ left right, event = .Equation left right → native.equation before target left right ⦃ (outcome, after) =>
     frame before after ∧ WhenOk outcome (fun _ => effects.equation before target left right after) ⦄
-  domain : ∀ term, native.domain before target term ⦃ (outcome, after) =>
+  domain : ∀ term, event = .Domain term → native.domain before target term ⦃ (outcome, after) =>
     frame before after ∧ WhenOk outcome (fun _ => effects.domain before target term after) ⦄
   subscribe : ∀ state edge, Subscribes event edge → native.subscribe state target edge ⦃ (outcome, after) =>
     frame state after ∧ WhenOk outcome (fun reader => effects.subscribe state target edge reader after) ⦄
@@ -337,11 +337,11 @@ theorem install_framed_for_spec {S Reader Error : Type} (native : activation.Act
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Equation left right =>
-    step with laws.equation left right as ⟨outcome, after, framed, done⟩
+    step with laws.equation left right rfl as ⟨outcome, after, framed, done⟩
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Domain term =>
-    step with laws.domain term as ⟨outcome, after, framed, done⟩
+    step with laws.domain term rfl as ⟨outcome, after, framed, done⟩
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Subscribe first second =>
@@ -390,7 +390,8 @@ theorem install_framed_spec {S Reader Error : Type} (native : activation.Activat
     activation.install native before target key event ⦃ (outcome, after) =>
       frame before after ∧ WhenOk outcome (fun issued => InstalledAt effects before target key event issued after) ⦄ :=
   install_framed_for_spec native effects frame refl trans before target key event
-    ⟨fun _ => laws.unit before target key, laws.equation before target, laws.domain before target,
+    ⟨fun _ => laws.unit before target key, fun left right _ => laws.equation before target left right,
+      fun term _ => laws.domain before target term,
       fun state edge _ => laws.subscribe state target edge, fun state => laws.joinInput state target⟩
 
 /-- Successful native installation starts exactly the selected primitive

@@ -8,6 +8,8 @@ open Aeneas Aeneas.Std Result rwlog_graph rwlog_agenda
 open RuntimeActivation (Effects FramedSinkAt FramedSinkFor InstalledAt WhenOk)
 open RuntimeConsume (Frame OwnedFields PublishDelta StableFields StorageAt Work)
 open RuntimeProducer (ServiceView)
+open RuntimeQueue (NewTickets)
+open RuntimeSubscription (IsKernelTicket NoKernel)
 open queue (Ticketed)
 open registry (Registration)
 open delivery (Consumer)
@@ -350,11 +352,11 @@ private theorem Readout.install_publications_spec (readout : Readout service pen
           simp only [chosen] at submitted
           obtain ⟨_, _, called, _⟩ := submitted
           exact storage.reduction_publish_delta called
-    · intro left right
+    · intro left right _
       refine WP.spec_mono (WP.spec_and (old.equation before target left right) (readout.equation before target left right)) ?_
       rintro _ ⟨⟨framed, installed⟩, _, _, called, _⟩
       exact ⟨⟨framed, storage.kernel_publish_delta called⟩, installed⟩
-    · intro term
+    · intro term _
       refine WP.spec_mono (WP.spec_and (old.domain before target term) (readout.domain before target term)) ?_
       rintro _ ⟨⟨framed, installed⟩, _, _, called, _⟩
       exact ⟨⟨framed, storage.kernel_publish_delta called⟩, installed⟩
@@ -542,6 +544,177 @@ theorem Readout.activation_publications (readout : Readout service pending first
     (fun state installed => WP.spec_mono (readout.record state target installed)
       (fun _ fields => PublishDelta.stable fields.1.pending))
     (fun state => WP.spec_mono (readout.retire state) (fun _ fields => PublishDelta.stable fields.1.pending))
+  rw [called, WP.spec_ok] at exactOutcome
+  exact exactOutcome.2.2
+
+/-- Direct admission uses the current allocation frontier both as the
+ticket number and as the new kernel job's identity. -/
+theorem KernelAt.tickets {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {job : Job} {enforce : Bool} {outcome : core.result.Result Unit Error}
+    (receipt : KernelAt storage first allocated rows before after target job enforce outcome) :
+    NewTickets (pending before) (pending after)
+      (· = ⟨allocated before, .Kernel target (allocated before) job enforce⟩) := by
+  obtain ⟨_, result, called, _⟩ := receipt
+  have effect := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job enforce (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at effect
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using effect.2.2.1)
+  | Ok done =>
+    cases done
+    exact .append (by simpa only [storage.aligned] using effect.2.2.1.2.1) rfl
+
+private theorem PublishAt.no_kernels {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {row : Row} {outcome : core.result.Result Unit Error}
+    (receipt : PublishAt storage first allocated rows before after target row outcome) :
+    NoKernel (pending before) (pending after) := by
+  obtain ⟨_, result, called, _⟩ := receipt
+  have effect := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+    target row (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at effect
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using effect.2.2.1)
+  | Ok done =>
+    cases done
+    refine .append (by simpa only [storage.aligned] using effect.2.2.1.2.1) ?_
+    rintro ⟨_, _, _, _, impossible⟩
+    cases impossible
+
+private theorem ReduceAt.no_kernels {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {state : State} {outcome : core.result.Result Unit Error}
+    (receipt : ReduceAt storage first allocated rows before after target state outcome) :
+    NoKernel (pending before) (pending after) := by
+  obtain ⟨_, result, called, _⟩ := receipt
+  have effect := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+    target state (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at effect
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using effect.2.2.1)
+  | Ok done =>
+    cases done
+    refine .append (by simpa only [storage.aligned] using effect.2.2.1.2.1) ?_
+    rintro ⟨_, _, _, _, impossible⟩
+    cases impossible
+
+theorem RegistryPort.ofNative_subscribe_no_kernels
+    (native : RuntimeSubscription.Readout service pending first allocated rows storage activation.Demand)
+    (mapError : delivery.DeliveryError → Error) {before after : S} {source : activation.Demand}
+    {consumer : Consumer} {outcome : core.result.Result Registration Error}
+    (received : (RegistryPort.ofNative native mapError).subscribed before after source consumer outcome) :
+    NoKernel (pending before) (pending after) := by
+  rcases received with ⟨rfl, _, _⟩ | ⟨fields, result, called, _⟩
+  · exact .stable rfl
+  · exact native.subscribe_no_kernels fields.known fields.first fields.rows called
+
+theorem RegistryPort.ofNative_probe_no_kernels
+    (native : RuntimeSubscription.Readout service pending first allocated rows storage activation.Demand)
+    (mapError : delivery.DeliveryError → Error) {before after : S} {source : activation.Demand}
+    {target : Usize} {outcome : core.result.Result Registration Error}
+    (received : (RegistryPort.ofNative native mapError).probed before after source target outcome) :
+    NoKernel (pending before) (pending after) := by
+  rcases received with ⟨rfl, _, _⟩ | ⟨fields, result, called, _⟩
+  · exact .stable rfl
+  · exact native.probe_no_kernels fields.known fields.first fields.rows called
+
+def Readout.PrimitiveKernelAt (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (event : activation.Activation)
+    (ticket : Ticketed (Task Job Row State Head)) : Prop :=
+  match event with
+  | .Equation left right => ticket = ⟨allocated before,
+      .Kernel target (allocated before) (readout.equationJob left right) (readout.enforce before target)⟩
+  | .Domain term => ticket = ⟨allocated before,
+      .Kernel target (allocated before) (readout.domainJob term) (readout.enforce before target)⟩
+  | _ => False
+
+private theorem Readout.install_primitive_kernel_tickets
+    (readout : Readout service pending first allocated rows storage registryPort)
+    (subscribeNoKernels : ∀ {before after source consumer outcome},
+      registryPort.subscribed before after source consumer outcome → NoKernel (pending before) (pending after))
+    (before : S) (target : Usize) (key : demand.GroundKey) (event : activation.Activation)
+    (permits : Ticketed (Task Job Row State Head) → Prop)
+    (selected : ∀ ticket, readout.PrimitiveKernelAt before target event ticket → permits ticket) :
+    activation.install readout.host.ActivationSinkInst before target key event ⦃ (outcome, after) =>
+      AdmittedFrame storage first allocated rows before after ∧
+      WhenOk outcome (fun installed => InstalledAt readout.effects before target key event installed after) ∧
+      NewTickets (pending before) (pending after) (fun ticket => IsKernelTicket ticket → permits ticket) ⦄ := by
+  let frame := fun a b => AdmittedFrame storage first allocated rows a b ∧
+    NewTickets (pending a) (pending b) (fun ticket => IsKernelTicket ticket → permits ticket)
+  have old := readout.install_laws
+  have laws : FramedSinkFor readout.host.ActivationSinkInst readout.effects frame before target key event := by
+    constructor
+    · intro _
+      refine WP.spec_mono (WP.spec_and (old.unit before target key) (readout.unit before target key)) ?_
+      rintro ⟨outcome, after⟩ ⟨⟨framed, installed⟩, failure | sent⟩
+      · exact ⟨⟨framed, .stable (congrArg pending failure.1)⟩, installed⟩
+      · obtain ⟨row, _, submitted⟩ := sent
+        have noKernel : NoKernel (pending before) (pending after) := by
+          cases chosen : readout.reductionState row with
+          | none => exact PublishAt.no_kernels (row := row) (by simpa only [chosen] using submitted)
+          | some state => exact ReduceAt.no_kernels (state := state) (by simpa only [chosen] using submitted)
+        exact ⟨⟨framed, noKernel.mono (fun _ no fresh => (no fresh).elim)⟩, installed⟩
+    · intro left right eventAt
+      refine WP.spec_mono (WP.spec_and (old.equation before target left right) (readout.equation before target left right)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      refine ⟨⟨framed, sent.tickets.mono (fun ticket actual _ => selected ticket ?_)⟩, installed⟩
+      rw [eventAt]
+      exact actual
+    · intro term eventAt
+      refine WP.spec_mono (WP.spec_and (old.domain before target term) (readout.domain before target term)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      refine ⟨⟨framed, sent.tickets.mono (fun ticket actual _ => selected ticket ?_)⟩, installed⟩
+      rw [eventAt]
+      exact actual
+    · intro state edge _
+      refine WP.spec_mono (WP.spec_and (old.subscribe state target edge) (readout.subscribe state target edge)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      exact ⟨⟨framed, (subscribeNoKernels sent).mono (fun _ no fresh => (no fresh).elim)⟩, installed⟩
+    · intro state source left
+      refine WP.spec_mono (WP.spec_and (old.joinInput state target source left)
+        (readout.joinInput state target source left)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      exact ⟨⟨framed, (subscribeNoKernels sent).mono (fun _ no fresh => (no fresh).elim)⟩, installed⟩
+  refine WP.spec_mono (RuntimeActivation.install_framed_for_spec readout.host.ActivationSinkInst readout.effects frame
+    (fun state => ⟨admitted_refl state, .stable rfl⟩)
+    (fun first last => ⟨admitted_trans first.1 last.1, first.2.trans last.2⟩)
+    before target key event laws) ?_
+  rintro _ ⟨⟨framed, queued⟩, installed⟩
+  exact ⟨framed, installed, queued⟩
+
+/-- An activation's new kernel ticket carries the job built for the
+actual selected equation or domain event. -/
+def Readout.PrimitiveKernelOrigin (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (resolved : Option Usize) (ticket : Ticketed (Task Job Row State Head)) : Prop :=
+  ∃ demand event, readout.demandOf before target = some demand ∧
+    readout.selected before demand resolved (.Install event) ∧ readout.PrimitiveKernelAt before target event ticket
+
+/-- A native activation admits only the selected primitive kernel ticket,
+including on an error after the admission. -/
+theorem Readout.activation_kernel_tickets (readout : Readout service pending first allocated rows storage registryPort)
+    (subscribeNoKernels : ∀ {before after source consumer outcome},
+      registryPort.subscribed before after source consumer outcome → NoKernel (pending before) (pending after))
+    (probeNoKernels : ∀ {before after source target outcome},
+      registryPort.probed before after source target outcome → NoKernel (pending before) (pending after))
+    {before after : S} {target : Usize} (resolved : Option Usize) {result : core.result.Result Effect Error}
+    (ran : service.dispatched before (match resolved with
+      | none => .Activate target | some instruction => .ResumeActivation target instruction) result after) :
+    NewTickets (pending before) (pending after)
+      (fun ticket => IsKernelTicket ticket → readout.PrimitiveKernelOrigin before target resolved ticket) := by
+  obtain ⟨_, called, _⟩ := readout.dispatched before target resolved result after ran
+  have exactOutcome := readout.service_framed_spec
+    (fun a b => NewTickets (pending a) (pending b)
+      (fun ticket => IsKernelTicket ticket → readout.PrimitiveKernelOrigin before target resolved ticket))
+    (fun _ => NewTickets.stable rfl) NewTickets.trans before target resolved
+    (fun demand event found chosen =>
+      readout.install_primitive_kernel_tickets subscribeNoKernels before target demand.key event
+        (readout.PrimitiveKernelOrigin before target resolved)
+        (fun _ exactTicket => ⟨demand, event, found, chosen, exactTicket⟩))
+    (fun receipt => (probeNoKernels receipt).mono (fun _ no fresh => (no fresh).elim))
+    (fun state installed => WP.spec_mono (readout.record state target installed)
+      (fun _ fields => NewTickets.stable fields.1.pending))
+    (fun state => WP.spec_mono (readout.retire state) (fun _ fields => NewTickets.stable fields.1.pending))
   rw [called, WP.spec_ok] at exactOutcome
   exact exactOutcome.2.2
 

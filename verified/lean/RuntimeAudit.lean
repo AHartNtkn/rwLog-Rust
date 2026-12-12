@@ -141,6 +141,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeKernel.Readout.kernel_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.Readout.kernel_steps
 
+/-- info: 'RwLogVerified.RuntimeKernel.Readout.Continues.after_pause' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.Readout.Continues.after_pause
+
+/-- info: 'RwLogVerified.RuntimeKernel.SolverReadout.pending_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.SolverReadout.pending_exact
+
 /-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted
 
@@ -362,6 +368,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeActivationDispatch.Readout.activation_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.Readout.activation_steps
+
+/-- info: 'RwLogVerified.RuntimeActivationDispatch.Readout.activation_kernel_tickets' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.Readout.activation_kernel_tickets
 
 /-- info: 'RwLogVerified.RuntimeSubscription.Readout.subscribe_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSubscription.Readout.subscribe_steps
