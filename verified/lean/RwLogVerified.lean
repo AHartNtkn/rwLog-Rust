@@ -7,6 +7,7 @@ import RwLogVerified.DirectReference.GuardCursor
 import RwLogVerified.DirectReference.Leaf
 import RwLogVerified.DirectReference.Normalization
 import RwLogVerified.DirectReference.ObserveRound
+import RwLogVerified.DirectReference.UnionRun
 import RwLogVerified.DirectReference.ReadDriver
 import RwLogVerified.DirectReference.ReadExecution
 import RwLogVerified.DirectReference.ReadBank
@@ -146,3 +147,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.Gate.startup_checked_well_formed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.startup_checked_well_formed
+
+/-- info: 'RwLogVerified.DirectReference.advance_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.advance_pinned_round

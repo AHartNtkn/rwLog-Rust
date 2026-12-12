@@ -121,8 +121,8 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
     (root : SourceCertificate.ExprAt tape before.input.root query)
     (represented : RangeAt row before range (normalize P before.depth.val false (sourceRel query)))
     (nextDepthRoom : before.depth.val + 1 ≤ Usize.max) :
-    ∃ after status rows steps,
-      Gate.ReferenceRun before steps rows status after ∧
+    ∃ after status rows,
+      Gate.ReferenceRun before (range.end.val - range.first.val + 2) rows status after ∧
       List.Forall₂ row rows (roundSpans P (sourceRel query) before.depth.val) ∧
       RoundExit P tape row query before after status (roundFinal P (sourceRel query) before.depth.val) := by
   obtain ⟨⟨event, observing⟩, opened, pending, empty, same, started⟩ := Gate.result_witness
@@ -144,7 +144,7 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
   rw [sameProducts] at run exit
   have collected := collect_products represented.exact
   rw [normalize_products, filterProductSpans_eq_roundSpans, allProductSpan_isSome_eq_roundFinal] at collected
-  refine ⟨after, status, _, _, .pending opened run, collected.1, ?_⟩
+  refine ⟨after, status, _, .pending opened run, collected.1, ?_⟩
   rw [← collected.2]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · exact exit.keeps_input.trans sameInput
@@ -163,5 +163,42 @@ theorem observe_pinned_round (P : Program) (tape : source.SourceTape) (row : Usi
       rw [ite_eq_right closed]
       rw [ite_eq_right openProduct, sameDepth] at exited
       exact exited
+
+/-- Once the concrete normalizer has produced the pinned products, the
+public gate can execute that round from its original suspended query.
+The exact native budget includes both normalization and observation. -/
+theorem advance_pinned_round (P : Program) (tape : source.SourceTape) (row : Usize → Span → Prop)
+    {query : SourceCertificate.RawExpr} {before : gate.Query} {normalized : machine.Reference}
+    {normalizeSteps : Nat} {range : machine.Range}
+    (pending : before.status = .Pending)
+    (normalizeRun : Gate.ReferenceRun before.reference normalizeSteps [] .Pending normalized)
+    (phase : normalized.phase = .Normalize) (frames : normalized.frames.val = [])
+    (values : normalized.values.val = [range])
+    (root : SourceCertificate.ExprAt tape normalized.input.root query)
+    (represented : RangeAt row normalized range (normalize P normalized.depth.val false (sourceRel query)))
+    (nextDepthRoom : normalized.depth.val + 1 ≤ Usize.max)
+    (room : before.published.val.length +
+      (normalizeSteps + (range.end.val - range.first.val + 2)) ≤ Usize.max) :
+    ∃ work : Usize, before.advance work false ⦃ output after =>
+      ∃ rows, after.published.val = before.published.val ++ rows ∧ output.status = after.status ∧
+        List.Forall₂ row rows (roundSpans P (sourceRel query) normalized.depth.val) ∧
+        RoundExit P tape row query normalized after.reference after.status
+          (roundFinal P (sourceRel query) normalized.depth.val) ⦄ := by
+  obtain ⟨final, status, rows, observed, reports, exit⟩ :=
+    observe_pinned_round P tape row phase frames values root represented nextDepthRoom
+  let credits := normalizeSteps + (range.end.val - range.first.val + 2)
+  have bound : credits ≤ Usize.max := by dsimp [credits]; omega
+  let work := Usize.ofNatCore credits (by
+    rw [Usize.max, Usize.numBits] at bound
+    omega)
+  have budget : work.val = credits := rfl
+  have roundRun : Gate.ReferenceRun before.reference credits rows status final := by
+    simpa only [List.nil_append, credits] using normalizeRun.append_pending observed
+  refine ⟨work, WP.spec_mono (Gate.advance_executes_native_run before work roundRun pending
+    (by rw [budget]) (by intro _; exact budget.symm) room) ?_⟩
+  rintro ⟨out, after⟩ ⟨outStatus, afterStatus, reference, appended, _⟩
+  exact ⟨rows, appended, outStatus.trans afterStatus.symm, reports, by
+    rw [reference, afterStatus]
+    exact exit⟩
 
 end RwLogVerified.DirectReference
