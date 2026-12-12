@@ -1,5 +1,7 @@
 //! Constraint dispatch over the root shape read by the runtime.
 
+use crate::filter::GuardStep;
+
 /// A unary observation uses a checked column index when its name is declared.
 /// The Boolean in a binary observation records the literal disequality head.
 pub enum GuardHeadObservation {
@@ -36,6 +38,72 @@ pub fn classify(head: GuardHeadObservation) -> GuardRouteDecision {
             }
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub enum GroundCheck {
+    Sort { column: usize, argument: usize },
+    Different { left: usize, right: usize },
+}
+
+#[derive(Clone, Copy)]
+pub enum GuardPhase<Scan> {
+    Head(Scan),
+    Ground(GroundCheck),
+    Ready(GuardStep),
+}
+
+pub enum HeadStep<Scan> {
+    Pending(Scan),
+    Observed(GuardHeadObservation),
+}
+
+pub trait GuardWork<Scan, Error> {
+    fn inspect(&self, scan: Scan) -> Result<HeadStep<Scan>, Error>;
+    fn seed(&mut self, check: GroundCheck) -> Result<(), Error>;
+    fn ground(&mut self, check: GroundCheck) -> Result<Option<GuardStep>, Error>;
+}
+
+/// Advance the current constraint by one inspection or ground traversal frame.
+pub fn step<Scan: Copy, Error, Host: GuardWork<Scan, Error>>(
+    phase: &mut GuardPhase<Scan>,
+    host: &mut Host,
+) -> Result<(), Error> {
+    match *phase {
+        GuardPhase::Head(scan) => {
+            let check = match host.inspect(scan)? {
+                HeadStep::Pending(next) => {
+                    *phase = GuardPhase::Head(next);
+                    return Ok(());
+                }
+                HeadStep::Observed(head) => match classify(head) {
+                    GuardRouteDecision::Residual => {
+                        *phase = GuardPhase::Ready(GuardStep::Residual);
+                        return Ok(());
+                    }
+                    GuardRouteDecision::Refuted => {
+                        *phase = GuardPhase::Ready(GuardStep::Holds(false));
+                        return Ok(());
+                    }
+                    GuardRouteDecision::Sort(column, argument) => {
+                        GroundCheck::Sort { column, argument }
+                    }
+                    GuardRouteDecision::Different(left, right) => {
+                        GroundCheck::Different { left, right }
+                    }
+                },
+            };
+            host.seed(check)?;
+            *phase = GuardPhase::Ground(check);
+        }
+        GuardPhase::Ground(check) => {
+            if let Some(result) = host.ground(check)? {
+                *phase = GuardPhase::Ready(result);
+            }
+        }
+        GuardPhase::Ready(_) => {}
+    }
+    Ok(())
 }
 
 /// Read the accepting bit at a checked ground automaton state.

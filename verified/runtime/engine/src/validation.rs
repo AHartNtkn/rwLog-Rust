@@ -8,7 +8,7 @@ use rwlog_graph::{
 };
 use rwlog_sorts::filter::GuardStep as ConstraintStep;
 use rwlog_sorts::{
-    guard::{self, GuardHeadObservation as Head, GuardRouteDecision as Route},
+    guard::{self, GroundCheck, GuardHeadObservation as Head, GuardPhase, GuardWork, HeadStep},
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
     sort_input::{self, InputError, InputObserver},
@@ -357,7 +357,7 @@ impl PreparedSorts {
 
     pub(crate) fn start_constraint(&self, term: TermId) -> ConstraintJob {
         ConstraintJob {
-            phase: ConstraintPhase::Head(GuardScan::Root(term)),
+            phase: GuardPhase::Head(GuardScan::Root(term)),
             frames: Vec::new(),
         }
     }
@@ -388,19 +388,6 @@ impl PreparedSorts {
 pub(crate) enum ConstraintError {
     Malformed,
     Capacity,
-}
-
-#[derive(Clone, Copy)]
-enum GroundCheck {
-    Sort { column: usize, argument: TermId },
-    Different { left: TermId, right: TermId },
-}
-
-#[derive(Clone, Copy)]
-enum ConstraintPhase {
-    Head(GuardScan),
-    Ground(GroundCheck),
-    Ready(ConstraintStep),
 }
 
 /// Evaluated ground states belong to the immutable arena prefix and the
@@ -449,7 +436,7 @@ impl ground::Transitions for SortMachine<'_> {
 
 /// A charged bottom-up observation of one instantiated constraint.
 pub(crate) struct ConstraintJob {
-    phase: ConstraintPhase,
+    phase: GuardPhase<GuardScan>,
     frames: Vec<ground::GroundFrame>,
 }
 
@@ -464,104 +451,94 @@ impl ConstraintJob {
         work: &mut usize,
     ) -> Result<ConstraintStep, ConstraintError> {
         loop {
-            if let ConstraintPhase::Ready(value) = self.phase {
+            if let GuardPhase::Ready(value) = self.phase {
                 return Ok(value);
             }
             if *work == 0 {
                 return Ok(ConstraintStep::Pending);
             }
             *work -= 1;
-            self.step(sorts, arena, states)?;
+            guard::step(
+                &mut self.phase,
+                &mut ConstraintObserver {
+                    sorts,
+                    arena,
+                    states,
+                    frames: &mut self.frames,
+                },
+            )?;
         }
     }
+}
 
-    fn step(
-        &mut self,
-        sorts: &PreparedSorts,
-        arena: &Arena,
-        states: &mut GroundStates,
-    ) -> Result<(), ConstraintError> {
-        match self.phase {
-            ConstraintPhase::Head(scan) => {
-                let head = guard_head::step(arena.nodes(), arena.symbol_count(), scan);
-                let observed = match head {
-                    GuardShape::Pending(next) => {
-                        self.phase = ConstraintPhase::Head(next);
-                        return Ok(());
-                    }
-                    GuardShape::Open => Head::Open,
-                    GuardShape::Atom(_) => Head::Atom,
-                    GuardShape::Unary(symbol, argument) => match sorts.sort_column(symbol) {
-                        Some(index) if sorts.empty[index] => Head::EmptyUnary(argument),
-                        column => Head::Unary(column, argument),
-                    },
-                    GuardShape::Binary(symbol, left, right) => {
-                        Head::Binary(sorts.disequality == Some(symbol), left, right)
-                    }
-                    GuardShape::OverApplied => Head::OverApplied,
-                    GuardShape::Invalid => return Err(ConstraintError::Malformed),
-                };
-                self.follow(guard::classify(observed))?;
+struct ConstraintObserver<'a> {
+    sorts: &'a PreparedSorts,
+    arena: &'a Arena,
+    states: &'a mut GroundStates,
+    frames: &'a mut Vec<ground::GroundFrame>,
+}
+
+impl GuardWork<GuardScan, ConstraintError> for ConstraintObserver<'_> {
+    fn inspect(&self, scan: GuardScan) -> Result<HeadStep<GuardScan>, ConstraintError> {
+        let head = guard_head::step(self.arena.nodes(), self.arena.symbol_count(), scan);
+        let observed = match head {
+            GuardShape::Pending(next) => return Ok(HeadStep::Pending(next)),
+            GuardShape::Open => Head::Open,
+            GuardShape::Atom(_) => Head::Atom,
+            GuardShape::Unary(symbol, argument) => match self.sorts.sort_column(symbol) {
+                Some(index) if self.sorts.empty[index] => Head::EmptyUnary(argument),
+                column => Head::Unary(column, argument),
+            },
+            GuardShape::Binary(symbol, left, right) => {
+                Head::Binary(self.sorts.disequality == Some(symbol), left, right)
             }
-            ConstraintPhase::Ground(check) => {
-                self.ground_step(sorts, arena, states, check)?;
-            }
-            ConstraintPhase::Ready(_) => {}
-        }
-        Ok(())
+            GuardShape::OverApplied => Head::OverApplied,
+            GuardShape::Invalid => return Err(ConstraintError::Malformed),
+        };
+        Ok(HeadStep::Observed(observed))
     }
 
-    fn follow(&mut self, route: Route) -> Result<(), ConstraintError> {
-        self.phase = match route {
-            Route::Residual => ConstraintPhase::Ready(ConstraintStep::Residual),
-            Route::Refuted => ConstraintPhase::Ready(ConstraintStep::Holds(false)),
-            Route::Sort(column, argument) => {
+    fn seed(&mut self, check: GroundCheck) -> Result<(), ConstraintError> {
+        match check {
+            GroundCheck::Sort { argument, .. } => {
                 self.frames
                     .try_reserve(1)
                     .map_err(|_| ConstraintError::Capacity)?;
                 self.frames.push(ground::GroundFrame::Visit(argument));
-                ConstraintPhase::Ground(GroundCheck::Sort { column, argument })
             }
-            Route::Different(left, right) => {
+            GroundCheck::Different { left, right } => {
                 self.frames
                     .try_reserve(2)
                     .map_err(|_| ConstraintError::Capacity)?;
                 self.frames.push(ground::GroundFrame::Visit(right));
                 self.frames.push(ground::GroundFrame::Visit(left));
-                ConstraintPhase::Ground(GroundCheck::Different { left, right })
             }
-        };
+        }
         Ok(())
     }
 
-    fn ground_step(
-        &mut self,
-        sorts: &PreparedSorts,
-        arena: &Arena,
-        states: &mut GroundStates,
-        check: GroundCheck,
-    ) -> Result<(), ConstraintError> {
-        let machine = SortMachine { sorts, arena };
-        match ground::step(arena.nodes(), &machine, states, &mut self.frames) {
-            ground::GroundProgress::Pending => {}
-            ground::GroundProgress::Open => {
-                self.phase = ConstraintPhase::Ready(ConstraintStep::Residual);
-            }
+    fn ground(&mut self, check: GroundCheck) -> Result<Option<ConstraintStep>, ConstraintError> {
+        let machine = SortMachine {
+            sorts: self.sorts,
+            arena: self.arena,
+        };
+        match ground::step(self.arena.nodes(), &machine, self.states, self.frames) {
+            ground::GroundProgress::Pending => Ok(None),
+            ground::GroundProgress::Open => Ok(Some(ConstraintStep::Residual)),
             ground::GroundProgress::Done => {
                 let holds = match check {
                     GroundCheck::Sort { column, argument } => {
-                        let state = ground::Storage::find(states, argument)
+                        let state = ground::Storage::find(self.states, argument)
                             .ok_or(ConstraintError::Malformed)?;
-                        guard::ground_sort(&sorts.members[column], state)
+                        guard::ground_sort(&self.sorts.members[column], state)
                     }
                     GroundCheck::Different { left, right } => guard::ground_different(left, right),
                 };
-                self.phase = ConstraintPhase::Ready(ConstraintStep::Holds(holds));
+                Ok(Some(ConstraintStep::Holds(holds)))
             }
-            ground::GroundProgress::Invalid => return Err(ConstraintError::Malformed),
-            ground::GroundProgress::Capacity => return Err(ConstraintError::Capacity),
+            ground::GroundProgress::Invalid => Err(ConstraintError::Malformed),
+            ground::GroundProgress::Capacity => Err(ConstraintError::Capacity),
         }
-        Ok(())
     }
 }
 

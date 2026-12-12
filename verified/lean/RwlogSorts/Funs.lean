@@ -145,7 +145,7 @@ def grouping.record
               groups1, by_slot)
 
 /-- [rwlog_sorts::guard::classify]:
-    Source: 'sorts/src/guard.rs', lines 21:0-39:1
+    Source: 'sorts/src/guard.rs', lines 23:0-41:1
     Visibility: public -/
 def guard.classify
   (head : guard.GuardHeadObservation) : Result guard.GuardRouteDecision := do
@@ -168,8 +168,82 @@ def guard.classify
   | guard.GuardHeadObservation.OverApplied =>
     ok guard.GuardRouteDecision.Refuted
 
+/-- [rwlog_sorts::guard::step]:
+    Source: 'sorts/src/guard.rs', lines 68:0-107:1
+    Visibility: public -/
+def guard.step
+  {Scan : Type _} {Error : Type _} {Host : Type _} (coremarkerCopyInst :
+  core.marker.Copy Scan) (GuardWorkInst : guard.GuardWork Host Scan Error)
+  (phase : guard.GuardPhase Scan) (host : Host) :
+  Result ((core.result.Result Unit Error) × (guard.GuardPhase Scan) × Host)
+  := do
+  match phase with
+  | guard.GuardPhase.Head scan =>
+    let r ← GuardWorkInst.inspect host scan
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | guard.HeadStep.Pending next =>
+        ok (core.result.Result.Ok (), guard.GuardPhase.Head next, host)
+      | guard.HeadStep.Observed head =>
+        let grd ← guard.classify head
+        match grd with
+        | guard.GuardRouteDecision.Residual =>
+          ok (core.result.Result.Ok (), guard.GuardPhase.Ready
+            filter.GuardStep.Residual, host)
+        | guard.GuardRouteDecision.Refuted =>
+          ok (core.result.Result.Ok (), guard.GuardPhase.Ready
+            (filter.GuardStep.Holds false), host)
+        | guard.GuardRouteDecision.Sort column argument =>
+          let (r1, host1) ←
+            GuardWorkInst.seed host (guard.GroundCheck.Sort column argument)
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (), guard.GuardPhase.Ground
+              (guard.GroundCheck.Sort column argument), host1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, phase, host1)
+        | guard.GuardRouteDecision.Different left right =>
+          let (r1, host1) ←
+            GuardWorkInst.seed host (guard.GroundCheck.Different left right)
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (), guard.GuardPhase.Ground
+              (guard.GroundCheck.Different left right), host1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame Error) residual
+            ok (r2, phase, host1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      ok (r1, phase, host)
+  | guard.GuardPhase.Ground check =>
+    let (r, host1) ← GuardWorkInst.ground host check
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      match val with
+      | none => ok (core.result.Result.Ok (), phase, host1)
+      | some result =>
+        ok (core.result.Result.Ok (), guard.GuardPhase.Ready result, host1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      ok (r1, phase, host1)
+  | guard.GuardPhase.Ready _ => ok (core.result.Result.Ok (), phase, host)
+
 /-- [rwlog_sorts::guard::ground_sort]:
-    Source: 'sorts/src/guard.rs', lines 42:0-44:1
+    Source: 'sorts/src/guard.rs', lines 110:0-112:1
     Visibility: public -/
 def guard.ground_sort
   (column : Slice Bool) (state : Std.Usize) : Result Bool := do
@@ -187,7 +261,7 @@ def tree_automata.application_state
   Slice.index_usize rows i1
 
 /-- [rwlog_sorts::guard::ground_application]:
-    Source: 'sorts/src/guard.rs', lines 47:0-49:1
+    Source: 'sorts/src/guard.rs', lines 115:0-117:1
     Visibility: public -/
 def guard.ground_application
   (table : Slice Std.Usize) (width : Std.Usize) (left : Std.Usize)
@@ -197,7 +271,7 @@ def guard.ground_application
   tree_automata.application_state table width left right
 
 /-- [rwlog_sorts::guard::column_empty]: loop body 0:
-    Source: 'sorts/src/guard.rs', lines 54:4-61:1
+    Source: 'sorts/src/guard.rs', lines 122:4-129:1
     Visibility: public -/
 @[rust_loop_body]
 def guard.column_empty_loop.body
@@ -215,7 +289,7 @@ def guard.column_empty_loop.body
   else ok (done true)
 
 /-- [rwlog_sorts::guard::column_empty]: loop 0:
-    Source: 'sorts/src/guard.rs', lines 54:4-61:1
+    Source: 'sorts/src/guard.rs', lines 122:4-129:1
     Visibility: public -/
 @[rust_loop]
 def guard.column_empty_loop
@@ -225,21 +299,21 @@ def guard.column_empty_loop
     state
 
 /-- [rwlog_sorts::guard::column_empty]:
-    Source: 'sorts/src/guard.rs', lines 52:0-61:1
+    Source: 'sorts/src/guard.rs', lines 120:0-129:1
     Visibility: public -/
 @[reducible]
 def guard.column_empty (column : Slice Bool) : Result Bool := do
   guard.column_empty_loop column 0#usize
 
 /-- [rwlog_sorts::guard::ground_different]:
-    Source: 'sorts/src/guard.rs', lines 64:0-66:1
+    Source: 'sorts/src/guard.rs', lines 132:0-134:1
     Visibility: public -/
 def guard.ground_different
   (left : Std.Usize) (right : Std.Usize) : Result Bool := do
   ok (left != right)
 
 /-- [rwlog_sorts::guard::hidden_group_step]:
-    Source: 'sorts/src/guard.rs', lines 77:0-108:1
+    Source: 'sorts/src/guard.rs', lines 145:0-176:1
     Visibility: public -/
 def guard.hidden_group_step
   (members : Slice (alloc.vec.Vec Bool)) (columns : Slice Std.Usize)

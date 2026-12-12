@@ -3,6 +3,7 @@ import RwLogVerified.RuntimeValidation
 import RwLogVerified.Runtime.Term.Ground
 import RwLogVerified.Runtime.Term.Model
 import RwLogVerified.ArenaCanonical
+import Mathlib.Order.Prod.Lex.Basic
 
 /-!
 # Native constraint decisions
@@ -18,6 +19,87 @@ open rwlog_sorts RwLogVerified.Runtime.Sorts
 namespace RwLogVerified.Runtime.Guard
 
 open RuntimeValidation
+
+/-- A head scan can start a ground check. Ground checks consume frames
+until they finish. -/
+def remainingWork {Host Scan : Type} (scanWork : Scan → Nat) (groundWork : Host → Nat)
+    (phase : guard.GuardPhase Scan) (host : Host) : Nat ×ₗ Nat :=
+  match phase with
+  | .Head scan => toLex (2, scanWork scan)
+  | .Ground _ => toLex (1, groundWork host)
+  | .Ready _ => toLex (0, 0)
+
+private theorem classify_total (head : guard.GuardHeadObservation) :
+    guard.classify head ⦃ _ => True ⦄ := by
+  cases head with
+  | Unary column argument => cases column <;> simp [guard.classify, WP.spec_ok]
+  | Binary different left right =>
+    cases different
+    · exact (WP.spec_ok _).mpr trivial
+    · simp only [guard.classify, ↓reduceIte]
+      split <;> exact (WP.spec_ok _).mpr trivial
+  | _ => simp [guard.classify, WP.spec_ok]
+
+theorem step_work_decreases {Host Scan Error : Type} (copy : core.marker.Copy Scan)
+    (host : guard.GuardWork Host Scan Error) (scanWork : Scan → Nat) (groundWork : Host → Nat)
+    (state : Host) (phase : guard.GuardPhase Scan)
+    (inspect : ∀ scan, phase = .Head scan →
+      host.inspect state scan ⦃ out =>
+        match out with
+        | .Ok (.Pending next) => scanWork next < scanWork scan
+        | _ => True ⦄)
+    (seed : ∀ check, host.seed state check ⦃ _ => True ⦄)
+    (ground : ∀ check, phase = .Ground check →
+      host.ground state check ⦃ (out, after) =>
+        out = .Ok none → groundWork after < groundWork state ⦄) :
+    guard.step copy host phase state ⦃ (result, next, after) =>
+      match result with
+      | .Err _ => next = phase
+      | .Ok _ => (∃ verdict, phase = .Ready verdict ∧ next = phase) ∨
+          remainingWork scanWork groundWork next after < remainingWork scanWork groundWork phase state ⦄ := by
+  cases phase with
+  | Head scan =>
+    unfold guard.step
+    refine WP.spec_bind (inspect scan rfl) ?_
+    intro event observed
+    cases event with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok event =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+      cases event with
+      | Pending next =>
+        exact (WP.spec_ok _).mpr (.inr (Prod.Lex.lt_iff.mpr (.inr ⟨rfl, observed⟩)))
+      | Observed head =>
+        refine WP.spec_bind (classify_total head) ?_
+        intro route _
+        cases route with
+        | Residual | Refuted =>
+          simp [WP.spec_ok, remainingWork, Prod.Lex.lt_iff]
+        | «Sort» column argument | Different column argument =>
+          refine WP.spec_bind (seed _) ?_
+          rintro ⟨result, after⟩ _
+          cases result with
+          | Err error =>
+            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+          | Ok _ =>
+            simp [WP.spec_ok, remainingWork, Prod.Lex.lt_iff]
+  | Ground check =>
+    unfold guard.step
+    refine WP.spec_bind (ground check rfl) ?_
+    rintro ⟨event, after⟩ progressed
+    cases event with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
+    | Ok outcome =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch]
+      cases outcome with
+      | none =>
+        simp [WP.spec_ok, remainingWork, Prod.Lex.lt_iff, progressed rfl]
+      | some ready => simp [WP.spec_ok, remainingWork, Prod.Lex.lt_iff]
+  | Ready ready => exact (WP.spec_ok _).mpr (.inl ⟨ready, rfl, rfl⟩)
 
 /-- Evidence for the root inspection before the native classifier is called. -/
 inductive HeadAt (source : Sorts) (termAt : Usize → Pat) (nameAt : Usize → Name) :

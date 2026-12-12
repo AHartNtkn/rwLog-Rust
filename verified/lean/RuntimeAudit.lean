@@ -21,6 +21,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLocalDrain.accounted_work_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.accounted_work_drains
 
+/-- info: 'RwLogVerified.RuntimeLocalDrain.last_owned_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.last_owned_dispatch
+
+/-- info: 'RwLogVerified.Runtime.Guard.step_work_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Guard.step_work_decreases
+
 /-- info: 'RwLogVerified.Runtime.Term.resolve_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Term.resolve_spec
 

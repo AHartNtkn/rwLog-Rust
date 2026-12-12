@@ -129,4 +129,44 @@ theorem accounted_work_drains {Work Rank : Type} [Preorder Rank] [WellFoundedLT 
   apply (RuntimeProducer.zero_owed owner target _).mpr
   simpa using empty
 
+/-- The first zero count after a nonzero one follows service of a ticket
+owned by the target. The producer service therefore checks closure on
+that same dispatch. -/
+theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (target : Usize)
+    (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
+    (fifo : Continues pending offered) (rowWork : Nat → Usize)
+    (accounted : ∀ tick,
+      (rowWork tick).val = RuntimeProducer.Owed owner target (pending tick) none)
+    {start : Nat} (busy : (rowWork start).val ≠ 0)
+    (settles : ∃ drained, start ≤ drained ∧ (rowWork drained).val = 0) :
+    ∃ tick job, start ≤ tick ∧ offered tick = some job ∧ owner job.work = some target ∧
+      (rowWork (tick + 1)).val = 0 := by
+  classical
+  have reachable : ∃ offset, (rowWork (start + offset)).val = 0 := by
+    obtain ⟨drained, afterStart, empty⟩ := settles
+    exact ⟨drained - start, by rwa [Nat.add_sub_cancel' afterStart]⟩
+  have first := Nat.find_spec reachable
+  cases selected : Nat.find reachable with
+  | zero => exact (busy (by simpa [selected] using first)).elim
+  | succ offset =>
+    let tick := start + offset
+    have before : (rowWork tick).val ≠ 0 := Nat.find_min reachable (by omega)
+    have after : (rowWork (tick + 1)).val = 0 := by simpa [selected, tick, Nat.add_assoc] using first
+    have quiet := (RuntimeProducer.zero_owed owner target (pending (tick + 1))).mp
+      ((accounted (tick + 1)).symm.trans after)
+    cases waiting : pending tick with
+    | nil => exact (before (by simp [accounted, waiting, RuntimeProducer.Owed, RuntimeProducer.queuedFor])).elim
+    | cons job rest =>
+      obtain ⟨served, suffix, added, prior, next⟩ := fifo tick job rest waiting
+      have same := (List.cons.inj (prior.symm.trans waiting)).2
+      subst suffix
+      refine ⟨tick, job, by omega, served, ?_, after⟩
+      by_contra foreign
+      apply before
+      rw [accounted, waiting, RuntimeProducer.zero_owed]
+      intro entry member
+      rcases List.mem_cons.mp member with rfl | later
+      · exact foreign
+      · exact quiet entry (next.symm ▸ List.mem_append_left added later)
+
 end RwLogVerified.RuntimeLocalDrain

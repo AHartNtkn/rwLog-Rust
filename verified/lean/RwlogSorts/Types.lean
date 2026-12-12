@@ -80,7 +80,7 @@ structure grouping.GroupIndex (Self : Type _) where
   insert : Self → Std.Usize → Std.Usize → Result Self
 
 /-- [rwlog_sorts::guard::GuardHeadObservation]
-    Source: 'sorts/src/guard.rs', lines 5:0-12:1
+    Source: 'sorts/src/guard.rs', lines 7:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive guard.GuardHeadObservation where
@@ -92,7 +92,7 @@ inductive guard.GuardHeadObservation where
 | OverApplied : guard.GuardHeadObservation
 
 /-- [rwlog_sorts::guard::GuardRouteDecision]
-    Source: 'sorts/src/guard.rs', lines 14:0-19:1
+    Source: 'sorts/src/guard.rs', lines 16:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive guard.GuardRouteDecision where
@@ -101,8 +101,45 @@ inductive guard.GuardRouteDecision where
 | «Sort» : Std.Usize → Std.Usize → guard.GuardRouteDecision
 | Different : Std.Usize → Std.Usize → guard.GuardRouteDecision
 
+/-- [rwlog_sorts::guard::GroundCheck]
+    Source: 'sorts/src/guard.rs', lines 44:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard.GroundCheck where
+| «Sort» : Std.Usize → Std.Usize → guard.GroundCheck
+| Different : Std.Usize → Std.Usize → guard.GroundCheck
+
+/-- [rwlog_sorts::guard::GuardPhase]
+    Source: 'sorts/src/guard.rs', lines 50:0-54:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard.GuardPhase (Scan : Type _) where
+| Head : Scan → guard.GuardPhase Scan
+| Ground : guard.GroundCheck → guard.GuardPhase Scan
+| Ready : filter.GuardStep → guard.GuardPhase Scan
+
+/-- [rwlog_sorts::guard::HeadStep]
+    Source: 'sorts/src/guard.rs', lines 56:0-59:1
+    Visibility: public -/
+@[discriminant isize]
+inductive guard.HeadStep (Scan : Type _) where
+| Pending : Scan → guard.HeadStep Scan
+| Observed : guard.GuardHeadObservation → guard.HeadStep Scan
+
+/-- Trait declaration: [rwlog_sorts::guard::GuardWork]
+    Source: 'sorts/src/guard.rs', lines 61:0-65:1
+    Visibility: public -/
+structure guard.GuardWork (Self : Type _) (Scan : Type _) (Error : Type _)
+  where
+  inspect : Self → Scan → Result (core.result.Result (guard.HeadStep Scan)
+    Error)
+  seed : Self → guard.GroundCheck → Result ((core.result.Result Unit Error)
+    × Self)
+  ground : Self → guard.GroundCheck → Result ((core.result.Result (Option
+    filter.GuardStep) Error) × Self)
+
 /-- [rwlog_sorts::guard::HiddenGroupStep]
-    Source: 'sorts/src/guard.rs', lines 69:0-74:1
+    Source: 'sorts/src/guard.rs', lines 137:0-142:1
     Visibility: public -/
 @[discriminant isize]
 inductive guard.HiddenGroupStep where
