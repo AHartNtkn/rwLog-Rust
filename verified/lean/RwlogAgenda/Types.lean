@@ -452,8 +452,44 @@ structure delivery.Committed where
   updated : Outstanding
   publication : delivery.Publication
 
+/-- [rwlog_agenda::producer::Work]
+    Source: 'agenda/src/producer.rs', lines 10:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
+  (Key : Type _) where
+| Activate : Std.Usize → producer.Work Job Publish Reduce Key
+| ResumeActivation :
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Kernel :
+  Std.Usize →
+  Std.U64 →
+  Job →
+  Bool →
+  producer.Work Job Publish Reduce Key
+| Publish : Std.Usize → Publish → producer.Work Job Publish Reduce Key
+| Reduce : Std.Usize → Reduce → producer.Work Job Publish Reduce Key
+| Join : candidates.JoinWork Key → producer.Work Job Publish Reduce Key
+| Wake :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Consume : Std.Usize → Std.Usize → producer.Work Job Publish Reduce Key
+| CloseReaders :
+  Std.Usize →
+  Std.Usize →
+  Std.Usize →
+  producer.Work Job Publish Reduce Key
+| Closure : producer.Work Job Publish Reduce Key
+| CheckClose : Std.Usize → producer.Work Job Publish Reduce Key
+| BuildCompletion : producer.Work Job Publish Reduce Key
+| CopyCompletion : Std.Usize → producer.Work Job Publish Reduce Key
+
 /-- [rwlog_agenda::producer::Producer]
-    Source: 'agenda/src/producer.rs', lines 6:0-10:1
+    Source: 'agenda/src/producer.rs', lines 105:0-109:1
     Visibility: public -/
 structure producer.Producer where
   closed : Bool
@@ -461,7 +497,7 @@ structure producer.Producer where
   mark : Std.U64
 
 /-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 13:0-16:1
+    Source: 'agenda/src/producer.rs', lines 112:0-115:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.ProducerError where
@@ -469,11 +505,10 @@ inductive producer.ProducerError where
 | Capacity : producer.ProducerError
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 61:0-66:1
+    Source: 'agenda/src/producer.rs', lines 160:0-164:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Work : Type _) (Effect : Type _)
   (Error : Type _) where
-  owner : Work → Result (Option Std.Usize)
   dispatch : Self → Work → Result ((core.result.Result Effect Error) ×
     Self)
   producer_mut : Self → Std.Usize → Result ((Option producer.Producer) ×

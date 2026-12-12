@@ -1,7 +1,106 @@
 //! Account for work that can add rows before a table is allowed to close.
 
+use crate::candidates::JoinWork;
 use crate::completion::{note_row_work, ComponentProbe};
+use crate::delivery::DeliveryWork;
 use crate::queue::{schedule, Fifo, Ticketed};
+use crate::registry::ActivateWork;
+
+/// Tickets share one scheduler and carry the state needed for the next dispatch.
+pub enum Work<Job, Publish, Reduce, Key> {
+    Activate {
+        node: usize,
+    },
+    ResumeActivation {
+        node: usize,
+        instruction: usize,
+    },
+    Kernel {
+        node: usize,
+        id: u64,
+        state: Job,
+        enforce_key: bool,
+    },
+    Publish {
+        node: usize,
+        state: Publish,
+    },
+    Reduce {
+        node: usize,
+        state: Reduce,
+    },
+    Join(JoinWork<Key>),
+    Wake {
+        source: usize,
+        next: usize,
+        limit: usize,
+    },
+    Consume {
+        source: usize,
+        reader: usize,
+    },
+    CloseReaders {
+        source: usize,
+        next: usize,
+        limit: usize,
+    },
+    Closure,
+    CheckClose {
+        node: usize,
+    },
+    BuildCompletion,
+    CopyCompletion {
+        node: usize,
+    },
+}
+
+impl<Job, Publish, Reduce, Key> Work<Job, Publish, Reduce, Key> {
+    pub fn owner(&self) -> Option<usize> {
+        match self {
+            Self::Activate { node }
+            | Self::ResumeActivation { node, .. }
+            | Self::Kernel { node, .. }
+            | Self::Publish { node, .. }
+            | Self::Reduce { node, .. }
+            | Self::CopyCompletion { node } => Some(*node),
+            Self::Join(join) => Some(join.arrival.target),
+            Self::Wake { .. }
+            | Self::Consume { .. }
+            | Self::CloseReaders { .. }
+            | Self::Closure
+            | Self::CheckClose { .. }
+            | Self::BuildCompletion => None,
+        }
+    }
+}
+
+impl<Job, Publish, Reduce, Key> ActivateWork for Work<Job, Publish, Reduce, Key> {
+    fn activate(node: usize) -> Self {
+        Self::Activate { node }
+    }
+}
+
+impl<Job, Publish, Reduce, Key> DeliveryWork for Work<Job, Publish, Reduce, Key> {
+    fn consume(source: usize, reader: usize) -> Self {
+        Self::Consume { source, reader }
+    }
+
+    fn wake(source: usize, next: usize, limit: usize) -> Self {
+        Self::Wake {
+            source,
+            next,
+            limit,
+        }
+    }
+
+    fn close_readers(source: usize, next: usize, limit: usize) -> Self {
+        Self::CloseReaders {
+            source,
+            next,
+            limit,
+        }
+    }
+}
 
 pub struct Producer {
     pub closed: bool,
@@ -59,7 +158,6 @@ pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
 }
 
 pub trait Service<Work, Effect, Error> {
-    fn owner(work: &Work) -> Option<usize>;
     fn dispatch(&mut self, work: Work) -> Result<Effect, Error>;
     fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer>;
     fn check_close(&mut self, producer: usize) -> Result<(), Error>;
@@ -67,12 +165,15 @@ pub trait Service<Work, Effect, Error> {
 
 /// A dispatched producer keeps its charge until its handler has installed
 /// all successors. The closure check sees the retired charge.
-pub fn service<Host: Service<Work, Effect, Error>, Work, Effect, Error>(
+pub fn service<Job, Publish, Reduce, Key, Host, Effect, Error>(
     host: &mut Host,
-    work: Work,
+    work: Work<Job, Publish, Reduce, Key>,
     invalid: Error,
-) -> Result<Effect, Error> {
-    let owner = Host::owner(&work);
+) -> Result<Effect, Error>
+where
+    Host: Service<Work<Job, Publish, Reduce, Key>, Effect, Error>,
+{
+    let owner = work.owner();
     let effect = host.dispatch(work)?;
     if let Some(owner) = owner {
         let Some(cell) = host.producer_mut(owner) else {

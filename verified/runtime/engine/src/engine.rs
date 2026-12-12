@@ -15,13 +15,13 @@ use rwlog_agenda::completion::{
 };
 use rwlog_agenda::delivery::{
     close_notice, consume_active, consume_payload, register_active, seal_active, service_wake,
-    Arrival, Consumer, Delivered, DeliveryError, DeliveryWork, Publication as Published, Reader,
-    RegisteredRead, RelaySink,
+    Arrival, Consumer, Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead,
+    RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
-use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
+use rwlog_agenda::registry::{demand_active, TableEntry};
 use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
@@ -123,6 +123,7 @@ struct CompletionSearch {
 
 /// Exact parameters of a popped agenda entry. A publication entry retains
 /// the same immutable candidate as the actual dispatch.
+#[cfg(test)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum TaskTag {
     Activate {
@@ -132,19 +133,16 @@ pub(crate) enum TaskTag {
         node: usize,
         instruction: usize,
     },
-    #[cfg(test)]
     Publish {
         node: usize,
         publication: u64,
         row: Arc<Answer>,
         phase: PublishPhase,
     },
-    #[cfg(test)]
     Kernel {
         node: usize,
         job: u64,
     },
-    #[cfg(test)]
     Reduce {
         node: usize,
         job: u64,
@@ -171,7 +169,6 @@ pub(crate) enum TaskTag {
     CopyCompletion {
         node: usize,
     },
-    #[cfg(test)]
     Join {
         target: usize,
         arrived: RowId,
@@ -276,7 +273,6 @@ impl TableEntry<Demand> for Table {
 }
 
 struct Publication {
-    node: usize,
     #[cfg(test)]
     id: u64,
     row: Arc<Answer>,
@@ -285,100 +281,64 @@ struct Publication {
 }
 
 struct Reduction {
-    node: usize,
     #[cfg(test)]
     id: u64,
     state: RowReduction,
 }
 
-enum Work {
-    Agenda(TaskTag),
-    Publish(Publication),
-    Kernel {
-        node: usize,
-        id: u64,
-        state: AnswerJob,
-        enforce_key: bool,
-    },
-    Reduce(Reduction),
-    Join(JoinWork<JoinHead>),
-}
-
-impl Work {
-    fn producer(&self) -> Option<usize> {
-        match self {
-            Self::Agenda(
-                TaskTag::Activate { node }
-                | TaskTag::ResumeActivation { node, .. }
-                | TaskTag::CopyCompletion { node },
-            )
-            | Self::Kernel { node, .. } => Some(*node),
-            Self::Publish(publication) => Some(publication.node),
-            Self::Reduce(reduction) => Some(reduction.node),
-            Self::Join(join) => Some(join.arrival.target),
-            Self::Agenda(_) => None,
-        }
-    }
-}
-
-impl ActivateWork for Work {
-    fn activate(table: usize) -> Self {
-        Self::Agenda(TaskTag::Activate { node: table })
-    }
-}
-
-impl DeliveryWork for Work {
-    fn consume(source: usize, reader: usize) -> Self {
-        Self::Agenda(TaskTag::Consume { source, reader })
-    }
-
-    fn wake(source: usize, next: usize, limit: usize) -> Self {
-        Self::Agenda(TaskTag::Wake {
-            source,
-            next,
-            limit,
-        })
-    }
-
-    fn close_readers(source: usize, next: usize, limit: usize) -> Self {
-        Self::Agenda(TaskTag::CloseReaders {
-            source,
-            next,
-            limit,
-        })
-    }
-}
+type Work = producer::Work<AnswerJob, Publication, Reduction, JoinHead>;
 
 #[cfg(test)]
-impl Work {
-    fn tag(&self) -> TaskTag {
-        match self {
-            Self::Agenda(tag) => tag.clone(),
-            Self::Publish(publication) => TaskTag::Publish {
-                node: publication.node,
-                publication: publication.id,
-                row: Arc::clone(&publication.row),
-                phase: publication.phase,
-            },
-            Self::Kernel { node, id, .. } => TaskTag::Kernel {
-                node: *node,
-                job: *id,
-            },
-            Self::Reduce(reduction) => TaskTag::Reduce {
-                node: reduction.node,
-                job: reduction.id,
-            },
-            Self::Join(work) => TaskTag::Join {
-                target: work.arrival.target,
-                arrived: RowId {
-                    node: work.arrival.source,
-                    index: work.arrival.row,
-                },
-                arrived_left: work.arrival.left,
-                candidates: work.frozen.count,
-                opposite_limit: work.opposite_limit,
-            },
+fn task_tag(work: &Work) -> TaskTag {
+    match *work {
+        Work::Activate { node } => TaskTag::Activate { node },
+        Work::ResumeActivation { node, instruction } => {
+            TaskTag::ResumeActivation { node, instruction }
         }
+        Work::Kernel { node, id, .. } => TaskTag::Kernel { node, job: id },
+        Work::Publish { node, ref state } => TaskTag::Publish {
+            node,
+            publication: state.id,
+            row: Arc::clone(&state.row),
+            phase: state.phase,
+        },
+        Work::Reduce { node, ref state } => TaskTag::Reduce {
+            node,
+            job: state.id,
+        },
+        Work::Join(ref join) => TaskTag::Join {
+            target: join.arrival.target,
+            arrived: RowId {
+                node: join.arrival.source,
+                index: join.arrival.row,
+            },
+            arrived_left: join.arrival.left,
+            candidates: join.frozen.count,
+            opposite_limit: join.opposite_limit,
+        },
+        Work::Wake {
+            source,
+            next,
+            limit,
+        } => TaskTag::Wake {
+            source,
+            next,
+            limit,
+        },
+        Work::Consume { source, reader } => TaskTag::Consume { source, reader },
+        Work::CloseReaders {
+            source,
+            next,
+            limit,
+        } => TaskTag::CloseReaders {
+            source,
+            next,
+            limit,
+        },
+        Work::Closure => TaskTag::Closure,
+        Work::CheckClose { node } => TaskTag::CheckClose { node },
+        Work::BuildCompletion => TaskTag::BuildCompletion,
+        Work::CopyCompletion { node } => TaskTag::CopyCompletion { node },
     }
 }
 
@@ -446,10 +406,6 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
 }
 
 impl producer::Service<Work, StepEffect, EngineError> for Engine {
-    fn owner(work: &Work) -> Option<usize> {
-        work.producer()
-    }
-
     fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
         Engine::dispatch(self, work)
     }
@@ -765,7 +721,7 @@ impl RelaySink<Arc<Answer>, EngineError> for Engine {
     }
 
     fn resume_reader(&mut self, source: usize, reader: usize) -> Result<(), EngineError> {
-        self.enqueue(TaskTag::Consume { source, reader })
+        self.push(Work::Consume { source, reader })
     }
 
     fn check_target(&mut self, target: usize) -> Result<(), EngineError> {
@@ -817,7 +773,7 @@ impl TableClosure<EngineError> for Engine {
     }
 
     fn resume_activation(&mut self, table: usize, instruction: usize) -> Result<(), EngineError> {
-        self.enqueue(TaskTag::ResumeActivation {
+        self.push(Work::ResumeActivation {
             node: table,
             instruction,
         })?;
@@ -844,7 +800,7 @@ impl TableClosure<EngineError> for Engine {
                 .try_reserve(1)
                 .map_err(|_| EngineError::Capacity)?;
             if !self.closure_scheduled {
-                self.enqueue(TaskTag::Closure)?;
+                self.push(Work::Closure)?;
                 self.closure_scheduled = true;
             }
             self.closure_waiting.push_back(table);
@@ -884,11 +840,11 @@ impl RootCompletion<EngineError> for Engine {
     }
 
     fn schedule_build(&mut self) -> Result<(), EngineError> {
-        self.enqueue(TaskTag::BuildCompletion)
+        self.push(Work::BuildCompletion)
     }
 
     fn schedule_copy(&mut self, root: usize) -> Result<(), EngineError> {
-        self.enqueue(TaskTag::CopyCompletion { node: root })
+        self.push(Work::CopyCompletion { node: root })
     }
 
     fn publish_from(
@@ -940,7 +896,7 @@ impl Engine {
             Ok(table) => {
                 engine.root = Some(table);
                 if engine.completion.is_some() {
-                    if let Err(error) = engine.enqueue(TaskTag::BuildCompletion) {
+                    if let Err(error) = engine.push(Work::BuildCompletion) {
                         engine.failure = Some(error);
                     }
                 }
@@ -1002,7 +958,7 @@ impl Engine {
     pub(crate) fn step(&mut self) -> Option<StepRecord> {
         let head = self.pending.front()?;
         let ticket = head.ticket;
-        let task = head.work.tag();
+        let task = task_tag(&head.work);
         let before = self.outstanding;
         let first_spawned = self.next_ticket;
         let effect = rwlog_agenda::queue::pump(self, EngineError::InvalidTask)?;
@@ -1040,7 +996,7 @@ impl Engine {
     }
 
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
-        let owner = match work.producer() {
+        let owner = match work.owner() {
             Some(node) => {
                 let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
                 Some(&mut table.producer)
@@ -1128,7 +1084,7 @@ impl Engine {
     /// Waiting roots share one agenda ticket with the active walk.
     fn finish_closure_step(&mut self) -> Result<StepEffect, EngineError> {
         if self.closure_probe.is_some() || !self.closure_waiting.is_empty() {
-            self.enqueue(TaskTag::Closure)?;
+            self.push(Work::Closure)?;
         } else {
             self.closure_scheduled = false;
         }
@@ -1168,18 +1124,18 @@ impl Engine {
             .ok_or(EngineError::InvalidTask)?;
         self.try_close(target)?;
         if let Some(after) = resume {
-            self.push(Work::close_readers(source, after, limit))?;
+            self.push(Work::CloseReaders {
+                source,
+                next: after,
+                limit,
+            })?;
         }
         Ok(StepEffect::NotifiedClose)
     }
 
-    fn enqueue(&mut self, work: TaskTag) -> Result<(), EngineError> {
-        self.push(Work::Agenda(work))
-    }
-
     fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
         if self.tables[source].producer.closed {
-            self.enqueue(TaskTag::CheckClose { node: target })?;
+            self.push(Work::CheckClose { node: target })?;
         }
         Ok(())
     }
@@ -1274,14 +1230,16 @@ impl Engine {
             .publications
             .checked_add(1)
             .ok_or(EngineError::Capacity)?;
-        self.push(Work::Publish(Publication {
+        self.push(Work::Publish {
             node,
-            #[cfg(test)]
-            id: self.next_ticket,
-            row,
-            path: 0,
-            phase: PublishPhase::Width,
-        }))?;
+            state: Publication {
+                #[cfg(test)]
+                id: self.next_ticket,
+                row,
+                path: 0,
+                phase: PublishPhase::Width,
+            },
+        })?;
         self.outstanding.publications = outstanding;
         Ok(())
     }
@@ -1295,12 +1253,14 @@ impl Engine {
             .reductions
             .checked_add(1)
             .ok_or(EngineError::Capacity)?;
-        self.push(Work::Reduce(Reduction {
+        self.push(Work::Reduce {
             node,
-            #[cfg(test)]
-            id: self.next_ticket,
-            state: RowReduction::new(row),
-        }))?;
+            state: Reduction {
+                #[cfg(test)]
+                id: self.next_ticket,
+                state: RowReduction::new(row),
+            },
+        })?;
         self.outstanding.reductions = outstanding;
         Ok(())
     }
@@ -1318,9 +1278,8 @@ impl Engine {
         }
     }
 
-    fn reduce(&mut self, reduction: Reduction) -> Result<StepEffect, EngineError> {
+    fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
         let Reduction {
-            node,
             #[cfg(test)]
             id,
             state,
@@ -1330,12 +1289,14 @@ impl Engine {
             .map_err(|_| EngineError::ConstraintKernel)?
         {
             ReductionStep::Pending(state) => {
-                self.push(Work::Reduce(Reduction {
+                self.push(Work::Reduce {
                     node,
-                    #[cfg(test)]
-                    id,
-                    state,
-                }))?;
+                    state: Reduction {
+                        #[cfg(test)]
+                        id,
+                        state,
+                    },
+                })?;
                 Ok(StepEffect::ReductionPending)
             }
             ReductionStep::Ready(row) => {
@@ -1420,11 +1381,8 @@ impl Engine {
 
     /// Walk one structural key cell or commit a completed key. Cells compare
     /// by value even when their hashes collide.
-    fn publish(&mut self, mut work: Publication) -> Result<StepEffect, EngineError> {
-        let table = self
-            .tables
-            .get_mut(work.node)
-            .ok_or(EngineError::InvalidTask)?;
+    fn publish(&mut self, node: usize, mut work: Publication) -> Result<StepEffect, EngineError> {
+        let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
         if let Some((path, next_phase)) = table.index.advance_key(
             work.path,
             work.row.width,
@@ -1434,7 +1392,7 @@ impl Engine {
         )? {
             work.path = path;
             work.phase = next_phase;
-            self.push(Work::Publish(work))?;
+            self.push(Work::Publish { node, state: work })?;
             return Ok(StepEffect::Indexed { next_phase });
         }
         let publication = table.index.publish(
@@ -1443,17 +1401,14 @@ impl Engine {
             table.readers.len(),
             work.row,
             &mut self.outstanding,
-            work.node,
+            node,
             &mut self.pending,
             &mut self.next_ticket,
         )?;
         let Published::Appended { row, .. } = publication else {
             return Ok(StepEffect::Duplicate);
         };
-        Ok(StepEffect::Published(RowId {
-            node: work.node,
-            index: row,
-        }))
+        Ok(StepEffect::Published(RowId { node, index: row }))
     }
 
     fn wake(
@@ -1561,43 +1516,34 @@ impl Engine {
 
     fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
         match work {
-            Work::Agenda(task) => match task {
-                TaskTag::Activate { node } => self.activate(node, None),
-                TaskTag::ResumeActivation { node, instruction } => {
-                    self.activate(node, Some(instruction))
-                }
-                TaskTag::Wake {
-                    source,
-                    next,
-                    limit,
-                } => self.wake(source, next, limit),
-                TaskTag::Consume { source, reader } => self.consume(source, reader),
-                TaskTag::CloseReaders {
-                    source,
-                    next,
-                    limit,
-                } => self.close_readers(source, next, limit),
-                TaskTag::Closure => self.service_closure(),
-                TaskTag::CheckClose { node } => {
-                    self.try_close(node)?;
-                    Ok(StepEffect::NotifiedClose)
-                }
-                TaskTag::BuildCompletion => self.build_completion(),
-                TaskTag::CopyCompletion { node } => self.copy_completion(node),
-                #[cfg(test)]
-                TaskTag::Publish { .. }
-                | TaskTag::Kernel { .. }
-                | TaskTag::Reduce { .. }
-                | TaskTag::Join { .. } => Err(EngineError::InvalidTask),
-            },
-            Work::Publish(publication) => self.publish(publication),
+            Work::Activate { node } => self.activate(node, None),
+            Work::ResumeActivation { node, instruction } => self.activate(node, Some(instruction)),
+            Work::Wake {
+                source,
+                next,
+                limit,
+            } => self.wake(source, next, limit),
+            Work::Consume { source, reader } => self.consume(source, reader),
+            Work::CloseReaders {
+                source,
+                next,
+                limit,
+            } => self.close_readers(source, next, limit),
+            Work::Closure => self.service_closure(),
+            Work::CheckClose { node } => {
+                self.try_close(node)?;
+                Ok(StepEffect::NotifiedClose)
+            }
+            Work::BuildCompletion => self.build_completion(),
+            Work::CopyCompletion { node } => self.copy_completion(node),
+            Work::Publish { node, state } => self.publish(node, state),
             Work::Kernel {
                 node,
                 id,
                 state,
                 enforce_key,
             } => self.kernel(node, id, state, enforce_key),
-            Work::Reduce(reduction) => self.reduce(reduction),
+            Work::Reduce { node, state } => self.reduce(node, state),
             Work::Join(work) => self.join(work),
         }
     }
@@ -1676,7 +1622,7 @@ mod tests {
         let notice = engine.pending.back().unwrap();
         assert_eq!(notice.ticket, next);
         assert_eq!(
-            notice.work.tag(),
+            task_tag(&notice.work),
             TaskTag::CloseReaders {
                 source: root,
                 next: 0,
@@ -1728,7 +1674,7 @@ mod tests {
             let tickets = engine
                 .pending
                 .iter()
-                .filter(|entry| matches!(entry.work, Work::Agenda(TaskTag::Closure)))
+                .filter(|entry| matches!(entry.work, Work::Closure))
                 .count();
             assert_eq!(tickets, usize::from(engine.closure_scheduled));
         }

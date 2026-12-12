@@ -109,7 +109,6 @@ preserves the host, and writing the retired count replaces that one cell.
 The closure callback receives the host after the borrow ends. -/
 structure ServiceLaws {S Work Effect Error : Type} (native : producer.Service S Work Effect Error)
     (view : ServiceView S Work Effect Error) (valid : S → Prop) : Prop where
-  owner : ∀ work, native.owner work ⦃ owner => owner = view.owner work ⦄
   dispatch : ∀ state work, valid state → native.dispatch state work ⦃ (result, after) =>
     valid after ∧ view.dispatched state work result after ⦄
   borrow : ∀ state owner, valid state → native.producer_mut state owner ⦃ (cell, release) =>
@@ -157,16 +156,36 @@ inductive ServiceStep {S Work Effect Error : Type} (view : ServiceView S Work Ef
       view.checked retired owner checked after →
       ServiceStep view state work invalid (afterCheck effect checked) after
 
+/-- Work that can extend a table charges that table. Independent notices
+and the root's layer construction do not own a table's row work. -/
+def workOwner {Job Publish Reduce Key : Type} : producer.Work Job Publish Reduce Key → Option Usize
+  | .Activate node | .ResumeActivation node _ | .Kernel node _ _ _
+  | .Publish node _ | .Reduce node _ | .CopyCompletion node => some node
+  | .Join pair => some pair.arrival.target
+  | .Wake _ _ _ | .Consume _ _ | .CloseReaders _ _ _ | .Closure
+  | .CheckClose _ | .BuildCompletion => none
+
+theorem work_owner_spec {Job Publish Reduce Key : Type} (work : producer.Work Job Publish Reduce Key) :
+    producer.Work.owner work ⦃ owner => owner = workOwner work ⦄ := by
+  cases work <;> exact (WP.spec_ok _).mpr rfl
+
+section NativeService
+
+variable {Job Publish Reduce Key : Type}
+local notation "NativeWork" => producer.Work Job Publish Reduce Key
+
 /-- Each live handler runs once. An owned handler stays charged until its
 dispatch has finished queuing successors. The closure check sees exactly
 the retired count and can report its own error after retirement. -/
-theorem service_spec {S Work Effect Error : Type} {native : producer.Service S Work Effect Error}
-    {view : ServiceView S Work Effect Error} {valid : S → Prop}
-    (laws : ServiceLaws native view valid) (state : S) (work : Work) (invalid : Error) (ready : valid state) :
+theorem service_spec {S Effect Error : Type} {native : producer.Service S NativeWork Effect Error}
+    {view : ServiceView S NativeWork Effect Error} {valid : S → Prop}
+    (laws : ServiceLaws native view valid) (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
+    (owns : view.owner work = workOwner work) :
     producer.service native state work invalid ⦃ (result, after) =>
       valid after ∧ ServiceStep view state work invalid result after ⦄ := by
   unfold producer.service
-  step with laws.owner work as ⟨owner, readsOwner⟩
+  step with work_owner_spec work as ⟨owner, classified⟩
+  have readsOwner := classified.trans owns.symm
   refine WP.spec_bind (laws.dispatch state work ready) ?_
   rintro ⟨result, dispatched⟩ ⟨dispatchValid, dispatchedAt⟩
   change Std.bind _ _ ⦃ _ => _ ⦄
@@ -212,21 +231,22 @@ theorem service_spec {S Work Effect Error : Type} {native : producer.Service S W
 
 /-- Compose the live service receipt with the FIFO and root-buffer frames
 needed by the public credit pump. -/
-theorem service_appends {S Work Effect Error Row : Type}
-    {native : producer.Service S Work Effect Error} {view : ServiceView S Work Effect Error}
+theorem service_appends {S Effect Error Row : Type}
+    {native : producer.Service S NativeWork Effect Error} {view : ServiceView S NativeWork Effect Error}
     {valid : S → Prop} (laws : ServiceLaws native view valid)
-    (agenda : S → List Work) (rows : S → List Row)
+    (agenda : S → List NativeWork) (rows : S → List Row)
     (ran : ∀ before work result after, view.dispatched before work result after →
       agenda before <+: agenda after ∧ rows before <+: rows after)
     (installed : ∀ before owner remaining after, view.installed before owner remaining after →
       agenda after = agenda before ∧ rows after = rows before)
     (checked : ∀ before owner result after, view.checked before owner result after →
       agenda before <+: agenda after ∧ rows after = rows before)
-    (state : S) (work : Work) (invalid : Error) (ready : valid state) :
+    (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
+    (owns : view.owner work = workOwner work) :
     producer.service native state work invalid ⦃ out =>
       valid out.2 ∧ (∃ added, agenda out.2 = agenda state ++ added) ∧
         ∃ added, rows out.2 = rows state ++ added ⦄ := by
-  apply WP.spec_mono (service_spec laws state work invalid ready)
+  apply WP.spec_mono (service_spec laws state work invalid ready owns)
   rintro ⟨result, after⟩ ⟨safe, receipt⟩
   have framed : agenda state <+: agenda after ∧ rows state <+: rows after := by
     cases receipt with
@@ -239,6 +259,8 @@ theorem service_appends {S Work Effect Error Row : Type}
       exact ⟨nextAgenda.trans (sameAgenda ▸ closeAgenda), (closeRows.trans sameRows).symm ▸ nextRows⟩
   obtain ⟨⟨workAdded, agendaAt⟩, ⟨rowsAdded, rowsAt⟩⟩ := framed
   exact ⟨safe, ⟨workAdded, agendaAt.symm⟩, ⟨rowsAdded, rowsAt.symm⟩⟩
+
+end NativeService
 
 /-- When an owned dispatch leaves zero work, its closure check ran with a
 retired count of zero. The closure callbacks can queue work but do not

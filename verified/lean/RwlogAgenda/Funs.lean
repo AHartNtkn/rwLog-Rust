@@ -1834,8 +1834,31 @@ def dispatch_ticket
     else let i ← first + 1#u64
          ok (some i)
 
+/-- [rwlog_agenda::producer::{rwlog_agenda::producer::Work<Job, Publish, Reduce, Key>}::owner]:
+    Source: 'agenda/src/producer.rs', lines 58:4-74:5
+    Visibility: public -/
+def producer.Work.owner
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _}
+  (self : producer.Work Job Publish Reduce Key) :
+  Result (Option Std.Usize)
+  := do
+  match self with
+  | producer.Work.Activate node => ok (some node)
+  | producer.Work.ResumeActivation node _ => ok (some node)
+  | producer.Work.Kernel node _ _ _ => ok (some node)
+  | producer.Work.Publish node _ => ok (some node)
+  | producer.Work.Reduce node _ => ok (some node)
+  | producer.Work.Join join => ok (some join.arrival.target)
+  | producer.Work.Wake _ _ _ => ok none
+  | producer.Work.Consume _ _ => ok none
+  | producer.Work.CloseReaders _ _ _ => ok none
+  | producer.Work.Closure => ok none
+  | producer.Work.CheckClose _ => ok none
+  | producer.Work.BuildCompletion => ok none
+  | producer.Work.CopyCompletion node => ok (some node)
+
 /-- [rwlog_agenda::producer::admit]:
-    Source: 'agenda/src/producer.rs', lines 20:0-50:1
+    Source: 'agenda/src/producer.rs', lines 119:0-149:1
     Visibility: public -/
 def producer.admit
   {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
@@ -1883,7 +1906,7 @@ def producer.admit
               { owner with outstanding := added })
 
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 53:0-59:1
+    Source: 'agenda/src/producer.rs', lines 152:0-158:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -1896,23 +1919,26 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 70:0-87:1
+    Source: 'agenda/src/producer.rs', lines 168:0-188:1
     Visibility: public -/
 def producer.service
-  {Host : Type _} {Work : Type _} {Effect : Type _} {Error : Type _}
-  (ServiceInst : producer.Service Host Work Effect Error) (host : Host)
-  (work : Work) (invalid : Error) :
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
+  Type _} {Effect : Type _} {Error : Type _} (ServiceHostWorkEffectErrorInst :
+  producer.Service Host (producer.Work Job Publish Reduce Key) Effect Error)
+  (host : Host) (work : producer.Work Job Publish Reduce Key) (invalid : Error)
+  :
   Result ((core.result.Result Effect Error) × Host)
   := do
-  let owner ← ServiceInst.owner work
-  let (r, host1) ← ServiceInst.dispatch host work
+  let owner ← producer.Work.owner work
+  let (r, host1) ← ServiceHostWorkEffectErrorInst.dispatch host work
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
     match owner with
     | none => ok (core.result.Result.Ok val, host1)
     | some owner1 =>
-      let (o, producer_mut_back) ← ServiceInst.producer_mut host1 owner1
+      let (o, producer_mut_back) ←
+        ServiceHostWorkEffectErrorInst.producer_mut host1 owner1
       match o with
       | none =>
         let host2 := producer_mut_back none
@@ -1922,7 +1948,8 @@ def producer.service
         match r1 with
         | core.result.Result.Ok _ =>
           let host2 := producer_mut_back (some { cell with outstanding := i })
-          let (r2, host3) ← ServiceInst.check_close host2 owner1
+          let (r2, host3) ←
+            ServiceHostWorkEffectErrorInst.check_close host2 owner1
           let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf1 with
           | core.ops.control_flow.ControlFlow.Continue _ =>
