@@ -300,6 +300,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.service_of_pulse' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.service_of_pulse
 
+/-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.laws
+
+/-- info: 'RwLogVerified.RuntimeRelay.closure_preserves_accounting' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_preserves_accounting
+
 /-- info: 'RwLogVerified.RuntimeComponent.input_ready_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.input_ready_spec
 
@@ -588,9 +594,6 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeProducer.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_spec
 
-/-- info: 'RwLogVerified.RuntimeProducer.service_appends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_appends
-
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
 
@@ -696,8 +699,14 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRegistry.new_table_queues_activation' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.new_table_queues_activation
 
-/-- info: 'RwLogVerified.RuntimeRegistry.first_demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.first_demand_spec
+/-- info: 'RwLogVerified.RuntimeStart.start_query_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.start_query_spec
+
+/-- info: 'RwLogVerified.RuntimeStart.StartAt.agenda' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.StartAt.agenda
+
+/-- info: 'RwLogVerified.RuntimeStart.StartAt.capacity_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.StartAt.capacity_empty
 
 /-- info: 'RwLogVerified.RuntimeRegistry.demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_spec

@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeDelivery
 import RwLogVerified.RuntimeProducer
+import Mathlib.Logic.Relation
 
 /-! The native delivery controller passes the retained row to the installed consumer,
 then resumes that reader or schedules its target's closure check. -/
@@ -174,6 +175,163 @@ theorem closure_queue_prefix {S Work Error : Type} {view : ClosureView S Error}
       obtain ⟨_, _, _, _, _, _, actual⟩ := frames.sealTable _ _ _ sealed
       exact actual.queue_prefix
     | component _ _ _ _ requested => exact frames.component _ _ _ requested
+
+section ClosureAccounting
+
+open RuntimeProducer (AdmissionAt Owed queuedFor workOwner)
+
+variable {State Job Publish Reduce Key : Type}
+
+/-- The allocation interval and producer charges at a dispatch snapshot.
+A closure check may run inside an unrelated producer's dispatch. -/
+def AgendaAccounting {S Work : Type} (owner : Work → Option Usize)
+    (pending : S → List (queue.Ticketed Work))
+    (first allocated : S → U64) (rowWork : S → Usize → Nat)
+    (running : Option Usize) (state : S) : Prop :=
+  RuntimeQueue.Contiguous (first state).val (allocated state).val (pending state) ∧
+    ∀ table, rowWork state table = Owed owner table (pending state) running
+
+/-- The physical changes a dispatch can make to the shared agenda,
+apart from its other table and controller fields. -/
+inductive AgendaStep (pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (first allocated : State → U64) (rowWork : State → Usize → Nat) : State → State → Prop where
+  | stable {before after} :
+      first after = first before → allocated after = allocated before → pending after = pending before →
+      (∀ table, rowWork after table = rowWork before table) →
+      AgendaStep pending first allocated rowWork before after
+  | enqueue {before after} (work : (producer.Work Job Publish Reduce Key)) :
+      first after = first before → (allocated after).val = (allocated before).val + 1 →
+      pending after = pending before ++ [⟨allocated before, work⟩] →
+      (∀ table, rowWork after table = rowWork before table + if workOwner work = some table then 1 else 0) →
+      AgendaStep pending first allocated rowWork before after
+  | sealTable {before after source readers count closed sealed} :
+      SealAt producer.Work.CloseReaders source readers count closed (pending before) (pending after)
+        (allocated before) (allocated after) (.Ok ()) sealed →
+      first after = first before → (∀ table, rowWork after table = rowWork before table) →
+      AgendaStep pending first allocated rowWork before after
+
+variable {pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+variable {first allocated : State → U64} {rowWork : State → Usize → Nat}
+
+/-- Read the appended ticket and the updated producer cell from the
+actual admission, with a frame for the other counts. -/
+theorem AgendaStep.of_admission {before after : State}
+    {work : (producer.Work Job Publish Reduce Key)} {owner nextOwner : Option producer.Producer}
+    {probe nextProbe : Option completion.ComponentProbe}
+    (receipt : AdmissionAt (pending before) (allocated before) work owner probe (.Ok ())
+      (pending after) nextProbe (allocated after) nextOwner)
+    (sameFirst : first after = first before)
+    (ownerRead : owner.map (fun cell => cell.outstanding.val) = (workOwner work).map (rowWork before))
+    (written : ∀ table, rowWork after table = if workOwner work = some table then
+      (nextOwner.map (fun cell => cell.outstanding.val)).getD (rowWork before table)
+      else rowWork before table) :
+    AgendaStep pending first allocated rowWork before after := by
+  obtain ⟨allocation, append, updated⟩ := receipt
+  refine .enqueue work sameFirst allocation append (fun table => ?_)
+  by_cases belongs : workOwner work = some table
+  · cases owner with
+    | none => simp [belongs] at ownerRead
+    | some cell =>
+      obtain ⟨_, ⟨owed, next, increased⟩, _⟩ := updated
+      have oldCount : cell.outstanding.val = rowWork before table := by simpa [belongs] using ownerRead
+      simpa [belongs, next, increased, oldCount] using written table
+  · simp [belongs, written table]
+
+/-- A successful seal either keeps the allocation frontier or appends
+its notice at that frontier. -/
+theorem SealAt.preserves_contiguous {Work : Type}
+    {notice : Usize → Usize → Usize → Work} {before after : List (queue.Ticketed Work)}
+    {front : Nat} {source readers count : Usize} {closed sealed : Bool} {ticket next : U64}
+    (receipt : SealAt notice source readers count closed before after ticket next (.Ok ()) sealed)
+    (aligned : RuntimeQueue.Contiguous front ticket.val before) :
+    RuntimeQueue.Contiguous front next.val after := by
+  have idle := receipt.idle
+  simp only [SealAt, idle, ne_self_iff_false, ite_false] at receipt
+  split at receipt
+  · rw [receipt.2.2.1, receipt.2.2.2]
+    exact aligned
+  · rw [receipt.2.1, receipt.2.2]
+    exact aligned.append ⟨ticket, notice source 0#usize readers⟩ rfl
+
+theorem AgendaStep.accounted {before after : State} {running : Option Usize}
+    (effect : AgendaStep pending first allocated rowWork before after)
+    (prior : AgendaAccounting workOwner pending first allocated rowWork running before) :
+    AgendaAccounting workOwner pending first allocated rowWork running after := by
+  obtain ⟨aligned, charge⟩ := prior
+  cases effect with
+  | stable sameFirst sameAllocated sameQueue sameWork =>
+    exact ⟨by simpa only [sameFirst, sameAllocated, sameQueue] using aligned,
+      fun table => by rw [sameWork table, sameQueue]; exact charge table⟩
+  | enqueue work sameFirst issued appended writes =>
+    refine ⟨by rw [sameFirst, issued, appended]; exact aligned.append ⟨allocated before, work⟩ rfl, ?_⟩
+    intro table
+    rw [writes table, charge table, appended]
+    simp [Owed, queuedFor, Nat.add_left_comm, Nat.add_comm]
+  | sealTable receipt sameFirst sameWork =>
+    exact ⟨by rw [sameFirst]; exact receipt.preserves_contiguous aligned,
+      fun table => (sameWork table).trans ((charge table).trans (receipt.preserves_owed table running).symm)⟩
+
+theorem agenda_steps_accounted {before after : State} {running : Option Usize}
+    (effects : Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after)
+    (prior : AgendaAccounting workOwner pending first allocated rowWork running before) :
+    AgendaAccounting workOwner pending first allocated rowWork running after := by
+  induction effects with
+  | refl => exact prior
+  | tail _ effect preserved => exact effect.accounted preserved
+
+theorem agenda_steps_prefix {before after : State}
+    (effects : Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after) :
+    pending before <+: pending after := by
+  induction effects with
+  | refl => exact List.prefix_rfl
+  | tail _ effect previous =>
+    apply previous.trans
+    cases effect with
+    | stable _ _ same _ => exact same.symm ▸ List.prefix_rfl
+    | enqueue _ _ _ appended _ => rw [appended]; exact List.prefix_append _ _
+    | sealTable receipt _ _ => exact receipt.queue_prefix
+
+/-- The closure callbacks expose the ticket writes they actually make.
+An observer can perform several writes while installing its next watch,
+whereas the ordinary table seal uses the single native seal receipt. -/
+structure ClosureAgendaAt {Error : Type} (view : ClosureView State Error)
+    (pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key))) (first allocated : State → U64)
+    (rowWork : State → Usize → Nat) : Prop where
+  root : ∀ before table owned after, view.observeRoot before table (.Ok owned) after →
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
+  activation : ∀ before table instruction after, view.resume before table instruction (.Ok ()) after →
+    AgendaStep pending first allocated rowWork before after
+  sealTable : ∀ before table after, view.sealTable before table (.Ok ()) after →
+    ∃ readers closed sealed,
+      SealAt producer.Work.CloseReaders table readers (view.pending before table) closed
+        (pending before) (pending after) (allocated before) (allocated after) (.Ok ()) sealed ∧
+      first after = first before ∧ ∀ target, rowWork after target = rowWork before target
+  component : ∀ before table after, view.component before table (.Ok ()) after →
+    AgendaStep pending first allocated rowWork before after
+
+/-- The successful extracted close preserves the interval and all
+producer charges. The seal case obtains both facts from the native
+frontiers and receipt, including when no readers need notification. -/
+theorem closure_preserves_accounting {Error : Type} {view : ClosureView State Error}
+    (frames : ClosureAgendaAt view pending first allocated rowWork)
+    {before after : State} {table : Usize} {running : Option Usize}
+    (checked : ClosureStep view before table (.Ok ()) after)
+    (prior : AgendaAccounting workOwner pending first allocated rowWork running before) :
+    AgendaAccounting workOwner pending first allocated rowWork running after := by
+  cases checked with
+  | alreadySealed => exact prior
+  | rootOwns _ observed => exact agenda_steps_accounted (frames.root _ _ _ _ observed) prior
+  | localCheck _ observed localStep =>
+    have ready := agenda_steps_accounted (frames.root _ _ _ _ observed) prior
+    cases localStep with
+    | pending | probeWait => exact ready
+    | resume _ _ _ scheduled => exact (frames.activation _ _ _ _ scheduled).accounted ready
+    | sealedReady _ _ _ sealed =>
+      obtain ⟨_, _, _, receipt, sameFirst, sameWork⟩ := frames.sealTable _ _ _ sealed
+      exact (AgendaStep.sealTable receipt sameFirst sameWork).accounted ready
+    | component _ _ _ _ requested => exact (frames.component _ _ _ requested).accounted ready
+
+end ClosureAccounting
 
 def CloseNoticeAt (readers : Slice (Reader delivery.Consumer)) (closed : Bool)
     (next limit : Usize) (result : Option (Usize × Option Usize)) : Prop :=

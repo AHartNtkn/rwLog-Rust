@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeProducer
+import RwLogVerified.RuntimeRelay
 import RwLog.Runtime.SchedulerInvariant
 
 namespace RwLogVerified.RuntimeAdvance
@@ -155,29 +156,26 @@ structure ServiceAt {S Status Row : Type} (service : advance.Service S Status)
   statusAt : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄
   keepsRows : ∀ before after, offered before after → ∃ added, rows after = rows before ++ added
 
-def Offered {S Work Row : Type} (queue : S → List Work) (rows : S → List Row)
-    (before after : S) : Prop :=
-  (∃ work, FifoStep (queue before) work (queue after)) ∧ ∃ added, rows after = rows before ++ added
-
-def offerAt {S Work Row : Type} (inService : S → Work → Prop) (tasks : S → List Work) (rows : S → List Row)
+def offerAt {S Work Row : Type} (inService : S → Work → Prop)
+    (tasks : S → List (queue.Ticketed Work)) (rows : S → List Row)
     (state : S) (event : queue.Offer Work × S) : Prop :=
   match event.1 with
   | .Idle => event.2 = state ∧ tasks state = []
   | .Invalid => False
   | .Ready work => inService event.2 work ∧ rows event.2 = rows state ∧
-      tasks state = work :: tasks event.2
+      ∃ head, tasks state = head :: tasks event.2 ∧ head.work = work
 
 /-- The storage adapter obtains the exact offer from its aligned native
 queue. Its enclosing update installs the returned queue and frontier. -/
 theorem offer_from_aligned {S Storage Work Row : Type}
     (native : queue.Fifo Storage (queue.Ticketed Work)) (view : Storage → List (queue.Ticketed Work))
     (fifo : RuntimeQueue.FifoAt native view) (owns : Work → Option Usize)
-    (inService : S → Work → Prop) (tasks : S → List Work)
+    (inService : S → Work → Prop) (tasks : S → List (queue.Ticketed Work))
     (rows : S → List Row) (state : S) (storage : Storage) (first allocated : U64)
     (install : Storage → U64 → S)
     (alignment : RuntimeQueue.Contiguous first.val allocated.val (view storage))
-    (queueBefore : tasks state = (view storage).map queue.Ticketed.work)
-    (queueAfter : ∀ updated next, tasks (install updated next) = (view updated).map queue.Ticketed.work)
+    (queueBefore : tasks state = view storage)
+    (queueAfter : ∀ updated next, tasks (install updated next) = view updated)
     (idle : ∀ updated next, view storage = [] → view updated = [] → next = first → install updated next = state)
     (framed : ∀ updated next, rows (install updated next) = rows state)
     (keeps : ∀ updated next work, RuntimeQueue.Contiguous next.val allocated.val (view updated) →
@@ -195,19 +193,46 @@ theorem offer_from_aligned {S Storage Work Row : Type}
   | Ready work =>
     obtain ⟨head, original, same, charged⟩ := receipt
     refine ⟨keeps updated next work aligned charged, framed updated next, ?_⟩
-    rw [queueBefore, queueAfter, original]
-    simp [same]
+    exact ⟨head, by rw [queueBefore, queueAfter, original], same⟩
+
+/-- A charged credit identifies the physical head, state after popping
+it, and the dispatch outcome. A reported failure keeps the dispatch's
+already installed queue and rows. -/
+def PumpStep {S Work Effect Error Row : Type}
+    (dispatched : S → Work → core.result.Result Effect Error → S → Prop) (stopped : S → Prop)
+    (pending : S → List (queue.Ticketed Work)) (rows : S → List Row) (before after : S) : Prop :=
+  ∃ head running result serviced, pending before = head :: pending running ∧
+    rows running = rows before ∧ dispatched running head.work result serviced ∧
+    (match result with
+      | .Ok _ => after = serviced
+      | .Err _ => stopped after ∧ pending after = pending serviced ∧ rows after = rows serviced) ∧
+    pending running <+: pending after ∧ rows before <+: rows after
+
+theorem PumpStep.work_fifo {S Work Effect Error Row : Type}
+    {dispatched : S → Work → core.result.Result Effect Error → S → Prop} {stopped : S → Prop}
+    {pending : S → List (queue.Ticketed Work)} {rows : S → List Row} {before after : S}
+    (step : PumpStep dispatched stopped pending rows before after) :
+    ∃ work, FifoStep ((pending before).map (·.work)) work ((pending after).map (·.work)) := by
+  obtain ⟨head, running, _, _, offered, _, _, _, ⟨added, appended⟩, _⟩ := step
+  exact ⟨head.work, (pending running).map (·.work), added.map (·.work),
+    by simp [offered], by simp [← appended]⟩
+
+abbrev NativeStep {S Work Effect Error Row : Type} (service : RuntimeProducer.ServiceView S Work Effect Error)
+    (invalid : Error) (stopped : S → Prop) (pending : S → List (queue.Ticketed Work)) (rows : S → List Row) :=
+  PumpStep (fun state work result after => RuntimeProducer.ServiceStep service state work invalid result after)
+    stopped pending rows
 
 /-- Contracts at the production pump's storage and work boundaries. The
 outer control flow and stop/failure handling come from extracted Rust. -/
 structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
     (valid stopped failedDispatch : S → Prop) (inService : S → Work → Prop)
-    (queue : S → List Work) (rows : S → List Row) : Prop where
+    (dispatched : S → Work → core.result.Result Effect Error → S → Prop)
+    (queue : S → List (queue.Ticketed Work)) (rows : S → List Row) : Prop where
   stoppedAt : ∀ state, valid state → pump.stopped state ⦃ b => b = true ↔ stopped state ⦄
   front : ∀ state, valid state → ¬stopped state → pump.offer state ⦃ out => offerAt inService queue rows state out ⦄
   work : ∀ state task, inService state task → pump.run state task ⦃ (result, after) =>
     (match result with | .Ok _ => valid after | .Err _ => failedDispatch after) ∧
-      (∃ spawned, queue after = queue state ++ spawned) ∧ ∃ added, rows after = rows state ++ added ⦄
+      dispatched state task result after ∧ queue state <+: queue after ∧ rows state <+: rows after ⦄
   fail : ∀ state error, failedDispatch state → pump.fail state error ⦃ out =>
     valid out.2 ∧ stopped out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
 
@@ -215,12 +240,14 @@ structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Ef
 dispatch and reported dispatch failure both preserve previously emitted rows. -/
 theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
     {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
-    {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {dispatched : S → Work → core.result.Result Effect Error → S → Prop}
+    {queue : S → List (queue.Ticketed Work)} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped failedDispatch inService dispatched queue rows)
+    (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pump pump state invalid ⦃ (effect, final) =>
       valid final ∧ (match effect with
         | none => final = state ∧ (queue state = [] ∨ stopped state)
-        | some _ => Offered queue rows state final) ⦄ := by
+        | some _ => PumpStep dispatched stopped queue rows state final) ⦄ := by
   unfold rwlog_agenda.queue.pump
   step with laws.stoppedAt state initial as ⟨stoppedNow, reflects⟩
   cases stoppedNow with
@@ -236,27 +263,30 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
       exact (WP.spec_ok _).mpr ⟨initial, rfl, Or.inl empty⟩
     | Invalid => exact False.elim front
     | Ready work =>
-      obtain ⟨ready, framedRows, head⟩ := front
+      obtain ⟨ready, framedRows, head, offered, workIs⟩ := front
       refine WP.spec_bind (laws.work popped work ready) ?_
-      rintro ⟨outcome, serviced⟩ ⟨healthy, ⟨spawned, appended⟩, ⟨added, published⟩⟩
+      rintro ⟨outcome, serviced⟩ ⟨healthy, routed, appended, published⟩
       cases outcome with
       | Ok effect =>
         exact (WP.spec_ok _).mpr ⟨healthy,
-          ⟨work, queue popped, spawned, head, appended⟩, ⟨added, published.trans (congrArg (· ++ added) framedRows)⟩⟩
+          head, popped, .Ok effect, serviced, offered, framedRows, workIs.symm ▸ routed, rfl,
+          appended, framedRows ▸ published⟩
       | Err error =>
         step with laws.fail serviced error healthy as ⟨effect, failedState, stillValid, failedThere, sameTasks, sameRows⟩
-        exact ⟨stillValid, ⟨work, queue popped, spawned, head, sameTasks.trans appended⟩,
-          ⟨added, by rw [sameRows, published, framedRows]⟩⟩
+        exact ⟨stillValid, head, popped, .Err error, serviced, offered, framedRows, workIs.symm ▸ routed,
+          ⟨failedThere, sameTasks, sameRows⟩, sameTasks.symm ▸ appended, sameRows.symm ▸ framedRows ▸ published⟩
 
 /-- The production credit counter observes the same checked offer
 whether dispatch returned an effect or latched a failure. -/
 theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
     {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
-    {queue : S → List Work} {rows : S → List Row}
-    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (state : S) (invalid : Error) (initial : valid state) :
+    {dispatched : S → Work → core.result.Result Effect Error → S → Prop}
+    {queue : S → List (queue.Ticketed Work)} {rows : S → List Row}
+    (laws : PumpLaws pump valid stopped failedDispatch inService dispatched queue rows)
+    (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pulse pump state invalid ⦃ result =>
       match result.1 with
-      | some () => valid result.2 ∧ Offered queue rows state result.2
+      | some () => valid result.2 ∧ PumpStep dispatched stopped queue rows state result.2
       | none => result.2 = state ∧ (queue state = [] ∨ stopped state) ⦄ := by
   unfold rwlog_agenda.queue.pulse
   step with pump_spec laws state invalid initial as ⟨effect, final, healthy, transition⟩
@@ -269,16 +299,180 @@ The remaining native observations read the root count and lifecycle. -/
 theorem service_of_pulse {S Work Effect Error Row Status : Type}
     {service : advance.Service S Status} {pump : queue.Pump S Work Effect Error}
     {valid stopped failedDispatch : S → Prop} {inService : S → Work → Prop}
-    {queue : S → List Work} {rows : S → List Row} {status : S → Status}
-    (laws : PumpLaws pump valid stopped failedDispatch inService queue rows) (invalid : Error)
+    {dispatched : S → Work → core.result.Result Effect Error → S → Prop}
+    {queue : S → List (queue.Ticketed Work)} {rows : S → List Row} {status : S → Status}
+    (laws : PumpLaws pump valid stopped failedDispatch inService dispatched queue rows) (invalid : Error)
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
     (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
     (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :
-    ServiceAt service valid (Offered queue rows) (fun state => queue state = [] ∨ stopped state) rows status := by
-  refine ⟨?_, count, observe, fun _ _ h => h.2⟩
+    ServiceAt service valid (PumpStep dispatched stopped queue rows) (fun state => queue state = [] ∨ stopped state)
+      rows status := by
+  refine ⟨?_, count, observe, ?_⟩
+  swap
+  · intro _ _ step
+    obtain ⟨_, _, _, _, _, _, _, _, _, added, appended⟩ := step
+    exact ⟨added, appended.symm⟩
   intro state healthy
   rw [usesPulse]
   exact pulse_spec laws state invalid healthy
+
+abbrev AgendaAt {S Work Effect Error : Type} (service : RuntimeProducer.ServiceView S Work Effect Error)
+    (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
+    (state : S) (running : Option Usize) : Prop :=
+  RuntimeRelay.AgendaAccounting service.owner pending first allocated
+    (fun s target => ((service.outstanding s target).map UScalar.val).getD 0) running state
+
+abbrev BoundaryAt {S Work Effect Error : Type} (service : RuntimeProducer.ServiceView S Work Effect Error)
+    (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
+    (wellFormed failed : S → Prop) (state : S) : Prop :=
+  wellFormed state ∧ (failed state ∨ AgendaAt service pending first allocated state none)
+
+/-- The host lends its physical queue to the native offer and installs
+the returned storage and service frontier. -/
+structure OfferReadout {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
+    (service : RuntimeProducer.ServiceView S Work Effect Error)
+    (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
+    (rows : S → List Row) (wellFormed : S → Prop) where
+  Storage : Type
+  native : queue.Fifo Storage (queue.Ticketed Work)
+  view : Storage → List (queue.Ticketed Work)
+  fifo : RuntimeQueue.FifoAt native view
+  storage : S → Storage
+  install : S → Storage → U64 → S
+  readsQueue : ∀ state, view (storage state) = pending state
+  offer : ∀ state, pump.offer state = do
+    let (event, storageAfter, next) ← queue.offer native (storage state) (first state) (allocated state)
+    pure (event, install state storageAfter next)
+  idle : ∀ state updated next, pending state = [] → view updated = [] → next = first state →
+    install state updated next = state
+  writes : ∀ state updated next,
+    pending (install state updated next) = view updated ∧
+    first (install state updated next) = next ∧ allocated (install state updated next) = allocated state
+  framesRows : ∀ state updated next, rows (install state updated next) = rows state
+  framesCount : ∀ state updated next target,
+    service.outstanding (install state updated next) target = service.outstanding state target
+  keepsGood : ∀ state updated next, wellFormed state → wellFormed (install state updated next)
+
+theorem OfferReadout.offers {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed : S → Prop}
+    (readout : OfferReadout pump service pending first allocated rows wellFormed)
+    (state : S) (well : wellFormed state) (boundary : AgendaAt service pending first allocated state none) :
+    pump.offer state ⦃ out => offerAt
+      (fun running work => wellFormed running ∧ AgendaAt service pending first allocated running (service.owner work))
+      pending rows state out ⦄ := by
+  rw [readout.offer]
+  have offered := offer_from_aligned readout.native readout.view readout.fifo service.owner
+    (fun running work => wellFormed running ∧ AgendaAt service pending first allocated running (service.owner work))
+    pending rows state (readout.storage state) (first state) (allocated state) (readout.install state)
+    (by simpa only [readout.readsQueue] using boundary.1)
+    (readout.readsQueue state).symm
+    (fun updated next => (readout.writes state updated next).1)
+    (fun updated next empty => readout.idle state updated next ((readout.readsQueue state).symm.trans empty))
+    (readout.framesRows state) (by
+      intro updated next work aligned charged
+      obtain ⟨stored, frontier, sameEnd⟩ := readout.writes state updated next
+      refine ⟨readout.keepsGood state updated next well, ?_, ?_⟩
+      · rwa [frontier, sameEnd, stored]
+      · intro target
+        have old := boundary.2 target
+        change ((service.outstanding state target).map UScalar.val).getD 0 =
+          Owed service.owner target (pending state) none at old
+        change ((service.outstanding (readout.install state updated next) target).map UScalar.val).getD 0 =
+          Owed service.owner target (pending (readout.install state updated next)) (service.owner work)
+        rw [readout.framesCount, old, ← readout.readsQueue state, charged target, stored])
+  apply WP.spec_bind
+  · exact offered
+  · rintro ⟨event, updated, next⟩ receipt
+    exact (WP.spec_ok _).mpr receipt
+
+section NativePump
+
+variable {S Job Publish Reduce Key Effect Error Row : Type}
+local notation "Work" => producer.Work Job Publish Reduce Key
+
+/-- The production adapter uses the checked offer and the shared producer
+service. The callback readouts describe only the fields each handler or
+failure latch accesses. -/
+structure PumpReadout (pump : queue.Pump S Work Effect Error)
+    (service : RuntimeProducer.ServiceView S Work Effect Error)
+    (pending : S → List (queue.Ticketed Work)) (first allocated : S → U64)
+    (rows : S → List Row) (wellFormed failed closed : S → Prop) (invalid : Error) where
+  offer : OfferReadout pump service pending first allocated rows wellFormed
+  native : producer.Service S Job Publish Reduce Key Effect Error
+  closing : completion.TableClosure S Error
+  notified : Effect
+  handler : RuntimeProducer.ServiceLaws native closing service wellFormed notified
+  owns : ∀ work, service.owner work = RuntimeProducer.workOwner work
+  stops : ∀ state, wellFormed state → pump.stopped state ⦃ flag => flag = true ↔ failed state ∨ closed state ⦄
+  runs : ∀ state work, pump.run state work = producer.service native closing state work invalid notified
+  latch : ∀ state error, wellFormed state → pump.fail state error ⦃ out =>
+    wellFormed out.2 ∧ failed out.2 ∧ pending out.2 = pending state ∧ rows out.2 = rows state ⦄
+  dispatch : ∀ state work result after, service.dispatched state work result after →
+    Relation.ReflTransGen (RuntimeRelay.AgendaStep pending first allocated
+      (fun s target => ((service.outstanding s target).map UScalar.val).getD 0)) state after ∧
+    rows state <+: rows after
+  retireFrame : ∀ state target remaining after, service.installed state target remaining after →
+    pending after = pending state ∧ first after = first state ∧ allocated after = allocated state ∧
+      rows after = rows state
+  closeFrames : ∀ state target result after, service.checked state target result after →
+    pending state <+: pending after ∧ rows after = rows state
+  checks : RuntimeRelay.ClosureAgendaAt service.closure pending first allocated
+    (fun s target => ((service.outstanding s target).map UScalar.val).getD 0)
+
+theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid) :
+    PumpLaws pump
+      (BoundaryAt service pending first allocated wellFormed failed)
+      (fun state => failed state ∨ closed state) wellFormed
+      (fun state work => wellFormed state ∧ AgendaAt service pending first allocated state (service.owner work))
+      (fun state work result after => RuntimeProducer.ServiceStep service state work invalid result after)
+      pending rows := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro state good
+    exact readout.stops state good.1
+  · intro state good active
+    obtain aligned := good.2.resolve_left fun fault => active (.inl fault)
+    exact readout.offer.offers state good.1 aligned
+  · intro state work ready
+    rw [readout.runs]
+    apply WP.spec_mono (RuntimeProducer.service_spec readout.handler state work invalid ready.1 (readout.owns work))
+    rintro ⟨result, after⟩ ⟨well, ran⟩
+    have ⟨appended, retained⟩ := ran.appends pending rows (fun s job result done routed => by
+      obtain ⟨agenda, kept⟩ := readout.dispatch s job result done routed
+      exact ⟨RuntimeRelay.agenda_steps_prefix agenda, kept⟩)
+      (fun s target remaining done installed => by
+      obtain ⟨queue, _, _, keepRows⟩ := readout.retireFrame s target remaining done installed
+      exact ⟨queue, keepRows⟩) readout.closeFrames
+    refine ⟨?_, ran, appended, retained⟩
+    cases result with
+    | Err _ => exact well
+    | Ok effect =>
+      refine ⟨well, .inr (service_accounts_retirement ran ⟨effect, rfl⟩ pending first allocated ?_ ?_ ?_)⟩
+      · intro done found routed
+        have classified := funext readout.owns
+        have prior := ready.2
+        rw [AgendaAt, classified] at prior
+        simpa only [RuntimeRelay.AgendaAccounting, classified] using
+          RuntimeRelay.agenda_steps_accounted (readout.dispatch state work (.Ok found) done routed).1 prior
+      · intro s target remaining done installed
+        obtain ⟨queue, start, stop, _⟩ := readout.retireFrame s target remaining done installed
+        exact ⟨queue, start, stop⟩
+      · intro s target done closure contiguous charged
+        have classified := funext readout.owns
+        have prior : AgendaAt service pending first allocated s none := ⟨contiguous, charged⟩
+        rw [AgendaAt, classified] at prior
+        simpa only [RuntimeRelay.AgendaAccounting, classified] using
+          RuntimeRelay.closure_preserves_accounting readout.checks closure prior
+  · intro state error well
+    exact WP.spec_mono (readout.latch state error well) fun _ ⟨good, fault, sameWork, sameRows⟩ =>
+      ⟨⟨good, .inl fault⟩, .inl fault, sameWork, sameRows⟩
+
+end NativePump
 
 theorem Runs.rows_prefix {S Row : Type} {offered : S → S → Prop} {rows : S → List Row}
     (keeps : ∀ before after, offered before after → ∃ added, rows after = rows before ++ added)

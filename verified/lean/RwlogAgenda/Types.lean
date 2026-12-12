@@ -510,25 +510,6 @@ inductive producer.ProducerError where
 | Invalid : producer.ProducerError
 | Capacity : producer.ProducerError
 
-/-- [rwlog_agenda::publication::PublishPhase]
-    Source: 'agenda/src/publication.rs', lines 16:0-21:1
-    Visibility: public -/
-@[discriminant isize]
-inductive publication.PublishPhase where
-| Width : publication.PublishPhase
-| Column : Std.Usize → publication.PublishPhase
-| Constraint : Std.Usize → publication.PublishPhase
-| Finish : publication.PublishPhase
-
-/-- [rwlog_agenda::publication::RowPublication]
-    Source: 'agenda/src/publication.rs', lines 24:0-29:1
-    Visibility: public -/
-structure publication.RowPublication (Row : Type _) where
-  id : Std.U64
-  row : Row
-  path : Std.Usize
-  phase : publication.PublishPhase
-
 /-- [rwlog_agenda::registry::Resolved]
     Source: 'agenda/src/registry.rs', lines 35:0-38:1
     Visibility: public -/
@@ -552,6 +533,25 @@ structure registry.DemandMap (Self : Type _) (Key : Type _) where
   reserve_one : Self → Result (Bool × Self)
   record : Self → Key → Std.Usize → Result Self
 
+/-- [rwlog_agenda::publication::PublishPhase]
+    Source: 'agenda/src/publication.rs', lines 16:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.PublishPhase where
+| Width : publication.PublishPhase
+| Column : Std.Usize → publication.PublishPhase
+| Constraint : Std.Usize → publication.PublishPhase
+| Finish : publication.PublishPhase
+
+/-- [rwlog_agenda::publication::RowPublication]
+    Source: 'agenda/src/publication.rs', lines 24:0-29:1
+    Visibility: public -/
+structure publication.RowPublication (Row : Type _) where
+  id : Std.U64
+  row : Row
+  path : Std.Usize
+  phase : publication.PublishPhase
+
 /-- Trait declaration: [rwlog_agenda::registry::TableReaders]
     Source: 'agenda/src/registry.rs', lines 94:0-98:1
     Visibility: public -/
@@ -572,7 +572,7 @@ structure registry.Registration where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 257:0-276:1
+    Source: 'agenda/src/producer.rs', lines 293:0-312:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where

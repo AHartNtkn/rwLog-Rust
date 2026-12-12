@@ -150,6 +150,42 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
     Ok(())
 }
 
+/// Install the root and its activation, then append the optional layer build.
+/// A failed build leaves the installed root and its activation intact.
+pub fn start_query<Key, Table, Index, Job, Publish, Reduce, JoinKey, Queue>(
+    key: Key,
+    build: bool,
+    tables: &mut Vec<Table>,
+    ids: &mut Index,
+    outstanding: &mut Outstanding,
+    pending: &mut Queue,
+    ticket: &mut u64,
+) -> (Option<usize>, Result<(), ProducerError>)
+where
+    Key: Copy,
+    Table: TableEntry<Key>,
+    Index: DemandMap<Key>,
+    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, JoinKey>>>,
+{
+    let Some(root) = registry::demand_active(
+        key,
+        tables,
+        ids,
+        &mut outstanding.activations,
+        pending,
+        ticket,
+    ) else {
+        return (None, Err(ProducerError::Capacity));
+    };
+    if build {
+        let Some(next) = schedule(pending, *ticket, Work::BuildCompletion) else {
+            return (Some(root), Err(ProducerError::Capacity));
+        };
+        *ticket = next;
+    }
+    (Some(root), Ok(()))
+}
+
 /// Start publication at the first key cell. Charge the publication only
 /// after its first ticket has entered the shared agenda.
 pub fn start_publication<Job, Row, Reduce, Key, Queue>(

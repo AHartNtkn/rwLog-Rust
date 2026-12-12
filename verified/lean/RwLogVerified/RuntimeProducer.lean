@@ -440,37 +440,27 @@ theorem service_spec {S Effect Error : Type} {native : producer.Service S Job Pu
             simp only [Std.bind_ok, WP.spec_ok]
             exact ⟨afterValid, .retired readsOwner.symm dispatchedAt readsCount.symm retiredCount installed counts checkedAt⟩
 
-/-- Compose the live service receipt with the FIFO and root-buffer frames
-needed by the public credit pump. -/
-theorem service_appends {S Effect Error Row : Type}
-    {native : producer.Service S Job Publish Reduce Key Effect Error}
-    {closing : completion.TableClosure S Error} {view : ServiceView S NativeWork Effect Error}
-    {valid : S → Prop} {notified : Effect} (laws : ServiceLaws native closing view valid notified)
-    (agenda : S → List NativeWork) (rows : S → List Row)
+/-- Follow the physical agenda and retained rows through dispatch,
+retirement and checking, including a reported failure. -/
+theorem ServiceStep.appends {S Work Entry Effect Error Row : Type}
+    {view : ServiceView S Work Effect Error} {state final : S} {work : Work}
+    {error : Error} {result : core.result.Result Effect Error}
+    (receipt : ServiceStep view state work error result final) (agenda : S → List Entry) (rows : S → List Row)
     (ran : ∀ before work result after, view.dispatched before work result after →
       agenda before <+: agenda after ∧ rows before <+: rows after)
     (installed : ∀ before owner remaining after, view.installed before owner remaining after →
       agenda after = agenda before ∧ rows after = rows before)
     (checked : ∀ before owner result after, view.checked before owner result after →
-      agenda before <+: agenda after ∧ rows after = rows before)
-    (state : S) (work : NativeWork) (invalid : Error) (ready : valid state)
-    (owns : view.owner work = workOwner work) :
-    producer.service native closing state work invalid notified ⦃ out =>
-      valid out.2 ∧ (∃ added, agenda out.2 = agenda state ++ added) ∧
-        ∃ added, rows out.2 = rows state ++ added ⦄ := by
-  apply WP.spec_mono (service_spec laws state work invalid ready owns)
-  rintro ⟨result, after⟩ ⟨safe, receipt⟩
-  have framed : agenda state <+: agenda after ∧ rows state <+: rows after := by
-    cases receipt with
-    | dispatchFailed workAt | unowned _ workAt | missingOwner _ workAt _ | underflow _ workAt _ _ =>
-      exact ran _ _ _ _ workAt
-    | retired _ workAt _ _ stored _ closeAt =>
-      obtain ⟨nextAgenda, nextRows⟩ := ran _ _ _ _ workAt
-      obtain ⟨sameAgenda, sameRows⟩ := installed _ _ _ _ stored
-      obtain ⟨closeAgenda, closeRows⟩ := checked _ _ _ _ closeAt
-      exact ⟨nextAgenda.trans (sameAgenda ▸ closeAgenda), (closeRows.trans sameRows).symm ▸ nextRows⟩
-  obtain ⟨⟨workAdded, agendaAt⟩, ⟨rowsAdded, rowsAt⟩⟩ := framed
-  exact ⟨safe, ⟨workAdded, agendaAt.symm⟩, ⟨rowsAdded, rowsAt.symm⟩⟩
+      agenda before <+: agenda after ∧ rows after = rows before) :
+    agenda state <+: agenda final ∧ rows state <+: rows final := by
+  cases receipt with
+  | dispatchFailed workAt | unowned _ workAt | missingOwner _ workAt _ | underflow _ workAt _ _ =>
+    exact ran _ _ _ _ workAt
+  | retired _ workAt _ _ stored _ closeAt =>
+    obtain ⟨nextAgenda, nextRows⟩ := ran _ _ _ _ workAt
+    obtain ⟨sameAgenda, sameRows⟩ := installed _ _ _ _ stored
+    obtain ⟨closeAgenda, closeRows⟩ := checked _ _ _ _ closeAt
+    exact ⟨nextAgenda.trans (sameAgenda ▸ closeAgenda), (closeRows.trans sameRows).symm ▸ nextRows⟩
 
 end NativeService
 

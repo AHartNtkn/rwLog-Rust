@@ -235,42 +235,6 @@ theorem new_table_queues_activation {Key Table Index Work Queue : Type}
       obtain rfl : created = table := UScalar.eq_of_val_eq (fresh.trans index.symm)
       exact ⟨work, activation, scheduled⟩
 
-/-- The initial source demand gets table zero and one activation, or
-leaves the fresh registry and queue empty on capacity failure. -/
-theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marker.Copy Key)
-    (entries : registry.TableEntry Table Key) (demandOf : Table → Key)
-    (initialized : Table → Prop) (entry : EntryLaws entries demandOf initialized)
-    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
-    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
-    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
-    (fifo : queue.Fifo Queue (queue.Ticketed Work)) (observe : Queue → List (queue.Ticketed Work))
-    (fifoLaw : RuntimeQueue.FifoAt fifo observe) (key : Key)
-    (ids : Index) (missing : ∀ prior, view ids prior = none) (pending : Queue) (vacant : observe pending = []) :
-    registry.demand_active copy entries directory build fifo key (Vec.new Table) ids 0#usize pending 0#u64 ⦃
-        (result, installed, updated, owed, queued, issued) =>
-      match result with
-      | none => installed.val = [] ∧ observe queued = [] ∧ owed = 0#usize ∧ issued = 0#u64
-      | some root => root.val = 0 ∧ installed.val.map demandOf = [key] ∧ view updated key = some root ∧
-          owed.val = 1 ∧ issued.val = 1 ∧ (observe queued).map (fun task => purpose task.work) = [some root] ∧
-          ∀ table ∈ installed.val, initialized table ⦄ := by
-  have initial : At (view ids) ((Vec.new Table).val.map demandOf) := by simp [At, missing, Vec.new]
-  apply WP.spec_mono (demand_active_spec copy entries demandOf initialized entry directory view maps build purpose
-    activates fifo observe fifoLaw key (Vec.new Table) ids 0#usize pending 0#u64 initial)
-  rintro ⟨result, installed, updated, owed, queued, issued⟩ ready
-  unfold ActivationAt at ready
-  simp only [missing] at ready
-  cases result with
-  | none =>
-    obtain ⟨sameTables, _, sameOwed, sameQueue, sameTicket⟩ := ready.2
-    exact ⟨by simpa [Vec.new] using sameTables, sameQueue.trans vacant, sameOwed, sameTicket⟩
-  | some root =>
-    obtain ⟨found, first, ⟨new, descriptor, ready, written⟩, madeOwed, advanced, work, purposeAt, scheduled⟩ :=
-      ready.2
-    change installed.val = (Vec.new Table).val ++ [new] at written
-    exact ⟨by simpa [Vec.new] using first, by simp [Vec.new, written, descriptor], found,
-      by simpa using madeOwed, by simpa using advanced, by simp [scheduled, vacant, purposeAt],
-      by simpa [Vec.new, written] using ready⟩
-
 open RuntimeDeliveryInvariant (RegistrationServiceAt WakeWorkAt)
 open RwLog.Runtime.DeliveryInvariant (Task)
 open delivery (Consumer Reader)

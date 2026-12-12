@@ -24,7 +24,7 @@ use rwlog_agenda::publication::{
 };
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 pub use rwlog_agenda::registry::Registration;
-use rwlog_agenda::registry::{self, demand_active, TableEntry, TableReaders, TableRows};
+use rwlog_agenda::registry::{self, TableEntry, TableReaders, TableRows};
 use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
@@ -875,17 +875,24 @@ impl Engine {
             outstanding: Outstanding::default(),
             failure: None,
         };
-        match engine.demand(root, GroundKey::default()) {
-            Ok(table) => {
-                engine.root = Some(table);
-                if engine.completion.is_some() {
-                    if let Err(error) = engine.push(Work::BuildCompletion) {
-                        engine.failure = Some(error);
-                    }
-                }
-            }
-            Err(error) => engine.failure = Some(error),
+        if let Err(error) = engine.check_node(root) {
+            engine.failure = Some(error);
+            return engine;
         }
+        let (table, started) = producer::start_query(
+            Demand {
+                instruction: root,
+                key: GroundKey::default(),
+            },
+            engine.completion.is_some(),
+            &mut engine.tables,
+            &mut engine.table_ids,
+            &mut engine.outstanding,
+            &mut engine.pending,
+            &mut engine.next_ticket,
+        );
+        engine.root = table;
+        engine.failure = started.err().map(producer_error);
         engine
     }
 
@@ -1048,9 +1055,10 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
     fn demand(&mut self, instruction: usize, key: GroundKey) -> Result<usize, EngineError> {
         self.check_node(instruction)?;
-        demand_active(
+        registry::demand_active(
             Demand { instruction, key },
             &mut self.tables,
             &mut self.table_ids,
