@@ -7,6 +7,7 @@ use crate::portfolio::{Lane, Reservation};
 use crate::source::{
     check_source_with_names, Bindings, NameBytes, Sort, SortCase, SourceTape, Utf8Bytes, Window,
 };
+use crate::source_index;
 use rwlog_graph::source_structure::{self, DefinitionNames, StructureError};
 use rwlog_graph::{Expr, SortDef, SourceProgram};
 use rwlog_sorts::{sort_input, sort_wellformed};
@@ -281,6 +282,12 @@ impl Query {
             root: input.root,
         };
         if !check_source_with_names(names, program, query, tape) {
+            return None;
+        }
+        if !source_index::check_order(&input.terms, &input.term_order) {
+            return None;
+        }
+        if !source_index::check_ground(&input.terms, &input.term_ground, claims.symbols.len()) {
             return None;
         }
         let Some(sorts) = sort_declarations(

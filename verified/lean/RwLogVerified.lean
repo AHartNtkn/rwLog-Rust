@@ -42,6 +42,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.Gate.start_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_source
 
+/-- info: 'RwLogVerified.Gate.start_ground_keys' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.start_ground_keys
+
 /-- info: 'RwLogVerified.Gate.advance_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.advance_publication
 

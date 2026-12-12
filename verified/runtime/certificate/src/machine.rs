@@ -13,6 +13,8 @@ pub struct Input {
     pub guards: Vec<usize>,
     pub bodies: Vec<usize>,
     pub root: usize,
+    pub term_order: Vec<usize>,
+    pub term_ground: Vec<bool>,
 }
 
 #[derive(Clone, Copy)]

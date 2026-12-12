@@ -33,6 +33,8 @@ remaining backend capabilities are tracked below.
 - [x] Evaluate compound ground guards using states computed from the checked
   tree automaton on the source DAG. Preserve first-match declarations and
   defaults, and reuse the same states in recursive table validation.
+- [x] Validate the canonical source term index and exact ground flags at
+  startup. Accepted ground term handles identify their denotations uniquely.
 - [x] Complete proven empty spans and tables without publishing an answer
   slot. Use exact empty operands to close conjunctions and compositions,
   including with recursive or unsupported siblings.
@@ -115,7 +117,8 @@ build audits the exposed theorems.
 
 `rwlog::start` checks the typed source and the ordered sort declarations.
 The native source encoder interns terms by constructor and child handles.
-The extracted source check validates the resulting shared DAG against the input.
+The extracted source check validates the resulting shared DAG against the input,
+checks a canonical descriptor order, and verifies ground flags against the DAG.
 `Query::advance` runs the extracted gate with the protected lane enabled.
 The live compiler uses an instruction-indexed demand map to identify active
 dependencies and share compiled subexpressions. It composes singleton pairs

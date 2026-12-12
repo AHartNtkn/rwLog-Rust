@@ -54,7 +54,7 @@ theorem checked_gate_start {Reader : Type} {view : source.NameBytes Reader} {rea
     (bytesAt : SourceCertificate.NameBytesAt view reader)
     (executed : gate.Query.checked_source view reader raw query input claims = .ok (some (started, sorts))) :
     ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started := by
-  obtain ⟨accepted, _, initialized, inputAt, pending, empty⟩ := Gate.start_source bytesAt executed
+  obtain ⟨accepted, _, initialized, inputAt, pending, empty, _, _⟩ := Gate.start_source bytesAt executed
   obtain ⟨decode, distinct, spelling⟩ := accepted.name_decoding
   let spell : Nat → Sym := fun id => decode (some id)
   have actual := new_spec input

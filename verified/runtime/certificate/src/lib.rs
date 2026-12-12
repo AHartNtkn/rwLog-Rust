@@ -11,4 +11,5 @@ pub mod query;
 mod readback;
 pub mod recurrence;
 pub mod source;
+mod source_index;
 pub mod table;

@@ -89,7 +89,8 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
     i.val ≤ window.first.val + j → span.c.val[j]? = some guard → (rawPattern guard).bind σ ∈ S.interp
   have suffix (i : Usize) (unresolved : Bool) (lower : window.first.val ≤ i.val)
       (checked : ground.guards_hold_loop scope.input.terms scope.input.instructions scope.input.guards
-        scope.input.bodies scope.input.root scope.automaton window.end i unresolved = .ok (some out)) :
+        scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
+        scope.automaton window.end i unresolved = .ok (some out)) :
       (unresolved = true → out = false) ∧ (out = true ↔ good i) := by
     generalize remain : window.end.val - i.val = size
     induction size using Nat.strong_induction_on generalizing i unresolved with
@@ -97,7 +98,8 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
       unfold ground.guards_hold_loop loop at checked
       obtain ⟨tick, ran, rest⟩ := returnedBind checked
       change ground.guards_hold_loop.body scope.input.terms scope.input.instructions scope.input.guards
-        scope.input.bodies scope.input.root scope.automaton window.end i unresolved = .ok tick at ran
+        scope.input.bodies scope.input.root scope.input.term_order scope.input.term_ground
+        scope.automaton window.end i unresolved = .ok tick at ran
       unfold ground.guards_hold_loop.body at ran
       split at ran
       · rename_i before

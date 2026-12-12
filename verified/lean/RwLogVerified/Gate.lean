@@ -1,6 +1,7 @@
 import RwLogVerified.DirectReference.Normalization
 import RwLogVerified.Portfolio
 import RwLogVerified.SortEncode
+import RwLogVerified.SourceKey
 
 namespace RwLogVerified.Gate
 
@@ -477,7 +478,9 @@ theorem start_source {Reader : Type}
       gate.sort_declarations claims.sort_names claims.sorts claims.cases claims.arguments
         claims.exclusions = .ok (some sorts) ∧
       machine.Reference.new input = .ok started.reference ∧
-      started.reference.input = input ∧ started.status = .Pending ∧ started.published.val = [] := by
+      started.reference.input = input ∧ started.status = .Pending ∧ started.published.val = [] ∧
+      source_index.check_order input.terms.deref input.term_order.deref = .ok true ∧
+      source_index.check_ground input.terms.deref input.term_ground.deref claims.symbols.len = .ok true := by
   unfold gate.Query.checked_source at run
   dsimp only at run
   obtain ⟨valid, checked, rest⟩ := returnedBind run
@@ -485,17 +488,55 @@ theorem start_source {Reader : Type}
   | false => simp at rest
   | true =>
     simp only [ite_true] at rest
-    obtain ⟨decoded, transferred, rest⟩ := returnedBind rest
-    cases decoded with
-    | none => simp at rest
-    | some declared =>
-      obtain ⟨reference, initialized, finish⟩ := returnedBind rest
-      simp [portfolio.Reservation.graph_first] at finish
-      obtain ⟨rfl, rfl⟩ := finish
-      have actual := DirectReference.new_spec input
-      rw [initialized, WP.spec_ok] at actual
-      exact ⟨SourceCertificate.check_source_sound bytesAt checked, transferred, initialized,
-        actual.1, rfl, rfl⟩
+    obtain ⟨ordered, orderAt, rest⟩ := returnedBind rest
+    cases ordered with
+    | false => simp at rest
+    | true =>
+      simp only [ite_true] at rest
+      obtain ⟨grounded, groundAt, rest⟩ := returnedBind rest
+      cases grounded with
+      | false => simp at rest
+      | true =>
+        simp only [ite_true] at rest
+        obtain ⟨decoded, transferred, rest⟩ := returnedBind rest
+        cases decoded with
+        | none => simp at rest
+        | some declared =>
+          obtain ⟨reference, initialized, finish⟩ := returnedBind rest
+          simp [portfolio.Reservation.graph_first] at finish
+          obtain ⟨rfl, rfl⟩ := finish
+          have actual := DirectReference.new_spec input
+          rw [initialized, WP.spec_ok] at actual
+          exact ⟨SourceCertificate.check_source_sound bytesAt checked, transferred, initialized,
+            actual.1, rfl, rfl, orderAt, groundAt⟩
+
+/-- The live startup checks the exact index retained with the source tape.
+Its ground handles admit an injective readout agreeing with the source. -/
+theorem start_ground_keys {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+    {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
+    {sorts : SortTransfer.NumericDeclarations} {spell : Nat → RwLog.Sym}
+    (distinct : Function.Injective spell)
+    (run : gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts))) :
+    (input.term_order.val.map UScalar.val).Perm (List.range input.terms.val.length) ∧
+      (input.term_order.val.filterMap (fun id => input.terms.val[id.val]?)).Pairwise SourceIndex.Before ∧
+      ∃ key : Nat → RwLog.GTerm, Function.Injective key ∧
+        ∀ i, input.term_ground.val[i]? = some true ↔ SourceIndex.GroundAt input.terms.val spell i (key i) := by
+  obtain ⟨_, _, _, _, _, _, ordered, grounded⟩ := start_source bytesAt run
+  obtain ⟨permutation, unique, sorted⟩ := SourceIndex.check_order_exact ordered
+  have ground := SourceIndex.check_ground_exact grounded
+  simp only [Runtime.Term.deref_list] at permutation unique sorted ground
+  obtain ⟨key, injective, reads⟩ := SourceIndex.ground_total_key unique distinct
+  refine ⟨permutation, sorted, key, injective, ?_⟩
+  intro i
+  constructor
+  · intro bit
+    obtain ⟨term, read⟩ := (SourceIndex.ground_iff ground spell i).mp bit
+    simpa only [reads i term read] using read
+  · intro read
+    exact (SourceIndex.ground_iff ground spell i).mpr ⟨key i, read⟩
 
 /-- The declarations handed to the sort checker retain the original typed
 order and spelling, including shadowed declarations. -/

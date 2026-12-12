@@ -15,6 +15,7 @@ use std::collections::HashMap;
 pub(crate) struct Tape {
     pub symbols: Vec<String>,
     pub terms: Vec<TermRecord>,
+    pub term_ground: Vec<bool>,
     pub expressions: Vec<Instruction>,
     pub guards: Vec<usize>,
 }
@@ -79,7 +80,15 @@ impl<'a> Encoder<'a> {
             };
             let id = *self.term_ids.entry(record).or_insert_with(|| {
                 let id = self.tape.terms.len();
+                let ground = match record {
+                    (SYMBOL, ..) => true,
+                    (APPLICATION, left, right) => {
+                        self.tape.term_ground[left] && self.tape.term_ground[right]
+                    }
+                    _ => false,
+                };
                 self.tape.terms.push(record);
+                self.tape.term_ground.push(ground);
                 id
             });
             results.push(id);
@@ -269,18 +278,23 @@ pub(crate) fn start(
     let Tape {
         symbols,
         terms,
+        term_ground,
         expressions,
         guards,
     } = encoder.tape;
     let mut sorted_symbols: Vec<_> = (0..symbols.len()).collect();
     sorted_symbols.sort_unstable_by(|&left, &right| symbols[left].cmp(&symbols[right]));
     let definition_order = declaration_order(&definitions);
+    let mut term_order: Vec<_> = (0..terms.len()).collect();
+    term_order.sort_unstable_by_key(|&handle| terms[handle]);
     let input = Input {
         terms,
         instructions: expressions,
         guards,
         bodies,
         root,
+        term_order,
+        term_ground,
     };
     let mut work = budget.max_sort_work;
     let pending = Protected::start(
