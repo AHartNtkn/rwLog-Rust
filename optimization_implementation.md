@@ -84,6 +84,10 @@ copying a retained layer at or before the pinned final unfold depth.
 The build and observation proofs use the controller's input and output
 within each dispatch. They track the registered reader through the
 phase update and establish that the copy ticket is in the resulting FIFO.
+An exact empty upper buffer under universal guards rules out the marked
+branches under source sorts. `RuntimeLayerSupport.retained_buffer_exact`
+then compares the exact retained buffer to the original query on the
+watched key.
 
 The extracted publication cursor decreases its remaining key work on
 each requeue and preserves existing trie paths. A queued publication
@@ -142,3 +146,9 @@ and agenda transitions to the Lean support, service, and completion
 contracts, including preservation of reference termination. General
 constraint projection, mixed answer families, specialized solver dispatch,
 and the other optimization requirements remain open.
+
+`RuntimeSnapshot.advance_root_report` carries support for all registered
+tables across each credit pump call, even when completion work extends
+the compiled tape mid-call. Old derivations keep their instruction
+addresses, and each publication is checked against the plan at that
+dispatch.

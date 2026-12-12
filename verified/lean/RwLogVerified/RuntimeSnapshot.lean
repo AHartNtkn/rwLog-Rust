@@ -233,31 +233,36 @@ def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows :
   {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts.interp nodes names) rows σ}
 
 /-- The public emission range consists of the new root rows. Earlier
-emissions retain their meaning as the native arena grows. -/
+emissions retain their meaning as the native arena and instruction tape grow. -/
 theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advance.Service State Status}
     {valid : State → Prop} {offered : State → State → Prop} {idle : State → Prop}
     {rows : State → List NativeAnswer} {status : State → Status}
     (runtime : RuntimeAdvance.ServiceAt service valid offered idle rows status)
-    {P : Program} {query : Rel} {plan : DecodedPlan} (compiled : plan.SourceAt P query)
+    {P : Program} {query : Rel} (plan : State → DecodedPlan)
+    (compiled : ∀ state, valid state → (plan state).SourceAt P query)
     (arena : State → Slice Node) (tables : State → List TableRead)
     (names : Nat → Sym) (identify : Usize → GTerm)
     (grows : ∀ before after, offered before after → RwLogAnswers.PrefixAt (arena before) (arena after))
+    (extendsTape : ∀ before after, offered before after →
+      (plan before).nodes.toList <+: (plan after).nodes.toList)
     (captured : ∀ state, valid state → ∀ row ∈ rows state, Captured (arena state) names row)
     (readRoot : ∀ state, valid state → ∀ σ,
-      ObservesRows (meaning plan.sorts.interp (arena state) names) (rows state) σ ↔
-        Observes plan.sorts.interp names identify (arena state) (tables state) ⟨plan.root, []⟩ σ)
-    (publication : ∀ before after, offered before after → PublicationStep plan plan.sorts.interp
-      (Observes plan.sorts.interp names identify (arena before) (tables before))
-      (Observes plan.sorts.interp names identify (arena after) (tables after)))
+      ObservesRows (meaning P.sorts.interp (arena state) names) (rows state) σ ↔
+        Observes P.sorts.interp names identify (arena state) (tables state) ⟨(plan state).root, []⟩ σ)
+    (publication : ∀ before after, offered before after → PublicationStep (plan after) P.sorts.interp
+      (Observes P.sorts.interp names identify (arena before) (tables before))
+      (Observes P.sorts.interp names identify (arena after) (tables after)))
     (state : State) (work : Usize) (initial : valid state)
-    (initialSupport : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-      (Observes plan.sorts.interp names identify (arena state) (tables state))) :
+    (initialSupport : SnapshotSupported (plan := plan state) (M := P.sorts.interp)
+      (Observes P.sorts.interp names identify (arena state) (tables state))) :
     rwlog_agenda.advance.advance service state work ⦃ (report, final) =>
       let emitted := ((rows final).take report.end.val).drop report.first.val
+      valid final ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena final) (tables final)) ∧
       rows final = rows state ++ emitted ∧
-      rootPairs plan.sorts (arena final) names (rows final) =
-        rootPairs plan.sorts (arena state) names (rows state) ∪ rootPairs plan.sorts (arena final) names emitted ∧
-      rootPairs plan.sorts (arena final) names (rows final) ⊆ P.pairs query ⦄ := by
+      rootPairs P.sorts (arena final) names (rows final) =
+        rootPairs P.sorts (arena state) names (rows state) ∪ rootPairs P.sorts (arena final) names emitted ∧
+      rootPairs P.sorts (arena final) names (rows final) ⊆ P.pairs query ⦄ := by
   refine WP.spec_mono (RuntimeAdvance.advance_spec runtime state work initial) ?_
   rintro ⟨report, final⟩ ⟨healthy, _, run, _, _, start, finish, added, append, _⟩
   have arena_prefix {n : Nat} {before after : State} (path : RuntimeAdvance.Runs offered n before after) :
@@ -268,9 +273,24 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
   have extension := arena_prefix run
   have emitted : ((rows final).take report.end.val).drop report.first.val = added := by
     rw [finish, List.take_of_length_le (Nat.le_refl _), start, append, List.drop_append_length]
-  change rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
+  have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
+      (sound : SnapshotSupported (plan := plan prior) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena prior) (tables prior))) :
+      SnapshotSupported (plan := plan later) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena later) (tables later)) := by
+    induction path with
+    | zero => exact sound
+    | snoc _ pulse previous =>
+      apply publication_step_preserves _ (publication _ _ pulse)
+      intro demand σ available
+      obtain ⟨depth, requested, derivation⟩ := previous sound demand σ available
+      exact ⟨depth, requested, DecodedPlan.DerivesWithin.extend _ derivation (extendsTape _ _ pulse)⟩
+  have finalSupport := after_run run initialSupport
+  change valid final ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
+    (Observes P.sorts.interp names identify (arena final) (tables final)) ∧
+    rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
   rw [emitted]
-  refine ⟨append, ?_, ?_⟩
+  refine ⟨healthy, finalSupport, append, ?_, ?_⟩
   · apply Set.ext
     intro pair
     rw [append]
@@ -285,17 +305,11 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
           (meaning_stable extension (captured state initial row prior) σ).mp validRow⟩
       · exact ⟨σ, left, right, row, List.mem_append.mpr (.inr fresh), validRow⟩
   · rintro pair ⟨σ, left, right, observed⟩
-    have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
-        (sound : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-          (Observes plan.sorts.interp names identify (arena prior) (tables prior))) :
-        SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-          (Observes plan.sorts.interp names identify (arena later) (tables later)) := by
-      induction path with
-      | zero => exact sound
-      | snoc _ pulse previous => exact publication_step_preserves (previous sound) (publication _ _ pulse)
-    have sound : Supported plan plan.sorts.interp
-        (fun _ => Observes plan.sorts.interp names identify (arena final) (tables final)) :=
-      fun _ => after_run run initialSupport
-    exact root_report_sound compiled sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
+    have finalSource := compiled final healthy
+    have sound : Supported (plan final) (plan final).sorts.interp
+        (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
+      rw [finalSource.sorts_eq]
+      exact fun _ => finalSupport
+    exact root_report_sound finalSource sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
 
 end RwLogVerified.RuntimeSnapshot

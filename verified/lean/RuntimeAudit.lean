@@ -15,6 +15,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.complete_empty_upper_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.complete_empty_upper_refutes
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.retained_buffer_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.retained_buffer_exact
+
 /-- info: 'RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy
 

@@ -19,6 +19,32 @@ inductive Possible (M : Interp) : Graph → Assignment → Prop where
   | hide {count body σ} {locals : Fin count → GTerm} : Possible M body (σ.enter locals) →
       Possible M (.hide count body) σ
 
+private theorem holds_widens {M N : Interp} (included : M ≤ N) (env : Name → PRel) :
+    ∀ (graph : Graph) (σ : Assignment), graph.holds M env σ → graph.holds N env σ
+  | .empty, _, h => h
+  | .unit, _, h => h
+  | .equation _ _, _, h => h
+  | .domain _, _, h => included h
+  | .call _ _ _, _, h => h
+  | .choice left right, σ, h =>
+    h.imp (holds_widens included env left σ) (holds_widens included env right σ)
+  | .both left right, σ, h =>
+    ⟨holds_widens included env left σ h.1, holds_widens included env right σ h.2⟩
+  | .hide _ body, σ, ⟨locals, h⟩ =>
+    ⟨locals, holds_widens included env body (σ.enter locals) h⟩
+
+/-- Widening guard membership keeps every branch witnessed with an
+unresolved call and the same local assignment. -/
+theorem Possible.interp_mono {M N : Interp} (included : M ≤ N) {graph : Graph} {σ : Assignment}
+    (possible : Possible M graph σ) : Possible N graph σ := by
+  induction possible with
+  | call => exact .call
+  | choiceLeft _ left => exact .choiceLeft left
+  | choiceRight _ right => exact .choiceRight right
+  | bothLeft _ right left => exact .bothLeft left (holds_widens included ⊤ _ _ right)
+  | bothRight left _ right => exact .bothRight (holds_widens included ⊤ _ _ left) right
+  | hide _ found => exact .hide found
+
 theorem possible_choice {M : Interp} {left right : Graph} {σ : Assignment} :
     Possible M (.choice left right) σ ↔
       Possible M left σ ∨ Possible M right σ := by

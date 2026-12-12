@@ -76,6 +76,29 @@ inductive DerivesWithin (M : Interp) : Nat → Nat → Assignment → Prop where
       plan.nodes[pc]? = some (.call target left right) → τ 0 = σ left → τ 1 = σ right →
       DerivesWithin M depth target τ → DerivesWithin M (depth + 1) pc σ
 
+/-- Appending compiled instructions preserves every existing derivation,
+including its call depth and assignment. -/
+theorem DerivesWithin.extend {later : DecodedPlan} {M : Interp} {depth pc : Nat} {σ : Assignment}
+    (derived : plan.DerivesWithin M depth pc σ) (kept : plan.nodes.toList <+: later.nodes.toList) :
+    later.DerivesWithin M depth pc σ := by
+  obtain ⟨suffix, appended⟩ := kept
+  have read {address : Nat} {instruction : DecodedInstruction}
+      (before : plan.nodes[address]? = some instruction) :
+      later.nodes[address]? = some instruction := by
+    have stored : plan.nodes.toList[address]? = some instruction := by simpa using before
+    have found : later.nodes.toList[address]? = some instruction := by
+      rw [← appended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
+    simpa using found
+  induction derived with
+  | unit found => exact .unit (read found)
+  | equation found same => exact .equation (read found) same
+  | domain found member => exact .domain (read found) member
+  | choiceLeft found _ left => exact .choiceLeft (read found) left
+  | choiceRight found _ right => exact .choiceRight (read found) right
+  | both found _ _ left right => exact .both (read found) left right
+  | hide found _ body => exact .hide (read found) body
+  | call found left right _ body => exact .call (read found) left right body
+
 private theorem lookup_equal {pc : Nat} {first second : DecodedInstruction}
     (a : plan.nodes[pc]? = some first) (b : plan.nodes[pc]? = some second) : first = second :=
   Option.some.inj (a.symm.trans b)

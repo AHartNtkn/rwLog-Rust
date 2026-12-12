@@ -188,6 +188,20 @@ theorem decodePlan_read (nodes : Vec Instruction) (root : Usize) (roots : Roots)
     (decodePlan nodes root roots term sorts).nodes[pc]? = (nodes.val[pc]?).map (decodeInstruction term) := by
   simp [decodePlan, List.getElem?_map]
 
+/-- Native tape appends preserve the decoded prefix when the term
+readouts of the previously compiled instructions agree. -/
+theorem decodePlan_nodes_extend (before after : Vec Instruction) (root : Usize) (roots : Roots)
+    (earlier later : Usize → Pat) (sorts : Sorts)
+    (kept : before.val <+: after.val)
+    (same : ∀ instruction ∈ before.val, decodeInstruction earlier instruction = decodeInstruction later instruction) :
+    (decodePlan before root roots earlier sorts).nodes.toList <+:
+      (decodePlan after root roots later sorts).nodes.toList := by
+  change before.val.map (decodeInstruction earlier) <+: after.val.map (decodeInstruction later)
+  have decode : before.val.map (decodeInstruction earlier) = before.val.map (decodeInstruction later) :=
+    List.map_congr_left same
+  rw [decode]
+  exact kept.map _
+
 /-- Finite completion layers extend the native tape without changing any
 source instruction or definition root. -/
 theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots : Roots)
@@ -198,14 +212,13 @@ theorem decodePlan_extend (before after : Vec Instruction) (root : Usize) (roots
   let next := decodePlan after root roots term sorts
   have preserved (pc : Nat) (instruction : DecodedInstruction)
       (had : original.nodes[pc]? = some instruction) : next.nodes[pc]? = some instruction := by
-    rw [decodePlan_read] at had ⊢
-    cases atCell : before.val[pc]? with
-    | none => simp [atCell] at had
-    | some cell =>
-      obtain ⟨suffix, same⟩ := kept
-      have inside := (List.getElem?_eq_some_iff.mp atCell).1
-      rw [← same, List.getElem?_append_left inside, atCell]
-      simpa only [atCell] using had
+    have retained := decodePlan_nodes_extend before after root roots term term sorts kept (by simp)
+    have stored : original.nodes.toList[pc]? = some instruction := by simpa using had
+    obtain ⟨suffix, appended⟩ := retained
+    have found : next.nodes.toList[pc]? = some instruction := by
+      change original.nodes.toList ++ suffix = next.nodes.toList at appended
+      rw [← appended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
+    simpa using found
   have transfer {pc : Nat} {graph : Graph} (encoded : original.Encoded pc graph) :
       next.Encoded pc graph := by
     induction encoded with

@@ -16,7 +16,7 @@ open RwLogAnswers.RowReadback (ColumnsScoped nativeRecorded)
 open Runtime.Term (Node)
 open RuntimeSnapshot (TableRead demandOf meaning Observes)
 open RuntimeRowArena (Captured decode)
-open RuntimePublication (ProductionAt)
+open RuntimePublication (ProductionAt ObservesRows)
 
 open rwlog_agenda.delivery (Consumer)
 open RuntimeRelay (SealAt)
@@ -156,6 +156,72 @@ theorem copy_publication {plan : DecodedPlan} {M : Interp} {arena : Slice Node}
   apply Publication.replay backing
   refine ⟨id, source, registered, ?_, row, List.mem_of_getElem? stored, observed⟩
   exact congrArg (Demand.mk source.demand.instruction.val) key
+
+/-- An exact empty upper table rules out open-call branches for its
+ground key under the source interpretation. -/
+theorem complete_empty_upper_refutes {plan : DecodedPlan} {M : Interp}
+    {term : Usize → Pat} {nodes : List GraphOpenCalls.Instruction} {graph : Graph}
+    {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    {tables : List TableRead} {upper : TableRead} {id : Nat}
+    (reads : GraphLowering.DecodesTape plan term nodes)
+    (upperAt : GraphOpenCalls.At term ⊤ nodes upper.demand.instruction (OpenCalls.Possible ⊤ graph))
+    (stored : tables[id]? = some upper)
+    (owns : RuntimeSnapshot.Owns identify tables id (demandOf identify upper))
+    (complete : Saved (plan := plan) (M := ⊤) (demandOf identify upper)
+      (fun _ => Observes ⊤ names identify arena tables))
+    (empty : upper.rows = []) {σ : Assignment} (requested : DemandSemantics.Holds (demandOf identify upper).key σ) :
+    ¬ OpenCalls.Possible M graph σ := by
+  intro possible
+  obtain ⟨_, saved⟩ := complete
+  have upperBranch := possible.interp_mono (show M ≤ (⊤ : Interp) from le_top)
+  have derivation := (upperAt plan reads 0 σ).mpr upperBranch
+  have captured := (RuntimeSnapshot.observe_selected stored owns σ).mpr
+    (saved 0 σ ⟨requested, derivation⟩)
+  simp [RuntimePublication.ObservesRows, empty] at captured
+
+/-- The retained producer of an accepted layer has the original query's
+meaning on the watched key. Both producer readouts select their exact
+registered tables, even when other restricted instances exist. -/
+theorem retained_buffer_exact
+    (source : alloc.vec.Vec GraphOpenCalls.Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph)
+    (P : Program) (q : Rel) (compiled : (GraphProgramDriver.decodePlan source root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
+    (depth : Nat) {nodes : List GraphOpenCalls.Instruction} {live : DecodedPlan}
+    (reads : GraphLowering.DecodesTape live term nodes)
+    {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    {tables : List TableRead} {upper retained : TableRead} {upperId retainedId : Nat}
+    (upperAt : GraphOpenCalls.At term ⊤ nodes upper.demand.instruction
+      (OpenCalls.Possible ⊤ (GraphCompletionLayers.describedLayers source.val order term raw depth root.val)))
+    (retainedAt : GraphOpenCalls.At term P.sorts.interp nodes retained.demand.instruction
+      ((GraphCompletionLayers.describedLayers source.val order term raw depth root.val).holds P.sorts.interp ⊥))
+    (upperStored : tables[upperId]? = some upper) (retainedStored : tables[retainedId]? = some retained)
+    (upperOwns : RuntimeSnapshot.Owns identify tables upperId (demandOf identify upper))
+    (retainedOwns : RuntimeSnapshot.Owns identify tables retainedId (demandOf identify retained))
+    (sameKey : (demandOf identify upper).key = (demandOf identify retained).key)
+    (upperComplete : Saved (plan := live) (M := ⊤) (demandOf identify upper)
+      (fun _ => Observes ⊤ names identify arena tables)) (empty : upper.rows = [])
+    (retainedSound : SnapshotSupported (plan := live) (M := P.sorts.interp)
+      (Observes P.sorts.interp names identify arena tables))
+    (retainedComplete : Saved (plan := live) (M := P.sorts.interp) (demandOf identify retained)
+      (fun _ => Observes P.sorts.interp names identify arena tables))
+    (σ : Assignment) (requested : DemandSemantics.Holds (demandOf identify retained).key σ) :
+    ObservesRows (meaning P.sorts.interp arena names) retained.rows σ ↔
+      (compileGraph q).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ := by
+  have refuted := fun values (key : DemandSemantics.Holds (demandOf identify retained).key values) =>
+    complete_empty_upper_refutes (M := P.sorts.interp) reads upperAt upperStored upperOwns
+      upperComplete empty (sameKey.symm ▸ key)
+  have exactLayer := GraphCompletionLayers.compiled_layer_refutation source root roots term raw P q compiled
+    order sourceAt P.sorts.interp depth (demandOf identify retained).key refuted σ requested
+  have observed := RuntimeSnapshot.observe_selected (M := P.sorts.interp) (arena := arena) (names := names)
+    retainedStored retainedOwns σ
+  constructor
+  · intro found
+    obtain ⟨stage, _, derived⟩ := retainedSound (demandOf identify retained) σ (observed.mp found)
+    exact exactLayer.mp ((retainedAt live reads stage σ).mp derived)
+  · intro held
+    obtain ⟨_, complete⟩ := retainedComplete
+    exact observed.mpr (complete 0 σ ⟨requested, (retainedAt live reads 0 σ).mpr (exactLayer.mpr held)⟩)
 
 /-- A copied member is visible once the root's publication work drains.
 The dispatcher supplies the queued initial cursor for that exact member. -/
