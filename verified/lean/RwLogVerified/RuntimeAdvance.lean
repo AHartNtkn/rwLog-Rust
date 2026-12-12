@@ -221,7 +221,8 @@ def PumpStep {S Work Effect Error Row : Type}
       | .Ok _ => after = serviced
       | .Err error => (∃ effect, pump.fail serviced error = .ok (effect, after)) ∧
         stopped after ∧ pending after = pending serviced ∧ rows after = rows serviced) ∧
-    pending running <+: pending after ∧ rows before <+: rows after
+    pending running <+: pending after ∧ rows before <+: rows after ∧
+    pump.run running head.work = .ok (result, serviced)
 
 theorem PumpStep.work_fifo {S Work Effect Error Row : Type}
     {pump : queue.Pump S Work Effect Error}
@@ -288,19 +289,19 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
     | Invalid => exact False.elim front
     | Ready work =>
       obtain ⟨ready, framedRows, head, offered, workIs⟩ := front
-      refine WP.spec_bind (laws.work popped work ready) ?_
-      rintro ⟨outcome, serviced⟩ ⟨healthy, routed, appended, published⟩
+      refine WP.spec_bind (returned_eq (laws.work popped work ready)) ?_
+      rintro ⟨outcome, serviced⟩ ⟨actualRun, healthy, routed, appended, published⟩
       cases outcome with
       | Ok effect =>
         exact (WP.spec_ok _).mpr ⟨healthy, running,
           head, popped, .Ok effect, serviced, offered, workIs.symm ▸ actual, framedRows, workIs.symm ▸ routed, rfl,
-          appended, framedRows ▸ published⟩
+          appended, framedRows ▸ published, workIs.symm ▸ actualRun⟩
       | Err error =>
         step with returned_eq (laws.fail serviced error healthy) as
           ⟨effect, failedState, failedCall, stillValid, failedThere, sameTasks, sameRows⟩
         exact ⟨stillValid, running, head, popped, .Err error, serviced, offered, workIs.symm ▸ actual, framedRows,
           workIs.symm ▸ routed, ⟨⟨effect, failedCall⟩, failedThere, sameTasks, sameRows⟩,
-          sameTasks.symm ▸ appended, sameRows.symm ▸ framedRows ▸ published⟩
+          sameTasks.symm ▸ appended, sameRows.symm ▸ framedRows ▸ published, workIs.symm ▸ actualRun⟩
 
 /-- The production credit counter observes the same checked offer
 whether dispatch returned an effect or latched a failure. -/
@@ -337,7 +338,7 @@ theorem service_of_pulse {S Work Effect Error Row Status : Type}
   refine ⟨?_, count, observe, ?_⟩
   swap
   · intro _ _ step
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, added, appended⟩ := step
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨added, appended⟩, _⟩ := step
     exact ⟨added, appended.symm⟩
   intro state healthy
   rw [usesPulse]
@@ -658,6 +659,36 @@ theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
   · intro state error well
     exact WP.spec_mono (readout.latch state error well) fun _ ⟨good, fault, sameWork, sameRows⟩ =>
       ⟨⟨good, .inl fault⟩, .inl fault, sameWork, sameRows⟩
+
+/-- A nonfailed boundary identifies the successful native service of its
+FIFO head. The other native return would have latched an error. -/
+theorem PumpReadout.successful {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
+    {before after : S} (ready : BoundaryAt service pending first allocated wellFormed failed before)
+    (step : NativeStep pump service invalid (fun state => failed state ∨ closed state) pending rows before after)
+    (noFault : ¬ failed after) :
+    ∃ head running event,
+      pending before = head :: pending running ∧
+      pump.offer before = .ok (.Ready head.work, running) ∧ wellFormed running ∧
+      RuntimeProducer.ServiceStep service running head.work invalid (.Ok event) after ∧
+      pending running <+: pending after := by
+  obtain ⟨live, head, running, result, serviced, front, popped, _, served, returned, appended, _, called⟩ := step
+  have offered := readout.offer.offers before ready.1 (ready.2.resolve_left (fun fault => live (.inl fault)))
+  rw [popped, WP.spec_ok] at offered
+  cases result with
+  | Ok effect =>
+    subst after
+    exact ⟨head, running, effect, front, popped, offered.1.1, served, appended⟩
+  | Err error =>
+    obtain ⟨⟨effect, latched⟩, _⟩ := returned
+    have ran := readout.laws.work running head.work offered.1
+    rw [called, WP.spec_ok] at ran
+    have failure := readout.latch serviced error ran.1
+    rw [latched, WP.spec_ok] at failure
+    exact (noFault failure.2.1).elim
 
 end NativePump
 

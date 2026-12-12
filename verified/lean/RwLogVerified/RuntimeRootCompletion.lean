@@ -210,13 +210,24 @@ def ObservedAt {S : Type} (view : Effects S) (state : S) (root : Usize)
   | .Drain =>
     after = .Drain ∧ if view.rowWork state root = 0#usize then view.sealRoot state root next else next = state
 
-theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S Error)
+/-- Observer callback frames can keep the exact selected controller
+phase, and the drained frontier passed to the native seal. -/
+structure ObserverFrames {S Error : Type} (host : RootCompletion S Error) (view : Effects S)
+    (frame : S → S → Prop) (state : S) (root : Usize) (phase : RootPhase) : Prop where
+  watch : ∀ instruction, host.watch state root instruction ⦃ out => frame state out.2 ⦄
+  build : host.schedule_build state ⦃ out => frame state out.2 ⦄
+  copy : host.schedule_copy state root ⦃ out => frame state out.2 ⦄
+  sealRoot : phase = .Drain → view.rowWork state root = 0#usize →
+    host.«seal» state root ⦃ out => frame state out.2 ⦄
+
+theorem observe_root_exact_frame_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
-    (frames : ControllerFrames host frame) (refl : ∀ state, frame state state) (state : S) (root : Usize) (phase : RootPhase) :
+    (state : S) (root : Usize) (phase : RootPhase)
+    (frames : ObserverFrames host view frame state root phase) (refl : frame state state) :
     completion.observe_root host state root phase ⦃ out =>
       (OnSuccess out.1 fun after => ObservedAt view state root phase after out.2) ∧ frame state out.2 ⦄ := by
   cases phase with
-  | Build | Copy => exact (WP.spec_ok _).mpr ⟨⟨rfl, rfl⟩, refl state⟩
+  | Build | Copy => exact (WP.spec_ok _).mpr ⟨⟨rfl, rfl⟩, refl⟩
   | Test source retained =>
     unfold completion.observe_root
     refine WP.spec_bind (laws.progress state source) ?_
@@ -224,7 +235,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl state]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl]
     simp only [OnSuccess] at exactResult
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
@@ -237,7 +248,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
       by_cases empty : view.count state source = 0#usize
       · change (if _ then _ else _) ⦃ _ => _ ⦄
         rw [ite_eq_left empty]
-        refine WP.spec_bind (WP.spec_and (laws.watch state root retained) (frames.watch state root retained)) ?_
+        refine WP.spec_bind (WP.spec_and (laws.watch state root retained) (frames.watch retained)) ?_
         rintro ⟨result, next⟩ ⟨watched, moved⟩
         cases result
         case Err =>
@@ -250,7 +261,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
         exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, empty, watched], moved⟩
       · change (if _ then _ else _) ⦃ _ => _ ⦄
         rw [ite_eq_right empty]
-        refine WP.spec_bind (WP.spec_and (laws.scheduleBuild state) (frames.build state)) ?_
+        refine WP.spec_bind (WP.spec_and (laws.scheduleBuild state) (frames.build)) ?_
         rintro ⟨result, next⟩ ⟨queued, moved⟩
         cases result
         case Err =>
@@ -260,7 +271,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
         change Std.bind _ _ ⦃ _ => _ ⦄
         rw [branch_ok, Std.bind_ok]
         exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, empty, queued], moved⟩
-    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl state]
+    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl]
   | Read source =>
     unfold completion.observe_root
     refine WP.spec_bind (laws.progress state source) ?_
@@ -268,7 +279,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl state]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl]
     simp only [OnSuccess] at exactResult
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
@@ -278,7 +289,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
     by_cases closed : view.closed state source = true
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left closed]
-      refine WP.spec_bind (WP.spec_and (laws.scheduleCopy state root) (frames.copy state root)) ?_
+      refine WP.spec_bind (WP.spec_and (laws.scheduleCopy state root) (frames.copy)) ?_
       rintro ⟨result, next⟩ ⟨queued, moved⟩
       cases result
       case Err =>
@@ -288,7 +299,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
       change Std.bind _ _ ⦃ _ => _ ⦄
       rw [branch_ok, Std.bind_ok]
       exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, queued], moved⟩
-    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl state]
+    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl]
   | Drain =>
     unfold completion.observe_root
     apply WP.spec_bind (laws.rows state root)
@@ -297,7 +308,7 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
     by_cases drained : view.rowWork state root = 0#usize
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left drained]
-      refine WP.spec_bind (WP.spec_and (laws.sealRoot state root) (frames.sealRoot state root)) ?_
+      refine WP.spec_bind (WP.spec_and (laws.sealRoot state root) (frames.sealRoot rfl drained)) ?_
       rintro ⟨result, next⟩ ⟨sealed, moved⟩
       cases result
       case Err =>
@@ -307,7 +318,15 @@ theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S E
       change Std.bind _ _ ⦃ _ => _ ⦄
       rw [branch_ok, Std.bind_ok]
       exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, drained, sealed], moved⟩
-    · simp [drained, WP.spec_ok, OnSuccess, ObservedAt, refl state]
+    · simp [drained, WP.spec_ok, OnSuccess, ObservedAt, refl]
+
+theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : ControllerFrames host frame) (refl : ∀ state, frame state state) (state : S) (root : Usize) (phase : RootPhase) :
+    completion.observe_root host state root phase ⦃ out =>
+      (OnSuccess out.1 fun after => ObservedAt view state root phase after out.2) ∧ frame state out.2 ⦄ :=
+  observe_root_exact_frame_spec host view laws state root phase
+    ⟨frames.watch state root, frames.build state, frames.copy state root, fun _ _ => frames.sealRoot state root⟩ (refl state)
 
 theorem observe_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}

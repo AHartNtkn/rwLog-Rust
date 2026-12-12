@@ -59,6 +59,7 @@ import RwLogVerified.RuntimeResumeTrace
 import RwLogVerified.RuntimeLayerCursor
 import RwLogVerified.RuntimeProbeCompiler
 import RwLogVerified.RuntimeSnapshot
+import RwLogVerified.RuntimeRootReport
 import RwLogVerified.RuntimeStart
 import RwLogVerified.RuntimeWake
 import RwLogVerified.Runtime.Sorts.CardinalityGenerate

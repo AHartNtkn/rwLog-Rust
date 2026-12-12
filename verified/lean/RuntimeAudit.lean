@@ -1131,6 +1131,27 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
 
+/-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.successful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.successful
+
+/-- info: 'RwLogVerified.RuntimeSealTrace.of_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSealTrace.of_service
+
+/-- info: 'RwLogVerified.RuntimeComponentSealTrace.of_native' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSealTrace.of_native
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.CopySealReceipt.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.CopySealReceipt.saved
+
+/-- info: 'RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved
+
+/-- info: 'RwLogVerified.RuntimeComponentSettlement.AtPublishedSeal.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSettlement.AtPublishedSeal.saved
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.RootSettlement.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RootSettlement.saved
+
 /-- info: 'RwLogVerified.RuntimeKernelTrace.step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernelTrace.step
 

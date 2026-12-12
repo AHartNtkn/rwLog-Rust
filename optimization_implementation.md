@@ -93,9 +93,15 @@ same directory. Startup proves that the unrestricted root lookup returns
 the installed slot or no slot if initial admission fails. Each charged
 step comes from an open query and records its offer and any failure latch.
 For a complete report, the saved relation comes from the initial sealed
-snapshot or the last charged step that sealed the root. Given that seal
-evidence and the host trace contracts, the answer relation agrees with the
-pinned evaluator on well-formed queries.
+snapshot or the last charged step that sealed the root. The report proof
+identifies the successful native service and the closure callback that
+changed the bit for that root slot. `RootSettlement` reads the installed
+inputs for ordinary closure, the accepted split and serviced publication
+prefix for finite-layer closure, or the settled walk and its dependencies
+for component closure. Those inputs and the host readout contracts imply
+agreement with the pinned evaluator on well-formed queries. The host
+still needs to establish the per-path readouts over the full query trace,
+including saved dependencies established during earlier calls to advance.
 
 Completion layer construction preserves the native instruction prefix,
 including a refusal after emitting an instruction. The advance proof
