@@ -443,21 +443,24 @@ structure RelayFrames {S Row Error : Type} (hooks : delivery.RelaySink S Row Err
   resume : ∀ s source reader, hooks.resume_reader s source reader ⦃ out => frame s out.2 ⦄
   check : ∀ s id, hooks.check_target s id ⦃ out => frame s out.2 ⦄
 
-/-- Publication-sensitive frames bind the forward callback to the
-specific route and payload that this relay was given. -/
+/-- Bind submission callbacks to the actual initial host, installed route and
+payload. Continuation callbacks operate on the resulting host. -/
 structure RelayFramesFor {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
-    (frame : S → S → Prop) (route : delivery.Consumer) (row : Row) : Prop where
-  forward : ∀ s id, route = .Forward id → hooks.forward s id row ⦃ out => frame s out.2 ⦄
-  transport : ∀ s id left right value, hooks.transport s id left right value ⦃ out => frame s out.2 ⦄
-  hide : ∀ s id count value, hooks.hide s id count value ⦃ out => frame s out.2 ⦄
-  join : ∀ s id source index left value, hooks.join s id source index left value ⦃ out => frame s out.2 ⦄
+    (frame : S → S → Prop) (start : S) (route : delivery.Consumer) (row : Row) : Prop where
+  forward : ∀ id, route = .Forward id → hooks.forward start id row ⦃ out => frame start out.2 ⦄
+  transport : ∀ id left right, route = .Transport id left right →
+    hooks.transport start id left right row ⦃ out => frame start out.2 ⦄
+  hide : ∀ id count, route = .Hide id count → hooks.hide start id count row ⦃ out => frame start out.2 ⦄
+  join : ∀ id source index left, hooks.join start id source index left row ⦃ out => frame start out.2 ⦄
   resume : ∀ s source reader, hooks.resume_reader s source reader ⦃ out => frame s out.2 ⦄
   check : ∀ s id, hooks.check_target s id ⦃ out => frame s out.2 ⦄
 
 private theorem RelayFrames.forInput {S Row Error : Type} {hooks : delivery.RelaySink S Row Error}
-    {frame : S → S → Prop} (frames : RelayFrames hooks frame) (route : delivery.Consumer) (row : Row) :
-    RelayFramesFor hooks frame route row :=
-  ⟨fun s id _ => frames.forward s id row, frames.transport, frames.hide, frames.join, frames.resume, frames.check⟩
+    {frame : S → S → Prop} (frames : RelayFrames hooks frame) (start : S) (route : delivery.Consumer) (row : Row) :
+    RelayFramesFor hooks frame start route row :=
+  ⟨fun id _ => frames.forward start id row, fun id left right _ => frames.transport start id left right row,
+    fun id count _ => frames.hide start id count row, fun id source index left => frames.join start id source index left row,
+    frames.resume, frames.check⟩
 
 private theorem trivial_relay_frames {S Row Error : Type} {hooks : delivery.RelaySink S Row Error}
     {view : Effects S Row} (laws : Realizes hooks view) : RelayFrames hooks (fun _ _ => True) where
@@ -483,7 +486,7 @@ def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Us
 theorem submit_with_input_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
     (frameRefl : ∀ s, frame s s) (s : S) (source index : Usize) (route : delivery.Consumer) (row : Row)
-    (frames : RelayFramesFor hooks frame route row) :
+    (frames : RelayFramesFor hooks frame s route row) :
     delivery.submit hooks s (target route) source index route row ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => SubmittedAt view s source index route row arrival out.2) ⦄ := by
   unfold delivery.submit
@@ -504,14 +507,14 @@ theorem submit_with_input_frame_spec {S Row Error : Type} (hooks : delivery.Rela
     · rename_i openTarget
       cases route
       case' Probe id => simp [WP.spec_ok, OnSuccess, SubmittedAt, target, frameRefl]
-      case' Forward id => refine WP.spec_bind (WP.spec_and (frames.forward s id rfl) (laws.forward s id row)) ?_
+      case' Forward id => refine WP.spec_bind (WP.spec_and (frames.forward id rfl) (laws.forward s id row)) ?_
       case' Transport id left right =>
-        refine WP.spec_bind (WP.spec_and (frames.transport s id left right row) (laws.transport s id left right row)) ?_
-      case' Hide id count => refine WP.spec_bind (WP.spec_and (frames.hide s id count row) (laws.hide s id count row)) ?_
+        refine WP.spec_bind (WP.spec_and (frames.transport id left right rfl) (laws.transport s id left right row)) ?_
+      case' Hide id count => refine WP.spec_bind (WP.spec_and (frames.hide id count rfl) (laws.hide s id count row)) ?_
       case' JoinLeft id =>
-        refine WP.spec_bind (WP.spec_and (frames.join s id source index true row) (laws.join s id source index true row)) ?_
+        refine WP.spec_bind (WP.spec_and (frames.join id source index true) (laws.join s id source index true row)) ?_
       case' JoinRight id =>
-        refine WP.spec_bind (WP.spec_and (frames.join s id source index false row) (laws.join s id source index false row)) ?_
+        refine WP.spec_bind (WP.spec_and (frames.join id source index false) (laws.join s id source index false row)) ?_
       all_goals
         rintro ⟨effect, next⟩ ⟨acted, complete⟩
         cases effect
@@ -524,7 +527,7 @@ theorem submit_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink 
     (s : S) (source index : Usize) (route : delivery.Consumer) (row : Row) :
     delivery.submit hooks s (target route) source index route row ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => SubmittedAt view s source index route row arrival out.2) ⦄ :=
-  submit_with_input_frame_spec hooks view laws frame frameRefl s source index route row (frames.forInput route row)
+  submit_with_input_frame_spec hooks view laws frame frameRefl s source index route row (frames.forInput s route row)
 
 theorem submit_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source index : Usize)
@@ -552,7 +555,7 @@ theorem relay_with_input_frame_spec {S Row Error : Type} (hooks : delivery.Relay
     (frameRefl : ∀ s, frame s s)
     (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
     (s : S) (source reader : Usize) (delivered : delivery.Delivered delivery.Consumer Row)
-    (frames : RelayFramesFor hooks frame delivered.route delivered.row) :
+    (frames : RelayFramesFor hooks frame s delivered.route delivered.row) :
     delivery.relay hooks s source reader delivered ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => RelayedAt view s source reader delivered arrival out.2) ⦄ := by
   unfold delivery.relay
@@ -596,7 +599,7 @@ theorem relay_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S
     delivery.relay hooks s source reader delivered ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => RelayedAt view s source reader delivered arrival out.2) ⦄ :=
   relay_with_input_frame_spec hooks view laws frame frameRefl frameTrans s source reader delivered
-    (frames.forInput delivered.route delivered.row)
+    (frames.forInput s delivered.route delivered.row)
 
 theorem relay_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (s : S) (source reader : Usize)
@@ -646,7 +649,8 @@ theorem consume_relay_with_payload_frame_spec {S Row Error : Type} (native : del
     (frames : ∀ delivered updated,
       native.take_payload s source reader = .ok (.Ok delivered, readView.install s source updated) →
       PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) →
-      RelayFramesFor hooks frame delivered.route delivered.row) :
+      RelayFramesFor hooks frame (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+        delivered.route delivered.row) :
     delivery.consume_active native hooks s source reader ⦃ (result, after) =>
       frame s after ∧
       OnSuccess result (fun (position, arrival) => ∃ delivered updated,
@@ -699,7 +703,8 @@ theorem consume_relay_with_frame_spec {S Row Error : Type} (native : delivery.Re
         RelayedAt view (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
           source reader delivered arrival after) ⦄ :=
   consume_relay_with_payload_frame_spec native hooks readView view readerLaw laws frame frameRefl frameTrans
-    readFrames s source reader (fun delivered _ _ _ => frames.forInput delivered.route delivered.row)
+    readFrames s source reader (fun delivered updated _ _ => frames.forInput
+      (readView.recordDebt (readView.install s source updated) delivered.consumed.debt) delivered.route delivered.row)
 
 /-- A successful consume reports the same cursor step that advanced
 its installed reader, then routes its retained payload. -/

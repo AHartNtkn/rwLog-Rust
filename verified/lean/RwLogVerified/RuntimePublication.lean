@@ -604,6 +604,7 @@ section PublicationAgenda
 open RuntimeRelay (AgendaStep)
 open RuntimeProducer (workOwner)
 open RuntimeConsume (PublishDelta StorageAt rowWork)
+open RuntimeConsume (NoKernel IsKernelTicket)
 
 variable {S Job Reduce Key Effect Error : Type}
 variable {service : RuntimeProducer.ServiceView S (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key) Effect Error}
@@ -647,26 +648,29 @@ private theorem PublicationAgendaReadout.commit_agenda
     (AgendaStep pending first allocated (rowWork service) before after ∧ rootRows before <+: rootRows after ∧
       ((readout.rows after table).val = (readout.rows before table).val ∨
         (readout.rows after table).val = (readout.rows before table).val ++ [row])) ∧
-    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+    PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
+    NoKernel (pending before) (pending after) := by
   obtain ⟨sameFirst, sameCounts, otherRows, failedLookup | ⟨closed, readers, outcome, leaves, called⟩⟩ :=
     agenda.commit _ _ _ _ _ _ committed
   · cases result with
     | Err error =>
       subst after
-      exact ⟨⟨.stable rfl rfl rfl (fun _ => rfl), List.prefix_rfl, .inl rfl⟩, .stable rfl⟩
+      exact ⟨⟨.stable rfl rfl rfl (fun _ => rfl), List.prefix_rfl, .inl rfl⟩, .stable rfl, RuntimeQueue.NewTickets.stable rfl⟩
     | Ok done => contradiction
   have leaf := publish_leaf_service_spec construct readout.project readout.constructLaws storage.fifo storage.entries
     storage.fifoLaw closed (readout.leaves before table) path (readout.rows before table) readers row (storage.debt before)
     table (storage.storage before) (allocated before)
   rw [called, WP.spec_ok] at leaf
   have queueFrames : AgendaStep pending first allocated (rowWork service) before after ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
+      NoKernel (pending before) (pending after) := by
     have unchanged : ∀ (keep : storage.entries (storage.storage after) = storage.entries (storage.storage before) ∧
           allocated after = allocated before), AgendaStep pending first allocated (rowWork service) before after ∧
-            PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+            PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
+            NoKernel (pending before) (pending after) := by
       intro keep
       have same : pending after = pending before := by simpa only [storage.aligned] using keep.1
-      exact ⟨.stable sameFirst keep.2 same sameCounts, .stable same⟩
+      exact ⟨.stable sameFirst keep.2 same sameCounts, .stable same, RuntimeQueue.NewTickets.stable same⟩
     have queue := leaf.2
     change RuntimeDeliveryInvariant.LeafAgendaAt construct table storage.entries (storage.storage before)
       (allocated before) outcome (storage.storage after) (allocated after) at queue
@@ -687,7 +691,8 @@ private theorem PublicationAgendaReadout.commit_agenda
           have appended : pending after = pending before ++ [⟨allocated before, .Wake table 0#usize limit⟩] := by
             simpa only [storage.aligned] using pendingEq
           exact ⟨.enqueue (.Wake table 0#usize limit) sameFirst next appended
-            (fun target => by simp [workOwner, sameCounts target]), .append appended (by nofun)⟩
+            (fun target => by simp [workOwner, sameCounts target]), .append appended (by nofun),
+            RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket])⟩
         · exact unchanged (by simpa only [RuntimeDeliveryInvariant.LeafAgendaAt, ite_eq_right readers] using queue)
   refine ⟨⟨queueFrames.1, ?_, leaf.1.1⟩, queueFrames.2⟩
   by_cases target : agenda.root = table
@@ -716,13 +721,14 @@ private theorem PublicationAgendaReadout.handled
 /-- A Publish dispatch keeps the old FIFO tickets and retained root rows.
 Its agenda effects are the raw key frame followed by either the exact
 owned resume or the guarded leaf's optional unowned wake. -/
-theorem PublicationAgendaReadout.dispatch_with_publications
+private theorem PublicationAgendaReadout.dispatch_effects
     (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
     {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
     {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
     (Relation.ReflTransGen (AgendaStep pending first allocated (rowWork service)) before after ∧
       rootRows before <+: rootRows after) ∧
-    PublishDelta (pending before) (pending after) (fun target row => target = table ∧ row = held.row) := by
+    PublishDelta (pending before) (pending after) (fun target row => target = table ∧ row = held.row) ∧
+    NoKernel (pending before) (pending after) := by
   obtain ⟨_, advance, stepped, read, routed⟩ := agenda.handled dispatched
   obtain ⟨sameFirst, sameAllocated, sameQueue, sameRows, sameCounts⟩ := agenda.advance _ _ _ _ _ _ _ read
   have keyFrame : AgendaStep pending first allocated (rowWork service) before stepped :=
@@ -730,7 +736,8 @@ theorem PublicationAgendaReadout.dispatch_with_publications
   cases advance with
   | Err error =>
     obtain ⟨_, rfl⟩ := routed
-    exact ⟨⟨Relation.ReflTransGen.single keyFrame, by rw [sameRows]⟩, .stable sameQueue⟩
+    exact ⟨⟨Relation.ReflTransGen.single keyFrame, by rw [sameRows]⟩, .stable sameQueue,
+      RuntimeQueue.NewTickets.stable sameQueue⟩
   | Ok next =>
     cases next with
     | some cursor =>
@@ -741,12 +748,31 @@ theorem PublicationAgendaReadout.dispatch_with_publications
       have delta := storage.resumed_publish_delta resumed
         (permits := fun target row => target = table ∧ row = held.row) (by rintro _ _ ⟨⟩; exact ⟨rfl, rfl⟩)
       exact ⟨⟨(Relation.ReflTransGen.single keyFrame).trans trace, by rw [retained, sameRows]⟩,
-        (PublishDelta.stable sameQueue).trans delta⟩
+        (PublishDelta.stable sameQueue).trans delta,
+        (RuntimeQueue.NewTickets.stable sameQueue).trans (resumed.newTickets (by simp [IsKernelTicket]))⟩
     | none =>
       obtain ⟨result, committed, _⟩ := routed
-      obtain ⟨⟨frame, retained, _⟩, delta⟩ := agenda.commit_agenda committed
+      obtain ⟨⟨frame, retained, _⟩, delta, kernels⟩ := agenda.commit_agenda committed
       exact ⟨⟨(Relation.ReflTransGen.single keyFrame).tail frame, sameRows ▸ retained⟩,
-        (PublishDelta.stable sameQueue).trans (delta.mono (by nofun))⟩
+        (PublishDelta.stable sameQueue).trans (delta.mono (by nofun)),
+        (RuntimeQueue.NewTickets.stable sameQueue).trans kernels⟩
+
+theorem PublicationAgendaReadout.dispatch_with_publications
+    (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
+    {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
+    {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
+    (Relation.ReflTransGen (AgendaStep pending first allocated (rowWork service)) before after ∧
+      rootRows before <+: rootRows after) ∧
+    PublishDelta (pending before) (pending after) (fun target row => target = table ∧ row = held.row) := by
+  have effects := agenda.dispatch_effects dispatched
+  exact ⟨effects.1, effects.2.1⟩
+
+theorem PublicationAgendaReadout.dispatch_no_kernels
+    (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
+    {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
+    {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
+    NoKernel (pending before) (pending after) :=
+  (agenda.dispatch_effects dispatched).2.2
 
 theorem PublicationAgendaReadout.dispatch_agenda
     (agenda : PublicationAgendaReadout storage readout first allocated rootRows)

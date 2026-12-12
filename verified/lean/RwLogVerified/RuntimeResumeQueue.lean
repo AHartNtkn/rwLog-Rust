@@ -108,22 +108,23 @@ theorem consume {first : S → U64} (readout : RuntimeConsume.Readout service pe
     ⟨fun prior source _ _ readers _ => NewTickets.stable (readout.install prior source readers).pending,
       fun prior remaining => NewTickets.stable (readout.record prior remaining).pending⟩
     before source reader (by
-      intro delivered _ _ _
+      intro delivered updated _ _
+      let prior := readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-      · intro prior target routed
+      · intro target _
         apply WP.spec_mono (readout.forward prior target delivered.row)
         rintro ⟨_, after⟩ ⟨_, _, native⟩
         exact forward readout.storage native
-      · intro prior target left right row
-        apply WP.spec_mono (readout.transport prior target left right row)
+      · intro target left right _
+        apply WP.spec_mono (readout.transport prior target left right delivered.row)
         rintro ⟨_, after⟩ ⟨_, _, native⟩
         exact kernel readout.storage native
-      · intro prior target count row
-        apply WP.spec_mono (readout.hide prior target count row)
+      · intro target count _
+        apply WP.spec_mono (readout.hide prior target count delivered.row)
         rintro ⟨_, after⟩ ⟨_, _, native⟩
         exact kernel readout.storage native
-      · exact fun prior target source index left row =>
-          readout.join_tickets (accepts permits) (fun _ _ => trivial) prior target source index left row
+      · exact fun target source index left =>
+          readout.join_tickets (accepts permits) (fun _ _ => trivial) prior target source index left delivered.row
       · intro prior source reader
         apply WP.spec_mono (readout.resume prior source reader)
         rintro ⟨_, after⟩ ⟨_, _, _, _, native⟩

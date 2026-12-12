@@ -5,6 +5,7 @@ namespace RwLogVerified.RuntimeReduction
 open Aeneas Aeneas.Std Result rwlog_agenda
 open RuntimeConsume (Frame OwnedFields PublishDelta StableFields StorageAt Work)
 open RuntimeProducer (ServiceView)
+open RuntimeConsume (NoKernel IsKernelTicket)
 open queue (Ticketed)
 
 variable {S Job Row State Key Effect Error : Type}
@@ -35,7 +36,7 @@ structure Readout (service : ServiceView S (Work Job Row (reduction.ReductionJob
 /-- The native handler requeues the same reduction ID or starts
 publication of the row returned by the constraint reducer. Any native
 error preserves the agenda steps already taken. -/
-theorem Readout.service_publications_spec
+private theorem Readout.service_effects_spec
     {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
     {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
     {first allocated : S → U64} {rows : S → List Row}
@@ -49,7 +50,8 @@ theorem Readout.service_publications_spec
       | .Ok .Pending => (storage.debt after).reductions = (storage.debt before).reductions
       | .Ok (.Ready _) => (storage.debt after).reductions.val + 1 = (storage.debt before).reductions.val) ∧
       PublishDelta (pending before) (pending after) (fun table row => table = target ∧
-        ∃ stepped, readout.host.step_reduction before job.state = .ok (.Ok (.Ready (some row)), stepped)) ⦄ := by
+        ∃ stepped, readout.host.step_reduction before job.state = .ok (.Ok (.Ready (some row)), stepped)) ∧
+      NoKernel (pending before) (pending after) ⦄ := by
   have compose {a b c : S} (early : Frame service pending first allocated rows a b)
       (late : Frame service pending first allocated rows b c) :
       Frame service pending first allocated rows a c :=
@@ -69,7 +71,8 @@ theorem Readout.service_publications_spec
   | Err error =>
     simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using
-      And.intro framed.frame (PublishDelta.stable (permits := permits) framed.pending)
+      And.intro framed.frame ⟨PublishDelta.stable (permits := permits) framed.pending,
+        RuntimeQueue.NewTickets.stable (accepted := fun ticket => ¬ IsKernelTicket ticket) framed.pending⟩
   | Ok step =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     cases step with
@@ -79,23 +82,27 @@ theorem Readout.service_publications_spec
       have newPublications : PublishDelta (pending before) (pending after) permits :=
         (PublishDelta.stable framed.pending).trans
           (storage.resumed_publish_delta queued (by intro table held impossible; cases impossible))
+      have noKernels : NoKernel (pending before) (pending after) :=
+        (RuntimeQueue.NewTickets.stable framed.pending).trans (queued.newTickets (by simp [IsKernelTicket]))
       cases resumed with
       | Err error =>
         simpa [core.convert.FromSame.from,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using
-            And.intro carried newPublications
+            And.intro carried ⟨newPublications, noKernels⟩
       | Ok _ =>
-        simpa [Std.bind_ok, WP.spec_ok] using And.intro carried ⟨resumeDebt.trans stepDebt, newPublications⟩
+        simpa [Std.bind_ok, WP.spec_ok] using And.intro carried ⟨resumeDebt.trans stepDebt, newPublications, noKernels⟩
     | Ready row =>
       step with readout.retire stepped as ⟨outcome, retired, kept, status, retiredCall, returned⟩
       have carried := compose framed.frame kept.frame
       have noPublications : PublishDelta (pending before) (pending retired) permits :=
         PublishDelta.stable (kept.pending.trans framed.pending)
+      have noKernels : NoKernel (pending before) (pending retired) :=
+        RuntimeQueue.NewTickets.stable (kept.pending.trans framed.pending)
       cases outcome with
       | Err error =>
         simpa [core.convert.FromSame.from,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using
-            And.intro carried noPublications
+            And.intro carried ⟨noPublications, noKernels⟩
       | Ok paid =>
         cases paid
         have charged := RuntimeProducer.retire_spec (storage.debt stepped).reductions
@@ -103,7 +110,7 @@ theorem Readout.service_publications_spec
         simp only [Std.bind_ok]
         cases row with
         | none =>
-          simpa [WP.spec_ok, core.option.Option.is_some] using And.intro carried ⟨charged, noPublications⟩
+          simpa [WP.spec_ok, core.option.Option.is_some] using And.intro carried ⟨charged, noPublications, noKernels⟩
         | some row =>
           step with readout.publish retired target row as ⟨submitted, after, fields, native, called⟩
           have published := compose carried (storage.started_publication fields called)
@@ -113,6 +120,14 @@ theorem Readout.service_publications_spec
             storage.fifoLaw target row (storage.cell retired target) (storage.debt retired)
             (storage.storage retired) (storage.probe retired) (allocated retired)
           rw [called, WP.spec_ok] at receipt
+          have noNewKernels : NoKernel (pending retired) (pending after) := by
+            cases native with
+            | Err _ =>
+              exact RuntimeQueue.NewTickets.stable (by simpa only [storage.aligned] using receipt.2.2.1)
+            | Ok done =>
+              cases done
+              exact RuntimeQueue.NewTickets.append (by simpa only [storage.aligned] using receipt.2.2.1.2.1)
+                (by simp [IsKernelTicket])
           have sameDebt : (storage.debt after).reductions = (storage.debt retired).reductions := by
             cases native with
             | Err _ => exact congrArg Outstanding.reductions receipt.2.1
@@ -124,13 +139,30 @@ theorem Readout.service_publications_spec
           | Err error =>
             simpa [core.convert.FromSame.from,
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using
-                And.intro published newPublications
+                And.intro published ⟨newPublications, noKernels.trans noNewKernels⟩
           | Ok _ =>
             have paidAfter : (storage.debt after).reductions.val + 1 =
                 (storage.debt before).reductions.val := by
               rw [sameDebt]
               exact charged
-            simpa [Std.bind_ok, WP.spec_ok, core.option.Option.is_some] using And.intro published ⟨paidAfter, newPublications⟩
+            simpa [Std.bind_ok, WP.spec_ok, core.option.Option.is_some] using And.intro published ⟨paidAfter, newPublications, noKernels.trans noNewKernels⟩
+
+theorem Readout.service_publications_spec
+    {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
+    {first allocated : S → U64} {rows : S → List Row}
+    {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    (before : S) (target : Usize) (job : reduction.ReductionJob State) :
+    reduction.service_reduction readout.host before target job ⦃ (result, after) =>
+      Frame service pending first allocated rows before after ∧
+      (match result with
+      | .Err _ => True
+      | .Ok .Pending => (storage.debt after).reductions = (storage.debt before).reductions
+      | .Ok (.Ready _) => (storage.debt after).reductions.val + 1 = (storage.debt before).reductions.val) ∧
+      PublishDelta (pending before) (pending after) (fun table row => table = target ∧
+        ∃ stepped, readout.host.step_reduction before job.state = .ok (.Ok (.Ready (some row)), stepped)) ⦄ :=
+  WP.spec_mono (readout.service_effects_spec before target job) fun _ receipt => ⟨receipt.1, receipt.2.1, receipt.2.2.1⟩
 
 theorem Readout.service_spec
     {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
@@ -178,5 +210,19 @@ theorem Readout.reduce_publications
   have native := readout.service_publications_spec before target job
   rw [called, WP.spec_ok] at native
   exact native.2.2
+
+theorem Readout.reduce_no_kernels
+    {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
+    {first allocated : S → U64} {rows : S → List Row}
+    {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    {before after : S} {target : Usize} {job : reduction.ReductionJob State}
+    {result : core.result.Result Effect Error} (ran : service.dispatched before (.Reduce target job) result after) :
+    NoKernel (pending before) (pending after) := by
+  obtain ⟨observed, called⟩ := readout.dispatched before target job result after ran
+  have native := readout.service_effects_spec before target job
+  rw [called, WP.spec_ok] at native
+  exact native.2.2.2
 
 end RwLogVerified.RuntimeReduction

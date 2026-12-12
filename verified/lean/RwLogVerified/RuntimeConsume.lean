@@ -50,6 +50,21 @@ theorem append {ticket : U64} {task : Work Job Row Reduce Key}
 
 end PublishDelta
 
+/-- Observe the typed kernel constructor independently of the queue frontier. -/
+def IsKernelTicket {Job Publish Reduce Key : Type}
+    (ticket : Ticketed (producer.Work Job Publish Reduce Key)) : Prop :=
+  ∃ target id job enforce, ticket.work = .Kernel target id job enforce
+
+/-- New non-kernel work is immaterial to a kernel admission trace. -/
+abbrev KernelDelta {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key)))
+    (permits : Ticketed (producer.Work Job Publish Reduce Key) → Prop) : Prop :=
+  RuntimeQueue.NewTickets before after (fun ticket => IsKernelTicket ticket → permits ticket)
+
+abbrev NoKernel {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
+  KernelDelta before after (fun _ => False)
+
 abbrev rowWork {S Work Effect Error : Type} (service : ServiceView S Work Effect Error)
     (state : S) (table : Usize) : Nat :=
   ((service.outstanding state table).map UScalar.val).getD 0
@@ -340,6 +355,64 @@ theorem StorageAt.reduction_publish_delta {State : Type}
     cases done
     exact .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) (by nofun)
 
+theorem StorageAt.admit_tickets (storage : StorageAt service pending)
+    {before after : S} {task : Work Job Row Reduce Key} {owner nextOwner : Option producer.Producer}
+    {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.admit storage.fifo (storage.storage before) (storage.probe before) (allocated before)
+      task owner = .ok (result, storage.storage after, storage.probe after, allocated after, nextOwner)) :
+    RuntimeQueue.NewTickets (pending before) (pending after) (· = ⟨allocated before, task⟩) := by
+  have receipt := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
+    (storage.storage before) (storage.probe before) (allocated before) task owner
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err error => cases error <;> exact .stable (by simpa only [storage.aligned] using receipt.1)
+  | Ok done => cases done; exact .append (by simpa only [storage.aligned] using receipt.2.1) rfl
+
+theorem StorageAt.publication_no_kernels (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {row : Row} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_publication storage.fifo target row (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    KernelDelta (pending before) (pending after) (fun _ => False) := by
+  have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+    target row (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
+  | Ok done =>
+    cases done
+    refine .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) ?_
+    rintro ⟨_, _, _, _, impossible⟩
+    cases impossible
+
+theorem StorageAt.kernel_tickets (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {job : Job} {enforce : Bool}
+    {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_kernel storage.fifo target job enforce (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    RuntimeQueue.NewTickets (pending before) (pending after)
+      (· = ⟨allocated before, .Kernel target (allocated before) job enforce⟩) := by
+  have receipt := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job enforce (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
+  | Ok done => cases done; exact .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) rfl
+
+theorem StorageAt.resumed_no_kernels (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
+    (resume : storage.ResumeAt first allocated rows before after target task)
+    (notKernel : ∀ node id job enforce, task ≠ .Kernel node id job enforce) :
+    KernelDelta (pending before) (pending after) (fun _ => False) := by
+  rcases resume with ⟨_, rfl⟩ | ⟨_, _, _, call⟩
+  · exact .stable rfl
+  · refine (storage.admit_tickets call).mono ?_
+    rintro _ rfl ⟨node, id, job, enforce, same⟩
+    exact notKernel node id job enforce same
+
 theorem StorageAt.resumed_publish_delta (storage : StorageAt service pending)
     {before after : S} {target : Usize} {task : Work Job Row Reduce Key} {permits : Usize → Row → Prop}
     (resume : storage.ResumeAt first allocated rows before after target task)
@@ -348,6 +421,26 @@ theorem StorageAt.resumed_publish_delta (storage : StorageAt service pending)
   rcases resume with ⟨_, rfl⟩ | ⟨_, _, _, call⟩
   · exact .stable rfl
   · exact storage.admit_publish_delta call accepted
+
+/-- A resumed job either preserves the FIFO or appends the exact work
+item at the current allocation frontier. -/
+theorem StorageAt.ResumeAt.newTickets {storage : StorageAt service pending}
+    {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
+    {permits : Ticketed (Work Job Row Reduce Key) → Prop}
+    (resume : storage.ResumeAt first allocated rows before after target task)
+    (accepted : permits ⟨allocated before, task⟩) :
+    RuntimeQueue.NewTickets (pending before) (pending after) permits := by
+  rcases resume with ⟨_, rfl⟩ | ⟨_, _, result, call⟩
+  · exact .stable rfl
+  · have receipt := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
+      (storage.storage before) (storage.probe before) (allocated before) task (storage.cell before target)
+    rw [call, WP.spec_ok] at receipt
+    cases result with
+    | Err error =>
+      cases error <;> exact .stable (by simpa only [storage.aligned] using receipt.1)
+    | Ok done =>
+      cases done
+      exact .append (by simpa only [storage.aligned] using receipt.2.1) accepted
 
 /-- Physical callback readouts used by the production Consume handler.
 The native call results below identify the storage and producer cell
@@ -570,26 +663,28 @@ private theorem Readout.relay_publications (readout : Readout service pending fi
       reader (readout.read.debt before) (.Ok delivered, updated)) :
     RuntimeRelay.RelayFramesFor readout.hooks (fun prior after =>
       PublishDelta (pending prior) (pending after) (ForwardedAt readout.native readout.read before source reader))
+      (readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt)
       delivered.route delivered.row := by
+  let prior := readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro prior target routed
+  · intro target routed
     apply WP.spec_mono (readout.forward prior target delivered.row)
     rintro ⟨_, after⟩ ⟨_, _, native⟩
     exact readout.storage.publication_delta native ⟨delivered, updated, called, read, routed, rfl⟩
-  · intro prior target left right row
-    apply WP.spec_mono (readout.transport prior target left right row)
+  · intro target left right _
+    apply WP.spec_mono (readout.transport prior target left right delivered.row)
     rintro ⟨_, after⟩ ⟨_, _, native⟩
     exact readout.storage.kernel_publish_delta native
-  · intro prior target count row
-    apply WP.spec_mono (readout.hide prior target count row)
+  · intro target count _
+    apply WP.spec_mono (readout.hide prior target count delivered.row)
     rintro ⟨_, after⟩ ⟨_, _, native⟩
     exact readout.storage.kernel_publish_delta native
-  · intro prior target source' index left row
+  · intro target source' index left
     let accepts (ticket : Ticketed (Work Job Row Reduce Key)) :=
       match ticket.work with
       | .Publish table held => ForwardedAt readout.native readout.read before source reader table held.row
       | _ => True
-    exact WP.spec_mono (readout.join_tickets accepts (fun _ _ => trivial) prior target source' index left row)
+    exact WP.spec_mono (readout.join_tickets accepts (fun _ _ => trivial) prior target source' index left delivered.row)
       (fun _ wrote ticket table held present => wrote ⟨ticket, .Publish table held⟩ present)
   · intro prior source' reader'
     apply WP.spec_mono (readout.resume prior source' reader')
@@ -619,6 +714,90 @@ theorem Readout.consume_publications (readout : Readout service pending first al
     ⟨fun prior source _ _ readers _ => PublishDelta.stable (readout.install prior source readers).pending,
       fun prior remaining => PublishDelta.stable (readout.record prior remaining).pending⟩
     before source reader (fun _ _ called read => readout.relay_publications checkPublications called read)
+  rw [executed, WP.spec_ok] at regulated
+  exact regulated.1
+
+/-- A kernel started by Consume is the exact transport or hide of the native
+reader's retained payload. Its key flag is read at the submission state. -/
+def Readout.ConsumeKernelOrigin (readout : Readout service pending first allocated rows)
+    (before : S) (source reader : Usize) (ticket : Ticketed (Work Job Row Reduce Key)) : Prop :=
+  ∃ (delivered : delivery.Delivered delivery.Consumer Row)
+      (updated : alloc.vec.Vec (RuntimeDelivery.Reader delivery.Consumer)),
+    readout.native.take_payload before source reader = .ok (.Ok delivered, readout.read.install before source updated) ∧
+    RuntimeDelivery.PayloadAt (readout.read.readers before source) (readout.read.rows before source)
+      reader (readout.read.debt before) (.Ok delivered, updated) ∧
+    let prior := readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt
+    let id := allocated before
+    match delivered.route with
+    | .Transport target left right =>
+      ticket = ⟨id, .Kernel target id (readout.transportJob delivered.row left right) (readout.enforceKey prior target)⟩
+    | .Hide target count => ticket = ⟨id, .Kernel target id (readout.hideJob delivered.row count) false⟩
+    | _ => False
+
+private theorem Readout.relay_kernels (readout : Readout service pending first allocated rows)
+    (checkNoKernels : ∀ before target result after, service.checked before target result after →
+      KernelDelta (pending before) (pending after) (fun _ => False))
+    {before : S} {source reader : Usize}
+    {delivered : delivery.Delivered delivery.Consumer Row}
+    {updated : alloc.vec.Vec (RuntimeDelivery.Reader delivery.Consumer)}
+    (called : readout.native.take_payload before source reader =
+      .ok (.Ok delivered, readout.read.install before source updated))
+    (read : RuntimeDelivery.PayloadAt (readout.read.readers before source) (readout.read.rows before source)
+      reader (readout.read.debt before) (.Ok delivered, updated)) :
+    RuntimeRelay.RelayFramesFor readout.hooks (fun prior after =>
+      KernelDelta (pending prior) (pending after) (readout.ConsumeKernelOrigin before source reader))
+      (readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt)
+      delivered.route delivered.row := by
+  let prior := readout.read.recordDebt (readout.read.install before source updated) delivered.consumed.debt
+  have frontier : allocated prior = allocated before :=
+    (readout.record _ _).allocated.trans (readout.install before source updated).allocated
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro target _
+    apply WP.spec_mono (readout.forward prior target delivered.row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    exact (readout.storage.publication_no_kernels native).mono (fun _ forbidden kernel => (forbidden kernel).elim)
+  · intro target left right routed
+    apply WP.spec_mono (readout.transport prior target left right delivered.row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    refine (readout.storage.kernel_tickets native).mono ?_
+    rintro _ rfl _
+    exact ⟨delivered, updated, called, read, by rw [routed, ← frontier]⟩
+  · intro target count routed
+    apply WP.spec_mono (readout.hide prior target count delivered.row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    refine (readout.storage.kernel_tickets native).mono ?_
+    rintro _ rfl _
+    exact ⟨delivered, updated, called, read, by rw [routed, ← frontier]⟩
+  · intro target source' index left
+    exact readout.join_tickets _ (by rintro _ _ ⟨_, _, _, _, impossible⟩; cases impossible)
+      prior target source' index left delivered.row
+  · intro next source' reader'
+    apply WP.spec_mono (readout.resume next source' reader')
+    rintro ⟨_, after⟩ ⟨_, _, _, _, native⟩
+    refine (readout.storage.admit_tickets native).mono ?_
+    rintro _ rfl ⟨_, _, _, _, impossible⟩
+    cases impossible
+  · intro next target
+    apply WP.spec_mono (readout.check next target)
+    rintro ⟨result, after⟩ checked
+    exact (checkNoKernels next target result after checked).mono (fun _ forbidden kernel => (forbidden kernel).elim)
+
+/-- Transport and hide are the only direct kernel admissions from Consume.
+This holds across the reader continuation, including native errors. -/
+theorem Readout.consume_kernel_tickets (readout : Readout service pending first allocated rows)
+    (checkNoKernels : ∀ before target result after, service.checked before target result after →
+      KernelDelta (pending before) (pending after) (fun _ => False))
+    {before after : S} {source reader : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Consume source reader) result after) :
+    KernelDelta (pending before) (pending after) (readout.ConsumeKernelOrigin before source reader) := by
+  obtain ⟨_, executed⟩ := readout.dispatched before source reader result after dispatched
+  have regulated := RuntimeRelay.consume_relay_with_payload_frame_spec readout.native readout.hooks readout.read
+    readout.view readout.readerLaws readout.routeLaws
+    (fun prior after => KernelDelta (pending prior) (pending after) (readout.ConsumeKernelOrigin before source reader))
+    (fun _ => RuntimeQueue.NewTickets.stable rfl) (fun _ _ _ early late => RuntimeQueue.NewTickets.trans early late)
+    ⟨fun prior source _ _ readers _ => RuntimeQueue.NewTickets.stable (readout.install prior source readers).pending,
+      fun prior remaining => RuntimeQueue.NewTickets.stable (readout.record prior remaining).pending⟩
+    before source reader (fun _ _ called read => readout.relay_kernels checkNoKernels called read)
   rw [executed, WP.spec_ok] at regulated
   exact regulated.1
 

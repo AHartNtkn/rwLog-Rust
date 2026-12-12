@@ -419,13 +419,15 @@ The report obtains source support for the copied row from the same
 compiler cursor and checked addresses. Lean establishes the cursor
 invariant from Rust's extracted default and carries it through the
 native layer step. A later watch or scheduling failure preserves the
-description of the cursor already written by that step. The report can
-derive source support for a directly published equation or sort result
-from the native activation admission, the primitive assembly, and the
-native key check. The admission proof identifies the exact instruction
-and initial job, including when a later callback fails. A native pause
-preserves the logical job ID and appends the exact successor. A solve-phase
-pause preserves the captured draft in that successor.
+description of the cursor already written by that step. The report carries
+each queued kernel's origin through the native pump. Startup has no kernel
+tickets. The exact activation admission identifies the initial equation or
+sort instruction. A native pause retains that selection under the same
+logical job ID and appends the exact successor. Transport, hiding, joins,
+and failed key checks identify the native inputs of a newly admitted job,
+including when a later callback fails. At a direct primitive publication
+the report combines the carried selection, the solver's captured draft, and
+the native key check to derive source support.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
@@ -437,8 +439,7 @@ original and retained addresses in the compiler's probe table. The
 cursor proof uses the physical tape and cursor frames, the compiler's
 original source and port descriptions, and the native capacity
 bound. The report also takes provenance for readers and resumes present
-on entry. It receives the primitive job's admission and continuation
-history as a host projection. The proof still needs to carry that
-history through the full native queue trace, establish support for other
-solver inputs and reduction candidates, and derive source coverage at
-root seal.
+on entry. It reads the native job's captured draft and operand handles.
+The proof still needs to derive those assembly readouts through preparation
+and selection, establish semantic support for derived jobs and reduction
+candidates, and derive source coverage at root seal.

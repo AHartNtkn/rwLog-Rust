@@ -1,5 +1,7 @@
 import RwLogAnswers.PrimitiveDraft
 import RwLogVerified.RuntimePublication
+import RwLogVerified.RuntimeActivationDispatch
+import RwLogVerified.RuntimeOpenCalls
 import Mathlib.Data.Set.Card
 
 /-! Primitive templates use the shared FIFO for their arena scan, ordered
@@ -263,7 +265,7 @@ private theorem Attached.draft_exact {atWidth : Usize → Option Usize} {columns
       WP.spec_ok] at ready
     exact ready rfl
 
-open RwLog.Runtime (DecodedPlan)
+open RwLog.Runtime (DecodedPlan DecodedInstruction)
 open RwLog.Runtime.ScopedEngineCorrect (Allowed BackingAt)
 
 /-- A queued primitive draft retains the exact native handoff result and
@@ -331,6 +333,84 @@ theorem DraftReceipt.allowed {plan : DecodedPlan} {M : Interp} {pattern : Nat �
   have found := PrimitiveOp.derives selected operands ((receipt.exact M σ).mp holds)
   obtain ⟨depth, backed⟩ := backs 0 ⟨keyed, found⟩
   exact ⟨depth, keyed, backed⟩
+
+/-- Decode the operands of the selected primitive at their original handles. -/
+def PrimitiveOp.instruction (pattern : Nat → Pat) : PrimitiveOp → DecodedInstruction
+  | .equation left right => .equation (pattern left.val) (pattern right.val)
+  | .domain term => .domain (pattern term.val)
+
+/-- Retain the original handle decoder at activation, the selected
+instruction, and the resolution of any local completion probe. -/
+structure PrimitiveSelection (plan : DecodedPlan) (M : Interp) (owner : rwlog_graph.activation.Demand)
+    (resolved : Option Usize) (op : PrimitiveOp) (pattern : Nat → Pat) : Prop where
+  read : plan.nodes[(resolved.getD owner.instruction).val]? = some (op.instruction pattern)
+  resumed : ∀ instruction, resolved = some instruction →
+    Nonempty (RuntimeOpenCalls.ResumeAt plan M owner.instruction instruction)
+
+theorem PrimitiveSelection.of_prepared {plan : DecodedPlan} {M : Interp}
+    {owner : rwlog_graph.activation.Demand} {resolved : Option Usize} {op : PrimitiveOp}
+    {identify : Usize → GTerm} (fields : RuntimeActivation.PrepareReadout plan identify)
+    (inside : (resolved.getD owner.instruction).val < fields.nodes.val.length)
+    (normal : RuntimeDemand.Normal owner.key) (ground : RuntimeMetadata.Grounds fields.valid owner.key)
+    (ran : rwlog_graph.activation.prepare fields.nodes fields.empty fields.mandatory fields.slots fields.probes owner resolved =
+      .ok (.Ok (.Install op.activation)))
+    (resumed : ∀ instruction, resolved = some instruction →
+      Nonempty (RuntimeOpenCalls.ResumeAt plan M owner.instruction instruction)) :
+    PrimitiveSelection plan M owner resolved op fields.pattern := by
+  have selected := (fields.selected (M := M) inside normal ground ran).1
+  refine ⟨?_, resumed⟩
+  cases op <;> exact selected
+
+theorem PrimitiveSelection.extend {before after : DecodedPlan} {M : Interp}
+    {owner : rwlog_graph.activation.Demand} {resolved : Option Usize} {op : PrimitiveOp} {pattern : Nat → Pat}
+    (selection : PrimitiveSelection before M owner resolved op pattern)
+    (kept : before.nodes.toList <+: after.nodes.toList) :
+    PrimitiveSelection after M owner resolved op pattern := by
+  constructor
+  · obtain ⟨suffix, appended⟩ := kept
+    have stored : before.nodes.toList[(resolved.getD owner.instruction).val]? = some (op.instruction pattern) := by
+      simpa using selection.read
+    have found : after.nodes.toList[(resolved.getD owner.instruction).val]? = some (op.instruction pattern) := by
+      rw [← appended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
+    simpa using found
+  · intro instruction selected
+    obtain ⟨resume⟩ := selection.resumed instruction selected
+    exact ⟨resume.extend kept⟩
+
+theorem PrimitiveSelection.activationAt {plan : DecodedPlan} {M : Interp}
+    {owner : rwlog_graph.activation.Demand} {resolved : Option Usize} {op : PrimitiveOp} {pattern : Nat → Pat}
+    (selection : PrimitiveSelection plan M owner resolved op pattern)
+    (identify : Usize → GTerm) (valid : Usize → Prop) :
+    RuntimeActivation.ActivationAt plan M pattern identify valid (resolved.getD owner.instruction)
+      owner.key (.Ok op.activation) := by
+  cases op <;> exact selection.read
+
+theorem PrimitiveSelection.backing {plan : DecodedPlan} {M : Interp}
+    {owner : rwlog_graph.activation.Demand} {resolved : Option Usize} {op : PrimitiveOp} {pattern : Nat → Pat}
+    (selection : PrimitiveSelection plan M owner resolved op pattern)
+    (identify : Usize → GTerm) (σ : RwLogAnswers.Assignment) :
+    BackingAt plan M ⟨owner.instruction.val, RuntimeDemand.decodeBindings identify owner.key⟩
+      (resolved.getD owner.instruction).val σ := by
+  cases chosen : resolved with
+  | none => exact fun depth allowed => ⟨depth, allowed.2⟩
+  | some instruction =>
+    obtain ⟨resume⟩ := selection.resumed instruction chosen
+    exact resume.backing (RuntimeDemand.decodeBindings identify owner.key) σ
+
+/-- The carried selection supplies the current decoded primitive and
+backing. Only the draft operands and the original demand key remain to
+be read at the solver result. -/
+theorem PrimitiveSelection.allowed {plan : DecodedPlan} {M : Interp}
+    {owner : rwlog_graph.activation.Demand} {resolved : Option Usize} {op : PrimitiveOp} {pattern : Nat → Pat}
+    (selection : PrimitiveSelection plan M owner resolved op pattern)
+    {term : NativeView → Pat} {draft : RwLogAnswers.Draft} (receipt : DraftReceipt op term draft)
+    (operands : ∀ id ∈ op.roots, term ⟨id, 0#usize⟩ = pattern id.val)
+    {identify : Usize → GTerm} {σ : RwLogAnswers.Assignment}
+    (keyed : RwLog.Runtime.DemandSemantics.Holds (RuntimeDemand.decodeBindings identify owner.key) σ)
+    (valid : draft.ValidInterp M σ) :
+    ∃ depth, Allowed plan M ⟨owner.instruction.val, RuntimeDemand.decodeBindings identify owner.key⟩ depth σ :=
+  receipt.allowed (selection.activationAt identify (fun _ => True)) operands
+    (selection.backing identify σ) keyed valid
 
 open rwlog_answers.solve (DraftSolver SolvePhase)
 
@@ -424,3 +504,33 @@ theorem primitive_payload_at_drain {S Reg Matching Read : Type}
     exact run.covers_at_drain byFinal queued fifo grows idle
 
 end RwLogVerified.RuntimePrimitiveService
+
+namespace RwLogVerified.RuntimeActivationDispatch
+
+open Aeneas Aeneas.Std rwlog_agenda
+open RuntimePrimitiveService (PrimitiveOp)
+open RuntimeProducer (ServiceView)
+open RuntimeConsume (StorageAt)
+
+variable {S Job Row State Head Effect Error : Type}
+variable {service : ServiceView S (Task Job Row State Head) Effect Error}
+variable {pending : S → List (queue.Ticketed (Task Job Row State Head))}
+variable {first allocated : S → U64} {rows : S → List Row}
+variable {storage : StorageAt service pending}
+variable {registryPort : RegistryPort service pending first allocated rows storage}
+
+/-- A physical primitive birth identifies the instruction's original
+handles and the exact kernel ticket emitted for them. -/
+theorem Readout.PrimitiveKernelOrigin.primitive
+    {readout : Readout service pending first allocated rows storage registryPort}
+    {before : S} {target : Usize} {resolved : Option Usize} {ticket : queue.Ticketed (Task Job Row State Head)}
+    (origin : readout.PrimitiveKernelOrigin before target resolved ticket) :
+    ∃ (owner : rwlog_graph.activation.Demand) (op : PrimitiveOp), readout.demandOf before target = some owner ∧
+      readout.selected before owner resolved (.Install op.activation) ∧
+      readout.PrimitiveKernelAt before target op.activation ticket := by
+  obtain ⟨owner, event, demandAt, selected, emitted⟩ := origin
+  cases event <;> try (change False at emitted; exact emitted.elim)
+  case Equation left right => exact ⟨owner, .equation left right, demandAt, selected, emitted⟩
+  case Domain term => exact ⟨owner, .domain term, demandAt, selected, emitted⟩
+
+end RwLogVerified.RuntimeActivationDispatch

@@ -159,6 +159,27 @@ private theorem trivial_pair_frames {Host Key Row Error : Type}
   submit := fun state target lhs rhs => WP.spec_mono (law.submit state target lhs rhs) (fun _ _ => trivial)
   enqueue := fun state work => WP.spec_mono (queueLaw.enqueue state work) (fun _ _ => trivial)
 
+/-- The precise candidate and operand payloads at the native matcher call.
+The cursor count and outstanding pair debt passed their checked decrements. -/
+def PairMatchAt {Host Key Row : Type} (view : PairView Host Key Row) (queue : ArrivalView Host Key)
+    (state : Host) (work : candidates.JoinWork Key) (lhs rhs : Row) : Prop :=
+  let buckets := liveBuckets view state work
+  ∃ opposite next, ∃ count due : Usize,
+    candidates.step work.frozen.cursor buckets.1 buckets.2 = .ok (.Row opposite next) ∧
+    opposite.val < work.opposite_limit.val ∧ count.val + 1 = work.frozen.count.val ∧
+    due.val + 1 = (queue.pairs state).val ∧
+    view.row state (nativeRows work opposite).1 = some lhs ∧ view.row state (nativeRows work opposite).2 = some rhs
+
+/-- Bind the matcher frame to native cursor selection and the original
+operands, even if rescheduling the cursor later refuses. -/
+structure PairFramesFor {Host Key Row Error : Type} (arrival : candidates.ArrivalSink Host Key Error)
+    (native : candidates.PairSink Host Key Row Error) (queue : ArrivalView Host Key) (view : PairView Host Key Row)
+    (frame recordFrame : Host → Host → Prop) (state : Host) (work : candidates.JoinWork Key) : Prop where
+  record : ∀ due, native.record_pairs state due ⦃ after => frame state after ∧ recordFrame state after ⦄
+  submit : ∀ recorded lhs rhs, PairMatchAt view queue state work lhs rhs → recordFrame state recorded →
+    native.submit_match recorded work.arrival.target lhs rhs ⦃ out => frame recorded out.2 ⦄
+  enqueue : ∀ state work, arrival.enqueue_pairs state work ⦃ out => frame state out.2 ⦄
+
 private theorem checked_decrement (count : Usize) :
     (lift (count.checked_sub 1#usize)) ⦃ out => ∀ next, out = some next → next.val + 1 = count.val ⦄ := by
   have bounded := Usize.checked_sub_bv_spec count 1#usize
@@ -175,14 +196,15 @@ private theorem checked_decrement (count : Usize) :
 set_option linter.unusedSimpArgs false in
 /-- A pair service composes all callback effects, even when its matcher
 or the optional requeue fails after the pair debt was written. -/
-theorem service_pair_with_frame_spec {Host Key Row Error : Type}
+theorem service_pair_with_candidate_frame_spec {Host Key Row Error : Type}
     (copyKey : core.marker.Copy Key) (copyError : core.marker.Copy Error)
     (arrival : candidates.ArrivalSink Host Key Error) (native : candidates.PairSink Host Key Row Error)
     (queue : ArrivalView Host Key) (view : PairView Host Key Row)
     (queueLaw : ArrivalHostAt arrival queue) (law : PairHostAt native view queue)
     (frame : Host → Host → Prop) (frameRefl : ∀ state, frame state state)
     (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
-    (frames : PairFrames arrival native frame) (state : Host) (work : candidates.JoinWork Key) (invalid : Error) :
+    (state : Host) (work : candidates.JoinWork Key) (invalid : Error) (recordFrame : Host → Host → Prop)
+    (frames : PairFramesFor arrival native queue view frame recordFrame state work) :
     candidates.service_pair copyKey copyError arrival native state work invalid ⦃ (result, after) =>
       frame state after ∧ OnSuccess result (fun joined => PairServiced view queue state work joined after) ⦄ := by
   unfold candidates.service_pair
@@ -271,9 +293,12 @@ theorem service_pair_with_frame_spec {Host Key Row Error : Type}
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, frameRefl]
               | some due =>
                 simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
-                step with WP.spec_and (frames.record state due) (law.record state due) as
-                  ⟨recorded, recordedFrame, wrote, paidDebt⟩
-                step with WP.spec_and (frames.submit recorded work.arrival.target lhs rhs)
+                have exactPair : PairMatchAt view queue state work lhs rhs :=
+                  ⟨opposite, next, count, due, actual, indexFits, paid count rfl, accounted due rfl,
+                    leftRow.symm, rightRow.symm⟩
+                step with WP.spec_and (frames.record due) (law.record state due) as
+                  ⟨recorded, recordedFrame, recordPhase, wrote, paidDebt⟩
+                step with WP.spec_and (frames.submit recorded lhs rhs exactPair recordPhase)
                   (law.submit recorded work.arrival.target lhs rhs) as
                   ⟨submittedResult, submitted, submittedFrame, launched⟩
                 have paidAndSubmitted := frameTrans recordedFrame submittedFrame
@@ -304,6 +329,22 @@ theorem service_pair_with_frame_spec {Host Key Row Error : Type}
                         waiting.2.2.trans (launched.2.trans paidDebt), rfl,
                         by simpa only [ite_eq_right finished] using waiting.1⟩
 
+/-- All pair callback effects compose, including errors after admission. -/
+theorem service_pair_with_frame_spec {Host Key Row Error : Type}
+    (copyKey : core.marker.Copy Key) (copyError : core.marker.Copy Error)
+    (arrival : candidates.ArrivalSink Host Key Error) (native : candidates.PairSink Host Key Row Error)
+    (queue : ArrivalView Host Key) (view : PairView Host Key Row)
+    (queueLaw : ArrivalHostAt arrival queue) (law : PairHostAt native view queue)
+    (frame : Host → Host → Prop) (frameRefl : ∀ state, frame state state)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : PairFrames arrival native frame) (state : Host) (work : candidates.JoinWork Key) (invalid : Error) :
+    candidates.service_pair copyKey copyError arrival native state work invalid ⦃ (result, after) =>
+      frame state after ∧ OnSuccess result (fun joined => PairServiced view queue state work joined after) ⦄ :=
+  service_pair_with_candidate_frame_spec copyKey copyError arrival native queue view queueLaw law frame frameRefl
+    frameTrans state work invalid (fun _ _ => True)
+    ⟨fun due => WP.spec_mono (frames.record state due) (fun _ checked => ⟨checked, trivial⟩),
+      fun recorded lhs rhs _ _ => frames.submit recorded work.arrival.target lhs rhs, frames.enqueue⟩
+
 /-- The live pair offer reads both retained operands, pays exactly one
 pair, submits the matcher and keeps the exact remaining frozen cursor. -/
 theorem service_pair_spec {Host Key Row Error : Type}
@@ -326,9 +367,10 @@ end RwLogVerified.RuntimeJoinService
 namespace RwLogVerified.RuntimePair
 
 open Aeneas Aeneas.Std rwlog_agenda
-open RuntimeConsume (Frame OwnedFields PublishDelta StableFields StorageAt Work)
+open RuntimeConsume (Frame KernelDelta OwnedFields PublishDelta StableFields StorageAt Work)
 open RuntimeJoinIndex (ArrivalHostAt ArrivalView)
-open RuntimeJoinService (PairHostAt PairFrames PairServiced PairView service_pair_with_frame_spec)
+open RuntimeJoinService (PairHostAt PairFrames PairMatchAt PairServiced PairView
+  service_pair_with_candidate_frame_spec service_pair_with_frame_spec)
 open RuntimeProducer (ServiceView)
 open RuntimeRelay (OnSuccess)
 open queue (Ticketed)
@@ -453,5 +495,49 @@ theorem Readout.join_no_publications {storage : StorageAt service pending}
     (dispatched : service.dispatched before (.Join work) result after) :
     PublishDelta (pending before) (pending after) (fun _ _ => False) :=
   (readout.join_frame dispatched).2
+
+/-- A newly queued matcher names the original join and its actual two
+retained operands, in installed left/right orientation. -/
+def Readout.JoinKernelOrigin {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    (before : S) (work : candidates.JoinWork Key) (ticket : Ticketed (Work Job Row Reduce Key)) : Prop :=
+  SourcesAt (readout.inputs before work.arrival.target) work.arrival ∧
+    ∃ lhs rhs, PairMatchAt readout.view readout.queue before work lhs rhs ∧
+      ticket = ⟨allocated before, .Kernel work.arrival.target (allocated before) (readout.joinJob lhs rhs) false⟩
+
+/-- The native matcher admission uses precisely the cursor-selected pair.
+An invalid source guard admits nothing. A later enqueue error retains the
+matcher provenance already established by the submit callback. -/
+theorem Readout.join_kernel_tickets {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    {before after : S} {work : candidates.JoinWork Key} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Join work) result after) :
+    KernelDelta (pending before) (pending after) (readout.JoinKernelOrigin before work) := by
+  have routes := readout.dispatched before work result after dispatched
+  by_cases valid : SourcesAt (readout.inputs before work.arrival.target) work.arrival
+  · obtain ⟨_, called, _⟩ := routes.1 valid
+    have executed := service_pair_with_candidate_frame_spec readout.copyKey readout.copyError readout.arrival
+      readout.native readout.queue readout.view readout.queueLaw readout.pairLaw
+      (fun prior after => KernelDelta (pending prior) (pending after) (readout.JoinKernelOrigin before work))
+      (fun _ => RuntimeQueue.NewTickets.stable rfl) (fun _ _ _ early late => RuntimeQueue.NewTickets.trans early late)
+      before work readout.invalid
+      (fun prior after => allocated after = allocated prior) (by
+        refine ⟨?_, ?_, ?_⟩
+        · intro due
+          exact WP.spec_mono (readout.record before due) fun _ fields =>
+            ⟨RuntimeQueue.NewTickets.stable fields.pending, fields.allocated⟩
+        · intro recorded lhs rhs matched frontier
+          apply WP.spec_mono (readout.submit recorded work.arrival.target lhs rhs)
+          rintro ⟨_, submitted⟩ ⟨_, _, started⟩
+          exact (storage.kernel_tickets started).mono (fun ticket admitted _ =>
+            ⟨valid, lhs, rhs, matched, by simpa only [frontier] using admitted⟩)
+        · intro prior next
+          apply WP.spec_mono (readout.enqueue prior next)
+          intro _ call
+          exact (storage.resumed_no_kernels call (by nofun)).mono (fun _ forbidden kernel => (forbidden kernel).elim))
+    rw [called, WP.spec_ok] at executed
+    exact executed.1
+  · obtain ⟨_, rfl⟩ := routes.2 valid
+    exact .stable rfl
 
 end RwLogVerified.RuntimePair

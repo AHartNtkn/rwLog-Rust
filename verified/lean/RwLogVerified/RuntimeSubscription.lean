@@ -6,7 +6,7 @@ The exact native queue deltas retain that activation on later errors. -/
 namespace RwLogVerified.RuntimeSubscription
 
 open Aeneas Aeneas.Std rwlog_agenda alloc.vec
-open RuntimeConsume (Frame PublishDelta StorageAt Work rowWork)
+open RuntimeConsume (Frame IsKernelTicket NoKernel PublishDelta StorageAt Work rowWork)
 open RuntimeDeliveryInvariant (RegistrationAgendaAt WakeWorkAt)
 open RuntimeProducer (ProbeAgendaAt ProbeSubscribedAt ServiceView queuedFor workOwner)
 open RuntimeRegistry (ActivationAt At EntryLaws MapLaws ReaderPortAt SubscribedAt SubscriptionAgendaAt)
@@ -43,15 +43,6 @@ theorem NoResume.append {Job Publish Reduce Key : Type}
   rcases List.mem_append.mp present with old | added
   · exact old
   · exact (other _ _ (congrArg Ticketed.work (List.mem_singleton.mp added)).symm).elim
-
-/-- Kernel tickets retain their exact producer, job and key flag. -/
-def IsKernelTicket {Job Publish Reduce Key : Type}
-    (ticket : Ticketed (producer.Work Job Publish Reduce Key)) : Prop :=
-  ∃ target jobId job enforce, ticket.work = .Kernel target jobId job enforce
-
-abbrev NoKernel {Job Publish Reduce Key : Type}
-    (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
-  RuntimeQueue.NewTickets before after (fun ticket => ¬ IsKernelTicket ticket)
 
 private theorem unowned_no_kernel {Job Publish Reduce Key : Type}
     {suffix : List (Ticketed (producer.Work Job Publish Reduce Key))}
