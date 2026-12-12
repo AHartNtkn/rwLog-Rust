@@ -484,6 +484,74 @@ structure answer.SpanReadout where
   columns : alloc.vec.Vec (Std.Usize × Std.Usize)
   constraints : alloc.vec.Vec Std.Usize
 
+/-- [rwlog_certificate::family::FamilyId]
+    Source: 'certificate/src/family.rs', lines 8:0-8:31
+    Visibility: public -/
+@[reducible]
+def family.FamilyId := Std.Usize
+
+/-- [rwlog_certificate::recurrence::RecurrenceClaim]
+    Source: 'certificate/src/recurrence.rs', lines 8:0-11:1
+    Visibility: public -/
+structure recurrence.RecurrenceClaim where
+  zero : Std.Usize
+  successor : Std.Usize
+
+/-- [rwlog_certificate::family::FamilyNode]
+    Source: 'certificate/src/family.rs', lines 11:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive family.FamilyNode where
+| Empty : family.FamilyNode
+| Pair : Std.Usize → Std.Usize → family.FamilyNode
+| Recurrence : recurrence.RecurrenceClaim → family.FamilyNode
+| Union : family.FamilyId → family.FamilyId → family.FamilyNode
+| Meet : family.FamilyId → family.FamilyId → family.FamilyNode
+| Converse : family.FamilyId → family.FamilyNode
+
+/-- [rwlog_certificate::family::ClaimEntry]
+    Source: 'certificate/src/family.rs', lines 21:0-24:1
+    Visibility: public -/
+structure family.ClaimEntry where
+  instruction : Std.Usize
+  node : family.FamilyNode
+
+/-- [rwlog_certificate::family::FamilyClaim]
+    Source: 'certificate/src/family.rs', lines 27:0-29:1
+    Visibility: public -/
+structure family.FamilyClaim where
+  entries : alloc.vec.Vec family.ClaimEntry
+
+/-- [rwlog_certificate::source::Window]
+    Source: 'certificate/src/source.rs', lines 42:0-45:1
+    Visibility: public -/
+structure source.Window where
+  first : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_certificate::source::Instruction]
+    Source: 'certificate/src/source.rs', lines 14:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive source.Instruction where
+| Zero : source.Instruction
+| Span : Std.Usize → Std.Usize → source.Window → source.Instruction
+| Or : Std.Usize → Std.Usize → source.Instruction
+| And : Std.Usize → Std.Usize → source.Instruction
+| Seq : Std.Usize → Std.Usize → source.Instruction
+| Conv : Std.Usize → source.Instruction
+| Call : Std.Usize → source.Instruction
+
+/-- [rwlog_certificate::machine::Input]
+    Source: 'certificate/src/machine.rs', lines 10:0-16:1
+    Visibility: public -/
+structure machine.Input where
+  terms : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)
+  instructions : alloc.vec.Vec source.Instruction
+  guards : alloc.vec.Vec Std.Usize
+  bodies : alloc.vec.Vec Std.Usize
+  root : Std.Usize
+
 /-- [rwlog_certificate::gate::Status]
     Source: 'certificate/src/gate.rs', lines 15:0-19:1
     Visibility: public -/
@@ -663,36 +731,6 @@ inductive machine.Frame where
 inductive machine.Product where
 | Closed : Std.Usize → machine.Product
 | Open : Option Std.Usize → Option Std.Usize → machine.Product
-
-/-- [rwlog_certificate::source::Window]
-    Source: 'certificate/src/source.rs', lines 42:0-45:1
-    Visibility: public -/
-structure source.Window where
-  first : Std.Usize
-  «end» : Std.Usize
-
-/-- [rwlog_certificate::source::Instruction]
-    Source: 'certificate/src/source.rs', lines 14:0-39:1
-    Visibility: public -/
-@[discriminant isize]
-inductive source.Instruction where
-| Zero : source.Instruction
-| Span : Std.Usize → Std.Usize → source.Window → source.Instruction
-| Or : Std.Usize → Std.Usize → source.Instruction
-| And : Std.Usize → Std.Usize → source.Instruction
-| Seq : Std.Usize → Std.Usize → source.Instruction
-| Conv : Std.Usize → source.Instruction
-| Call : Std.Usize → source.Instruction
-
-/-- [rwlog_certificate::machine::Input]
-    Source: 'certificate/src/machine.rs', lines 10:0-16:1
-    Visibility: public -/
-structure machine.Input where
-  terms : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize)
-  instructions : alloc.vec.Vec source.Instruction
-  guards : alloc.vec.Vec Std.Usize
-  bodies : alloc.vec.Vec Std.Usize
-  root : Std.Usize
 
 /-- [rwlog_certificate::machine::Reference]
     Source: 'certificate/src/machine.rs', lines 121:0-132:1
@@ -913,7 +951,7 @@ structure generality.Derivation where
   tape : Slice refutation.EqualityStep
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 21:0-25:1
+    Source: 'certificate/src/lib.rs', lines 22:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -922,7 +960,7 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 28:0-32:1
+    Source: 'certificate/src/lib.rs', lines 29:0-33:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
@@ -937,42 +975,28 @@ structure generality.ScopeImages where
   images : Slice Image
   proofs : Slice Std.Usize
 
-/-- [rwlog_certificate::recurrence::RecurrenceClaim]
-    Source: 'certificate/src/recurrence.rs', lines 8:0-11:1
-    Visibility: public -/
-structure recurrence.RecurrenceClaim where
-  zero : Std.Usize
-  successor : Std.Usize
-
-/-- [rwlog_certificate::query::FamilyClaim]
-    Source: 'certificate/src/query.rs', lines 10:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive query.FamilyClaim where
-| Recurrence : recurrence.RecurrenceClaim → query.FamilyClaim
-
 /-- [rwlog_certificate::query::ExactAnswer]
-    Source: 'certificate/src/query.rs', lines 15:0-18:1
+    Source: 'certificate/src/query.rs', lines 10:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive query.ExactAnswer where
 | Span : answer.SpanReadout → query.ExactAnswer
-| Recurrence : recurrence.RecurrenceClaim → query.ExactAnswer
+| Family : family.FamilyId → query.ExactAnswer
 
-/-- [rwlog_certificate::query::PublishedRecurrence]
-    Source: 'certificate/src/query.rs', lines 21:0-25:1 -/
-structure query.PublishedRecurrence where
-  claim : recurrence.RecurrenceClaim
+/-- [rwlog_certificate::query::PublishedFamily]
+    Source: 'certificate/src/query.rs', lines 16:0-20:1 -/
+structure query.PublishedFamily where
+  root : family.FamilyId
   index : Std.Usize
   «end» : Std.Usize
 
 /-- [rwlog_certificate::query::Query]
-    Source: 'certificate/src/query.rs', lines 27:0-31:1
+    Source: 'certificate/src/query.rs', lines 22:0-26:1
     Visibility: public -/
 structure query.Query where
   «protected» : gate.Query
-  proposal : Option query.FamilyClaim
-  exact : Option query.PublishedRecurrence
+  family : Option family.FamilyClaim
+  exact : Option query.PublishedFamily
 
 /-- [rwlog_certificate::recurrence::Membership]
     Source: 'certificate/src/recurrence.rs', lines 90:0-95:1

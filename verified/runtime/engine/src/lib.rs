@@ -10,8 +10,8 @@ mod row_constraints;
 mod source_tape;
 mod validation;
 
+pub use rwlog_certificate::family::{FamilyId, FamilyNode};
 pub use rwlog_certificate::query::ExactAnswer as Answer;
-pub use rwlog_certificate::recurrence::{contains as recurrence_contains, Membership};
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
     SymbolId,
@@ -44,7 +44,7 @@ pub struct Advance {
     pub status: EngineStatus,
     /// Number of service slots consumed by this call.
     pub spent: usize,
-    /// The published row range added by this call.
+    /// The answer range published by this call.
     pub emitted: std::ops::Range<usize>,
 }
 
@@ -79,7 +79,7 @@ fn engine_status(status: Status) -> EngineStatus {
 }
 
 impl Query {
-    /// Resume the protected cursor using the requested service budget.
+    /// Advance the query using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
         let step = self.checked.advance(work);
         Advance {
@@ -127,5 +127,10 @@ impl AnswerFamily<'_> {
 
     pub fn get(&self, index: usize) -> Option<Answer> {
         self.checked.read_answer(index)
+    }
+
+    /// Read a node of a published family. Links use IDs in the same query.
+    pub fn node(&self, id: FamilyId) -> Option<FamilyNode> {
+        self.checked.family_node(id)
     }
 }

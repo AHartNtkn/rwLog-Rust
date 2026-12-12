@@ -55,7 +55,7 @@ private theorem span_at {tape : source.SourceTape} {position left right : Usize}
     ∃ span, expr = .Span span ∧ SpanAt tape span left right window := by
   cases typed <;> simp_all
 
-private theorem symbol_at {tape : source.SourceTape} {position code : Usize} {term : RawTerm}
+theorem symbol_at {tape : source.SourceTape} {position code : Usize} {term : RawTerm}
     (typed : TermAt tape.symbols tape.terms position term)
     (read : tape.terms.val[position.val]? = some (1#u8, code, 0#usize)) :
     ∃ spelling, term = .Sym spelling ∧ tape.symbols.val[code.val]? = some spelling := by
@@ -73,7 +73,7 @@ private theorem application_at {tape : source.SourceTape} {position head tail : 
     ∃ f a, term = .App f a ∧ TermAt tape.symbols tape.terms head f ∧ TermAt tape.symbols tape.terms tail a := by
   cases typed <;> simp_all
 
-private theorem empty_guards {tape : source.SourceTape} {span : RawSpan} {left right : Usize}
+theorem empty_guards {tape : source.SourceTape} {span : RawSpan} {left right : Usize}
     {window : source.Window} (typed : SpanAt tape span left right window) (empty : window.first = window.end) :
     span.c.val = [] := by
   apply List.length_eq_zero_iff.mp
@@ -123,13 +123,12 @@ theorem RecurrenceAt.source_shape {raw : RawProgram} {query : RawExpr} {tape : s
 
 /-- The stride-one family is the entire relation in the source program's
 fixed interpretation. Both spellings come from its own checked tape. -/
-theorem RecurrenceAt.exact_pairs {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
-    {zero successor : Usize} (checked : SourceAt raw query tape)
-    (matched : RecurrenceAt tape tape.root zero successor) :
+theorem RecurrenceAt.exact_pairs_at {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {zero successor instruction : Usize} {expr : RawExpr} (checked : SourceAt raw query tape)
+    (typed : ExprAt tape instruction expr) (matched : RecurrenceAt tape instruction zero successor) :
     ∃ z s, tape.symbols.val[zero.val]? = some z ∧ tape.symbols.val[successor.val]? = some s ∧
-      (sourceProgram raw).pairs (sourceRel query) = (Summary.mk 1).pairs ⟨z, s⟩ := by
-  obtain ⟨calledName, x, z, s, rfl, zeroRead, successorRead, shape⟩ :=
-    matched.source_shape checked checked.queryAt
+      (sourceProgram raw).pairs (sourceRel expr) = (Summary.mk 1).pairs ⟨z, s⟩ := by
+  obtain ⟨calledName, x, z, s, rfl, zeroRead, successorRead, shape⟩ := matched.source_shape checked typed
   exact ⟨z, s, zeroRead, successorRead,
     RwLog.Optimized.Recurrence.semAt_recurrence _ _ ⟨z,s⟩ calledName x 1 shape⟩
 
@@ -308,7 +307,7 @@ theorem check_exact_pairs {input : machine.Input} {tape : source.SourceTape}
     ∃ z s, tape.symbols.val[claim.zero.val]? = some z ∧ tape.symbols.val[claim.successor.val]? = some s ∧
       (DirectReference.sourceProgram raw).pairs (SourceCertificate.sourceRel query) =
         (RwLog.Optimized.Recurrence.Summary.mk 1).pairs ⟨z, s⟩ :=
-  (check_accepted expressions bodies terms accepted).exact_pairs checked
+  (check_accepted expressions bodies terms accepted).exact_pairs_at checked checked.queryAt
 
 /-- The same whole-query equality under a chosen decoding of issued
 symbol IDs. The interpretation of sorts is still the fixed source one. -/

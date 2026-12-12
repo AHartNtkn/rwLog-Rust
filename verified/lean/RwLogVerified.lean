@@ -179,6 +179,12 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.FamilyGate.checked_family_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.checked_family_contract
 
+/-- info: 'RwLogVerified.FamilyCertificate.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCertificate.check_exact
+
+/-- info: 'RwLogVerified.FamilyGate.read_family_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.read_family_node
+
 /-- info: 'RwLogVerified.RecurrenceCertificate.check_exact_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceCertificate.check_exact_pairs
 

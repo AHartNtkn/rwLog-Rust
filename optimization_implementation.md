@@ -22,11 +22,13 @@ remaining backend capabilities are tracked below.
 - [x] Prove the extracted gate trace, including finite coverage, honest
   completion and preservation of pinned reference termination. The theorem
   covers arbitrary successful budgets on the live protected-only path.
-- [x] Gate the first exact non-row family and its early completion. A
-  refused proposal consumes one slot and preserves protected service.
-- [ ] Connect general graph demand tables and mixed-family operations
-  through the checked interface. The current producer proposes only a
-  stride-one unary recurrence for the root query.
+- [x] Check a shared family circuit against source subdemands and gate its
+  early completion. A refused circuit leaves every advance credit available
+  to the protected cursor.
+- [ ] Extend the demand tables and exact-family operations to general
+  composition, recursive calls, restriction, and ground membership.
+- [ ] Connect indexed joins, checked sort reduction, deduplication, and
+  recursive completion through the same interface.
 
 ## Executable verification boundary
 
@@ -56,11 +58,11 @@ successful protected-only service traces.
 Its progress assumptions concern native arena, stack, depth and publication
 capacity. `checked_family_contract` extends these results to the live
 `query::Query` shell. It covers any native proposal and uses the same
-fixed interpretation for both span and recurrence outcomes.
-`read_answer_decoded` checks the selected span's columns and guards.
-`RecurrenceMembership.contains_ground` checks the exact membership
-operation with sufficient observation credit. Rust borrows the gate's
-cumulative answer family and forwards observations to it.
+fixed interpretation for spans and family circuits.
+`FamilyCertificate.check_exact` proves that circuit composition preserves
+the denotations of the checked source subdemands. `read_answer_decoded`
+checks the selected span's columns and guards. The family readout exposes
+the circuit chosen by the gate without copying its nodes.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -71,14 +73,15 @@ build audits the exposed theorems.
 
 `rwlog::start` checks the typed source and the ordered sort declarations.
 `Query::advance` runs the extracted gate with the protected lane enabled.
-The native graph engine currently runs in its own tests. The live
-producer proposes a two-symbol recurrence descriptor. The extracted
-gate checks the exact source shape and only then installs the family and
-reports completion. Rejected proposals fall back to the protected lane.
+The native graph engine currently runs in its own tests. The live compiler
+uses an instruction-indexed demand map to share completed subexpressions.
+It composes singleton pairs and unary recurrence families through union,
+intersection, and converse. The gate verifies the source instruction
+at every proposed node before enabling family publication and completion.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes recurrence descriptors. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
+| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
 | `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 

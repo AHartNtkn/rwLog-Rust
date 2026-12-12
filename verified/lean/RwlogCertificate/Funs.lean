@@ -3896,6 +3896,422 @@ def rwlog_term.direct.Unifier.into_bindings
   := do
   ok self.state.bindings
 
+/-- [rwlog_certificate::family::covers]:
+    Source: 'certificate/src/family.rs', lines 31:0-39:1 -/
+def family.covers
+  (entries : Slice family.ClaimEntry) (index : Std.Usize)
+  (child : family.FamilyId) (instruction : Std.Usize) :
+  Result Bool
+  := do
+  if child >= index
+  then ok false
+  else
+    let o ←
+      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+        family.ClaimEntry) entries child
+    match o with
+    | none => ok false
+    | some entry => ok (entry.instruction = instruction)
+
+/-- [rwlog_certificate::source::SYMBOL]
+    Source: 'certificate/src/source.rs', lines 10:0-10:25
+    Visibility: public -/
+@[global_simps, irreducible] def source.SYMBOL : Std.U8 := 1#u8
+
+/-- [rwlog_certificate::family::symbol]:
+    Source: 'certificate/src/family.rs', lines 41:0-46:1 -/
+def family.symbol
+  (input : machine.Input) (id : Std.Usize) (expected : Std.Usize) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.terms
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) s id
+  match o with
+  | none => ok false
+  | some t =>
+    let (tag, symbol, tail) := t
+    if tag = source.SYMBOL
+    then if symbol = expected
+         then ok (tail = 0#usize)
+         else ok false
+    else ok false
+
+/-- [rwlog_certificate::source::APPLICATION]
+    Source: 'certificate/src/source.rs', lines 11:0-11:30
+    Visibility: public -/
+@[global_simps, irreducible] def source.APPLICATION : Std.U8 := 2#u8
+
+/-- [rwlog_certificate::source::VARIABLE]
+    Source: 'certificate/src/source.rs', lines 9:0-9:27
+    Visibility: public -/
+@[global_simps, irreducible] def source.VARIABLE : Std.U8 := 0#u8
+
+/-- [rwlog_certificate::recurrence::atom]:
+    Source: 'certificate/src/recurrence.rs', lines 17:0-22:1 -/
+def recurrence.atom
+  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (term : Std.Usize)
+  (expected_tag : Std.U8) (expected_id : Std.Usize) :
+  Result Bool
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+      Std.Usize × Std.Usize)) terms term
+  match o with
+  | none => ok false
+  | some t =>
+    let (tag, id, unused) := t
+    if tag = expected_tag
+    then if id = expected_id
+         then ok (unused = 0#usize)
+         else ok false
+    else ok false
+
+/-- [rwlog_certificate::recurrence::empty_guards]:
+    Source: 'certificate/src/recurrence.rs', lines 13:0-15:1 -/
+def recurrence.empty_guards
+  (window : source.Window) (limit : Std.Usize) : Result Bool := do
+  if window.first = window.end
+  then ok (window.end <= limit)
+  else ok false
+
+/-- [rwlog_certificate::recurrence::edge]:
+    Source: 'certificate/src/recurrence.rs', lines 39:0-62:1 -/
+def recurrence.edge
+  (input : machine.Input) (instruction : Std.Usize) (successor : Std.Usize) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s instruction
+  match o with
+  | none => ok false
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok false
+    | source.Instruction.Span left right guards =>
+      let s1 := alloc.vec.Vec.deref input.terms
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) s1 left
+      match o1 with
+      | none => ok false
+      | some t =>
+        let (left_tag, slot, unused) := t
+        let s2 := alloc.vec.Vec.deref input.terms
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
+            × Std.Usize × Std.Usize)) s2 right
+        match o2 with
+        | none => ok false
+        | some t1 =>
+          let (right_tag, function, argument) := t1
+          let i1 := alloc.vec.Vec.len input.guards
+          let b ← recurrence.empty_guards guards i1
+          if b
+          then
+            if left_tag = source.VARIABLE
+            then
+              if unused = 0#usize
+              then
+                if right_tag = source.APPLICATION
+                then
+                  if function < right
+                  then
+                    if argument < right
+                    then
+                      let s3 := alloc.vec.Vec.deref input.terms
+                      let b1 ←
+                        recurrence.atom s3 function source.SYMBOL successor
+                      if b1
+                      then
+                        let s4 := alloc.vec.Vec.deref input.terms
+                        recurrence.atom s4 argument source.VARIABLE slot
+                      else ok false
+                    else ok false
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+    | source.Instruction.Or _ _ => ok false
+    | source.Instruction.And _ _ => ok false
+    | source.Instruction.Seq _ _ => ok false
+    | source.Instruction.Conv _ => ok false
+    | source.Instruction.Call _ => ok false
+
+/-- [rwlog_certificate::recurrence::seed]:
+    Source: 'certificate/src/recurrence.rs', lines 24:0-37:1 -/
+def recurrence.seed
+  (input : machine.Input) (instruction : Std.Usize) (zero : Std.Usize) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s instruction
+  match o with
+  | none => ok false
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok false
+    | source.Instruction.Span left right guards =>
+      let i1 := alloc.vec.Vec.len input.guards
+      let b ← recurrence.empty_guards guards i1
+      if b
+      then
+        let s1 := alloc.vec.Vec.deref input.terms
+        let b1 ← recurrence.atom s1 left source.SYMBOL zero
+        if b1
+        then
+          let s2 := alloc.vec.Vec.deref input.terms
+          recurrence.atom s2 right source.SYMBOL zero
+        else ok false
+      else ok false
+    | source.Instruction.Or _ _ => ok false
+    | source.Instruction.And _ _ => ok false
+    | source.Instruction.Seq _ _ => ok false
+    | source.Instruction.Conv _ => ok false
+    | source.Instruction.Call _ => ok false
+
+/-- [rwlog_certificate::recurrence::check]:
+    Source: 'certificate/src/recurrence.rs', lines 66:0-87:1
+    Visibility: public -/
+def recurrence.check
+  (input : machine.Input) (instruction : Std.Usize)
+  (claim : recurrence.RecurrenceClaim) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s instruction
+  match o with
+  | none => ok false
+  | some i =>
+    match i with
+    | source.Instruction.Zero => ok false
+    | source.Instruction.Span _ _ _ => ok false
+    | source.Instruction.Or _ _ => ok false
+    | source.Instruction.And _ _ => ok false
+    | source.Instruction.Seq _ _ => ok false
+    | source.Instruction.Conv _ => ok false
+    | source.Instruction.Call definition =>
+      let s1 := alloc.vec.Vec.deref input.bodies
+      let o1 ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          s1 definition
+      match o1 with
+      | none => ok false
+      | some body =>
+        let s2 := alloc.vec.Vec.deref input.instructions
+        let o2 ←
+          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+            source.Instruction) s2 body
+        match o2 with
+        | none => ok false
+        | some i1 =>
+          match i1 with
+          | source.Instruction.Zero => ok false
+          | source.Instruction.Span _ _ _ => ok false
+          | source.Instruction.Or left right =>
+            let s3 := alloc.vec.Vec.deref input.instructions
+            let o3 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                source.Instruction) s3 right
+            match o3 with
+            | none => ok false
+            | some i2 =>
+              match i2 with
+              | source.Instruction.Zero => ok false
+              | source.Instruction.Span _ _ _ => ok false
+              | source.Instruction.Or _ _ => ok false
+              | source.Instruction.And _ _ => ok false
+              | source.Instruction.Seq recursive step =>
+                let s4 := alloc.vec.Vec.deref input.instructions
+                let o4 ←
+                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                    source.Instruction) s4 recursive
+                match o4 with
+                | none => ok false
+                | some i3 =>
+                  match i3 with
+                  | source.Instruction.Zero => ok false
+                  | source.Instruction.Span _ _ _ => ok false
+                  | source.Instruction.Or _ _ => ok false
+                  | source.Instruction.And _ _ => ok false
+                  | source.Instruction.Seq _ _ => ok false
+                  | source.Instruction.Conv _ => ok false
+                  | source.Instruction.Call called =>
+                    if called = definition
+                    then
+                      let b ← recurrence.seed input left claim.zero
+                      if b
+                      then recurrence.edge input step claim.successor
+                      else ok false
+                    else ok false
+              | source.Instruction.Conv _ => ok false
+              | source.Instruction.Call _ => ok false
+          | source.Instruction.And _ _ => ok false
+          | source.Instruction.Seq _ _ => ok false
+          | source.Instruction.Conv _ => ok false
+          | source.Instruction.Call _ => ok false
+
+/-- [rwlog_certificate::family::entry_valid]:
+    Source: 'certificate/src/family.rs', lines 48:0-84:1 -/
+def family.entry_valid
+  (input : machine.Input) (entries : Slice family.ClaimEntry)
+  (index : Std.Usize) (entry : family.ClaimEntry) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref input.instructions
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      source.Instruction) s entry.instruction
+  match entry.node with
+  | family.FamilyNode.Empty =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok true
+      | source.Instruction.Span _ _ _ => ok false
+      | source.Instruction.Or _ _ => ok false
+      | source.Instruction.And _ _ => ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv _ => ok false
+      | source.Instruction.Call _ => ok false
+  | family.FamilyNode.Pair left right =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok false
+      | source.Instruction.Span lhs rhs guards =>
+        if guards.first = guards.end
+        then
+          let i1 := alloc.vec.Vec.len input.guards
+          if guards.end <= i1
+          then
+            let b ← family.symbol input lhs left
+            if b
+            then family.symbol input rhs right
+            else ok false
+          else ok false
+        else ok false
+      | source.Instruction.Or _ _ => ok false
+      | source.Instruction.And _ _ => ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv _ => ok false
+      | source.Instruction.Call _ => ok false
+  | family.FamilyNode.Recurrence claim =>
+    recurrence.check input entry.instruction claim
+  | family.FamilyNode.Union left right =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok false
+      | source.Instruction.Span _ _ _ => ok false
+      | source.Instruction.Or lhs rhs =>
+        let b ← family.covers entries index left lhs
+        if b
+        then family.covers entries index right rhs
+        else ok false
+      | source.Instruction.And _ _ => ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv _ => ok false
+      | source.Instruction.Call _ => ok false
+  | family.FamilyNode.Meet left right =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok false
+      | source.Instruction.Span _ _ _ => ok false
+      | source.Instruction.Or _ _ => ok false
+      | source.Instruction.And lhs rhs =>
+        let b ← family.covers entries index left lhs
+        if b
+        then family.covers entries index right rhs
+        else ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv _ => ok false
+      | source.Instruction.Call _ => ok false
+  | family.FamilyNode.Converse child =>
+    match o with
+    | none => ok false
+    | some i =>
+      match i with
+      | source.Instruction.Zero => ok false
+      | source.Instruction.Span _ _ _ => ok false
+      | source.Instruction.Or _ _ => ok false
+      | source.Instruction.And _ _ => ok false
+      | source.Instruction.Seq _ _ => ok false
+      | source.Instruction.Conv body => family.covers entries index child body
+      | source.Instruction.Call _ => ok false
+
+/-- [rwlog_certificate::family::check]: loop body 0:
+    Source: 'certificate/src/family.rs', lines 94:4-105:1 -/
+@[rust_loop_body]
+def family.check_loop.body
+  (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
+  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
+  (entries : Slice family.ClaimEntry) (index : Std.Usize)
+  (last : Option Std.Usize) :
+  Result (ControlFlow (Std.Usize × (Option Std.Usize)) Bool)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) entries index
+  match o with
+  | none =>
+    match last with
+    | none => ok (done false)
+    | some instruction => ok (done (instruction = i))
+  | some entry =>
+    let b ←
+      family.entry_valid
+        { terms := v, instructions := v1, guards := v2, bodies := v3, root := i
+        } entries index entry
+    if b
+    then
+      let index1 ← index + 1#usize
+      ok (cont (index1, some entry.instruction))
+    else ok (done false)
+
+/-- [rwlog_certificate::family::check]: loop 0:
+    Source: 'certificate/src/family.rs', lines 94:4-105:1 -/
+@[rust_loop]
+def family.check_loop
+  (index : Std.Usize) (v : alloc.vec.Vec (Std.U8 × Std.Usize × Std.Usize))
+  (v1 : alloc.vec.Vec source.Instruction) (v2 : alloc.vec.Vec Std.Usize)
+  (v3 : alloc.vec.Vec Std.Usize) (i : Std.Usize)
+  (entries : Slice family.ClaimEntry) (last : Option Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (index1, last1) => family.check_loop.body v v1 v2 v3 i entries index1
+      last1)
+    (index, last)
+
+/-- [rwlog_certificate::family::check]:
+    Source: 'certificate/src/family.rs', lines 88:0-105:1 -/
+def family.check
+  (input : machine.Input) (entries : Slice family.ClaimEntry) :
+  Result Bool
+  := do
+  let i := Slice.len entries
+  let i1 := alloc.vec.Vec.len input.instructions
+  if i > i1
+  then ok false
+  else
+    family.check_loop 0#usize input.terms input.instructions input.guards
+      input.bodies input.root entries none
+
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::PendingStartup}::sorts]:
     Source: 'certificate/src/gate.rs', lines 50:4-52:5
     Visibility: public -/
@@ -4590,21 +5006,6 @@ def source.visit
   ok (source.Pending.mk (source.Pending.mk input position next).input
     (source.Pending.mk input position next).position
     (source.Pending.mk input position next).next)
-
-/-- [rwlog_certificate::source::APPLICATION]
-    Source: 'certificate/src/source.rs', lines 11:0-11:30
-    Visibility: public -/
-@[global_simps, irreducible] def source.APPLICATION : Std.U8 := 2#u8
-
-/-- [rwlog_certificate::source::SYMBOL]
-    Source: 'certificate/src/source.rs', lines 10:0-10:25
-    Visibility: public -/
-@[global_simps, irreducible] def source.SYMBOL : Std.U8 := 1#u8
-
-/-- [rwlog_certificate::source::VARIABLE]
-    Source: 'certificate/src/source.rs', lines 9:0-9:27
-    Visibility: public -/
-@[global_simps, irreducible] def source.VARIABLE : Std.U8 := 0#u8
 
 /-- [rwlog_certificate::source::shape_term]: loop body 0:
     Source: 'certificate/src/source.rs', lines 220:4-247:5 -/
@@ -7312,7 +7713,7 @@ def generality.check_generality
   else ok false
 
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 34:0-78:1 -/
+    Source: 'certificate/src/lib.rs', lines 35:0-79:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -7395,7 +7796,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 84:4-91:1
+    Source: 'certificate/src/lib.rs', lines 85:4-92:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -7414,7 +7815,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 84:4-91:1
+    Source: 'certificate/src/lib.rs', lines 85:4-92:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -7427,7 +7828,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 82:0-91:1
+    Source: 'certificate/src/lib.rs', lines 83:0-92:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -7438,7 +7839,7 @@ def check_images
   check_images_loop nodes slots images 0#usize
 
 /-- [rwlog_certificate::check_arena_suffix]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-114:1
+    Source: 'certificate/src/lib.rs', lines 1:0-115:1
     Visibility: public -/
 @[rust_loop_body]
 def check_arena_suffix_loop.body
@@ -7470,7 +7871,7 @@ def check_arena_suffix_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_arena_suffix]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-114:1
+    Source: 'certificate/src/lib.rs', lines 1:0-115:1
     Visibility: public -/
 @[rust_loop]
 def check_arena_suffix_loop
@@ -7483,7 +7884,7 @@ def check_arena_suffix_loop
     first
 
 /-- [rwlog_certificate::check_arena_suffix]:
-    Source: 'certificate/src/lib.rs', lines 95:0-114:1
+    Source: 'certificate/src/lib.rs', lines 96:0-115:1
     Visibility: public -/
 def check_arena_suffix
   (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
@@ -7496,7 +7897,7 @@ def check_arena_suffix
   else check_arena_suffix_loop nodes symbols first
 
 /-- [rwlog_certificate::source_term_record_matches]:
-    Source: 'certificate/src/lib.rs', lines 116:0-125:1 -/
+    Source: 'certificate/src/lib.rs', lines 117:0-126:1 -/
 def source_term_record_matches
   (node : rwlog_term.view.Node) (record : (Std.U8 × Std.Usize × Std.Usize)) :
   Result Bool
@@ -7523,7 +7924,7 @@ def source_term_record_matches
     else ok false
 
 /-- [rwlog_certificate::check_source_term_records]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 133:4-140:1
+    Source: 'certificate/src/lib.rs', lines 134:4-141:1
     Visibility: public -/
 @[rust_loop_body]
 def check_source_term_records_loop.body
@@ -7544,7 +7945,7 @@ def check_source_term_records_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_source_term_records]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 133:4-140:1
+    Source: 'certificate/src/lib.rs', lines 134:4-141:1
     Visibility: public -/
 @[rust_loop]
 def check_source_term_records_loop
@@ -7557,7 +7958,7 @@ def check_source_term_records_loop
     index
 
 /-- [rwlog_certificate::check_source_term_records]:
-    Source: 'certificate/src/lib.rs', lines 128:0-140:1
+    Source: 'certificate/src/lib.rs', lines 129:0-141:1
     Visibility: public -/
 def check_source_term_records
   (nodes : Slice rwlog_term.view.Node)
@@ -7571,227 +7972,24 @@ def check_source_term_records
   else check_source_term_records_loop nodes records 0#usize
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::new]:
-    Source: 'certificate/src/query.rs', lines 34:4-40:5
+    Source: 'certificate/src/query.rs', lines 29:4-41:5
     Visibility: public -/
 def query.Query.new
-  («protected» : gate.Query) (proposal : Option query.FamilyClaim) :
+  («protected» : gate.Query) (proposal : Option family.FamilyClaim) :
   Result query.Query
   := do
-  ok { «protected», proposal, exact := none }
-
-/-- [rwlog_certificate::recurrence::atom]:
-    Source: 'certificate/src/recurrence.rs', lines 17:0-22:1 -/
-def recurrence.atom
-  (terms : Slice (Std.U8 × Std.Usize × Std.Usize)) (term : Std.Usize)
-  (expected_tag : Std.U8) (expected_id : Std.Usize) :
-  Result Bool
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-      Std.Usize × Std.Usize)) terms term
-  match o with
-  | none => ok false
-  | some t =>
-    let (tag, id, unused) := t
-    if tag = expected_tag
-    then if id = expected_id
-         then ok (unused = 0#usize)
-         else ok false
-    else ok false
-
-/-- [rwlog_certificate::recurrence::empty_guards]:
-    Source: 'certificate/src/recurrence.rs', lines 13:0-15:1 -/
-def recurrence.empty_guards
-  (window : source.Window) (limit : Std.Usize) : Result Bool := do
-  if window.first = window.end
-  then ok (window.end <= limit)
-  else ok false
-
-/-- [rwlog_certificate::recurrence::edge]:
-    Source: 'certificate/src/recurrence.rs', lines 39:0-62:1 -/
-def recurrence.edge
-  (input : machine.Input) (instruction : Std.Usize) (successor : Std.Usize) :
-  Result Bool
-  := do
-  let s := alloc.vec.Vec.deref input.instructions
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      source.Instruction) s instruction
-  match o with
-  | none => ok false
-  | some i =>
-    match i with
-    | source.Instruction.Zero => ok false
-    | source.Instruction.Span left right guards =>
-      let s1 := alloc.vec.Vec.deref input.terms
-      let o1 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-          Std.Usize × Std.Usize)) s1 left
-      match o1 with
-      | none => ok false
-      | some t =>
-        let (left_tag, slot, unused) := t
-        let s2 := alloc.vec.Vec.deref input.terms
-        let o2 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8
-            × Std.Usize × Std.Usize)) s2 right
-        match o2 with
-        | none => ok false
-        | some t1 =>
-          let (right_tag, function, argument) := t1
-          let i1 := alloc.vec.Vec.len input.guards
-          let b ← recurrence.empty_guards guards i1
-          if b
-          then
-            if left_tag = source.VARIABLE
-            then
-              if unused = 0#usize
-              then
-                if right_tag = source.APPLICATION
-                then
-                  if function < right
-                  then
-                    if argument < right
-                    then
-                      let s3 := alloc.vec.Vec.deref input.terms
-                      let b1 ←
-                        recurrence.atom s3 function source.SYMBOL successor
-                      if b1
-                      then
-                        let s4 := alloc.vec.Vec.deref input.terms
-                        recurrence.atom s4 argument source.VARIABLE slot
-                      else ok false
-                    else ok false
-                  else ok false
-                else ok false
-              else ok false
-            else ok false
-          else ok false
-    | source.Instruction.Or _ _ => ok false
-    | source.Instruction.And _ _ => ok false
-    | source.Instruction.Seq _ _ => ok false
-    | source.Instruction.Conv _ => ok false
-    | source.Instruction.Call _ => ok false
-
-/-- [rwlog_certificate::recurrence::seed]:
-    Source: 'certificate/src/recurrence.rs', lines 24:0-37:1 -/
-def recurrence.seed
-  (input : machine.Input) (instruction : Std.Usize) (zero : Std.Usize) :
-  Result Bool
-  := do
-  let s := alloc.vec.Vec.deref input.instructions
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      source.Instruction) s instruction
-  match o with
-  | none => ok false
-  | some i =>
-    match i with
-    | source.Instruction.Zero => ok false
-    | source.Instruction.Span left right guards =>
-      let i1 := alloc.vec.Vec.len input.guards
-      let b ← recurrence.empty_guards guards i1
-      if b
-      then
-        let s1 := alloc.vec.Vec.deref input.terms
-        let b1 ← recurrence.atom s1 left source.SYMBOL zero
-        if b1
-        then
-          let s2 := alloc.vec.Vec.deref input.terms
-          recurrence.atom s2 right source.SYMBOL zero
-        else ok false
-      else ok false
-    | source.Instruction.Or _ _ => ok false
-    | source.Instruction.And _ _ => ok false
-    | source.Instruction.Seq _ _ => ok false
-    | source.Instruction.Conv _ => ok false
-    | source.Instruction.Call _ => ok false
-
-/-- [rwlog_certificate::recurrence::check]:
-    Source: 'certificate/src/recurrence.rs', lines 66:0-87:1
-    Visibility: public -/
-def recurrence.check
-  (input : machine.Input) (instruction : Std.Usize)
-  (claim : recurrence.RecurrenceClaim) :
-  Result Bool
-  := do
-  let s := alloc.vec.Vec.deref input.instructions
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      source.Instruction) s instruction
-  match o with
-  | none => ok false
-  | some i =>
-    match i with
-    | source.Instruction.Zero => ok false
-    | source.Instruction.Span _ _ _ => ok false
-    | source.Instruction.Or _ _ => ok false
-    | source.Instruction.And _ _ => ok false
-    | source.Instruction.Seq _ _ => ok false
-    | source.Instruction.Conv _ => ok false
-    | source.Instruction.Call definition =>
-      let s1 := alloc.vec.Vec.deref input.bodies
-      let o1 ←
-        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-          s1 definition
-      match o1 with
-      | none => ok false
-      | some body =>
-        let s2 := alloc.vec.Vec.deref input.instructions
-        let o2 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-            source.Instruction) s2 body
-        match o2 with
-        | none => ok false
-        | some i1 =>
-          match i1 with
-          | source.Instruction.Zero => ok false
-          | source.Instruction.Span _ _ _ => ok false
-          | source.Instruction.Or left right =>
-            let s3 := alloc.vec.Vec.deref input.instructions
-            let o3 ←
-              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                source.Instruction) s3 right
-            match o3 with
-            | none => ok false
-            | some i2 =>
-              match i2 with
-              | source.Instruction.Zero => ok false
-              | source.Instruction.Span _ _ _ => ok false
-              | source.Instruction.Or _ _ => ok false
-              | source.Instruction.And _ _ => ok false
-              | source.Instruction.Seq recursive step =>
-                let s4 := alloc.vec.Vec.deref input.instructions
-                let o4 ←
-                  core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-                    source.Instruction) s4 recursive
-                match o4 with
-                | none => ok false
-                | some i3 =>
-                  match i3 with
-                  | source.Instruction.Zero => ok false
-                  | source.Instruction.Span _ _ _ => ok false
-                  | source.Instruction.Or _ _ => ok false
-                  | source.Instruction.And _ _ => ok false
-                  | source.Instruction.Seq _ _ => ok false
-                  | source.Instruction.Conv _ => ok false
-                  | source.Instruction.Call called =>
-                    if called = definition
-                    then
-                      let b ← recurrence.seed input left claim.zero
-                      if b
-                      then recurrence.edge input step claim.successor
-                      else ok false
-                    else ok false
-              | source.Instruction.Conv _ => ok false
-              | source.Instruction.Call _ => ok false
-          | source.Instruction.And _ _ => ok false
-          | source.Instruction.Seq _ _ => ok false
-          | source.Instruction.Conv _ => ok false
-          | source.Instruction.Call _ => ok false
+  match proposal with
+  | none => ok { «protected», family := none, exact := none }
+  | some claim =>
+    let i ← gate.Query.input «protected»
+    let s := alloc.vec.Vec.deref claim.entries
+    let b ← family.check i s
+    if b
+    then ok { «protected», family := proposal, exact := none }
+    else ok { «protected», family := none, exact := none }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 42:4-76:5
+    Source: 'certificate/src/query.rs', lines 43:4-75:5
     Visibility: public -/
 def query.Query.advance
   (self : query.Query) (work : Std.Usize) :
@@ -7809,26 +8007,27 @@ def query.Query.advance
         | gate.Status.Malformed => ok false
       if b
       then
-        match self.proposal with
+        match self.family with
         | none =>
           let (a, q) ← gate.Query.advance self.protected work false
-          ok (a, { «protected» := q, proposal := none, exact := none })
-        | some fc =>
-          let ⟨ claim ⟩ := fc
-          let input ← gate.Query.input self.protected
+          ok (a, { «protected» := q, family := none, exact := none })
+        | some checked =>
           let index ← gate.Query.published_len self.protected
-          let o ← lift (Usize.checked_add index 1#usize)
+          let i := alloc.vec.Vec.len checked.entries
+          let o ← lift (Usize.checked_sub i 1#usize)
+          let o1 ← lift (Usize.checked_add index 1#usize)
           match o with
           | none =>
-            let i ← work - 1#usize
-            let (advance, q) ← gate.Query.advance self.protected i false
-            let i1 ← advance.spent + 1#usize
-            ok ({ advance with spent := i1, graph_slots := 1#usize },
-              { «protected» := q, proposal := none, exact := none })
-          | some «end» =>
-            let b1 ← recurrence.check input input.root claim
-            if b1
-            then
+            let (a, q) ← gate.Query.advance self.protected work false
+            ok (a,
+              { «protected» := q, family := self.family, exact := none })
+          | some root =>
+            match o1 with
+            | none =>
+              let (a, q) ← gate.Query.advance self.protected work false
+              ok (a,
+                { «protected» := q, family := self.family, exact := none })
+            | some «end» =>
               ok
                 ({
                    status := gate.Status.Complete,
@@ -7837,17 +8036,7 @@ def query.Query.advance
                    «end»,
                    graph_slots := 1#usize
                  },
-                {
-                  self
-                    with
-                    proposal := none, exact := (some { claim, index, «end» })
-                })
-            else
-              let i ← work - 1#usize
-              let (advance, q) ← gate.Query.advance self.protected i false
-              let i1 ← advance.spent + 1#usize
-              ok ({ advance with spent := i1, graph_slots := 1#usize },
-                { «protected» := q, proposal := none, exact := none })
+                { self with exact := (some { root := root, index, «end» }) })
       else
         let (a, q) ← gate.Query.advance self.protected work false
         ok (a, { self with «protected» := q })
@@ -7865,7 +8054,7 @@ def query.Query.advance
        }, self)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 78:4-84:5
+    Source: 'certificate/src/query.rs', lines 77:4-83:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -7874,7 +8063,7 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 86:4-92:5
+    Source: 'certificate/src/query.rs', lines 85:4-91:5
     Visibility: public -/
 def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   match self.exact with
@@ -7882,7 +8071,7 @@ def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   | some exact => ok exact.end
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 94:4-104:5
+    Source: 'certificate/src/query.rs', lines 93:4-103:5
     Visibility: public -/
 def query.Query.read_answer
   (self : query.Query) (index : Std.Usize) :
@@ -7896,15 +8085,37 @@ def query.Query.read_answer
     | some span => ok (some (query.ExactAnswer.Span span))
   | some exact =>
     if index = exact.index
-    then ok (some (query.ExactAnswer.Recurrence exact.claim))
+    then ok (some (query.ExactAnswer.Family exact.root))
     else
       let o ← gate.Query.read_answer self.protected index
       match o with
       | none => ok none
       | some span => ok (some (query.ExactAnswer.Span span))
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
+    Source: 'certificate/src/query.rs', lines 105:4-114:5
+    Visibility: public -/
+def query.Query.family_node
+  (self : query.Query) (id : family.FamilyId) :
+  Result (Option family.FamilyNode)
+  := do
+  let b := core.option.Option.is_some self.exact
+  if b
+  then
+    match self.family with
+    | none => ok none
+    | some checked =>
+      let s := alloc.vec.Vec.deref checked.entries
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          family.ClaimEntry) s id
+      match o with
+      | none => ok none
+      | some entry => ok (some entry.node)
+  else ok none
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 106:4-108:5
+    Source: 'certificate/src/query.rs', lines 116:4-118:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

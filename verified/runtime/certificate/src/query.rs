@@ -1,40 +1,41 @@
-//! The public family gate. Unchecked proposals can consume one bounded
-//! scheduling slot. Only an accepted exact family can replace the result.
+//! The public family gate. Source checking and family preparation precede
+//! service. Only a checked exact family can replace the protected result.
 
 use crate::answer::SpanReadout;
+use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
 use crate::gate::{Advance, Query as Protected, Status};
-use crate::recurrence::{self, RecurrenceClaim};
 use rwlog_term::Node;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FamilyClaim {
-    Recurrence(RecurrenceClaim),
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExactAnswer {
     Span(SpanReadout),
-    Recurrence(RecurrenceClaim),
+    Family(FamilyId),
 }
 
 #[derive(Clone, Copy)]
-struct PublishedRecurrence {
-    claim: RecurrenceClaim,
+struct PublishedFamily {
+    root: FamilyId,
     index: usize,
     end: usize,
 }
 
 pub struct Query {
     protected: Protected,
-    proposal: Option<FamilyClaim>,
-    exact: Option<PublishedRecurrence>,
+    family: Option<FamilyClaim>,
+    exact: Option<PublishedFamily>,
 }
 
 impl Query {
     pub fn new(protected: Protected, proposal: Option<FamilyClaim>) -> Self {
+        let mut family = None;
+        if let Some(claim) = proposal {
+            if family::check(protected.input(), &claim.entries) {
+                family = Some(claim);
+            }
+        }
         Self {
             protected,
-            proposal,
+            family,
             exact: None,
         }
     }
@@ -50,26 +51,24 @@ impl Query {
             };
         }
         if work > 0 && matches!(self.protected.status(), Status::Pending) {
-            if let Some(FamilyClaim::Recurrence(claim)) = self.proposal {
-                self.proposal = None;
-                let input = self.protected.input();
+            if let Some(checked) = &self.family {
                 let index = self.protected.published_len();
-                if let Some(end) = index.checked_add(1) {
-                    if recurrence::check(input, input.root, claim) {
-                        self.exact = Some(PublishedRecurrence { claim, index, end });
-                        return Advance {
-                            status: Status::Complete,
-                            spent: 1,
-                            first: index,
-                            end,
-                            graph_slots: 1,
-                        };
-                    }
+                if let (Some(root), Some(end)) =
+                    (checked.entries.len().checked_sub(1), index.checked_add(1))
+                {
+                    self.exact = Some(PublishedFamily {
+                        root: FamilyId(root),
+                        index,
+                        end,
+                    });
+                    return Advance {
+                        status: Status::Complete,
+                        spent: 1,
+                        first: index,
+                        end,
+                        graph_slots: 1,
+                    };
                 }
-                let mut advance = self.protected.advance(work - 1, false);
-                advance.spent += 1;
-                advance.graph_slots = 1;
-                return advance;
             }
         }
         self.protected.advance(work, false)
@@ -94,13 +93,24 @@ impl Query {
     pub fn read_answer(&self, index: usize) -> Option<ExactAnswer> {
         if let Some(exact) = self.exact {
             if index == exact.index {
-                return Some(ExactAnswer::Recurrence(exact.claim));
+                return Some(ExactAnswer::Family(exact.root));
             }
         }
         match self.protected.read_answer(index) {
             Some(span) => Some(ExactAnswer::Span(span)),
             None => None,
         }
+    }
+
+    pub fn family_node(&self, id: FamilyId) -> Option<FamilyNode> {
+        if self.exact.is_some() {
+            if let Some(checked) = &self.family {
+                if let Some(entry) = checked.entries.get(id.0) {
+                    return Some(entry.node);
+                }
+            }
+        }
+        None
     }
 
     pub fn nodes(&self) -> &[Node] {

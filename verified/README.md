@@ -13,16 +13,17 @@ the selected result.
 - `Answer::Span` contains ordered columns and residual constraints.
   Variables are local to the span and existentially quantified together.
   Inspect term and symbol IDs with `Query::node` and `Query::symbol`.
-- `Answer::Recurrence` contains the symbol IDs of an exact unary
-  recurrence. `recurrence_contains` checks ground membership with an
-  explicit observation budget.
+- `Answer::Family` names a checked family circuit. Use `query.answers().node(id)`
+  to inspect singleton pairs, unary recurrences, unions, intersections, and
+  converses through the same interface.
 
-The extracted gate checks every proposed recurrence against the validated
-source. An accepted exact family is emitted with `Complete`. A refused
-proposal costs one slot, after which the protected cursor follows the
-pinned epoch algorithm. Protected spans can retain their guards and can
-occur through multiple derivations. `Pending`, `Complete`, and runtime
-failure have distinct statuses.
+The extracted gate checks a proposed circuit against the validated source
+during startup. Each link targets the checked family of the required
+subexpression. Positive service emits an accepted circuit with `Complete`.
+Queries outside the compiler's supported fragment and rejected circuits use
+the protected cursor. Protected spans can retain their guards and occur
+through multiple derivations. `Pending`, `Complete`, and runtime failure
+have distinct statuses.
 
 Run the counting example from the repository root. It displays the
 certified recurrence when the gate accepts it. The numeric argument

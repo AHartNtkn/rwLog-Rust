@@ -1,4 +1,6 @@
-use rwlog::{start, EngineStatus, Expr, Node, Query, SourceProgram, SourceTerm, Span, TermId};
+use rwlog::{
+    start, EngineStatus, Expr, FamilyNode, Node, Query, SourceProgram, SourceTerm, Span, TermId,
+};
 
 fn span(l: SourceTerm, r: SourceTerm) -> Expr {
     Expr::Span(Span { l, r, c: vec![] })
@@ -52,7 +54,10 @@ fn main() {
                     };
                     println!("{} -> {}", numeral(&query, *left), numeral(&query, *right));
                 }
-                rwlog::Answer::Recurrence(summary) => {
+                rwlog::Answer::Family(root) => {
+                    let Some(FamilyNode::Recurrence(summary)) = query.answers().node(root) else {
+                        panic!("expected the counting recurrence");
+                    };
                     let zero = query.symbol(summary.zero).expect("zero symbol");
                     let successor = query.symbol(summary.successor).expect("successor symbol");
                     println!("{zero} -> {successor}^n({zero}) for n >= 0");
