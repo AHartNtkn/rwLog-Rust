@@ -1,5 +1,6 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeRootCompletion
+import RwLogVerified.RuntimeActivation
 import RwlogAgenda.Funs
 
 /-! The native activation gate can replace an instruction only when the
@@ -9,18 +10,39 @@ namespace RwLogVerified.RuntimeOpenCalls
 
 open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime rwlog_agenda
 
-theorem resolve_probe_spec (closed empty : Bool) (original withoutCalls : Usize)
-    (graph : Graph) (sorts : Sorts) (env : Name → PRel) (key : DemandSemantics.Bindings)
-    (denote : Usize → Assignment → Prop)
-    (originalAt : ∀ σ, denote original σ ↔ graph.holds sorts.interp env σ)
-    (withoutAt : ∀ σ, denote withoutCalls σ ↔ graph.holds sorts.interp ⊥ σ)
-    (emptyAt : closed = true → empty = true → ∀ σ, DemandSemantics.Holds key σ →
-      ¬OpenCalls.Possible sorts.interp graph σ) :
-    completion.resolve_probe closed empty original withoutCalls ⦃ out =>
+/-- The local gate uses the entries selected by native preparation.
+The two indexed split instructions keep their meanings as the tape
+grows. Only a closed empty upper demand justifies the call-free result. -/
+theorem resolve_probe_spec (closed empty : Bool) (demand : rwlog_graph.activation.Demand)
+    (probe : rwlog_graph.open_calls.CompletionProbe)
+    {allocationPlan live : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop} {term : Usize → Pat}
+    {original nodes : List GraphOpenCalls.Instruction} {graphs : Nat → Graph}
+    {builder : GraphOpenCalls.Builder} (env : Name → PRel)
+    (prepared : RuntimeActivation.PreparedAt allocationPlan M pattern identify valid demand none
+      builder.cut.probes.val[demand.instruction.val]?.join (.Ok (.Probe probe)))
+    (probes : GraphOpenCalls.ProbesAt term M original graphs builder)
+    (keeps : GraphOpenCalls.tape original builder <+: nodes)
+    (reads : GraphLowering.DecodesTape live term nodes)
+    (originalAt : ∀ σ, (∃ depth, live.DerivesWithin M depth demand.instruction.val σ) ↔
+      (graphs demand.instruction.val).holds M env σ)
+    (emptyAt : closed = true → empty = true → ∀ σ,
+      DemandSemantics.Holds (RuntimeDemand.decodeBindings identify demand.key) σ →
+      ¬ ∃ depth, live.DerivesWithin M depth probe.with_call.val σ) :
+    completion.resolve_probe closed empty demand.instruction probe.without_calls ⦃ out =>
       match out with
       | none => closed = false
-      | some selected => closed = true ∧ selected = (if empty then withoutCalls else original) ∧
-          ∀ σ, DemandSemantics.Holds key σ → (denote selected σ ↔ graph.holds sorts.interp env σ) ⦄ := by
+      | some selected =>
+        closed = true ∧ selected = (if empty then probe.without_calls else demand.instruction) ∧
+          ∀ σ, DemandSemantics.Holds (RuntimeDemand.decodeBindings identify demand.key) σ →
+            ((∃ depth, live.DerivesWithin M depth selected.val σ) ↔
+              (graphs demand.instruction.val).holds M env σ) ⦄ := by
+  have named : builder.cut.probes.val[demand.instruction.val]? = some (some probe) := by
+    have selected := prepared.2.1
+    cases lookup : builder.cut.probes.val[demand.instruction.val]? with
+    | none => simp [lookup] at selected
+    | some option => simpa [lookup] using selected
+  obtain ⟨retained, upper, _⟩ := probes _ _ named
   cases closed with
   | false => simp [completion.resolve_probe, WP.spec_ok]
   | true =>
@@ -29,7 +51,22 @@ theorem resolve_probe_spec (closed empty : Bool) (original withoutCalls : Usize)
     | true =>
       simp only [completion.resolve_probe, ↓reduceIte, WP.spec_ok, true_and]
       intro σ requested
-      exact (withoutAt σ).trans (OpenCalls.exact_of_empty env graph key (emptyAt rfl rfl) σ requested).symm
+      have refuted (assignment : Assignment)
+          (holds : DemandSemantics.Holds (RuntimeDemand.decodeBindings identify demand.key) assignment) :
+          ¬ OpenCalls.Possible M (graphs demand.instruction.val) assignment := by
+        intro possible
+        exact emptyAt rfl rfl assignment holds ⟨0, ((upper.extend keeps).exact_at live reads 0 assignment).mpr possible⟩
+      have exactRetained : (∃ depth, live.DerivesWithin M depth probe.without_calls.val σ) ↔
+          (graphs demand.instruction.val).holds M ⊥ σ := by
+        constructor
+        · rintro ⟨depth, derives⟩
+          exact ((retained.extend keeps).exact_at live reads depth σ).mp derives
+        · intro holds
+          exact ⟨0, ((retained.extend keeps).exact_at live reads 0 σ).mpr holds⟩
+      exact exactRetained.trans
+        (OpenCalls.exact_of_empty env (graphs demand.instruction.val)
+          (RuntimeDemand.decodeBindings identify demand.key) refuted σ requested).symm
+
 
 open RuntimeRootCompletion
 open RuntimeRelay (OnSuccess)

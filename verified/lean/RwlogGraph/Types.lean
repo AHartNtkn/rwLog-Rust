@@ -114,8 +114,23 @@ inductive demand.Slots where
 | Known : Array Std.Usize 3#usize → Std.Usize → demand.Slots
 | Unknown : demand.Slots
 
+/-- [rwlog_graph::open_calls::CompletionProbe]
+    Source: 'graph/src/open_calls.rs', lines 8:0-11:1
+    Visibility: public -/
+structure open_calls.CompletionProbe where
+  without_calls : Std.Usize
+  with_call : Std.Usize
+
+/-- [rwlog_graph::activation::Prepared]
+    Source: 'graph/src/activation.rs', lines 157:0-160:1
+    Visibility: public -/
+@[discriminant isize]
+inductive activation.Prepared where
+| Install : activation.Activation → activation.Prepared
+| Probe : open_calls.CompletionProbe → activation.Prepared
+
 /-- Trait declaration: [rwlog_graph::activation::ActivationSink]
-    Source: 'graph/src/activation.rs', lines 157:0-163:1
+    Source: 'graph/src/activation.rs', lines 201:0-207:1
     Visibility: public -/
 structure activation.ActivationSink (Self : Type _) (Reader : Type _) (Error :
   Type _) where
@@ -131,7 +146,7 @@ structure activation.ActivationSink (Self : Type _) (Reader : Type _) (Error :
     ((core.result.Result Reader Error) × Self)
 
 /-- [rwlog_graph::activation::Installed]
-    Source: 'graph/src/activation.rs', lines 165:0-169:1
+    Source: 'graph/src/activation.rs', lines 209:0-213:1
     Visibility: public -/
 @[discriminant isize]
 inductive activation.Installed (Reader : Type _) where
@@ -300,13 +315,6 @@ structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   allocate_symbol : Str → Result K
   share_symbol : K → Result K
   record_symbol : Self → K → Std.Usize → Result Self
-
-/-- [rwlog_graph::open_calls::CompletionProbe]
-    Source: 'graph/src/open_calls.rs', lines 8:0-11:1
-    Visibility: public -/
-structure open_calls.CompletionProbe where
-  without_calls : Std.Usize
-  with_call : Std.Usize
 
 /-- [rwlog_graph::open_calls::Shape]
     Source: 'graph/src/open_calls.rs', lines 14:0-18:1 -/

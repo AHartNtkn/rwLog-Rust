@@ -112,7 +112,7 @@ for kernel in "${kernels[@]}"; do
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
       open_calls::build open_calls::CompletionLayers::step open_calls::finish_layer open_calls::lift_split \
       cut_scope::link cut_scope::prepare_ports \
-      activation::activation_at activation::install \
+      activation::activation_at activation::prepare activation::install \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::local_slot readback::service readback::service_row slots::prepare solve::step solve::service_job assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
@@ -125,7 +125,7 @@ for kernel in "${kernels[@]}"; do
       completion::begin_component completion::advance_component completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::advance_key publication::publish_leaf \
-      registry::demand_active producer::Work::owner producer::admit producer::retire producer::service \
+      registry::demand_active producer::Work::owner producer::admit producer::notify_closed_source producer::retire producer::service \
       candidates::admit_delivery candidates::service_pair candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
     sorts) extract sorts RwlogSorts reduction::step sort_input::encode grouping::record projection::begin projection::step projection::in_scope guard::step guard::classify guard::column_empty guard::ground_sort \

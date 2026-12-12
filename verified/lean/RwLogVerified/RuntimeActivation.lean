@@ -24,11 +24,11 @@ def ActivationAt (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
     | .Forward => False
     | .Transport left right =>
       plan.nodes[pc.val]? = some (.call first.demand.instruction.val left.val right.val) ∧
-      Normal first.demand.key ∧ ProjectsCall (decodeBindings identify key)
+      Normal first.demand.key ∧ Grounds valid first.demand.key ∧ ProjectsCall (decodeBindings identify key)
         (decodeBindings identify first.demand.key) left.val right.val
     | .Hide count =>
       plan.nodes[pc.val]? = some (.hide count.val first.demand.instruction.val) ∧
-      Normal first.demand.key ∧ Shifted count.val (decodeBindings identify key)
+      Normal first.demand.key ∧ Grounds valid first.demand.key ∧ Shifted count.val (decodeBindings identify key)
         (decodeBindings identify first.demand.key)
   | .Ok (.Subscribe first (some second)) =>
     first.route = .Forward ∧ second.route = .Forward ∧ first.demand.key = key ∧ second.demand.key = key ∧
@@ -95,8 +95,8 @@ theorem activation_at_spec (plan : DecodedPlan) (M : Interp) (pattern : Nat → 
       | Equation _ _ => exact (WP.spec_ok _).mpr decoded
       | Domain _ => exact (WP.spec_ok _).mpr decoded
       | Call target left right =>
-        step with into_call_decoded_spec identify key left right normal as ⟨bodyKey, normalized, route⟩
-        exact ⟨decoded, normalized, route⟩
+        step with call_route_spec identify valid key left right normal ground as ⟨bodyKey, normalized, grounded, route⟩
+        exact ⟨decoded, normalized, grounded, route⟩
       | Choice left right =>
         have firstEarlier : ¬ left ≥ pc := by scalar_tac
         have secondEarlier : ¬ right ≥ pc := by scalar_tac
@@ -122,16 +122,96 @@ theorem activation_at_spec (plan : DecodedPlan) (M : Interp) (pattern : Nat → 
       | Hide count body =>
         have bodyEarlier : ¬ body ≥ pc := by scalar_tac
         simp only [ite_eq_right bodyEarlier]
-        refine WP.spec_bind (into_hidden_body_decoded_spec identify key count normal) ?_
+        refine WP.spec_bind (hide_route_spec identify valid key count normal ground) ?_
         intro routed returned
         cases routed with
         | none =>
           obtain ⟨slot, term, held, exhausted⟩ := returned
-          exact (WP.spec_ok _).mpr ⟨body.val, count.val, slot, term, decoded, held, exhausted⟩
-        | some bodyKey =>
-          exact (WP.spec_ok _).mpr ⟨decoded, returned.1, returned.2⟩
+          have decodedHeld : (slot.val, identify term) ∈ decodeBindings identify key :=
+            List.mem_map.mpr ⟨(slot, term), held, rfl⟩
+          exact (WP.spec_ok _).mpr ⟨body.val, count.val, slot.val, identify term, decoded, decodedHeld, exhausted⟩
+        | some bodyKey => exact (WP.spec_ok _).mpr ⟨decoded, returned⟩
     · have denied : permitted = false := Bool.eq_false_of_not_eq_true (by assumption)
       exact (WP.spec_ok _).mpr (ifDenied denied)
+
+private theorem read_probe_spec (probes : Slice (Option open_calls.CompletionProbe)) (pc : Usize) :
+    activation.read_probe probes pc ⦃ probe => probe = probes.val[pc.val]?.join ⦄ := by
+  unfold activation.read_probe
+  dsimp only
+  split
+  · have inside : pc.val < probes.val.length := by scalar_tac
+    step with Slice.index_usize_spec probes pc inside as ⟨selected, read⟩
+    rw [List.getElem?_eq_some_iff.mpr ⟨inside, read.symm⟩]
+    rfl
+  · have outside : probes.val[pc.val]? = none := List.getElem?_eq_none_iff.mpr (by scalar_tac)
+    simp [WP.spec_ok, outside]
+
+/-- The selected instruction uses the stored key. Only a fresh join may
+use the optional probe at the original instruction. -/
+def PreparedAt (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
+    (identify : Usize → GTerm) (valid : Usize → Prop) (demand : activation.Demand)
+    (resolved : Option Usize) (probe : Option open_calls.CompletionProbe) :
+    core.result.Result activation.Prepared activation.ActivationError → Prop
+  | .Err error =>
+    ActivationAt plan M pattern identify valid (resolved.getD demand.instruction) demand.key (.Err error)
+  | .Ok (.Install event) =>
+    ActivationAt plan M pattern identify valid (resolved.getD demand.instruction) demand.key (.Ok event) ∧
+      (∀ left right, event = .Join left right → resolved = none → probe = none)
+  | .Ok (.Probe selected) =>
+    resolved = none ∧ probe = some selected ∧ ∃ left right,
+      ActivationAt plan M pattern identify valid demand.instruction demand.key (.Ok (.Join left right))
+
+theorem prepare_spec (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
+    (identify : Usize → GTerm) (valid : Usize → Prop) (terms : Slice RawNode)
+    (nodes : Slice rwlog_graph.plan.Instruction) (empty : Slice Bool) (mandatory : Slice (Option Key))
+    (slots : Slice demand.Slots) (probes : Slice (Option open_calls.CompletionProbe))
+    (demand : activation.Demand) (resolved : Option Usize)
+    (inside : (resolved.getD demand.instruction).val < nodes.val.length)
+    (tape : SourceTape plan pattern terms nodes) (normal : Normal demand.key) (ground : Grounds valid demand.key)
+    (knowledge : FullReadout (KeyCertified plan identify valid) nodes mandatory.val)
+    (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
+    (label : Usize → Shape) (known : Usize → Prop)
+    (bounds : EmptyFlagsAt (CertifiedBound plan label known) nodes empty.val) :
+    activation.prepare nodes empty mandatory slots probes demand resolved ⦃ result =>
+      PreparedAt plan M pattern identify valid demand resolved probes.val[demand.instruction.val]?.join result ⦄ := by
+  unfold activation.prepare
+  cases resolved with
+  | none =>
+    simp only [Option.getD_none] at inside
+    simp only [bind_ok]
+    refine WP.spec_bind (activation_at_spec plan M pattern identify valid terms nodes empty mandatory slots
+      demand.instruction demand.key inside tape normal ground knowledge canonical label known bounds) ?_
+    intro result justified
+    cases result with
+    | Err error =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        WP.spec_ok, PreparedAt] using justified
+    | Ok event =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, core.option.Option.is_none]
+      cases event with
+      | Join left right =>
+        simp only [bind_ok, ite_true]
+        refine WP.spec_bind (read_probe_spec probes demand.instruction) ?_
+        rintro (_ | found) exactProbe
+        · exact (WP.spec_ok _).mpr ⟨justified, fun _ _ _ _ => exactProbe.symm⟩
+        · exact (WP.spec_ok _).mpr ⟨rfl, exactProbe.symm, left, right, justified⟩
+      | Empty | Unit | Equation _ _ | Domain _ | Subscribe _ _ =>
+        simpa [bind_ok, WP.spec_ok, PreparedAt] using justified
+  | some instruction =>
+    simp only [Option.getD_some] at inside
+    simp only [bind_ok]
+    refine WP.spec_bind (activation_at_spec plan M pattern identify valid terms nodes empty mandatory slots
+      instruction demand.key inside tape normal ground knowledge canonical label known bounds) ?_
+    intro result justified
+    cases result with
+    | Err error =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        WP.spec_ok, PreparedAt] using justified
+    | Ok event =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, core.option.Option.is_none,
+        WP.spec_ok, PreparedAt] using justified
 
 structure Effects (S Reader : Type) where
   unit : S → Usize → Key → S → Prop
@@ -228,43 +308,5 @@ theorem install_spec {S Reader Error : Type} (native : activation.ActivationSink
       | Ok rhs =>
         simp [WhenOk, InstalledAt, WP.spec_ok]
         exact ⟨between, installedLeft, installedRight⟩
-
-/-- Connect the two actual steps of a successful graph activation. The
-installed readers refer to the exact scoped source demands certified by
-the checked compiler and routing proofs. -/
-theorem checked_install_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
-    (effects : Effects S Reader) (laws : SinkAt native effects) (before : S) (target : Usize)
-    (plan : DecodedPlan) (M : Interp) (pattern : Nat → Pat)
-    (identify : Usize → GTerm) (valid : Usize → Prop) (terms : Slice RawNode)
-    (nodes : Slice rwlog_graph.plan.Instruction) (empty : Slice Bool) (mandatory : Slice (Option Key))
-    (slots : Slice demand.Slots) (pc : Usize) (key : Key)
-    (inside : pc.val < nodes.val.length) (tape : SourceTape plan pattern terms nodes)
-    (normal : Normal key) (ground : Grounds valid key)
-    (knowledge : FullReadout (KeyCertified plan identify valid) nodes mandatory.val)
-    (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
-    (label : Usize → Shape) (known : Usize → Prop)
-    (bounds : EmptyFlagsAt (CertifiedBound plan label known) nodes empty.val) :
-    (do
-      let resolved ← activation.activation_at nodes empty mandatory slots pc key
-      match resolved with
-      | .Err _ => ok none
-      | .Ok event =>
-        let receipt ← activation.install native before target key event
-        ok (some receipt)) ⦃ out =>
-      match out with
-      | some (.Ok issued, after) =>
-        ∃ event, ActivationAt plan M pattern identify valid pc key (.Ok event) ∧
-          InstalledAt effects before target key event issued after
-      | _ => True ⦄ := by
-  step with activation_at_spec plan M pattern identify valid terms nodes empty mandatory slots pc key
-    inside tape normal ground knowledge canonical label known bounds as ⟨resolved, justified⟩
-  cases resolved with
-  | Err => exact (WP.spec_ok _).mpr trivial
-  | Ok event =>
-    refine WP.spec_bind (install_spec native effects laws before target key event) ?_
-    rintro ⟨outcome, after⟩ receipt
-    cases outcome with
-    | Err => exact (WP.spec_ok _).mpr trivial
-    | Ok installed => exact (WP.spec_ok _).mpr ⟨event, justified, receipt⟩
 
 end RwLogVerified.RuntimeActivation

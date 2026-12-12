@@ -148,6 +148,30 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
     Ok(())
 }
 
+/// A subscription to a closed source must still check its new consumer.
+pub fn notify_closed_source<Job, Publish, Reduce, Key, Queue>(
+    source_closed: bool,
+    target: usize,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    first_unused: &mut u64,
+) -> Result<(), ProducerError>
+where
+    Queue: Fifo<Ticketed<Work<Job, Publish, Reduce, Key>>>,
+{
+    if source_closed {
+        admit(
+            storage,
+            probe,
+            first_unused,
+            Work::CheckClose { node: target },
+            None,
+        )
+    } else {
+        Ok(())
+    }
+}
+
 /// A handler keeps the running item charged while it queues successors.
 pub fn retire(outstanding: &mut usize) -> Result<(), ProducerError> {
     let Some(remaining) = outstanding.checked_sub(1) else {

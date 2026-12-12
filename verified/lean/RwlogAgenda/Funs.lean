@@ -1954,8 +1954,28 @@ def producer.admit
             ok (core.result.Result.Ok (), storage1, some active1, next, some
               { owner with outstanding := added })
 
+/-- [rwlog_agenda::producer::notify_closed_source]:
+    Source: 'agenda/src/producer.rs', lines 152:0-173:1
+    Visibility: public -/
+def producer.notify_closed_source
+  {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Queue :
+  Type _} (queueFifoQueueTicketedWorkInst : queue.Fifo Queue (queue.Ticketed
+  (producer.Work Job Publish Reduce Key))) (source_closed : Bool)
+  (target : Std.Usize) (storage : Queue)
+  (probe : Option completion.ComponentProbe) (first_unused : Std.U64) :
+  Result ((core.result.Result Unit producer.ProducerError) × Queue × (Option
+    completion.ComponentProbe) × Std.U64)
+  := do
+  if source_closed
+  then
+    let (r, storage1, probe1, first_unused1, _) ←
+      producer.admit queueFifoQueueTicketedWorkInst storage probe first_unused
+        (producer.Work.CheckClose target) none
+    ok (r, storage1, probe1, first_unused1)
+  else ok (core.result.Result.Ok (), storage, probe, first_unused)
+
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 152:0-158:1
+    Source: 'agenda/src/producer.rs', lines 176:0-182:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -1968,7 +1988,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::dispatch]:
-    Source: 'agenda/src/producer.rs', lines 181:0-220:1 -/
+    Source: 'agenda/src/producer.rs', lines 205:0-244:1 -/
 def producer.dispatch
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :
   Type _} {Effect : Type _} {Error : Type _} (ServiceInst : producer.Service
@@ -2009,7 +2029,7 @@ def producer.dispatch
   | producer.Work.CopyCompletion node => ServiceInst.copy_completion host node
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 224:0-245:1
+    Source: 'agenda/src/producer.rs', lines 248:0-269:1
     Visibility: public -/
 def producer.service
   {Job : Type _} {Publish : Type _} {Reduce : Type _} {Key : Type _} {Host :

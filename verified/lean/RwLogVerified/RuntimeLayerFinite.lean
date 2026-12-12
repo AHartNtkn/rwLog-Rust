@@ -82,7 +82,7 @@ theorem activation_within {nodes : List Instruction} {pc : Usize} {term : Usize 
 section NativeActivation
 open Result
 
-open RuntimeActivation (ActivationAt Effects InstalledAt SinkAt)
+open RuntimeActivation (ActivationAt Effects InstalledAt SinkAt WhenOk)
 open RuntimeMetadata (RawNode Grounds FullReadout KeyCertified)
 open RuntimeConstructors (EmptyFlagsAt CertifiedBound)
 open ConstructorSummary (Shape)
@@ -129,46 +129,38 @@ theorem finite_prefix_probe_absent
     obtain ⟨length, known⟩ := checked cut rfl
     exact known.no_finite_probe length kept source finite
 
-/-- Successful native resolve-and-install on the dispatch tape returns
-the original activation and installation receipt, with read addresses
-ranked in the previously watched prefix. The engine enters this
-ordinary install branch after the finite producer's probe lookup. -/
+/-- A successful native preparation of a finite producer selects the
+ordinary install branch. Its child requests rank in the watched tape
+even if activation and watch registration see different prefixes. -/
 theorem checked_install_within_prefix {State Reader Error : Type}
     (native : activation.ActivationSink State Reader Error)
     (effects : Effects State Reader) (laws : SinkAt native effects) (before : State) (target : Usize)
     (live : DecodedPlan) (M : Interp) (pattern : Nat → Pat) (identify : Usize → GTerm)
     (valid : Usize → Prop) (terms : Slice RawNode) (nodes : Slice Instruction) (empty : Slice Bool)
-    (mandatory : Slice (Option Key)) (slots : Slice demand.Slots) (pc : Usize) (key : Key)
+    (mandatory : Slice (Option Key)) (slots : Slice demand.Slots)
+    (probes : Slice (Option open_calls.CompletionProbe)) (pc : Usize) (key : Key)
     {prior : List Instruction} (finite : FiniteAt prior pc.val) (address : pc.val < nodes.val.length)
     (shared : prior <+: nodes.val ∨ nodes.val <+: prior)
     (tape : RuntimeMetadata.SourceTape live pattern terms nodes) (normal : Normal key) (ground : Grounds valid key)
     (knowledge : FullReadout (KeyCertified live identify valid) nodes mandatory.val)
     (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
     (label : Usize → Shape) (known : Usize → Prop)
-    (bounds : EmptyFlagsAt (CertifiedBound live label known) nodes empty.val) :
-    (do
-      let resolved ← activation.activation_at nodes empty mandatory slots pc key
-      match resolved with
-      | .Err _ => ok none
-      | .Ok event =>
-        let receipt ← activation.install native before target key event
-        ok (some receipt)) ⦃ out =>
-      match out with
-      | some (.Ok issued, after) =>
-        ∃ event, ActivationAt live M pattern identify valid pc key (.Ok event) ∧
-          InstalledAt effects before target key event issued after ∧ ActivationWithin prior pc.val event
-      | _ => True ⦄ := by
-  apply WP.spec_mono (RuntimeActivation.checked_install_spec native effects laws before target live M pattern
-    identify valid terms nodes empty mandatory slots pc key address
-    tape normal ground knowledge canonical label known bounds)
-  intro result checked
-  rcases result with _ | ⟨installed, after⟩
-  · trivial
-  cases installed with
-  | Err => trivial
-  | Ok receipt =>
-    obtain ⟨event, active, installed⟩ := checked
-    exact ⟨event, active, installed, activation_within_prefix finite address shared tape active⟩
+    (bounds : EmptyFlagsAt (CertifiedBound live label known) nodes empty.val)
+    (noProbe : probes.val[pc.val]?.join = none) {selected : activation.Prepared}
+    (ran : activation.prepare nodes empty mandatory slots probes ⟨pc, key⟩ none = .ok (.Ok selected)) :
+    ∃ event, selected = .Install event ∧ ActivationAt live M pattern identify valid pc key (.Ok event) ∧
+      ActivationWithin prior pc.val event ∧
+      (activation.install native before target key event ⦃ (outcome, after) =>
+        WhenOk outcome fun issued => InstalledAt effects before target key event issued after ⦄) := by
+  have checked := RuntimeActivation.prepare_spec live M pattern identify valid terms nodes empty mandatory
+    slots probes ⟨pc, key⟩ none address tape normal ground knowledge canonical label known bounds
+  rw [ran, WP.spec_ok] at checked
+  cases selected with
+  | Install event =>
+    exact ⟨event, rfl, checked.1, activation_within_prefix finite address shared tape checked.1,
+      RuntimeActivation.install_spec native effects laws before target key event⟩
+  | Probe probe =>
+    simp [RuntimeActivation.PreparedAt, noProbe] at checked
 
 end NativeActivation
 

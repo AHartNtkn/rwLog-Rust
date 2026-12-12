@@ -397,7 +397,6 @@ def WaitsOn (current : RootPhase) (source : Usize) : Prop :=
 open rwlog_agenda.delivery (Consumer)
 open rwlog_agenda.queue (Ticketed)
 open RuntimeDelivery (Reader)
-open RuntimeProducer (AdmissionAt)
 open RuntimeRelay (SealAt)
 open RuntimeLocalDrain (NoticeRun retained_route)
 
@@ -407,8 +406,21 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
     (readout : RegistrationReadout State Registration) (state : Nat → State) (root : Usize)
     (waiting : Nat → List Work) (offered : Nat → Option Work) (checked : Nat → Prop) where
   Error : Type
+  Job : Type
+  Publish : Type
+  Reduce : Type
+  Key : Type
+  Queue : Type
+  nativeFifo : rwlog_agenda.queue.Fifo Queue (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
+  entries : Queue → List (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
+  nativeQueue : State → Queue
+  fifoLaw : RuntimeQueue.FifoAt nativeFifo entries
+  probe : State → Option rwlog_agenda.completion.ComponentProbe
+  allocated : State → U64
+  work : rwlog_agenda.producer.Work Job Publish Reduce Key → Work
   pending : State → List (Ticketed Work)
-  checkClose : Usize → Work
+  nativeRead : ∀ snapshot, pending snapshot =
+    (entries (nativeQueue snapshot)).map (fun entry => ⟨entry.ticket, work entry.work⟩)
   closeReaders : Usize → Usize → Usize → Work
   readers : State → Usize → Slice (Reader Consumer)
   closure : RuntimeCompletion.ClosureView State Error
@@ -420,10 +432,11 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
     view.watch before root instruction source dispatched →
     InstalledWatch readout before dispatched (state registered) root instruction source →
     view.closed (state registered) source = true →
-    ∃ notified allocated next probe,
+    ∃ notified,
       view.closed notified source = true ∧
-      AdmissionAt (pending notified) allocated (checkClose root) none probe (.Ok ())
-        (pending dispatched) probe next none ∧
+      rwlog_agenda.producer.notify_closed_source nativeFifo (view.closed notified source)
+        root (nativeQueue notified) (probe notified) (allocated notified) =
+        .ok (.Ok (), nativeQueue dispatched, probe dispatched, allocated dispatched) ∧
       (pending dispatched) <+: pending (state registered)
   sourceSealed : ∀ tick source,
     view.closed (state tick) source = false → view.closed (state (tick + 1)) source = true →
@@ -435,7 +448,7 @@ structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
       SealAt closeReaders source count (view.closed sealIn source) (pending sealIn) (pending sealOut)
         allocated next (.Ok ()) (view.closed sealOut source) ∧
       (pending sealOut) <+: pending (state (tick + 1))
-  checkCloseOffered : ∀ tick, offered tick = some (checkClose root) →
+  checkCloseOffered : ∀ tick, offered tick = some (work (.CheckClose root)) →
     RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root)
   closeReadersRun : ∀ source,
     NoticeRun (fun tick => readers (state tick) source) (fun tick => view.closed (state tick) source)
@@ -463,12 +476,16 @@ theorem WatchNoticeRun.first_seal_checks_root {State Work Registration : Type}
   have notices := run.closeReadersRun source
   by_cases same : registered = sealed
   · subst sealed
-    obtain ⟨notified, allocated, next, probe, _, appended, kept⟩ :=
+    obtain ⟨notified, closedAtNotify, notifiedCall, kept⟩ :=
       run.registrationClosed registered before dispatched instruction source watch installed closed
-    have ticketed : (⟨allocated, run.checkClose root⟩ : Ticketed Work) ∈ run.pending dispatched := by
-      rw [appended.2.1]
-      simp
-    have queued : run.checkClose root ∈ waiting registered := by
+    have admitted := RuntimeProducer.notify_closed_source_spec run.nativeFifo run.entries run.fifoLaw
+      (view.closed notified source) root (run.nativeQueue notified) (run.probe notified) (run.allocated notified)
+    rw [notifiedCall, WP.spec_ok, closedAtNotify] at admitted
+    have ticketed : (⟨run.allocated notified, run.work (.CheckClose root)⟩ : Ticketed Work) ∈
+        run.pending dispatched := by
+      rw [run.nativeRead, admitted.2.2.1, List.map_append, List.map_singleton]
+      exact List.mem_append_right _ (by simp)
+    have queued : run.work (.CheckClose root) ∈ waiting registered := by
       rw [← run.queueRead registered]
       exact List.mem_map.mpr ⟨_, kept.subset ticketed, rfl⟩
     obtain ⟨offset, position⟩ := List.getElem?_of_mem queued

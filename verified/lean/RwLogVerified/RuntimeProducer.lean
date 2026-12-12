@@ -72,6 +72,34 @@ theorem admit_spec {T Queue : Type} (native : queue.Fifo Queue (queue.Ticketed T
             step with RuntimeComponent.note_row_work_spec active table.mark as ⟨marked, changed⟩
             exact ⟨effect.1, effect.2, sealed, ⟨owed, by rw [sealed], increase.2.1⟩, congrArg some changed⟩
 
+/-- A watch on a closed source admits its unowned check on the shared
+agenda. An open source has no immediate notification. -/
+theorem notify_closed_source_spec {Job Publish Reduce Key Queue : Type}
+    (native : queue.Fifo Queue (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (view : Queue → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (laws : RuntimeQueue.FifoAt native view) (closed : Bool) (target : Usize)
+    (storage : Queue) (probe : Option completion.ComponentProbe) (allocated : U64) :
+    producer.notify_closed_source native closed target storage probe allocated
+      ⦃ (result, after, nextProbe, next) =>
+        nextProbe = probe ∧
+        if closed then
+          AdmissionAt (view storage) allocated (.CheckClose target) none probe result (view after) probe next none
+        else result = .Ok () ∧ after = storage ∧ next = allocated ⦄ := by
+  cases closed with
+  | false => exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl⟩
+  | true =>
+    unfold producer.notify_closed_source
+    simp only [ite_true]
+    refine WP.spec_bind (admit_spec native view laws storage probe allocated (.CheckClose target) none) ?_
+    rintro ⟨result, after, nextProbe, next, owner⟩ admitted
+    have unchanged : nextProbe = probe ∧ owner = none := by
+      cases result with
+      | Ok _ => exact ⟨admitted.2.2.2, admitted.2.2.1⟩
+      | Err error =>
+        cases error <;> exact ⟨admitted.2.1, admitted.2.2.2.1⟩
+    obtain ⟨rfl, rfl⟩ := unchanged
+    exact (WP.spec_ok _).mpr ⟨rfl, admitted⟩
+
 theorem retire_spec (outstanding : Usize) :
     producer.retire outstanding ⦃ (result, remaining) =>
       match result with

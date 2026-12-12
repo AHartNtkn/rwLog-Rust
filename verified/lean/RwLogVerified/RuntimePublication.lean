@@ -228,7 +228,7 @@ theorem activated_production {plan : DecodedPlan} {M : Interp} {pattern : Nat �
         simp only [RuntimeActivation.ActivationAt, route] at checked
         simp only [ProductionAt, route] at observed
         obtain ⟨hidden, row⟩ := observed
-        exact .hide checked.1 checked.2.2 row
+        exact .hide checked.1 checked.2.2.2 row
       | Transport left right =>
         simp only [RuntimeActivation.ActivationAt, route] at checked
         simp only [ProductionAt, route] at observed

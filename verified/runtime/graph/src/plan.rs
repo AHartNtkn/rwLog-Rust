@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rwlog_term::{Node, TermId};
 
-use crate::activation::{activation_at, Activation, ActivationError};
+use crate::activation::{prepare, ActivationError, Demand, Prepared};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::cut_scope::Ports;
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
@@ -57,19 +57,20 @@ impl Plan {
         self.join_slots.get(&node).copied()
     }
 
-    pub fn activation(&self, node: usize, key: GroundKey) -> Result<Activation, ActivationError> {
-        activation_at(
+    pub fn prepare_activation(
+        &self,
+        demand: Demand,
+        resolved: Option<usize>,
+    ) -> Result<Prepared, ActivationError> {
+        prepare(
             &self.nodes,
             &self.constructor_empty,
             &self.mandatory,
             &self.slots,
-            node,
-            key,
+            &self.completion_probes,
+            demand,
+            resolved,
         )
-    }
-
-    pub fn completion_probe(&self, node: usize) -> Option<CompletionProbe> {
-        self.completion_probes.get(node).copied().flatten()
     }
 
     pub fn completion_layers(&self) -> Option<CompletionLayers> {

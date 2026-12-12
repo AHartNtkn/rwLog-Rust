@@ -841,7 +841,7 @@ theorem hide_progress_at_component
     simp [RuntimeActivation.ActivationAt, route, instruction] at active
   | Hide width =>
     simp only [RuntimeActivation.ActivationAt, route] at active
-    obtain ⟨lookup, _, shifted⟩ := active
+    obtain ⟨lookup, _, _, shifted⟩ := active
     have same := Option.some.inj (lookup.symm.trans instruction)
     injection same with widthAt bodyAt
     subst count
@@ -875,7 +875,7 @@ theorem call_progress_at_component
     simp [RuntimeActivation.ActivationAt, route, instruction] at active
   | Transport lhs rhs =>
     simp only [RuntimeActivation.ActivationAt, route] at active
-    obtain ⟨lookup, _, projects⟩ := active
+    obtain ⟨lookup, _, _, projects⟩ := active
     have same := Option.some.inj (lookup.symm.trans instruction)
     injection same with calleeAt leftAt rightAt
     subst callee

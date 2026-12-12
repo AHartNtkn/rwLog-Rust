@@ -3,7 +3,7 @@
 use crate::constructors;
 use crate::demand::{into_call, into_hidden_body, Slots};
 use crate::plan::{activation_from, pair_from};
-use crate::{GroundKey, Instruction};
+use crate::{CompletionProbe, GroundKey, Instruction};
 use rwlog_term::TermId;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -152,6 +152,50 @@ pub(crate) fn activation_at(
             )
         }
     })
+}
+
+pub enum Prepared {
+    Install(Activation),
+    Probe(CompletionProbe),
+}
+
+fn read_probe(probes: &[Option<CompletionProbe>], pc: usize) -> Option<CompletionProbe> {
+    if pc < probes.len() {
+        probes[pc]
+    } else {
+        None
+    }
+}
+
+/// Resolve the effective instruction and select the registration path.
+/// A resumed demand runs the selected instruction without opening another probe.
+pub(crate) fn prepare(
+    nodes: &[Instruction],
+    constructor_empty: &[bool],
+    mandatory: &[Option<GroundKey>],
+    slots: &[Slots],
+    probes: &[Option<CompletionProbe>],
+    demand: Demand,
+    resolved: Option<usize>,
+) -> Result<Prepared, ActivationError> {
+    let instruction = match resolved {
+        Some(instruction) => instruction,
+        None => demand.instruction,
+    };
+    let event = activation_at(
+        nodes,
+        constructor_empty,
+        mandatory,
+        slots,
+        instruction,
+        demand.key,
+    )?;
+    if resolved.is_none() && matches!(event, Activation::Join(..)) {
+        if let Some(probe) = read_probe(probes, demand.instruction) {
+            return Ok(Prepared::Probe(probe));
+        }
+    }
+    Ok(Prepared::Install(event))
 }
 
 pub trait ActivationSink<Reader, Error> {

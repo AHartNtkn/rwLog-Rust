@@ -27,7 +27,7 @@ use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
 };
 use rwlog_graph::activation::{
-    install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
+    install, ActivationError, ActivationSink, Demand, Installed, Prepared, Route, Subscription,
 };
 use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
 use rwlog_term::{JoinHead, TermId};
@@ -1046,10 +1046,14 @@ impl Engine {
     }
 
     fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
-        if self.tables[source].producer.closed {
-            self.push(Work::CheckClose { node: target })?;
-        }
-        Ok(())
+        producer::notify_closed_source(
+            self.tables[source].producer.closed,
+            target,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 
     fn check_node(&self, node: usize) -> Result<(), EngineError> {
@@ -1241,28 +1245,29 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         node: usize,
         resolved: Option<usize>,
     ) -> Result<StepEffect, EngineError> {
-        let Demand { instruction, key } = self
+        let demand = self
             .tables
             .get(node)
             .ok_or(EngineError::InvalidTask)?
             .demand;
-        let activation = self
-            .plan
-            .activation(resolved.unwrap_or(instruction), key)
-            .map_err(|error| match error {
-                ActivationError::InvalidPlan => EngineError::InvalidPlan,
-                ActivationError::Capacity => EngineError::Capacity,
-            })?;
-        if resolved.is_none() && matches!(activation, Activation::Join { .. }) {
-            if let Some(probe) = self.plan.completion_probe(instruction) {
-                let registration = self.register_probe(node, key, probe)?;
+        let prepared =
+            self.plan
+                .prepare_activation(demand, resolved)
+                .map_err(|error| match error {
+                    ActivationError::InvalidPlan => EngineError::InvalidPlan,
+                    ActivationError::Capacity => EngineError::Capacity,
+                })?;
+        let event = match prepared {
+            Prepared::Install(event) => event,
+            Prepared::Probe(probe) => {
+                let registration = self.register_probe(node, demand.key, probe)?;
                 return Ok(StepEffect::Activated {
                     node,
                     registrations: [Some(registration), None],
                 });
             }
-        }
-        let registrations = match install(self, node, key, activation)? {
+        };
+        let registrations = match install(self, node, demand.key, event)? {
             Installed::Independent => [None, None],
             Installed::Forward(first, second) => {
                 self.tables[node].inputs =

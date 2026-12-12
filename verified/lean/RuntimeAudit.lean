@@ -51,6 +51,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact
 
+/-- info: 'RwLogVerified.RuntimeProducer.notify_closed_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.notify_closed_source_spec
+
 /-- info: 'RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root
 
@@ -636,8 +639,8 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeActivation.install_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.install_spec
 
-/-- info: 'RwLogVerified.RuntimeActivation.checked_install_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.checked_install_spec
+/-- info: 'RwLogVerified.RuntimeActivation.prepare_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.prepare_spec
 
 /-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
