@@ -549,21 +549,29 @@ structure family.ClaimEntry where
   empty : Bool
 
 /-- [rwlog_certificate::table::Row]
-    Source: 'certificate/src/table.rs', lines 23:0-26:1
+    Source: 'certificate/src/table.rs', lines 77:0-80:1
     Visibility: public -/
 structure table.Row where
   pair : (Std.Usize × Std.Usize)
   fact : Std.Usize
 
+/-- [rwlog_certificate::table::DemandKey]
+    Source: 'certificate/src/table.rs', lines 10:0-14:1
+    Visibility: public -/
+structure table.DemandKey where
+  instruction : Std.Usize
+  left : Option Std.Usize
+  right : Option Std.Usize
+
 /-- [rwlog_certificate::table::DemandRows]
-    Source: 'certificate/src/table.rs', lines 28:0-31:1
+    Source: 'certificate/src/table.rs', lines 82:0-85:1
     Visibility: public -/
 structure table.DemandRows where
-  demand : Std.Usize
+  demand : table.DemandKey
   rows : alloc.vec.Vec table.Row
 
 /-- [rwlog_certificate::table::Reason]
-    Source: 'certificate/src/table.rs', lines 9:0-13:1
+    Source: 'certificate/src/table.rs', lines 63:0-67:1
     Visibility: public -/
 @[discriminant isize]
 inductive table.Reason where
@@ -572,15 +580,15 @@ inductive table.Reason where
 | Both : Std.Usize → Std.Usize → table.Reason
 
 /-- [rwlog_certificate::table::Fact]
-    Source: 'certificate/src/table.rs', lines 16:0-20:1
+    Source: 'certificate/src/table.rs', lines 70:0-74:1
     Visibility: public -/
 structure table.Fact where
-  demand : Std.Usize
+  demand : table.DemandKey
   pair : (Std.Usize × Std.Usize)
   reason : table.Reason
 
 /-- [rwlog_certificate::table::TableClaim]
-    Source: 'certificate/src/table.rs', lines 33:0-37:1
+    Source: 'certificate/src/table.rs', lines 87:0-91:1
     Visibility: public -/
 structure table.TableClaim where
   facts : alloc.vec.Vec table.Fact
@@ -654,7 +662,7 @@ inductive ground.Seed where
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
 /-- [rwlog_certificate::table::CheckState]
-    Source: 'certificate/src/table.rs', lines 40:0-67:1 -/
+    Source: 'certificate/src/table.rs', lines 94:0-121:1 -/
 @[discriminant isize]
 inductive table.CheckState where
 | Initial : table.CheckState
@@ -679,7 +687,7 @@ inductive table.CheckState where
   Std.Usize →
   Std.Usize →
   Std.Usize →
-  Option Std.Usize →
+  Option (Std.Usize × Std.Usize) →
   table.CheckState
 | Accepted : table.CheckState
 | Rejected : table.CheckState

@@ -6,6 +6,7 @@ namespace RwLogVerified.TableCertificate
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open TableScan (Pair Has Accepted selected read_vec read_slice equal_eval)
+open TableLookup (key_equal_eval)
 open SourceCertificate (SourceAt ExprAt RawProgram RawExpr SpanAt sourceRel sourceSpan returnedBind)
 open DirectReference (sourceProgram source_call_body lookup_member)
 
@@ -15,10 +16,19 @@ def decode (key : Nat → GTerm) (pair : Pair) : GTerm × GTerm :=
 def decodedRows (key : Nat → GTerm) (rows : Slice table.Row) : PRel :=
   {point | ∃ pair, Has rows.val pair ∧ decode key pair = point}
 
-def pairs (key : Nat → GTerm) (snapshot : table.TableClaim) (demand : Usize) : PRel :=
+/-- Membership in a demand's endpoint restrictions. The instruction
+identifies the relation but does not restrict the two terms. -/
+def Matches (key : Nat → GTerm) (demand : table.DemandKey) (point : GTerm × GTerm) : Prop :=
+  (∀ left, demand.left = some left → point.1 = key left.val) ∧
+  (∀ right, demand.right = some right → point.2 = key right.val)
+
+def pairs (key : Nat → GTerm) (snapshot : table.TableClaim) (demand : table.DemandKey) : PRel :=
   match selected snapshot demand with
   | some rows => decodedRows key rows
   | none => ∅
+
+def unbound_pairs (key : Nat → GTerm) (snapshot : table.TableClaim) (instruction : Usize) : PRel :=
+  pairs key snapshot (TableScan.unbound instruction)
 
 private theorem decode_injective {key : Nat → GTerm} (distinct : Function.Injective key) :
     Function.Injective (decode key) := by
@@ -26,6 +36,10 @@ private theorem decode_injective {key : Nat → GTerm} (distinct : Function.Inje
   have fields := Prod.mk.inj eq
   exact Prod.ext (UScalar.eq_of_val_eq (distinct fields.1))
     (UScalar.eq_of_val_eq (distinct fields.2))
+
+private theorem match_unbound (key : Nat → GTerm) (instruction : Usize) (point : GTerm × GTerm) :
+    Matches key ⟨instruction, none, none⟩ point := by
+  simp [Matches]
 
 private theorem earlier_read {facts : Slice table.Fact} {index premise : Usize} {fact : table.Fact}
     (accepted : table.earlier facts index premise = .ok (some fact)) :
@@ -40,6 +54,91 @@ private theorem earlier_read {facts : Slice table.Fact} {index premise : Usize} 
     | some row =>
       have same : row = fact := by simpa [actual] using accepted
       exact ⟨before, congrArg some same⟩
+
+private def EndpointConflict (input : machine.Input) (bound : Option Usize) (term : Usize) : Prop :=
+  input.term_ground.val[term.val]? = some true ∧ ∃ required, bound = some required ∧ required ≠ term
+
+private theorem tested_ground {input : machine.Input} {term : Usize}
+    (run : table.is_ground input term = .ok true) : input.term_ground.val[term.val]? = some true := by
+  cases atTerm : input.term_ground.val[term.val]? with
+  | none => simp [table.is_ground, read_vec, atTerm, bind_ok] at run
+  | some answer => cases answer <;> simp_all [table.is_ground, read_vec, bind_ok]
+
+private theorem tested_conflict {input : machine.Input} {bound : Option Usize} {term : Usize}
+    (ground : table.is_ground input term = .ok true)
+    (different : table.matches_endpoint bound term = .ok false) : EndpointConflict input bound term := by
+  refine ⟨tested_ground ground, ?_⟩
+  cases bound with
+  | none => simp [table.matches_endpoint] at different
+  | some required => exact ⟨required, rfl, by simpa [table.matches_endpoint] using different⟩
+
+private theorem restricted_leaf {scope : ground.Scope} {demand : table.DemandKey}
+    {left right : Usize} {window : source.Window} {outcome : ground.Seed}
+    (instruction : scope.input.instructions.val[demand.instruction.val]? = some (.Span left right window))
+    (run : table.restricted_seed scope demand = .ok outcome) (supported : outcome ≠ .Unsupported) :
+    ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
+      (EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) := by
+  have finishRight (remaining : (do
+      let available ← table.is_ground scope.input right
+      if available then
+        let matched ← table.matches_endpoint demand.right right
+        if matched then ground.seed scope demand.instruction else ok ground.Seed.Empty
+      else ground.seed scope demand.instruction) = .ok outcome) :
+      ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
+        EndpointConflict scope.input demand.right right := by
+    obtain ⟨available, tested, tail⟩ := returnedBind remaining
+    cases available with
+    | false => exact .inl tail
+    | true =>
+      simp only at tail
+      obtain ⟨matched, testedMatch, tail⟩ := returnedBind tail
+      cases matched with
+      | true => exact .inl tail
+      | false => exact .inr ⟨(Result.ok_injective tail).symm, tested_conflict tested testedMatch⟩
+  simp only [table.restricted_seed, read_vec, bind_ok, instruction] at run
+  obtain ⟨validLeft, _, tail⟩ := returnedBind run
+  cases validLeft
+  · exact (supported (Result.ok_injective tail).symm).elim
+  simp only at tail
+  obtain ⟨validRight, _, tail⟩ := returnedBind tail
+  cases validRight
+  · exact (supported (Result.ok_injective tail).symm).elim
+  simp only at tail
+  obtain ⟨available, tested, tail⟩ := returnedBind tail
+  have liftRight (result : ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
+      EndpointConflict scope.input demand.right right) :
+      ground.seed scope demand.instruction = .ok outcome ∨ outcome = .Empty ∧
+        (EndpointConflict scope.input demand.left left ∨ EndpointConflict scope.input demand.right right) :=
+    result.imp_right (fun ⟨empty, conflict⟩ => ⟨empty, .inr conflict⟩)
+  cases available
+  · exact liftRight (finishRight tail)
+  simp only at tail
+  obtain ⟨matched, testedMatch, tail⟩ := returnedBind tail
+  cases matched
+  · exact .inr ⟨(Result.ok_injective tail).symm, .inl (tested_conflict tested testedMatch)⟩
+  · exact liftRight (finishRight tail)
+
+private theorem restricted_pair {scope : ground.Scope} {demand : table.DemandKey} {a b : Usize}
+    (proved : table.restricted_seed scope demand = .ok (.Pair a b)) :
+    ground.seed scope demand.instruction = .ok (.Pair a b) := by
+  cases found : scope.input.instructions.val[demand.instruction.val]? with
+  | none => simp [table.restricted_seed, read_vec, bind_ok, found] at proved
+  | some instruction =>
+    cases instruction with
+    | Span _ _ _ =>
+      rcases restricted_leaf found proved (by intro h; cases h) with success | ⟨impossible, _⟩
+      · exact success
+      · cases impossible
+    | Zero | Or _ _ | And _ _ | Seq _ _ | Conv _ | Call _ =>
+      simp [table.restricted_seed, read_vec, bind_ok, found] at proved
+
+private theorem matching_point (key : Nat → GTerm) {demand : table.DemandKey} {pair : Pair}
+    (checked : table.DemandKey.accepts demand pair = .ok true) : Matches key demand (decode key pair) := by
+  obtain ⟨instruction, left, right⟩ := demand
+  rcases pair with ⟨a, b⟩
+  cases left <;> cases right <;>
+    simp_all [table.DemandKey.accepts, table.matches_endpoint, bind_ok, Matches, decode, eq_comm]
+  split at checked <;> simp_all
 
 private def GroundPair (input : machine.Input) (pair : Pair) : Prop :=
   input.term_ground.val[pair.1.val]? = some true ∧
@@ -59,8 +158,12 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
       rw [Runtime.Term.deref_list] at read
       exact ih premise.val (by omega) premise child read rfl
     have checked := verified.facts index fact found
-    simp only [table.derived, read_vec, bind_ok] at checked
-    cases source : scope.input.instructions.val[fact.demand.val]? with
+    unfold table.derived at checked
+    obtain ⟨matched, _, checked⟩ := returnedBind checked
+    cases matched
+    · simp at checked
+    simp only [read_vec, bind_ok] at checked
+    cases source : scope.input.instructions.val[fact.demand.instruction.val]? with
     | none => simp [source] at checked
     | some instruction =>
       simp only [source] at checked
@@ -73,7 +176,7 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
         | Pair a b =>
           have pair : fact.pair = (a, b) := by simpa [equal_eval] using same
           rw [pair]
-          exact GroundCertificate.pair_flags tested
+          exact GroundCertificate.pair_flags (restricted_pair tested)
       | One previous =>
         rw [reason] at checked
         obtain ⟨candidate, tested, same⟩ := returnedBind checked
@@ -83,25 +186,28 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
           have ground := fromEarlier tested
           cases instruction with
           | Or left right =>
-            by_cases onLeft : old.demand = left
+            simp only [table.DemandKey.at, bind_ok, key_equal_eval, decide_eq_true_eq] at same
+            by_cases onLeft : old.demand = ⟨left, fact.demand.left, fact.demand.right⟩
             · have pair : old.pair = fact.pair := by simpa [onLeft, equal_eval] using same
               exact pair ▸ ground
-            · by_cases onRight : old.demand = right
+            · by_cases onRight : old.demand = ⟨right, fact.demand.left, fact.demand.right⟩
               · have pair : old.pair = fact.pair := by simpa [onLeft, onRight, equal_eval] using same
                 exact pair ▸ ground
               · simp [onLeft, onRight] at same
           | Conv body =>
+            simp only [table.DemandKey.converse_at, bind_ok, key_equal_eval, decide_eq_true_eq] at same
             obtain ⟨demand, ⟨left, right⟩, _⟩ := old
-            by_cases onBody : demand = body
+            by_cases onBody : demand = ⟨body, fact.demand.right, fact.demand.left⟩
             · have pair : (right, left) = fact.pair := by simpa [onBody, equal_eval] using same
               rw [← pair]
               exact ⟨ground.2, ground.1⟩
             · simp [onBody] at same
           | Call definition =>
+            simp only [bind_ok, table.DemandKey.at, key_equal_eval, decide_eq_true_eq] at same
             cases body : scope.input.bodies.val[definition.val]? with
             | none => simp [body] at same
             | some entry =>
-              by_cases onBody : entry = old.demand
+              by_cases onBody : old.demand = ⟨entry, fact.demand.left, fact.demand.right⟩
               · have pair : old.pair = fact.pair := by simpa [body, onBody, equal_eval] using same
                 exact pair ▸ ground
               · simp [body, onBody] at same
@@ -120,7 +226,7 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
             have rightGround := fromEarlier checkedRight
             cases instruction with
             | And _ _ =>
-              simp only at rightOk
+              simp only [table.DemandKey.at, bind_ok, key_equal_eval, decide_eq_true_eq] at rightOk
               split at rightOk
               · split at rightOk
                 · simp only [equal_eval, bind_ok] at rightOk
@@ -130,14 +236,17 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
                   · simp at rightOk
                 · simp at rightOk
               · simp at rightOk
-            | Seq _ _ =>
-              simp only at rightOk
+            | Seq _ rightPc =>
+              rcases first with ⟨_, ⟨a, middle⟩, _⟩
+              rcases second with ⟨secondKey, ⟨other, c⟩, _⟩
+              simp only [table.DemandKey.sequence_left, table.DemandKey.sequence_right, bind_ok,
+                key_equal_eval, decide_eq_true_eq] at rightOk
               split at rightOk
-              · split at rightOk
-                · rcases first with ⟨_, ⟨a, middle⟩, _⟩
-                  rcases second with ⟨_, ⟨other, c⟩, _⟩
-                  dsimp only at rightOk
-                  by_cases middleAt : middle = other
+              · change (if secondKey = ⟨rightPc, some middle, fact.demand.right⟩ then
+                    if middle = other then table.equal (a, c) fact.pair else ok false
+                  else ok false) = ok true at rightOk
+                split at rightOk
+                · by_cases middleAt : middle = other
                   · have pair : (a, c) = fact.pair := by simpa [middleAt, equal_eval] using rightOk
                     rw [← pair]
                     exact ⟨leftGround.1, rightGround.2⟩
@@ -148,7 +257,7 @@ private theorem fact_ground {scope : ground.Scope} {snapshot : table.TableClaim}
 
 /-- Every retained row in an accepted table came from ground source
 endpoints. -/
-theorem row_ground {scope : ground.Scope} {snapshot : table.TableClaim} {demand : Usize}
+theorem row_ground {scope : ground.Scope} {snapshot : table.TableClaim} {demand : table.DemandKey}
     {rows : Slice table.Row} {pair : Pair} (verified : Accepted scope snapshot)
     (selectedHere : selected snapshot demand = some rows) (present : Has rows.val pair) :
     scope.input.term_ground.val[pair.1.val]? = some true ∧
@@ -167,7 +276,7 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
     (index : Usize) (fact : table.Fact) (found : snapshot.facts.val[index.val]? = some fact)
-    {expr : RawExpr} (typed : ExprAt tape fact.demand expr) :
+    {expr : RawExpr} (typed : ExprAt tape fact.demand.instruction expr) :
     decode key fact.pair ∈ (sourceProgram raw).pairs (sourceRel expr) := by
   generalize size : index.val = rank
   induction rank using Nat.strong_induction_on generalizing index fact expr with
@@ -175,13 +284,17 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
     have checked := verified.facts index fact found
     have fromEarlier {premise : Usize} {child : table.Fact} {rel : RawExpr}
         (earlier : table.earlier snapshot.facts.deref index premise = .ok (some child))
-        (typed : ExprAt tape child.demand rel) :
+        (typed : ExprAt tape child.demand.instruction rel) :
         decode key child.pair ∈ (sourceProgram raw).pairs (sourceRel rel) := by
       obtain ⟨before, read⟩ := earlier_read earlier
       rw [Runtime.Term.deref_list] at read
       exact ih premise.val (by omega) premise child read typed rfl
     obtain ⟨instruction, atInstruction⟩ := instruction_at typed
-    simp only [table.derived, read_vec, bind_ok, ← groundAt.expressions, atInstruction] at checked
+    unfold table.derived at checked
+    obtain ⟨matched, _, checked⟩ := returnedBind checked
+    cases matched
+    · simp at checked
+    simp only [read_vec, bind_ok, ← groundAt.expressions, atInstruction] at checked
     cases reason : fact.reason with
     | Leaf =>
       rw [reason] at checked
@@ -190,7 +303,7 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
       | Unsupported | Empty => simp at verified
       | Pair a b =>
         have same : fact.pair = (a, b) := by simpa [equal_eval] using verified
-        have shape := GroundCertificate.pair_meaning groundAt typed tested
+        have shape := GroundCertificate.pair_meaning groundAt typed (restricted_pair tested)
           ((sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp)
         change decode key fact.pair ∈ denoteAt _ _ (sourceRel expr)
         simp [shape, same, decode]
@@ -203,25 +316,28 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
         cases typed with
         | @or _ a b _ _ record _ _ left right =>
           have shape := Option.some.inj (atInstruction.symm.trans record)
-          simp only [shape] at verified
-          by_cases onLeft : old.demand = a
+          simp only [shape, table.DemandKey.at, bind_ok, key_equal_eval, decide_eq_true_eq] at verified
+          by_cases onLeft : old.demand = ⟨a, fact.demand.left, fact.demand.right⟩
           · have same : old.pair = fact.pair := by simpa [onLeft, equal_eval] using verified
-            have inside := fromEarlier tested (onLeft.symm ▸ left)
+            have atLeft : old.demand.instruction = a := congrArg table.DemandKey.instruction onLeft
+            have inside := fromEarlier tested (atLeft.symm ▸ left)
             exact Or.inl (same ▸ inside)
-          · by_cases onRight : old.demand = b
+          · by_cases onRight : old.demand = ⟨b, fact.demand.left, fact.demand.right⟩
             · have same : old.pair = fact.pair := by simpa [onLeft, onRight, equal_eval] using verified
-              have inside := fromEarlier tested (onRight.symm ▸ right)
+              have atRight : old.demand.instruction = b := congrArg table.DemandKey.instruction onRight
+              have inside := fromEarlier tested (atRight.symm ▸ right)
               exact Or.inr (same ▸ inside)
             · simp [onLeft, onRight] at verified
-        | conv record _ body =>
+        | @conv _ child _ record _ body =>
           have shape := Option.some.inj (atInstruction.symm.trans record)
-          simp only [shape] at verified
+          simp only [shape, table.DemandKey.converse_at, bind_ok, key_equal_eval, decide_eq_true_eq] at verified
           split at verified
           · rename_i sameBody
             have same : (old.pair.2, old.pair.1) = fact.pair := by
               rcases old with ⟨_, ⟨_, _⟩, _⟩
               simpa [equal_eval] using verified
-            have inside := fromEarlier tested (sameBody.symm ▸ body)
+            have atBody : old.demand.instruction = child := congrArg table.DemandKey.instruction sameBody
+            have inside := fromEarlier tested (atBody.symm ▸ body)
             rw [← same]
             simpa [sourceRel, ProgramOf.pairs, ProgramOf.semAt, denoteAt, PRel.inv, decode] using inside
           · simp at verified
@@ -230,10 +346,12 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
           simp only [shape] at verified
           obtain ⟨body, rawBody, bodyRead, typedBody, bodyAt⟩ :=
             source_call_body sourceAt (.call record named spelled) record
-          simp only [← bodies, bodyRead] at verified
-          by_cases sameBody : body = old.demand
+          simp only [bind_ok, ← bodies, bodyRead, table.DemandKey.at, key_equal_eval,
+            decide_eq_true_eq] at verified
+          by_cases sameBody : old.demand = ⟨body, fact.demand.left, fact.demand.right⟩
           · have same : old.pair = fact.pair := by simpa [sameBody, equal_eval] using verified
-            have inside := fromEarlier tested (sameBody ▸ typedBody)
+            have atBody : old.demand.instruction = body := congrArg table.DemandKey.instruction sameBody
+            have inside := fromEarlier tested (atBody.symm ▸ typedBody)
             change decode key fact.pair ∈ (sourceProgram raw).meaningAt _ spelling
             rw [ProgramOf.meaningAt_eq, bodyAt, ← same]
             exact inside
@@ -252,9 +370,9 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
         | none => simp at rightOk
         | some second =>
           cases typed with
-          | and record _ _ left right =>
+          | @and _ a b _ _ record _ _ left right =>
             have shape := Option.some.inj (atInstruction.symm.trans record)
-            simp only [shape] at rightOk
+            simp only [shape, table.DemandKey.at, bind_ok, key_equal_eval, decide_eq_true_eq] at rightOk
             split at rightOk
             · rename_i firstAt
               split at rightOk
@@ -263,24 +381,31 @@ private theorem fact_sound {raw : RawProgram} {query : RawExpr} {tape : source.S
                 split at rightOk
                 · rename_i leftPair
                   have rightPair : second.pair = fact.pair := by simpa using rightOk
-                  have l := fromEarlier checkedLeft (firstAt.symm ▸ left)
-                  have r := fromEarlier checkedRight (secondAt.symm ▸ right)
+                  have atLeft : first.demand.instruction = a := congrArg table.DemandKey.instruction firstAt
+                  have atRight : second.demand.instruction = b := congrArg table.DemandKey.instruction secondAt
+                  have l := fromEarlier checkedLeft (atLeft.symm ▸ left)
+                  have r := fromEarlier checkedRight (atRight.symm ▸ right)
                   exact ⟨of_decide_eq_true leftPair ▸ l, rightPair ▸ r⟩
                 · simp at rightOk
               · simp at rightOk
             · simp at rightOk
-          | seq record _ _ left right =>
+          | @seq _ leftPc rightPc _ _ record _ _ left right =>
             have shape := Option.some.inj (atInstruction.symm.trans record)
-            simp only [shape] at rightOk
+            rcases first with ⟨firstKey, ⟨a, middle⟩, _⟩
+            rcases second with ⟨secondKey, ⟨same, c⟩, _⟩
+            simp only [shape, table.DemandKey.sequence_left, table.DemandKey.sequence_right, bind_ok,
+              key_equal_eval, decide_eq_true_eq] at rightOk
             split at rightOk
             · rename_i firstAt
+              change (if secondKey = ⟨rightPc, some middle, fact.demand.right⟩ then
+                    if middle = same then table.equal (a, c) fact.pair else ok false
+                  else ok false) = ok true at rightOk
               split at rightOk
               · rename_i secondAt
-                have l := fromEarlier checkedLeft (firstAt.symm ▸ left)
-                have r := fromEarlier checkedRight (secondAt.symm ▸ right)
-                rcases first with ⟨_, ⟨a, middle⟩, _⟩
-                rcases second with ⟨_, ⟨same, c⟩, _⟩
-                dsimp only at rightOk
+                have atLeft : firstKey.instruction = leftPc := congrArg table.DemandKey.instruction firstAt
+                have atRight : secondKey.instruction = rightPc := congrArg table.DemandKey.instruction secondAt
+                have l := fromEarlier checkedLeft (atLeft.symm ▸ left)
+                have r := fromEarlier checkedRight (atRight.symm ▸ right)
                 by_cases middleAt : middle = same
                 · have outer : (a, c) = fact.pair := by simpa [middleAt, equal_eval] using rightOk
                   rw [← outer]
@@ -313,81 +438,114 @@ private theorem intersected {key : Nat → GTerm} {output left right : Slice tab
   obtain rfl : a = b := decode_injective distinct (aAt.trans bAt.symm)
   exact ⟨a, covered a here there, aAt⟩
 
-private theorem joined {key : Nat → GTerm} {output left right : Slice table.Row}
-    (distinct : Function.Injective key)
-    (covered : ∀ a b, Has left.val a → Has right.val b → a.2 = b.1 → Has output.val (a.1, b.2)) :
-    (decodedRows key left).comp (decodedRows key right) ⊆ decodedRows key output := by
-  rintro point ⟨middle, ⟨a, here, aAt⟩, ⟨b, there, bAt⟩⟩
-  have middleAt : a.2 = b.1 := UScalar.eq_of_val_eq (distinct
-    ((congrArg Prod.snd aAt).trans (congrArg Prod.fst bAt).symm))
-  refine ⟨(a.1, b.2), covered a b here there middleAt, ?_⟩
-  have firstAt := congrArg (fun p : GTerm × GTerm => p.1) aAt
-  have secondAt := congrArg (fun p : GTerm × GTerm => p.2) bAt
-  exact Prod.ext firstAt secondAt
+private theorem span_conflict {tape : source.SourceTape} {scope : ground.Scope}
+    {spell : Nat → Sym} {key : Nat → GTerm} {S : Sorts}
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key S)
+    {span : SourceCertificate.RawSpan} {left right : Usize} {window : source.Window}
+    (shape : SourceCertificate.SpanAt tape span left right window)
+    {demand : table.DemandKey} {point : GTerm × GTerm}
+    (matched : Matches key demand point) (member : point ∈ (sourceSpan span).denAt S.interp)
+    (conflict :
+      (scope.input.term_ground.val[left.val]? = some true ∧
+        ∃ required, demand.left = some required ∧ required ≠ left) ∨
+      (scope.input.term_ground.val[right.val]? = some true ∧
+        ∃ required, demand.right = some required ∧ required ≠ right)) : False := by
+  obtain ⟨σ, lhs, rhs, _⟩ := member
+  rcases conflict with ⟨flag, required, bound, different⟩ | ⟨flag, required, bound, different⟩
+  · have fixed := GroundCertificate.ground_pattern groundAt.spells shape.lhs
+      (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
+    exact different (UScalar.eq_of_val_eq (groundAt.key_injective
+      ((matched.1 required bound).symm.trans (lhs.trans fixed))))
+  · have fixed := GroundCertificate.ground_pattern groundAt.spells shape.rhs
+      (groundAt.terms.symm ▸ (groundAt.keys _).mp flag) σ
+    exact different (UScalar.eq_of_val_eq (groundAt.key_injective
+      ((matched.2 required bound).symm.trans (rhs.trans fixed))))
 
-/-- The certificate only has to close its demanded component. A label with
-no checked body table contributes no restriction to this upper valuation. -/
+/-- Each table restricts only points that match its demand. A definition
+without a matching stored demand places no restriction on that point. -/
 private def upper (raw : RawProgram) (tape : source.SourceTape) (snapshot : table.TableClaim)
     (key : Nat → GTerm) (label : Name) : PRel :=
-  {point | ∀ (j : Nat) (body : RawExpr) (address : Usize) (rows : Slice table.Row),
+  {point | ∀ (j : Nat) (body : RawExpr) (demand : table.DemandKey) (rows : Slice table.Row),
     raw.defs.val[j]? = some (label, body) →
-    tape.bodies.val[j]? = some address → selected snapshot address = some rows →
-    point ∈ decodedRows key rows}
+    tape.bodies.val[j]? = some demand.instruction → selected snapshot demand = some rows →
+    Matches key demand point → point ∈ decodedRows key rows}
 
 private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
     (sourceAt : SourceAt raw query tape) (verified : Accepted scope snapshot)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
-    {demand : Usize} {expr : RawExpr} (typed : ExprAt tape demand expr)
+    {position : Usize} {expr : RawExpr} (typed : ExprAt tape position expr)
+    {demand : table.DemandKey} (address : demand.instruction = position)
     {output : Slice table.Row} (selectedHere : selected snapshot demand = some output) :
-    denoteAt (sourceProgram raw).sorts.interp (upper raw tape snapshot key) (sourceRel expr) ⊆
-      decodedRows key output := by
-  induction typed generalizing output with
+    {point | point ∈ denoteAt (sourceProgram raw).sorts.interp (upper raw tape snapshot key)
+      (sourceRel expr) ∧ Matches key demand point} ⊆ decodedRows key output := by
+  induction typed generalizing demand output with
   | zero => simp [sourceRel, denoteAt]
   | span instruction shape =>
-    obtain ⟨candidate, tested, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
+    have read := address.symm ▸ (groundAt.expressions ▸ instruction)
+    obtain ⟨candidate, tested, covered⟩ := verified.closure _ _ _ selectedHere read
+    intro point ⟨member, matched⟩
     cases candidate with
     | Unsupported => exact covered.elim
     | Empty =>
-      rw [GroundCertificate.empty_meaning groundAt (.span instruction shape) tested]
-      exact Set.empty_subset _
+      obtain seed | ⟨_, conflict⟩ := restricted_leaf read tested (by intro h; cases h)
+      · have empty := GroundCertificate.empty_meaning groundAt (.span instruction shape)
+          (address ▸ seed) (upper raw tape snapshot key)
+        rw [empty] at member
+        exact member.elim
+      · exact (span_conflict groundAt shape matched member conflict).elim
     | Pair a b =>
-      have same := GroundCertificate.pair_meaning groundAt (.span instruction shape) tested
-        (upper raw tape snapshot key)
-      rw [same]
-      exact fun point pointAt => ⟨(a, b), covered, (Set.mem_singleton_iff.mp pointAt).symm⟩
+      obtain seed | ⟨impossible, _⟩ := restricted_leaf read tested (by intro h; cases h)
+      · have same := GroundCertificate.pair_meaning groundAt (.span instruction shape)
+          (address ▸ seed) (upper raw tape snapshot key)
+        rw [same] at member
+        exact ⟨(a, b), covered, (Set.mem_singleton_iff.mp member).symm⟩
+      · cases impossible
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
-    apply Set.union_subset
-    · exact (left aAt).trans (copied fun pair held => covered pair (.inl held))
-    · exact (right bAt).trans (copied fun pair held => covered pair (.inr held))
+      verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
+    intro point ⟨member, matched⟩
+    rcases member with member | member
+    · exact copied (fun pair held => covered pair (.inl held)) (left rfl aAt ⟨member, matched⟩)
+    · exact copied (fun pair held => covered pair (.inr held)) (right rfl bAt ⟨member, matched⟩)
   | and instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
-    intro point member
+      verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
+    intro point ⟨member, matched⟩
     change point ∈ _ ∩ _ at member
-    exact intersected groundAt.key_injective covered ⟨left aAt member.1, right bAt member.2⟩
+    exact intersected groundAt.key_injective covered
+      ⟨left rfl aAt ⟨member.1, matched⟩, right rfl bAt ⟨member.2, matched⟩⟩
   | seq instruction _ _ _ _ left right =>
-    obtain ⟨a, b, aAt, bAt, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
-    rintro point ⟨middle, earlier, later⟩
-    exact joined groundAt.key_injective covered ⟨middle, left aAt earlier, right bAt later⟩
+    obtain ⟨a, aAt, covered⟩ :=
+      verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
+    rintro point ⟨⟨middle, first, second⟩, matched⟩
+    obtain ⟨p, found, pAt⟩ := left rfl aAt ⟨first, matched.1, by simp⟩
+    obtain ⟨b, bAt, joined⟩ := covered p found
+    have atMiddle : key p.2.val = middle := congrArg Prod.snd pAt
+    have matchedMiddle (expected : Usize) (bound : some p.2 = some expected) :
+        middle = key expected.val := by
+      obtain rfl : p.2 = expected := Option.some.inj bound
+      exact atMiddle.symm
+    obtain ⟨q, retained, qAt⟩ := right rfl bAt ⟨second, matchedMiddle, matched.2⟩
+    have firstAt := congrArg (fun p : GTerm × GTerm => p.1) pAt
+    have secondAt := congrArg (fun p : GTerm × GTerm => p.2) qAt
+    exact ⟨(p.1, q.2), joined q retained, Prod.ext firstAt secondAt⟩
   | conv instruction _ _ body =>
     obtain ⟨rows, found, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
-    exact fun point member => reversed covered (body found member)
-  | @call demand definition symbol spelling instruction named spelled =>
-    obtain ⟨body, address, declared, bodyAt, _⟩ :=
+      verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
+    intro point ⟨member, matched⟩
+    exact reversed covered (body rfl found ⟨member, matched.2, matched.1⟩)
+  | @call position definition symbol spelling instruction named spelled =>
+    obtain ⟨body, resolved, declared, bodyAt, _⟩ :=
       sourceAt.resolve_call (.call instruction named spelled) instruction
-    obtain ⟨resolved, rows, resolvedAt, found, covered⟩ :=
-      verified.closure _ _ _ selectedHere (groundAt.expressions ▸ instruction)
-    have same : resolved = address := Option.some.inj (resolvedAt.symm.trans (bodies ▸ bodyAt))
-    subst resolved
-    intro point member
-    have tableMember := member definition.val body address rows declared bodyAt found
+    obtain ⟨entry, rows, entryAt, found, covered⟩ :=
+      verified.closure _ _ _ selectedHere (address.symm ▸ (groundAt.expressions ▸ instruction))
+    have same : entry = resolved := Option.some.inj (entryAt.symm.trans (bodies ▸ bodyAt))
+    subst entry
+    intro point ⟨member, matched⟩
+    have tableMember := member definition.val body ⟨resolved, demand.left, demand.right⟩ rows
+      declared bodyAt found matched
     exact copied covered tableMember
 
 private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
@@ -397,10 +555,9 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
     (bodies : tape.bodies.val = scope.input.bodies.val) :
     (sourceProgram raw).stepAt (sourceProgram raw).sorts.interp (upper raw tape snapshot key) ≤
       upper raw tape snapshot key := by
-  intro label point premise j body address rows definition atAddress found
+  intro label point premise j body demand rows definition atAddress found matched
   obtain ⟨_, entry, _, _, stored, typed⟩ := sourceAt.declarations j label body definition
-  have same := Option.some.inj (stored.symm.trans atAddress)
-  subst entry
+  have address := Option.some.inj (atAddress.symm.trans stored)
   have member : (label, sourceRel body) ∈ (sourceProgram raw).defs :=
     List.mem_map.mpr ⟨(label, body), List.mem_of_getElem? definition, rfl⟩
   have unique : ((sourceProgram raw).defs.map Prod.fst).Nodup := by
@@ -409,18 +566,20 @@ private theorem upper_closed {raw : RawProgram} {query : RawExpr} {tape : source
     simp [ProgramOf.body, lookup_member unique member]
   change point ∈ denoteAt _ _ ((sourceProgram raw).body label) at premise
   rw [readsBody] at premise
-  exact covers_source sourceAt verified groundAt bodies typed found premise
+  exact covers_source sourceAt verified groundAt bodies typed address found ⟨premise, matched⟩
 
 /-- Indexed closure checks establish an upper valuation for arbitrary cycles.
 Every row exposed by a table also has a finite, source-checked derivation. -/
 theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
-    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm} {demand : Usize}
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
+    {demand : table.DemandKey}
     (sourceAt : SourceAt raw query tape)
     (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
     (bodies : tape.bodies.val = scope.input.bodies.val)
-    (typed : ExprAt tape demand expr)
+    (typed : ExprAt tape demand.instruction expr)
     (verified : Accepted scope snapshot) (present : (selected snapshot demand).isSome) :
-    pairs key snapshot demand = (sourceProgram raw).pairs (sourceRel expr) := by
+    pairs key snapshot demand = {point | point ∈ (sourceProgram raw).pairs (sourceRel expr) ∧
+      Matches key demand point} := by
   cases found : selected snapshot demand with
   | none => simp [found] at present
   | some rows =>
@@ -428,12 +587,25 @@ theorem exact_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.Sou
     apply Set.Subset.antisymm
     · rintro point ⟨pair, ⟨row, member, rfl⟩, rfl⟩
       obtain ⟨fact, placed, atDemand, same⟩ := (verified.rows _ _ found).2 row member
-      exact same ▸ fact_sound sourceAt verified groundAt bodies row.fact fact placed
-        (atDemand.symm ▸ typed)
+      exact ⟨same ▸ fact_sound sourceAt verified groundAt bodies row.fact fact placed
+        (atDemand.symm ▸ typed), matching_point key (verified.matching _ _ found row member)⟩
     · have model := upper_closed sourceAt verified groundAt bodies
       have below : (sourceProgram raw).meaningAt (sourceProgram raw).sorts.interp ≤ upper raw tape snapshot key :=
         OrderHom.lfp_le _ model
-      exact (denoteAt_mono _ below _).trans
-        (covers_source sourceAt verified groundAt bodies typed found)
+      intro point ⟨member, matched⟩
+      exact covers_source sourceAt verified groundAt bodies typed rfl found
+        ⟨denoteAt_mono _ below _ member, matched⟩
+
+theorem exact_unbound_pairs {raw : RawProgram} {query expr : RawExpr} {tape : source.SourceTape}
+    {scope : ground.Scope} {snapshot : table.TableClaim} {spell : Nat → Sym} {key : Nat → GTerm}
+    {instruction : Usize} (sourceAt : SourceAt raw query tape)
+    (groundAt : GroundCertificate.ScopeAt tape scope spell key (sourceProgram raw).sorts)
+    (bodies : tape.bodies.val = scope.input.bodies.val)
+    (typed : ExprAt tape instruction expr)
+    (verified : Accepted scope snapshot) (present : (selected snapshot (TableScan.unbound instruction)).isSome) :
+    unbound_pairs key snapshot instruction = (sourceProgram raw).pairs (sourceRel expr) := by
+  rw [unbound_pairs, exact_pairs sourceAt groundAt bodies typed verified present]
+  ext point
+  exact and_iff_left (match_unbound key instruction point)
 
 end RwLogVerified.TableCertificate

@@ -42,12 +42,12 @@ private theorem selected_exact {tape : source.SourceTape} {scope : ground.Scope}
     {address : Usize} {rows : Slice table.Row} {lterm rterm : GTerm} {left right : Option Usize}
     (scopeAt : GroundCertificate.ScopeAt tape scope spell key S)
     (verified : TableScan.Accepted scope snapshot)
-    (selected : TableScan.selected snapshot address = some rows)
+    (selected : TableScan.selected snapshot (TableScan.unbound address) = some rows)
     (lkey : KeyResultAt scope.input spell key lterm (some left))
     (rkey : KeyResultAt scope.input spell key rterm (some right)) :
-    (lterm, rterm) ∈ TableCertificate.pairs key snapshot address ↔
+    (lterm, rterm) ∈ TableCertificate.unbound_pairs key snapshot address ↔
       ∃ a b, left = some a ∧ right = some b ∧ TableScan.Has rows.val (a, b) := by
-  rw [TableCertificate.pairs, selected]
+  rw [TableCertificate.unbound_pairs, TableCertificate.pairs, selected]
   constructor
   · rintro ⟨pair, stored, meaning⟩
     obtain ⟨lo, hi⟩ := TableCertificate.row_ground verified selected stored
@@ -61,7 +61,7 @@ private theorem selected_exact {tape : source.SourceTape} {scope : ground.Scope}
 
 private abbrev observedPairs (key : Nat → GTerm) (claim : family.FamilyClaim) (address : Usize) : PRel :=
   match claim.table with
-  | some snapshot => TableCertificate.pairs key snapshot address
+  | some snapshot => TableCertificate.unbound_pairs key snapshot address
   | none => ∅
 
 private theorem absent_not_member {tape : source.SourceTape} {scope : ground.Scope}
@@ -77,11 +77,11 @@ private theorem absent_not_member {tape : source.SourceTape} {scope : ground.Sco
   | none => simp [observedPairs, held]
   | some snapshot =>
     change (lterm, rterm) ∉ (match claim.table with
-      | some snapshot => TableCertificate.pairs key snapshot address
+      | some snapshot => TableCertificate.unbound_pairs key snapshot address
       | none => ∅)
     rw [held]
-    cases found : TableScan.selected snapshot address with
-    | none => simp [TableCertificate.pairs, found]
+    cases found : TableScan.selected snapshot (TableScan.unbound address) with
+    | none => simp [TableCertificate.unbound_pairs, TableCertificate.pairs, found]
     | some rows =>
       have verified := FamilyCertificate.checked_table checked held
       rw [selected_exact scopeAt verified found lkey rkey]
@@ -106,7 +106,7 @@ theorem table_exact {tape : source.SourceTape} {scope : ground.Scope}
     (ran : ground_table scope.input claim nodes demand address cache fuel = .ok (out, updated, remaining)) :
     CacheAt scope.input nodes spell updated.val ∧ cache.val <+: updated.val ∧ remaining.val ≤ fuel.val ∧
       ∀ bit, out = some bit → (bit = true ↔ (lterm, rterm) ∈
-        match claim.table with | some snapshot => TableCertificate.pairs key snapshot address | none => ∅) := by
+        match claim.table with | some snapshot => TableCertificate.unbound_pairs key snapshot address | none => ∅) := by
   change CacheAt scope.input nodes spell updated.val ∧ cache.val <+: updated.val ∧ remaining.val ≤ fuel.val ∧
     ∀ bit, out = some bit → (bit = true ↔ (lterm, rterm) ∈ observedPairs key claim address)
   have finish {result : Option Bool} {after : Vec Resolution} {left : Usize}
@@ -150,7 +150,7 @@ theorem table_exact {tape : source.SourceTape} {scope : ground.Scope}
           | none => exact finish (result := none) (by simpa [held] using read) rightCache retains room (by simp)
           | some snapshot =>
             simp only [held, TableScan.rows_eval, bind_ok] at read
-            cases selected : TableScan.selected snapshot address with
+            cases selected : TableScan.selected snapshot (TableScan.unbound address) with
             | none => exact finish (result := none) (by simpa [selected] using read) rightCache retains room (by simp)
             | some rows =>
               simp only [selected] at read

@@ -178,50 +178,57 @@ theorem contains_at {rows : Slice table.Row} {pair : Pair} {answer : Bool}
   exact decided
 
 abbrev selected := TableLookup.selected
+abbrev unbound := TableLookup.unbound
 
 theorem rows_eval (snapshot : table.TableClaim) (demand : Usize) :
-    table.rows snapshot demand = .ok (selected snapshot demand) :=
+    table.rows snapshot demand = .ok (selected snapshot (unbound demand)) :=
   TableLookup.rows_eval snapshot demand
 
 theorem row_at {snapshot : table.TableClaim} {demand index : Usize}
     {rows : Slice table.Row} {row : table.Row}
-    (found : selected snapshot demand = some rows) (read : rows.val[index.val]? = some row) :
+    (found : selected snapshot (unbound demand) = some rows) (read : rows.val[index.val]? = some row) :
     table.row_at snapshot demand index = .ok (some row.pair) := by
   simp [table.row_at, rows_eval, found, read_slice, read]
 
-def RowProof (facts : List table.Fact) (demand : Usize) (row : table.Row) : Prop :=
+def RowProof (facts : List table.Fact) (demand : table.DemandKey) (row : table.Row) : Prop :=
   ∃ fact, facts[row.fact.val]? = some fact ∧ fact.demand = demand ∧ fact.pair = row.pair
 
 def Coverage (scope : ground.Scope) (snapshot : table.TableClaim)
-    (demand : Usize) (output : Slice table.Row) : source.Instruction → Prop
+    (demand : table.DemandKey) (output : Slice table.Row) : source.Instruction → Prop
   | .Zero => True
-  | .Span _ _ _ => ∃ seed, ground.seed scope demand = .ok seed ∧ match seed with
+  | .Span _ _ _ => ∃ seed, table.restricted_seed scope demand = .ok seed ∧ match seed with
     | .Unsupported => False
     | .Empty => True
     | .Pair a b => Has output.val (a, b)
-  | .Conv body => ∃ child, selected snapshot body = some child ∧
+  | .Conv body => ∃ child, selected snapshot ⟨body, demand.right, demand.left⟩ = some child ∧
       ∀ pair, Has child.val pair → Has output.val (pair.2, pair.1)
   | .Call definition => ∃ body child, scope.input.bodies.val[definition.val]? = some body ∧
-      selected snapshot body = some child ∧ ∀ pair, Has child.val pair → Has output.val pair
-  | .Or left right => ∃ a b, selected snapshot left = some a ∧ selected snapshot right = some b ∧
+      selected snapshot ⟨body, demand.left, demand.right⟩ = some child ∧
+      ∀ pair, Has child.val pair → Has output.val pair
+  | .Or left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
+      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
       ∀ pair, Has a.val pair ∨ Has b.val pair → Has output.val pair
-  | .And left right => ∃ a b, selected snapshot left = some a ∧ selected snapshot right = some b ∧
+  | .And left right => ∃ a b, selected snapshot ⟨left, demand.left, demand.right⟩ = some a ∧
+      selected snapshot ⟨right, demand.left, demand.right⟩ = some b ∧
       ∀ pair, Has a.val pair → Has b.val pair → Has output.val pair
-  | .Seq left right => ∃ a b, selected snapshot left = some a ∧ selected snapshot right = some b ∧
-      ∀ x y, Has a.val x → Has b.val y → x.2 = y.1 → Has output.val (x.1, y.2)
+  | .Seq left right => ∃ a, selected snapshot ⟨left, demand.left, none⟩ = some a ∧
+      ∀ x, Has a.val x → ∃ b, selected snapshot ⟨right, some x.2, demand.right⟩ = some b ∧
+        ∀ y, Has b.val y → Has output.val (x.1, y.2)
 
 structure Accepted (scope : ground.Scope) (snapshot : table.TableClaim) : Prop where
   facts : ∀ i fact, snapshot.facts.val[i.val]? = some fact →
     table.derived scope snapshot.facts.deref i fact = .ok true
-  ordered : snapshot.demands.val.Pairwise (fun a b => a.demand.val < b.demand.val)
+  ordered : TableLookup.Sorted snapshot.demands.val
   rows : ∀ demand body, selected snapshot demand = some body →
     Sorted body.val ∧ ∀ row ∈ body.val, RowProof snapshot.facts.val demand row
+  matching : ∀ demand body, selected snapshot demand = some body →
+    ∀ row ∈ body.val, table.DemandKey.accepts demand row.pair = .ok true
   closure : ∀ demand body instruction, selected snapshot demand = some body →
-    scope.input.instructions.val[demand.val]? = some instruction → Coverage scope snapshot demand body instruction
+    scope.input.instructions.val[demand.instruction.val]? = some instruction → Coverage scope snapshot demand body instruction
 
 /-- Accepted sparse tables resolve exactly the demand keys present in the certificate. -/
 theorem checked_lookup {scope : ground.Scope} {snapshot : table.TableClaim}
-    {demand : Usize} {rows : Slice table.Row} (checked : Accepted scope snapshot) :
+    {demand : table.DemandKey} {rows : Slice table.Row} (checked : Accepted scope snapshot) :
     selected snapshot demand = some rows ↔
       ∃ (index : Usize) (entry : table.DemandRows), snapshot.demands.val[index.val]? = some entry ∧
         entry.demand = demand ∧ entry.rows.deref = rows := by
@@ -230,15 +237,28 @@ theorem checked_lookup {scope : ground.Scope} {snapshot : table.TableClaim}
   simpa only [key, body] using TableLookup.selected_stored checked.ordered stored
 
 structure RowsAt (snapshot : table.TableClaim) : Prop where
-  ordered : snapshot.demands.val.Pairwise (fun a b => a.demand.val < b.demand.val)
+  ordered : TableLookup.Sorted snapshot.demands.val
   rows : ∀ (position : Nat) entry, snapshot.demands.val[position]? = some entry →
-    Sorted entry.rows.val ∧ ∀ row ∈ entry.rows.val, RowProof snapshot.facts.val entry.demand row
+    Sorted entry.rows.val ∧ ∀ row ∈ entry.rows.val,
+      RowProof snapshot.facts.val entry.demand row ∧
+        table.DemandKey.accepts entry.demand row.pair = .ok true
 
 theorem RowsAt.lookup {snapshot : table.TableClaim} (checked : RowsAt snapshot)
-    {demand : Usize} {rows : Slice table.Row} (found : selected snapshot demand = some rows) :
+    {demand : table.DemandKey} {rows : Slice table.Row} (found : selected snapshot demand = some rows) :
     Sorted rows.val ∧ ∀ row ∈ rows.val, RowProof snapshot.facts.val demand row := by
   obtain ⟨position, entry, stored, key, slice⟩ := TableLookup.selected_entry found
   have same : entry.rows.val = rows.val := by rw [← Runtime.Term.deref_list, slice]
-  simpa only [same, key] using checked.rows position.val entry stored
+  have evidence := checked.rows position.val entry stored
+  rw [same, key] at evidence
+  exact ⟨evidence.1, fun row member => (evidence.2 row member).1⟩
+
+theorem RowsAt.matching {snapshot : table.TableClaim} (checked : RowsAt snapshot)
+    {demand : table.DemandKey} {rows : Slice table.Row} (found : selected snapshot demand = some rows) :
+    ∀ row ∈ rows.val, table.DemandKey.accepts demand row.pair = .ok true := by
+  obtain ⟨position, entry, stored, key, slice⟩ := TableLookup.selected_entry found
+  have same : entry.rows.val = rows.val := by rw [← Runtime.Term.deref_list, slice]
+  have evidence := checked.rows position.val entry stored
+  rw [same, key] at evidence
+  exact fun row member => (evidence.2 row member).2
 
 end RwLogVerified.TableScan

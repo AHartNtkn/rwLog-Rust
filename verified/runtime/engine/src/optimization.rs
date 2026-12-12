@@ -6,7 +6,7 @@ use rwlog_certificate::ground::{self, Scope, Seed};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::recurrence::RecurrenceClaim;
 use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL};
-use rwlog_certificate::table::TableClaim;
+use rwlog_certificate::table::{DemandKey, TableClaim};
 use std::collections::HashMap;
 use std::task::Poll;
 
@@ -63,7 +63,7 @@ enum Work {
 }
 
 enum DemandState {
-    Active,
+    Active { tried_table: bool },
     Unsupported,
     Ready(FamilyId),
 }
@@ -73,7 +73,7 @@ pub(crate) struct Optimizer {
     demands: HashMap<usize, DemandState>,
     entries: Vec<ClaimEntry>,
     saturation: Option<Saturation>,
-    awaiting_table: Option<usize>,
+    awaiting_table: Option<(usize, Option<Rule>)>,
     export: Option<TableExport>,
 }
 
@@ -124,16 +124,16 @@ impl Optimizer {
     }
 
     fn tick(&mut self, scope: Scope<'_>) -> Option<()> {
-        if let Some(instruction) = self.awaiting_table {
+        if let Some((instruction, fallback)) = self.awaiting_table.take() {
             match self.saturation.as_mut()?.tick(scope) {
-                Some(false) => (),
-                Some(true) => {
-                    self.awaiting_table = None;
-                    self.add_family(instruction, FamilyNode::Table(instruction), None)?;
-                }
+                Some(false) => self.awaiting_table = Some((instruction, fallback)),
+                Some(true) => self.add_family(instruction, FamilyNode::Table(instruction), None)?,
                 None => {
-                    self.awaiting_table = None;
-                    self.demands.insert(instruction, DemandState::Unsupported);
+                    if let Some(rule) = fallback {
+                        self.schedule(scope, instruction, rule);
+                    } else {
+                        self.demands.insert(instruction, DemandState::Unsupported);
+                    }
                 }
             }
             return Some(());
@@ -167,10 +167,6 @@ impl Optimizer {
                     FamilyNode::Table(instruction)
                 } else if let Some(node) = rule.assemble(self) {
                     node
-                } else if matches!(rule, Rule::Join(left, right)
-                    if self.family_at(left).is_some() && self.family_at(right).is_some())
-                {
-                    return self.request_table(instruction);
                 } else {
                     self.demands.insert(instruction, DemandState::Unsupported);
                     return Some(());
@@ -182,16 +178,21 @@ impl Optimizer {
                     return self.add_family(instruction, FamilyNode::Table(instruction), None);
                 }
                 match self.demands.get(&instruction) {
-                    Some(DemandState::Active) => return self.request_table(instruction),
+                    Some(DemandState::Active { tried_table: false }) => {
+                        return self.request_table(instruction, None);
+                    }
                     Some(_) => return Some(()),
                     None => (),
                 }
-                self.demands.insert(instruction, DemandState::Active);
+                self.demands
+                    .insert(instruction, DemandState::Active { tried_table: false });
                 let expression = *input.instructions.get(instruction)?;
                 let rule = match expression {
                     Instruction::Or { left, right } => Some(Rule::Union(left, right)),
                     Instruction::And { left, right } => Some(Rule::Meet(left, right)),
-                    Instruction::Seq { left, right } => Some(Rule::Join(left, right)),
+                    Instruction::Seq { left, right } => {
+                        return self.request_table(instruction, Some(Rule::Join(left, right)));
+                    }
                     Instruction::Conv { body } => Some(Rule::Converse(body)),
                     _ => None,
                 };
@@ -232,13 +233,15 @@ impl Optimizer {
     fn has_table(&self, instruction: usize) -> bool {
         self.saturation
             .as_ref()
-            .is_some_and(|run| run.contains_demand(instruction))
+            .is_some_and(|run| run.contains_demand(DemandKey::unbound(instruction)))
     }
 
-    fn request_table(&mut self, instruction: usize) -> Option<()> {
+    fn request_table(&mut self, instruction: usize, fallback: Option<Rule>) -> Option<()> {
         let run = self.saturation.get_or_insert_with(Saturation::new);
-        run.request(instruction);
-        self.awaiting_table = Some(instruction);
+        run.request(DemandKey::unbound(instruction))?;
+        self.demands
+            .insert(instruction, DemandState::Active { tried_table: true });
+        self.awaiting_table = Some((instruction, fallback));
         Some(())
     }
 
@@ -264,7 +267,10 @@ impl Optimizer {
         let empty = match node {
             FamilyNode::Empty => true,
             FamilyNode::Alias(child) | FamilyNode::Converse(child) => self.entries[child.0].empty,
-            FamilyNode::Table(demand) => self.saturation.as_ref()?.is_empty(demand),
+            FamilyNode::Table(demand) => self
+                .saturation
+                .as_ref()?
+                .is_empty(DemandKey::unbound(demand)),
             _ => false,
         };
         let id = FamilyId(self.entries.len());

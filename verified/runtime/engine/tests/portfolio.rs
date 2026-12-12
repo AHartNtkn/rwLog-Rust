@@ -157,3 +157,43 @@ fn unrelated_definitions_do_not_cost_native_table_work() {
     );
     assert_eq!(padded, unpadded);
 }
+
+#[test]
+fn restricted_sequence_skips_an_infinite_unrelated_branch() {
+    let pair = |name| {
+        Expr::Span(Span {
+            l: symbol(name),
+            r: symbol(name),
+            c: vec![],
+        })
+    };
+    let grow = Expr::Span(Span {
+        l: SourceTerm::Var(0),
+        r: SourceTerm::App(Box::new(symbol("s")), Box::new(SourceTerm::Var(0))),
+        c: vec![],
+    });
+    let chain = Expr::Or(
+        Box::new(pair("b")),
+        Box::new(Expr::Seq(Box::new(call("chain")), Box::new(grow))),
+    );
+    let p = Expr::Or(Box::new(pair("a")), Box::new(call("chain")));
+    let source = SourceProgram {
+        defs: vec![("chain".into(), chain), ("p".into(), p)],
+        sorts: vec![],
+    };
+    let root = Expr::Seq(Box::new(pair("a")), Box::new(call("p")));
+    let mut query = start(source, root, Default::default()).expect("source should be well formed");
+    let finished = (0..2_000)
+        .map(|_| query.advance(1))
+        .find(|report| report.status != EngineStatus::Pending)
+        .expect("the native producer should finish the restricted sequence");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    let answers = query.answers();
+    let family = (0..answers.len())
+        .find_map(|index| match answers.get(index) {
+            Some(Answer::Family(id)) => Some(id),
+            _ => None,
+        })
+        .expect("the optimizer should publish its certified restricted table");
+    assert!(matches!(answers.node(family), Some(FamilyNode::Table(_))));
+}

@@ -394,7 +394,7 @@ theorem read_table_pair {state : query.Query} {exact : query.PublishedFamily}
     {entry : family.ClaimEntry} {snapshot : table.TableClaim} {rows : Slice table.Row} {row : table.Row}
     (published : state.exact = some exact) (stored : state.family = some claim)
     (entryAt : claim.entries.val[id.val]? = some entry) (node : entry.node = .Table demand)
-    (tableAt : claim.table = some snapshot) (found : TableScan.selected snapshot demand = some rows)
+    (tableAt : claim.table = some snapshot) (found : TableScan.selected snapshot (TableScan.unbound demand) = some rows)
     (read : rows.val[index.val]? = some row) : state.ground_pair id index = .ok (some row.pair) := by
   simp [query.Query.ground_pair, core.option.Option.is_some, published, stored, family.ground_pair,
     TableScan.read_vec, entryAt, node, tableAt, TableScan.row_at found read]

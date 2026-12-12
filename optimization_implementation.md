@@ -45,6 +45,8 @@ remaining backend capabilities are tracked below.
   on the bound source before it can affect publication or completion.
 - [x] Store and export only reached finite-table demands. Validate their
   order and resolve closure dependencies by binary search in the checker.
+- [x] Carry ground endpoint restrictions on table demands. Open a sequence's
+  right operand only for middle keys observed on its left.
 - [x] Share one public advance budget across the native optimizer and the
   protected reference, with a retained reservation across calls.
 - [x] Check family emptiness summaries during circuit validation so
@@ -142,7 +144,9 @@ For recursive ground-term demands and finite joins with multiple separator
 keys, the native table scheduler processes new facts against consumer indexes
 and shares rows across demanded components. Both native tables and certificate
 entries scale with the number of reached demands. The native producer exports
-entries in instruction order and the gate checks that order. A public-path
+entries ordered by instruction and both endpoint restrictions. The gate
+checks that order and requires each sequence's right demand only when its
+left table contains the corresponding middle key. A public-path
 Rust regression checks that padding the program with 1,024 unused definitions
 leaves the optimizer's charged graph work unchanged. The gate allocates slots
 from one budget and retains the next reserved turn across calls. The native
@@ -155,8 +159,8 @@ When no graph work remains, the protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `table.rs` resumes table discovery, ordered row deduplication, hash-indexed delta delivery, and certificate export. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
-| `certificate` | `table::dependencies` supplies input dependencies to the native table producer. The closure checker reads the checked instructions independently. `source.rs` supplies the private UTF-8 adapter. |
+| `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `table.rs` opens restricted demands, deduplicates rows in ordered tables, and resumes delta delivery, replay, and certificate export. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
+| `certificate` | `source.rs` supplies the private UTF-8 adapter. The native table producer uses standard-library ordering for demand keys. The extracted checker validates key order and closure independently. |
 | `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 

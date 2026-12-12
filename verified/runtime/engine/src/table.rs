@@ -1,346 +1,335 @@
-//! Resumable delta propagation over finite ground-symbol demands.
+//! Resumable delta propagation over keyed ground-term demands.
 
-use rwlog_certificate::ground::{self, Scope, Seed};
-use rwlog_certificate::machine::Input;
+use rwlog_certificate::ground::{Scope, Seed};
 use rwlog_certificate::source::Instruction;
-use rwlog_certificate::table::{dependencies, DemandRows, Fact, Pair, Reason, Row, TableClaim};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use rwlog_certificate::table::{
+    restricted_seed, DemandKey, DemandRows, Fact, Pair, Reason, Row, TableClaim,
+};
+use std::collections::{btree_map::Entry, BTreeMap, VecDeque};
 
 #[derive(Default)]
 struct Demand {
     facts: BTreeMap<Pair, usize>,
     order: Vec<usize>,
-    by_left: HashMap<usize, Vec<usize>>,
-    by_right: HashMap<usize, Vec<usize>>,
     consumers: Vec<Consumer>,
 }
 
 #[derive(Clone, Copy)]
 struct Consumer {
-    demand: usize,
-    from_right: bool,
+    demand: DemandKey,
+    route: Route,
 }
 
-struct DemandSpec {
-    id: usize,
-    dependencies: (Option<usize>, Option<usize>),
+#[derive(Clone, Copy)]
+enum Route {
+    Copy {
+        converse: bool,
+    },
+    Meet {
+        opposite: DemandKey,
+        from_right: bool,
+    },
+    SequenceLeft {
+        right: usize,
+    },
+    SequenceRight {
+        left_fact: usize,
+    },
 }
 
-enum Stage {
-    Discover {
-        pending: Vec<usize>,
-        seen: HashSet<usize>,
-        found: Vec<DemandSpec>,
-    },
-    Allocate {
-        next: usize,
-        found: Vec<DemandSpec>,
-    },
-    Connect {
-        found: std::vec::IntoIter<DemandSpec>,
-        previous: usize,
-    },
-    Propagate,
-}
-
-enum Delivery {
-    Consumers {
+enum Work {
+    Open(DemandKey),
+    Deliver {
         fact: usize,
         next: usize,
+        end: usize,
     },
     Replay {
-        source: usize,
+        source: DemandKey,
         consumer: Consumer,
         next: usize,
-        previous: usize,
+        end: usize,
     },
-    Join {
-        fact: usize,
-        consumer: Consumer,
-        opposite: usize,
-        key: usize,
-        next: usize,
-    },
+}
+
+struct Request {
+    first_fact: usize,
+    opened: BTreeMap<DemandKey, Demand>,
+    work: VecDeque<Work>,
+}
+
+impl Request {
+    fn demand(&mut self, key: DemandKey) -> &mut Demand {
+        match self.opened.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                self.work.push_back(Work::Open(key));
+                entry.insert(Demand::default())
+            }
+        }
+    }
 }
 
 pub(crate) struct Saturation {
-    demands: BTreeMap<usize, Demand>,
+    closed: BTreeMap<DemandKey, Demand>,
     facts: Vec<Fact>,
-    ready: VecDeque<usize>,
-    delivery: Vec<Delivery>,
-    stage: Option<Stage>,
+    current: Option<Request>,
 }
 
 impl Saturation {
     pub(crate) fn new() -> Self {
         Self {
-            demands: BTreeMap::new(),
+            closed: BTreeMap::new(),
             facts: Vec::new(),
-            ready: VecDeque::new(),
-            delivery: Vec::new(),
-            stage: None,
+            current: None,
         }
     }
 
-    /// The compiler only consults this between completed requests.
-    pub(crate) fn contains_demand(&self, id: usize) -> bool {
-        self.demands.contains_key(&id)
+    pub(crate) fn contains_demand(&self, key: DemandKey) -> bool {
+        self.closed.contains_key(&key)
     }
 
-    pub(crate) fn is_empty(&self, id: usize) -> bool {
-        self.demands
-            .get(&id)
+    pub(crate) fn is_empty(&self, key: DemandKey) -> bool {
+        self.closed
+            .get(&key)
             .is_some_and(|table| table.facts.is_empty())
     }
 
-    fn insert(&mut self, demand: usize, pair: Pair, reason: Reason) -> Option<()> {
-        let table = self.demands.get_mut(&demand)?;
-        let std::collections::btree_map::Entry::Vacant(slot) = table.facts.entry(pair) else {
+    pub(crate) fn request(&mut self, key: DemandKey) -> Option<()> {
+        if self.current.is_some() {
+            return None;
+        }
+        let mut request = Request {
+            first_fact: self.facts.len(),
+            opened: BTreeMap::new(),
+            work: VecDeque::new(),
+        };
+        if !self.contains_demand(key) {
+            request.demand(key);
+        }
+        self.current = Some(request);
+        Some(())
+    }
+
+    /// Service one activation, delivery, or seal. An unsupported request
+    /// discards only its own tables and facts, leaving prior answers intact.
+    pub(crate) fn tick(&mut self, scope: Scope<'_>) -> Option<bool> {
+        let mut request = self.current.take()?;
+        if let Some(work) = request.work.pop_front() {
+            if self.service(&mut request, scope, work).is_none() {
+                self.facts.truncate(request.first_fact);
+                return None;
+            }
+        } else if let Some((key, mut demand)) = request.opened.pop_first() {
+            // Once the queue drains, every remaining table is closed. Move
+            // one per credit and discard its now-settled consumer list.
+            demand.consumers = Vec::new();
+            self.closed.insert(key, demand);
+        } else {
+            return Some(true);
+        }
+        self.current = Some(request);
+        Some(false)
+    }
+
+    fn insert(
+        &mut self,
+        request: &mut Request,
+        demand: DemandKey,
+        pair: Pair,
+        reason: Reason,
+    ) -> Option<()> {
+        let table = request.opened.get_mut(&demand)?;
+        let Entry::Vacant(slot) = table.facts.entry(pair) else {
             return Some(());
         };
         let fact = self.facts.len();
         slot.insert(fact);
         table.order.push(fact);
-        table.by_left.entry(pair.0).or_default().push(fact);
-        table.by_right.entry(pair.1).or_default().push(fact);
         self.facts.push(Fact {
             demand,
             pair,
             reason,
         });
-        self.ready.push_back(fact);
+        let end = table.consumers.len();
+        if end != 0 {
+            request.work.push_back(Work::Deliver { fact, next: 0, end });
+        }
         Some(())
     }
 
-    pub(crate) fn request(&mut self, root: usize) {
-        self.stage = Some(Stage::Discover {
-            pending: vec![root],
-            seen: HashSet::new(),
-            found: Vec::new(),
-        });
-    }
-
-    /// Continue the active request. An unsupported demand consumes the request
-    /// without making an offer. Only a fully closed request can be sealed.
-    pub(crate) fn tick(&mut self, scope: Scope<'_>) -> Option<bool> {
-        if let Some(delivery) = self.delivery.pop() {
-            self.deliver(scope.input, delivery)?;
-            return Some(false);
-        }
-        self.stage = match self.stage.take()? {
-            Stage::Discover {
-                mut pending,
-                mut seen,
-                mut found,
-            } => {
-                if let Some(id) = pending.pop() {
-                    if !self.contains_demand(id) && seen.insert(id) {
-                        let dependencies = dependencies(scope, id)?;
-                        pending.extend(dependencies.0);
-                        pending.extend(dependencies.1);
-                        found.push(DemandSpec { id, dependencies });
-                    }
-                    Some(Stage::Discover {
-                        pending,
-                        seen,
-                        found,
-                    })
-                } else {
-                    Some(Stage::Allocate { next: 0, found })
-                }
-            }
-            Stage::Allocate { next, found } => {
-                if let Some(spec) = found.get(next) {
-                    self.demands.insert(spec.id, Demand::default());
-                    Some(Stage::Allocate {
-                        next: next + 1,
-                        found,
-                    })
-                } else {
-                    Some(Stage::Connect {
-                        found: found.into_iter(),
-                        previous: self.facts.len(),
-                    })
-                }
-            }
-            Stage::Connect {
-                mut found,
-                previous,
-            } => {
-                if let Some(spec) = found.next() {
-                    let demand = spec.id;
-                    if let Some(source) = spec.dependencies.0 {
-                        self.subscribe(
-                            source,
-                            Consumer {
-                                demand,
-                                from_right: false,
-                            },
-                            previous,
-                        )?;
-                    }
-                    if let Some(source) = spec.dependencies.1 {
-                        self.subscribe(
-                            source,
-                            Consumer {
-                                demand,
-                                from_right: true,
-                            },
-                            previous,
-                        )?;
-                    }
-                    if let Seed::Pair(a, b) = ground::seed(scope, demand) {
-                        self.insert(demand, (a, b), Reason::Leaf)?;
-                    }
-                    Some(Stage::Connect { found, previous })
-                } else {
-                    Some(Stage::Propagate)
-                }
-            }
-            Stage::Propagate => {
-                if let Some(fact) = self.ready.pop_front() {
-                    self.delivery.push(Delivery::Consumers { fact, next: 0 });
-                    Some(Stage::Propagate)
-                } else {
-                    None
-                }
-            }
+    fn subscribe(&self, request: &mut Request, source: DemandKey, consumer: Consumer) {
+        let end = if let Some(table) = self.closed.get(&source) {
+            table.order.len()
+        } else {
+            let table = request.demand(source);
+            table.consumers.push(consumer);
+            table.order.len()
         };
-        Some(self.stage.is_none())
+        // Earlier facts were queued with the earlier consumer count. Only
+        // this continuation sends their frozen prefix to the new consumer.
+        if end != 0 {
+            request.work.push_back(Work::Replay {
+                source,
+                consumer,
+                next: 0,
+                end,
+            });
+        }
     }
 
-    fn subscribe(&mut self, source: usize, consumer: Consumer, previous: usize) -> Option<()> {
-        let table = self.demands.get_mut(&source)?;
-        table.consumers.push(consumer);
-        if let Some(&first) = table.order.first() {
-            if first < previous {
-                self.delivery.push(Delivery::Replay {
-                    source,
-                    consumer,
-                    next: 0,
-                    previous,
-                });
+    fn read_table<'a>(&'a self, request: &'a Request, key: DemandKey) -> Option<&'a Demand> {
+        request.opened.get(&key).or_else(|| self.closed.get(&key))
+    }
+
+    fn open(&mut self, request: &mut Request, scope: Scope<'_>, key: DemandKey) -> Option<()> {
+        let copy = |converse| Consumer {
+            demand: key,
+            route: Route::Copy { converse },
+        };
+        match *scope.input.instructions.get(key.instruction)? {
+            Instruction::Zero => (),
+            Instruction::Span { .. } => match restricted_seed(scope, key) {
+                Seed::Pair(left, right) => {
+                    self.insert(request, key, (left, right), Reason::Leaf)?
+                }
+                Seed::Empty => (),
+                Seed::Unsupported => return None,
+            },
+            Instruction::Call { definition } => {
+                let body = *scope.input.bodies.get(definition)?;
+                self.subscribe(request, key.at(body), copy(false));
+            }
+            Instruction::Conv { body } => {
+                self.subscribe(request, key.converse_at(body), copy(true))
+            }
+            Instruction::Or { left, right } => {
+                self.subscribe(request, key.at(left), copy(false));
+                self.subscribe(request, key.at(right), copy(false));
+            }
+            Instruction::And { left, right } => {
+                let left = key.at(left);
+                let right = key.at(right);
+                self.subscribe(
+                    request,
+                    left,
+                    Consumer {
+                        demand: key,
+                        route: Route::Meet {
+                            opposite: right,
+                            from_right: false,
+                        },
+                    },
+                );
+                self.subscribe(
+                    request,
+                    right,
+                    Consumer {
+                        demand: key,
+                        route: Route::Meet {
+                            opposite: left,
+                            from_right: true,
+                        },
+                    },
+                );
+            }
+            Instruction::Seq { left, right } => {
+                self.subscribe(
+                    request,
+                    key.sequence_left(left),
+                    Consumer {
+                        demand: key,
+                        route: Route::SequenceLeft { right },
+                    },
+                );
             }
         }
         Some(())
     }
 
-    fn deliver(&mut self, input: &Input, delivery: Delivery) -> Option<()> {
-        match delivery {
-            Delivery::Consumers { fact, next } => {
-                let demand = self.facts[fact].demand;
-                let table = self.demands.get(&demand)?;
-                if let Some(&consumer) = table.consumers.get(next) {
-                    self.delivery.push(Delivery::Consumers {
+    fn service(&mut self, request: &mut Request, scope: Scope<'_>, work: Work) -> Option<()> {
+        match work {
+            Work::Open(key) => self.open(request, scope, key),
+            Work::Deliver { fact, next, end } => {
+                let source = self.facts.get(fact)?.demand;
+                let consumer = *request.opened.get(&source)?.consumers.get(next)?;
+                if next + 1 < end {
+                    request.work.push_back(Work::Deliver {
                         fact,
                         next: next + 1,
+                        end,
                     });
-                    self.deliver_to(input, fact, consumer)?;
                 }
+                self.deliver(request, fact, consumer)
             }
-            Delivery::Replay {
+            Work::Replay {
                 source,
                 consumer,
                 next,
-                previous,
+                end,
             } => {
-                let table = self.demands.get(&source)?;
-                if let Some(&fact) = table.order.get(next) {
-                    if fact < previous {
-                        self.delivery.push(Delivery::Replay {
-                            source,
-                            consumer,
-                            next: next + 1,
-                            previous,
-                        });
-                        self.deliver_to(input, fact, consumer)?;
-                    }
+                let fact = *self.read_table(request, source)?.order.get(next)?;
+                if next + 1 < end {
+                    request.work.push_back(Work::Replay {
+                        source,
+                        consumer,
+                        next: next + 1,
+                        end,
+                    });
                 }
-            }
-            Delivery::Join {
-                fact,
-                consumer,
-                opposite,
-                key,
-                next,
-            } => {
-                let table = self.demands.get(&opposite)?;
-                let index = if consumer.from_right {
-                    &table.by_right
-                } else {
-                    &table.by_left
-                };
-                if let Some(&other) = index.get(&key).and_then(|bucket| bucket.get(next)) {
-                    // Each bucket contains increasing fact IDs. The newer
-                    // fact delivers the join against the earlier one.
-                    if other <= fact {
-                        self.delivery.push(Delivery::Join {
-                            fact,
-                            consumer,
-                            opposite,
-                            key,
-                            next: next + 1,
-                        });
-                        let a = self.facts[fact].pair;
-                        let b = self.facts[other].pair;
-                        let (output, reason) = if consumer.from_right {
-                            ((b.0, a.1), Reason::Both(other, fact))
-                        } else {
-                            ((a.0, b.1), Reason::Both(fact, other))
-                        };
-                        self.insert(consumer.demand, output, reason)?;
-                    }
-                }
+                self.deliver(request, fact, consumer)
             }
         }
-        Some(())
     }
 
-    fn deliver_to(&mut self, input: &Input, id: usize, consumer: Consumer) -> Option<()> {
-        let fact = self.facts[id];
-        match input.instructions[consumer.demand] {
-            Instruction::Conv { .. } => {
-                self.insert(consumer.demand, (fact.pair.1, fact.pair.0), Reason::One(id))?;
+    fn deliver(&mut self, request: &mut Request, id: usize, consumer: Consumer) -> Option<()> {
+        let fact = *self.facts.get(id)?;
+        let demand = consumer.demand;
+        match consumer.route {
+            Route::Copy { converse } => {
+                let (left, right) = fact.pair;
+                let pair = if converse {
+                    (right, left)
+                } else {
+                    (left, right)
+                };
+                self.insert(request, demand, pair, Reason::One(id))
             }
-            Instruction::Or { .. } | Instruction::Call { .. } => {
-                self.insert(consumer.demand, fact.pair, Reason::One(id))?;
-            }
-            Instruction::And { left, right } => {
-                let opposite = if consumer.from_right { left } else { right };
-                let opposite = self.demands.get(&opposite)?.facts.get(&fact.pair).copied();
-                if let Some(other) = opposite {
+            Route::Meet {
+                opposite,
+                from_right,
+            } => {
+                if let Some(&other) = self.read_table(request, opposite)?.facts.get(&fact.pair) {
+                    // Deliver the match from its newer premise.
                     if other <= id {
-                        let (left, right) = if consumer.from_right {
-                            (other, id)
-                        } else {
-                            (id, other)
-                        };
-                        self.insert(consumer.demand, fact.pair, Reason::Both(left, right))?;
+                        let (left, right) = if from_right { (other, id) } else { (id, other) };
+                        self.insert(request, demand, fact.pair, Reason::Both(left, right))?;
                     }
                 }
+                Some(())
             }
-            Instruction::Seq { left, right } => {
-                let (opposite, key) = if consumer.from_right {
-                    (left, fact.pair.0)
-                } else {
-                    (right, fact.pair.1)
-                };
-                self.delivery.push(Delivery::Join {
-                    fact: id,
-                    consumer,
-                    opposite,
-                    key,
-                    next: 0,
-                });
+            Route::SequenceLeft { right } => {
+                let source = demand.sequence_right(right, fact.pair.1);
+                self.subscribe(
+                    request,
+                    source,
+                    Consumer {
+                        demand,
+                        route: Route::SequenceRight { left_fact: id },
+                    },
+                );
+                Some(())
             }
-            Instruction::Zero | Instruction::Span { .. } => return None,
+            Route::SequenceRight { left_fact } => {
+                let pair = (self.facts.get(left_fact)?.pair.0, fact.pair.1);
+                self.insert(request, demand, pair, Reason::Both(left_fact, id))
+            }
         }
-        Some(())
     }
 
     pub(crate) fn export(self) -> TableExport {
         TableExport {
-            demands: self.demands.into_iter(),
+            demands: self.closed.into_iter(),
             facts: self.facts,
             current: None,
             finished: Vec::new(),
@@ -351,9 +340,9 @@ impl Saturation {
 type OrderedRows = std::collections::btree_map::IntoIter<Pair, usize>;
 
 pub(crate) struct TableExport {
-    demands: std::collections::btree_map::IntoIter<usize, Demand>,
+    demands: std::collections::btree_map::IntoIter<DemandKey, Demand>,
     facts: Vec<Fact>,
-    current: Option<(usize, OrderedRows, Vec<Row>)>,
+    current: Option<(DemandKey, OrderedRows, Vec<Row>)>,
     finished: Vec<DemandRows>,
 }
 

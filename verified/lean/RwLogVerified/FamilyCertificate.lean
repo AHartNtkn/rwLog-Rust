@@ -36,7 +36,7 @@ def pairs (spell : Nat → Sym) (decode : Nat → GTerm) (snapshot : Option tabl
     | .Recurrence claim zero => recurrenceAt (decode zero.val) (spell claim.successor.val)
     | .Table demand =>
       match snapshot with
-      | some rows => TableCertificate.pairs decode rows demand
+      | some rows => TableCertificate.unbound_pairs decode rows demand
       | none => ∅
     | .Union left right =>
       if left.val < index ∧ right.val < index then
@@ -424,12 +424,12 @@ private theorem empty_accepted {spell : Nat → Sym} {decode : Nat → GTerm} {c
     | none => simp only [node]
     | some snapshot =>
       simp only [family.node_empty, node, held, TableScan.rows_eval, bind_ok] at checked
-      cases selected : TableScan.selected snapshot demand with
+      cases selected : TableScan.selected snapshot (TableScan.unbound demand) with
       | none => simp [selected] at checked
       | some rows =>
         have empty : rows.val = [] := by
           simpa [selected, core.slice.Slice.is_empty] using checked
-        simp [node, TableCertificate.pairs, selected, TableCertificate.decodedRows, TableScan.Has, empty]
+        simp [node, TableCertificate.unbound_pairs, TableCertificate.pairs, selected, TableCertificate.decodedRows, TableScan.Has, empty]
   | Alias child | Converse child =>
     by_cases earlier : child < index
     · simp only [family.node_empty, node, earlier, ite_true, read_vec, bind_ok] at checked
@@ -582,8 +582,8 @@ private theorem entry_exact {scope : ground.Scope} {tape : source.SourceTape}
       · rename_i exactAddress
         subst address
         rw [TableScan.rows_eval, bind_ok] at checked
-        have present : (TableScan.selected selectedTable instruction).isSome := by simpa using checked
-        exact TableCertificate.exact_pairs sourceAt groundAt bodies typed
+        have present : (TableScan.selected selectedTable (TableScan.unbound instruction)).isSome := by simpa using checked
+        exact TableCertificate.exact_unbound_pairs sourceAt groundAt bodies typed
           (tableAt selectedTable kept) present
       · simp at checked
   | Union left right =>

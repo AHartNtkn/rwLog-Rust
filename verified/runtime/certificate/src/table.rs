@@ -1,9 +1,63 @@
 //! Closure certificates for tabled demands over checked ground term handles.
 
 use crate::ground::{self, Scope, Seed};
+use crate::machine::Input;
 use crate::source::Instruction;
 
 pub type Pair = (usize, usize);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct DemandKey {
+    pub instruction: usize,
+    pub left: Option<usize>,
+    pub right: Option<usize>,
+}
+
+impl DemandKey {
+    pub fn unbound(instruction: usize) -> Self {
+        Self {
+            instruction,
+            left: None,
+            right: None,
+        }
+    }
+
+    pub fn at(self, instruction: usize) -> Self {
+        Self {
+            instruction,
+            left: self.left,
+            right: self.right,
+        }
+    }
+
+    pub fn converse_at(self, instruction: usize) -> Self {
+        Self {
+            instruction,
+            left: self.right,
+            right: self.left,
+        }
+    }
+
+    pub fn sequence_left(self, instruction: usize) -> Self {
+        Self {
+            instruction,
+            left: self.left,
+            right: None,
+        }
+    }
+
+    pub fn sequence_right(self, instruction: usize, middle: usize) -> Self {
+        Self {
+            instruction,
+            left: Some(middle),
+            right: self.right,
+        }
+    }
+
+    pub fn accepts(self, pair: Pair) -> bool {
+        matches_endpoint(self.left, pair.0) && matches_endpoint(self.right, pair.1)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Reason {
@@ -14,7 +68,7 @@ pub enum Reason {
 
 #[derive(Clone, Copy)]
 pub struct Fact {
-    pub demand: usize,
+    pub demand: DemandKey,
     pub pair: Pair,
     pub reason: Reason,
 }
@@ -26,13 +80,13 @@ pub struct Row {
 }
 
 pub struct DemandRows {
-    pub demand: usize,
+    pub demand: DemandKey,
     pub rows: Vec<Row>,
 }
 
 pub struct TableClaim {
     pub facts: Vec<Fact>,
-    /// Sorted by source instruction. Absent demands are outside the closed graph.
+    /// Sorted by instruction and endpoint restrictions. Absent demands are outside the closed graph.
     pub demands: Vec<DemandRows>,
 }
 
@@ -60,29 +114,78 @@ pub(crate) enum CheckState {
         left: usize,
         right: usize,
         row: usize,
-        bucket: Option<usize>,
+        bucket: Option<(usize, usize)>,
     },
     Accepted,
     Rejected,
 }
 
-pub fn dependencies(scope: Scope<'_>, demand: usize) -> Option<(Option<usize>, Option<usize>)> {
+fn matches_endpoint(bound: Option<usize>, term: usize) -> bool {
+    match bound {
+        Some(required) => required == term,
+        None => true,
+    }
+}
+
+fn is_ground(input: &Input, term: usize) -> bool {
+    matches!(input.term_ground.get(term), Some(&true))
+}
+
+fn valid_bound(input: &Input, bound: Option<usize>) -> bool {
+    match bound {
+        Some(term) => is_ground(input, term),
+        None => true,
+    }
+}
+
+/// A mismatch on a known endpoint is decisive before evaluating the other endpoint or guards.
+pub fn restricted_seed(scope: Scope<'_>, key: DemandKey) -> Seed {
     let input = scope.input;
-    match input.instructions.get(demand) {
-        Some(&Instruction::Or { left, right })
-        | Some(&Instruction::And { left, right })
-        | Some(&Instruction::Seq { left, right }) => Some((Some(left), Some(right))),
-        Some(&Instruction::Conv { body }) => Some((Some(body), None)),
-        Some(&Instruction::Call { definition }) => match input.bodies.get(definition) {
-            Some(&body) => Some((Some(body), None)),
-            None => None,
-        },
-        Some(Instruction::Zero) => Some((None, None)),
-        Some(Instruction::Span { .. }) => match ground::seed(scope, demand) {
-            Seed::Unsupported => None,
-            Seed::Empty | Seed::Pair(_, _) => Some((None, None)),
-        },
-        None => None,
+    let Some(&Instruction::Span { left, right, .. }) = input.instructions.get(key.instruction)
+    else {
+        return Seed::Unsupported;
+    };
+    if !valid_bound(input, key.left) || !valid_bound(input, key.right) {
+        return Seed::Unsupported;
+    }
+    if is_ground(input, left) && !matches_endpoint(key.left, left) {
+        return Seed::Empty;
+    }
+    if is_ground(input, right) && !matches_endpoint(key.right, right) {
+        return Seed::Empty;
+    }
+    ground::seed(scope, key.instruction)
+}
+
+fn endpoint_equal(left: Option<usize>, right: Option<usize>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => left == right,
+        _ => false,
+    }
+}
+
+fn endpoint_less(left: Option<usize>, right: Option<usize>) -> bool {
+    match (left, right) {
+        (None, Some(_)) => true,
+        (Some(left), Some(right)) => left < right,
+        _ => false,
+    }
+}
+
+fn key_equal(left: DemandKey, right: DemandKey) -> bool {
+    left.instruction == right.instruction
+        && endpoint_equal(left.left, right.left)
+        && endpoint_equal(left.right, right.right)
+}
+
+fn key_less(left: DemandKey, right: DemandKey) -> bool {
+    if left.instruction != right.instruction {
+        left.instruction < right.instruction
+    } else if !endpoint_equal(left.left, right.left) {
+        endpoint_less(left.left, right.left)
+    } else {
+        endpoint_less(left.right, right.right)
     }
 }
 
@@ -102,11 +205,15 @@ fn earlier(facts: &[Fact], index: usize, premise: usize) -> Option<Fact> {
 
 fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
     let input = scope.input;
-    let Some(&instruction) = input.instructions.get(fact.demand) else {
+    let demand = fact.demand;
+    if !demand.accepts(fact.pair) {
+        return false;
+    }
+    let Some(&instruction) = input.instructions.get(demand.instruction) else {
         return false;
     };
     match fact.reason {
-        Reason::Leaf => match ground::seed(scope, fact.demand) {
+        Reason::Leaf => match restricted_seed(scope, demand) {
             Seed::Pair(a, b) => equal(fact.pair, (a, b)),
             _ => false,
         },
@@ -116,14 +223,18 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
             };
             match instruction {
                 Instruction::Or { left, right } => {
-                    (premise.demand == left || premise.demand == right)
+                    (key_equal(premise.demand, demand.at(left))
+                        || key_equal(premise.demand, demand.at(right)))
                         && equal(premise.pair, fact.pair)
                 }
                 Instruction::Conv { body } => {
-                    premise.demand == body && equal((premise.pair.1, premise.pair.0), fact.pair)
+                    key_equal(premise.demand, demand.converse_at(body))
+                        && equal((premise.pair.1, premise.pair.0), fact.pair)
                 }
                 Instruction::Call { definition } => match input.bodies.get(definition) {
-                    Some(&body) => body == premise.demand && equal(premise.pair, fact.pair),
+                    Some(&body) => {
+                        key_equal(premise.demand, demand.at(body)) && equal(premise.pair, fact.pair)
+                    }
                     None => false,
                 },
                 _ => false,
@@ -138,14 +249,14 @@ fn derived(scope: Scope<'_>, facts: &[Fact], index: usize, fact: Fact) -> bool {
             };
             match instruction {
                 Instruction::And { left: a, right: b } => {
-                    left.demand == a
-                        && right.demand == b
+                    key_equal(left.demand, demand.at(a))
+                        && key_equal(right.demand, demand.at(b))
                         && equal(left.pair, fact.pair)
                         && equal(right.pair, fact.pair)
                 }
                 Instruction::Seq { left: a, right: b } => {
-                    left.demand == a
-                        && right.demand == b
+                    key_equal(left.demand, demand.sequence_left(a))
+                        && key_equal(right.demand, demand.sequence_right(b, left.pair.1))
                         && left.pair.1 == right.pair.0
                         && equal((left.pair.0, right.pair.1), fact.pair)
                 }
@@ -180,16 +291,16 @@ pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
     }
 }
 
-fn find_demand(demands: &[DemandRows], demand: usize) -> Option<usize> {
+fn find_demand(demands: &[DemandRows], demand: DemandKey) -> Option<usize> {
     let mut first = 0;
     let mut end = demands.len();
     while first < end {
         let middle = first + (end - first) / 2;
         let key = demands[middle].demand;
-        if key == demand {
+        if key_equal(key, demand) {
             return Some(middle);
         }
-        if key < demand {
+        if key_less(key, demand) {
             first = middle + 1;
         } else {
             end = middle;
@@ -199,6 +310,10 @@ fn find_demand(demands: &[DemandRows], demand: usize) -> Option<usize> {
 }
 
 pub(crate) fn rows(snapshot: &TableClaim, demand: usize) -> Option<&[Row]> {
+    restricted_rows(snapshot, DemandKey::unbound(demand))
+}
+
+pub(crate) fn restricted_rows(snapshot: &TableClaim, demand: DemandKey) -> Option<&[Row]> {
     let Some(index) = find_demand(&snapshot.demands, demand) else {
         return None;
     };
@@ -208,7 +323,12 @@ pub(crate) fn rows(snapshot: &TableClaim, demand: usize) -> Option<&[Row]> {
     }
 }
 
-fn begin_copy(snapshot: &TableClaim, demand: usize, source: usize, converse: bool) -> CheckState {
+fn begin_copy(
+    snapshot: &TableClaim,
+    demand: usize,
+    source: DemandKey,
+    converse: bool,
+) -> CheckState {
     let Some(source) = find_demand(&snapshot.demands, source) else {
         return CheckState::Rejected;
     };
@@ -226,30 +346,41 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
         return CheckState::Accepted;
     };
     let input = scope.input;
-    let Some(&instruction) = input.instructions.get(entry.demand) else {
+    let key = entry.demand;
+    let Some(&instruction) = input.instructions.get(key.instruction) else {
         return CheckState::Rejected;
     };
     match instruction {
         Instruction::Zero => CheckState::Closure(demand + 1),
-        Instruction::Span { .. } => match ground::seed(scope, entry.demand) {
+        Instruction::Span { .. } => match restricted_seed(scope, key) {
             Seed::Pair(a, b) if contains(&entry.rows, (a, b)) => CheckState::Closure(demand + 1),
             Seed::Empty => CheckState::Closure(demand + 1),
             _ => CheckState::Rejected,
         },
-        Instruction::Conv { body } => begin_copy(snapshot, demand, body, true),
+        Instruction::Conv { body } => begin_copy(snapshot, demand, key.converse_at(body), true),
         Instruction::Call { definition } => {
             let Some(&body) = input.bodies.get(definition) else {
                 return CheckState::Rejected;
             };
-            begin_copy(snapshot, demand, body, false)
+            begin_copy(snapshot, demand, key.at(body), false)
         }
-        Instruction::Or { left, right }
-        | Instruction::And { left, right }
-        | Instruction::Seq { left, right } => {
-            let Some(left) = find_demand(&snapshot.demands, left) else {
+        Instruction::Seq { left, right } => {
+            let Some(left) = find_demand(&snapshot.demands, key.sequence_left(left)) else {
                 return CheckState::Rejected;
             };
-            let Some(right) = find_demand(&snapshot.demands, right) else {
+            CheckState::Join {
+                demand,
+                left,
+                right,
+                row: 0,
+                bucket: None,
+            }
+        }
+        Instruction::Or { left, right } | Instruction::And { left, right } => {
+            let Some(left) = find_demand(&snapshot.demands, key.at(left)) else {
+                return CheckState::Rejected;
+            };
+            let Some(right) = find_demand(&snapshot.demands, key.at(right)) else {
                 return CheckState::Rejected;
             };
             match instruction {
@@ -275,26 +406,26 @@ fn begin_closure(scope: Scope<'_>, snapshot: &TableClaim, demand: usize) -> Chec
                         row: 0,
                     }
                 }
-                Instruction::Seq { .. } => CheckState::Join {
-                    demand,
-                    left,
-                    right,
-                    row: 0,
-                    bucket: None,
-                },
                 _ => CheckState::Rejected,
             }
         }
     }
 }
 
-fn check_row(snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
+fn check_row(scope: Scope<'_>, snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
     let Some(entry) = snapshot.demands.get(demand) else {
         return CheckState::Closure(0);
     };
-    if index == 0 && demand > 0 {
-        if snapshot.demands[demand - 1].demand >= entry.demand {
+    if index == 0 {
+        if !valid_bound(scope.input, entry.demand.left)
+            || !valid_bound(scope.input, entry.demand.right)
+        {
             return CheckState::Rejected;
+        }
+        if demand > 0 {
+            if !key_less(snapshot.demands[demand - 1].demand, entry.demand) {
+                return CheckState::Rejected;
+            }
         }
     }
     let Some(row) = entry.rows.get(index) else {
@@ -303,7 +434,10 @@ fn check_row(snapshot: &TableClaim, demand: usize, index: usize) -> CheckState {
     let Some(fact) = snapshot.facts.get(row.fact) else {
         return CheckState::Rejected;
     };
-    if fact.demand != entry.demand || !equal(row.pair, fact.pair) {
+    if !key_equal(fact.demand, entry.demand) || !equal(row.pair, fact.pair) {
+        return CheckState::Rejected;
+    }
+    if !entry.demand.accepts(row.pair) {
         return CheckState::Rejected;
     }
     if index > 0 {
@@ -381,29 +515,35 @@ fn check_join(
     left: usize,
     right: usize,
     row: usize,
-    bucket: Option<usize>,
+    bucket: Option<(usize, usize)>,
 ) -> CheckState {
     let Some(&input) = snapshot.demands[left].rows.get(row) else {
         return CheckState::Closure(demand + 1);
     };
     let (from, middle) = input.pair;
-    let position = match bucket {
-        None => lower_bound(&snapshot.demands[right].rows, (middle, 0)),
-        Some(position) => position,
-    };
-    if let Some(candidate) = snapshot.demands[right].rows.get(position) {
-        if candidate.pair.0 == middle {
-            if !contains(&snapshot.demands[demand].rows, (from, candidate.pair.1)) {
+    let (source, position) = match bucket {
+        None => {
+            let key = snapshot.demands[demand]
+                .demand
+                .sequence_right(right, middle);
+            let Some(source) = find_demand(&snapshot.demands, key) else {
                 return CheckState::Rejected;
-            }
-            return CheckState::Join {
-                demand,
-                left,
-                right,
-                row,
-                bucket: Some(position + 1),
             };
+            (source, 0)
         }
+        Some(location) => location,
+    };
+    if let Some(candidate) = snapshot.demands[source].rows.get(position) {
+        if !contains(&snapshot.demands[demand].rows, (from, candidate.pair.1)) {
+            return CheckState::Rejected;
+        }
+        return CheckState::Join {
+            demand,
+            left,
+            right,
+            row,
+            bucket: Some((source, position + 1)),
+        };
     }
     CheckState::Join {
         demand,
@@ -425,7 +565,7 @@ pub(crate) fn check_step(scope: Scope<'_>, snapshot: &TableClaim, state: CheckSt
             Some(_) => CheckState::Rejected,
             None => CheckState::Row(0, 0),
         },
-        CheckState::Row(demand, row) => check_row(snapshot, demand, row),
+        CheckState::Row(demand, row) => check_row(scope, snapshot, demand, row),
         CheckState::Closure(demand) => begin_closure(scope, snapshot, demand),
         CheckState::Copy {
             demand,
