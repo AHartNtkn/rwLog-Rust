@@ -432,20 +432,45 @@ private theorem ReadersDelta.born {Table : Type} {readersOf : Table → Vec (Rea
       · exact ⟨receipt, rfl, rfl, cursorAt.trans change.1.symm, exactReader⟩
     · simp [selected, absent] at present
 
+def projectedSlot {Table Value : Type} (project : Consumer → Option Value)
+    (readersOf : Table → Vec (Reader Consumer)) (tables : List Table) (source cursor : Nat) : Option Value :=
+  (readerList readersOf tables source)[cursor]?.bind fun reader => project reader.route
+
 def forwardSlot {Table : Type} (readersOf : Table → Vec (Reader Consumer))
     (tables : List Table) (source cursor : Nat) : Option Usize :=
-  (readerList readersOf tables source)[cursor]?.bind fun reader =>
-    match reader.route with | .Forward target => some target | _ => none
+  projectedSlot (fun consumer => match consumer with | .Forward target => some target | _ => none)
+    readersOf tables source cursor
 
-/-- Any subscription whose new reader has a different route preserves the
-whole physical Forward target projection. -/
-theorem ReadersDelta.forward_slots {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+/-- A new projected slot is the exact successful native registration.
+Cursor state is irrelevant to the consumer projection. -/
+theorem ReadersDelta.projected_split {Table Value : Type} {readersOf : Table → Vec (Reader Consumer)}
     {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
-    (change : ReadersDelta readersOf before after outcome)
-    (other : ∀ receipt, outcome = .Ok receipt → ∀ target, receipt.consumer ≠ .Forward target)
+    (change : ReadersDelta readersOf before after outcome) (project : Consumer → Option Value)
+    {source cursor : Nat} {value : Value}
+    (present : projectedSlot project readersOf after source cursor = some value) :
+    projectedSlot project readersOf before source cursor = some value ∨
+    ∃ receipt, outcome = .Ok receipt ∧ source = receipt.source.val ∧ cursor = receipt.reader.val ∧
+      project receipt.consumer = some value := by
+  unfold projectedSlot at present ⊢
+  cases old : (readerList readersOf before source)[cursor]? with
+  | some prior =>
+    rw [change.kept old] at present
+    exact .inl present
+  | none =>
+    cases current : (readerList readersOf after source)[cursor]? with
+    | none => simp [current] at present
+    | some reader =>
+      rw [current, Option.bind_some] at present
+      obtain ⟨receipt, result, sourceAt, cursorAt, rfl⟩ := change.born old current
+      exact .inr ⟨receipt, result, sourceAt, cursorAt, present⟩
+
+theorem ReadersDelta.projected_slots {Table Value : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome) (project : Consumer → Option Value)
+    (other : ∀ receipt, outcome = .Ok receipt → project receipt.consumer = none)
     (source cursor : Nat) :
-    forwardSlot readersOf after source cursor = forwardSlot readersOf before source cursor := by
-  unfold forwardSlot
+    projectedSlot project readersOf after source cursor = projectedSlot project readersOf before source cursor := by
+  unfold projectedSlot
   cases old : (readerList readersOf before source)[cursor]? with
   | some prior => rw [change.kept old]
   | none =>
@@ -453,13 +478,22 @@ theorem ReadersDelta.forward_slots {Table : Type} {readersOf : Table → Vec (Re
     | none => rfl
     | some fresh =>
       obtain ⟨receipt, observed, _, _, rfl⟩ := change.born old added
-      dsimp only [Option.bind, initialReader]
-      cases route : receipt.consumer with
-      | Forward target => exact (other receipt observed target route).elim
-      | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ => rfl
+      exact other receipt observed
 
-/-- A new Forward target determines the exact successful receipt,
-including the original physical source and reader addresses. -/
+/-- A newly appended reader outside Forward keeps that projection fixed. -/
+theorem ReadersDelta.forward_slots {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome)
+    (other : ∀ receipt, outcome = .Ok receipt → ∀ target, receipt.consumer ≠ .Forward target)
+    (source cursor : Nat) :
+    forwardSlot readersOf after source cursor = forwardSlot readersOf before source cursor := by
+  apply change.projected_slots _ _ source cursor
+  intro receipt registered
+  cases route : receipt.consumer with
+  | Forward target => exact (other receipt registered target route).elim
+  | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ => rfl
+
+/-- A new Forward target determines the exact successful receipt. -/
 theorem ReadersDelta.forward_born {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
     {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
     (change : ReadersDelta readersOf before after outcome) {source cursor : Nat} {target : Usize}
@@ -467,28 +501,14 @@ theorem ReadersDelta.forward_born {Table : Type} {readersOf : Table → Vec (Rea
     (present : forwardSlot readersOf after source cursor = some target) :
     ∃ receipt, outcome = .Ok receipt ∧ source = receipt.source.val ∧ cursor = receipt.reader.val ∧
       receipt.consumer = .Forward target := by
-  unfold forwardSlot at absent present
-  cases old : (readerList readersOf before source)[cursor]? with
-  | some prior =>
-    rw [change.kept old] at present
-    rw [old] at absent
-    rw [absent] at present
-    cases present
-  | none =>
-    cases current : (readerList readersOf after source)[cursor]? with
-    | none => simp [current] at present
-    | some reader =>
-      have selected : (match reader.route with | .Forward owner => some owner | _ => none) =
-          some target := by simpa only [current, Option.bind_some] using present
-      obtain ⟨receipt, result, sourceAt, cursorAt, rfl⟩ := change.born old current
-      refine ⟨receipt, result, sourceAt, cursorAt, ?_⟩
-      dsimp only [initialReader] at selected
-      cases route : receipt.consumer with
-      | Forward actual =>
-        simp only [route, Option.some.injEq] at selected
-        exact congrArg Consumer.Forward selected
-      | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ =>
-        simp [route] at selected
+  rcases change.projected_split _ present with old | ⟨receipt, result, sourceAt, cursorAt, selected⟩
+  · change forwardSlot readersOf before source cursor = some target at old
+    rw [absent] at old
+    cases old
+  · refine ⟨receipt, result, sourceAt, cursorAt, ?_⟩
+    cases route : receipt.consumer with
+    | Forward actual => simpa [route] using selected
+    | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ => simp [route] at selected
 
 private theorem readerList_set {Table : Type} (readersOf : Table → Vec (Reader Consumer))
     {tables : List Table} {source : Nat} {before : Table} (stored : tables[source]? = some before)

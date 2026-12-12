@@ -400,6 +400,49 @@ theorem Readout.subscribe_readers (readout : Readout service pending first alloc
   exact receipt
 
 /-- The probe registers its reader before attempting a close notice.
+Even when the notice fails, a projection which ignores the Probe route
+keeps exactly its prior values. Old raw demands persist
+on both outcomes. -/
+theorem Readout.probe_projected_slots {Value : Type}
+    (project : delivery.Consumer → Option Value) (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (pristine : ∀ table, readout.initialized table → (readout.readersOf table).val = [])
+    (ignored : project (.Probe target) = none)
+    (called : readout.ProbeAt before after demand target outcome) :
+    (∀ source cursor,
+      RuntimeRegistry.projectedSlot project readout.readersOf (readout.tables after).val source cursor =
+        RuntimeRegistry.projectedSlot project readout.readersOf (readout.tables before).val source cursor) ∧
+    ((readout.tables before).val.map readout.demandOf) <+:
+      ((readout.tables after).val.map readout.demandOf) := by
+  let forwards := fun (tables : Vec readout.Table) (_ : readout.Index) (_ : Outstanding)
+      (_ : storage.Queue) (_ : U64) =>
+    (∀ source cursor, RuntimeRegistry.projectedSlot project readout.readersOf tables.val source cursor =
+      RuntimeRegistry.projectedSlot project readout.readersOf (readout.tables before).val source cursor) ∧
+    ((readout.tables before).val.map readout.demandOf) <+: tables.val.map readout.demandOf
+  have registered := readout.registry_call before demand (.Probe target) known
+  have readers := readout.registry_readers before demand (.Probe target) known pristine
+  have probes := RuntimeProducer.subscribe_probe_with_agenda_spec readout.copy readout.entry readout.ports
+    readout.directory storage.fifo readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
+    storage.fifoLaw readout.mapping demand target (readout.tables before) (readout.ids before)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before)
+    readout.portsLaw.closed forwards (WP.spec_mono (WP.spec_and registered readers) (by
+      rintro ⟨result, tables, directory, debt, queued, ticket⟩ ⟨⟨⟨registry, observed⟩, _⟩, delta, demands⟩
+      refine ⟨⟨registry, ?_⟩, delta.projected_slots project ?_, demands⟩
+      · cases result <;> exact observed
+      · intro receipt issued
+        subst result
+        have attached : SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
+            (readout.tables before).val tables.val demand (.Probe target) receipt := observed
+        rw [attached.route]
+        exact ignored))
+  unfold Readout.ProbeAt at called
+  rw [called, WP.spec_ok] at probes
+  obtain ⟨_, _, frame, _⟩ := probes.2
+  exact frame
+
+/-- The probe registers its reader before attempting a close notice.
 Even when the notice fails, any new reader has the Probe route and every
 Forward slot retains exactly its prior target. Old raw demands persist
 on both outcomes. -/
@@ -413,33 +456,10 @@ theorem Readout.probe_forward_slots (readout : Readout service pending first all
       RuntimeRegistry.forwardSlot readout.readersOf (readout.tables after).val source cursor =
         RuntimeRegistry.forwardSlot readout.readersOf (readout.tables before).val source cursor) ∧
     ((readout.tables before).val.map readout.demandOf) <+:
-      ((readout.tables after).val.map readout.demandOf) := by
-  let forwards := fun (tables : Vec readout.Table) (_ : readout.Index) (_ : Outstanding)
-      (_ : storage.Queue) (_ : U64) =>
-    (∀ source cursor, RuntimeRegistry.forwardSlot readout.readersOf tables.val source cursor =
-      RuntimeRegistry.forwardSlot readout.readersOf (readout.tables before).val source cursor) ∧
-    ((readout.tables before).val.map readout.demandOf) <+: tables.val.map readout.demandOf
-  have registered := readout.registry_call before demand (.Probe target) known
-  have readers := readout.registry_readers before demand (.Probe target) known pristine
-  have probes := RuntimeProducer.subscribe_probe_with_agenda_spec readout.copy readout.entry readout.ports
-    readout.directory storage.fifo readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
-    storage.fifoLaw readout.mapping demand target (readout.tables before) (readout.ids before)
-    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before)
-    readout.portsLaw.closed forwards (WP.spec_mono (WP.spec_and registered readers) (by
-      rintro ⟨result, tables, directory, debt, queued, ticket⟩ ⟨⟨⟨registry, observed⟩, _⟩, delta, demands⟩
-      refine ⟨⟨registry, ?_⟩, delta.forward_slots ?_, demands⟩
-      · cases result <;> exact observed
-      · intro receipt issued other
-        subst result
-        have attached : SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
-            (readout.tables before).val tables.val demand (.Probe target) receipt := observed
-        rw [attached.route]
-        intro impossible
-        cases impossible))
-  unfold Readout.ProbeAt at called
-  rw [called, WP.spec_ok] at probes
-  obtain ⟨_, _, frame, _⟩ := probes.2
-  exact frame
+      ((readout.tables after).val.map readout.demandOf) :=
+  readout.probe_projected_slots
+    (fun consumer => match consumer with | .Forward target => some target | _ => none)
+    known pristine rfl called
 
 private theorem Readout.subscribe_effects (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {consumer : delivery.Consumer}

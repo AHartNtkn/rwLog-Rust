@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeOpenCalls
+import RwLogVerified.RuntimeScopedRegistry
 
 /-! Track the provenance of immutable Forward reader slots across the
 native activation callbacks and the query pump. -/
@@ -84,60 +85,134 @@ def forwardTarget (consumer : Option delivery.Consumer) : Option Usize :=
 def route (state : S) (source reader : Usize) : Option Usize :=
   RuntimeRegistry.forwardSlot root.subscription.readersOf (root.subscription.tables state).val source.val reader.val
 
+inductive ReaderTag where
+  | forward
+  | scoped (operation : rwlog_answers.assemble.PortMap)
+
+def projectConsumer : delivery.Consumer → Option (Usize × ReaderTag)
+  | .Forward target => some (target, .forward)
+  | .Transport target left right => some (target, .scoped (.Transport left right))
+  | .Hide target count => some (target, .scoped (.Hide count))
+  | .JoinLeft _ | .JoinRight _ | .Probe _ => none
+
+def trackedSlot (state : S) (source reader : Usize) : Option (Usize × ReaderTag) :=
+  RuntimeRegistry.projectedSlot projectConsumer root.subscription.readersOf
+    (root.subscription.tables state).val source.val reader.val
+
+def CertifiedRoute (plan : DecodedPlan) (M : Interp) (identify : Usize → GTerm)
+    (tag : ReaderTag) (source owner : Demand) : Prop :=
+  match tag with
+  | .forward => ChoiceAt plan M source owner
+  | .scoped operation => RuntimeScopedRegistry.RouteAt plan M identify source owner operation
+
+private theorem CertifiedRoute.extend {before after : DecodedPlan} {M : Interp}
+    {identify : Usize → GTerm} {tag : ReaderTag} {source owner : Demand}
+    (certified : CertifiedRoute before M identify tag source owner)
+    (kept : before.nodes.toList <+: after.nodes.toList) : CertifiedRoute after M identify tag source owner := by
+  cases tag with
+  | forward => exact ChoiceAt.extend certified kept
+  | «scoped» operation => exact RuntimeScopedRegistry.RouteAt.extend certified kept
+
 def Supported (plan : DecodedPlan) (M : Interp) (state : S) : Prop :=
   ∀ source reader target, route root state source reader = some target →
     ∃ src dst, demand root state source = some src ∧ demand root state target = some dst ∧ ChoiceAt plan M src dst
 
+def SupportedFor (plan : DecodedPlan) (M : Interp) (identify : Usize → GTerm)
+    (includes : ReaderTag → Prop) (state : S) : Prop :=
+  ∀ source reader target tag, trackedSlot root state source reader = some (target, tag) →
+    includes tag → ∃ src dst, demand root state source = some src ∧ demand root state target = some dst ∧
+      CertifiedRoute plan M identify tag src dst
+
+abbrev SupportedRoutes (plan : DecodedPlan) (M : Interp) (identify : Usize → GTerm) (state : S) : Prop :=
+  SupportedFor root plan M identify (fun _ => True) state
+
+private theorem tracks_forward (state : S) (source reader target : Usize) :
+    route root state source reader = some target ↔ trackedSlot root state source reader = some (target, .forward) := by
+  unfold route trackedSlot RuntimeRegistry.forwardSlot RuntimeRegistry.projectedSlot
+  cases cell : (RuntimeRegistry.readerList root.subscription.readersOf
+      (root.subscription.tables state).val source.val)[reader.val]? with
+  | none => simp
+  | some found => cases hr : found.route <;> simp [hr, projectConsumer]
+
+theorem SupportedRoutes.forward {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm} {state : S}
+    (supported : SupportedRoutes root plan M identify state) : Supported root plan M state := by
+  intro source reader target found
+  exact supported source reader target .forward ((tracks_forward root state source reader target).mp found) trivial
+
+theorem SupportedRoutes.installed {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm} {state : S}
+    (supported : SupportedRoutes root plan M identify state) {source cursor target : Usize}
+    {operation : rwlog_answers.assemble.PortMap}
+    (found : ((RuntimeRegistry.readerList root.subscription.readersOf
+      (root.subscription.tables state).val source.val)[cursor.val]?).map delivery.Reader.route =
+        some (RuntimePublication.scopedConsumer target operation)) :
+    RuntimeScopedRegistry.InstalledAt root.subscription.demandOf root.subscription.readersOf
+      (root.subscription.tables state).val plan M identify source cursor target operation := by
+  have projected : trackedSlot root state source cursor = some (target, .scoped operation) := by
+    unfold trackedSlot RuntimeRegistry.projectedSlot
+    cases cell : (RuntimeRegistry.readerList root.subscription.readersOf
+      (root.subscription.tables state).val source.val)[cursor.val]? with
+    | none => simp [cell] at found
+    | some reader =>
+      have exactRoute : reader.route = RuntimePublication.scopedConsumer target operation := by
+        simpa [cell] using found
+      rw [Option.bind_some, exactRoute]
+      cases operation <;> rfl
+  obtain ⟨child, owner, childAt, ownerAt, checked⟩ := supported source cursor target (.scoped operation) projected trivial
+  exact ⟨child, owner, childAt, ownerAt, found, checked⟩
+
 def KeepsDemands (before after : S) : Prop :=
   ∀ slot key, demand root before slot = some key → demand root after slot = some key
 
-/-- A Forward reader already existed or the callback identifies its
-origin and both table demands. The demands of prior slots stay fixed. -/
-structure Delta (before after : S) (born : Demand → Demand → Prop) : Prop where
+/-- A tracked reader already existed or the callback identifies its
+origin and both table demands. Prior demand addresses stay fixed. -/
+structure Delta (before after : S) (born : ReaderTag → Demand → Demand → Prop) : Prop where
   keeps : KeepsDemands root before after
-  origin : ∀ source reader target, route root after source reader = some target →
-    route root before source reader = some target ∨
-      ∃ src dst, demand root after source = some src ∧ demand root after target = some dst ∧ born src dst
+  origin : ∀ source reader target tag, trackedSlot root after source reader = some (target, tag) →
+    trackedSlot root before source reader = some (target, tag) ∨
+      ∃ src dst, demand root after source = some src ∧ demand root after target = some dst ∧ born tag src dst
 
-abbrev Unchanged (before after : S) : Prop := Delta root before after (fun _ _ => False)
+abbrev Unchanged (before after : S) : Prop := Delta root before after (fun _ _ _ => False)
 
-theorem Delta.refl (state : S) (born : Demand → Demand → Prop) : Delta root state state born :=
-  ⟨fun _ _ named => named, fun _ _ _ routeAt => .inl routeAt⟩
+theorem Delta.refl (state : S) (born : ReaderTag → Demand → Demand → Prop) : Delta root state state born :=
+  ⟨fun _ _ named => named, fun _ _ _ _ routeAt => .inl routeAt⟩
 
-theorem Delta.trans {a b c : S} {born : Demand → Demand → Prop}
+theorem Delta.trans {a b c : S} {born : ReaderTag → Demand → Demand → Prop}
     (early : Delta root a b born) (late : Delta root b c born) : Delta root a c born := by
   refine ⟨fun slot key kept => late.keeps slot key (early.keeps slot key kept), ?_⟩
-  intro source reader target routeAt
-  rcases late.origin source reader target routeAt with prior | added
-  · rcases early.origin source reader target prior with original | ⟨src, dst, sourceAt, targetAt, bornAt⟩
+  intro source reader target tag routeAt
+  rcases late.origin source reader target tag routeAt with prior | added
+  · rcases early.origin source reader target tag prior with original | ⟨src, dst, sourceAt, targetAt, bornAt⟩
     · exact .inl original
     · exact .inr ⟨src, dst, late.keeps _ _ sourceAt, late.keeps _ _ targetAt, bornAt⟩
   · exact .inr added
 
-theorem Delta.mono {before after : S} {born other : Demand → Demand → Prop}
-    (delta : Delta root before after born) (includeBirth : ∀ src dst, born src dst → other src dst) :
+theorem Delta.mono {before after : S} {born other : ReaderTag → Demand → Demand → Prop}
+    (delta : Delta root before after born) (includeBirth : ∀ tag src dst, born tag src dst → other tag src dst) :
     Delta root before after other := by
   refine ⟨delta.keeps, ?_⟩
-  intro source reader target routeAt
-  rcases delta.origin source reader target routeAt with kept | ⟨src, dst, sourceAt, targetAt, bornAt⟩
+  intro source reader target tag routeAt
+  rcases delta.origin source reader target tag routeAt with kept | ⟨src, dst, sourceAt, targetAt, bornAt⟩
   · exact .inl kept
-  · exact .inr ⟨src, dst, sourceAt, targetAt, includeBirth src dst bornAt⟩
+  · exact .inr ⟨src, dst, sourceAt, targetAt, includeBirth tag src dst bornAt⟩
 
-theorem Supported.step {plan : DecodedPlan} {M : Interp} {before after : S}
-    (supported : Supported root plan M before) (delta : Delta root before after (ChoiceAt plan M)) :
-    Supported root plan M after := by
-  intro source reader target routeAt
-  rcases delta.origin source reader target routeAt with kept | born
-  · obtain ⟨src, dst, sourceAt, targetAt, choice⟩ := supported source reader target kept
-    exact ⟨src, dst, delta.keeps _ _ sourceAt, delta.keeps _ _ targetAt, choice⟩
+theorem SupportedFor.step {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    {includes : ReaderTag → Prop} {before after : S}
+    (supported : SupportedFor root plan M identify includes before)
+    (delta : Delta root before after (CertifiedRoute plan M identify)) :
+    SupportedFor root plan M identify includes after := by
+  intro source reader target tag routeAt included
+  rcases delta.origin source reader target tag routeAt with kept | born
+  · obtain ⟨src, dst, sourceAt, targetAt, checked⟩ := supported source reader target tag kept included
+    exact ⟨src, dst, delta.keeps _ _ sourceAt, delta.keeps _ _ targetAt, checked⟩
   · exact born
 
-theorem Supported.extend {before after : DecodedPlan} {M : Interp} {state : S}
-    (supported : Supported root before M state) (kept : before.nodes.toList <+: after.nodes.toList) :
-    Supported root after M state := by
-  intro source reader target routeAt
-  obtain ⟨src, dst, sourceAt, targetAt, choice⟩ := supported source reader target routeAt
-  exact ⟨src, dst, sourceAt, targetAt, choice.extend kept⟩
+theorem SupportedFor.extend {before after : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    {includes : ReaderTag → Prop} {state : S}
+    (supported : SupportedFor root before M identify includes state) (kept : before.nodes.toList <+: after.nodes.toList) :
+    SupportedFor root after M identify includes state := by
+  intro source reader target tag routeAt included
+  obtain ⟨src, dst, sourceAt, targetAt, checked⟩ := supported source reader target tag routeAt included
+  exact ⟨src, dst, sourceAt, targetAt, checked.extend kept⟩
 
 variable (activation : RuntimeActivationDispatch.Readout service pending first allocated rows storage
   (RuntimeActivationDispatch.RegistryPort.ofNative root.subscription root.watchError))
@@ -171,33 +246,21 @@ private theorem ActivationWrites.subscription (writes : ActivationWrites root ac
     {result : core.result.Result registry.Registration Error}
     (called : (Ports).subscribed before after key consumer result) :
     KeepsDemands root before after ∧
-      ∀ source reader target, route root after source reader = some target →
-        route root before source reader = some target ∨
-          consumer = .Forward target ∧ demand root after source = some key := by
+      ∀ source reader target tag, trackedSlot root after source reader = some (target, tag) →
+        trackedSlot root before source reader = some (target, tag) ∨
+          projectConsumer consumer = some (target, tag) ∧ demand root after source = some key := by
   rcases called with ⟨rfl, _, _⟩ | ⟨fields, outcome, registered, rfl⟩
-  · exact ⟨fun _ _ named => named, fun _ _ _ found => .inl found⟩
+  · exact ⟨fun _ _ named => named, fun _ _ _ _ found => .inl found⟩
   · let native := root.subscription
     obtain ⟨delta, keeps⟩ := native.subscribe_readers fields.known writes.pristine registered
     refine ⟨demands_kept root keeps, ?_⟩
-    intro source reader target found
-    cases previous : route root before source reader with
-    | some original =>
-      have still : route root after source reader = some original := by
-        change RuntimeRegistry.forwardSlot native.readersOf (native.tables before).val
-          source.val reader.val = some original at previous
-        change RuntimeRegistry.forwardSlot native.readersOf (native.tables after).val
-          source.val reader.val = some original
-        unfold RuntimeRegistry.forwardSlot at previous ⊢
-        cases cell : (RuntimeRegistry.readerList native.readersOf (native.tables before).val source.val)[reader.val]? with
-        | none => simp [cell] at previous
-        | some row => rw [delta.kept cell, ← cell]; exact previous
-      exact .inl (still.symm.trans found)
-    | none =>
-      obtain ⟨receipt, rfl, address, _, forward⟩ := delta.forward_born previous found
-      have selected := (native.subscribe_steps fields.known fields.first fields.rows registered).2.2
+    intro source cursor target tag found
+    rcases delta.projected_split projectConsumer found with prior | ⟨receipt, rfl, address, _, projected⟩
+    · exact .inl prior
+    · have selected := (native.subscribe_steps fields.known fields.first fields.rows registered).2.2
       have same : source = receipt.source := UScalar.eq_of_val_eq address
       obtain ⟨entry, stored, named, _, _⟩ := selected.selected
-      refine .inr ⟨selected.route.symm.trans forward, ?_⟩
+      refine .inr ⟨by simpa only [selected.route] using projected, ?_⟩
       change ((native.tables after).val[source.val]?).map native.demandOf = some key
       rw [same, stored, Option.map_some, named]
 
@@ -206,8 +269,9 @@ private theorem ActivationWrites.probe (writes : ActivationWrites root activatio
     (called : (Ports).probed before after key target result) : Unchanged root before after := by
   rcases called with ⟨rfl, _, _⟩ | ⟨fields, outcome, registered, rfl⟩
   · exact Delta.refl root _ _
-  · obtain ⟨routes, keeps⟩ := root.subscription.probe_forward_slots fields.known writes.pristine registered
-    exact ⟨demands_kept root keeps, fun source reader _ found => .inl
+  · obtain ⟨routes, keeps⟩ := root.subscription.probe_projected_slots projectConsumer fields.known
+      writes.pristine rfl registered
+    exact ⟨demands_kept root keeps, fun source reader _ _ found => .inl
       ((routes source.val reader.val).symm.trans found)⟩
 
 private theorem ActivationWrites.install (writes : ActivationWrites root activation)
@@ -222,11 +286,11 @@ private theorem ActivationWrites.install (writes : ActivationWrites root activat
       AdmittedFrame storage first allocated rows start after ∧
       RuntimeActivation.WhenOk outcome (fun installed =>
         RuntimeActivation.InstalledAt activation.effects start target owner.key event installed after) ∧
-      Delta root start after (ChoiceAt plan M) ⦄ := by
+      Delta root start after (CertifiedRoute plan M identify) ⦄ := by
   let evidence := fun a b => demand root a target = some owner →
-    demand root b target = some owner ∧ Delta root a b (ChoiceAt plan M)
+    demand root b target = some owner ∧ Delta root a b (CertifiedRoute plan M identify)
   have unchanged {a b} (frame : Unchanged root a b) : evidence a b :=
-    fun old => ⟨frame.keeps _ _ old, frame.mono root (fun _ _ impossible => impossible.elim)⟩
+    fun old => ⟨frame.keeps _ _ old, frame.mono root (fun _ _ _ impossible => impossible.elim)⟩
   have refl (state) : evidence state state := fun named => ⟨named, Delta.refl root _ _⟩
   have trans {a b c} (first : evidence a b) (last : evidence b c) : evidence a c := by
     intro named
@@ -255,26 +319,36 @@ private theorem ActivationWrites.install (writes : ActivationWrites root activat
       rintro ⟨result, after⟩ ⟨call, accounted, eventAt⟩
       obtain ⟨kept, readers⟩ := writes.subscription root activation call
       refine ⟨⟨accounted, fun ownerBefore => ⟨kept _ _ ownerBefore, kept, ?_⟩⟩, eventAt⟩
-      intro source cursor into routeAt
-      rcases readers source cursor into routeAt with old | ⟨consumer, sourceAt⟩
+      intro source cursor into tag routeAt
+      rcases readers source cursor into tag routeAt with old | ⟨observed, sourceAt⟩
       · exact .inl old
-      · cases edgeRoute : edge.route with
+      · have physical : (target, match edge.route with
+            | .Forward => ReaderTag.forward
+            | .Transport left right => .scoped (.Transport left right)
+            | .Hide count => .scoped (.Hide count)) = (into, tag) := by
+          cases route : edge.route <;>
+            simpa [RuntimeActivationDispatch.consumerFor, route, projectConsumer] using observed
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj physical
+        refine .inr ⟨edge.demand, owner, sourceAt, kept _ _ ownerBefore, ?_⟩
+        cases native : edge.route with
         | Forward =>
-          have sameTarget : target = into := by
-            simpa only [RuntimeActivationDispatch.consumerFor, edgeRoute, delivery.Consumer.Forward.injEq] using consumer
-          subst into
-          exact .inr ⟨edge.demand, owner, sourceAt, kept _ _ ownerBefore,
-            ChoiceAt.of_subscription selected part edgeRoute backed⟩
-        | Transport _ _ | Hide _ =>
-          simp [RuntimeActivationDispatch.consumerFor, edgeRoute] at consumer
+          simpa [native, CertifiedRoute] using ChoiceAt.of_subscription selected part native backed
+        | Transport left right =>
+          simpa [native, CertifiedRoute] using
+            RuntimeScopedRegistry.RouteAt.of_subscription (route := .Transport left right)
+              selected part (by simp [RuntimeScopedRegistry.portMap, native]) backed
+        | Hide count =>
+          simpa [native, CertifiedRoute] using
+            RuntimeScopedRegistry.RouteAt.of_subscription (route := .Hide count)
+              selected part (by simp [RuntimeScopedRegistry.portMap, native]) backed
     · intro before source left
       apply WP.spec_mono (WP.spec_and (activation.joinInput before target source left)
         (laws.joinInput before target source left))
       rintro ⟨result, after⟩ ⟨call, accounted, installed⟩
       obtain ⟨kept, readers⟩ := writes.subscription root activation call
       refine ⟨⟨accounted, unchanged ⟨kept, ?_⟩⟩, installed⟩
-      intro producer cursor into routeAt
-      rcases readers producer cursor into routeAt with old | ⟨bad, _⟩
+      intro producer cursor into tag routeAt
+      rcases readers producer cursor into tag routeAt with old | ⟨bad, _⟩
       · exact .inl old
       · cases left <;> cases bad
   have precise := RuntimeActivation.install_framed_for_spec activation.host.ActivationSinkInst activation.effects
@@ -283,8 +357,8 @@ private theorem ActivationWrites.install (writes : ActivationWrites root activat
     start target owner.key event physical
   exact WP.spec_mono precise fun _ found => ⟨found.1.1, found.2, (found.1.2 ownerAt).2⟩
 
-/-- Every Forward slot first written during a native activation is
-supported by the selected choice, including an activation that returns
+/-- Every tracked slot first written during a native activation is
+supported by its selected instruction, including an activation that returns
 an error after its first subscriber was installed. -/
 theorem ActivationWrites.dispatch (writes : ActivationWrites root activation)
     {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
@@ -299,7 +373,7 @@ theorem ActivationWrites.dispatch (writes : ActivationWrites root activation)
     (called : service.dispatched before (match resolved with
       | none => .Activate target
       | some instruction => .ResumeActivation target instruction) result after) :
-    Delta root before after (ChoiceAt plan M) := by
+    Delta root before after (CertifiedRoute plan M identify) := by
   have invoked : ∃ observed,
       rwlog_graph.activation.service_activation activation.host before target resolved = .ok (observed, after) := by
     cases resolved with
@@ -310,9 +384,9 @@ theorem ActivationWrites.dispatch (writes : ActivationWrites root activation)
       obtain ⟨observed, native, _⟩ := activation.dispatched before target (some instruction) result after called
       exact ⟨observed, native⟩
   obtain ⟨_, native⟩ := invoked
-  let extra := fun a b => Delta root a b (ChoiceAt plan M)
+  let extra := fun a b => Delta root a b (CertifiedRoute plan M identify)
   have unchanged {a b} (same : Unchanged root a b) : extra a b :=
-    same.mono root (fun _ _ impossible => impossible.elim)
+    same.mono root (fun _ _ _ impossible => impossible.elim)
   have traced := activation.service_framed_spec extra (fun state => Delta.refl root state _)
     (fun early late => Delta.trans root early late) before target resolved
     (fun owner event read selection => by
@@ -336,8 +410,8 @@ variable {pump : queue.Pump S (RuntimeConsume.Work Job NativeAnswer (reduction.R
 
 variable (readout : RuntimeAdvance.PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
 
-/-- Only activation installs Forward readers. Other callbacks can move
-reader cursors and install probe readers while keeping Forward origins. -/
+/-- Only activation installs Forward, Transport, and Hide readers.
+Other callbacks preserve those routes while stepping their cursors. -/
 structure PumpWrites : Prop where
   offer : ∀ state updated next, Unchanged readout.rootDispatch state (readout.offer.install state updated next)
   activation : ActivationWrites readout.rootDispatch readout.activation
@@ -350,57 +424,107 @@ structure PumpWrites : Prop where
   fail : ∀ before error effect after, pump.fail before error = .ok (effect, after) →
     Unchanged readout.rootDispatch before after
 
+def Selection {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    (before : S) : Prop :=
+  ∀ running target (resolved : Option Usize),
+    pump.offer before = .ok (.Ready (match resolved with
+      | none => .Activate target
+      | some instruction => .ResumeActivation target instruction), running) →
+    ∀ owner event, readout.activation.demandOf running target = some owner →
+      readout.activation.selected running owner resolved (.Install event) →
+      demand readout.rootDispatch running target = some owner ∧
+      (∃ pattern valid, RuntimeActivation.ActivationAt plan M pattern identify valid
+        (resolved.getD owner.instruction) owner.key (.Ok event)) ∧
+      (∀ effective, resolved = some effective →
+        Nonempty (RuntimeOpenCalls.ResumeAt plan M owner.instruction effective))
+
+private theorem SupportedFor.stable {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    {includes : ReaderTag → Prop} {a b : S}
+    (supported : SupportedFor readout.rootDispatch plan M identify includes a)
+    (same : Unchanged readout.rootDispatch a b) :
+    SupportedFor readout.rootDispatch plan M identify includes b :=
+  supported.step _ (same.mono _ (fun _ _ _ impossible => impossible.elim))
+
+private theorem PumpWrites.running_for (writes : PumpWrites readout)
+    {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm} {includes : ReaderTag → Prop}
+    {before running : S} {work : RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key}
+    (offered : pump.offer before = .ok (.Ready work, running))
+    (supported : SupportedFor readout.rootDispatch plan M identify includes before) :
+    SupportedFor readout.rootDispatch plan M identify includes running := by
+  obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
+  rw [installed]
+  exact supported.stable readout (writes.offer before updated next)
+
+theorem PumpWrites.running_routes (writes : PumpWrites readout)
+    {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm} {before running : S}
+    {work : RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key}
+    (offered : pump.offer before = .ok (.Ready work, running))
+    (supported : SupportedRoutes readout.rootDispatch plan M identify before) :
+    SupportedRoutes readout.rootDispatch plan M identify running :=
+  writes.running_for readout offered supported
+
+private theorem PumpWrites.preserve_for (writes : PumpWrites readout)
+    {before after : S} {plan later : DecodedPlan} {M : Interp} {identify : Usize → GTerm} {includes : ReaderTag → Prop}
+    (step : RuntimeAdvance.NativeStep pump service invalid (fun state => failed state ∨ closed state)
+      pending rows before after)
+    (supported : SupportedFor readout.rootDispatch plan M identify includes before)
+    (keptTape : plan.nodes.toList <+: later.nodes.toList)
+    (selected : Selection readout (plan := plan) (M := M) (identify := identify) before) :
+    SupportedFor readout.rootDispatch later M identify includes after := by
+  obtain ⟨_, head, running, result, serviced, _, offered, _, ran, returned, _, _⟩ := step
+  let root := readout.rootDispatch
+  have active := writes.running_for readout offered supported
+  have dispatch {sent : S} {reply : core.result.Result Effect Error}
+      (called : service.dispatched running head.work reply sent) : SupportedFor root plan M identify includes sent := by
+    cases work : head.work with
+    | Activate target =>
+      exact active.step root (writes.activation.dispatch root readout.activation none
+        (selected running target none (work ▸ offered)) (work ▸ called))
+    | ResumeActivation target instruction =>
+      exact active.step root (writes.activation.dispatch root readout.activation (some instruction)
+        (selected running target (some instruction) (by simpa only [work] using offered))
+        (by simpa only [work] using called))
+    | _ =>
+      exact active.stable readout (writes.dispatch _ _ _ _ (by simp [work]) called)
+  have servicedSupport : SupportedFor root plan M identify includes serviced := by
+    cases ran with
+    | dispatchFailed called | unowned _ called | missingOwner _ called _ | underflow _ called _ _ =>
+      exact dispatch called
+    | retired _ called _ _ installed _ checked =>
+      exact ((dispatch called).stable readout (writes.retire _ _ _ _ installed)).stable readout
+        (writes.close _ _ _ _ checked)
+  apply SupportedFor.extend root (before := plan) (kept := keptTape)
+  cases result with
+  | Ok _ => exact returned ▸ servicedSupport
+  | Err error =>
+    obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
+    exact servicedSupport.stable readout (writes.fail serviced error effect after latched)
+
+theorem PumpWrites.preserve_routes (writes : PumpWrites readout)
+    {before after : S} {plan later : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    (step : RuntimeAdvance.NativeStep pump service invalid (fun state => failed state ∨ closed state)
+      pending rows before after)
+    (supported : SupportedRoutes readout.rootDispatch plan M identify before)
+    (keptTape : plan.nodes.toList <+: later.nodes.toList)
+    (selected : Selection readout (plan := plan) (M := M) (identify := identify) before) :
+    SupportedRoutes readout.rootDispatch later M identify after :=
+  writes.preserve_for readout step supported keptTape selected
+
 theorem PumpWrites.preserve (writes : PumpWrites readout)
     {before after : S} {plan later : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
     (step : RuntimeAdvance.NativeStep pump service invalid (fun state => failed state ∨ closed state)
       pending rows before after)
     (supported : Supported readout.rootDispatch plan M before)
     (keptTape : plan.nodes.toList <+: later.nodes.toList)
-    (selected : ∀ running target (resolved : Option Usize),
-      pump.offer before = .ok (.Ready (match resolved with
-        | none => .Activate target
-        | some instruction => .ResumeActivation target instruction), running) →
-      ∀ owner event, readout.activation.demandOf running target = some owner →
-        readout.activation.selected running owner resolved (.Install event) →
-        demand readout.rootDispatch running target = some owner ∧
-        (∃ pattern valid, RuntimeActivation.ActivationAt plan M pattern identify valid
-          (resolved.getD owner.instruction) owner.key (.Ok event)) ∧
-        (∀ effective, resolved = some effective →
-          Nonempty (RuntimeOpenCalls.ResumeAt plan M owner.instruction effective))) :
+    (selected : Selection readout (plan := plan) (M := M) (identify := identify) before) :
     Supported readout.rootDispatch later M after := by
-  obtain ⟨_, head, running, result, serviced, _, offered, _, ran, returned, _, _⟩ := step
-  let root := readout.rootDispatch
-  have stable {a b} (supported : Supported root plan M a) (same : Unchanged root a b) :
-      Supported root plan M b :=
-    Supported.step root supported (same.mono root (fun _ _ impossible => impossible.elim))
-  have active : Supported root plan M running := by
-    obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
-    rw [installed]
-    exact stable supported (writes.offer before updated next)
-  have dispatch {sent : S} {reply : core.result.Result Effect Error}
-      (called : service.dispatched running head.work reply sent) : Supported root plan M sent := by
-    cases work : head.work with
-    | Activate target =>
-      exact Supported.step root active (writes.activation.dispatch root readout.activation none
-        (selected running target none (work ▸ offered)) (work ▸ called))
-    | ResumeActivation target instruction =>
-      exact Supported.step root active (writes.activation.dispatch root readout.activation (some instruction)
-        (selected running target (some instruction) (by simpa only [work] using offered))
-        (by simpa only [work] using called))
-    | _ =>
-      exact stable active (writes.dispatch _ _ _ _ (by simp [work]) called)
-  have servicedSupport : Supported root plan M serviced := by
-    cases ran with
-    | dispatchFailed called | unowned _ called | missingOwner _ called _ | underflow _ called _ _ =>
-      exact dispatch called
-    | retired _ called _ _ installed _ checked =>
-      exact stable (stable (dispatch called) (writes.retire _ _ _ _ installed)) (writes.close _ _ _ _ checked)
-  apply Supported.extend root (before := plan) (kept := keptTape)
-  cases result with
-  | Ok _ => exact returned ▸ servicedSupport
-  | Err error =>
-    obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
-    exact stable servicedSupport (writes.fail serviced error effect after latched)
+  have prior : SupportedFor readout.rootDispatch plan M identify (· = .forward) before := by
+    intro source reader target tag found included
+    subst tag
+    exact supported source reader target ((tracks_forward _ _ _ _ _).mpr found)
+  have current := writes.preserve_for readout step prior keptTape selected
+  intro source reader target found
+  exact current source reader target .forward ((tracks_forward _ _ _ _ _).mp found) rfl
 
 end Pump
 

@@ -1143,6 +1143,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePairRegistry.PumpWrites.preserve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePairRegistry.PumpWrites.preserve
 
+/-- info: 'RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve_routes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve_routes
+
+/-- info: 'RwLogVerified.RuntimeScopedRegistry.InstalledAt.consume_kernel' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeScopedRegistry.InstalledAt.consume_kernel
+
 /-- info: 'RwLogVerified.RuntimePublicationTrace.step_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationTrace.step_publications
 

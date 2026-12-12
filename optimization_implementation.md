@@ -404,14 +404,13 @@ inside consume, close-reader, and component work. The native decision
 supplies the selected probe and the ticket's original allocation
 frontier. The report derives the split behind that ticket from the
 extracted initial cut builder, using the recorded probe index and the
-original instruction prefix. The report also carries Forward reader
-origins through each credit. Native choice
-subscriptions establish the origins from the actual preparation and
-registration results, including a registration that survives failure
-of a later callback. An ordinary subscription appends exactly the
-reader in its successful receipt. A probe preserves all Forward slots,
-even if its close notice fails. Forwarding uses the resulting reader
-origin and the retained row it selects. Before copying, Rust checks
+original instruction prefix. A shared invariant carries Forward,
+Transport, and Hide reader origins through each credit. Native
+subscriptions establish those origins from the actual preparation and
+registration results, including a registration that survives a later
+callback failure. A probe preserves the installed reader routes even if
+its close notice fails. Forwarding and scoped delivery use the retained
+row selected by the actual reader. Before copying, Rust checks
 the physical root and compares the source demand against the retained
 instruction in the current completion cursor and the root's ground key.
 The extracted check verifies that equality and address lookup in Lean.
@@ -436,6 +435,13 @@ rejected key check starts a separate join of the exact ready candidate
 with the native ground restriction. Its source derivation is carried from
 the earlier solver result, and its key evidence comes from the width-zero
 restriction operand.
+Transport and Hide use the same captured row and scope map during every
+solver continuation. The proof derives each mapped result from the
+decoded call or hide that installed the reader, including when activation
+resumed at a compiled instruction. Hide inherits the shifted source key.
+A call derives its source result before the destination key check, so
+restriction can use that derivation even when the candidate needs a new
+key match.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
@@ -448,6 +454,7 @@ cursor proof uses the physical tape and cursor frames, the compiler's
 original source and port descriptions, and the native capacity
 bound. The report also takes provenance for installed inputs and resumes
 present on entry. It reads the native job's captured draft and operand
-handles. The proof still needs to derive those assembly readouts through
-preparation and selection, establish semantic support for transport,
-hiding, and reduction candidates, and derive source coverage at root seal.
+handles and uses physical row ordering and key-policy readouts. The proof
+still needs to derive assembly readouts through preparation and
+selection, carry the accepted candidate's support through reduction, and
+derive source coverage at root seal.
