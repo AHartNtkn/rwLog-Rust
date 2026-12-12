@@ -74,7 +74,7 @@ private theorem source_term_matcher (node : Node) (record : TermRecord) :
     source_term_record_matches node record ⦃ accepted => accepted = true ↔ record = termRecord node ⦄ := by
   obtain ⟨tag, first, second⟩ := record
   cases node <;>
-    simp [source_term_record_matches, termRecord] <;> repeat' split <;> simp_all [WP.spec_ok]
+    simp [source_term_record_matches, termRecord, source.VARIABLE, source.SYMBOL, source.APPLICATION] <;> repeat' split <;> simp_all [WP.spec_ok]
 
 private theorem source_term_record_loop (nodes : Slice Node) (records : Slice TermRecord)
     (lengths : records.val.length ≤ nodes.val.length) (initial : Usize) (inside : initial.val ≤ records.val.length) :
@@ -250,6 +250,7 @@ private theorem termLoopStep (bytesAt : NameBytesAt view reader)
   | some pending =>
     obtain ⟨input, position, rest⟩ := pending
     simp only [source.shape_term_loop.body, source.Pending.position, source.Pending.input,
+      source.VARIABLE, source.SYMBOL, source.APPLICATION,
       source.Pending.next, getOptional, Std.bind_ok] at returned
     have popDecreases : pendingWeight rest < pendingWeight (some (.mk input position rest)) := by
       rw [pendingWeight]

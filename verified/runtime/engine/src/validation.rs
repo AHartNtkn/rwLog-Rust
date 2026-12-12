@@ -3,21 +3,26 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-use rwlog_certificate::gate::validate_structure as check_structure;
+use rwlog_certificate::gate::{
+    check_structure, CheckedStructure, PendingStartup, Query as Protected, SortStartupError,
+};
 use rwlog_graph::source_structure::{DefinitionNames, StructureError};
 #[cfg(test)]
+use rwlog_graph::SymbolId;
+#[cfg(test)]
 use rwlog_graph::{Arena, Plan};
-use rwlog_graph::{Expr, SourceProgram, SymbolId};
+use rwlog_graph::{Expr, SourceProgram};
+#[cfg(test)]
 use rwlog_sorts::guard;
 use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
-    sort_input::{self, InputError, SortDef},
+    sort_input::{self, InputError},
     sort_mutual_automata::{Candidate, DeclarationColumn},
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
     tree_automata::{self, SymbolRow, TableError},
-    tree_cardinality::{self, Production},
+    tree_cardinality::{self, Production, StateWitness},
     tree_cardinality_synth,
 };
 #[cfg(test)]
@@ -140,8 +145,8 @@ impl Work {
     }
 }
 
-struct SortSource<M = HashMap<u32, usize>> {
-    declarations: Vec<Declaration>,
+struct SortSource<'a, M = HashMap<u32, usize>> {
+    declarations: &'a [Declaration],
     first_name: M,
     roots: Vec<u32>,
     case_count: usize,
@@ -149,17 +154,8 @@ struct SortSource<M = HashMap<u32, usize>> {
     overflow_arity: usize,
 }
 
-impl<M: ValidationMap<u32>> SortSource<M> {
-    fn encode_with<C: ConstructorSet>(
-        sorts: &[(SymbolId, SortDef)],
-        symbol_count: usize,
-        work: &mut Work,
-    ) -> Result<Self, ValidationError> {
-        let input = match sort_input::encode(sorts, symbol_count, &mut work.0) {
-            Ok(input) => input,
-            Err(InputError::Capacity) => return Err(ValidationError::SortBudgetExceeded),
-            Err(InputError::UnknownSymbol) => return Err(ValidationError::SortCertificateRejected),
-        };
+impl<'a, M: ValidationMap<u32>> SortSource<'a, M> {
+    fn from_encoded<C: ConstructorSet>(input: &'a sort_input::Input) -> Self {
         let mut first_name = M::empty();
         let mut roots = C::empty();
         for (position, declaration) in input.declarations.iter().enumerate() {
@@ -175,14 +171,14 @@ impl<M: ValidationMap<u32>> SortSource<M> {
                 }
             }
         }
-        Ok(Self {
-            declarations: input.declarations,
+        Self {
+            declarations: &input.declarations,
             first_name,
             roots: roots.into_ascending(),
             case_count: input.case_count,
             exclusion_count: input.exclusion_count,
             overflow_arity: input.overflow_arity,
-        })
+        }
     }
 
     fn atom(&self, root: usize) -> SortState {
@@ -313,14 +309,13 @@ fn true_flags(count: usize) -> Vec<bool> {
 }
 
 #[cfg(test)]
-impl SortSource {
-    fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
-        Self::encode_with::<BTreeSet<u32>>(
-            plan.sort_declarations(),
-            plan.arena().symbol_count(),
-            work,
-        )
-    }
+fn encode_plan_sorts(plan: &Plan, work: &mut Work) -> Result<sort_input::Input, ValidationError> {
+    sort_input::encode(
+        plan.sort_declarations(),
+        plan.arena().symbol_count(),
+        &mut work.0,
+    )
+    .map_err(sort_input_error)
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -344,7 +339,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
         &mut self,
         state: SortState,
         origin: Production,
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         cap: usize,
         work: &mut Work,
     ) -> Result<usize, ValidationError> {
@@ -368,7 +363,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
 
     fn expand<M: ValidationMap<u32>>(
         &mut self,
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         left: usize,
         right: usize,
         cap: usize,
@@ -391,7 +386,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
 
     fn expand_shell<M: ValidationMap<u32>>(
         &mut self,
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         cursor: usize,
         cap: usize,
         work: &mut Work,
@@ -413,7 +408,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
 
     fn insert_atoms<M: ValidationMap<u32>>(
         &mut self,
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         cap: usize,
         work: &mut Work,
     ) -> Result<(), ValidationError> {
@@ -437,7 +432,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
 
     fn expand_all<M: ValidationMap<u32>>(
         &mut self,
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         cap: usize,
         work: &mut Work,
     ) -> Result<(), ValidationError> {
@@ -454,7 +449,7 @@ impl<I: ValidationMap<SortState>> ReachableTable<I> {
     }
 
     fn discover<M: ValidationMap<u32>>(
-        source: &SortSource<M>,
+        source: &SortSource<'_, M>,
         cap: usize,
         work: &mut Work,
     ) -> Result<Self, ValidationError> {
@@ -579,6 +574,7 @@ impl<I> ReachableTable<I> {
     }
 }
 
+#[cfg(test)]
 fn tracked_root_index<M: ValidationMap<u32>>(symbols: &[SymbolRow]) -> M {
     let mut roots = M::empty();
     let mut index = 0;
@@ -589,6 +585,7 @@ fn tracked_root_index<M: ValidationMap<u32>>(symbols: &[SymbolRow]) -> M {
     roots
 }
 
+#[cfg(test)]
 fn take_members(columns: &mut [DeclarationColumn]) -> (Vec<Vec<bool>>, Vec<bool>) {
     let mut members = Vec::with_capacity(columns.len());
     let mut empty = Vec::with_capacity(columns.len());
@@ -612,7 +609,7 @@ fn checked_sort_error(error: CheckError) -> ValidationError {
 }
 
 /// Ground membership data retained from the checked source sort certificate.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) struct PreparedSorts<M = HashMap<u32, usize>> {
     roots: M,
     names: M,
@@ -623,6 +620,7 @@ pub(crate) struct PreparedSorts<M = HashMap<u32, usize>> {
     width: usize,
 }
 
+#[cfg(test)]
 impl<M: ValidationMap<u32>> PreparedSorts<M> {
     fn empty(disequality: Option<SymbolId>) -> Self {
         Self {
@@ -637,6 +635,7 @@ impl<M: ValidationMap<u32>> PreparedSorts<M> {
     }
 }
 
+#[cfg(test)]
 fn singleton_state() -> Vec<usize> {
     let mut states = Vec::with_capacity(1);
     states.push(0);
@@ -650,37 +649,86 @@ use constraints::ConstraintStep;
 #[cfg(test)]
 pub(crate) use constraints::{ConstraintError, ConstraintJob, GroundStates};
 
-/// Check admissibility without compiling or running a speculative graph.
+pub(crate) fn sort_input_error(error: InputError) -> ValidationError {
+    match error {
+        InputError::Capacity => ValidationError::SortBudgetExceeded,
+        InputError::UnknownSymbol => ValidationError::SortCertificateRejected,
+    }
+}
+
+fn certificate_error(error: sort_wellformed::Failure) -> ValidationError {
+    match error {
+        sort_wellformed::Failure::Capacity => ValidationError::SortBudgetExceeded,
+        sort_wellformed::Failure::SortCertificate(error) => checked_sort_error(error),
+        sort_wellformed::Failure::Cardinality(_) => ValidationError::SortCertificateRejected,
+    }
+}
+
+fn sort_startup_error(error: SortStartupError) -> ValidationError {
+    match error {
+        SortStartupError::MissingCertificate => ValidationError::SortCertificateRejected,
+        SortStartupError::IllFormed => ValidationError::IllFormedSorts,
+        SortStartupError::Certificate(error) => certificate_error(error),
+    }
+}
+
+/// Propose witnesses for the gate's own encoded declarations. Only the
+/// gate can return an advanceable query.
 pub(crate) fn validate_sorts(
-    declarations: &[(SymbolId, SortDef)],
-    symbols: &[String],
+    pending: PendingStartup,
     budget: ValidationBudget,
-) -> Result<(), ValidationError> {
-    prepare_sorts_on::<HashMap<u32, usize>, BTreeSet<u32>, HashMap<SortState, usize>>(
-        declarations,
-        symbols.len(),
-        symbols.iter().position(|name| name == "!="),
-        budget,
+    remaining_work: usize,
+) -> Result<Protected, ValidationError> {
+    let encoded = pending.sorts();
+    if encoded.declarations.is_empty() {
+        return pending.finish(None).map_err(sort_startup_error);
+    }
+    let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(encoded);
+    let (witness, limits) = sort_witness::<_, HashMap<SortState, usize>>(
+        &source,
+        budget.max_sort_states,
+        &mut Work(remaining_work),
     )?;
-    Ok(())
+    pending
+        .finish(Some((witness.certificate(), limits)))
+        .map_err(sort_startup_error)
 }
 
 #[cfg(test)]
-/// Check the ordered declarations in the same arena used by evaluation.
+/// Retain the checked automaton for the graph fixtures.
 pub(crate) fn prepare_sorts(
     plan: &Plan,
     budget: ValidationBudget,
 ) -> Result<PreparedSorts, ValidationError> {
-    prepare_sorts_on::<HashMap<u32, usize>, BTreeSet<u32>, HashMap<SortState, usize>>(
-        plan.sort_declarations(),
-        plan.arena().symbol_count(),
-        plan.arena().symbol_id("!="),
-        budget,
-    )
+    let disequality = plan.arena().symbol_id("!=");
+    if plan.sort_declarations().is_empty() {
+        return Ok(PreparedSorts::empty(disequality));
+    }
+    let mut work = Work(budget.max_sort_work);
+    let encoded = encode_plan_sorts(plan, &mut work)?;
+    let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
+    let (mut witness, limits) =
+        sort_witness::<_, HashMap<SortState, usize>>(&source, budget.max_sort_states, &mut work)?;
+    if !sort_wellformed::check_prepared(source.declarations, witness.certificate(), limits)
+        .map_err(certificate_error)?
+    {
+        return Err(ValidationError::IllFormedSorts);
+    }
+    let roots = tracked_root_index(&witness.symbols);
+    let (members, empty) = take_members(&mut witness.columns);
+    Ok(PreparedSorts {
+        roots,
+        names: source.first_name,
+        disequality,
+        members,
+        empty,
+        applications: witness.applications,
+        width: witness.shapes.len(),
+    })
 }
 
 fn charge_sort_check<M>(
-    source: &SortSource<M>,
+    source: &SortSource<'_, M>,
     width: usize,
     pairs: usize,
     work: &mut Work,
@@ -707,43 +755,53 @@ fn charge_sort_check<M>(
     Ok((sweeps, triples))
 }
 
-pub(crate) fn prepare_sorts_on<
-    M: ValidationMap<u32>,
-    C: ConstructorSet,
-    I: ValidationMap<SortState>,
->(
-    sorts: &[(SymbolId, SortDef)],
-    symbol_count: usize,
-    disequality: Option<SymbolId>,
-    budget: ValidationBudget,
-) -> Result<PreparedSorts<M>, ValidationError> {
-    if sorts.is_empty() {
-        return Ok(PreparedSorts::empty(disequality));
+struct SortWitness {
+    symbols: Vec<SymbolRow>,
+    shapes: Vec<Shape>,
+    applications: Vec<usize>,
+    columns: Vec<DeclarationColumn>,
+    defaults: Vec<DefaultColumn>,
+    witnesses: Vec<StateWitness>,
+    anchor: u32,
+}
+
+impl SortWitness {
+    fn certificate(&self) -> sort_wellformed::Certificate<'_> {
+        sort_wellformed::Certificate {
+            states: Candidate {
+                symbols: &self.symbols,
+                default: 0,
+                applications: &self.applications,
+                accepting: &self.columns[0].member,
+                shapes: &self.shapes,
+                columns: &self.columns,
+            },
+            defaults: &self.defaults,
+            cardinalities: &self.witnesses,
+            anchor: self.anchor,
+        }
     }
-    let mut work = Work(budget.max_sort_work);
-    let source = SortSource::<M>::encode_with::<C>(sorts, symbol_count, &mut work)?;
-    let table = ReachableTable::<I>::discover(&source, budget.max_sort_states, &mut work)?;
+}
+
+fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
+    source: &SortSource<'_, M>,
+    max_states: usize,
+    work: &mut Work,
+) -> Result<(SortWitness, sort_wellformed::Limits), ValidationError> {
+    let table = ReachableTable::<I>::discover(source, max_states, work)?;
     let width = table.states.len();
     let pairs = table.shells.len();
     let sort_count = source.declarations.len();
-    let (sweeps, triples) = charge_sort_check(&source, width, pairs, &mut work)?;
+    let (sweeps, triples) = charge_sort_check(source, width, pairs, work)?;
 
     let symbols = tracked_symbols(&source.roots);
     let shapes = table.shapes();
     let all_reached = states_in_order(width);
     let applications = table.applications(pairs);
-    let (mut columns, defaults) = table.columns(&source.declarations);
+    let (columns, defaults) = table.columns(source.declarations);
     let anchor = source.declarations[0].name;
-    let candidate = Candidate {
-        symbols: &symbols,
-        default: 0,
-        applications: &applications,
-        accepting: &columns[0].member,
-        shapes: &shapes,
-        columns: &columns,
-    };
     let limits = sort_regular_automata::Limits {
-        states: budget.max_sort_states,
+        states: max_states,
         symbols: symbols.len(),
         declarations: sort_count,
         cases: source.case_count,
@@ -755,7 +813,7 @@ pub(crate) fn prepare_sorts_on<
         &symbols,
         0,
         &applications,
-        candidate.accepting,
+        &columns[0].member,
         symbols.len(),
         width,
     ) {
@@ -769,7 +827,7 @@ pub(crate) fn prepare_sorts_on<
         &table.origins,
         tree_cardinality_synth::Limits {
             verify: tree_cardinality::Limits {
-                states: budget.max_sort_states,
+                states: max_states,
                 symbols: symbols.len(),
                 pairs,
             },
@@ -782,56 +840,30 @@ pub(crate) fn prepare_sorts_on<
         }
         Err(_) => return Err(ValidationError::SortCertificateRejected),
     };
-    match sort_wellformed::check_prepared(
-        &source.declarations,
-        sort_wellformed::Certificate {
-            states: candidate,
-            defaults: &defaults,
-            cardinalities: &witnesses,
+    Ok((
+        SortWitness {
+            symbols,
+            shapes,
+            applications,
+            columns,
+            defaults,
+            witnesses,
             anchor,
         },
         sort_wellformed::Limits {
             sorts: limits,
             triples,
         },
-    ) {
-        Ok(true) => {
-            let roots = tracked_root_index::<M>(&symbols);
-            let (members, empty) = take_members(&mut columns);
-            Ok(PreparedSorts {
-                roots,
-                names: source.first_name,
-                disequality,
-                members,
-                empty,
-                applications,
-                width,
-            })
-        }
-        Ok(false) => Err(ValidationError::IllFormedSorts),
-        Err(sort_wellformed::Failure::Capacity) => Err(ValidationError::SortBudgetExceeded),
-        Err(sort_wellformed::Failure::SortCertificate(error)) => Err(checked_sort_error(error)),
-        Err(sort_wellformed::Failure::Cardinality(_)) => {
-            Err(ValidationError::SortCertificateRejected)
-        }
-    }
+    ))
 }
 
 /// Check source names, calls and first-order syntax before lowering.
-pub(crate) fn validate_structure(
-    program: &SourceProgram,
-    query: &Expr,
-) -> Result<(), ValidationError> {
-    validate_structure_on(&program.defs, query, &mut SourceNames(HashSet::new()))
-}
-
-pub(crate) fn validate_structure_on<'source, I: DefinitionNames<'source>>(
-    definitions: &'source [(String, Expr)],
+pub(crate) fn validate_structure<'source>(
+    program: &'source SourceProgram,
     query: &'source Expr,
-    names: &mut I,
-) -> Result<(), ValidationError> {
-    match check_structure(definitions, query, names) {
-        Ok(()) => Ok(()),
+) -> Result<CheckedStructure<'source>, ValidationError> {
+    match check_structure(program, query, &mut SourceNames(HashSet::new())) {
+        Ok(checked) => Ok(checked),
         Err(StructureError::DuplicateDefinition(name)) => {
             Err(ValidationError::DuplicateDefinition(name.clone()))
         }
@@ -965,9 +997,9 @@ mod tests {
                 )
             })
         };
-        assert_eq!(validate_structure(&program, &query(Expr::Zero)), Ok(()));
+        assert!(validate_structure(&program, &query(Expr::Zero)).is_ok());
         assert_eq!(
-            validate_structure(&program, &query(Expr::Call("欠落".into()))),
+            validate_structure(&program, &query(Expr::Call("欠落".into()))).map(|_| ()),
             Err(ValidationError::UndefinedCall("欠落".into()))
         );
     }
@@ -1007,7 +1039,8 @@ mod tests {
             c: Vec::new(),
         });
         let plan = Plan::compile(sorts(vec![declared]), query);
-        let source = SortSource::encode(&plan, &mut Work(64)).unwrap();
+        let encoded = encode_plan_sorts(&plan, &mut Work(64)).unwrap();
+        let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
         let id = |name| plan.arena.symbol_id(name).unwrap();
         let code = |name| u32::try_from(id(name)).unwrap();
         let declaration = &source.declarations[0];
@@ -1030,27 +1063,28 @@ mod tests {
         first.1.rest = Some((vec![("head".into(), 5), ("excluded".into(), 0)], None));
         let mut plan = Plan::compile(sorts(vec![first, row("順序", &[])]), Expr::Zero);
         let mut exact = Work(7);
-        let source = SortSource::encode(&plan, &mut exact)
+        let encoded = encode_plan_sorts(&plan, &mut exact)
             .ok()
             .expect("exact budget");
         assert_eq!(exact.0, 0);
-        assert_eq!(source.case_count, 1);
-        assert_eq!(source.exclusion_count, 2);
-        assert_eq!(source.overflow_arity, 6);
+        assert_eq!(encoded.case_count, 1);
+        assert_eq!(encoded.exclusion_count, 2);
+        assert_eq!(encoded.overflow_arity, 6);
+        let source = SortSource::<HashMap<u32, usize>>::from_encoded::<BTreeSet<u32>>(&encoded);
         assert_eq!(source.first_name[&source.declarations[0].name], 0);
         assert_eq!(source.declarations[0].name, source.declarations[1].name);
         assert!(matches!(
-            SortSource::encode(&plan, &mut Work(6)),
+            encode_plan_sorts(&plan, &mut Work(6)),
             Err(ValidationError::SortBudgetExceeded)
         ));
 
         plan.sorts[0].0 = plan.arena.symbol_count();
         assert!(matches!(
-            SortSource::encode(&plan, &mut Work(1)),
+            encode_plan_sorts(&plan, &mut Work(1)),
             Err(ValidationError::SortBudgetExceeded)
         ));
         assert!(matches!(
-            SortSource::encode(&plan, &mut Work(2)),
+            encode_plan_sorts(&plan, &mut Work(2)),
             Err(ValidationError::SortCertificateRejected)
         ));
     }

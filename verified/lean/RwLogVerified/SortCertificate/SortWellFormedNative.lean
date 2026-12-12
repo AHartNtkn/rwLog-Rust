@@ -10,7 +10,7 @@ The native checker certifies an infinite covering fiber for every pair
 of distinct possible terms using their common sort memberships.
 -/
 
-open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_sorts
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate.rwlog_sorts
 
 namespace RwLogVerified.Runtime.Sorts.SortWellFormedNative
 

@@ -176,7 +176,7 @@ private theorem seed_accepted {input : machine.Input} {position zero : Usize}
     ∃ left right window, input.instructions.val[position.val]? = some (.Span left right window) ∧
       window.first = window.end ∧ input.terms.val[left.val]? = some (1#u8, zero, 0#usize) ∧
       input.terms.val[right.val]? = some (1#u8, zero, 0#usize) := by
-  simp only [recurrence.seed, read_vec, bind_ok] at accepted
+  simp only [recurrence.seed, read_vec, bind_ok, source.SYMBOL] at accepted
   generalize found : input.instructions.val[position.val]? = encoded at accepted
   cases encoded with
   | none => exact (impossible accepted).elim
@@ -197,7 +197,7 @@ private theorem edge_accepted {input : machine.Input} {position successor : Usiz
       input.terms.val[right.val]? = some (2#u8, head, tail) ∧
       input.terms.val[head.val]? = some (1#u8, successor, 0#usize) ∧
       input.terms.val[tail.val]? = some (0#u8, slot, 0#usize) := by
-  simp only [recurrence.edge, read_vec, bind_ok] at accepted
+  simp only [recurrence.edge, read_vec, bind_ok, source.VARIABLE, source.SYMBOL, source.APPLICATION] at accepted
   generalize found : input.instructions.val[position.val]? = encoded at accepted
   cases encoded with
   | none => exact (impossible accepted).elim

@@ -1,10 +1,10 @@
 import RwLogVerified.DirectReference.Normalization
 import RwLogVerified.Portfolio
-import RwLogVerified.SortTransfer
+import RwLogVerified.SortEncode
 
 namespace RwLogVerified.Gate
 
-open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate
+open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate rwlog_certificate.rwlog_sorts
 open SourceCertificate (returnedBind)
 
 theorem result_witness {α : Type} {computation : Result α} {post : α → Prop}
@@ -472,13 +472,13 @@ theorem start_source {Reader : Type}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
-    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts))) :
+    (run : gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts))) :
     SourceCertificate.SourceAt program query (inputTape input claims) ∧
       gate.sort_declarations claims.sort_names claims.sorts claims.cases claims.arguments
         claims.exclusions = .ok (some sorts) ∧
       machine.Reference.new input = .ok started.reference ∧
       started.reference.input = input ∧ started.status = .Pending ∧ started.published.val = [] := by
-  unfold gate.Query.start_with_names at run
+  unfold gate.Query.checked_source at run
   dsimp only at run
   obtain ⟨valid, checked, rest⟩ := returnedBind run
   cases valid with
@@ -505,7 +505,7 @@ theorem start_sorts {Reader : Type}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
     {sorts : SortTransfer.NumericDeclarations}
-    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts))) :
+    (run : gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts))) :
     SortTransfer.OwnedSortsAt program claims.symbols sorts := by
   have checked := start_source bytesAt run
   exact SortTransfer.sort_declarations_sound checked.1.sortsAt checked.2.1
@@ -522,7 +522,7 @@ theorem startup_well_formed {Reader : Type}
     {sorts : SortTransfer.NumericDeclarations}
     (structureChecked : gate.validate_structure index program.defs.deref query before =
       .ok (.Ok (), after))
-    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts)))
+    (run : gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts)))
     (admissible : (DirectReference.sourceProgram program).sorts.WellFormed) :
     (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
   have sourceAt := (start_source bytesAt run).1
@@ -537,46 +537,117 @@ theorem startup_well_formed {Reader : Type}
   · simpa only [DirectReference.sourceProgram, List.flatMap_map, alloc.vec.Vec.deref,
       Slice.from_val] using spans
 
-/-- The two successful cases of native sort validation, over precisely the
-declarations returned by the extracted startup. -/
-inductive SortValidation (sorts : SortTransfer.NumericDeclarations) : Prop where
-  | empty (noneDeclared : sorts.val = []) : SortValidation sorts
-  | prepared {rows : Slice SortEncode.InputRow} {count budget left : Usize}
-      {encoded : _root_.rwlog_sorts.sort_input.Input}
-      {certificate : _root_.rwlog_sorts.sort_wellformed.Certificate}
-      {limits : _root_.rwlog_sorts.sort_wellformed.Limits}
-      (same : SortEncode.SameInputRows rows sorts)
-      (encode : _root_.rwlog_sorts.sort_input.encode rows count budget = .ok (.Ok encoded, left))
-      (check : _root_.rwlog_sorts.sort_wellformed.check_prepared
-        encoded.declarations.deref certificate limits = .ok (.Ok true)) : SortValidation sorts
+/-- The same program and root accepted by the extracted structural check
+are borrowed by the sealed startup stage. -/
+theorem checked_structure_source {Names : Type}
+    {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
+    {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
+    {structureAt : gate.CheckedStructure}
+    (run : gate.check_structure index program query before = .ok (.Ok structureAt, after)) :
+    structureAt.program = program ∧ structureAt.query = query ∧
+      gate.validate_structure index program.defs.deref query before = .ok (.Ok (), after) := by
+  unfold gate.check_structure at run
+  dsimp only at run
+  obtain ⟨⟨checked, names⟩, checkedAt, returned⟩ := returnedBind run
+  cases checked with
+  | Err error => simp at returned
+  | Ok value =>
+    cases value
+    obtain ⟨exactSource, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+    obtain rfl := core.result.Result.Ok.inj exactSource
+    exact ⟨rfl, rfl, checkedAt⟩
 
-/-- A successful structural check, startup and sort validation establish
-well-formedness for the fixed interpretation of the public source. -/
+/-- Check the source and encode exactly its transferred sort declarations
+under the actual symbol count and budget. This stage cannot release a query. -/
+theorem pending_source {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader} {structureAt : gate.CheckedStructure}
+    {input : machine.Input} {claims : gate.SourceClaims}
+    {work left : Usize} {pending : gate.PendingStartup}
+    (run : gate.Query.start_with_names view reader structureAt input claims work =
+      .ok (.Ok (some pending), left)) :
+    ∃ sorts, gate.Query.checked_source view reader structureAt.program structureAt.query input claims =
+      .ok (some (pending.query, sorts)) ∧
+      sort_input.encode sorts.deref claims.symbols.len work = .ok (.Ok pending.encoded, left) := by
+  unfold gate.Query.start_with_names at run
+  dsimp only at run
+  obtain ⟨source, checkedAt, remaining⟩ := returnedBind run
+  cases source with
+  | none => simp at remaining
+  | some data =>
+    obtain ⟨checked, sorts⟩ := data
+    obtain ⟨⟨encoded, spent⟩, encodedAt, returned⟩ := returnedBind remaining
+    cases encoded with
+    | Err error => simp at returned
+    | Ok body =>
+      obtain ⟨exactPending, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+      obtain rfl := Option.some.inj (core.result.Result.Ok.inj exactPending)
+      exact ⟨sorts, checkedAt, encodedAt⟩
+
+/-- Finishing releases the original protected query only when its own
+encoded declarations have passed the exact checker or are empty. -/
+theorem finish_sorts {pending : gate.PendingStartup}
+    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.Query}
+    (run : pending.finish witness = .ok (.Ok started)) :
+    started = pending.query ∧
+      (pending.encoded.declarations.val = [] ∨ ∃ certificate limits,
+        witness = some (certificate, limits) ∧
+        sort_wellformed.check_prepared pending.encoded.declarations.deref certificate limits =
+          .ok (.Ok true)) := by
+  unfold gate.PendingStartup.finish alloc.vec.Vec.is_empty at run
+  simp only [bind_ok] at run
+  split at run
+  · rename_i empty
+    simp at run
+    exact ⟨run.symm, .inl (List.length_eq_zero_iff.mp (of_decide_eq_true empty))⟩
+  · cases witness with
+    | none => simp at run
+    | some both =>
+      obtain ⟨certificate, limits⟩ := both
+      obtain ⟨verdict, checkedAt, returned⟩ := returnedBind run
+      cases verdict with
+      | Err error => simp at returned
+      | Ok allowed =>
+        cases allowed with
+        | false => simp at returned
+        | true =>
+          simp at returned
+          exact ⟨returned.symm, .inr ⟨certificate, limits, rfl, checkedAt⟩⟩
+
+/-- Successful native structural checking, source preparation, and release
+establish well-formedness and identify the exact source of the live query. -/
 theorem startup_checked_well_formed {Reader : Type}
     {view : source.NameBytes Reader} {reader : Reader}
     (bytesAt : SourceCertificate.NameBytesAt view reader)
     {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
-    {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
-    {sorts : SortTransfer.NumericDeclarations}
-    (structureChecked : gate.validate_structure index program.defs.deref query before =
-      .ok (.Ok (), after))
-    (run : gate.Query.start_with_names view reader program query input claims = .ok (some (started, sorts)))
-    (validation : SortValidation sorts) :
-    (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) := by
-  apply startup_well_formed bytesAt structureChecked run
-  have owned := start_sorts bytesAt run
-  cases validation with
-  | empty emptyRows =>
-    have length := owned.1
-    rw [emptyRows, List.length_nil] at length
-    have emptySource := List.length_eq_zero_iff.mp length.symm
-    simpa [DirectReference.sourceProgram, SortEncode.typedSorts, emptySource] using
-      RwLog.Sorts.wellFormed_nil
-  | prepared same encode check =>
-    obtain ⟨_, _, _, _, admissible, _⟩ :=
-      SortEncode.prepared_startup_sorts (start_source bytesAt run).1 owned same encode check
+    {structureAt : gate.CheckedStructure} {input : machine.Input} {claims : gate.SourceClaims}
+    {work left : Usize} {pending : gate.PendingStartup}
+    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.Query}
+    (structureRun : gate.check_structure index program query before = .ok (.Ok structureAt, after))
+    (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
+      .ok (.Ok (some pending), left))
+    (finished : pending.finish witness = .ok (.Ok started)) :
+    (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) ∧
+      ∃ sorts, gate.Query.checked_source view reader program query input claims = .ok (some (started, sorts)) := by
+  obtain ⟨programAt, queryAt, acceptedStructure⟩ := checked_structure_source structureRun
+  obtain ⟨sorts, sourceRun, encoded⟩ := pending_source pendingRun
+  obtain ⟨released, acceptedSorts⟩ := finish_sorts finished
+  rw [programAt, queryAt, ← released] at sourceRun
+  refine ⟨startup_well_formed bytesAt acceptedStructure sourceRun ?_, sorts, sourceRun⟩
+  have sourceAt := (start_source bytesAt sourceRun).1
+  have owned := start_sorts bytesAt sourceRun
+  rcases acceptedSorts with empty | ⟨certificate, limits, _, checked⟩
+  · obtain ⟨nm, _, names⟩ := sourceAt.name_decoding
+    have exactSorts := SortEncode.encode_source_sorts names owned encoded
+    unfold Runtime.Sorts.SortDecision.SortsAt at exactSorts
+    rw [Runtime.Term.deref_list, empty] at exactSorts
+    have noSorts : SortEncode.typedSorts program = [] := exactSorts.symm
+    change (SortEncode.typedSorts program).WellFormed
+    rw [noSorts]
+    exact RwLog.Sorts.wellFormed_nil
+  · obtain ⟨_, _, _, _, admissible, _⟩ :=
+      SortEncode.prepared_startup_sorts sourceAt owned encoded checked
     exact admissible
 
 end RwLogVerified.Gate

@@ -8,7 +8,7 @@ bit per declaration. Coverage includes the head and arity of every
 explicit case and every key excluded by a default.
 -/
 
-open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_sorts alloc.vec
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate.rwlog_sorts alloc.vec
 
 namespace RwLogVerified.Runtime.Sorts.SortRegularAutomata
 

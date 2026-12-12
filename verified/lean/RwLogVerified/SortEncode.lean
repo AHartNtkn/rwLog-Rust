@@ -3,7 +3,7 @@ import RwLogVerified.SortCertificate.SortWellFormedNative
 
 namespace RwLogVerified.SortEncode
 
-open Aeneas Aeneas.Std Result ControlFlow rwlog_sorts
+open Aeneas Aeneas.Std Result ControlFlow rwlog_certificate.rwlog_sorts
 open RwLog SortTransfer
 open SourceCertificate (returnedBind)
 open RwLogVerified.Runtime.Sorts
@@ -140,10 +140,13 @@ private theorem children_sound (nm : Option Nat → Sym) {names : Slice (Option 
     (returned : sort_input.children names count = .ok (.Ok words)) :
     words.val.map (Option.map (SortDecision.symbol nm)) = names.val.map (Option.map (spelling nm)) := by
   unfold sort_input.children sort_input.children_loop at returned
+  obtain ⟨⟨actual, _⟩, ran, returned⟩ := returnedBind returned
+  simp only [ite_self] at returned
+  cases Result.ok_injective returned
   refine copied_loop names.val (Option.map (spelling nm)) (Option.map (SortDecision.symbol nm))
     (fun state : alloc.vec.Vec (Option U32) × Usize => state.2) (fun state => state.1.val)
-    (fun result => match result with | .Ok v => some v.val | .Err _ => none)
-    _ ?_ rfl rfl returned rfl
+    (fun (answer, _) => match answer with | .Ok v => some v.val | .Err _ => none)
+    _ ?_ rfl rfl ran rfl
   intro ⟨known, cursor⟩ next within step
   unfold sort_input.children_loop.body at step
   dsimp only at step
@@ -174,11 +177,14 @@ private theorem cases_sound (nm : Option Nat → Sym) {rows : Slice NumericCase}
     (returned : sort_input.cases rows count work arity = .ok (.Ok copied, workAfter, arityAfter)) :
     copied.val.map (SortDecision.decodeCase nm) = rows.val.map (sourceCase nm) := by
   unfold sort_input.cases sort_input.cases_loop at returned
+  obtain ⟨⟨actual, _, _, _⟩, ran, returned⟩ := returnedBind returned
+  simp only [ite_self] at returned
+  cases Result.ok_injective returned
   refine copied_loop rows.val (sourceCase nm) (SortDecision.decodeCase nm)
     (fun (_, _, _, cursor) => cursor)
     (fun (_, _, (saved : alloc.vec.Vec sort_decision.Case), _) => saved.val)
-    (fun (answer, _) => match answer with | .Ok out => some out.val | .Err _ => none)
-    _ ?_ rfl rfl returned rfl
+    (fun (answer, _, _, _) => match answer with | .Ok out => some out.val | .Err _ => none)
+    _ ?_ rfl rfl ran rfl
   intro ⟨work, largest, known, cursor⟩ next within step
   unfold sort_input.cases_loop.body at step
   dsimp only at step
@@ -230,11 +236,14 @@ private theorem exclusions_sound (nm : Option Nat → Sym) {rows : Slice (Usize 
     (returned : sort_input.exclusions rows count arity = .ok (.Ok copied, arityAfter)) :
     copied.val.map (SortDecision.decodeExcluded nm) = rows.val.map (sourceExcluded nm) := by
   unfold sort_input.exclusions sort_input.exclusions_loop at returned
+  obtain ⟨⟨actual, _, _⟩, ran, returned⟩ := returnedBind returned
+  simp only [ite_self] at returned
+  cases Result.ok_injective returned
   refine copied_loop rows.val (sourceExcluded nm) (SortDecision.decodeExcluded nm)
     (fun (_, _, cursor) => cursor)
     (fun (_, (saved : alloc.vec.Vec (U32 × Usize)), _) => saved.val)
-    (fun (answer, _) => match answer with | .Ok out => some out.val | .Err _ => none)
-    _ ?_ rfl rfl returned rfl
+    (fun (answer, _, _) => match answer with | .Ok out => some out.val | .Err _ => none)
+    _ ?_ rfl rfl ran rfl
   intro ⟨largest, known, cursor⟩ next within step
   unfold sort_input.exclusions_loop.body at step
   dsimp only at step
@@ -367,11 +376,14 @@ private theorem declarations_sound (nm : Option Nat → Sym) {source : Slice Inp
       .ok (.Ok (copied, cases, exclusions), workAfter, arityAfter)) :
     copied.val.map (SortDecision.decodeDeclaration nm) = source.val.map (sourceDeclaration nm) := by
   unfold sort_input.declarations sort_input.declarations_loop at returned
+  obtain ⟨⟨actual, _, _, _⟩, ran, returned⟩ := returnedBind returned
+  simp only [ite_self] at returned
+  cases Result.ok_injective returned
   refine copied_loop source.val (sourceDeclaration nm) (SortDecision.decodeDeclaration nm)
     (fun (_, _, _, _, _, cursor) => cursor)
     (fun (_, _, (saved : alloc.vec.Vec sort_decision.Declaration), _) => saved.val)
-    (fun (answer, _) => match answer with | .Ok (out, _) => some out.val | .Err _ => none)
-    _ ?_ rfl rfl returned rfl
+    (fun (answer, _, _, _) => match answer with | .Ok (out, _) => some out.val | .Err _ => none)
+    _ ?_ rfl rfl ran rfl
   intro ⟨work, largest, known, caseCount, exclusionCount, cursor⟩ next within step
   unfold sort_input.declarations_loop.body at step
   dsimp only at step
@@ -434,21 +446,6 @@ def typedSorts (program : SourceCertificate.RawProgram) : Sorts :=
       sort.rest.map (fun (exclusions, child) =>
         (exclusions.val.map (fun (head, arity) => (head, arity.val)), child))⟩)
 
-private abbrev SortPayload :=
-  Usize × List NumericCase × Option (alloc.vec.Vec (Usize × Usize) × Option Usize)
-
-private def inputPayload (row : InputRow) : SortPayload := (row.1, row.2.cases.val, row.2.rest)
-
-private def ownedPayload (row : Usize × NumericSort) : SortPayload := (row.1, row.2.cases.val, row.2.rest)
-
-/-- The two extraction units observe the same Rust declaration vector. The
-stock-generated nominal sort types share these numeric fields. -/
-def SameInputRows (source : Slice InputRow) (owned : NumericDeclarations) : Prop :=
-  source.val.map inputPayload = owned.val.map ownedPayload
-
-private def payloadMeaning (nm : Option Nat → Sym) (row : SortPayload) : Name × SortDef :=
-  (spelling nm row.1, ⟨row.2.1.map (sourceCase nm), row.2.2.map (sourceRest nm)⟩)
-
 private theorem ordered_meaning {A B C : Type} {raw : List A} {owned : List B} {rel : A → B → Prop}
     {decodeRaw : A → C} {decodeOwned : B → C} (ordered : OrderedAt raw owned rel)
     (same : ∀ a b, rel a b → decodeOwned b = decodeRaw a) :
@@ -504,7 +501,7 @@ private theorem owned_meaning {program : SourceCertificate.RawProgram} {symbols 
     {nm : Option Nat → Sym} {owned : NumericDeclarations}
     (names : ∀ (i : Nat) (raw : String), symbols.val[i]? = some raw → nm (some i) = raw)
     (checked : OwnedSortsAt program symbols owned) :
-    owned.val.map (payloadMeaning nm ∘ ownedPayload) = typedSorts program := by
+    owned.val.map (sourceDeclaration nm) = typedSorts program := by
   refine ordered_meaning checked ?_
   intro raw spec matchRow
   exact Prod.ext (names _ _ matchRow.1) (owned_sort_meaning names matchRow.2)
@@ -512,19 +509,17 @@ private theorem owned_meaning {program : SourceCertificate.RawProgram} {symbols 
 /-- Successful encoding of the transferred Rust rows preserves the original
 typed sorts, including first-match priority and default arities. -/
 theorem encode_source_sorts {program : SourceCertificate.RawProgram} {symbols : Slice String}
-    {nm : Option Nat → Sym} {owned : NumericDeclarations} {source : Slice InputRow}
+    {nm : Option Nat → Sym} {owned : NumericDeclarations}
     {count budget left : Usize} {encoded : sort_input.Input}
     (names : ∀ (i : Nat) (raw : String), symbols.val[i]? = some raw → nm (some i) = raw)
-    (checked : OwnedSortsAt program symbols owned) (same : SameInputRows source owned)
-    (encodedCall : sort_input.encode source count budget = .ok (.Ok encoded, left)) :
+    (checked : OwnedSortsAt program symbols owned)
+    (encodedCall : sort_input.encode owned.deref count budget = .ok (.Ok encoded, left)) :
     SortDecision.SortsAt nm encoded.declarations.deref (typedSorts program) := by
   unfold SortDecision.SortsAt
   rw [deref_contents]
-  have sameMeaning := congrArg (List.map (payloadMeaning nm)) same
-  have decoded : source.val.map (payloadMeaning nm ∘ inputPayload) =
-      owned.val.map (payloadMeaning nm ∘ ownedPayload) := by
-    simpa only [List.map_map] using sameMeaning
-  exact (encode_sound nm encodedCall).trans (decoded.trans (owned_meaning names checked))
+  exact (encode_sound nm encodedCall).trans (by
+    rw [deref_contents]
+    exact owned_meaning names checked)
 
 
 /-- A successful admissibility check on the declarations emitted by this
@@ -532,19 +527,19 @@ encoding proves validity of the fixed source sorts. If the declaration list
 is nonempty, it also retains the checked membership automaton and its
 inhabited-state witnesses. -/
 theorem prepared_source_sound {program : SourceCertificate.RawProgram} {symbols : Slice String}
-    {nm : Option Nat → Sym} {owned : NumericDeclarations} {source : Slice InputRow}
+    {nm : Option Nat → Sym} {owned : NumericDeclarations}
     {count budget left : Usize} {encoded : sort_input.Input}
     {certificate : sort_wellformed.Certificate} {limits : sort_wellformed.Limits}
     (injective : Function.Injective nm)
     (names : ∀ (i : Nat) (raw : String), symbols.val[i]? = some raw → nm (some i) = raw)
-    (checked : OwnedSortsAt program symbols owned) (same : SameInputRows source owned)
-    (encodedCall : sort_input.encode source count budget = .ok (.Ok encoded, left))
+    (checked : OwnedSortsAt program symbols owned)
+    (encodedCall : sort_input.encode owned.deref count budget = .ok (.Ok encoded, left))
     (prepared : sort_wellformed.check_prepared encoded.declarations.deref certificate limits = .ok (.Ok true)) :
     (typedSorts program).WellFormed ∧
       (encoded.declarations.val ≠ [] →
         SortWellFormedNative.CertificateAt nm encoded.declarations.deref certificate limits ∧
           SortWellFormedNative.InhabitedRows certificate.cardinalities.val) := by
-  have distinct := encode_source_sorts names checked same encodedCall
+  have distinct := encode_source_sorts names checked encodedCall
   have checkedSpec := SortWellFormedNative.check_prepared_spec injective encoded.declarations.deref
     certificate limits (typedSorts program) distinct
   rw [prepared, WP.spec_ok] at checkedSpec
@@ -556,12 +551,12 @@ theorem prepared_source_sound {program : SourceCertificate.RawProgram} {symbols 
 /-- Use the checked source spelling table to fix the same interpretation
 for the owned rows, encoded declarations, and admissibility certificate. -/
 theorem prepared_startup_sorts {program : SourceCertificate.RawProgram} {query : SourceCertificate.RawExpr}
-    {tape : rwlog_certificate.source.SourceTape} {owned : NumericDeclarations} {source : Slice InputRow}
+    {tape : rwlog_certificate.source.SourceTape} {owned : NumericDeclarations}
     {count budget left : Usize} {encoded : sort_input.Input}
     {certificate : sort_wellformed.Certificate} {limits : sort_wellformed.Limits}
     (typed : SourceCertificate.SourceAt program query tape)
-    (checked : OwnedSortsAt program tape.symbols owned) (same : SameInputRows source owned)
-    (encodedCall : sort_input.encode source count budget = .ok (.Ok encoded, left))
+    (checked : OwnedSortsAt program tape.symbols owned)
+    (encodedCall : sort_input.encode owned.deref count budget = .ok (.Ok encoded, left))
     (prepared : sort_wellformed.check_prepared encoded.declarations.deref certificate limits = .ok (.Ok true)) :
     ∃ nm : Option Nat → Sym, Function.Injective nm ∧
       (∀ (i : Nat) (raw : String), tape.symbols.val[i]? = some raw → nm (some i) = raw) ∧
@@ -571,7 +566,7 @@ theorem prepared_startup_sorts {program : SourceCertificate.RawProgram} {query :
         SortWellFormedNative.CertificateAt nm encoded.declarations.deref certificate limits ∧
           SortWellFormedNative.InhabitedRows certificate.cardinalities.val) := by
   obtain ⟨nm, unique, names⟩ := typed.name_decoding
-  exact ⟨nm, unique, names, encode_source_sorts names checked same encodedCall,
-    prepared_source_sound unique names checked same encodedCall prepared⟩
+  exact ⟨nm, unique, names, encode_source_sorts names checked encodedCall,
+    prepared_source_sound unique names checked encodedCall prepared⟩
 
 end RwLogVerified.SortEncode

@@ -62,16 +62,17 @@ extract() {
 
 # Extract the shared source and term datatypes once with their consumers.
 extract certificate rwlog_certificate RwlogCertificate \
-  --consts values \
   --include rwlog_term::view \
   --include rwlog_term::direct \
   --include rwlog_graph::source \
   --include rwlog_graph::source_structure \
   --include rwlog_graph::lowering \
-  --include rwlog_sorts::sort_input::SortDef \
+  --include rwlog_sorts \
   --include rwlog_certificate \
   --start-from rwlog_certificate::gate::Query::start_with_names \
-  --start-from rwlog_certificate::gate::validate_structure \
+  --start-from rwlog_certificate::gate::check_structure \
+  --start-from rwlog_certificate::gate::PendingStartup::sorts \
+  --start-from rwlog_certificate::gate::PendingStartup::finish \
   --start-from rwlog_certificate::gate::Query::advance \
   --start-from rwlog_certificate::gate::Query::status \
   --start-from rwlog_certificate::gate::Query::answer \
@@ -98,7 +99,3 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::refutation::check_clash \
   --start-from rwlog_certificate::refutation::check_occurs \
   --start-from rwlog_certificate::generality::check_generality
-
-extract sorts rwlog_sort_certificate RwlogSortCertificate \
-  --start-from rwlog_sorts::sort_input::encode \
-  --start-from rwlog_sorts::sort_wellformed::check_prepared

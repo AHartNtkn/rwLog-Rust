@@ -11,9 +11,6 @@ package RwLogVerified where
 lean_lib RwlogCertificate where
   globs := #[.submodules `RwlogCertificate]
 
-lean_lib RwlogSortCertificate where
-  globs := #[.submodules `RwlogSortCertificate]
-
 @[default_target]
 lean_lib RwLogVerified where
   allowNonModules := true

@@ -1,5 +1,5 @@
 import RwLog.Optimized.TreeAutomata
-import RwlogSortCertificate.Funs
+import RwlogCertificate.Funs
 
 /-!
 # Native tree automata
@@ -9,7 +9,7 @@ application transition of the bottom-up source model.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
-open rwlog_sorts RwLog
+open rwlog_certificate.rwlog_sorts RwLog
 
 namespace RwLogVerified.Runtime.Sorts.TreeAutomataNative
 

@@ -8,7 +8,7 @@ An accepted immutable table classifies each fiber of the run function.
 Independent acceptance masks can reuse the checked grades.
 -/
 
-open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_sorts
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate.rwlog_sorts
 open RwLog.Optimized.TreeAutomata (Automaton)
 
 namespace RwLogVerified.Runtime.Sorts.TreeCardinalityNative

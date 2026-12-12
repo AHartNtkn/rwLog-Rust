@@ -1,5 +1,5 @@
 import RwLog.Trusted.Semantics
-import RwlogSortCertificate.Funs
+import RwlogCertificate.Funs
 
 /-!
 # Decoding Rust sort declarations
@@ -8,7 +8,7 @@ The checked table retains the source order and canonical symbol IDs.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
-open alloc.vec rwlog_sorts RwLog
+open alloc.vec rwlog_certificate.rwlog_sorts RwLog
 
 namespace RwLogVerified.Runtime.Sorts.SortDecision
 

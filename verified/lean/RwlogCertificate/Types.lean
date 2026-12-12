@@ -112,6 +112,62 @@ inductive rwlog_graph.source_structure.StructureError where
 | UndefinedCall : String → rwlog_graph.source_structure.StructureError
 | NonFirstOrderSpan : rwlog_graph.source_structure.StructureError
 
+/-- [rwlog_sorts::sort_automata::Shape]
+    Source: 'sorts/src/sort_automata.rs', lines 9:0-9:16
+    Name pattern: [rwlog_sorts::sort_automata::Shape]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_automata::Shape"]
+structure rwlog_sorts.sort_automata.Shape where
+  root : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_sorts::sort_automata::CheckError]
+    Source: 'sorts/src/sort_automata.rs', lines 33:0-33:19
+    Name pattern: [rwlog_sorts::sort_automata::CheckError]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::sort_automata::CheckError"]
+inductive rwlog_sorts.sort_automata.CheckError where
+| UnsupportedSource : rwlog_sorts.sort_automata.CheckError
+| InvalidTable : rwlog_sorts.sort_automata.CheckError
+| Capacity : rwlog_sorts.sort_automata.CheckError
+
+/-- [rwlog_sorts::tree_automata::SymbolRow]
+    Source: 'sorts/src/tree_automata.rs', lines 5:0-5:20
+    Name pattern: [rwlog_sorts::tree_automata::SymbolRow]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::tree_automata::SymbolRow"]
+structure rwlog_sorts.tree_automata.SymbolRow where
+  symbol : Std.U32
+  destination : Std.Usize
+
+/-- [rwlog_sorts::sort_decision::Case]
+    Source: 'sorts/src/sort_decision.rs', lines 3:0-3:15
+    Name pattern: [rwlog_sorts::sort_decision::Case]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_decision::Case"]
+structure rwlog_sorts.sort_decision.Case where
+  constructor : Std.U32
+  children : alloc.vec.Vec (Option Std.U32)
+
+/-- [rwlog_sorts::sort_decision::DefaultCase]
+    Source: 'sorts/src/sort_decision.rs', lines 8:0-8:22
+    Name pattern: [rwlog_sorts::sort_decision::DefaultCase]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_decision::DefaultCase"]
+structure rwlog_sorts.sort_decision.DefaultCase where
+  excluded : alloc.vec.Vec (Std.U32 × Std.Usize)
+  child_sort : Option Std.U32
+
+/-- [rwlog_sorts::sort_decision::Declaration]
+    Source: 'sorts/src/sort_decision.rs', lines 13:0-13:22
+    Name pattern: [rwlog_sorts::sort_decision::Declaration]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_decision::Declaration"]
+structure rwlog_sorts.sort_decision.Declaration where
+  «name» : Std.U32
+  cases : alloc.vec.Vec rwlog_sorts.sort_decision.Case
+  default : Option rwlog_sorts.sort_decision.DefaultCase
+
 /-- [rwlog_sorts::sort_input::SortDef]
     Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
     Name pattern: [rwlog_sorts::sort_input::SortDef]
@@ -121,6 +177,199 @@ structure rwlog_sorts.sort_input.SortDef where
   cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
   rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
     Std.Usize))
+
+/-- [rwlog_sorts::sort_input::InputError]
+    Source: 'sorts/src/sort_input.rs', lines 15:0-15:19
+    Name pattern: [rwlog_sorts::sort_input::InputError]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::sort_input::InputError"]
+inductive rwlog_sorts.sort_input.InputError where
+| Capacity : rwlog_sorts.sort_input.InputError
+| UnknownSymbol : rwlog_sorts.sort_input.InputError
+
+/-- [rwlog_sorts::sort_input::Input]
+    Source: 'sorts/src/sort_input.rs', lines 20:0-20:16
+    Name pattern: [rwlog_sorts::sort_input::Input]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_input::Input"]
+structure rwlog_sorts.sort_input.Input where
+  declarations : alloc.vec.Vec rwlog_sorts.sort_decision.Declaration
+  case_count : Std.Usize
+  exclusion_count : Std.Usize
+  overflow_arity : Std.Usize
+
+/-- [rwlog_sorts::sort_mutual_automata::DeclarationColumn]
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 9:0-9:28
+    Name pattern: [rwlog_sorts::sort_mutual_automata::DeclarationColumn]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_mutual_automata::DeclarationColumn"]
+structure rwlog_sorts.sort_mutual_automata.DeclarationColumn where
+  passed : alloc.vec.Vec Bool
+  member : alloc.vec.Vec Bool
+
+/-- [rwlog_sorts::sort_mutual_automata::Candidate]
+    Source: 'sorts/src/sort_mutual_automata.rs', lines 17:0-17:24
+    Name pattern: [rwlog_sorts::sort_mutual_automata::Candidate]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_mutual_automata::Candidate"]
+structure rwlog_sorts.sort_mutual_automata.Candidate where
+  symbols : Slice rwlog_sorts.tree_automata.SymbolRow
+  default : Std.Usize
+  applications : Slice Std.Usize
+  accepting : Slice Bool
+  shapes : Slice rwlog_sorts.sort_automata.Shape
+  columns : Slice rwlog_sorts.sort_mutual_automata.DeclarationColumn
+
+/-- [rwlog_sorts::sort_regular_automata::DefaultColumn]
+    Source: 'sorts/src/sort_regular_automata.rs', lines 10:0-10:24
+    Name pattern: [rwlog_sorts::sort_regular_automata::DefaultColumn]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_regular_automata::DefaultColumn"]
+structure rwlog_sorts.sort_regular_automata.DefaultColumn where
+  uniform : alloc.vec.Vec Bool
+
+/-- [rwlog_sorts::sort_regular_automata::Limits]
+    Source: 'sorts/src/sort_regular_automata.rs', lines 15:0-15:17
+    Name pattern: [rwlog_sorts::sort_regular_automata::Limits]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_regular_automata::Limits"]
+structure rwlog_sorts.sort_regular_automata.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  declarations : Std.Usize
+  cases : Std.Usize
+  exclusions : Std.Usize
+  pairs : Std.Usize
+  arity : Std.Usize
+
+/-- [rwlog_sorts::tree_automata::TableError]
+    Source: 'sorts/src/tree_automata.rs', lines 19:0-19:19
+    Name pattern: [rwlog_sorts::tree_automata::TableError]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::tree_automata::TableError"]
+inductive rwlog_sorts.tree_automata.TableError where
+| Capacity : rwlog_sorts.tree_automata.TableError
+| Invalid : rwlog_sorts.tree_automata.TableError
+
+/-- [rwlog_sorts::tree_automata::Machine]
+    Source: 'sorts/src/tree_automata.rs', lines 11:0-11:22
+    Name pattern: [rwlog_sorts::tree_automata::Machine]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::tree_automata::Machine"]
+structure rwlog_sorts.tree_automata.Machine where
+  symbols : Slice rwlog_sorts.tree_automata.SymbolRow
+  default : Std.Usize
+  application : Slice Std.Usize
+  accepting : Slice Bool
+
+/-- [rwlog_sorts::tree_cardinality::Production]
+    Source: 'sorts/src/tree_cardinality.rs', lines 15:0-15:19
+    Name pattern: [rwlog_sorts::tree_cardinality::Production]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::tree_cardinality::Production"]
+inductive rwlog_sorts.tree_cardinality.Production where
+| Tracked : Std.Usize → rwlog_sorts.tree_cardinality.Production
+| Other : rwlog_sorts.tree_cardinality.Production
+| Application :
+  Std.Usize →
+  Std.Usize →
+  rwlog_sorts.tree_cardinality.Production
+
+/-- [rwlog_sorts::tree_cardinality::Evidence]
+    Source: 'sorts/src/tree_cardinality.rs', lines 22:0-22:17
+    Name pattern: [rwlog_sorts::tree_cardinality::Evidence]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::tree_cardinality::Evidence"]
+inductive rwlog_sorts.tree_cardinality.Evidence where
+| None : rwlog_sorts.tree_cardinality.Evidence
+| Distinct :
+  rwlog_sorts.tree_cardinality.Production →
+  rwlog_sorts.tree_cardinality.Evidence
+| Branch : Std.Usize → Std.Usize → rwlog_sorts.tree_cardinality.Evidence
+
+/-- [rwlog_sorts::tree_cardinality::Grade]
+    Source: 'sorts/src/tree_cardinality.rs', lines 7:0-7:14
+    Name pattern: [rwlog_sorts::tree_cardinality::Grade]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::tree_cardinality::Grade"]
+inductive rwlog_sorts.tree_cardinality.Grade where
+| Empty : rwlog_sorts.tree_cardinality.Grade
+| One : rwlog_sorts.tree_cardinality.Grade
+| FiniteMany : rwlog_sorts.tree_cardinality.Grade
+| Infinite : rwlog_sorts.tree_cardinality.Grade
+
+/-- [rwlog_sorts::tree_cardinality::StateWitness]
+    Source: 'sorts/src/tree_cardinality.rs', lines 28:0-28:23
+    Name pattern: [rwlog_sorts::tree_cardinality::StateWitness]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::tree_cardinality::StateWitness"]
+structure rwlog_sorts.tree_cardinality.StateWitness where
+  grade : rwlog_sorts.tree_cardinality.Grade
+  origin : rwlog_sorts.tree_cardinality.Production
+  reach_rank : Std.Usize
+  finite_rank : Std.Usize
+  evidence : rwlog_sorts.tree_cardinality.Evidence
+
+/-- [rwlog_sorts::sort_wellformed::Certificate]
+    Source: 'sorts/src/sort_wellformed.rs', lines 11:0-11:26
+    Name pattern: [rwlog_sorts::sort_wellformed::Certificate]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_wellformed::Certificate"]
+structure rwlog_sorts.sort_wellformed.Certificate where
+  states : rwlog_sorts.sort_mutual_automata.Candidate
+  defaults : Slice rwlog_sorts.sort_regular_automata.DefaultColumn
+  cardinalities : Slice rwlog_sorts.tree_cardinality.StateWitness
+  anchor : Std.U32
+
+/-- [rwlog_sorts::sort_wellformed::Limits]
+    Source: 'sorts/src/sort_wellformed.rs', lines 19:0-19:17
+    Name pattern: [rwlog_sorts::sort_wellformed::Limits]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_wellformed::Limits"]
+structure rwlog_sorts.sort_wellformed.Limits where
+  sorts : rwlog_sorts.sort_regular_automata.Limits
+  triples : Std.Usize
+
+/-- [rwlog_sorts::tree_cardinality::Failure]
+    Source: 'sorts/src/tree_cardinality.rs', lines 46:0-46:16
+    Name pattern: [rwlog_sorts::tree_cardinality::Failure]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::tree_cardinality::Failure"]
+inductive rwlog_sorts.tree_cardinality.Failure where
+| Invalid : rwlog_sorts.tree_cardinality.Failure
+| Capacity : rwlog_sorts.tree_cardinality.Failure
+
+/-- [rwlog_sorts::sort_wellformed::Failure]
+    Source: 'sorts/src/sort_wellformed.rs', lines 26:0-26:16
+    Name pattern: [rwlog_sorts::sort_wellformed::Failure]
+    Visibility: public -/
+@[discriminant isize, rust_type "rwlog_sorts::sort_wellformed::Failure"]
+inductive rwlog_sorts.sort_wellformed.Failure where
+| SortCertificate :
+  rwlog_sorts.sort_automata.CheckError →
+  rwlog_sorts.sort_wellformed.Failure
+| Cardinality :
+  rwlog_sorts.tree_cardinality.Failure →
+  rwlog_sorts.sort_wellformed.Failure
+| Capacity : rwlog_sorts.sort_wellformed.Failure
+
+/-- [rwlog_sorts::tree_cardinality::Checked]
+    Source: 'sorts/src/tree_cardinality.rs', lines 51:0-51:22
+    Name pattern: [rwlog_sorts::tree_cardinality::Checked]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::tree_cardinality::Checked"]
+structure rwlog_sorts.tree_cardinality.Checked where
+  rows : Slice rwlog_sorts.tree_cardinality.StateWitness
+
+/-- [rwlog_sorts::tree_cardinality::Limits]
+    Source: 'sorts/src/tree_cardinality.rs', lines 39:0-39:17
+    Name pattern: [rwlog_sorts::tree_cardinality::Limits]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::tree_cardinality::Limits"]
+structure rwlog_sorts.tree_cardinality.Limits where
+  states : Std.Usize
+  symbols : Std.Usize
+  pairs : Std.Usize
 
 /-- [rwlog_term::direct::Status]
     Source: 'term/src/direct.rs', lines 19:0-19:15
@@ -236,7 +485,7 @@ structure answer.SpanReadout where
   constraints : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_certificate::gate::Status]
-    Source: 'certificate/src/gate.rs', lines 14:0-18:1
+    Source: 'certificate/src/gate.rs', lines 15:0-19:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.Status where
@@ -245,7 +494,7 @@ inductive gate.Status where
 | Malformed : gate.Status
 
 /-- [rwlog_certificate::gate::Advance]
-    Source: 'certificate/src/gate.rs', lines 21:0-27:1
+    Source: 'certificate/src/gate.rs', lines 22:0-28:1
     Visibility: public -/
 structure gate.Advance where
   status : gate.Status
@@ -461,13 +710,29 @@ structure machine.Reference where
   phase : machine.Phase
 
 /-- [rwlog_certificate::gate::Query]
-    Source: 'certificate/src/gate.rs', lines 29:0-34:1
+    Source: 'certificate/src/gate.rs', lines 30:0-35:1
     Visibility: public -/
 structure gate.Query where
   reference : machine.Reference
   reservation : portfolio.Reservation
   published : alloc.vec.Vec Std.Usize
   status : gate.Status
+
+/-- [rwlog_certificate::gate::PendingStartup]
+    Source: 'certificate/src/gate.rs', lines 38:0-41:1
+    Visibility: public -/
+structure gate.PendingStartup where
+  query : gate.Query
+  encoded : rwlog_sorts.sort_input.Input
+
+/-- [rwlog_certificate::gate::SortStartupError]
+    Source: 'certificate/src/gate.rs', lines 43:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.SortStartupError where
+| MissingCertificate : gate.SortStartupError
+| IllFormed : gate.SortStartupError
+| Certificate : rwlog_sorts.sort_wellformed.Failure → gate.SortStartupError
 
 /-- [rwlog_certificate::source::Bindings]
     Source: 'certificate/src/source.rs', lines 71:0-74:1
@@ -498,7 +763,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 37:0-46:1
+    Source: 'certificate/src/gate.rs', lines 73:0-82:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -509,6 +774,13 @@ structure gate.SourceClaims where
   cases : Slice source.SortCase
   arguments : Slice (Option Std.Usize)
   exclusions : Slice (Std.Usize × Std.Usize)
+
+/-- [rwlog_certificate::gate::CheckedStructure]
+    Source: 'certificate/src/gate.rs', lines 85:0-88:1
+    Visibility: public -/
+structure gate.CheckedStructure where
+  program : rwlog_graph.source.SourceProgram
+  query : rwlog_graph.source.Expr
 
 /-- Trait declaration: [rwlog_certificate::source::NameBytes]
     Source: 'certificate/src/source.rs', lines 95:0-97:1 -/

@@ -119,20 +119,25 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     {Names : Type}
     {index : rwlog_graph.source_structure.DefinitionNames Names} {before after : Names}
     {raw : SourceCertificate.RawProgram} {root : SourceCertificate.RawExpr} {input : machine.Input}
-    {claims : gate.SourceClaims} {base : gate.Query} {sorts : SortTransfer.NumericDeclarations}
+    {claims : gate.SourceClaims} {base : gate.Query}
+    {structureAt : gate.CheckedStructure} {pending : gate.PendingStartup}
+    {work left : Usize}
+    {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.Certificate ×
+      rwlog_certificate.rwlog_sorts.sort_wellformed.Limits)}
     {offer : Option query.FamilyClaim} {started : query.Query}
-    (structureChecked : gate.validate_structure index raw.defs.deref root before = .ok (.Ok (), after))
     (bytesAt : SourceCertificate.NameBytesAt view reader)
-    (startup : gate.Query.start_with_names view reader raw root input claims = .ok (some (base, sorts)))
-    (validation : Gate.SortValidation sorts)
+    (structureRun : gate.check_structure index raw root before = .ok (.Ok structureAt, after))
+    (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
+      .ok (.Ok (some pending), left))
+    (finished : pending.finish witness = .ok (.Ok base))
     (created : query.Query.new base offer = .ok started) :
     ∃ spell, (DirectReference.GateRoom base →
       PublicContract (DirectReference.sourceProgram raw) (SourceCertificate.sourceRel root) Run
         (observedPairs spell (DirectReference.sourceProgram raw).sorts.interp)
         (fun state => state.status = .ok .Complete) started) := by
   obtain ⟨spell, checked, contract⟩ :=
-    DirectReference.checked_public_contract structureChecked bytesAt startup validation
-  have formed := Gate.startup_checked_well_formed bytesAt structureChecked startup validation
+    DirectReference.checked_public_contract bytesAt structureRun pendingRun finished
+  have formed := (Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished).1
   obtain rfl : started = query.Query.mk base offer none := (Result.ok_injective created).symm
   refine ⟨spell, fun room => compose_contract _ _ spell formed base offer checked.pending
     checked.empty (contract room) (fun claim => RecurrenceCertificate.check_total _ _ claim) ?_⟩

@@ -10,7 +10,7 @@ requirements in a bounded table of proposed states.
 -/
 
 open Aeneas Aeneas.Std Result ControlFlow
-open rwlog_sorts alloc.vec RwLog
+open rwlog_certificate.rwlog_sorts alloc.vec RwLog
 
 namespace RwLogVerified.Runtime.Sorts.SortAutomataNative
 

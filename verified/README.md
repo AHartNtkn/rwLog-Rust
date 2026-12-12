@@ -37,10 +37,11 @@ cargo test --locked --manifest-path verified/runtime/Cargo.toml --workspace --al
 
 Lean defines the source semantics and verifies the pinned reference evaluator.
 Stock Charon and Aeneas extract the gate, protected reference and
-certificate checks together so they share the same types. Sort admissibility
-is extracted separately. At startup, the gate checks the exact owned tape
-against the typed program and query. The typed Rust entry supplies a private
-byte-view adapter whose only operation is `String::as_bytes`. The source
+certificate checks together so they share the same types. At startup, the
+gate checks source structure and the exact owned tape against the typed
+program and query. It releases the query after checking sort admissibility
+against the ordered declarations from that tape. The typed Rust entry supplies
+a private byte-view adapter whose only operation is `String::as_bytes`. The source
 correctness theorem assumes that this adapter returns the input spelling's
 exact UTF-8 bytes. Stock extraction uses the generic adapter interface.
 The protected cursor computes over the integer tape with dense local

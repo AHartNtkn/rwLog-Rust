@@ -1,13 +1,14 @@
 //! Build and validate the raw tape retained by the protected reference lane.
 
-use rwlog_certificate::gate::{Query as Protected, SourceClaims};
+use crate::validation::{self, ValidationBudget, ValidationError};
+use rwlog_certificate::gate::{CheckedStructure, Query as Protected, SourceClaims};
 use rwlog_certificate::machine::Input;
 use rwlog_certificate::query::Query;
 use rwlog_certificate::source::{
     Bindings, Instruction, Sort, SortCase, SortDefault, TermRecord, Window, APPLICATION, SYMBOL,
     VARIABLE,
 };
-use rwlog_graph::{Expr, SortDef, SourceProgram, SourceSortDef, SourceTerm, Span, SymbolId};
+use rwlog_graph::{Expr, SourceProgram, SourceSortDef, SourceTerm, Span};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -221,7 +222,9 @@ pub(crate) fn release(program: SourceProgram, query: Expr) {
 pub(crate) fn start(
     program: &SourceProgram,
     query: &Expr,
-) -> Option<(Query, Vec<String>, Vec<(SymbolId, SortDef)>)> {
+    structure: CheckedStructure<'_>,
+    budget: ValidationBudget,
+) -> Result<(Query, Vec<String>), ValidationError> {
     let mut encoder = Encoder {
         tape: Tape::default(),
         symbols: HashMap::new(),
@@ -240,9 +243,15 @@ pub(crate) fn start(
     let mut bodies = Vec::with_capacity(program.defs.len());
     for (name, body) in &program.defs {
         definitions.push(encoder.symbol(name));
-        bodies.push(encoder.expression(body)?);
+        bodies.push(
+            encoder
+                .expression(body)
+                .ok_or(ValidationError::SourceCertificateRejected)?,
+        );
     }
-    let root = encoder.expression(query)?;
+    let root = encoder
+        .expression(query)
+        .ok_or(ValidationError::SourceCertificateRejected)?;
 
     let mut sort_names = Vec::with_capacity(program.sorts.len());
     let mut sorts = Vec::with_capacity(program.sorts.len());
@@ -268,9 +277,9 @@ pub(crate) fn start(
         root,
     };
     let proposal = crate::optimization::propose(&input);
-    let (checked, sorts) = Protected::start(
-        program,
-        query,
+    let mut work = budget.max_sort_work;
+    let pending = Protected::start(
+        structure,
         input,
         SourceClaims {
             symbols: &symbols,
@@ -285,6 +294,10 @@ pub(crate) fn start(
             arguments: &encoder.arguments,
             exclusions: &encoder.exclusions,
         },
-    )?;
-    Some((Query::new(checked, proposal), symbols, sorts))
+        &mut work,
+    )
+    .map_err(validation::sort_input_error)?
+    .ok_or(ValidationError::SourceCertificateRejected)?;
+    let checked = validation::validate_sorts(pending, budget, work)?;
+    Ok((Query::new(checked, proposal), symbols))
 }

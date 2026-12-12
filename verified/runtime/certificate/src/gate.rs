@@ -8,6 +8,7 @@ use crate::source::{
 };
 use rwlog_graph::source_structure::{self, DefinitionNames, StructureError};
 use rwlog_graph::{Expr, SortDef, SourceProgram};
+use rwlog_sorts::{sort_input, sort_wellformed};
 use rwlog_term::Node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +34,41 @@ pub struct Query {
     status: Status,
 }
 
+/// Checked source awaiting admissibility of its own encoded declarations.
+pub struct PendingStartup {
+    query: Query,
+    encoded: sort_input::Input,
+}
+
+pub enum SortStartupError {
+    MissingCertificate,
+    IllFormed,
+    Certificate(sort_wellformed::Failure),
+}
+
+impl PendingStartup {
+    pub fn sorts(&self) -> &sort_input::Input {
+        &self.encoded
+    }
+
+    pub fn finish(
+        self,
+        witness: Option<(sort_wellformed::Certificate<'_>, sort_wellformed::Limits)>,
+    ) -> Result<Query, SortStartupError> {
+        if self.encoded.declarations.is_empty() {
+            return Ok(self.query);
+        }
+        let Some((certificate, limits)) = witness else {
+            return Err(SortStartupError::MissingCertificate);
+        };
+        match sort_wellformed::check_prepared(&self.encoded.declarations, certificate, limits) {
+            Ok(true) => Ok(self.query),
+            Ok(false) => Err(SortStartupError::IllFormed),
+            Err(error) => Err(SortStartupError::Certificate(error)),
+        }
+    }
+}
+
 /// Source correspondence claims that are needed only during startup.
 pub struct SourceClaims<'a> {
     pub symbols: &'a [String],
@@ -45,7 +81,24 @@ pub struct SourceClaims<'a> {
     pub exclusions: &'a [(usize, usize)],
 }
 
-pub fn validate_structure<'source, Names: DefinitionNames<'source>>(
+/// Borrow the exact source accepted by structural validation.
+pub struct CheckedStructure<'source> {
+    program: &'source SourceProgram,
+    query: &'source Expr,
+}
+
+pub fn check_structure<'source, Names: DefinitionNames<'source>>(
+    program: &'source SourceProgram,
+    query: &'source Expr,
+    names: &mut Names,
+) -> Result<CheckedStructure<'source>, StructureError<'source>> {
+    match validate_structure(&program.defs, query, names) {
+        Ok(()) => Ok(CheckedStructure { program, query }),
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_structure<'source, Names: DefinitionNames<'source>>(
     definitions: &'source [(String, Expr)],
     query: &'source Expr,
     names: &mut Names,
@@ -137,17 +190,39 @@ impl Query {
         self.reference.input()
     }
 
-    /// Check the same owned tape that the protected lane will execute.
+    /// Check the exact owned source tape and stage its sorts for admissibility.
     pub fn start(
-        program: &SourceProgram,
-        query: &Expr,
+        structure: CheckedStructure<'_>,
         input: Input,
         claims: SourceClaims<'_>,
-    ) -> Option<(Self, Vec<(usize, SortDef)>)> {
-        Self::start_with_names(&Utf8Bytes, program, query, input, claims)
+        work: &mut usize,
+    ) -> Result<Option<PendingStartup>, sort_input::InputError> {
+        Self::start_with_names(&Utf8Bytes, structure, input, claims, work)
     }
 
     pub(crate) fn start_with_names<Names: NameBytes>(
+        names: &Names,
+        structure: CheckedStructure<'_>,
+        input: Input,
+        claims: SourceClaims<'_>,
+        work: &mut usize,
+    ) -> Result<Option<PendingStartup>, sort_input::InputError> {
+        let symbol_count = claims.symbols.len();
+        let Some((checked, sorts)) =
+            Self::checked_source(names, structure.program, structure.query, input, claims)
+        else {
+            return Ok(None);
+        };
+        match sort_input::encode(&sorts, symbol_count, work) {
+            Ok(encoded) => Ok(Some(PendingStartup {
+                query: checked,
+                encoded,
+            })),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn checked_source<Names: NameBytes>(
         names: &Names,
         program: &SourceProgram,
         query: &Expr,

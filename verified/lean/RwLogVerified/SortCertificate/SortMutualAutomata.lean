@@ -8,7 +8,7 @@ the prefix validity of its original cases and the first matching case's
 membership for each state.
 -/
 
-open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_sorts alloc.vec
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate.rwlog_sorts alloc.vec
 
 namespace RwLogVerified.Runtime.Sorts.SortMutualAutomata
 
