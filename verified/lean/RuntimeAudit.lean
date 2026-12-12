@@ -21,6 +21,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.retained_buffer_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.retained_buffer_exact
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.filtered_interp_mono' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.filtered_interp_mono
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.marked_upper_count_positive' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.marked_upper_count_positive
+
 /-- info: 'RwLogVerified.RuntimeLayerService.recorded_step_all_interpretations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.recorded_step_all_interpretations
 
@@ -35,6 +41,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copied_root_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_root_seals_exact
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact
 
 /-- info: 'RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.bounded_layers_reach_copy

@@ -62,6 +62,19 @@ theorem filtered_top (arena : Slice Node) (names : Nat → Sym)
     meaning ⊤ arena names {row with constraints := guards} σ ↔ meaning ⊤ arena names row σ :=
   top_frame (before := row) (after := {row with constraints := guards}) rfl σ
 
+/-- Retaining a subset of the guards preserves every existing row
+witness when the guard interpretation grows. The columns and width are
+unchanged by the buffer replacement. -/
+theorem filtered_interp_mono {M N : Interp} (included : M ≤ N)
+    (arena : Slice Node) (names : Nat → Sym) (row : NativeAnswer) (guards : alloc.vec.Vec Usize)
+    (kept : ∀ term ∈ guards.val, term ∈ row.constraints.val)
+    {σ : Assignment} (observed : meaning M arena names row σ) :
+    meaning N arena names {row with constraints := guards} σ := by
+  obtain ⟨witness, columns, valid⟩ := observed
+  refine ⟨witness, columns, fun guard present => included (valid guard ?_)⟩
+  obtain ⟨term, member, rfl⟩ := List.mem_map.mp present
+  exact List.mem_map.mpr ⟨term, kept term member, rfl⟩
+
 /-- Moving a row to its visible width preserves its Top meaning. The
 native projection keeps the same columns and the scope proof preserves
 their decoding at the new width. -/
@@ -165,20 +178,37 @@ theorem complete_empty_upper_refutes {plan : DecodedPlan} {M : Interp}
     {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
     {tables : List TableRead} {upper : TableRead} {id : Nat}
     (reads : GraphLowering.DecodesTape plan term nodes)
-    (upperAt : GraphOpenCalls.At term ⊤ nodes upper.demand.instruction (OpenCalls.Possible ⊤ graph))
+    (upperAt : GraphOpenCalls.At term M nodes upper.demand.instruction (OpenCalls.Possible M graph))
     (stored : tables[id]? = some upper)
     (owns : RuntimeSnapshot.Owns identify tables id (demandOf identify upper))
-    (complete : Saved (plan := plan) (M := ⊤) (demandOf identify upper)
-      (fun _ => Observes ⊤ names identify arena tables))
+    (complete : Saved (plan := plan) (M := M) (demandOf identify upper)
+      (fun _ => Observes M names identify arena tables))
     (empty : upper.rows = []) {σ : Assignment} (requested : DemandSemantics.Holds (demandOf identify upper).key σ) :
     ¬ OpenCalls.Possible M graph σ := by
   intro possible
   obtain ⟨_, saved⟩ := complete
-  have upperBranch := possible.interp_mono (show M ≤ (⊤ : Interp) from le_top)
-  have derivation := (upperAt plan reads 0 σ).mpr upperBranch
+  have derivation := (upperAt plan reads 0 σ).mpr possible
   have captured := (RuntimeSnapshot.observe_selected stored owns σ).mpr
     (saved 0 σ ⟨requested, derivation⟩)
   simp [RuntimePublication.ObservesRows, empty] at captured
+
+/-- A surviving marked branch under the source interpretation requires
+a nonzero upper count at a complete sealed readout. -/
+theorem marked_upper_count_positive {plan : DecodedPlan} {M : Interp}
+    {term : Usize → Pat} {nodes : List GraphOpenCalls.Instruction} {graph : Graph}
+    {arena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
+    {tables : List TableRead} {upper : TableRead} {id : Nat}
+    (reads : GraphLowering.DecodesTape plan term nodes)
+    (upperAt : GraphOpenCalls.At term M nodes upper.demand.instruction (OpenCalls.Possible M graph))
+    (stored : tables[id]? = some upper) (owns : RuntimeSnapshot.Owns identify tables id (demandOf identify upper))
+    (complete : Saved (plan := plan) (M := M) (demandOf identify upper)
+      (fun _ => Observes M names identify arena tables))
+    (count : Usize) (exactCount : count.val = upper.rows.length) {σ : Assignment}
+    (requested : DemandSemantics.Holds (demandOf identify upper).key σ) (branch : OpenCalls.Possible M graph σ) :
+    0 < count.val := by
+  by_contra notPositive
+  have empty : upper.rows = [] := List.length_eq_zero_iff.mp (by omega)
+  exact complete_empty_upper_refutes reads upperAt stored owns complete empty requested branch
 
 /-- The retained producer of an accepted layer has the original query's
 meaning on the watched key. Both producer readouts select their exact
@@ -192,8 +222,8 @@ theorem retained_buffer_exact
     (reads : GraphLowering.DecodesTape live term nodes)
     {upperArena retainedArena : Slice Node} {names : Nat → Sym} {identify : Usize → GTerm}
     {upperTables retainedTables : List TableRead} {upper retained : TableRead} {upperId retainedId : Nat}
-    (upperAt : GraphOpenCalls.At term ⊤ nodes upper.demand.instruction
-      (OpenCalls.Possible ⊤ (GraphCompletionLayers.describedLayers source.val order term raw depth root.val)))
+    (upperAt : GraphOpenCalls.At term P.sorts.interp nodes upper.demand.instruction
+      (OpenCalls.Possible P.sorts.interp (GraphCompletionLayers.describedLayers source.val order term raw depth root.val)))
     (retainedAt : GraphOpenCalls.At term P.sorts.interp nodes retained.demand.instruction
       ((GraphCompletionLayers.describedLayers source.val order term raw depth root.val).holds P.sorts.interp ⊥))
     (upperStored : upperTables[upperId]? = some upper)
@@ -201,8 +231,8 @@ theorem retained_buffer_exact
     (upperOwns : RuntimeSnapshot.Owns identify upperTables upperId (demandOf identify upper))
     (retainedOwns : RuntimeSnapshot.Owns identify retainedTables retainedId (demandOf identify retained))
     (sameKey : (demandOf identify upper).key = (demandOf identify retained).key)
-    (upperComplete : Saved (plan := live) (M := ⊤) (demandOf identify upper)
-      (fun _ => Observes ⊤ names identify upperArena upperTables)) (empty : upper.rows = [])
+    (upperComplete : Saved (plan := live) (M := P.sorts.interp) (demandOf identify upper)
+      (fun _ => Observes P.sorts.interp names identify upperArena upperTables)) (empty : upper.rows = [])
     (retainedSound : SnapshotSupported (plan := live) (M := P.sorts.interp)
       (Observes P.sorts.interp names identify retainedArena retainedTables))
     (retainedComplete : Saved (plan := live) (M := P.sorts.interp) (demandOf identify retained)
@@ -307,7 +337,7 @@ theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder 
     (captured : retained.length = limit.val)
     (exactSource : ∀ σ, (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ →
       ObservesRows (meaning P.sorts.interp arena names) retained σ)
-    (publicationRuns : ∀ tick index row published, retained[index.val]? = some row →
+    (publicationRuns : ∀ tick index row published, start ≤ tick → retained[index.val]? = some row →
       view.publish (running tick) root source index published →
       ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
         (∀ path stage, service.owner (ticket path stage) = some root) ∧
@@ -327,7 +357,7 @@ theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder 
     rfl
   have complete := copied_layer_saved compiled (observed final) arena names retained captured exactSource submitted (by
     intro when published index row since beforeDrain copied stored σ valid
-    obtain ⟨ticket, owned, queued, receipts⟩ := publicationRuns when index row published stored copied
+    obtain ⟨ticket, owned, queued, receipts⟩ := publicationRuns when index row published since stored copied
     have retain := RuntimePublication.publication_retained_at_drain (final := final)
       (by omega) queued (fun atTime prior => run.work_fifo atTime (beforeSeal atTime prior))
       (fun atTime path stage _ => receipts atTime path stage)
@@ -338,6 +368,119 @@ theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder 
     exact retain valid)
   refine ⟨final, by omega, sealed, ?_⟩
   exact RuntimeCompletion.saved_report_exact compiled (observed final) (fun _ => sound final) complete
+
+open RuntimeLayerFinite (RegistrationReadout)
+open RuntimeLayerService (InstalledWatch)
+
+/-- An accepted native layer supplies the exact retained buffer which
+its copy tickets publish. The two reads use the recorded table IDs from
+the same layer, at the upper test and retained copy handoffs. -/
+theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank : Type}
+    [Preorder Rank] [WellFoundedLT Rank]
+    {view : RuntimeRootCompletion.Effects State} {readout : RegistrationReadout State Registration}
+    {service : RuntimeProducer.ServiceView State Work Effect Error} {closure : RuntimeCompletion.ClosureView State Error}
+    {state running controllerIn controllerOut : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
+    {tape : State → List GraphOpenCalls.Instruction}
+    {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
+    {offered : Nat → Option (rwlog_agenda.queue.Ticketed Work)} {rank : Work → Rank}
+    {copy : Work} {start finalDepth : Nat} {root rootInstruction : Usize}
+    (source : alloc.vec.Vec GraphOpenCalls.Instruction) (roots : GraphSpanDriver.Roots)
+    (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan source rootInstruction roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
+    (accepted : RuntimeLayerService.CopyStartsBy view readout state controllerIn controllerOut phase tape
+      root rootInstruction source.val order term raw (fun tick => (pending tick).map (·.work)) copy start finalDepth)
+    (live : DecodedPlan) (liveSource : live.SourceAt P q)
+    (reads : ∀ tick producer limit, phase (state tick) = .Copy producer 0#usize limit →
+      GraphLowering.DecodesTape live term (tape (state tick)))
+    (arena : State → Slice Node) (tables : State → List TableRead) (names : Nat → Sym) (identify : Usize → GTerm)
+    (rootUnkeyed : ∀ before instruction id after demand, view.watch before root instruction id after →
+      readout.demand before root = some demand → demand.key = rwlog_graph.demand.GroundKey.EMPTY)
+    (readSealed : ∀ registered tick before dispatched instruction id demand, registered ≤ tick →
+      InstalledWatch readout before dispatched (state registered) root instruction id →
+      readout.demand (state registered) id = some demand → view.closed (controllerIn tick) id = true →
+      ∃ table, (tables (controllerIn tick))[id.val]? = some table ∧ table.demand = demand ∧
+        (view.count (controllerIn tick) id).val = table.rows.length ∧
+        RuntimeSnapshot.Owns identify (tables (controllerIn tick)) id.val (demandOf identify table) ∧
+        Saved (plan := live) (M := P.sorts.interp) (demandOf identify table)
+          (fun _ => Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
+    (soundRead : ∀ tick id, view.closed (controllerIn tick) id = true →
+      SnapshotSupported (plan := live) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
+    (copyRun : RuntimeLayerService.CopyRun view state running phase root
+      (fun tick => (pending tick).map (·.work)) (fun tick => (offered tick).map (·.work)) copy)
+    (drain : ∀ first producer limit, phase (state first) = .Copy producer 0#usize limit →
+      copy ∈ (pending first).map (·.work) →
+      RuntimeRootDrain.DrainService view service state running phase root pending offered rank first)
+    (closing : RuntimeRootDrain.DrainClosure view service closure phase root)
+    (ownedCopy : service.owner copy = some root)
+    (sound : Supported live live.sorts.interp
+      (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))))
+    (grows : ∀ tick σ, Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))
+        ⟨live.root, []⟩ σ →
+      Observes P.sorts.interp names identify (arena (state (tick + 1))) (tables (state (tick + 1))) ⟨live.root, []⟩ σ)
+    (publicationRuns : ∀ copied producer limit retained, phase (state (copied + 1)) = .Copy producer 0#usize limit →
+      view.closed (controllerIn copied) producer = true →
+      (tables (controllerIn copied))[producer.val]? = some retained →
+      ∀ tick index row published, copied + 1 ≤ tick → retained.rows[index.val]? = some row →
+      view.publish (running tick) root producer index published →
+      ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
+        (∀ path stage, service.owner (ticket path stage) = some root) ∧
+        ticket 0#usize .Width ∈ (pending (tick + 1)).map (·.work) ∧
+        ∀ time path stage, (offered time).map (·.work) = some (ticket path stage) →
+          RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
+            ticket (fun time => (pending time).map (·.work))
+            {σ | meaning P.sorts.interp (arena (controllerIn copied)) names row σ}
+            (fun time => {σ | Observes P.sorts.interp names identify (arena (state time)) (tables (state time))
+              ⟨live.root, []⟩ σ}) time path stage) :
+    ∃ final, start < final ∧ view.closed (state final) root = true ∧
+      rootReport live (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick)))
+        final = P.pairs q := by
+  obtain ⟨depth, _, built, tested, copied, extended, dispatched, probe, partition, upper, producer, limit,
+    began, builtBefore, testedBefore, _, upperWatch, upperRegistered, _, upperClosed, zeroUpper, _, retainedWatch,
+    retainedRegistered, retainedAddress, upperAddress, _, _, split, _, retainedClosed, retainedCount,
+    copying, _, queued⟩ := accepted
+  have upperFrame := upperRegistered
+  have retainedFrame := retainedRegistered
+  obtain ⟨_, upperDemand, upperRoot, upperId, upperRootAt, upperInstruction, upperGround, _, upperRead⟩ :=
+    upperFrame
+  obtain ⟨_, retainedDemand, retainedRoot, retainedId, retainedRootAt, retainedInstruction, retainedGround, _,
+    retainedRead⟩ := retainedFrame
+  have exactUpper := upperId ▸ upperRead.1
+  have exactRetained := retainedId ▸ retainedRead.1
+  obtain ⟨upperBuffer, upperStored, upperKeyed, upperCount, upperOwns, upperComplete⟩ :=
+    readSealed (built + 1) tested extended dispatched probe.with_call upper upperDemand (by omega)
+      upperRegistered exactUpper upperClosed
+  obtain ⟨retainedBuffer, retainedStored, retainedKeyed, count, retainedOwns, retainedComplete⟩ :=
+    readSealed (tested + 1) copied (controllerIn tested) (controllerOut tested) probe.without_calls producer
+      retainedDemand (by omega) retainedRegistered exactRetained retainedClosed
+  have upperKey : upperBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=
+    (congrArg (·.key) upperKeyed).trans (upperGround.trans (rootUnkeyed _ _ _ _ _ upperWatch upperRootAt))
+  have retainedKey : retainedBuffer.demand.key = rwlog_graph.demand.GroundKey.EMPTY :=
+    (congrArg (·.key) retainedKeyed).trans (retainedGround.trans (rootUnkeyed _ _ _ _ _ retainedWatch retainedRootAt))
+  have upperAt := (split P.sorts.interp).withCall
+  rw [← upperAddress, ← upperInstruction, ← upperKeyed] at upperAt
+  have retainedAt := (split P.sorts.interp).withoutCalls
+  rw [← retainedAddress, ← retainedInstruction, ← retainedKeyed] at retainedAt
+  have empty : upperBuffer.rows = [] := by
+    rw [zeroUpper] at upperCount
+    exact List.length_eq_zero_iff.mp (by simpa using upperCount.symm)
+  have captured : retainedBuffer.rows.length = limit.val :=
+    count.symm.trans (congrArg UScalar.val retainedCount)
+  have exactSource σ (holds : (compileGraph q).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ) :
+      ObservesRows (meaning P.sorts.interp (arena (controllerIn copied)) names) retainedBuffer.rows σ := by
+    have together : (demandOf identify upperBuffer).key = (demandOf identify retainedBuffer).key := by
+      simp [demandOf, upperKey, retainedKey]
+    have requested : DemandSemantics.Holds (demandOf identify retainedBuffer).key σ := by
+      simp [demandOf, retainedKey, DemandSemantics.Holds, RuntimeDemand.decodeBindings,
+        RuntimeDemand.cells, rwlog_graph.demand.GroundKey.EMPTY]
+    exact (retained_buffer_exact source rootInstruction roots term raw P q compiled order sourceAt depth
+      (reads _ _ _ copying) upperAt retainedAt upperStored retainedStored upperOwns retainedOwns together
+      upperComplete empty (soundRead _ _ retainedClosed) retainedComplete σ requested).mpr holds
+  obtain ⟨final, afterCopy, sealed, report⟩ := copied_root_seals_exact copyRun (drain _ _ _ copying queued)
+    closing ownedCopy copying queued liveSource _ sound grows (arena (controllerIn copied)) names retainedBuffer.rows
+    captured exactSource (publicationRuns copied producer limit retainedBuffer copying retainedClosed retainedStored)
+  exact ⟨final, by omega, sealed, report⟩
 
 /-- A source-final layer has an empty physical upper table in a snapshot
 supported by the same native publication trace under universal guards. -/

@@ -112,13 +112,16 @@ copying a retained layer at or before the pinned final unfold depth.
 The build and observation proofs use the controller's input and output
 within each dispatch. They track the registered reader through the
 phase update and establish that the copy ticket is in the resulting FIFO.
-An exact empty upper buffer under universal guards rules out the marked
-branches under source sorts. `RuntimeLayerSupport.retained_buffer_exact`
-then compares the exact retained buffer to the original query on the
-watched key. Each buffer is read from the snapshot at its own seal.
+An empty upper buffer that is complete under source sorts rules out the
+marked branches. A marked branch with a source witness forces a positive
+row count in that buffer. `RuntimeLayerSupport.retained_buffer_exact` then
+compares the retained buffer to the original query on the watched key.
+The proof reads each buffer from the snapshot at its own seal.
 One layer record carries the split under every guard interpretation.
 The chosen split and both physical reader registrations survive until
-the retained copy starts.
+the retained copy starts. `accepted_copy_seals_exact` follows those exact
+registrations through root publication and seal. Guard filtering preserves
+surviving observations when the guard interpretation is enlarged.
 
 The extracted publication cursor decreases its remaining key work on
 each requeue and preserves existing trie paths. A queued publication
