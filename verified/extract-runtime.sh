@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=versions.env
 . "$here/versions.env"
 
-kernels=(term graph answers agenda sorts native-graph native-answers validation)
+kernels=(term graph answers agenda sorts native-graph native-answers validation validation-source)
 check=0
 if [[ "${1:-}" == --check ]]; then
   check=1
@@ -63,12 +63,17 @@ extract() {
     charon_flags+=(--sysroot default --opaque rwlog_graph --include rwlog_term)
     aeneas_flags+=(-namespace rwlog_native_answers -abort-on-error
       -lean-models "$here/lean-models/answers-graph.json")
+  elif [[ "$namespace" == RwlogValidationSource ]]; then
+    model="$scratch/rwlog_validation_source.llbc"
+    generated_dir="$scratch/validation-source"
+    charon_flags+=(--include rwlog_graph::source --include rwlog_graph::source_structure
+      --include rwlog_graph::lowering::stack_pop --include rwlog_graph::lowering::stack_push)
+    aeneas_flags+=(-namespace rwlog_validation_source -abort-on-error
+      -lean-models "$here/lean-models/validation-source.json")
   elif [[ "$namespace" == RwlogValidation ]]; then
     model="$scratch/rwlog_validation.llbc"
     generated_dir="$scratch/validation"
-    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head
-      --include rwlog_graph::source_structure --include rwlog_graph::lowering::stack_pop
-      --include rwlog_graph::lowering::stack_push)
+    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head)
     aeneas_flags+=(-abort-on-error)
   elif [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
@@ -90,7 +95,8 @@ extract() {
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar "${aeneas_flags[@]}"
 
-  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogValidation ]]; then
+  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogNativeAnswers || "$namespace" == RwlogValidation ||
+        "$namespace" == RwlogValidationSource ]]; then
     mkdir -p "$destination"
     for name in Types.lean Funs.lean; do
       if [[ "$check" == 1 ]]; then
@@ -148,7 +154,8 @@ for kernel in "${kernels[@]}"; do
     native-answers) extract answers RwlogNativeAnswers AnswerJob::start_equation AnswerJob::start_domain \
       AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
       Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;
-    validation) extract engine RwlogValidation validation::prepare_sorts_on validation::validate_structure_on \
+    validation-source) extract engine RwlogValidationSource validation::validate_structure ;;
+    validation) extract engine RwlogValidation validation::prepare_sorts_on \
       '{core::default::Default for rwlog::validation::GroundStates}::default' \
       '{core::convert::From for rwlog::validation::ConstraintError}::from' \
       validation::PreparedSorts::start_constraint validation::PreparedSorts::membership_table \

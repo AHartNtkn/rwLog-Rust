@@ -1,0 +1,75 @@
+{
+  "imports": [
+    "RwlogNativeGraph.Funs",
+    "RwlogValidation.Types"
+  ],
+  "types": [
+    {
+      "rust": "rwlog_graph::source::Expr",
+      "lean": "rwlog_native_graph.source.Expr",
+      "variants": {
+        "Zero": "Zero",
+        "Span": "Span",
+        "Or": "Or",
+        "And": "And",
+        "Seq": "Seq",
+        "Conv": "Conv",
+        "Call": "Call"
+      }
+    },
+    {
+      "rust": "rwlog_graph::source::SourceProgram",
+      "lean": "rwlog_native_graph.source.SourceProgram",
+      "fields": {
+        "defs": "defs",
+        "sorts": "sorts"
+      }
+    },
+    {
+      "rust": "rwlog_graph::source::SourceSortDef",
+      "lean": "rwlog_native_graph.source.SourceSortDef",
+      "fields": {
+        "cases": "cases",
+        "rest": "rest"
+      }
+    },
+    {
+      "rust": "rwlog_graph::source::SourceTerm",
+      "lean": "rwlog_native_graph.source.SourceTerm",
+      "variants": {
+        "Var": "Var",
+        "Sym": "Sym",
+        "App": "App"
+      }
+    },
+    {
+      "rust": "rwlog_graph::source::Span",
+      "lean": "rwlog_native_graph.source.Span",
+      "fields": {
+        "l": "l",
+        "r": "r",
+        "c": "c"
+      }
+    },
+    {
+      "rust": "rwlog_sorts::sort_input::SortDef",
+      "lean": "rwlog_native_graph.rwlog_sorts.sort_input.SortDef",
+      "fields": {
+        "cases": "cases",
+        "rest": "rest"
+      }
+    },
+    {
+      "rust": "rwlog::validation::ValidationError",
+      "lean": "rwlog.validation.ValidationError",
+      "variants": {
+        "DuplicateDefinition": "DuplicateDefinition",
+        "UndefinedCall": "UndefinedCall",
+        "NonFirstOrderSpan": "NonFirstOrderSpan",
+        "IllFormedSorts": "IllFormedSorts",
+        "SortBudgetExceeded": "SortBudgetExceeded",
+        "SortCertificateRejected": "SortCertificateRejected"
+      }
+    }
+  ]
+}

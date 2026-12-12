@@ -41,6 +41,9 @@ lean_lib RwlogNativeGraph where
 lean_lib RwlogValidation where
   globs := #[.submodules `RwlogValidation]
 
+lean_lib RwlogValidationSource where
+  globs := #[.submodules `RwlogValidationSource]
+
 lean_lib RwlogAnswers where
   globs := #[.submodules `RwlogAnswers]
 

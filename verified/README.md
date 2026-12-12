@@ -57,5 +57,7 @@ Pass a kernel name such as `graph` after `--check` to check only that extraction
 The Nix expression builds the pinned translator with the Lean trait binder
 fix and support for importing an extracted dependency. The answer extraction
 uses `lean-models/answers-graph.json` to import the graph's arena, nodes, ground
-keys, and their Rust operations. The build uses the pinned Charon and preserves
-generated Lean files verbatim.
+keys, and their Rust operations. The source validator imports the same graph
+source types and the shared validation error through
+`lean-models/validation-source.json`. The build uses the pinned Charon and
+preserves generated Lean files verbatim.

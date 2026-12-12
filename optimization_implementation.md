@@ -35,7 +35,7 @@ queues. The production instance uses `HashMap` and `VecDeque`.
 | --- | --- |
 | `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
 | `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `RegisteredRead`, `ArrivalSink`, `PairSink`, and `RelaySink` implementations. |
-| `engine/src/validation.rs` | `RwlogValidation` extracts source validation, sort preparation and ground constraint evaluation through the production generic functions. The entry-point links still need to connect the native container instances and the compiler's actual sort data to those functions. |
+| `engine/src/validation.rs` | `RwlogValidationSource` extracts the concrete source validator with the graph's canonical source types and the actual native name-set instance. `RwlogValidation` extracts sort preparation and ground constraint evaluation through the production generic functions. The entry-point links still need to connect the native sort containers and the compiler's actual sort data to those functions. |
 | `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
 | `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
 | `answers/src/lib.rs` | `RwlogNativeAnswers` extracts the concrete `AnswerJob` constructors and step, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer lookup and restriction, and their production trait implementations. The answer model still needs linking to the extracted query and the row denotation. |
@@ -67,8 +67,9 @@ The Rust toolchain also supplies derived equality, hashing, cloning, and
 standard container initialization for the reachable types. Validation's
 `ValidationMap`, `ConstructorSet`, and `GroundStorage` interfaces expose
 these same map and set operations for sort setup and ground-term caching.
-`RwlogValidation` contains the extracted source validator, sort
-preparation, and ground constraint evaluator. Its only separately
+`RwlogValidationSource` contains the extracted source validator.
+`RwlogValidation` contains the extracted sort preparation and ground
+constraint evaluator. Its only separately
 defined standard operation is `String::clone`, modeled as preserving
 the string's contents. The row reducer also passed direct extraction
 in isolation. Linking those modules to the extracted query and proving

@@ -6,6 +6,7 @@ import RwlogNativeAnswers.StorageLaw
 import RwlogNativeGraph.Laws
 import RwlogNativeGraph.StorageLaw
 import RwlogValidation.Funs
+import RwlogValidationSource.Funs
 
 /-- info: 'rwlog_native_answers.AnswerJob.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.step
@@ -22,8 +23,8 @@ import RwlogValidation.Funs
 /-- info: 'rwlog_native_answers.Answer.ground_restriction' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.Answer.ground_restriction
 
-/-- info: 'rwlog.validation.validate_structure_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.validate_structure_on
+/-- info: 'rwlog_validation_source.validation.validate_structure' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_validation_source.validation.validate_structure
 
 /-- info: 'rwlog.validation.prepare_sorts_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog.validation.prepare_sorts_on
