@@ -134,7 +134,9 @@ owned by the target. The producer service therefore checks closure on
 that same dispatch. -/
 theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (target : Usize)
     (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
-    (fifo : Continues pending offered) (rowWork : Nat → Usize) {start : Nat}
+    (rowWork : Nat → Usize)
+    (fifo : ∀ tick, (rowWork tick).val ≠ 0 → ∀ first rest, pending tick = first :: rest →
+      offered tick = some first ∧ FifoStep (pending tick) first (pending (tick + 1))) {start : Nat}
     (accounted : ∀ tick, start ≤ tick →
       (rowWork tick).val = RuntimeProducer.Owed owner target (pending tick) none)
     (busy : (rowWork start).val ≠ 0)
@@ -158,7 +160,7 @@ theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (targe
     cases waiting : pending tick with
     | nil => exact (before (by simpa [waiting, RuntimeProducer.Owed, RuntimeProducer.queuedFor] using charged)).elim
     | cons job rest =>
-      obtain ⟨served, suffix, added, prior, next⟩ := fifo tick job rest waiting
+      obtain ⟨served, suffix, added, prior, next⟩ := fifo tick before job rest waiting
       have same := (List.cons.inj (prior.symm.trans waiting)).2
       subst suffix
       refine ⟨tick, job, by omega, served, ?_, after⟩
@@ -210,7 +212,7 @@ theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
   have settles := accounted_work_drains service.owner target rank pending offered fifo start
     successors rowWork accounted
   obtain ⟨tick, job, since, served, owns, zero⟩ :=
-    last_owned_dispatch service.owner target pending offered fifo rowWork accounted busy settles
+    last_owned_dispatch service.owner target pending offered rowWork (fun tick _ => fifo tick) accounted busy settles
   obtain ⟨invalid, event, actual⟩ := dispatched tick job since served
   have idle : service.outstanding (state (tick + 1)) target = some 0#usize := by
     rw [count _ (by omega),

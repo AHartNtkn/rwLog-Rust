@@ -381,6 +381,20 @@ theorem query_lifecycle_spec (queued : Bool) (count : Outstanding) (failed : Boo
   cases status <;> cases closedRoot <;> simp_all [WP.spec_ok]
 
 open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
+theorem saved_report_exact {P : Program} {query : Rel} {plan : DecodedPlan}
+    (compiled : plan.SourceAt P query) (observed : Demand → Assignment → Prop)
+    (sound : Supported plan plan.sorts.interp (fun _ => observed))
+    (settled : Saved (plan := plan) (M := plan.sorts.interp) ⟨plan.root, []⟩ (fun _ => observed)) :
+    rootReport plan (fun _ => observed) 0 = P.pairs query := by
+  obtain ⟨_, saved⟩ := settled
+  refine le_antisymm (root_report_sound compiled sound 0) ?_
+  intro pair found
+  obtain ⟨span, derived, witnessed⟩ := mem_pairs_iff_derives.mp found
+  obtain ⟨depth, stage⟩ := plan.root_symbolic_stage compiled derived
+  obtain ⟨σ, lhs, rhs, source⟩ := stage witnessed
+  exact ⟨σ, lhs, rhs, saved depth σ ⟨by simp [DemandSemantics.Holds], source⟩⟩
+
+open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
 /-- A public completion observes the entire sealed relation. The proof uses
 table denotation, so the physical form of retained answers is immaterial. -/
 theorem query_completion_exact {P : Program} {query : Rel} {plan : DecodedPlan}
@@ -393,12 +407,6 @@ theorem query_completion_exact {P : Program} {query : Rel} {plan : DecodedPlan}
       status = .Complete → rootReport plan (fun _ => observed) 0 = P.pairs query ⦄ := by
   refine WP.spec_mono (query_lifecycle_spec queued count failed first next closedRoot) ?_
   intro status ⟨complete, _, _⟩ finished
-  obtain ⟨_, saved⟩ := settled (complete.mp finished).1
-  refine le_antisymm (root_report_sound compiled sound 0) ?_
-  intro pair found
-  obtain ⟨span, derived, witnessed⟩ := mem_pairs_iff_derives.mp found
-  obtain ⟨depth, stage⟩ := plan.root_symbolic_stage compiled derived
-  obtain ⟨σ, lhs, rhs, source⟩ := stage witnessed
-  exact ⟨σ, lhs, rhs, saved depth σ ⟨by simp [DemandSemantics.Holds], source⟩⟩
+  exact saved_report_exact compiled observed sound (settled (complete.mp finished).1)
 
 end RwLogVerified.RuntimeCompletion

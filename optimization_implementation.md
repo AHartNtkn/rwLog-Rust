@@ -65,6 +65,10 @@ retained observation required by the status proof.
 The copy proof reads the state after the ticket is offered and records
 the controller's intermediate result before retirement and closure.
 It identifies the exact final copy dispatch, including an empty prefix.
+`RuntimeLayerSupport.copied_root_seals_exact` combines the copy,
+publication, and root closure receipts. Under the host service contracts,
+the physical seal observes exactly the source relation. The proof needs
+FIFO service only before that seal, so unrelated tickets may remain queued.
 
 `GraphCompletionLayers.step_described_spec` carries the exact native tape
 and layer depth across repeated build credits. A reference-final layer
@@ -88,6 +92,9 @@ An exact empty upper buffer under universal guards rules out the marked
 branches under source sorts. `RuntimeLayerSupport.retained_buffer_exact`
 then compares the exact retained buffer to the original query on the
 watched key.
+One layer record carries the split under every guard interpretation.
+The chosen split and both physical reader registrations survive until
+the retained copy starts.
 
 The extracted publication cursor decreases its remaining key work on
 each requeue and preserves existing trie paths. A queued publication

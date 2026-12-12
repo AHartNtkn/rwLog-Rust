@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeLayerService
+import RwLogVerified.RuntimeRootDrain
 
 /-! The guard reducer preserves the columns on every surviving row.
 Under the universal guard interpretation this gives the same source
@@ -282,6 +283,60 @@ theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects 
   obtain ⟨tick, since, beforeDrain, published, wrote⟩ :=
     submitted index (by scalar_tac) (by simpa only [located, ← captured] using bound)
   exact settled tick published index row since beforeDrain wrote (located.symm ▸ read) σ valid
+
+/-- From the first copy ticket, the retained layer's exact rows are
+submitted, published, and observed at the root's native seal. -/
+theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
+    {view : RuntimeRootCompletion.Effects State} {service : RuntimeProducer.ServiceView State Work Effect Error}
+    {closure : RuntimeCompletion.ClosureView State Error}
+    {state running : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
+    {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
+    {offered : Nat → Option (rwlog_agenda.queue.Ticketed Work)}
+    {rank : Work → Rank} {copy : Work} {start : Nat} {root source limit : Usize}
+    (copyRun : RuntimeLayerService.CopyRun view state running phase root
+      (fun tick => (pending tick).map (·.work)) (fun tick => (offered tick).map (·.work)) copy)
+    (run : RuntimeRootDrain.DrainService view service state running phase root pending offered rank start)
+    (closing : RuntimeRootDrain.DrainClosure view service closure phase root)
+    (ownedCopy : service.owner copy = some root) (copying : phase (state start) = .Copy source 0#usize limit)
+    (queued : copy ∈ (pending start).map (·.work))
+    {plan : DecodedPlan} {P : Program} {query : Rel} (compiled : plan.SourceAt P query)
+    (observed : Observed) (sound : Supported plan plan.sorts.interp observed)
+    (grows : ∀ tick σ, observed tick ⟨plan.root, []⟩ σ → observed (tick + 1) ⟨plan.root, []⟩ σ)
+    (arena : Slice Node) (names : Nat → Sym) (retained : List NativeAnswer)
+    (captured : retained.length = limit.val)
+    (exactSource : ∀ σ, (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ →
+      ObservesRows (meaning P.sorts.interp arena names) retained σ)
+    (publicationRuns : ∀ tick index row published, retained[index.val]? = some row →
+      view.publish (running tick) root source index published →
+      ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
+        (∀ path stage, service.owner (ticket path stage) = some root) ∧
+        ticket 0#usize .Width ∈ (pending (tick + 1)).map (·.work) ∧
+        ∀ time path stage, (offered time).map (·.work) = some (ticket path stage) →
+          RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
+            ticket (fun time => (pending time).map (·.work))
+            {σ | meaning P.sorts.interp arena names row σ} (fun time => {σ | observed time ⟨plan.root, []⟩ σ})
+            time path stage) :
+    ∃ final, start < final ∧ view.closed (state final) root = true ∧ rootReport plan observed final = P.pairs query := by
+  obtain ⟨drained, tick, _, _, started, finished, _, _, _, _, _, _, _, _, sealed, idle, beforeSeal, submitted⟩ :=
+    RuntimeRootDrain.copy_drains_to_seal copyRun run closing ownedCopy copying queued
+  let final := tick + 1
+  have noOwned : ∀ job ∈ pending final, service.owner job.work ≠ some root := by
+    apply (RuntimeProducer.zero_owed service.owner root (pending final)).mp
+    rw [← run.accounted final (by omega), idle]
+    rfl
+  have complete := copied_layer_saved compiled (observed final) arena names retained captured exactSource submitted (by
+    intro when published index row since beforeDrain copied stored σ valid
+    obtain ⟨ticket, owned, queued, receipts⟩ := publicationRuns when index row published stored copied
+    have retain := RuntimePublication.publication_retained_at_drain (final := final)
+      (by omega) queued (fun atTime prior => run.work_fifo atTime (beforeSeal atTime prior))
+      (fun atTime path stage _ => receipts atTime path stage)
+      (fun atTime _ _ holds => grows atTime _ holds) (by
+        intro path stage pendingAt
+        obtain ⟨job, present, work⟩ := List.mem_map.mp pendingAt
+        exact noOwned job present (work.symm ▸ owned path stage))
+    exact retain valid)
+  refine ⟨final, by omega, sealed, ?_⟩
+  exact RuntimeCompletion.saved_report_exact compiled (observed final) (fun _ => sound final) complete
 
 /-- A source-final layer has an empty physical upper table in a snapshot
 supported by the same native publication trace under universal guards. -/
