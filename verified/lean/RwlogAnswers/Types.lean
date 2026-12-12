@@ -33,7 +33,7 @@ structure rwlog_term.view.View where
     Source: 'term/src/view.rs', lines 19:0-19:13
     Name pattern: [rwlog_term::view::Head]
     Visibility: public -/
-@[rust_type "rwlog_term::view::Head"]
+@[discriminant isize, rust_type "rwlog_term::view::Head"]
 inductive rwlog_term.view.Head where
 | Var : Std.Usize → rwlog_term.view.Head
 | Sym : Std.Usize → rwlog_term.view.Head
@@ -43,7 +43,7 @@ inductive rwlog_term.view.Head where
     Source: 'term/src/view.rs', lines 55:0-55:12
     Name pattern: [rwlog_term::view::Hop]
     Visibility: public -/
-@[rust_type "rwlog_term::view::Hop"]
+@[discriminant isize, rust_type "rwlog_term::view::Hop"]
 inductive rwlog_term.view.Hop where
 | Ready : rwlog_term.view.Head → rwlog_term.view.Hop
 | Link : rwlog_term.view.View → rwlog_term.view.Hop

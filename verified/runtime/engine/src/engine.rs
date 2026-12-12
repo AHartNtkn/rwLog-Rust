@@ -18,20 +18,14 @@ use rwlog_agenda::delivery::{
     Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
-use rwlog_agenda::publication::{
-    service_publication, PublicationHost, PublicationProgress, PublishPhase, RowIndex,
-    RowPublication,
-};
+use rwlog_agenda::publication::{PublishPhase, RowIndex, RowPublication};
 use rwlog_agenda::queue::{offer, Fifo, Offer, Ticketed};
 use rwlog_agenda::reduction::{ReductionJob, ReductionStep};
 pub use rwlog_agenda::registry::Registration;
 use rwlog_agenda::registry::{self, DemandMap, TableEntry, TableReaders, TableRows};
 use rwlog_agenda::{consume_cursor, JoinStep, Outstanding};
 use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
-use rwlog_graph::activation::{
-    service_activation, ActivationError, ActivationHost, ActivationSink, Demand, Installed,
-    Prepared, Route, Subscription,
-};
+use rwlog_graph::activation::{Activation, ActivationError, Demand, Prepared, Route, Subscription};
 use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
 use rwlog_term::{JoinHead, TermId};
 use std::collections::{HashMap, VecDeque};
@@ -447,7 +441,7 @@ impl<S: EngineStorage> ComponentGraph for Engine<S> {
     }
 }
 
-impl<S: EngineStorage> ActivationSink<Registration, EngineError> for Engine<S> {
+impl<S: EngineStorage> Engine<S> {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
         let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
         self.start_reduction(target, restriction)
@@ -461,7 +455,7 @@ impl<S: EngineStorage> ActivationSink<Registration, EngineError> for Engine<S> {
         self.start_restricted_kernel(target, AnswerJob::start_domain(term))
     }
 
-    fn subscribe(
+    fn subscribe_route(
         &mut self,
         target: usize,
         edge: Subscription,
@@ -491,9 +485,7 @@ impl<S: EngineStorage> ActivationSink<Registration, EngineError> for Engine<S> {
         };
         self.subscribe(demand.instruction, demand.key, consumer)
     }
-}
 
-impl<S: EngineStorage> ActivationHost<Registration, EngineError> for Engine<S> {
     fn prepare_activation(
         &self,
         node: usize,
@@ -512,32 +504,6 @@ impl<S: EngineStorage> ActivationHost<Registration, EngineError> for Engine<S> {
                     ActivationError::Capacity => EngineError::Capacity,
                 })?;
         Ok((demand, prepared))
-    }
-
-    fn install_probe(
-        &mut self,
-        node: usize,
-        key: GroundKey,
-        probe: CompletionProbe,
-    ) -> Result<Registration, EngineError> {
-        self.register_probe(node, key, probe)
-    }
-
-    fn record_inputs(&mut self, node: usize, installed: &Installed<Registration>) {
-        match *installed {
-            Installed::Independent => {}
-            Installed::Forward(first, second) => {
-                self.tables[node].inputs =
-                    Inputs::Forward([Some(first.into()), second.map(Input::from)]);
-            }
-            Installed::Join(left, right) => {
-                self.tables[node].inputs = Inputs::Join([left.into(), right.into()]);
-            }
-        }
-    }
-
-    fn retire_activation(&mut self) -> Result<(), EngineError> {
-        producer::retire(&mut self.outstanding.activations).map_err(producer_error)
     }
 }
 
@@ -1306,7 +1272,7 @@ impl<S: EngineStorage> Engine<S> {
     }
 }
 
-impl<S: EngineStorage> PublicationHost<Arc<Answer>, EngineError> for Engine<S> {
+impl<S: EngineStorage> Engine<S> {
     fn advance_publication_key(
         &mut self,
         target: usize,
@@ -1322,13 +1288,6 @@ impl<S: EngineStorage> PublicationHost<Arc<Answer>, EngineError> for Engine<S> {
             .index
             .advance_key(path, row.width, &row.columns, &row.constraints, phase)
             .map_err(EngineError::from)
-    }
-
-    fn resume_publication(&mut self, target: usize, state: Publication) -> Result<(), EngineError> {
-        self.push(Work::Publish {
-            node: target,
-            state,
-        })
     }
 
     fn commit_publication_leaf(
@@ -1356,18 +1315,58 @@ impl<S: EngineStorage> PublicationHost<Arc<Answer>, EngineError> for Engine<S> {
             )
             .map_err(EngineError::from)
     }
-}
 
-impl<S: EngineStorage> Engine<S> {
     fn activate(
         &mut self,
         node: usize,
         resolved: Option<usize>,
     ) -> Result<StepEffect, EngineError> {
-        let (first, second) = service_activation(self, node, resolved)?;
+        let (demand, prepared) = self.prepare_activation(node, resolved)?;
+        let event = match prepared {
+            Prepared::Install(event) => event,
+            Prepared::Probe(probe) => {
+                let source = self.register_probe(node, demand.key, probe)?;
+                return Ok(StepEffect::Activated {
+                    node,
+                    registrations: [Some(source), None],
+                });
+            }
+        };
+        let registrations = match event {
+            Activation::Empty => [None, None],
+            Activation::Unit => {
+                self.unit(node, demand.key)?;
+                [None, None]
+            }
+            Activation::Equation(left, right) => {
+                self.equation(node, left, right)?;
+                [None, None]
+            }
+            Activation::Domain(term) => {
+                self.domain(node, term)?;
+                [None, None]
+            }
+            Activation::Subscribe(first, second) => {
+                let first = self.subscribe_route(node, first)?;
+                let second = match second {
+                    Some(edge) => Some(self.subscribe_route(node, edge)?),
+                    None => None,
+                };
+                self.tables[node].inputs =
+                    Inputs::Forward([Some(first.into()), second.map(Input::from)]);
+                [Some(first), second]
+            }
+            Activation::Join(left, right) => {
+                let left = self.join_input(node, left, true)?;
+                let right = self.join_input(node, right, false)?;
+                self.tables[node].inputs = Inputs::Join([left.into(), right.into()]);
+                [Some(left), Some(right)]
+            }
+        };
+        producer::retire(&mut self.outstanding.activations).map_err(producer_error)?;
         Ok(StepEffect::Activated {
             node,
-            registrations: [first, second],
+            registrations,
         })
     }
 
@@ -1407,14 +1406,21 @@ impl<S: EngineStorage> Engine<S> {
         }
     }
 
-    fn publish(&mut self, node: usize, work: Publication) -> Result<StepEffect, EngineError> {
-        Ok(match service_publication(self, node, work)? {
-            PublicationProgress::Indexed { next_phase } => StepEffect::Indexed { next_phase },
-            PublicationProgress::Duplicate => StepEffect::Duplicate,
-            PublicationProgress::Published { row } => {
-                StepEffect::Published(RowId { node, index: row })
+    fn publish(&mut self, node: usize, mut state: Publication) -> Result<StepEffect, EngineError> {
+        match self.advance_publication_key(node, state.path, state.phase, &state.row)? {
+            Some((path, next_phase)) => {
+                state.path = path;
+                state.phase = next_phase;
+                self.push(Work::Publish { node, state })?;
+                Ok(StepEffect::Indexed { next_phase })
             }
-        })
+            None => match self.commit_publication_leaf(node, state.path, state.row)? {
+                Published::Duplicate => Ok(StepEffect::Duplicate),
+                Published::Appended { row, .. } => {
+                    Ok(StepEffect::Published(RowId { node, index: row }))
+                }
+            },
+        }
     }
 
     fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {

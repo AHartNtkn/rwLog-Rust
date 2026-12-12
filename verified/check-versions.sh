@@ -44,8 +44,10 @@ expect "mathlib in verified/lean/lake-manifest.json" \
 expect "the mathlib commit in verified/lean/lake-manifest.json" \
   "$(manifest "$root/verified/lean/lake-manifest.json" mathlib rev)" \
   "$(manifest "$root/lean/lake-manifest.json" mathlib rev)"
-expect "aeneas in verified/lean/lakefile.toml" \
-  "$(required_rev "$root/verified/lean/lakefile.toml" aeneas)" "$AENEAS_COMMIT"
+aeneas_rev() {
+  sed -n '/^require aeneas from git$/{n; s/.* @ "\([0-9a-f]*\)".*/\1/p;}' "$root/verified/lean/lakefile.lean"
+}
+expect "aeneas in verified/lean/lakefile.lean" "$(aeneas_rev)" "$AENEAS_COMMIT"
 expect "aeneas in verified/lean/lake-manifest.json" \
   "$(manifest "$root/verified/lean/lake-manifest.json" aeneas rev)" "$AENEAS_COMMIT"
 

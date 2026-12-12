@@ -38,7 +38,7 @@ extract() {
   local model="$scratch/rwlog_$package.llbc"
   local generated_dir="$scratch/$package"
   local roots=()
-  local name generated old
+  local name old
   for name in "$@"; do
     roots+=(--start-from "rwlog_$package::$name")
   done
@@ -57,39 +57,6 @@ extract() {
     charon cargo --preset=aeneas --dest-file "$model" "${roots[@]}" -- --locked --lib
   )
   aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar
-
-  if [[ "$package" == graph || "$package" == answers ]]; then
-    # Aeneas names discriminant instances without the enclosing crate.
-    # These imported term enums are matched by constructor in this kernel.
-    local variants expected
-    case "$package" in
-      graph) variants=Node; expected=1 ;;
-      answers) variants='Head|Hop'; expected=2 ;;
-    esac
-    if grep -Eq 'discriminant_value|read_discriminant' "$generated_dir/Funs.lean"; then
-      echo "$package extraction now reads a discriminant; review its term instances" >&2
-      return 1
-    fi
-    awk -v variants="$variants" -v expected="$expected" '
-      index($0, "@[discriminant isize, rust_type ") == 1 &&
-          $0 ~ ("rwlog_term::view::(" variants ")\"[]]$") {
-        sub("discriminant isize, ", "")
-        print
-        if (getline <= 0 || $0 !~ ("^inductive rwlog_term.view.(" variants ") where$")) exit 1
-        print
-        matches++
-        next
-      }
-      { print }
-      END { if (matches != expected) exit 1 }
-    ' "$generated_dir/Types.lean" > "$generated_dir/Types.lean.adjusted"
-    mv "$generated_dir/Types.lean.adjusted" "$generated_dir/Types.lean"
-  fi
-
-  for generated in "$generated_dir"/*.lean; do
-    sed 's/[[:blank:]]*$//' "$generated" > "$generated.clean"
-    mv "$generated.clean" "$generated"
-  done
 
   if [[ "$check" == 1 ]]; then
     diff -ru "$destination" "$generated_dir"

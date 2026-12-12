@@ -34,7 +34,7 @@ structure rwlog_sorts.sort_input.SortDef where
     Source: 'term/src/view.rs', lines 4:0-4:13
     Name pattern: [rwlog_term::view::Node]
     Visibility: public -/
-@[rust_type "rwlog_term::view::Node"]
+@[discriminant isize, rust_type "rwlog_term::view::Node"]
 inductive rwlog_term.view.Node where
 | Var : Std.Usize → rwlog_term.view.Node
 | Sym : Std.Usize → rwlog_term.view.Node

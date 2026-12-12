@@ -18,10 +18,13 @@ composition, constraint propagation, and resumption through this entry.
 The verification boundary is the execution reachable from `rwlog::start`
 and `Query::advance`. The checked-in Lean models cover lower-level Rust
 operations. The concrete entry-point theorem and ACASE01 are open.
+Extraction retains Aeneas's output verbatim. The Lean build qualifies
+the pinned backend's discriminant instance names so independent modules
+can import the same Rust enums without name collisions.
 
 The engine now advances and dispatches directly on `Engine` fields,
-including ticket offers, retirement, root completion, answer jobs,
-and row reduction. Its storage parameter selects a directory and two
+including ticket offers, retirement, root completion, activation, answer
+jobs, row reduction, and publication. Its storage parameter selects a directory and two
 queues. The production instance uses `HashMap` and `VecDeque`.
 
 | Live Rust source outside the checked-in end-to-end model | Work still outside that model |
