@@ -54,7 +54,8 @@ nix shell --impure --expr "import ./verified/aeneas.nix \"$flake\"" \
 
 Pass a kernel name such as `graph` after `--check` to check only that extraction.
 
-The Nix expression builds the pinned translator with a Lean code generation
-fix so an extracted trait implementation binds generic parameters the same
-way as the trait declaration. The build uses the pinned Charon and preserves
+The Nix expression builds the pinned translator with the Lean trait binder
+fix and support for importing an extracted dependency. The answer extraction
+uses `lean-models/answers-graph.json` to import the graph's arena, nodes, ground
+keys, and their Rust operations. The build uses the pinned Charon and preserves
 generated Lean files verbatim.

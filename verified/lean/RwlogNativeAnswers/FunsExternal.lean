@@ -258,15 +258,6 @@ def Usize.Insts.CoreHashHash.hash
   {H : Type _} (HasherInst : core.hash.Hasher H) : Std.Usize → H → Result H :=
   fun value state => StdStorage.writeScalar HasherInst 8 value.val (by scalar_tac) state
 
-/-- [core::hash::impls::{impl core::hash::Hash for isize}::hash]:
-    Source: '/rustc/library/core/src/hash/mod.rs', lines 813:16-813:56; this code is generated from a macro invocation at: '/rustc/library/core/src/hash/mod.rs', lines 831:4-844:5
-    Name pattern: [core::hash::impls::{core::hash::Hash<isize>}::hash]
-    Visibility: public -/
-@[rust_fun "core::hash::impls::{core::hash::Hash<isize>}::hash"]
-def Isize.Insts.CoreHashHash.hash
-  {H : Type _} (HasherInst : core.hash.Hasher H) : Std.Isize → H → Result H :=
-  fun value state => StdStorage.writeScalar HasherInst 8 value.bv.toNat (by scalar_tac) state
-
 /-- [core::option::{core::option::Option<T>}::and_then]:
     Source: '/rustc/library/core/src/option.rs', lines 1539:4-1541:61
     Name pattern: [core::option::{core::option::Option<@T>}::and_then]

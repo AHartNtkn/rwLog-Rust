@@ -22,7 +22,9 @@ Extraction retains Aeneas's output verbatim. The Lean build qualifies
 the pinned backend's discriminant instance names so independent modules
 can import the same Rust enums without name collisions.
 The Aeneas build also preserves the generic binders declared by Rust traits
-when it emits their Lean dictionaries.
+when it emits their Lean dictionaries. The answer extraction imports the
+graph module's definitions for the arena, nodes, ground keys, and their
+operations through `verified/lean-models/answers-graph.json`.
 
 The engine now advances and dispatches directly on `Engine` fields,
 including ticket offers, retirement, root completion, activation, answer

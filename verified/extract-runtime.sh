@@ -60,8 +60,9 @@ extract() {
   elif [[ "$namespace" == RwlogNativeAnswers ]]; then
     model="$scratch/rwlog_native_answers.llbc"
     generated_dir="$scratch/native-answers"
-    charon_flags+=(--sysroot default --include rwlog_graph --include rwlog_term)
-    aeneas_flags+=(-namespace rwlog_native_answers -abort-on-error)
+    charon_flags+=(--sysroot default --opaque rwlog_graph --include rwlog_term)
+    aeneas_flags+=(-namespace rwlog_native_answers -abort-on-error
+      -lean-models "$here/lean-models/answers-graph.json")
   elif [[ "$namespace" == RwlogValidation ]]; then
     model="$scratch/rwlog_validation.llbc"
     generated_dir="$scratch/validation"
@@ -143,7 +144,7 @@ for kernel in "${kernels[@]}"; do
       plan::Plan::join_slot plan::Plan::prepare_activation plan::Plan::completion_layers plan::Plan::extend_completion \
       arena::Arena::new arena::Arena::nodes arena::Arena::intern arena::Arena::intern_symbol arena::Arena::scope_width \
       arena::Arena::symbol arena::Arena::symbol_id arena::Arena::contains_symbol arena::Arena::symbol_count \
-      adapter::compile_with_storage ;;
+      demand::GroundKey::cells adapter::compile_with_storage ;;
     native-answers) extract answers RwlogNativeAnswers AnswerJob::start_equation AnswerJob::start_domain \
       AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
       Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;

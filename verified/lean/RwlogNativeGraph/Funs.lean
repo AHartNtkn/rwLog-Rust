@@ -2438,6 +2438,16 @@ def demand.GroundKey.Insts.CoreCloneClone : core.clone.Clone demand.GroundKey
   clone := demand.GroundKey.Insts.CoreCloneClone.clone
 }
 
+/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
+    Source: 'graph/src/demand.rs', lines 49:4-51:5
+    Visibility: public -/
+def demand.GroundKey.cells
+  (self : demand.GroundKey) :
+  Result ((Option (Std.Usize × Std.Usize)) × (Option (Std.Usize ×
+    Std.Usize)))
+  := do
+  ok (self.first, self.second)
+
 /-- [rwlog_graph::demand::{impl core::clone::Clone for rwlog_graph::demand::Slots}::clone]:
     Source: 'graph/src/demand.rs', lines 195:9-195:14
     Visibility: public -/

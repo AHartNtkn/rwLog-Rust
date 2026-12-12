@@ -6,7 +6,7 @@ namespace rwlog_native_answers
 
 /-- Every ordinary row-service result returns the active arena and retains the
     scratch arena for the next pulse. This includes a Rust `Err` outcome. -/
-theorem Readback.swap_result (before : Readback) (arena : rwlog_graph.arena.Arena)
+theorem Readback.swap_result (before : Readback) (arena : rwlog_native_graph.arena.Arena)
     (after : OutputRow) (cursor : readback.RowCursor)
     (result : core.result.Result (Option Answer) AnswerError)
     (called : readback.service_row rwlog_term.view.View.Insts.CoreMarkerCopy

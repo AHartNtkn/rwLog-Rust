@@ -2,6 +2,7 @@
 -- [rwlog_answers]: function definitions
 module
 public import Aeneas
+public import RwlogNativeGraph.Funs
 public import RwlogNativeAnswers.Types
 public import RwlogNativeAnswers.FunsExternal
 @[expose] public section
@@ -174,366 +175,6 @@ def alloc.alloc.Global.Insts.CoreAllocAllocatorClone :
   cloneCloneInst := core.clone.CloneGlobal
 }
 
-/-- [rwlog_term::view::{impl core::hash::Hash for rwlog_term::view::Node}::hash]:
-    Source: 'term/src/view.rs', lines 3:44-3:48
-    Name pattern: [rwlog_term::view::{core::hash::Hash<rwlog_term::view::Node>}::hash]
-    Visibility: public -/
-@[rust_fun
-  "rwlog_term::view::{core::hash::Hash<rwlog_term::view::Node>}::hash"]
-def rwlog_term.view.Node.Insts.CoreHashHash.hash
-  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
-  (self : rwlog_term.view.Node) (state : __H) :
-  Result __H
-  := do
-  let self1 := read_discriminant self
-  let state1 ← Isize.Insts.CoreHashHash.hash corehashHasherInst self1 state
-  match self with
-  | rwlog_term.view.Node.Var __self_0 =>
-    Usize.Insts.CoreHashHash.hash corehashHasherInst __self_0 state1
-  | rwlog_term.view.Node.Sym __self_0 =>
-    Usize.Insts.CoreHashHash.hash corehashHasherInst __self_0 state1
-  | rwlog_term.view.Node.App __self_0 __self_1 =>
-    let state2 ←
-      Usize.Insts.CoreHashHash.hash corehashHasherInst __self_0 state1
-    Usize.Insts.CoreHashHash.hash corehashHasherInst __self_1 state2
-
-/-- Trait implementation: [rwlog_term::view::{impl core::hash::Hash for rwlog_term::view::Node}]
-    Source: 'term/src/view.rs', lines 3:44-3:48
-    Name pattern: [core::hash::Hash<rwlog_term::view::Node>] -/
-@[reducible, rust_trait_impl "core::hash::Hash<rwlog_term::view::Node>"]
-def rwlog_term.view.Node.Insts.CoreHashHash : core.hash.Hash
-  rwlog_term.view.Node := {
-  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
-    rwlog_term.view.Node.Insts.CoreHashHash.hash corehashHasherInst
-}
-
-/-- [rwlog_term::view::{impl core::cmp::Eq for rwlog_term::view::Node}::assert_fields_are_eq]:
-    Source: 'term/src/view.rs', lines 3:40-3:42
-    Name pattern: [rwlog_term::view::{core::cmp::Eq<rwlog_term::view::Node>}::assert_fields_are_eq]
-    Visibility: public -/
-@[rust_fun
-  "rwlog_term::view::{core::cmp::Eq<rwlog_term::view::Node>}::assert_fields_are_eq"]
-def rwlog_term.view.Node.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : rwlog_term.view.Node) : Result Unit := do
-  ok ()
-
-/-- [rwlog_term::view::{impl core::cmp::PartialEq<rwlog_term::view::Node> for rwlog_term::view::Node}::eq]:
-    Source: 'term/src/view.rs', lines 3:29-3:38
-    Name pattern: [rwlog_term::view::{core::cmp::PartialEq<rwlog_term::view::Node, rwlog_term::view::Node>}::eq]
-    Visibility: public -/
-@[rust_fun
-  "rwlog_term::view::{core::cmp::PartialEq<rwlog_term::view::Node, rwlog_term::view::Node>}::eq"]
-def rwlog_term.view.Node.Insts.CoreCmpPartialEqNode.eq
-  (self : rwlog_term.view.Node) (other : rwlog_term.view.Node) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  if self1 = other1
-  then
-    match self with
-    | rwlog_term.view.Node.Var __self_0 =>
-      match other with
-      | rwlog_term.view.Node.Var __arg1_0 =>
-        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
-      | rwlog_term.view.Node.Sym _ => fail panic
-      | rwlog_term.view.Node.App _ _ => fail panic
-    | rwlog_term.view.Node.Sym __self_0 =>
-      match other with
-      | rwlog_term.view.Node.Var _ => fail panic
-      | rwlog_term.view.Node.Sym __arg1_0 =>
-        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
-      | rwlog_term.view.Node.App _ _ => fail panic
-    | rwlog_term.view.Node.App __self_0 __self_1 =>
-      match other with
-      | rwlog_term.view.Node.Var _ => fail panic
-      | rwlog_term.view.Node.Sym _ => fail panic
-      | rwlog_term.view.Node.App __arg1_0 __arg1_1 =>
-        let b ← lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
-        if b
-        then lift (core.cmp.impls.PartialEqUsize.eq __self_1 __arg1_1)
-        else ok false
-  else ok false
-
-/-- Trait implementation: [rwlog_term::view::{impl core::cmp::PartialEq<rwlog_term::view::Node> for rwlog_term::view::Node}]
-    Source: 'term/src/view.rs', lines 3:29-3:38
-    Name pattern: [core::cmp::PartialEq<rwlog_term::view::Node, rwlog_term::view::Node>] -/
-@[reducible, rust_trait_impl
-  "core::cmp::PartialEq<rwlog_term::view::Node, rwlog_term::view::Node>"]
-def rwlog_term.view.Node.Insts.CoreCmpPartialEqNode : core.cmp.PartialEq
-  rwlog_term.view.Node rwlog_term.view.Node := {
-  eq := rwlog_term.view.Node.Insts.CoreCmpPartialEqNode.eq
-}
-
-/-- Trait implementation: [rwlog_term::view::{impl core::cmp::Eq for rwlog_term::view::Node}]
-    Source: 'term/src/view.rs', lines 3:40-3:42
-    Name pattern: [core::cmp::Eq<rwlog_term::view::Node>] -/
-@[reducible, rust_trait_impl "core::cmp::Eq<rwlog_term::view::Node>"]
-def rwlog_term.view.Node.Insts.CoreCmpEq : core.cmp.Eq rwlog_term.view.Node
-  := {
-  partialEqInst := rwlog_term.view.Node.Insts.CoreCmpPartialEqNode
-  assert_fields_are_eq :=
-    rwlog_term.view.Node.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::insert]:
-    Source: 'graph/src/native_storage.rs', lines 35:12-35:69; this code is generated from a macro invocation at: 'graph/src/native_storage.rs', lines 42:0-42:26
-    Name pattern: [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::insert] -/
-@[rust_fun
-  "rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::insert"]
-def rwlog_graph.native_storage.IndexNodeUsize.insert
-  (self : rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  (key : rwlog_term.view.Node) (value : Std.Usize) :
-  Result (rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  := do
-  let (_, hm) ←
-    std.collections.hash.map.HashMap.insert
-      rwlog_term.view.Node.Insts.CoreCmpEq
-      rwlog_term.view.Node.Insts.CoreHashHash
-      std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher self
-      key value
-  ok hm
-
-/-- [rwlog_graph::arena::{impl rwlog_graph::interning::NodeIndex for rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::record_node]:
-    Source: 'graph/src/arena.rs', lines 25:4-25:55
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>}::record_node] -/
-@[rust_fun
-  "rwlog_graph::arena::{rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>}::record_node"]
-def
-  rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex.record_node
-  (self : rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  (node : rwlog_term.view.Node) (index : Std.Usize) :
-  Result (rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  := do
-  rwlog_graph.native_storage.IndexNodeUsize.insert self node index
-
-/-- [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::get]:
-    Source: 'graph/src/native_storage.rs', lines 31:12-31:66; this code is generated from a macro invocation at: 'graph/src/native_storage.rs', lines 42:0-42:26
-    Name pattern: [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::get] -/
-@[rust_fun
-  "rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::get"]
-def rwlog_graph.native_storage.IndexNodeUsize.get
-  (self : rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  (key : rwlog_term.view.Node) :
-  Result (Option Std.Usize)
-  := do
-  let o ←
-    std.collections.hash.map.HashMap.get rwlog_term.view.Node.Insts.CoreCmpEq
-      rwlog_term.view.Node.Insts.CoreHashHash
-      std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher
-      (core.borrow.Borrow.Blanket rwlog_term.view.Node)
-      rwlog_term.view.Node.Insts.CoreHashHash
-      rwlog_term.view.Node.Insts.CoreCmpEq self key
-  core.option.OptionShared0T.copied core.marker.CopyUsize o
-
-/-- [rwlog_graph::arena::{impl rwlog_graph::interning::NodeIndex for rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}::find_node]:
-    Source: 'graph/src/arena.rs', lines 21:4-21:52
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>}::find_node] -/
-@[rust_fun
-  "rwlog_graph::arena::{rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>}::find_node"]
-def
-  rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex.find_node
-  (self : rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize)
-  (node : rwlog_term.view.Node) :
-  Result (Option Std.Usize)
-  := do
-  rwlog_graph.native_storage.IndexNodeUsize.get self node
-
-/-- Trait implementation: [rwlog_graph::arena::{impl rwlog_graph::interning::NodeIndex for rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>}]
-    Source: 'graph/src/arena.rs', lines 20:0-20:38
-    Name pattern: [rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>] -/
-@[reducible, rust_trait_impl
-  "rwlog_graph::interning::NodeIndex<rwlog_graph::native_storage::Index<rwlog_term::view::Node, usize>>"]
-def
-  rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex
-  : rwlog_graph.interning.NodeIndex (rwlog_graph.native_storage.Index
-  rwlog_term.view.Node Std.Usize) := {
-  find_node :=
-    rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex.find_node
-  record_node :=
-    rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex.record_node
-}
-
-/-- [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<K, V>}::new]:
-    Source: 'graph/src/native_storage.rs', lines 15:4-15:31
-    Name pattern: [rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<@K, @V>}::new] -/
-@[rust_fun
-  "rwlog_graph::native_storage::{rwlog_graph::native_storage::Index<@K, @V>}::new"]
-def rwlog_graph.native_storage.Index.new
-  (K : Type _) (V : Type _) :
-  Result (rwlog_graph.native_storage.Index K V)
-  := do
-  let hm ← std.collections.hash.map.HashMapKVRandomStateGlobal.new K V
-  ok hm
-
-/-- [rwlog_graph::arena::{rwlog_graph::arena::Arena}::new]:
-    Source: 'graph/src/arena.rs', lines 55:4-55:24
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::arena::Arena}::new]
-    Visibility: public -/
-@[rust_fun "rwlog_graph::arena::{rwlog_graph::arena::Arena}::new"]
-def rwlog_graph.arena.Arena.new : Result rwlog_graph.arena.Arena := do
-  let i ← rwlog_graph.native_storage.Index.new rwlog_term.view.Node Std.Usize
-  let i1 ←
-    rwlog_graph.native_storage.Index.new rwlog_graph.native_storage.SharedName
-      Std.Usize
-  ok
-    {
-      nodes := (alloc.vec.Vec.new rwlog_term.view.Node),
-      widths := (alloc.vec.Vec.new (Option Std.Usize)),
-      ids := i,
-      symbols := (alloc.vec.Vec.new rwlog_graph.native_storage.SharedName),
-      symbol_ids := i1
-    }
-
-/-- [rwlog_graph::arena::{rwlog_graph::arena::Arena}::nodes]:
-    Source: 'graph/src/arena.rs', lines 65:4-65:34
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::arena::Arena}::nodes]
-    Visibility: public -/
-@[rust_fun "rwlog_graph::arena::{rwlog_graph::arena::Arena}::nodes"]
-def rwlog_graph.arena.Arena.impl.nodes
-  (self : rwlog_graph.arena.Arena) : Result (Slice rwlog_term.view.Node) := do
-  ok (alloc.vec.Vec.deref self.nodes)
-
-/-- [rwlog_graph::interning::scope_width]:
-    Source: 'graph/src/interning.rs', lines 29:0-29:69
-    Name pattern: [rwlog_graph::interning::scope_width] -/
-@[rust_fun "rwlog_graph::interning::scope_width"]
-def rwlog_graph.interning.scope_width
-  (widths : Slice (Option Std.Usize)) (node : rwlog_term.view.Node) :
-  Result (Option Std.Usize)
-  := do
-  match node with
-  | rwlog_term.view.Node.Var slot => ok (Usize.checked_add slot 1#usize)
-  | rwlog_term.view.Node.Sym _ => ok (some 0#usize)
-  | rwlog_term.view.Node.App left right =>
-    let o ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-        Std.Usize)) widths left
-    let o1 ←
-      core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-        Std.Usize)) widths right
-    match o with
-    | none => ok none
-    | some o2 =>
-      match o1 with
-      | none => ok none
-      | some o3 =>
-        match o2 with
-        | none => ok none
-        | some left1 =>
-          match o3 with
-          | none => ok none
-          | some right1 => if left1 < right1
-                           then ok o3
-                           else ok o2
-
-/-- [rwlog_graph::lowering::emit]:
-    Source: 'graph/src/lowering.rs', lines 8:0-8:66
-    Name pattern: [rwlog_graph::lowering::emit] -/
-@[rust_fun "rwlog_graph::lowering::emit"]
-def rwlog_graph.lowering.emit
-  {T : Type _} (nodes : alloc.vec.Vec T) (instruction : T) :
-  Result (Std.Usize × (alloc.vec.Vec T))
-  := do
-  let index := alloc.vec.Vec.len nodes
-  let nodes1 ← alloc.vec.Vec.push nodes instruction
-  ok (index, nodes1)
-
-/-- [rwlog_graph::interning::intern_node]:
-    Source: 'graph/src/interning.rs', lines 10:0-14:11
-    Name pattern: [rwlog_graph::interning::intern_node] -/
-@[rust_fun "rwlog_graph::interning::intern_node"]
-def rwlog_graph.interning.intern_node
-  {I : Type _} (NodeIndexInst : rwlog_graph.interning.NodeIndex I)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
-  (node : rwlog_term.view.Node) :
-  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I)
-  := do
-  let o ← NodeIndexInst.find_node index node
-  match o with
-  | none =>
-    let node1 ←
-      match node with
-      | rwlog_term.view.Node.Var _ => ok node
-      | rwlog_term.view.Node.Sym _ => ok node
-      | rwlog_term.view.Node.App function argument =>
-        do
-        let i := alloc.vec.Vec.len nodes
-        massert (function < i)
-        let i1 := alloc.vec.Vec.len nodes
-        massert (argument < i1)
-        ok node
-    let (handle, nodes1) ← rwlog_graph.lowering.emit nodes node1
-    let index1 ← NodeIndexInst.record_node index node1 handle
-    ok (handle, nodes1, index1)
-  | some existing => ok (existing, nodes, index)
-
-/-- [rwlog_graph::interning::intern_scoped]:
-    Source: 'graph/src/interning.rs', lines 42:0-47:11
-    Name pattern: [rwlog_graph::interning::intern_scoped] -/
-@[rust_fun "rwlog_graph::interning::intern_scoped"]
-def rwlog_graph.interning.intern_scoped
-  {I : Type _} (NodeIndexInst : rwlog_graph.interning.NodeIndex I)
-  (nodes : alloc.vec.Vec rwlog_term.view.Node) (index : I)
-  (widths : alloc.vec.Vec (Option Std.Usize)) (node : rwlog_term.view.Node) :
-  Result (Std.Usize × (alloc.vec.Vec rwlog_term.view.Node) × I ×
-    (alloc.vec.Vec (Option Std.Usize)))
-  := do
-  let previous := alloc.vec.Vec.len nodes
-  let (id, nodes1, index1) ←
-    rwlog_graph.interning.intern_node NodeIndexInst nodes index node
-  if id = previous
-  then
-    let s := alloc.vec.Vec.deref widths
-    let width ← rwlog_graph.interning.scope_width s node
-    let widths1 ← alloc.vec.Vec.push widths width
-    ok (id, nodes1, index1, widths1)
-  else ok (id, nodes1, index1, widths)
-
-/-- [rwlog_graph::arena::{rwlog_graph::arena::Arena}::intern]:
-    Source: 'graph/src/arena.rs', lines 70:4-70:50
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::arena::Arena}::intern]
-    Visibility: public -/
-@[rust_fun "rwlog_graph::arena::{rwlog_graph::arena::Arena}::intern"]
-def rwlog_graph.arena.Arena.intern
-  (self : rwlog_graph.arena.Arena) (node : rwlog_term.view.Node) :
-  Result (Std.Usize × rwlog_graph.arena.Arena)
-  := do
-  let (i, v, i1, v1) ←
-    rwlog_graph.interning.intern_scoped
-      rwlog_graph.native_storage.IndexNodeUsize.Insts.Rwlog_graphInterningNodeIndex
-      self.nodes self.ids self.widths node
-  ok (i, { self with nodes := v, widths := v1, ids := i1 })
-
-/-- [rwlog_graph::arena::{rwlog_graph::arena::Arena}::scope_width]:
-    Source: 'graph/src/arena.rs', lines 82:4-82:60
-    Name pattern: [rwlog_graph::arena::{rwlog_graph::arena::Arena}::scope_width]
-    Visibility: public -/
-@[rust_fun "rwlog_graph::arena::{rwlog_graph::arena::Arena}::scope_width"]
-def rwlog_graph.arena.Arena.scope_width
-  (self : rwlog_graph.arena.Arena) (term : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  let s := alloc.vec.Vec.deref self.widths
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option
-      Std.Usize)) s term
-  match o with
-  | none => ok none
-  | some width => ok width
-
-/-- [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]:
-    Source: 'graph/src/demand.rs', lines 49:4-49:60
-    Name pattern: [rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells]
-    Visibility: public -/
-@[rust_fun "rwlog_graph::demand::{rwlog_graph::demand::GroundKey}::cells"]
-def rwlog_graph.demand.GroundKey.cells
-  (self : rwlog_graph.demand.GroundKey) :
-  Result ((Option (Std.Usize × Std.Usize)) × (Option (Std.Usize ×
-    Std.Usize)))
-  := do
-  ok (self.first, self.second)
-
 /-- [rwlog_term::locals::step]:
     Source: 'term/src/locals.rs', lines 19:0-23:14
     Name pattern: [rwlog_term::locals::step]
@@ -541,7 +182,7 @@ def rwlog_graph.demand.GroundKey.cells
 @[rust_fun "rwlog_term::locals::step"]
 def rwlog_term.locals.step
   {Slots : Type _} (LocalCollectorInst : rwlog_term.locals.LocalCollector
-  Slots) (nodes : Slice rwlog_term.view.Node)
+  Slots) (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
   (frontier : alloc.vec.Vec Std.Usize) (collector : Slots) :
   Result (rwlog_term.locals.LocalScan × (alloc.vec.Vec Std.Usize) × Slots)
   := do
@@ -557,13 +198,13 @@ def rwlog_term.locals.step
       then
         let o2 ←
           core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-            rwlog_term.view.Node) nodes id
+            rwlog_native_graph.rwlog_term.view.Node) nodes id
         match o2 with
         | none =>
           ok (rwlog_term.locals.LocalScan.Invalid, frontier1, collector1)
         | some n =>
           match n with
-          | rwlog_term.view.Node.Var slot =>
+          | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
             let (b1, collector2) ←
               LocalCollectorInst.«variable» collector1 slot id
             if b1
@@ -571,9 +212,9 @@ def rwlog_term.locals.step
               ok (rwlog_term.locals.LocalScan.Pending, frontier1, collector2)
             else
               ok (rwlog_term.locals.LocalScan.Capacity, frontier1, collector2)
-          | rwlog_term.view.Node.Sym _ =>
+          | rwlog_native_graph.rwlog_term.view.Node.Sym _ =>
             ok (rwlog_term.locals.LocalScan.Pending, frontier1, collector1)
-          | rwlog_term.view.Node.App left right =>
+          | rwlog_native_graph.rwlog_term.view.Node.App left right =>
             if left < id
             then
               if right < id
@@ -925,18 +566,18 @@ def rwlog_term.unify.Unification.compare
     Visibility: public -/
 @[rust_fun "rwlog_term::view::read"]
 def rwlog_term.view.read
-  (nodes : Slice rwlog_term.view.Node) (handle : rwlog_term.view.View)
-  (width : Std.Usize) :
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (handle : rwlog_term.view.View) (width : Std.Usize) :
   Result (core.result.Result rwlog_term.view.Head rwlog_term.view.Error)
   := do
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      rwlog_term.view.Node) nodes handle.term
+      rwlog_native_graph.rwlog_term.view.Node) nodes handle.term
   match o with
   | none => ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
   | some n =>
     match n with
-    | rwlog_term.view.Node.Var slot =>
+    | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
       let o1 ← lift (Usize.checked_add handle.offset slot)
       match o1 with
       | none => ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
@@ -944,9 +585,9 @@ def rwlog_term.view.read
         if index < width
         then ok (core.result.Result.Ok (rwlog_term.view.Head.Var index))
         else ok (core.result.Result.Err rwlog_term.view.Error.Malformed)
-    | rwlog_term.view.Node.Sym symbol =>
+    | rwlog_native_graph.rwlog_term.view.Node.Sym symbol =>
       ok (core.result.Result.Ok (rwlog_term.view.Head.Sym symbol))
-    | rwlog_term.view.Node.App left right =>
+    | rwlog_native_graph.rwlog_term.view.Node.App left right =>
       if left < handle.term
       then
         if right < handle.term
@@ -962,7 +603,7 @@ def rwlog_term.view.read
     Visibility: public -/
 @[rust_fun "rwlog_term::view::hop"]
 def rwlog_term.view.hop
-  (nodes : Slice rwlog_term.view.Node)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
   (bindings : Slice (Option rwlog_term.view.View))
   (handle : rwlog_term.view.View) :
   Result (core.result.Result rwlog_term.view.Hop rwlog_term.view.Error)
@@ -1000,8 +641,9 @@ def rwlog_term.view.hop
   "rwlog_term::unify::{rwlog_term::unify::Unification<@M>}::scan_occurs"]
 def rwlog_term.unify.Unification.scan_occurs
   {M : Type _} (OccursMemoInst : rwlog_term.unify.OccursMemo M)
-  (self : rwlog_term.unify.Unification M) (nodes : Slice rwlog_term.view.Node)
-  (slot : Std.Usize) (rhs : rwlog_term.view.View) :
+  (self : rwlog_term.unify.Unification M)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (slot : Std.Usize)
+  (rhs : rwlog_term.view.View) :
   Result (rwlog_term.unify.Phase × (rwlog_term.unify.Unification M))
   := do
   let (o, v) ←
@@ -1082,8 +724,8 @@ def rwlog_term.unify.Unification.scan_occurs
 @[rust_fun "rwlog_term::unify::{rwlog_term::unify::Unification<@M>}::step"]
 def rwlog_term.unify.Unification.step
   {M : Type _} (OccursMemoInst : rwlog_term.unify.OccursMemo M)
-  (self : rwlog_term.unify.Unification M) (nodes : Slice rwlog_term.view.Node)
-  :
+  (self : rwlog_term.unify.Unification M)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) :
   Result (rwlog_term.unify.Unification M)
   := do
   match self.phase with
@@ -1175,8 +817,8 @@ def rwlog_term.view.charge
   "rwlog_term::unify::{rwlog_term::unify::Unification<@M>}::resume"]
 def rwlog_term.unify.Unification.resume_loop.body
   {M : Type _} (OccursMemoInst : rwlog_term.unify.OccursMemo M)
-  (nodes : Slice rwlog_term.view.Node) (self : rwlog_term.unify.Unification M)
-  (work : Std.Usize) :
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (self : rwlog_term.unify.Unification M) (work : Std.Usize) :
   Result (ControlFlow ((rwlog_term.unify.Unification M) × Std.Usize)
     ((alloc.vec.Vec (Option rwlog_term.view.View)) × (alloc.vec.Vec
     (rwlog_term.view.View × rwlog_term.view.View)) × (alloc.vec.Vec
@@ -1231,8 +873,8 @@ def rwlog_term.unify.Unification.resume_loop.body
   "rwlog_term::unify::{rwlog_term::unify::Unification<@M>}::resume"]
 def rwlog_term.unify.Unification.resume_loop
   {M : Type _} (OccursMemoInst : rwlog_term.unify.OccursMemo M)
-  (self : rwlog_term.unify.Unification M) (nodes : Slice rwlog_term.view.Node)
-  (work : Std.Usize) :
+  (self : rwlog_term.unify.Unification M)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (work : Std.Usize) :
   Result ((alloc.vec.Vec (Option rwlog_term.view.View)) × (alloc.vec.Vec
     (rwlog_term.view.View × rwlog_term.view.View)) × (alloc.vec.Vec
     rwlog_term.unify.ScanFrame) × rwlog_term.unify.Phase × M × Std.Usize)
@@ -1249,8 +891,8 @@ def rwlog_term.unify.Unification.resume_loop
 @[rust_fun "rwlog_term::unify::{rwlog_term::unify::Unification<@M>}::resume"]
 def rwlog_term.unify.Unification.resume
   {M : Type _} (OccursMemoInst : rwlog_term.unify.OccursMemo M)
-  (self : rwlog_term.unify.Unification M) (nodes : Slice rwlog_term.view.Node)
-  (work : Std.Usize) :
+  (self : rwlog_term.unify.Unification M)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (work : Std.Usize) :
   Result (rwlog_term.unify.Status × (rwlog_term.unify.Unification M) ×
     Std.Usize)
   := do
@@ -1430,32 +1072,33 @@ def P.Insts.CoreOpsFunctionFnOnceTupleHeadHop : core.ops.function.FnOnce
     Visibility: public -/
 @[rust_fun "rwlog_term::view::checks_interned"]
 def rwlog_term.view.checks_interned
-  (nodes : Slice rwlog_term.view.Node) (id : Std.Usize)
-  (requested : rwlog_term.view.Node) :
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (id : Std.Usize)
+  (requested : rwlog_native_graph.rwlog_term.view.Node) :
   Result Bool
   := do
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      rwlog_term.view.Node) nodes id
+      rwlog_native_graph.rwlog_term.view.Node) nodes id
   match o with
   | none => ok false
   | some n =>
     match requested with
-    | rwlog_term.view.Node.Var slot =>
+    | rwlog_native_graph.rwlog_term.view.Node.Var slot =>
       match n with
-      | rwlog_term.view.Node.Var found => ok (found = slot)
-      | rwlog_term.view.Node.Sym _ => ok false
-      | rwlog_term.view.Node.App _ _ => ok false
-    | rwlog_term.view.Node.Sym symbol =>
+      | rwlog_native_graph.rwlog_term.view.Node.Var found => ok (found = slot)
+      | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok false
+      | rwlog_native_graph.rwlog_term.view.Node.App _ _ => ok false
+    | rwlog_native_graph.rwlog_term.view.Node.Sym symbol =>
       match n with
-      | rwlog_term.view.Node.Var _ => ok false
-      | rwlog_term.view.Node.Sym found => ok (found = symbol)
-      | rwlog_term.view.Node.App _ _ => ok false
-    | rwlog_term.view.Node.App left right =>
+      | rwlog_native_graph.rwlog_term.view.Node.Var _ => ok false
+      | rwlog_native_graph.rwlog_term.view.Node.Sym found =>
+        ok (found = symbol)
+      | rwlog_native_graph.rwlog_term.view.Node.App _ _ => ok false
+    | rwlog_native_graph.rwlog_term.view.Node.App left right =>
       match n with
-      | rwlog_term.view.Node.Var _ => ok false
-      | rwlog_term.view.Node.Sym _ => ok false
-      | rwlog_term.view.Node.App found_left found_right =>
+      | rwlog_native_graph.rwlog_term.view.Node.Var _ => ok false
+      | rwlog_native_graph.rwlog_term.view.Node.Sym _ => ok false
+      | rwlog_native_graph.rwlog_term.view.Node.App found_left found_right =>
         if found_left = left
         then
           if found_right = right
@@ -2313,13 +1956,13 @@ def Scope.hop.closure.Insts.CoreOpsFunctionFnOnceTupleErrorAnswerError :
 /-- [rwlog_answers::{rwlog_answers::Scope}::hop]:
     Source: 'answers/src/lib.rs', lines 83:4-92:5 -/
 def Scope.hop
-  (self : Scope) (arena : rwlog_graph.arena.Arena)
+  (self : Scope) (arena : rwlog_native_graph.arena.Arena)
   (view : rwlog_term.view.View) :
   Result (core.result.Result rwlog_term.view.Hop AnswerError)
   := do
   match self with
   | Scope.Unbound width =>
-    let s ← rwlog_graph.arena.Arena.impl.nodes arena
+    let s ← rwlog_native_graph.arena.Arena.impl.nodes arena
     let r ← rwlog_term.view.read s view width
     let r1 ←
       core.result.Result.map P.Insts.CoreOpsFunctionFnOnceTupleHeadHop r
@@ -2328,7 +1971,7 @@ def Scope.hop
       Scope.hop.closure_1.Insts.CoreOpsFunctionFnOnceTupleErrorAnswerError r1
       ()
   | Scope.Bound bindings =>
-    let s ← rwlog_graph.arena.Arena.impl.nodes arena
+    let s ← rwlog_native_graph.arena.Arena.impl.nodes arena
     let s1 := alloc.vec.Vec.deref bindings
     let r ← rwlog_term.view.hop s s1 view
     core.result.Result.map_err
@@ -2337,12 +1980,13 @@ def Scope.hop
 /-- [rwlog_answers::intern_checked]:
     Source: 'answers/src/lib.rs', lines 95:0-102:1 -/
 def intern_checked
-  (arena : rwlog_graph.arena.Arena) (requested : rwlog_term.view.Node) :
+  (arena : rwlog_native_graph.arena.Arena)
+  (requested : rwlog_native_graph.rwlog_term.view.Node) :
   Result ((core.result.Result Std.Usize AnswerError) ×
-    rwlog_graph.arena.Arena)
+    rwlog_native_graph.arena.Arena)
   := do
-  let (id, arena1) ← rwlog_graph.arena.Arena.intern arena requested
-  let s ← rwlog_graph.arena.Arena.impl.nodes arena1
+  let (id, arena1) ← rwlog_native_graph.arena.Arena.intern arena requested
+  let s ← rwlog_native_graph.arena.Arena.impl.nodes arena1
   let b ← rwlog_term.view.checks_interned s id requested
   if b
   then ok (core.result.Result.Ok id, arena1)
@@ -2447,10 +2091,11 @@ def readback.local_slot
 def reify_variable
   («variables» : std.collections.hash.map.HashMap Std.Usize Std.Usize
   std.hash.random.RandomState alloc.alloc.Global) («variable» : Std.Usize)
-  (arena : rwlog_graph.arena.Arena) :
+  (arena : rwlog_native_graph.arena.Arena) :
   Result ((core.result.Result Std.Usize AnswerError) ×
     (std.collections.hash.map.HashMap Std.Usize Std.Usize
-    std.hash.random.RandomState alloc.alloc.Global) × rwlog_graph.arena.Arena)
+    std.hash.random.RandomState alloc.alloc.Global) ×
+    rwlog_native_graph.arena.Arena)
   := do
   let (r, variables1) ←
     readback.local_slot
@@ -2459,7 +2104,8 @@ def reify_variable
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let (r1, arena1) ← intern_checked arena (rwlog_term.view.Node.Var val)
+    let (r1, arena1) ←
+      intern_checked arena (rwlog_native_graph.rwlog_term.view.Node.Var val)
     ok (r1, variables1, arena1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
@@ -2533,7 +2179,8 @@ def ArenaReadStore.Insts.Rwlog_answersReadbackReadStoreView.application
   Result ((core.result.Result Unit AnswerError) × ArenaReadStore)
   := do
   let (r, a) ←
-    intern_checked self.arena (rwlog_term.view.Node.App left right)
+    intern_checked self.arena (rwlog_native_graph.rwlog_term.view.Node.App left
+      right)
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -2655,7 +2302,7 @@ def Reifier.new (scope : Scope) : Result Reifier := do
       rwlog_term.view.View Std.Usize
   let hm1 ←
     std.collections.hash.map.HashMapKVRandomStateGlobal.new Std.Usize Std.Usize
-  let a ← rwlog_graph.arena.Arena.new
+  let a ← rwlog_native_graph.arena.Arena.new
   ok
     {
       store := { scope, nodes := hm, «variables» := hm1, arena := a },
@@ -3167,9 +2814,9 @@ def readback.service_row
 /-- [rwlog_answers::{rwlog_answers::Readback}::step]:
     Source: 'answers/src/lib.rs', lines 288:4-300:5 -/
 def Readback.step
-  (self : Readback) (arena : rwlog_graph.arena.Arena) :
+  (self : Readback) (arena : rwlog_native_graph.arena.Arena) :
   Result ((core.result.Result (Option Answer) AnswerError) × Readback ×
-    rwlog_graph.arena.Arena)
+    rwlog_native_graph.arena.Arena)
   := do
   let (arena1, a) := core.mem.swap arena self.output.reifier.store.arena
   let s := alloc.vec.Vec.deref self.terms.columns
@@ -3342,12 +2989,12 @@ def Template.new
 /-- [rwlog_answers::{rwlog_answers::Template}::step]:
     Source: 'answers/src/lib.rs', lines 367:4-405:5 -/
 def Template.step
-  (self : Template) (arena : rwlog_graph.arena.Arena) :
+  (self : Template) (arena : rwlog_native_graph.arena.Arena) :
   Result (core.result.Result Phase AnswerError)
   := do
   match self.stage with
   | TemplateStage.Scan =>
-    let s ← rwlog_graph.arena.Arena.impl.nodes arena
+    let s ← rwlog_native_graph.arena.Arena.impl.nodes arena
     let (ls, v, ts) ←
       rwlog_term.locals.step TemplateSlots.Insts.Rwlog_termLocalsLocalCollector
         s self.pending self.slots
@@ -3374,8 +3021,8 @@ def Template.step
       then
         match self.primitive with
         | Primitive.Equation left right =>
-          let o ← rwlog_graph.arena.Arena.scope_width arena left
-          let o1 ← rwlog_graph.arena.Arena.scope_width arena right
+          let o ← rwlog_native_graph.arena.Arena.scope_width arena left
+          let o1 ← rwlog_native_graph.arena.Arena.scope_width arena right
           let (r1, d1) ←
             assemble.equation CheckedReserve.Insts.Rwlog_answersAssembleReserve
               d left right o o1
@@ -3388,7 +3035,7 @@ def Template.step
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Phase (core.convert.FromSame AnswerError) residual
         | Primitive.Domain term =>
-          let o ← rwlog_graph.arena.Arena.scope_width arena term
+          let o ← rwlog_native_graph.arena.Arena.scope_width arena term
           let (r1, d1) ←
             assemble.domain CheckedReserve.Insts.Rwlog_answersAssembleReserve d
               term o
@@ -3492,9 +3139,9 @@ def Select.step
     Source: 'answers/src/lib.rs', lines 521:4-523:5 -/
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.read_step
-  (self : rwlog_graph.arena.Arena) (job : Readback) :
+  (self : rwlog_native_graph.arena.Arena) (job : Readback) :
   Result ((core.result.Result (Option Answer) AnswerError) ×
-    rwlog_graph.arena.Arena × Readback)
+    rwlog_native_graph.arena.Arena × Readback)
   := do
   let (r, job1, self1) ← Readback.step job self
   ok (r, self1, job1)
@@ -3503,9 +3150,10 @@ def
     Source: 'answers/src/lib.rs', lines 516:4-519:5 -/
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.begin_read
-  (self : rwlog_graph.arena.Arena)
+  (self : rwlog_native_graph.arena.Arena)
   (p : (Terms × (rwlog_term.unify.Unification rwlog_term.unify.NativeMemo))) :
-  Result ((core.result.Result Readback AnswerError) × rwlog_graph.arena.Arena)
+  Result ((core.result.Result Readback AnswerError) ×
+    rwlog_native_graph.arena.Arena)
   := do
   let (terms, matching) := p
   let o ←
@@ -3527,15 +3175,15 @@ def
     Source: 'answers/src/lib.rs', lines 503:4-514:5 -/
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.match_step
-  (self : rwlog_graph.arena.Arena)
+  (self : rwlog_native_graph.arena.Arena)
   (p : (Terms × (rwlog_term.unify.Unification rwlog_term.unify.NativeMemo)))
   (credits : Std.Usize) :
   Result ((core.result.Result solve.MatchProgress AnswerError) ×
-    rwlog_graph.arena.Arena × (Terms × (rwlog_term.unify.Unification
+    rwlog_native_graph.arena.Arena × (Terms × (rwlog_term.unify.Unification
     rwlog_term.unify.NativeMemo)))
   := do
   let (t, matching) := p
-  let s ← rwlog_graph.arena.Arena.impl.nodes self
+  let s ← rwlog_native_graph.arena.Arena.impl.nodes self
   let (s1, matching1, _) ←
     rwlog_term.unify.Unification.resume
       rwlog_term.unify.NativeMemo.Insts.Rwlog_termUnifyOccursMemo matching s
@@ -3556,10 +3204,10 @@ def
     Source: 'answers/src/lib.rs', lines 499:4-501:5 -/
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.begin_match
-  (self : rwlog_graph.arena.Arena)
+  (self : rwlog_native_graph.arena.Arena)
   (p : (Draft × (alloc.vec.Vec (Option rwlog_term.view.View)))) :
   Result ((Terms × (rwlog_term.unify.Unification rwlog_term.unify.NativeMemo))
-    × rwlog_graph.arena.Arena)
+    × rwlog_native_graph.arena.Arena)
   := do
   let (draft, bindings) := p
   let u ← rwlog_term.unify.UnificationNativeMemo.new bindings draft.equations
@@ -3608,10 +3256,11 @@ def slots.CheckedSlots.Insts.Rwlog_answersSlotsAllocateSlot (T : Type _) :
     Source: 'answers/src/lib.rs', lines 495:4-497:5 -/
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.allocate
-  (self : rwlog_graph.arena.Arena)
+  (self : rwlog_native_graph.arena.Arena)
   (p : (Draft × (alloc.vec.Vec (Option rwlog_term.view.View)))) :
-  Result ((core.result.Result Bool AnswerError) × rwlog_graph.arena.Arena ×
-    (Draft × (alloc.vec.Vec (Option rwlog_term.view.View))))
+  Result ((core.result.Result Bool AnswerError) ×
+    rwlog_native_graph.arena.Arena × (Draft × (alloc.vec.Vec (Option
+    rwlog_term.view.View))))
   := do
   let (draft, bindings) := p
   let (r, bindings1) ←
@@ -3624,8 +3273,8 @@ def
 @[reducible]
 def
   rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer
-  : solve.DraftSolver rwlog_graph.arena.Arena (Draft × (alloc.vec.Vec (Option
-  rwlog_term.view.View))) (Terms × (rwlog_term.unify.Unification
+  : solve.DraftSolver rwlog_native_graph.arena.Arena (Draft × (alloc.vec.Vec
+  (Option rwlog_term.view.View))) (Terms × (rwlog_term.unify.Unification
   rwlog_term.unify.NativeMemo)) Readback Answer := {
   allocate :=
     rwlog_graph.arena.Arena.Insts.Rwlog_answersSolveDraftSolverPairDraftVecOptionViewPairTermsUnificationNativeMemoReadbackAnswer.allocate
@@ -3768,9 +3417,9 @@ def solve.step
     Source: 'answers/src/lib.rs', lines 589:4-599:5
     Visibility: public -/
 def AnswerJob.step
-  (self : AnswerJob) (arena : rwlog_graph.arena.Arena) :
+  (self : AnswerJob) (arena : rwlog_native_graph.arena.Arena) :
   Result ((core.result.Result (solve.JobProgress AnswerJob Answer) AnswerError)
-    × rwlog_graph.arena.Arena)
+    × rwlog_native_graph.arena.Arena)
   := do
   match self.phase with
   | Phase.Template template =>
@@ -3926,8 +3575,10 @@ def
     Source: 'answers/src/lib.rs', lines 609:4-616:5
     Visibility: public -/
 def Answer.satisfies_ground_key
-  (self : Answer) (key : rwlog_graph.demand.GroundKey) : Result Bool := do
-  let (first, second) ← rwlog_graph.demand.GroundKey.cells key
+  (self : Answer) (key : rwlog_native_graph.demand.GroundKey) :
+  Result Bool
+  := do
+  let (first, second) ← rwlog_native_graph.demand.GroundKey.cells key
   let s := alloc.vec.Vec.deref self.columns
   let o ←
     core.option.Option.and_then
@@ -3943,10 +3594,10 @@ def Answer.satisfies_ground_key
     Source: 'answers/src/lib.rs', lines 618:4-621:5
     Visibility: public -/
 def Answer.ground_restriction
-  (key : rwlog_graph.demand.GroundKey) :
+  (key : rwlog_native_graph.demand.GroundKey) :
   Result (core.result.Result Answer AnswerError)
   := do
-  let (first, second) ← rwlog_graph.demand.GroundKey.cells key
+  let (first, second) ← rwlog_native_graph.demand.GroundKey.cells key
   assemble.restriction CheckedReserve.Insts.Rwlog_answersAssembleReserve first
     second
 

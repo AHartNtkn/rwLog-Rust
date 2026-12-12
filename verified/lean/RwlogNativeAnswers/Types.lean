@@ -2,6 +2,7 @@
 -- [rwlog_answers]: type definitions
 module
 public import Aeneas
+public import RwlogNativeGraph.Funs
 public import RwlogNativeAnswers.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
@@ -45,60 +46,6 @@ def core.cmp.Reverse (T : Type _) := T
 structure core.hash.BuildHasher (Self : Type _) (Self_Hasher : Type _) where
   HasherInst : core.hash.Hasher Self_Hasher
   build_hasher : Self → Result Self_Hasher
-
-/-- [rwlog_term::view::Node]
-    Source: 'term/src/view.rs', lines 4:0-4:13
-    Name pattern: [rwlog_term::view::Node]
-    Visibility: public -/
-@[discriminant isize, rust_type "rwlog_term::view::Node"]
-inductive rwlog_term.view.Node where
-| Var : Std.Usize → rwlog_term.view.Node
-| Sym : Std.Usize → rwlog_term.view.Node
-| App : Std.Usize → Std.Usize → rwlog_term.view.Node
-
-/-- [rwlog_graph::native_storage::SharedName]
-    Source: 'graph/src/native_storage.rs', lines 74:0-74:28
-    Name pattern: [rwlog_graph::native_storage::SharedName] -/
-@[reducible, rust_type "rwlog_graph::native_storage::SharedName"]
-def rwlog_graph.native_storage.SharedName := alloc.sync.Arc Str
-
-/-- [rwlog_graph::native_storage::Index]
-    Source: 'graph/src/native_storage.rs', lines 12:0-12:29
-    Name pattern: [rwlog_graph::native_storage::Index] -/
-@[reducible, rust_type "rwlog_graph::native_storage::Index"]
-def rwlog_graph.native_storage.Index (K : Type _) (V : Type _) :=
-  std.collections.hash.map.HashMap K V std.hash.random.RandomState
-  alloc.alloc.Global
-
-/-- [rwlog_graph::arena::Arena]
-    Source: 'graph/src/arena.rs', lines 12:0-12:16
-    Name pattern: [rwlog_graph::arena::Arena]
-    Visibility: public -/
-@[rust_type "rwlog_graph::arena::Arena"]
-structure rwlog_graph.arena.Arena where
-  nodes : alloc.vec.Vec rwlog_term.view.Node
-  widths : alloc.vec.Vec (Option Std.Usize)
-  ids : rwlog_graph.native_storage.Index rwlog_term.view.Node Std.Usize
-  symbols : alloc.vec.Vec rwlog_graph.native_storage.SharedName
-  symbol_ids : rwlog_graph.native_storage.Index
-    rwlog_graph.native_storage.SharedName Std.Usize
-
-/-- Trait declaration: [rwlog_graph::interning::NodeIndex]
-    Source: 'graph/src/interning.rs', lines 5:0-5:26
-    Name pattern: [rwlog_graph::interning::NodeIndex] -/
-@[rust_trait "rwlog_graph::interning::NodeIndex"]
-structure rwlog_graph.interning.NodeIndex (Self : Type _) where
-  find_node : Self → rwlog_term.view.Node → Result (Option Std.Usize)
-  record_node : Self → rwlog_term.view.Node → Std.Usize → Result Self
-
-/-- [rwlog_graph::demand::GroundKey]
-    Source: 'graph/src/demand.rs', lines 11:0-11:20
-    Name pattern: [rwlog_graph::demand::GroundKey]
-    Visibility: public -/
-@[rust_type "rwlog_graph::demand::GroundKey"]
-structure rwlog_graph.demand.GroundKey where
-  first : Option (Std.Usize × Std.Usize)
-  second : Option (Std.Usize × Std.Usize)
 
 /-- Trait declaration: [rwlog_term::locals::LocalCollector]
     Source: 'term/src/locals.rs', lines 5:0-5:24
@@ -374,7 +321,7 @@ structure ArenaReadStore where
     std.hash.random.RandomState alloc.alloc.Global
   «variables» : std.collections.hash.map.HashMap Std.Usize Std.Usize
     std.hash.random.RandomState alloc.alloc.Global
-  arena : rwlog_graph.arena.Arena
+  arena : rwlog_native_graph.arena.Arena
 
 /-- [rwlog_answers::readback::Root]
     Source: 'answers/src/readback.rs', lines 56:0-61:1 -/
