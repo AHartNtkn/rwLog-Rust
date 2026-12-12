@@ -1,5 +1,6 @@
 module
 public import RwlogNativeGraph.Types
+public import RwlogStd.Primitives
 @[expose] public section
 
 /-! Aeneas leaf definitions for the native graph's standard collections.
@@ -7,7 +8,6 @@ Index operations use key equality. No lowering or scheduling callback
 is implemented in this file. -/
 
 open Aeneas Aeneas.Std rwlog_native_graph
-open alloc.vec (Vec)
 
 /-- Standard Option's clone dispatches exactly once on a present member. -/
 def core.option.Option.Insts.CoreCloneClone.clone {T : Type} (cloner : core.clone.Clone T)
@@ -20,9 +20,6 @@ def core.option.Option.Insts.CoreCloneClone.clone {T : Type} (cloner : core.clon
 
 def core.option.Option.Insts.CoreDefaultDefault.default (T : Type) : Result (Option T) :=
   .ok none
-
-def alloc.vec.Vec.Insts.CoreDefaultDefault.default (T : Type) : Result (Vec T) :=
-  .ok (Vec.new T)
 
 namespace native_storage
 

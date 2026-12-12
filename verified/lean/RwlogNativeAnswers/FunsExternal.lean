@@ -2,6 +2,7 @@
 module
 public import Aeneas
 public import RwlogNativeAnswers.Types
+public import RwlogStd.Primitives
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -665,13 +666,3 @@ def alloc.vec.Vec.pop
   {T : Type _} (A : Type _) :
   alloc.vec.Vec T → Result ((Option T) × (alloc.vec.Vec T)) :=
   fun items => .ok (StdStorage.vectorPop items)
-
-/-- [alloc::vec::{impl core::default::Default for alloc::vec::Vec<T>}::default]:
-    Source: '/rustc/library/alloc/src/vec/mod.rs', lines 4417:4-4417:26
-    Name pattern: [alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default]
-    Visibility: public -/
-@[rust_fun
-  "alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default"]
-def alloc.vec.Vec.Insts.CoreDefaultDefault.default
-  (T : Type _) : Result (alloc.vec.Vec T) :=
-  .ok (alloc.vec.Vec.new T)

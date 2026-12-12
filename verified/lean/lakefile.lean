@@ -29,6 +29,9 @@ target prepareAeneas : Unit := do
 lean_lib RwlogTerm where
   globs := #[.submodules `RwlogTerm]
 
+lean_lib RwlogStd where
+  globs := #[.submodules `RwlogStd]
+
 lean_lib RwlogGraph where
   globs := #[.submodules `RwlogGraph]
 
