@@ -55,7 +55,7 @@ structure assemble.Reserve (Self : Type _) where
     (alloc.vec.Vec T))
 
 /-- [rwlog_answers::AnswerError]
-    Source: 'answers/src/lib.rs', lines 34:0-37:1
+    Source: 'answers/src/lib.rs', lines 35:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive AnswerError where
@@ -63,7 +63,7 @@ inductive AnswerError where
 | Capacity : AnswerError
 
 /-- [rwlog_answers::Answer]
-    Source: 'answers/src/lib.rs', lines 23:0-29:1
+    Source: 'answers/src/lib.rs', lines 24:0-30:1
     Visibility: public -/
 structure Answer where
   width : Std.Usize
@@ -83,13 +83,13 @@ structure assemble.OrderedLocals (Self : Type _) where
   next_local : Self → Result ((Option (Std.Usize × Std.Usize)) × Self)
 
 /-- [rwlog_answers::Terms]
-    Source: 'answers/src/lib.rs', lines 205:0-208:1 -/
+    Source: 'answers/src/lib.rs', lines 206:0-209:1 -/
 structure Terms where
   columns : alloc.vec.Vec (Std.Usize × rwlog_term.view.View)
   constraints : alloc.vec.Vec rwlog_term.view.View
 
 /-- [rwlog_answers::Draft]
-    Source: 'answers/src/lib.rs', lines 211:0-215:1 -/
+    Source: 'answers/src/lib.rs', lines 212:0-216:1 -/
 structure Draft where
   width : Std.Usize
   terms : Terms
@@ -224,8 +224,40 @@ structure slots.AllocateSlot (Self : Type _) (T : Type _) where
   push_empty : alloc.vec.Vec (Option T) → Result ((core.result.Result Unit
     AnswerError) × (alloc.vec.Vec (Option T)))
 
+/-- [rwlog_answers::solve::JobProgress]
+    Source: 'answers/src/solve.rs', lines 5:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive solve.JobProgress (Job : Type _) (Row : Type _) where
+| Pending : Job → solve.JobProgress Job Row
+| Ready : Option Row → solve.JobProgress Job Row
+
+/-- [rwlog_answers::solve::KernelStep]
+    Source: 'answers/src/solve.rs', lines 10:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive solve.KernelStep where
+| Pending : solve.KernelStep
+| Ready : Bool → solve.KernelStep
+
+/-- Trait declaration: [rwlog_answers::solve::KernelHost]
+    Source: 'answers/src/solve.rs', lines 15:0-28:1
+    Visibility: public -/
+structure solve.KernelHost (Self : Type _) (Job : Type _) (Row : Type _) (Error
+  : Type _) where
+  step_job : Self → Job → Result ((core.result.Result (solve.JobProgress
+    Job Row) Error) × Self)
+  resume_job : Self → Std.Usize → Std.U64 → Job → Bool → Result
+    ((core.result.Result Unit Error) × Self)
+  retire_kernel : Self → Result ((core.result.Result Unit Error) × Self)
+  satisfies_key : Self → Std.Usize → Row → Result Bool
+  restrict_row : Self → Std.Usize → Row → Result ((core.result.Result
+    Unit Error) × Self)
+  reduce_row : Self → Std.Usize → Row → Result ((core.result.Result Unit
+    Error) × Self)
+
 /-- [rwlog_answers::solve::SolvePhase]
-    Source: 'answers/src/solve.rs', lines 5:0-9:1 -/
+    Source: 'answers/src/solve.rs', lines 63:0-67:1 -/
 @[discriminant isize]
 inductive solve.SolvePhase (Registers : Type _) (Matching : Type _) (Read :
   Type _) where
@@ -234,7 +266,7 @@ inductive solve.SolvePhase (Registers : Type _) (Matching : Type _) (Read :
 | Read : Read → solve.SolvePhase Registers Matching Read
 
 /-- [rwlog_answers::solve::SolveStep]
-    Source: 'answers/src/solve.rs', lines 11:0-14:1 -/
+    Source: 'answers/src/solve.rs', lines 69:0-72:1 -/
 @[discriminant isize]
 inductive solve.SolveStep (Registers : Type _) (Matching : Type _) (Read :
   Type _) (Row : Type _) where
@@ -244,7 +276,7 @@ inductive solve.SolveStep (Registers : Type _) (Matching : Type _) (Read :
 | Ready : Option Row → solve.SolveStep Registers Matching Read Row
 
 /-- [rwlog_answers::solve::MatchProgress]
-    Source: 'answers/src/solve.rs', lines 16:0-20:1 -/
+    Source: 'answers/src/solve.rs', lines 74:0-78:1 -/
 @[discriminant isize]
 inductive solve.MatchProgress where
 | Pending : solve.MatchProgress
@@ -252,7 +284,7 @@ inductive solve.MatchProgress where
 | Solved : solve.MatchProgress
 
 /-- Trait declaration: [rwlog_answers::solve::DraftSolver]
-    Source: 'answers/src/solve.rs', lines 22:0-32:1 -/
+    Source: 'answers/src/solve.rs', lines 80:0-90:1 -/
 structure solve.DraftSolver (Self : Type _) (Registers : Type _) (Matching :
   Type _) (Read : Type _) (Row : Type _) where
   allocate : Self → Registers → Result ((core.result.Result Bool

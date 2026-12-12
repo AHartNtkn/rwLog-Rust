@@ -15,6 +15,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
+pub use solve::{service_job, JobProgress, KernelHost, KernelStep};
 use solve::{DraftSolver, MatchProgress, SolvePhase, SolveStep};
 
 /// Columns are ordered by external coordinate. Local variables are dense,
@@ -527,10 +528,7 @@ pub struct AnswerJob {
     phase: Phase,
 }
 
-pub enum JobStep {
-    Pending(AnswerJob),
-    Ready(Option<Answer>),
-}
+pub type JobStep = JobProgress<AnswerJob, Answer>;
 
 impl AnswerJob {
     pub fn start_equation(left: TermId, right: TermId) -> Self {

@@ -2,6 +2,64 @@
 
 use crate::AnswerError;
 
+pub enum JobProgress<Job, Row> {
+    Pending(Job),
+    Ready(Option<Row>),
+}
+
+pub enum KernelStep {
+    Pending,
+    Ready { candidate: bool },
+}
+
+pub trait KernelHost<Job, Row, Error> {
+    fn step_job(&mut self, job: Job) -> Result<JobProgress<Job, Row>, Error>;
+    fn resume_job(
+        &mut self,
+        target: usize,
+        id: u64,
+        job: Job,
+        enforce_key: bool,
+    ) -> Result<(), Error>;
+    fn retire_kernel(&mut self) -> Result<(), Error>;
+    fn satisfies_key(&self, target: usize, row: &Row) -> bool;
+    fn restrict_row(&mut self, target: usize, row: Row) -> Result<(), Error>;
+    fn reduce_row(&mut self, target: usize, row: Row) -> Result<(), Error>;
+}
+
+/// Service a queued answer job and submit the next required operation.
+pub fn service_job<Job, Row, Error, Host>(
+    host: &mut Host,
+    target: usize,
+    id: u64,
+    job: Job,
+    enforce_key: bool,
+) -> Result<KernelStep, Error>
+where
+    Host: KernelHost<Job, Row, Error>,
+{
+    match host.step_job(job)? {
+        JobProgress::Pending(next) => {
+            host.resume_job(target, id, next, enforce_key)?;
+            Ok(KernelStep::Pending)
+        }
+        JobProgress::Ready(output) => {
+            host.retire_kernel()?;
+            let Some(row) = output else {
+                return Ok(KernelStep::Ready { candidate: false });
+            };
+            let accepted = !enforce_key || host.satisfies_key(target, &row);
+            let submitted = if accepted {
+                host.reduce_row(target, row)
+            } else {
+                host.restrict_row(target, row)
+            };
+            submitted?;
+            Ok(KernelStep::Ready { candidate: true })
+        }
+    }
+}
+
 pub(crate) enum SolvePhase<Registers, Matching, Read> {
     Allocate(Registers),
     Match(Matching),

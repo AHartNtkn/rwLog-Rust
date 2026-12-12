@@ -66,6 +66,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeMatchService.solve_pending_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.solve_pending_decreases
 
+/-- info: 'RwLogVerified.RuntimeMatchService.service_job_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeMatchService.service_job_spec
+
 /-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted
 
@@ -509,6 +512,15 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimePublication.forwarded_payload_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.forwarded_payload_at_drain
+
+/-- info: 'RwLogVerified.RuntimePublication.scope_assembly_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.scope_assembly_at_drain
+
+/-- info: 'RwLogVerified.RuntimePublication.relayed_scope_solver_handoff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.relayed_scope_solver_handoff
+
+/-- info: 'RwLogVerified.RuntimePublication.scoped_payload_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.scoped_payload_at_drain
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced

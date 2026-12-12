@@ -1,6 +1,7 @@
 import RwLogAnswers.JoinedMatchProgress
 import RwLogAnswers.JoinSlots
 import RwLogVerified.RuntimeJoinService
+import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeRowArena
 import RwLog.Runtime.SchedulerInvariant
 import Mathlib.Order.Prod.Lex.Basic
@@ -14,6 +15,109 @@ open Aeneas Aeneas.Std Result rwlog_term RwLog
 open RwLog.Runtime.SchedulerInvariant RwLogAnswers Runtime.Term
 open alloc.vec (Vec)
 open rwlog_answers.solve (DraftSolver SolvePhase SolveStep)
+open rwlog_answers.solve (JobProgress KernelHost KernelStep)
+open RuntimeRelay (OnSuccess)
+
+structure KernelEffects (State Job Row : Type) where
+  stepped : State → Job → JobProgress Job Row → State → Prop
+  resumed : State → Usize → U64 → Job → Bool → State → Prop
+  retired : State → State → Prop
+  keyed : State → Usize → Row → Bool
+  restricted : State → Usize → Row → State → Prop
+  reduced : State → Usize → Row → State → Prop
+
+structure KernelHostAt {State Job Row Error : Type} (host : KernelHost State Job Row Error)
+    (view : KernelEffects State Job Row) : Prop where
+  step : ∀ state job, host.step_job state job ⦃ (result, after) =>
+    OnSuccess result fun progress => view.stepped state job progress after ⦄
+  resume : ∀ state target id job enforce, host.resume_job state target id job enforce ⦃ (result, after) =>
+    OnSuccess result fun _ => view.resumed state target id job enforce after ⦄
+  retire : ∀ state, host.retire_kernel state ⦃ (result, after) =>
+    OnSuccess result fun _ => view.retired state after ⦄
+  key : ∀ state target row, host.satisfies_key state target row ⦃ out => out = view.keyed state target row ⦄
+  restrict : ∀ state target row, host.restrict_row state target row ⦃ (result, after) =>
+    OnSuccess result fun _ => view.restricted state target row after ⦄
+  reduce : ∀ state target row, host.reduce_row state target row ⦃ (result, after) =>
+    OnSuccess result fun _ => view.reduced state target row after ⦄
+
+def KernelDispatchAt {State Job Row : Type} (view : KernelEffects State Job Row)
+    (state : State) (target : Usize) (id : U64) (job : Job) (enforce : Bool)
+    (after : State) : KernelStep → Prop
+  | .Pending => ∃ stepped next, view.stepped state job (.Pending next) stepped ∧
+      view.resumed stepped target id next enforce after
+  | .Ready false => ∃ stepped, view.stepped state job (.Ready none) stepped ∧ view.retired stepped after
+  | .Ready true => ∃ stepped retired row, view.stepped state job (.Ready (some row)) stepped ∧
+      view.retired stepped retired ∧
+      if !enforce || view.keyed retired target row then view.reduced retired target row after
+      else view.restricted retired target row after
+
+/-- The live service retains the job's identity while it pauses. A ready
+row goes to restriction or reduction after the completed kernel retires. -/
+theorem service_job_spec {State Job Row Error : Type} (host : KernelHost State Job Row Error)
+    (view : KernelEffects State Job Row) (law : KernelHostAt host view)
+    (state : State) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
+    rwlog_answers.solve.service_job host state target id job enforce ⦃ (result, after) =>
+      OnSuccess result (KernelDispatchAt view state target id job enforce after) ⦄ := by
+  unfold rwlog_answers.solve.service_job
+  step with law.step state job as ⟨result, stepped, service⟩
+  cases result with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+  | Ok progress =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    cases progress with
+    | Pending next =>
+      step with law.resume stepped target id next enforce as ⟨queued, after, resumed⟩
+      cases queued with
+      | Err error =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      | Ok done =>
+        simp only [Std.bind_ok, WP.spec_ok, OnSuccess, KernelDispatchAt]
+        exact ⟨stepped, next, service, resumed⟩
+    | Ready candidate =>
+      step with law.retire stepped as ⟨retiredResult, retired, paid⟩
+      cases retiredResult with
+      | Err error =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      | Ok done =>
+        simp only [Std.bind_ok]
+        cases candidate with
+        | none =>
+          rw [WP.spec_ok]
+          exact ⟨stepped, service, paid⟩
+        | some row =>
+          have accepted : (if enforce then host.satisfies_key retired target row else ok true) ⦃ result =>
+              result = (!enforce || view.keyed retired target row) ⦄ := by
+            cases enforce
+            · simp [WP.spec_ok]
+            · simpa using law.key retired target row
+          step with accepted as ⟨accepts, agrees⟩
+          split
+          · rename_i reduces
+            step with law.reduce retired target row as ⟨routed, reduced⟩
+            rcases routed with ⟨submitted, after⟩
+            cases submitted with
+            | Err error =>
+              simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+            | Ok done =>
+              simp [OnSuccess, KernelDispatchAt]
+              have acceptedKey : enforce = false ∨ view.keyed retired target row = true := by
+                simpa using agrees.symm.trans reduces
+              exact ⟨stepped, retired, row, service, paid, by simpa [acceptedKey, OnSuccess] using reduced⟩
+          · rename_i restricts
+            step with law.restrict retired target row as ⟨routed, restricted⟩
+            rcases routed with ⟨submitted, after⟩
+            cases submitted with
+            | Err error =>
+              simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+            | Ok done =>
+              simp [OnSuccess, KernelDispatchAt]
+              have rejectedKey : ¬ (enforce = false ∨ view.keyed retired target row = true) := by
+                have rejected : ¬ ((!enforce || view.keyed retired target row) = true) :=
+                  fun accepted => restricts (agrees.trans accepted)
+                simpa using rejected
+              exact ⟨stepped, retired, row, service, paid, by simpa [rejectedKey, OnSuccess] using restricted⟩
 
 /-- A pending solve job has an ordered allocation, match, or readback
 phase. A phase successor may start with a new local rank. -/

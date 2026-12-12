@@ -42,6 +42,10 @@ cursors and every one of its open inputs belongs to the checked set.
 row below a checked cursor, using only the trace up to that boundary.
 `forwarded_payload_at_drain` connects the installed Forward route to its
 retained answers once the receiving table has no owned work.
+`relayed_scope_solver_handoff` follows a Hide or Transport delivery through
+native assembly and solving. `scoped_payload_at_drain` carries a satisfying
+assignment through the queued continuations to publication at the same
+idle boundary. Transport coverage also requires the destination key.
 `RuntimeComponent.sealed_walk_dispatch` follows its final visit into the
 same scheduler call that clears the request and invokes the physical seal.
 `ComponentSeal.root_exact` proves exactness for the starting demand under
@@ -165,6 +169,10 @@ empty vector to the queued matcher.
 `RuntimeMatchService.solve_pending_decreases` checks that the native
 solver either decreases work inside its current phase or moves from
 allocation to matching to readback.
+`RuntimeMatchService.service_job_spec` checks the live kernel dispatch.
+It resumes a pending job with its original identifier and restriction flag.
+On completion it retires the kernel and sends a surviving row to the key
+restriction or reduction step selected by the runtime.
 The primitive term scan preserves its captured variable scope across
 arena appends. Each pending step decreases the remaining frontier work
 and the work for descriptors the scan has yet to visit.

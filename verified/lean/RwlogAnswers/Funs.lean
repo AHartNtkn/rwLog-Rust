@@ -40,7 +40,7 @@ def assemble.push
     else ok (core.result.Result.Err AnswerError.Capacity, items1)
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::unit]:
-    Source: 'answers/src/lib.rs', lines 626:4-633:5 -/
+    Source: 'answers/src/lib.rs', lines 624:4-631:5 -/
 def Answer.unit : Result Answer := do
   ok
     {
@@ -151,7 +151,7 @@ def assemble.finish_row
   ok ({ answer with width }, row1)
 
 /-- [rwlog_answers::at]:
-    Source: 'answers/src/lib.rs', lines 72:0-74:1 -/
+    Source: 'answers/src/lib.rs', lines 73:0-75:1 -/
 def «at»
   (term : Std.Usize) (offset : Std.Usize) : Result rwlog_term.view.View := do
   ok { term, offset }
@@ -666,7 +666,7 @@ def columns.covers_ground
   else ok false
 
 /-- [rwlog_answers::{rwlog_answers::Answer}::project_visible]:
-    Source: 'answers/src/lib.rs', lines 620:4-624:5
+    Source: 'answers/src/lib.rs', lines 618:4-622:5
     Visibility: public -/
 def Answer.project_visible
   (self : Answer) (retained : alloc.vec.Vec Std.Usize) : Result Answer := do
@@ -1166,8 +1166,79 @@ def slots.prepare
           Bool (core.convert.FromSame AnswerError) residual
       ok (r1, slots1)
 
+/-- [rwlog_answers::solve::service_job]:
+    Source: 'answers/src/solve.rs', lines 31:0-61:1
+    Visibility: public -/
+def solve.service_job
+  {Job : Type _} {Row : Type _} {Error : Type _} {Host : Type _}
+  (KernelHostInst : solve.KernelHost Host Job Row Error) (host : Host)
+  (target : Std.Usize) (id : Std.U64) (job : Job) (enforce_key : Bool) :
+  Result ((core.result.Result solve.KernelStep Error) × Host)
+  := do
+  let (r, host1) ← KernelHostInst.step_job host job
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | solve.JobProgress.Pending next =>
+      let (r1, host2) ←
+        KernelHostInst.resume_job host1 target id next enforce_key
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok solve.KernelStep.Pending, host2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            solve.KernelStep (core.convert.FromSame Error) residual
+        ok (r2, host2)
+    | solve.JobProgress.Ready output =>
+      let (r1, host2) ← KernelHostInst.retire_kernel host1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        match output with
+        | none =>
+          ok (core.result.Result.Ok (solve.KernelStep.Ready false), host2)
+        | some row =>
+          let accepted ←
+            if enforce_key
+            then KernelHostInst.satisfies_key host2 target row
+            else ok true
+          let (host3, submitted) ←
+            if accepted
+            then
+              do
+              let (submitted1, host4) ←
+                KernelHostInst.reduce_row host2 target row
+              ok (host4, submitted1)
+            else
+              do
+              let (submitted1, host4) ←
+                KernelHostInst.restrict_row host2 target row
+              ok (host4, submitted1)
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch submitted
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok (solve.KernelStep.Ready true), host3)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                solve.KernelStep (core.convert.FromSame Error) residual
+            ok (r2, host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            solve.KernelStep (core.convert.FromSame Error) residual
+        ok (r2, host2)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        solve.KernelStep (core.convert.FromSame Error) residual
+    ok (r1, host1)
+
 /-- [rwlog_answers::solve::step]:
-    Source: 'answers/src/solve.rs', lines 34:0-62:1 -/
+    Source: 'answers/src/solve.rs', lines 92:0-120:1 -/
 def solve.step
   {Registers : Type _} {Matching : Type _} {Read : Type _} {Row : Type _}
   {Solver : Type _} (DraftSolverInst : solve.DraftSolver Solver Registers

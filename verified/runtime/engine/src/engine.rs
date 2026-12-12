@@ -20,7 +20,9 @@ use rwlog_agenda::publication::{PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
 use rwlog_agenda::{Lifecycle, Outstanding};
-use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
+use rwlog_answers::{
+    service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
+};
 use rwlog_graph::activation::{
     install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
 };
@@ -606,6 +608,54 @@ impl RegisteredRead<Arc<Answer>, EngineError> for Engine {
 
     fn record_deliveries(&mut self, remaining: usize) {
         self.outstanding.deliveries = remaining;
+    }
+}
+
+impl KernelHost<AnswerJob, Answer, EngineError> for Engine {
+    fn step_job(&mut self, job: AnswerJob) -> Result<JobStep, EngineError> {
+        job.step(&mut self.plan.arena)
+            .map_err(|_| EngineError::AnswerKernel)
+    }
+
+    fn resume_job(
+        &mut self,
+        node: usize,
+        id: u64,
+        state: AnswerJob,
+        enforce_key: bool,
+    ) -> Result<(), EngineError> {
+        self.push(Work::Kernel {
+            node,
+            id,
+            state,
+            enforce_key,
+        })
+    }
+
+    fn retire_kernel(&mut self) -> Result<(), EngineError> {
+        self.outstanding.kernels = self
+            .outstanding
+            .kernels
+            .checked_sub(1)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(())
+    }
+
+    fn satisfies_key(&self, node: usize, row: &Answer) -> bool {
+        row.satisfies_ground_key(self.tables[node].demand.key)
+    }
+
+    fn restrict_row(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
+        let key = self.tables[node].demand.key;
+        let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
+        self.start_kernel(
+            node,
+            AnswerJob::start_join(Arc::new(row), Arc::new(restriction)),
+        )
+    }
+
+    fn reduce_row(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
+        self.start_reduction(node, row)
     }
 }
 
@@ -1208,41 +1258,9 @@ impl Engine {
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<StepEffect, EngineError> {
-        match state
-            .step(&mut self.plan.arena)
-            .map_err(|_| EngineError::AnswerKernel)?
-        {
-            JobStep::Pending(state) => {
-                self.push(Work::Kernel {
-                    node,
-                    id,
-                    state,
-                    enforce_key,
-                })?;
-                Ok(StepEffect::KernelPending)
-            }
-            JobStep::Ready(output) => {
-                self.outstanding.kernels = self
-                    .outstanding
-                    .kernels
-                    .checked_sub(1)
-                    .ok_or(EngineError::InvalidTask)?;
-                let candidate = output.is_some();
-                if let Some(row) = output {
-                    let key = self.tables[node].demand.key;
-                    if enforce_key && !row.satisfies_ground_key(key) {
-                        let restriction =
-                            Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
-                        self.start_kernel(
-                            node,
-                            AnswerJob::start_join(Arc::new(row), Arc::new(restriction)),
-                        )?;
-                    } else {
-                        self.start_reduction(node, row)?;
-                    }
-                }
-                Ok(StepEffect::KernelReady { candidate })
-            }
+        match service_job(self, node, id, state, enforce_key)? {
+            KernelStep::Pending => Ok(StepEffect::KernelPending),
+            KernelStep::Ready { candidate } => Ok(StepEffect::KernelReady { candidate }),
         }
     }
 
