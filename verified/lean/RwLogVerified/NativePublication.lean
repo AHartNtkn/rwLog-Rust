@@ -292,13 +292,13 @@ private theorem set_opt_some {A : Type} (values : List A) (index : Nat) (value :
 
 /-- Publication writes only its target table's row buffer and index within the
 table vector. It preserves the compiled plan and root identity. -/
-theorem engine_commit_publication_rows
+theorem engine_commit_publication_fields
     {state next : NativeEngine} {target path : Usize} {table : engine.Table}
     {row : rwlog_native_answers.Answer} {outcome : core.result.Result delivery.Publication engine.EngineError}
     (present : state.tables.val[target.val]? = some table)
     (returned : engine.Engine.commit_publication_leaf nativeStorage state target path row =
       .ok (outcome, next)) :
-    next.plan = state.plan ∧ next.root = state.root ∧
+    next.plan = state.plan ∧ next.root = state.root ∧ next.completion = state.completion ∧
     ∃ rows index, next.tables.val = state.tables.val.set target.val
         { table with rows := rows, index := index } ∧ RowsAt table.rows row outcome rows := by
   unfold engine.Engine.commit_publication_leaf at returned
@@ -314,7 +314,7 @@ theorem engine_commit_publication_rows
   have effect := publication_rows _ _ _ _ _ _ _ _ _ _ _ ran
   obtain ⟨mapped, didMap, packed⟩ := returnedBind rest
   cases Result.ok_injective packed
-  refine ⟨rfl, rfl, rows, index, ?_, ?_⟩
+  refine ⟨rfl, rfl, rfl, rows, index, ?_, ?_⟩
   · change (state.tables.slice.set_opt target (some { table with rows, index })).val = _
     exact (Slice.set_opt_val_eq _ _ _).trans (set_opt_some _ _ _)
   · cases status with
@@ -327,6 +327,19 @@ theorem engine_commit_publication_rows
       obtain ⟨_, _, packed⟩ := returnedBind didMap
       cases Result.ok_injective packed
       simpa only [RowsAt] using effect
+
+
+theorem engine_commit_publication_rows
+    {state next : NativeEngine} {target path : Usize} {table : engine.Table}
+    {row : rwlog_native_answers.Answer} {outcome : core.result.Result delivery.Publication engine.EngineError}
+    (present : state.tables.val[target.val]? = some table)
+    (returned : engine.Engine.commit_publication_leaf nativeStorage state target path row =
+      .ok (outcome, next)) :
+    next.plan = state.plan ∧ next.root = state.root ∧
+    ∃ rows index, next.tables.val = state.tables.val.set target.val
+        { table with rows := rows, index := index } ∧ RowsAt table.rows row outcome rows := by
+  obtain ⟨plan, root, _, rows⟩ := engine_commit_publication_fields present returned
+  exact ⟨plan, root, rows⟩
 
 private theorem RowsAt.prefix {Row Error : Type} {before after : Vec Row} {row : Row}
     {outcome : core.result.Result delivery.Publication Error}
@@ -356,7 +369,7 @@ theorem root_rows_after_publication
     query.rootRows <+: next.rootRows ∧
     next.engine.plan = query.engine.plan ∧
     (query.engine.root ≠ some target → next.rootRows = query.rootRows) := by
-  obtain ⟨plan, root, rows, index, tables, effect⟩ := engine_commit_publication_rows present returned
+  obtain ⟨plan, root, _, rows, index, tables, effect⟩ := engine_commit_publication_fields present returned
   refine ⟨?_, plan, ?_⟩
   · cases same : query.engine.root with
     | none => simp [Query.rootRows, root, same]
@@ -391,7 +404,7 @@ theorem root_append_denotation {M : RwLog.Interp} {names : Nat → RwLog.Sym}
     NativeObservation.rootDenotation M names next σ ↔
       NativeObservation.rootDenotation M names query σ ∨
         NativeObservation.answerDenotation M names query row σ := by
-  obtain ⟨plan, root, rows, rowIndex, tables, effect⟩ := engine_commit_publication_rows present returned
+  obtain ⟨plan, root, _, rows, rowIndex, tables, effect⟩ := engine_commit_publication_fields present returned
   have inside := (List.getElem?_eq_some_iff.mp present).1
   have appended : next.rootRows = query.rootRows ++ [row] := by
     simpa [Query.rootRows, root, atRoot, tables, present, List.getElem?_set_self inside]
@@ -409,7 +422,7 @@ theorem root_append_denotation {M : RwLog.Interp} {names : Nat → RwLog.Sym}
     · exact ⟨retained, .inl prior, meaning⟩
     · exact ⟨row, .inr rfl, offered⟩
 
-private theorem index_root_readout {query next : Query} {target path : Usize}
+theorem index_root_readout {query next : Query} {target path : Usize}
     {phase : publication.PublishPhase} {row : rwlog_native_answers.Answer} {table : engine.Table}
     {outcome : core.result.Result (Option (Usize × publication.PublishPhase)) engine.EngineError}
     (root : query.engine.root = some target)
@@ -417,7 +430,7 @@ private theorem index_root_readout {query next : Query} {target path : Usize}
     (returned : engine.Engine.advance_publication_key nativeStorage query.engine target path phase row =
       .ok (outcome, next.engine)) :
     ∃ updated, next.engine.plan = query.engine.plan ∧ next.engine.root = some target ∧
-      next.engine.tables.val[target.val]? = some updated ∧ next.rootRows = query.rootRows := by
+      next.engine.completion = query.engine.completion ∧ next.engine.tables.val[target.val]? = some updated ∧ next.rootRows = query.rootRows := by
   rcases next with ⟨next⟩
   unfold engine.Engine.advance_publication_key at returned
   have read : core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice engine.Table)
@@ -440,17 +453,26 @@ private theorem index_root_readout {query next : Query} {target path : Usize}
     exact List.getElem?_set_self (l := query.engine.tables.slice.val) inside
   have readTable : ({ slice := query.engine.tables.slice.set_opt target (some { table with index }) } :
       Vec engine.Table).val[target.val]? = some { table with index } := stored
-  exact ⟨{ table with index }, rfl, root, stored, by simp [Query.rootRows, root, present, readTable]⟩
+  exact ⟨{ table with index }, rfl, root, rfl, stored, by simp [Query.rootRows, root, present, readTable]⟩
 
-private theorem published_commit {before after : NativeEngine} {target index : Usize}
-    {task : publication.RowPublication rwlog_native_answers.Answer}
-    (returned : engine.Engine.publish nativeStorage before target task =
-      .ok (.Ok (.Published ⟨target, index⟩), after)) :
-    ∃ middle readers,
+/-- The actual successful publication either schedules the same job at the
+    returned key cursor or commits its completed leaf. -/
+theorem publish_returned {before after : NativeEngine} {target : Usize}
+    {task : publication.RowPublication rwlog_native_answers.Answer} {effect : engine.StepEffect}
+    (returned : engine.Engine.publish nativeStorage before target task = .ok (.Ok effect, after)) :
+    ∃ middle key,
       engine.Engine.advance_publication_key nativeStorage before target task.path task.phase task.row =
-        .ok (.Ok none, middle) ∧
-      engine.Engine.commit_publication_leaf nativeStorage middle target task.path task.row =
-        .ok (.Ok (.Appended index readers), after) := by
+        .ok (.Ok key, middle) ∧
+      match key with
+      | some (path, phase) =>
+        effect = .Indexed phase ∧ engine.Engine.push nativeStorage middle
+          (.Publish target { task with path, phase }) = .ok (.Ok (), after)
+      | none =>
+        ∃ event, engine.Engine.commit_publication_leaf nativeStorage middle target task.path task.row =
+          .ok (.Ok event, after) ∧
+        effect = (match event with
+          | .Duplicate => .Duplicate
+          | .Appended index _ => .Published ⟨target, index⟩) := by
   unfold engine.Engine.publish at returned
   obtain ⟨⟨key, middle⟩, indexed, rest⟩ := returnedBind returned
   cases key with
@@ -464,29 +486,51 @@ private theorem published_commit {before after : NativeEngine} {target index : U
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at rest
     cases key with
     | some cursor =>
-      obtain ⟨⟨pushed, state⟩, _, packed⟩ := returnedBind rest
-      cases pushed <;> simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] at packed
-    | none =>
-      obtain ⟨⟨publication, finished⟩, ran, packed⟩ := returnedBind rest
-      cases publication with
+      obtain ⟨path, phase⟩ := cursor
+      obtain ⟨⟨pushed, state⟩, scheduled, packed⟩ := returnedBind rest
+      cases pushed with
       | Err error =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from] at packed
-      | Ok record =>
-        cases record with
-        | Duplicate => simp at packed
-        | Appended newIndex readers =>
-          change Std.bind (core.result.Result.Insts.CoreOpsTry.branch
-            (.Ok (.Appended newIndex readers) : core.result.Result delivery.Publication engine.EngineError))
-              _ = _ at packed
-          simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at packed
-          have alignment := Prod.mk.inj (Result.ok_injective packed)
-          have idEq := engine.StepEffect.Published.inj (core.result.Result.Ok.inj alignment.1)
-          have same : newIndex = index := congrArg (·.index) idEq
-          cases same
-          cases alignment.2
-          exact ⟨middle, readers, indexed, ran⟩
+      | Ok accepted =>
+        cases accepted
+        simp at packed
+        exact ⟨middle, some (path, phase), indexed, packed.1.symm, packed.2 ▸ scheduled⟩
+    | none =>
+      obtain ⟨⟨outcome, finished⟩, committed, packed⟩ := returnedBind rest
+      cases outcome with
+      | Err error =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at packed
+      | Ok event =>
+        cases event with
+        | Duplicate =>
+          simp at packed
+          exact ⟨middle, none, indexed, .Duplicate, packed.2 ▸ committed, packed.1.symm⟩
+        | Appended index readers =>
+          simp at packed
+          exact ⟨middle, none, indexed, .Appended index readers, packed.2 ▸ committed, packed.1.symm⟩
+
+private theorem published_commit {before after : NativeEngine} {target index : Usize}
+    {task : publication.RowPublication rwlog_native_answers.Answer}
+    (returned : engine.Engine.publish nativeStorage before target task =
+      .ok (.Ok (.Published ⟨target, index⟩), after)) :
+    ∃ middle readers,
+      engine.Engine.advance_publication_key nativeStorage before target task.path task.phase task.row =
+        .ok (.Ok none, middle) ∧
+      engine.Engine.commit_publication_leaf nativeStorage middle target task.path task.row =
+        .ok (.Ok (.Appended index readers), after) := by
+  obtain ⟨middle, key, indexed, finished⟩ := publish_returned returned
+  cases key with
+  | some cursor => cases finished.1
+  | none =>
+    obtain ⟨event, committed, effect⟩ := finished
+    cases event with
+    | Duplicate => cases effect
+    | Appended actual readers =>
+      have same : index = actual := congrArg (·.index) (engine.StepEffect.Published.inj effect)
+      subst actual
+      exact ⟨middle, readers, indexed, committed⟩
 
 /-- The actual dispatch reports a published root row only after its trie key
 has finished and the leaf commits it. The published relation is the exact
@@ -504,7 +548,7 @@ theorem dispatch_root_append_denotation {M : RwLog.Interp} {names : Nat → RwLo
   have ran : engine.Engine.publish nativeStorage query.engine target task =
       .ok (.Ok (.Published ⟨target, index⟩), next.engine) := dispatched
   obtain ⟨middle, readers, indexed, written⟩ := published_commit ran
-  obtain ⟨_, plan, atRoot, stored, kept⟩ :=
+  obtain ⟨_, plan, atRoot, _, stored, kept⟩ :=
     index_root_readout (next := ⟨middle⟩) root present indexed
   have checked := root_append_denotation (query := ⟨middle⟩) (next := next)
     (M := M) (names := names) atRoot stored written σ
@@ -512,10 +556,35 @@ theorem dispatch_root_append_denotation {M : RwLog.Interp} {names : Nat → RwLo
   change middle.plan = query.engine.plan at plan
   simp only [NativeObservation.rootDenotation, NativeObservation.answerDenotation, kept, plan]
 
+
+/-- A native publication dispatch that appends the root row keeps its compiled
+    arena and completion controller and supplies the exact extended buffer. -/
+theorem dispatch_root_append_frame {query next : Query} {target index : Usize} {table : engine.Table}
+    {task : publication.RowPublication rwlog_native_answers.Answer}
+    (root : query.engine.root = some target)
+    (present : query.engine.tables.val[target.val]? = some table)
+    (dispatched : engine.Engine.dispatch nativeStorage query.engine (.Publish target task) =
+      .ok (.Ok (.Published ⟨target, index⟩), next.engine)) :
+    next.engine.plan = query.engine.plan ∧ next.engine.root = some target ∧
+      next.engine.completion = query.engine.completion ∧ next.rootRows = query.rootRows ++ [task.row] := by
+  have ran : engine.Engine.publish nativeStorage query.engine target task =
+      .ok (.Ok (.Published ⟨target, index⟩), next.engine) := dispatched
+  obtain ⟨middle, readers, indexed, written⟩ := published_commit ran
+  obtain ⟨paired, plan, atRoot, controller, stored, kept⟩ :=
+    index_root_readout (next := ⟨middle⟩) root present indexed
+  obtain ⟨planAfter, rootAfter, controllerAfter, rows, rowIndex, tables, effect⟩ :=
+    engine_commit_publication_fields stored written
+  change middle.root = some target at atRoot
+  have inside := (List.getElem?_eq_some_iff.mp stored).1
+  have appended : next.rootRows = (⟨middle⟩ : Query).rootRows ++ [task.row] := by
+    simpa [Query.rootRows, rootAfter, atRoot, tables, stored, List.getElem?_set_self inside] using effect.1
+  exact ⟨planAfter.trans plan, rootAfter.trans atRoot, controllerAfter.trans controller,
+    appended.trans (congrArg (· ++ [task.row]) kept)⟩
+
 private abbrev nativeFifo :=
   nativeStorage.EngineQueueSelf_AgendaTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadInst.rwlog_agendaqueueFifoInst
 
-private theorem schedule_appended {before after : List StartupTicket} {ticket next : U64} {work : StartupWork}
+theorem schedule_appended {before after : List StartupTicket} {ticket next : U64} {work : StartupWork}
     (called : queue.schedule nativeFifo before ticket work = .ok (some next, after)) :
     after = before ++ [⟨ticket, work⟩] ∧ ticket.checked_add 1#u64 = some next := by
   unfold queue.schedule at called
@@ -599,7 +668,7 @@ theorem start_publication_queued {state next : NativeEngine} {target : Usize} {t
         ⟨state.next_ticket, row, 0#usize, .Width⟩⟩] ∧
       state.next_ticket.checked_add 1#u64 = some next.next_ticket ∧
       state.outstanding.publications.checked_add 1#usize = some next.outstanding.publications ∧
-      next.plan = state.plan ∧ next.completion = state.completion := by
+      next.plan = state.plan ∧ next.completion = state.completion ∧ next.root = state.root := by
   unfold engine.Engine.start_publication at returned
   have read : core.slice.Slice.get_mut (core.slice.index.SliceIndexUsizeSlice engine.Table)
       state.tables.slice target = .ok (some table, state.tables.slice.set_opt target) := by
@@ -624,7 +693,7 @@ theorem start_publication_queued {state next : NativeEngine} {target : Usize} {t
     cases Result.ok_injective finished
     obtain ⟨owed, debt, physical, openBit, pubDebt, enqueue, advance⟩ := started_owned_appends admitted
     rw [physical]
-    refine ⟨owed, debt, openBit, ?_, enqueue, advance, pubDebt, rfl, rfl⟩
+    refine ⟨owed, debt, openBit, ?_, enqueue, advance, pubDebt, rfl, rfl, rfl⟩
     change (state.tables.slice.set_opt target (some
       { table with producer := { table.producer with outstanding := owed } })).val = _
     exact (Slice.set_opt_val_eq _ _ _).trans (set_opt_some _ _ _)
@@ -640,7 +709,7 @@ theorem owned_push_queued {state next : NativeEngine} {target : Usize} {work : S
         { table with producer := { table.producer with outstanding := owed } } ∧
       next.pending = state.pending ++ [⟨state.next_ticket, work⟩] ∧
       state.next_ticket.checked_add 1#u64 = some next.next_ticket ∧
-      next.plan = state.plan ∧ next.completion = state.completion := by
+      next.plan = state.plan ∧ next.completion = state.completion ∧ next.root = state.root := by
   unfold engine.Engine.push at returned
   simp only [owns, Std.bind_ok, Vec.deref_mut, lift] at returned
   obtain ⟨⟨found, replace⟩, selected, afterSelect⟩ := returnedBind returned
@@ -662,7 +731,7 @@ theorem owned_push_queued {state next : NativeEngine} {target : Usize} {work : S
       cases result
       obtain ⟨owed, debt, written, openBit, enqueue, advance⟩ := owned_admit_appends admitted
       subst updated
-      refine ⟨table, owed, rfl, openBit, debt, ?_, enqueue, advance, rfl, rfl⟩
+      refine ⟨table, owed, rfl, openBit, debt, ?_, enqueue, advance, rfl, rfl, rfl⟩
       change (state.tables.slice.set_opt target (some
         { table with producer := { table.producer with outstanding := owed } })).val = _
       exact (Slice.set_opt_val_eq _ _ _).trans (set_opt_some _ _ _)

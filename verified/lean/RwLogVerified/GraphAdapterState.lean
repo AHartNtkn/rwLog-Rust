@@ -251,4 +251,51 @@ structure CorrectStorage {S : Type} (ops : adapter.Storage S) (m : StorageModel 
   boundary : ∀ st pc slot, m.footprint st < Usize.max → ops.note_boundary st pc slot ⦃ out =>
     m.SameArena st out ∧ m.directory out = m.directory st ∧ m.footprint out ≤ m.footprint st + 1 ⦄
 
+/-- Carry an initial spelling prefix through the existing arena validity relation. -/
+def StorageModel.trackSpellings {S : Type} (m : StorageModel S) (issued : List Sym) : StorageModel S :=
+  { m with validNames := fun st => m.validNames st ∧ issued <+: m.spellings st }
+
+private theorem StorageModel.ArenaAt.trackSpellings {S : Type} {m : StorageModel S}
+    {issued : List Sym} {st : S} (valid : m.ArenaAt st) (kept : issued <+: m.spellings st) :
+    (m.trackSpellings issued).ArenaAt st :=
+  ⟨valid.1, valid.2.1, valid.2.2.1, valid.2.2.2, kept⟩
+
+private theorem StorageModel.ArenaAt.withoutTrackedSpellings {S : Type} {m : StorageModel S}
+    {issued : List Sym} {st : S} (valid : (m.trackSpellings issued).ArenaAt st) : m.ArenaAt st :=
+  ⟨valid.1, valid.2.1, valid.2.2.1, valid.2.2.2.1⟩
+
+private theorem StorageModel.SameArena.trackSpellings {S : Type} {m : StorageModel S}
+    {issued : List Sym} {old new : S} (same : m.SameArena old new) :
+    (m.trackSpellings issued).SameArena old new := by
+  obtain ⟨nodes, names, termIndex, symbolIndex, validNames⟩ := same
+  refine ⟨nodes, names, termIndex, symbolIndex, ?_⟩
+  change (m.validNames new ∧ issued <+: m.spellings new) ↔ (m.validNames old ∧ issued <+: m.spellings old)
+  rw [names, validNames]
+
+/-- An unchanged arena keeps the issued names, and interning can only append to them. -/
+theorem CorrectStorage.trackSpellings {S : Type} {ops : adapter.Storage S} {m : StorageModel S}
+    (exactOps : CorrectStorage ops m) (issued : List Sym) : CorrectStorage ops (m.trackSpellings issued) where
+  size := exactOps.size
+  entry st key option room := WP.spec_mono (exactOps.entry st key option room) fun _
+    ⟨slot, first, size, arena, directory, footprint⟩ =>
+      ⟨slot, first, size, arena.trackSpellings, directory, footprint⟩
+  reset st := WP.spec_mono (exactOps.reset st) fun _ ⟨size, locals, arena, directory, footprint⟩ =>
+    ⟨size, locals, arena.trackSpellings, directory, footprint⟩
+  lookup := exactOps.lookup
+  remember st declaration address room := WP.spec_mono (exactOps.remember st declaration address room) fun _
+    ⟨first, arena, footprint⟩ => ⟨first, arena.trackSpellings, footprint⟩
+  node st requested valid children room := by
+    apply WP.spec_mono (exactOps.node st requested valid.withoutTrackedSpellings children room)
+    rintro ⟨handle, next⟩ ⟨live, read, kept, size, names, locals, directory, footprint⟩
+    have issuedKept : issued <+: m.spellings next := names.symm ▸ valid.2.2.2.2
+    exact ⟨live.trackSpellings issuedKept, read, kept, size, names, locals, directory, footprint⟩
+  symbol st spelling valid bytes room := by
+    apply WP.spec_mono (exactOps.symbol st spelling valid.withoutTrackedSpellings bytes room)
+    rintro ⟨handle, next⟩ ⟨live, read, kept, size, nodes, locals, directory, footprint⟩
+    exact ⟨live.trackSpellings (valid.2.2.2.2.trans kept), read, kept, size, nodes, locals, directory, footprint⟩
+  ports st address left right room := WP.spec_mono (exactOps.ports st address left right room) fun _
+    ⟨arena, directory, footprint⟩ => ⟨arena.trackSpellings, directory, footprint⟩
+  boundary st address slot room := WP.spec_mono (exactOps.boundary st address slot room) fun _
+    ⟨arena, directory, footprint⟩ => ⟨arena.trackSpellings, directory, footprint⟩
+
 end RwLogVerified.GraphAdapterState

@@ -11,6 +11,21 @@ import RwlogValidation.Funs
 import RwlogValidation.SortStorageLaw
 import RwlogValidationSource.Funs
 
+/-- info: 'RwLogVerified.NativeCompilerModel.lowered_sorts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerModel.lowered_sorts
+
+/-- info: 'RwLogVerified.NativeCompilerModel.admitted_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerModel.admitted_frame
+
+/-- info: 'RwLogVerified.NativeSourceStartup.admitted_start' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSourceStartup.admitted_start
+
+/-- info: 'rwlog_engine.start_success' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start_success
+
+/-- info: 'RwLogVerified.NativeSortPreparation.encoded_source_exact' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.encoded_source_exact
+
 /-- info: 'RwLogVerified.NativeCompilerModel.sourceAt_of_admitted_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerModel.sourceAt_of_admitted_frame
 
@@ -85,6 +100,24 @@ import RwlogValidationSource.Funs
 
 /-- info: 'RwLogVerified.NativeDelivery.ConsumedAt.checks_target' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDelivery.ConsumedAt.checks_target
+
+/-- info: 'RwLogVerified.NativePublicationIndex.engine_advance_exact' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublicationIndex.engine_advance_exact
+
+/-- info: 'RwLogVerified.NativePublicationIndex.engine_commit_indexed' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublicationIndex.engine_commit_indexed
+
+/-- info: 'RwLogVerified.NativePublicationIndex.engine_advance_keeps' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePublicationIndex.engine_advance_keeps
+
+/-- info: 'rwlog_engine.PumpStep.copy_publication_queued' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.PumpStep.copy_publication_queued
+
+/-- info: 'rwlog_engine.PumpTrace.root_publication_at_seal' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.PumpTrace.root_publication_at_seal
+
+/-- info: 'RwLogVerified.NativeEquationPipeline.verified_equation_row' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquationPipeline.verified_equation_row
 
 /-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
@@ -957,15 +990,6 @@ import RwlogValidationSource.Funs
 
 /-- info: 'RwLogVerified.NativeValidationEntry.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeValidationEntry.check_with_sorts_spec
-
-/-- info: 'RwLogVerified.PlanSortInput.lower_and_prepare_input_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.lower_and_prepare_input_spec
-
-/-- info: 'RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.check_prepared_wellFormed_spec
-
-/-- info: 'RwLogVerified.ArenaSortInput.sink_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.ArenaSortInput.sink_spec
 
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.drained_reader' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.drained_reader

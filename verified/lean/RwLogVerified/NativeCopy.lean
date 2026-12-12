@@ -220,7 +220,9 @@ theorem copy_completion_publishes {state after : NativeEngine} {root source next
       engine.Engine.start_publication nativeStorage state root row = .ok (.Ok (), published) ∧
       published.pending <+: after.pending ∧
       (⟨state.next_ticket, .Publish root ⟨state.next_ticket, row, 0#usize, .Width⟩⟩ : StartupTicket) ∈
-        after.pending := by
+        after.pending ∧ after.root = some root ∧
+      ∃ updated, after.completion = some updated ∧
+        (updated.phase = .Drain ∨ ∃ source next limit, updated.phase = .Copy source next limit) := by
   obtain ⟨observed, source', copied, limit', rootTable, sourceTable, _, sameRoot,
     sameSearch, copiedPhase, rootRead, sourceRead, _, _, _, accepted⟩ := copy_completion_selected called
   have equal := Option.some.inj (sameSearch.symm.trans active)
@@ -248,10 +250,12 @@ theorem copy_completion_publishes {state after : NativeEngine} {root source next
     have sameTable := Option.some.inj (stored.symm.trans sourceRead)
     subst table
     refine ⟨rootTable, sourceTable, row, published, rootRead, sourceRead, indexRead, submitted, ?_⟩
-    suffices pendingKept : published.pending <+: after.pending by
-      refine ⟨pendingKept, ?_⟩
-      obtain ⟨_, _, _, _, queued, _, _, _, _⟩ := NativePublication.start_publication_queued rootRead submitted
-      obtain ⟨tail, frame⟩ := pendingKept
+    obtain ⟨_, _, _, _, queued, _, _, _, _, rootPub⟩ := NativePublication.start_publication_queued rootRead submitted
+    suffices effectAt : published.pending <+: after.pending ∧ after.root = some root ∧
+        ∃ updated, after.completion = some updated ∧
+          (updated.phase = .Drain ∨ ∃ source next limit, updated.phase = .Copy source next limit) by
+      refine ⟨effectAt.1, ?_, effectAt.2⟩
+      obtain ⟨tail, frame⟩ := effectAt.1
       simp [← frame, queued]
     simp at finish
     by_cases more : advance.val < limit.val
@@ -265,7 +269,7 @@ theorem copy_completion_publishes {state after : NativeEngine} {root source next
         cases good
         simp at tail
         have pushed := NativePublication.owned_push_queued (work := .CopyCompletion root) rfl enqueued
-        obtain ⟨_, _, _, _, _, _, agenda, _, _, _⟩ := pushed
+        obtain ⟨_, _, _, _, _, _, agenda, _, _, _, rootScheduled⟩ := pushed
         obtain ⟨⟨reply, updated⟩, phaseCall, packed⟩ := returnedBind tail
         cases reply with
         | Err failed =>
@@ -277,6 +281,7 @@ theorem copy_completion_publishes {state after : NativeEngine} {root source next
           obtain ⟨_, rfl⟩ := packed
           obtain ⟨_, _, final⟩ := set_completion_phase_returned phaseCall
           rw [final]
+          refine ⟨?_, rootScheduled.trans (rootPub.trans sameRoot), ⟨_, rfl, .inr ⟨source, advance, limit, rfl⟩⟩⟩
           change published.pending <+: scheduled.pending
           rw [agenda]
           exact List.prefix_append _ _
@@ -292,6 +297,7 @@ theorem copy_completion_publishes {state after : NativeEngine} {root source next
         obtain ⟨_, rfl⟩ := packed
         obtain ⟨_, _, final⟩ := set_completion_phase_returned phaseCall
         rw [final]
+        exact ⟨List.prefix_rfl, rootPub.trans sameRoot, ⟨_, rfl, .inl rfl⟩⟩
 
 /-- At native Drain, the idle observer seals the physical table and its phase
     write leaves the seal's resulting state unchanged. -/

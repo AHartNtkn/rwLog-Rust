@@ -1,6 +1,5 @@
 import RwLogVerified.Runtime.Models
 import RwLogVerified.ArenaCanonical
-import RwLogVerified.ArenaSortInput
 import RwLogVerified.GraphArenaStorage
 import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.GraphOpenCalls
@@ -16,6 +15,7 @@ import RwLogVerified.NativeDelivery
 import RwLogVerified.NativeDirectory
 import RwLogVerified.NativeEmpty
 import RwLogVerified.NativeEquation
+import RwLogVerified.NativeEquationPipeline
 import RwLogVerified.NativeGroundKey
 import RwLogVerified.NativeHeadIndex
 import RwLogVerified.NativeMatcher
@@ -26,8 +26,9 @@ import RwLogVerified.NativePublication
 import RwLogVerified.NativePublicationIndex
 import RwLogVerified.NativeReduction
 import RwLogVerified.NativeRigidGuard
+import RwLogVerified.NativeRootSettlement
 import RwLogVerified.NativeSortPreparation
-import RwLogVerified.PlanSortInput
+import RwLogVerified.NativeSourceStartup
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeActivationDispatch
 import RwLogVerified.RuntimeAdvance

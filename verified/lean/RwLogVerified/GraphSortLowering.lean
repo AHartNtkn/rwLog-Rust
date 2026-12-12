@@ -1,13 +1,16 @@
-import RwlogGraph.Funs
+import RwlogNativeGraph.Funs
+import RwLogVerified.NativeValidationEntry
 import RwLog.Trusted.Syntax
 
 /-! The live plan compiler interns ordered sort rows in its shared symbol arena. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_native_graph RwLog
 
 namespace RwLogVerified.GraphSortLowering
 
-abbrev InternedSort := rwlog_graph.rwlog_sorts.sort_input.SortDef
+open NativeValidationEntry (nameBytes)
+
+abbrev InternedSort := rwlog_native_graph.rwlog_sorts.sort_input.SortDef
 abbrev RawCase := Name × Vec (Option Name)
 abbrev PlanCase := Usize × Vec (Option Usize)
 abbrev RawKey := Name × Usize
@@ -61,7 +64,8 @@ protected theorem Preserves.trans {S : Type} {realizes : S → (Option Nat → S
 returned arena correctly decodes the new ID and every previous ID. -/
 structure CorrectSymbolSink {S : Type} (sink : sort_lowering.SymbolSink S)
     (valid : S → Prop) (realizes : S → (Option Nat → Sym) → Prop) (footprint : S → Nat) : Prop where
-  intern : ∀ state label, valid state → footprint state < Usize.max → sink.intern state label ⦃ out =>
+  intern : ∀ state label, valid state → (nameBytes label).length ≤ Usize.max →
+    footprint state < Usize.max → sink.intern state label ⦃ out =>
     valid out.2 ∧ footprint out.2 ≤ footprint state + 1 ∧ Preserves realizes state out.2 ∧
       ∀ nm, realizes out.2 nm → symbol nm out.1 = label ⦄
 
@@ -75,25 +79,28 @@ def RealizesReadback {S : Type} (readback : S → Nat → Option Name)
 readback of the returned handle and preservation of every old spelling. -/
 theorem CorrectSymbolSink.of_readback {S : Type} (sink : sort_lowering.SymbolSink S)
     (valid : S → Prop) (readback : S → Nat → Option Name) (footprint : S → Nat)
-    (interns : ∀ state label, valid state → footprint state < Usize.max → sink.intern state label ⦃ out =>
+    (interns : ∀ state label, valid state → (nameBytes label).length ≤ Usize.max →
+    footprint state < Usize.max → sink.intern state label ⦃ out =>
       valid out.2 ∧ footprint out.2 ≤ footprint state + 1 ∧ readback out.2 out.1.val = some label ∧
         ∀ id spelling, readback state id = some spelling → readback out.2 id = some spelling ⦄) :
     CorrectSymbolSink sink valid (RealizesReadback readback) footprint := by
   constructor
-  intro state label live room
-  refine WP.spec_mono (interns state label live room) ?_
+  intro state label live bytesRoom room
+  refine WP.spec_mono (interns state label live bytesRoom room) ?_
   rintro ⟨id, next⟩ ⟨ready, growth, current, prior⟩
   exact ⟨ready, growth, fun nm observed i spelling old => observed i spelling (prior i spelling old),
     fun nm observed => observed id.val label current⟩
 
-/-- Count symbol visits. Every such visit can append at most one symbol. -/
+/-- Sum the work charged for each visit to an input list. -/
 def listWork {A : Type} (cost : A → Nat) (items : List A) : Nat := (items.map cost).sum
 
-private def optionalWork (label : Option Name) : Nat := label.elim 0 (fun _ => 1)
+private def nameWork (label : Name) : Nat := 1 + (nameBytes label).length
 
-private def caseWork (row : RawCase) : Nat := 1 + listWork optionalWork row.2.val
+private def optionalWork (label : Option Name) : Nat := label.elim 0 nameWork
 
-private def keyWork (_ : RawKey) : Nat := 1
+private def caseWork (row : RawCase) : Nat := nameWork row.1 + listWork optionalWork row.2.val
+
+private def keyWork (row : RawKey) : Nat := nameWork row.1
 
 private def defaultWork (rest : Option RawDefault) : Nat :=
   rest.elim 0 (fun row => listWork keyWork row.1.val + optionalWork row.2)
@@ -101,9 +108,9 @@ private def defaultWork (rest : Option RawDefault) : Nat :=
 private def bodyWork (body : source.SourceSortDef) : Nat :=
   listWork caseWork body.cases.val + defaultWork body.rest
 
-private def declarationWork (row : RawDeclaration) : Nat := 1 + bodyWork row.2
+private def declarationWork (row : RawDeclaration) : Nat := nameWork row.1 + bodyWork row.2
 
-/-- A conservative maximum on additional arena entries while lowering the sorts. -/
+/-- Budget for symbol insertions and their borrowed UTF-8 views during sort lowering. -/
 def sourceWork (source : List RawDeclaration) : Nat := listWork declarationWork source
 
 private theorem drop_work {A : Type} (cost : A → Nat) {xs : List A} {i : Nat} (inside : i < xs.length) :
@@ -134,9 +141,11 @@ private theorem optional_spec {S : Type} {sink : sort_lowering.SymbolSink S}
   cases label with
   | none => exact (WP.spec_ok _).mpr ⟨live, by simp [optionalWork], Preserves.refl realizes state, fun _ _ => rfl⟩
   | some label =>
-    have space : footprint state < Usize.max := by simpa [optionalWork] using room
-    step with correct.intern state label live space as ⟨id, st, ready, grew, preserved, related⟩
-    exact ⟨ready, grew, preserved, fun nm known => congrArg some (related nm known)⟩
+    have charge : optionalWork (some label) = 1 + (nameBytes label).length := rfl
+    have space : footprint state < Usize.max := by omega
+    have bytesRoom : (nameBytes label).length ≤ Usize.max := by omega
+    step with correct.intern state label live bytesRoom space as ⟨id, st, ready, grew, preserved, related⟩
+    exact ⟨ready, by omega, preserved, fun nm known => congrArg some (related nm known)⟩
 
 private theorem children_spec {S : Type} {sink : sort_lowering.SymbolSink S}
     {valid : S → Prop} {realizes : S → (Option Nat → Sym) → Prop}
@@ -203,9 +212,10 @@ private theorem cases_spec {S : Type} {sink : sort_lowering.SymbolSink S}
       step with Slice.index_usize_spec source cursor inside as ⟨label, arguments, read⟩
       have suffix := drop_work caseWork inside
       rw [← read] at suffix
-      have charge : caseWork (label, arguments) = 1 + listWork optionalWork arguments.val := rfl
+      have charge : caseWork (label, arguments) = 1 + (nameBytes label).length + listWork optionalWork arguments.val := rfl
       have available : footprint current < Usize.max := by omega
-      step with correct.intern current label ready available as ⟨newHead, afterHead, readyHead, headGrowth, greaterHead, copiedHead⟩
+      have bytesRoom : (nameBytes label).length ≤ Usize.max := by omega
+      step with correct.intern current label ready bytesRoom available as ⟨newHead, afterHead, readyHead, headGrowth, greaterHead, copiedHead⟩
       have roomArgs : footprint afterHead + listWork optionalWork arguments.deref.val ≤ Usize.max := by
         rw [vec_deref]
         omega
@@ -256,9 +266,10 @@ private theorem exclusions_spec {S : Type} {sink : sort_lowering.SymbolSink S}
       step with Slice.index_usize_spec source cursor inside as ⟨label, arity, read⟩
       have suffix := drop_work keyWork inside
       rw [← read] at suffix
-      have charge : keyWork (label, arity) = 1 := rfl
+      have charge : keyWork (label, arity) = 1 + (nameBytes label).length := rfl
       have available : footprint current < Usize.max := by omega
-      step with correct.intern current label ready available as ⟨newHead, next, readyNext, grew, greater, copiedHead⟩
+      have bytesRoom : (nameBytes label).length ≤ Usize.max := by omega
+      step with correct.intern current label ready bytesRoom available as ⟨newHead, next, readyNext, grew, greater, copiedHead⟩
       step with Vec.push_spec rows (newHead, arity) (by omega) as ⟨out, write⟩
       step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨advance, advanced⟩
       have increment : advance.val = cursor.val + 1 := advanced
@@ -354,9 +365,10 @@ theorem lower_sorts_spec {S : Type} {sink : sort_lowering.SymbolSink S}
       have suffix := drop_work declarationWork inside
       change sourceWork _ = sourceWork _ + declarationWork _ at suffix
       rw [← read] at suffix
-      have charge : declarationWork (label, body) = 1 + bodyWork body := rfl
+      have charge : declarationWork (label, body) = 1 + (nameBytes label).length + bodyWork body := rfl
       have available : footprint current < Usize.max := by omega
-      step with correct.intern current label ready available as ⟨newName, afterName, readyName, nameGrowth, greaterName, copiedName⟩
+      have bytesRoom : (nameBytes label).length ≤ Usize.max := by omega
+      step with correct.intern current label ready bytesRoom available as ⟨newName, afterName, readyName, nameGrowth, greaterName, copiedName⟩
       have roomBody : footprint afterName + bodyWork body ≤ Usize.max := by omega
       step with declaration_spec correct afterName readyName body roomBody
         as ⟨definition, next, readyNext, bodyGrowth, greaterBody, copiedBody⟩

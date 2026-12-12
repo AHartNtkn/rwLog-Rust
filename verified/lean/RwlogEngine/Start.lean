@@ -285,4 +285,40 @@ theorem start_new_spec (program : rwlog_native_graph.source.SourceProgram)
   intro state initialized
   exact (WP.spec_ok _).mpr ⟨⟨state⟩, rfl, initialized⟩
 
+/-- A successful public start comes from the actual source scanner, compiler
+    and sort preparation and installs their exact plan and membership table. -/
+theorem start_success {program : rwlog_native_graph.source.SourceProgram}
+    {query : rwlog_native_graph.source.Expr} {budget : rwlog.validation.ValidationBudget}
+    {created : Query} (execution : start program query budget = .ok (.Ok created)) :
+    ∃ plan sorts, rwlog_validation_source.validation.validate_structure program query = .ok (.Ok ()) ∧
+      rwlog_native_graph.plan.Plan.compile program query = .ok plan ∧
+      rwlog.validation.prepare_sorts plan budget = .ok (.Ok sorts) ∧
+      StartupAt plan sorts created.engine := by
+  unfold start at execution
+  obtain ⟨checked, source, execution⟩ := returnedBind execution
+  cases checked with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from] at execution
+  | Ok passed =>
+    cases passed
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok] at execution
+    obtain ⟨plan, lowered, execution⟩ := returnedBind execution
+    obtain ⟨prepared, sorted, execution⟩ := returnedBind execution
+    cases prepared with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] at execution
+    | Ok sorts =>
+      simp only [Std.bind_ok] at execution
+      obtain ⟨state, run, packaged⟩ := returnedBind execution
+      have next : ({ engine := state } : Query) = created := by
+        cases Result.ok_injective packaged
+        rfl
+      subst created
+      have initialized := engine.Engine.new_spec plan sorts
+      rw [run, WP.spec_ok] at initialized
+      exact ⟨plan, sorts, source, lowered, sorted, initialized⟩
+
 end rwlog_engine

@@ -734,4 +734,14 @@ theorem state_pending_values {M : Type} (before : NState M) :
     (state before).pending.val = before.pending.val.map equation := by
   simp [state, vecMap]
 
+def convertedHop := rustMap hop error
+
+/-- Scoped view inspection in the answer job reads the verified binding bank. -/
+theorem hop_correct_banked (source : Slice NNode) (bank : alloc.vec.Vec (Option NView)) (handle : NView) :
+    rwlog_native_answers.rwlog_term.view.hop source bank.deref handle ⦃ result =>
+      Runtime.Term.HopAt (nodes source) (bindings bank).deref (view handle) (convertedHop result) ⦄ := by
+  refine spec_unmap convertedHop _ (Runtime.Term.HopAt (nodes source) (bindings bank).deref (view handle)) ?_
+  rw [bindings, deref_map, convertedHop, hop_corresponds]
+  exact Runtime.Term.hop_spec _ _ _
+
 end RwLogVerified.NativeMatcher

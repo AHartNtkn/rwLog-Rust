@@ -21,16 +21,6 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
-/-- [rwlog_sorts::sort_input::SortDef]
-    Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
-    Name pattern: [rwlog_sorts::sort_input::SortDef]
-    Visibility: public -/
-@[rust_type "rwlog_sorts::sort_input::SortDef"]
-structure rwlog_sorts.sort_input.SortDef where
-  cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
-  rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
-    Std.Usize))
-
 /-- [rwlog_graph::activation::Route]
     Source: 'graph/src/activation.rs', lines 15:0-19:1
     Visibility: public -/
@@ -279,18 +269,6 @@ structure interning.SymbolIndex (Self : Type _) (K : Type _) where
   allocate_symbol : Str → Result K
   share_symbol : K → Result K
   record_symbol : Self → K → Std.Usize → Result Self
-
-/-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
-    Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/
-structure sort_lowering.SymbolSink (Self : Type _) where
-  intern : Self → String → Result (Std.Usize × Self)
-
-/-- [rwlog_graph::source::SourceSortDef]
-    Source: 'graph/src/source.rs', lines 33:0-36:1
-    Visibility: public -/
-structure source.SourceSortDef where
-  cases : alloc.vec.Vec (String × (alloc.vec.Vec (Option String)))
-  rest : Option ((alloc.vec.Vec (String × Std.Usize)) × (Option String))
 
 /-- Trait declaration: [rwlog_graph::source_structure::DefinitionNames]
     Source: 'graph/src/source_structure.rs', lines 9:0-12:1
