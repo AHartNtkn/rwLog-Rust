@@ -236,6 +236,17 @@ theorem DirectoryAt.empty : DirectoryAt (alloc.vec.Vec.new engine.Table) [] := b
   intro demand slot
   simp [lookup, alloc.vec.Vec.new]
 
+/-- The concrete startup directory contains exactly the initial table key. -/
+theorem DirectoryAt.startup {state : NativeEngine} (opened : OpenStartup state) :
+    DirectoryAt state.tables state.table_ids := by
+  obtain ⟨table, tables, initial⟩ := opened.table
+  unfold DirectoryAt
+  rw [tables, opened.directory]
+  simp only [List.map_cons, List.map_nil, initial.key]
+  exact RuntimeRegistry.append_directory (key := rootDemand state.plan) (table := 0#usize)
+    DirectoryAt.empty rfl (by simp [lookup]) rfl
+    (by intro prior distinct; simp [lookup, distinct])
+
 theorem DemandAt.directory {demand : Demand} {tables : Tables} {ids : Directory} {activations : Usize}
     {pending : Queue} {ticket : U64} {out : Outcome}
     (receipt : DemandAt demand tables ids activations pending ticket out)

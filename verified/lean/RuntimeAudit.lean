@@ -119,6 +119,36 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeEquationPipeline.verified_equation_row' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquationPipeline.verified_equation_row
 
+/-- info: 'RwLogVerified.NativeEquationJob.verified_source_equation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeEquationJob.verified_source_equation
+
+/-- info: 'RwLogVerified.NativeMatcherArena.trace_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeMatcherArena.trace_exact
+
+/-- info: 'RwLogVerified.NativeSourceStartup.admitted_start_columns' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSourceStartup.admitted_start_columns
+
+/-- info: 'RwLogVerified.NativePreparedColumns.ColumnsAt.recognizes' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativePreparedColumns.ColumnsAt.recognizes
+
+/-- info: 'RwLogVerified.NativeProducerServiceDebt.root_publish_aligned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeProducerServiceDebt.root_publish_aligned
+
+/-- info: 'RwLogVerified.NativeForward.DecodedRoutesAt.bindings' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeForward.DecodedRoutesAt.bindings
+
+/-- info: 'RwLogVerified.NativeForward.dispatch_decoded_subscriptions' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeForward.dispatch_decoded_subscriptions
+
+/-- info: 'RwLogVerified.NativeForward.ForwardInstalled.readers' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeForward.ForwardInstalled.readers
+
+/-- info: 'RwLogVerified.NativeBoth.activate_scoped_join' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBoth.activate_scoped_join
+
+/-- info: 'RwLogVerified.NativeProducerServiceDebt.root_copy_aligned' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeProducerServiceDebt.root_copy_aligned
+
 /-- info: 'RwLogVerified.NativeSortPreparation.take_members_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeSortPreparation.take_members_spec
 

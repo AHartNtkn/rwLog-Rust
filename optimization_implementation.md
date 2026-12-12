@@ -87,6 +87,11 @@ the exact edges seen by other in-flight cursors. A concrete copy pump
 queues the captured source row. At an actual root seal, the finite
 publication trace proves that a copy reached an equivalent retained row,
 using the recorded trie, FIFO-prefix, and queue/debt invariants.
+`NativeProducerServiceDebt.root_publish_aligned` proves that a concrete
+root publication step during Copy or Drain preserves the correspondence
+between producer debt and physical queued work through retirement and closure.
+`root_copy_aligned` proves the same for the actual CopyCompletion step,
+including an exhausted cursor.
 `NativePlanBridge.compile_frame`
 verifies the compiler result preserves the source tape and arena prefixes
 through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
@@ -102,6 +107,10 @@ layer step, so both proofs use the same emitted definitions.
 `AnswerJob` match and readback steps to the original equation's row
 denotation. It uses the represented source draft and its column layout.
 Readback can rebase across append-only arena extensions.
+`NativeEquationJob.verified_source_equation` starts at the actual
+`AnswerJob::start_equation` and carries template construction, allocation,
+matching, and readback to one equation row. Its premises include the
+represented operands, the measured operand widths, and the native trace.
 `NativeCompilerStorage` verifies the concrete compiler's dense slot writes,
 first-definition lookup, metadata writes, and stable term and symbol handles
 under the corresponding capacity and readback invariants.
@@ -111,6 +120,12 @@ table and one activation ticket while preserving prior table addresses.
 `engine_subscribe_at` preserves that directory through reader admission,
 including when the reader cannot be admitted after allocation. The demand
 observation reads the row denotation at the physical slot selected by the key.
+The native Choice, Hide, and Call activation proofs identify their
+actual child keys, destination inputs, and stored reader routes, including
+when two subscriptions refer to the same producer.
+`NativeBoth.activate_scoped_join` connects the actual restricted child
+demands and join readers to scoped conjunction using the certified
+mandatory summaries.
 `NativeDelivery.engine_consume_at` identifies the exact retained row and
 installed consumer served by a native delivery ticket. It checks the cursor
 update, delivery debit, and the actual forwarding, transport, or join call.
@@ -168,6 +183,10 @@ ordered plan declarations.
 retains the exact accepted certificate columns. `prepare_sorts_membership`
 relates the actual startup result to source membership and ground witnesses
 when the ordered plan declarations decode to the source sorts.
+`NativeSourceStartup.admitted_start_columns` connects the native startup
+sort columns and public symbol spellings to the same source interpretation.
+`NativePreparedColumns.ColumnsAt.recognizes` uses the checked first
+declaration at the column read by the live guard decoder.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

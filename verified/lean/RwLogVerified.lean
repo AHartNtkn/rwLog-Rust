@@ -6,6 +6,7 @@ import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.GraphCompletionPorts
 import RwLogVerified.NativeBlankPlan
+import RwLogVerified.NativeBothEngine
 import RwLogVerified.NativeCompilerStorage
 import RwLogVerified.NativeCompilerModel
 import RwLogVerified.NativeCompletion
@@ -15,13 +16,17 @@ import RwLogVerified.NativeDelivery
 import RwLogVerified.NativeDirectory
 import RwLogVerified.NativeEmpty
 import RwLogVerified.NativeEquation
-import RwLogVerified.NativeEquationPipeline
+import RwLogVerified.NativeEquationJob
+import RwLogVerified.NativeForwardDemand
+import RwLogVerified.NativeForwardPhysical
 import RwLogVerified.NativeGroundKey
 import RwLogVerified.NativeHeadIndex
 import RwLogVerified.NativeMatcher
 import RwLogVerified.NativeMemo
 import RwLogVerified.NativeObservation
 import RwLogVerified.NativePlanBridge
+import RwLogVerified.NativePreparedColumns
+import RwLogVerified.NativeProducerServiceDebt
 import RwLogVerified.NativePublication
 import RwLogVerified.NativePublicationIndex
 import RwLogVerified.NativeReduction

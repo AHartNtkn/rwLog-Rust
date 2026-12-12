@@ -1,5 +1,5 @@
 import RwLogVerified.NativeEquationReadback
-import RwLogVerified.NativeMemo
+import RwLogVerified.NativeMatcherArena
 
 /-! Exact native matching followed by exact native readback for one selected
 source equation. All observed rows come from the production AnswerJob. -/
@@ -84,15 +84,6 @@ private theorem native_resume_width (source : Slice NativeMatcher.NNode) (names 
   obtain ⟨afterChecked, rfl, checked⟩ := applied
   simpa [bindingWidth, bankView, alloc.vec.Vec.deref, NativeMatcher.state, NativeMemo.admit, NativeMatcher.eraseState] using checked.2.2.1.1.symm
 
-private theorem native_trace_width (source : Slice NativeMatcher.NNode) (names : Nat → Sym) (injective : Function.Injective names)
-    (initial after : Matching) (ready : NativeMemo.Ready source names initial) (trace : NativeMemo.ResumeTrace source initial after) :
-    bindingWidth initial = bindingWidth after := by
-  induction trace with
-  | start => rfl
-  | extend prior room returned ih =>
-    have phase := (NativeMemo.trace_preserves source names injective ready prior).1
-    exact ih.trans (native_resume_width source names injective _ _ phase _ _ room _ returned)
-
 private theorem initialized_bindings (registers : NativeEquation.Registers) (draft : NativeEquation.NativeDraft) (actual : Matching)
     (initialized : rwlog_native_answers.rwlog_term.unify.UnificationNativeMemo.new registers draft.equations = .ok actual) :
     actual.bindings = registers := by
@@ -108,10 +99,10 @@ private theorem initialized_bindings (registers : NativeEquation.Registers) (dra
 /-- Concrete Match and Readback calls compose into the successful equation
 job's exact denotation. The source template supplies the scoped draft and
 its original operand relation. -/
-theorem verified_equation_row (start ending nextArena : NativeEquation.Arena) (M : Interp) (names : Nat → Sym)
+theorem verified_equation_row (start matchArena ending nextArena : NativeEquation.Arena) (M : Interp) (names : Nat → Sym)
     (injective : Function.Injective names) (draft : NativeEquation.NativeDraft) (registers : NativeEquation.Registers)
     (left right : NativeView) (lhs rhs : Pat) (original : draft.equations.val = [(left, right)])
-    (noGuards : draft.terms.constraints.val = []) (issued : NativeReadbackArena.Issued start)
+    (noGuards : draft.terms.constraints.val = []) (issued : NativeReadbackArena.Issued matchArena)
     (initialWidth : draft.width.val = (bankView registers).val.length)
     (unused : ∀ index, Runtime.Term.slot (NativeMatcher.bindings registers).val index = none)
     (leftAt : Runtime.Term.TermAt (NativeObservation.termSlice start) names draft.width.val (NativeMatcher.view left) lhs)
@@ -121,17 +112,17 @@ theorem verified_equation_row (start ending nextArena : NativeEquation.Arena) (M
     (equation : ∀ σ, NativeEquation.Draft.denote M start names draft σ ↔ lhs.bind σ = rhs.bind σ)
     (initial before solved : Matching) (remaining : Usize)
     (initialized : rwlog_native_answers.rwlog_term.unify.UnificationNativeMemo.new registers draft.equations = .ok initial)
-    (matching : NativeMemo.ResumeTrace start.nodes.deref initial before)
+    (matching : NativeMatcherArena.Trace start.nodes.deref initial matchArena.nodes.deref before)
     (matchRoom : Runtime.Term.Room (NativeMatcher.state before) 1#usize)
-    (matched : rwlog_native_answers.rwlog_term.unify.Unification.resume NativeMemo.live before start.nodes.deref 1#usize =
+    (matched : rwlog_native_answers.rwlog_term.unify.Unification.resume NativeMemo.live before matchArena.nodes.deref 1#usize =
       .ok (.Solved, solved, remaining))
     (reading finished : Readback) (row : Answer)
-    (trace : ReadTrace (NativeEquation.initialReadback draft.terms solved.bindings) start reading ending)
+    (trace : ReadTrace (NativeEquation.initialReadback draft.terms solved.bindings) matchArena reading ending)
     (readRoom : NativeReadbackArena.Room ending)
     (returned : Readback.step reading ending = .ok (.Ok (some row), finished, nextArena))
     (query : rwlog_engine.Query) (observed : query.engine.plan.arena = nextArena) :
-    AnswerJob.step ⟨.Solve (.Match (draft.terms, before))⟩ start =
-      .ok (.Ok (.Pending ⟨.Solve (.Read (NativeEquation.initialReadback draft.terms solved.bindings))⟩), start) ∧
+    AnswerJob.step ⟨.Solve (.Match (draft.terms, before))⟩ matchArena =
+      .ok (.Ok (.Pending ⟨.Solve (.Read (NativeEquation.initialReadback draft.terms solved.bindings))⟩), matchArena) ∧
     AnswerJob.step ⟨.Solve (.Read reading)⟩ ending = .ok (.Ok (.Ready (some row)), nextArena) ∧
     ∀ σ, NativeObservation.answerDenotation M names query row σ ↔ lhs.bind σ = rhs.bind σ := by
   have initialBankWidth : draft.width.val = (NativeMatcher.bindings registers).val.length := by
@@ -151,30 +142,37 @@ theorem verified_equation_row (start ending nextArena : NativeEquation.Arena) (M
   rw [initialized, WP.spec_ok] at admitted
   obtain ⟨valid, well, _⟩ := admitted
   have initialReady : NativeMemo.Ready start.nodes.deref names initial := ⟨valid, well⟩
-  have beforeReady := (NativeMemo.trace_preserves start.nodes.deref names injective initialReady matching).1
+  obtain ⟨beforeReady, initialToHeld, _⟩ := NativeMatcherArena.trace_exact names injective matching initialReady
   have solvedWidth : draft.width.val = (bankView solved.bindings).val.length := by
     calc
       draft.width.val = (bankView registers).val.length := initialWidth
       _ = bindingWidth initial := by simp [bindingWidth, initialized_bindings registers draft initial initialized]
-      _ = bindingWidth before := native_trace_width start.nodes.deref names injective initial before initialReady matching
-      _ = bindingWidth solved := native_resume_width start.nodes.deref names injective before solved beforeReady
+      _ = bindingWidth before := by simpa [NativeMatcherArena.width, bindingWidth, bankView, alloc.vec.Vec.deref] using initialToHeld
+      _ = bindingWidth solved := native_resume_width matchArena.nodes.deref names injective before solved beforeReady
         1#usize remaining matchRoom .Solved matched
-  obtain ⟨rb, dispatched, _, θ, solvedModel, soundEq, principalEq⟩ :=
-    NativeMemo.answer_equation_trace_principal start draft.terms names injective registers draft.equations left right lhs rhs
-      initial before solved remaining original unused leftScope rightScope initialized matching matchRoom matched
+  have initialLogic := NativeMemo.initial_equation_meaning start.nodes.deref names registers draft.equations left right lhs rhs
+    original unused leftScope rightScope
+  rw [initialized, WP.spec_ok] at initialLogic
+  obtain ⟨rb, dispatched, θ, solvedModel, soundAtStart, principalAtStart⟩ :=
+    NativeMatcherArena.answer_match_principal start.nodes.deref matchArena draft.terms names injective initial before solved
+      remaining initialReady matching matchRoom matched
+  have soundEq := (initialLogic θ).mp soundAtStart
+  have principalEq (σ : Assignment) (accepts : lhs.bind σ = rhs.bind σ) : ∀ x, (θ x).bind σ = σ x :=
+    principalAtStart σ ((initialLogic σ).mpr accepts)
   have exactRb := readback_same matched dispatched
   subst rb
   rw [NativeMatcher.readback_bindings_agree] at solvedModel
-  have handoff := NativeEquation.step_match_solved start draft.terms before solved remaining matched
+  have handoff := NativeEquation.step_match_solved matchArena draft.terms before solved remaining matched
   obtain ⟨ready, extended, complete⟩ := NativeEquationReadback.answer_job_readback_trace trace
-    (NativeEquationReadback.initial_readback_exact start draft.terms solved.bindings issued noGuards) readRoom row returned
-  have retainedDraft := draft_stable extended names draft left right lhs rhs original noGuards leftAt rightAt columns
+    (NativeEquationReadback.initial_readback_exact matchArena draft.terms solved.bindings issued noGuards) readRoom row returned
+  have completePrefix : PrefixAt (NativeObservation.termSlice start) (NativeObservation.termSlice nextArena) := matching.prefix.trans extended
+  have retainedDraft := draft_stable completePrefix names draft left right lhs rhs original noGuards leftAt rightAt columns
   have equations := decoded_equations start names draft left right lhs rhs original leftAt rightAt
   have typed pair (found : pair ∈ draft.terms.columns.val) :
       ∃ pattern, Runtime.Term.TermAt (NativeObservation.termSlice nextArena) names
         (bankView solved.bindings).val.length (NativeMatcher.view pair.2) pattern := by
     obtain ⟨pattern, checked⟩ := columns pair found
-    exact ⟨pattern, RwLogAnswers.TermAt.stable extended (solvedWidth ▸ checked)⟩
+    exact ⟨pattern, RwLogAnswers.TermAt.stable completePrefix (solvedWidth ▸ checked)⟩
   have sound : (NativeEquation.Draft.decoded nextArena names draft).equations.Unifies θ := by
     rw [retainedDraft, equations]
     intro pair member

@@ -268,28 +268,107 @@ private abbrev sourceConstructors :=
 private abbrev reachableStates := rwlog.std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
   SortState.Insts.CoreCmpEq SortState.Insts.CoreHashHash
 
-private theorem lookup_total (key : U32) (entries : List (U32 × Usize)) :
-    StdStorage.lookup (core.borrow.Borrow.Blanket U32) core.cmp.EqU32 key entries ⦃ _ => True ⦄ := by
-  induction entries with
-  | nil => simp [StdStorage.lookup, WP.spec_ok]
-  | cons row tail ih =>
-    obtain ⟨stored, slot⟩ := row
-    simp only [StdStorage.lookup, core.borrow.Borrow.Blanket.borrow, core.cmp.EqU32, core.cmp.PartialEqU32,
-      liftFun2, bind_ok]
-    split <;> simp_all [WP.spec_ok]
+private def findSlot (query : U32) : List (U32 × Usize) → Option Usize
+  | [] => none
+  | (key, slot) :: rest => if query == key then some slot else findSlot query rest
 
-private theorem insert_total (key : U32) (value : Usize) (entries : List (U32 × Usize)) :
-    StdStorage.insert core.cmp.EqU32 key value entries ⦃ _ => True ⦄ := by
+/-- The map points to the first declaration of each name in the checked rows. -/
+def FirstNamesAt (index : List (U32 × Usize)) (names : List U32) : Prop :=
+  ∀ query, (findSlot query index).map (·.val) = names.findIdx? (query == ·)
+
+private theorem scalar_eq (left right : U32) :
+    core.cmp.impls.PartialEqU32.eq left right = (left == right) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [core.cmp.impls.PartialEqU32.eq]
+
+private theorem lookup_slot (query : U32) (entries : List (U32 × Usize)) :
+    StdStorage.lookup (core.borrow.Borrow.Blanket U32) core.cmp.EqU32 query entries =
+      .ok (findSlot query entries) := by
   induction entries with
-  | nil => simp [StdStorage.insert, WP.spec_ok]
-  | cons row tail ih =>
-    obtain ⟨stored, slot⟩ := row
-    simp only [StdStorage.insert, core.cmp.EqU32, core.cmp.PartialEqU32, liftFun2, bind_ok]
-    split
-    · simp [WP.spec_ok]
-    · apply WP.spec_bind ih
-      rintro ⟨_, _⟩ _
-      simp [WP.spec_ok]
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨key, slot⟩ := pair
+    simp only [StdStorage.lookup, core.borrow.Borrow.Blanket.borrow, core.cmp.EqU32, core.cmp.PartialEqU32,
+      liftFun2, bind_ok, findSlot, scalar_eq]
+    split <;> simp_all
+
+private theorem source_lookup (entries : List (U32 × Usize)) (query : U32) :
+    sourceNames.lookup entries query = .ok (findSlot query entries) := by
+  change Std.bind (StdStorage.lookup (core.borrow.Borrow.Blanket U32) core.cmp.EqU32 query entries) _ = _
+  rw [lookup_slot, Std.bind_ok]
+  rfl
+
+/-- The actual lookup returns the exact position certified by the checked order. -/
+theorem lookup_first_name {index : List (U32 × Usize)} {names : List U32}
+    (ordered : FirstNamesAt index names) (query : U32) :
+    ∃ found, sourceNames.lookup index query = .ok found ∧
+      found.map (·.val) = names.findIdx? (query == ·) :=
+  ⟨findSlot query index, source_lookup index query, ordered query⟩
+
+private theorem findSlot_append (query : U32) (entries : List (U32 × Usize)) (key : U32) (position : Usize) :
+    findSlot query (entries ++ [(key, position)]) =
+      (findSlot query entries).or (if query == key then some position else none) := by
+  induction entries with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨here, slot⟩ := pair
+    by_cases hit : (query == here) = true <;> simp [findSlot, hit, ih]
+
+private theorem insert_fresh (key : U32) (position : Usize) (entries : List (U32 × Usize))
+    (missing : findSlot key entries = none) :
+    StdStorage.insert core.cmp.EqU32 key position entries = .ok (none, entries ++ [(key, position)]) := by
+  induction entries with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨here, old⟩ := pair
+    simp only [findSlot] at missing
+    simp only [StdStorage.insert, core.cmp.EqU32, core.cmp.PartialEqU32, liftFun2, bind_ok, scalar_eq]
+    split at missing
+    · contradiction
+    · rename_i different
+      simp [different, ih missing]
+
+private theorem record_first {entries : List (U32 × Usize)} {known : List U32}
+    (named : FirstNamesAt entries known) (key : U32) (position : Usize) (counted : position.val = known.length) :
+    FirstNamesAt (if (findSlot key entries).isNone then entries ++ [(key, position)] else entries)
+      (known ++ [key]) := by
+  intro query
+  rw [List.findIdx?_append, List.findIdx?_singleton, ← named query]
+  by_cases same : (query == key) = true
+  · have keyEq : query = key := by simpa using same
+    subst query
+    simp only [beq_self_eq_true, ite_true, Option.map_some, Nat.zero_add]
+    cases found : findSlot key entries with
+    | none => simp [findSlot_append, found, counted]
+    | some slot => simp [found]
+  · simp only [same, Bool.false_eq_true, ite_false, Option.map_none, Option.or_none]
+    cases found : findSlot key entries with
+    | none => simp [findSlot_append, same]
+    | some slot => rfl
+
+open SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver in
+private theorem declaration_index (state : SourceIndex (List (U32 × Usize)) (List U32))
+    (key : U32) (position : Usize) (known : List U32)
+    (named : FirstNamesAt state.first_name known) (counted : position.val = known.length) :
+    declaration sourceNames sourceConstructors state key position ⦃ out =>
+      True ∧ FirstNamesAt out.first_name (known ++ [key]) ⦄ := by
+  unfold declaration
+  rw [source_lookup, Std.bind_ok]
+  have exactIndex := record_first named key position counted
+  cases entry : findSlot key state.first_name with
+  | none =>
+    have inserted : sourceNames.write state.first_name key position =
+        .ok (state.first_name ++ [(key, position)]) := by
+      change Std.bind (StdStorage.insert core.cmp.EqU32 key position state.first_name) _ = _
+      rw [insert_fresh key position state.first_name entry, Std.bind_ok]
+      rfl
+    simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
+    change (Std.bind (sourceNames.write state.first_name key position) _) ⦃ _ ⦄
+    rw [inserted, Std.bind_ok, WP.spec_ok]
+    exact ⟨trivial, by simpa [entry] using exactIndex⟩
+  | some found =>
+    simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false, WP.spec_ok]
+    exact ⟨trivial, by simpa [entry] using exactIndex⟩
 
 private theorem ascending_total (symbol : U32) (known : List U32) :
     StdStorage.insertAscending core.cmp.OrdU32 symbol known ⦃ _ => True ⦄ := by
@@ -305,41 +384,17 @@ private theorem ascending_total (symbol : U32) (known : List U32) :
       simp [WP.spec_ok]
 
 open SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver in
-private theorem declaration_total (state : SourceIndex (List (U32 × Usize)) (List U32))
-    (key : U32) (position : Usize) :
-    declaration sourceNames sourceConstructors state key position ⦃ _ => True ⦄ := by
-  unfold declaration
-  have read : sourceNames.lookup state.first_name key ⦃ _ => True ⦄ := by
-    change (Std.bind (StdStorage.lookup (core.borrow.Borrow.Blanket U32) core.cmp.EqU32 key state.first_name) _) ⦃ _ => True ⦄
-    apply WP.spec_bind (lookup_total key state.first_name)
-    intro _ _
-    simp [WP.spec_ok, core.option.OptionShared0T.copied]
-  apply WP.spec_bind read
-  intro old _
-  dsimp only
-  split
-  · have writes : sourceNames.write state.first_name key position ⦃ _ => True ⦄ := by
-      change (Std.bind (StdStorage.insert core.cmp.EqU32 key position state.first_name) _) ⦃ _ => True ⦄
-      apply WP.spec_bind (insert_total key position state.first_name)
-      rintro ⟨_, _⟩ _
-      simp [WP.spec_ok]
-    apply WP.spec_bind writes
-    intro next _
-    simp [WP.spec_ok]
-  · simp [WP.spec_ok]
-
-open SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver in
-private theorem constructor_total (state : SourceIndex (List (U32 × Usize)) (List U32))
-    (key : U32) :
-    constructor sourceNames sourceConstructors state key ⦃ _ => True ⦄ := by
+private theorem constructor_index (state : SourceIndex (List (U32 × Usize)) (List U32))
+    (key : U32) (known : List U32) (named : FirstNamesAt state.first_name known) :
+    constructor sourceNames sourceConstructors state key ⦃ out => True ∧ FirstNamesAt out.first_name known ⦄ := by
   unfold constructor
-  change (Std.bind (Std.bind (StdStorage.insertAscending core.cmp.OrdU32 key state.roots) _) _) ⦃ _ => True ⦄
+  change (Std.bind (Std.bind (StdStorage.insertAscending core.cmp.OrdU32 key state.roots) _) _) ⦃ _ ⦄
   apply WP.spec_bind
   · apply WP.spec_bind (ascending_total key state.roots)
     rintro ⟨_, _⟩ _
     exact (WP.spec_ok _).mpr trivial
   · intro _ _
-    exact (WP.spec_ok _).mpr trivial
+    exact (WP.spec_ok _).mpr ⟨trivial, named⟩
 
 open rwlog.rwlog_sorts.sort_input (checkedView checkedObserver)
 
@@ -352,24 +407,25 @@ def compiledDeclaration (names : Option Nat → RwLog.Sym) (row : CompiledDeclar
 
 private theorem observer_source_exact :
     SortInput.CorrectObserver (checkedObserver (SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver
-      sourceNames sourceConstructors)) (fun _ => True) := by
+      sourceNames sourceConstructors)) (fun _ => True) (fun state => FirstNamesAt state.first_name) := by
   constructor
-  · intro state key position _
-    exact declaration_total state key position
-  · intro state key _
-    exact constructor_total state key
+  · intro state key position known _ named counted
+    exact declaration_index state key position known named counted
+  · intro state key known _ named
+    exact constructor_index state key known named
 
 private theorem checked_encode_spec (names : Option Nat → RwLog.Sym)
     (declarations : Slice CompiledDeclaration) (symbolCount work : Usize)
-    (index : SourceIndex (List (U32 × Usize)) (List U32)) :
+    (index : SourceIndex (List (U32 × Usize)) (List U32)) (empty : FirstNamesAt index.first_name []) :
     rwlog.rwlog_sorts.sort_input.encode (SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver
       sourceNames sourceConstructors) index declarations symbolCount work ⦃ out =>
       match out.1 with
       | .Ok input => SortDecision.SortsAt names input.declarations.deref
-          (declarations.val.map (compiledDeclaration names))
+          (declarations.val.map (compiledDeclaration names)) ∧
+          FirstNamesAt out.2.1.first_name (input.declarations.val.map rwlog_sorts.sort_decision.Declaration.name)
       | .Err _ => True ⦄ := by
   unfold rwlog.rwlog_sorts.sort_input.encode
-  apply WP.spec_bind (SortInput.encode_spec observer_source_exact index trivial names
+  apply WP.spec_bind (SortInput.encode_spec observer_source_exact index trivial empty names
     (checkedView declarations) symbolCount work)
   rintro ⟨encoded, next, left⟩ ⟨_, faithful⟩
   cases encoded with
@@ -377,7 +433,37 @@ private theorem checked_encode_spec (names : Option Nat → RwLog.Sym)
   | Ok input =>
     refine (WP.spec_ok _).mpr ?_
     simp only [checkedView, Slice.from_val, List.map_map] at faithful
-    exact faithful.1
+    exact ⟨faithful.1, faithful.2.2⟩
+
+/-- Startup encoding retains the compiled declaration order and maps every
+sort name to its first position in that order. -/
+theorem encoded_source_readout (names : Option Nat → RwLog.Sym)
+    (declarations : Slice CompiledDeclaration) (symbolCount work : Usize)
+    {source : SortSource (List (U32 × Usize))} {remaining : Usize}
+    (returned : SortSource.encode_with sourceNames sourceConstructors declarations symbolCount work =
+      .ok (.Ok source, remaining)) :
+    SortDecision.SortsAt names source.declarations.deref
+      (declarations.val.map (compiledDeclaration names)) ∧
+      FirstNamesAt source.first_name (source.declarations.val.map rwlog_sorts.sort_decision.Declaration.name) := by
+  unfold SortSource.encode_with at returned
+  obtain ⟨namesIndex, initialized, afterNames⟩ := returnedBind returned
+  have initialNames : FirstNamesAt namesIndex [] := by
+    have empty : sourceNames.empty = .ok [] := rfl
+    rw [empty] at initialized
+    rw [← Result.ok_injective initialized]
+    intro _
+    rfl
+  obtain ⟨constructorsIndex, _, afterConstructors⟩ := returnedBind afterNames
+  obtain ⟨⟨encoded, next, left⟩, actual, finish⟩ := returnedBind afterConstructors
+  have exactInput := checked_encode_spec names declarations symbolCount work
+    ⟨namesIndex, constructorsIndex⟩ initialNames
+  rw [actual, WP.spec_ok] at exactInput
+  cases encoded with
+  | Err refusal => cases refusal <;> simp at finish
+  | Ok input =>
+    obtain ⟨roots, _, packed⟩ := returnedBind finish
+    cases Result.ok_injective packed
+    exact exactInput
 
 /-- A successful call to the Rust startup encoder returns the ordered
 compiled sort declarations in the arena's symbol interpretation. -/
@@ -387,20 +473,8 @@ theorem encoded_source_exact (names : Option Nat → RwLog.Sym)
     (returned : SortSource.encode_with sourceNames sourceConstructors declarations symbolCount work =
       .ok (.Ok source, remaining)) :
     SortDecision.SortsAt names source.declarations.deref
-      (declarations.val.map (compiledDeclaration names)) := by
-  unfold SortSource.encode_with at returned
-  obtain ⟨namesIndex, _, afterNames⟩ := returnedBind returned
-  obtain ⟨constructorsIndex, _, afterConstructors⟩ := returnedBind afterNames
-  obtain ⟨⟨encoded, next, left⟩, actual, finish⟩ := returnedBind afterConstructors
-  have exactInput := checked_encode_spec names declarations symbolCount work
-    ⟨namesIndex, constructorsIndex⟩
-  rw [actual, WP.spec_ok] at exactInput
-  cases encoded with
-  | Err refusal => cases refusal <;> simp at finish
-  | Ok input =>
-    obtain ⟨roots, _, packed⟩ := returnedBind finish
-    cases Result.ok_injective packed
-    exact exactInput
+      (declarations.val.map (compiledDeclaration names)) :=
+  (encoded_source_readout names declarations symbolCount work returned).1
 
 /-- The actual startup wrapper checks the sort declarations and arena in
 its compiled plan. Successful membership reads use its prepared table. -/
@@ -425,5 +499,76 @@ theorem prepare_sorts_membership (plan : rwlog_native_graph.plan.Plan) (budget :
       rw [← ordered]
       simpa only [Vec.deref, Slice.from_val] using
         encoded_source_exact names plan.sorts.deref plan.arena.symbols.len budget.max_sort_work encoded)
+
+private theorem first_at (rows : List rwlog_sorts.sort_decision.Declaration) (key : U32) (column : Usize)
+    (selected : (rows.map rwlog_sorts.sort_decision.Declaration.name).findIdx? (key == ·) = some column.val) :
+    SortAutomataNative.FirstAt rows (fun row => row.name = key) column ∧
+      column.val < rows.length := by
+  rw [List.findIdx?_map] at selected
+  obtain ⟨inside, found, earlier⟩ := List.findIdx?_eq_some_iff_getElem.mp selected
+  refine ⟨⟨inside.le, ?_, ?_⟩, inside⟩
+  · intro row member same
+    obtain ⟨i, within, atI⟩ := List.mem_iff_getElem.mp member
+    have before : i < column.val := by simpa [List.length_take, Nat.min_eq_left inside.le] using within
+    rw [List.getElem_take] at atI
+    exact earlier i before (by simp [atI, same])
+  · intro _
+    exact (beq_iff_eq.mp found).symm
+
+/-- A successful native name lookup selects the first checked declaration
+for the original symbol ID. -/
+theorem sort_column_first (prepared : PreparedSorts (List (U32 × Usize)))
+    (declarations : Vec rwlog_sorts.sort_decision.Declaration) (symbol column : Usize)
+    (known : FirstNamesAt prepared.names (declarations.val.map rwlog_sorts.sort_decision.Declaration.name))
+    (read : PreparedSorts.sort_column sourceNames prepared symbol = .ok (some column)) :
+    ∃ key : U32, key.val = symbol.val ∧
+      SortAutomataNative.FirstAt declarations.val (fun row => row.name = key) column ∧
+      column.val < declarations.val.length := by
+  have exactRead : PreparedSorts.sort_column sourceNames prepared symbol ⦃ output =>
+      ∀ column, output = some column → ∃ key : U32, key.val = symbol.val ∧
+        SortAutomataNative.FirstAt declarations.val (fun row => row.name = key) column ∧
+        column.val < declarations.val.length ⦄ := by
+    unfold PreparedSorts.sort_column
+    have maxEq : core.num.U32.MAX.val = U32.max := by simp [core.num.U32.MAX, U32.rMax, U32.max, U32.numBits]
+    have maxFits : core.num.U32.MAX.val ≤ UScalar.max .Usize := by
+      rw [UScalar.max_USize_eq, maxEq]
+      rcases Usize.bounds_eq with bits | bits
+      · exact bits.ge
+      · rw [bits, U32.max_eq, U64.max_eq]
+        decide
+    step with UScalar.cast_inBounds_spec .Usize core.num.U32.MAX maxFits as ⟨largest, enlarged⟩
+    have maxCode := enlarged.trans maxEq
+    split
+    · exact (WP.spec_ok _).mpr (by simp)
+    · have fits : symbol.val ≤ UScalar.max .U32 := by scalar_tac
+      step with UScalar.cast_inBounds_spec .U32 symbol fits as ⟨key, same⟩
+      obtain ⟨stored, exactSlot, selected⟩ := lookup_first_name known key
+      change sourceNames.lookup prepared.names key ⦃ _ ⦄
+      rw [exactSlot, WP.spec_ok]
+      intro found identity
+      rw [identity] at selected
+      exact ⟨key, same, first_at declarations.val key found selected.symm⟩
+  rw [read, WP.spec_ok] at exactRead
+  exact exactRead column rfl
+
+/-- Successful startup indexes each sort code by its first position in the
+checked rows. The returned source and the membership receipt use the same
+successful encoder call. -/
+theorem prepare_sorts_first_names (plan : rwlog_native_graph.plan.Plan) (budget : ValidationBudget)
+    {prepared : PreparedSorts (List (U32 × Usize))} (nonempty : plan.sorts.val ≠ [])
+    (returned : prepare_sorts plan budget = .ok (.Ok prepared)) :
+    ∃ source remaining, SortSource.encode_with sourceNames sourceConstructors plan.sorts.deref
+      plan.arena.symbols.len budget.max_sort_work = .ok (.Ok source, remaining) ∧
+      FirstNamesAt prepared.names (source.declarations.val.map rwlog_sorts.sort_decision.Declaration.name) := by
+  unfold prepare_sorts at returned
+  simp only [rwlog_native_graph.plan.Plan.sort_declarations, rwlog_native_graph.plan.Plan.impl.arena,
+    rwlog_native_graph.arena.Arena.symbol_count, Std.bind_ok] at returned
+  obtain ⟨disequality, _, checked⟩ := returnedBind returned
+  obtain ⟨source, remaining, _, _, encoded, _, _, _, namesEq, _⟩ := checked_members_of_success
+    sourceNames sourceConstructors reachableStates plan.sorts.deref plan.arena.symbols.len disequality budget
+    (by simpa only [Vec.deref, Slice.from_val] using nonempty) checked
+  refine ⟨source, remaining, encoded, ?_⟩
+  rw [namesEq]
+  exact (encoded_source_readout (fun _ => "") plan.sorts.deref plan.arena.symbols.len budget.max_sort_work encoded).2
 
 end RwLogVerified.NativeSortPreparation

@@ -122,11 +122,15 @@ private theorem children_spec (nm : Option Nat → Sym) (source : Slice (Option 
         exact exactChild
   · simp
 
-/-- Auxiliary index writes preserve the observer state. The graph encoder's
-correctness is independent of the representation of the two indexes. -/
-structure CorrectObserver {O : Type} (observer : sort_input.InputObserver O) (valid : O → Prop) : Prop where
-  declaration : ∀ state word position, valid state → observer.declaration state word position ⦃ out => valid out ⦄
-  constructor : ∀ state word, valid state → observer.constructor state word ⦃ out => valid out ⦄
+/-- The declaration observer retains the first position of each emitted name.
+Observing constructors leaves the declaration index unchanged. -/
+structure CorrectObserver {O : Type} (observer : sort_input.InputObserver O)
+    (valid : O → Prop) (namesAt : O → List U32 → Prop) : Prop where
+  declaration : ∀ state word position known, valid state → namesAt state known →
+    position.val = known.length → observer.declaration state word position ⦃ out =>
+      valid out ∧ namesAt out (known ++ [word]) ⦄
+  constructor : ∀ state word known, valid state → namesAt state known → observer.constructor state word ⦃ out =>
+      valid out ∧ namesAt out known ⦄
 
 private theorem spend_spec (work units : Usize) :
     sort_input.spend work units ⦃ result =>
@@ -148,7 +152,8 @@ def rowWork (body : sort_input.SortDef) : Nat :=
   1 + body.cases.val.length + caseWork body.cases.val + exclusionCount body
 
 private theorem cases_spec {O : Type} {observer : sort_input.InputObserver O} {valid : O → Prop}
-    (correct : CorrectObserver observer valid) (state : O) (live : valid state) (nm : Option Nat → Sym)
+    (collect : ∀ state word, valid state → observer.constructor state word ⦃ out => valid out ⦄)
+    (state : O) (live : valid state) (nm : Option Nat → Sym)
     (source : Slice PlanCase) (width work largest : Usize) :
     sort_input.cases observer state source width work largest ⦃ out =>
       valid out.2.1 ∧
@@ -181,7 +186,7 @@ private theorem cases_spec {O : Type} {observer : sort_input.InputObserver O} {v
         cases head with
         | Err _ => exact (WP.spec_ok _).mpr ⟨ready, trivial⟩
         | Ok word =>
-          step with correct.constructor current word ready as ⟨next, readyNext⟩
+          step with collect current word ready as ⟨next, readyNext⟩
           simp only [lift, bind_ok]
           step with children_spec nm args.deref width as ⟨decision, exactChildren⟩
           cases decision with
@@ -204,7 +209,8 @@ private theorem cases_spec {O : Type} {observer : sort_input.InputObserver O} {v
   · simpa [caseWork] using live
 
 private theorem exclusions_spec {O : Type} {observer : sort_input.InputObserver O} {valid : O → Prop}
-    (correct : CorrectObserver observer valid) (state : O) (live : valid state) (nm : Option Nat → Sym)
+    (collect : ∀ state word, valid state → observer.constructor state word ⦃ out => valid out ⦄)
+    (state : O) (live : valid state) (nm : Option Nat → Sym)
     (source : Slice PlanKey) (width largest : Usize) :
     sort_input.exclusions observer state source width largest ⦃ out =>
       valid out.2.1 ∧
@@ -231,7 +237,7 @@ private theorem exclusions_spec {O : Type} {observer : sort_input.InputObserver 
       cases head with
       | Err _ => exact (WP.spec_ok _).mpr ⟨ready, trivial⟩
       | Ok word =>
-        step with correct.constructor current word ready as ⟨next, readyNext⟩
+        step with collect current word ready as ⟨next, readyNext⟩
         simp only [lift, bind_ok]
         step with Vec.push_spec rows (word, size) (by omega) as ⟨out, write⟩
         step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨advance, advanced⟩
@@ -247,14 +253,16 @@ def checkedExclusionCount (row : sort_decision.Declaration) : Nat :=
   row.default.elim 0 (fun rest => rest.excluded.val.length)
 
 private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver O} {valid : O → Prop}
-    (correct : CorrectObserver observer valid) (state : O) (live : valid state) (nm : Option Nat → Sym)
-    (id : Usize) (body : sort_input.SortDef) (position width work largest : Usize) :
+    {namesAt : O → List U32 → Prop} (correct : CorrectObserver observer valid namesAt)
+    (state : O) (live : valid state) (known : List U32) (named : namesAt state known)
+    (nm : Option Nat → Sym) (id : Usize) (body : sort_input.SortDef)
+    (position width work largest : Usize) (counted : position.val = known.length) :
     sort_input.declaration observer state id body position width work largest ⦃ out =>
       valid out.2.1 ∧
         match out.1 with
         | .Ok row => decodeDeclaration nm row = planDeclaration nm (id, body) ∧
             row.cases.val.length = body.cases.val.length ∧ checkedExclusionCount row = exclusionCount body ∧
-            out.2.2.1.val + rowWork body = work.val
+            out.2.2.1.val + rowWork body = work.val ∧ namesAt out.2.1 (known ++ [row.name])
         | .Err _ => True ⦄ := by
   unfold sort_input.declaration
   step with spend_spec work 1#usize as ⟨marked, afterOne, markEq⟩
@@ -272,9 +280,12 @@ private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver
       | Err _ => simp [residual_eq, WP.spec_ok, live]
       | Ok word =>
         simp
-        step with correct.declaration state word position live as ⟨next, ready⟩
-        step with cases_spec correct next ready nm body.cases.deref width afterWidth largest
-          as ⟨convertedCases, afterCases, creditCases, caseArity, liveCases, exactCases⟩
+        step with correct.declaration state word position known live named counted as ⟨next, ready, knownNext⟩
+        have collect : ∀ state symbol, valid state ∧ namesAt state (known ++ [word]) →
+            observer.constructor state symbol ⦃ out => valid out ∧ namesAt out (known ++ [word]) ⦄ :=
+          fun state symbol h => correct.constructor state symbol _ h.1 h.2
+        step with cases_spec collect next ⟨ready, knownNext⟩ nm body.cases.deref width afterWidth largest
+          as ⟨convertedCases, afterCases, creditCases, caseArity, liveCases, namedCases, exactCases⟩
         cases convertedCases with
         | Err _ => simp [residual_eq, WP.spec_ok, liveCases]
         | Ok rows =>
@@ -289,7 +300,7 @@ private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver
           have spentWidth : afterWidth.val + body.cases.val.length = afterOne.val := payEq
           cases restEq : body.rest with
           | none =>
-            refine (WP.spec_ok _).mpr ⟨liveCases, ?_, casesCount, ?_, ?_⟩
+            refine (WP.spec_ok _).mpr ⟨liveCases, ?_, casesCount, ?_, ?_, namedCases⟩
             · simp [decodeDeclaration, planDeclaration, restEq, casesEq, exactHead.1]
             · simp [checkedExclusionCount, exclusionCount, restEq]
             · simp only [rowWork, exclusionCount, restEq, Option.elim_none, Nat.add_zero]
@@ -301,8 +312,8 @@ private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver
             | Err _ => simp [residual_eq, WP.spec_ok, liveCases]
             | Ok keysValue =>
               simp
-              step with exclusions_spec correct afterCases liveCases nm keys.deref width caseArity
-                as ⟨excluded, afterExcluded, excludedArity, liveExcluded, exactExcluded⟩
+              step with exclusions_spec collect afterCases ⟨liveCases, namedCases⟩ nm keys.deref width caseArity
+                as ⟨excluded, afterExcluded, excludedArity, liveExcluded, namedExcluded, exactExcluded⟩
               cases excluded with
               | Err _ => simp [residual_eq, WP.spec_ok, liveExcluded]
               | Ok chosen =>
@@ -316,7 +327,7 @@ private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver
                     simpa [vec_deref] using exactExcluded
                   have keysCount : chosen.val.length = keys.val.length := by
                     simpa using congrArg List.length keysEq
-                  refine ⟨liveExcluded, ?_, casesCount, ?_, ?_⟩
+                  refine ⟨liveExcluded, ?_, casesCount, ?_, ?_, namedExcluded⟩
                   · simp [decodeDeclaration, planDeclaration, restEq, casesEq, exactHead.1,
                       decodeDefault, planDefault, keysEq, exactChild]
                   · simpa [checkedExclusionCount, exclusionCount, restEq] using keysCount
@@ -327,13 +338,15 @@ private theorem declaration_spec {O : Type} {observer : sort_input.InputObserver
 private def prefixWork (rows : List PlanDeclaration) : Nat := (rows.map (fun row => rowWork row.2)).sum
 
 private theorem declarations_spec {O : Type} {observer : sort_input.InputObserver O} {valid : O → Prop}
-    (correct : CorrectObserver observer valid) (state : O) (live : valid state) (nm : Option Nat → Sym)
+    {namesAt : O → List U32 → Prop} (correct : CorrectObserver observer valid namesAt)
+    (state : O) (live : valid state) (named : namesAt state []) (nm : Option Nat → Sym)
     (source : Slice PlanDeclaration) (width work largest : Usize) :
     sort_input.declarations observer state source width work largest ⦃ out =>
       valid out.2.1 ∧
         match out.1 with
         | .Ok result => result.1.val.map (decodeDeclaration nm) = source.val.map (planDeclaration nm) ∧
-            out.2.2.1.val + prefixWork source.val = work.val
+            out.2.2.1.val + prefixWork source.val = work.val ∧
+            namesAt out.2.1 (result.1.val.map sort_decision.Declaration.name)
         | .Err _ => True ⦄ := by
   unfold sort_input.declarations sort_input.declarations_loop
   let Inv := fun (p : O × Usize × Usize × Vec sort_decision.Declaration × Usize × Usize × Usize) =>
@@ -341,26 +354,28 @@ private theorem declarations_spec {O : Type} {observer : sort_input.InputObserve
     cursor.val ≤ source.val.length ∧ valid current ∧
       rows.val.map (decodeDeclaration nm) = (source.val.take cursor.val).map (planDeclaration nm) ∧
       remaining.val + prefixWork (source.val.take cursor.val) = work.val ∧
-      casesTotal.val + excludedTotal.val ≤ prefixWork (source.val.take cursor.val)
+      casesTotal.val + excludedTotal.val ≤ prefixWork (source.val.take cursor.val) ∧
+      namesAt current (rows.val.map sort_decision.Declaration.name)
   apply loop.spec_decr_nat (fun p => source.val.length - p.2.2.2.2.2.2.val) Inv
   · rintro ⟨current, remaining, arity, rows, casesTotal, excludedTotal, cursor⟩ known
-    obtain ⟨range, ready, copied, spent, aggregate⟩ := known
+    obtain ⟨range, ready, copied, spent, aggregate, readNames⟩ := known
     change cursor.val ≤ source.val.length at range
     unfold sort_input.declarations_loop.body
     dsimp only
     split
     · have full : cursor.val = source.val.length := by scalar_tac
-      exact (WP.spec_ok _).mpr ⟨ready, by simpa [full] using copied, by simpa [full] using spent⟩
+      exact (WP.spec_ok _).mpr ⟨ready, by simpa [full] using copied, by simpa [full] using spent, readNames⟩
     · have inside : cursor.val < source.val.length := by scalar_tac
       have sliceRoom : source.val.length ≤ Usize.max := by scalar_tac
       have writtenLength := emitted_length (planDeclaration nm) (decodeDeclaration nm) range copied
       step with Slice.index_usize_spec source cursor inside as ⟨id, body, read⟩
-      step with declaration_spec correct current ready nm id body cursor width remaining arity
+      have nameCount : cursor.val = (rows.val.map sort_decision.Declaration.name).length := by simpa using writtenLength.symm
+      step with declaration_spec correct current ready _ readNames nm id body cursor width remaining arity nameCount
         as ⟨answer, next, afterCharge, nextArity, readyNext, exactRow⟩
       cases answer with
       | Err _ => exact (WP.spec_ok _).mpr ⟨readyNext, trivial⟩
       | Ok row =>
-        rcases exactRow with ⟨decoded, hc, he, charged⟩
+        rcases exactRow with ⟨decoded, hc, he, charged, namedNext⟩
         have batch : afterCharge.val + prefixWork (source.val.take (cursor.val + 1)) = work.val := by
           rw [List.take_succ_eq_append_getElem inside, ← read]
           simp only [prefixWork, List.map_append, List.map_singleton, List.sum_append, List.sum_cons,
@@ -379,45 +394,58 @@ private theorem declarations_spec {O : Type} {observer : sort_input.InputObserve
             omega
           omega
         have sumBound : excludedTotal.val + checkedExclusionCount row + casesTotal.val + row.cases.val.length ≤ Usize.max := by
-          have limit : work.val ≤ Usize.max := by scalar_tac
+          have limit : work.val ≤ Usize.max := by
+            simpa only [UScalar.rMax_eq_max, UScalar.max_USize_eq] using UScalar.hrBounds work
           omega
         have exclusionLength : sort_input.exclusion_count row ⦃ out => out.val = checkedExclusionCount row ⦄ := by
           unfold sort_input.exclusion_count
           cases defEq : row.default <;> apply (WP.spec_ok _).mpr <;> simp [checkedExclusionCount, defEq]
         step with exclusionLength as ⟨excluded, measured⟩
-        step with Usize.add_spec (x := excludedTotal) (y := excluded) (by scalar_tac)
+        have measuredCount : excluded.val = checkedExclusionCount row := measured
+        step with Usize.add_spec (x := excludedTotal) (y := excluded) (by omega)
           as ⟨updatedExcluded, countExcluded⟩
-        step with Usize.add_spec (x := casesTotal) (y := row.cases.len) (by scalar_tac)
+        have casesRoom : casesTotal.val + row.cases.len.val ≤ Usize.max := by
+          rw [Vec.len_val]
+          change casesTotal.val + row.cases.val.length ≤ Usize.max
+          omega
+        step with Usize.add_spec (x := casesTotal) (y := row.cases.len) casesRoom
           as ⟨updatedCases, countCases⟩
         step with Vec.push_spec rows row (by omega) as ⟨out, write⟩
-        step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨advance, advanced⟩
+        have advanceRoom : cursor.val + (1#usize).val ≤ Usize.max := by
+          change cursor.val + 1 ≤ Usize.max
+          omega
+        step with Usize.add_spec (x := cursor) (y := 1#usize) advanceRoom as ⟨advance, advanced⟩
         have increment : advance.val = cursor.val + 1 := advanced
         have recordedCases : updatedCases.val = casesTotal.val + row.cases.val.length := countCases
         refine ⟨?_, by omega⟩
         change advance.val ≤ source.val.length ∧ valid next ∧
           out.val.map (decodeDeclaration nm) = (source.val.take advance.val).map (planDeclaration nm) ∧
           afterCharge.val + prefixWork (source.val.take advance.val) = work.val ∧
-          updatedCases.val + updatedExcluded.val ≤ prefixWork (source.val.take advance.val)
-        refine ⟨by omega, readyNext, ?_, by simpa [increment] using batch, by rw [increment]; omega⟩
-        rw [increment, write]
-        apply emit_prefix _ _ inside copied
-        rw [← read]
-        exact decoded
-  · simpa [Inv, prefixWork] using live
+          updatedCases.val + updatedExcluded.val ≤ prefixWork (source.val.take advance.val) ∧
+          namesAt next (out.val.map sort_decision.Declaration.name)
+        refine ⟨by omega, readyNext, ?_, by simpa [increment] using batch, by rw [increment]; omega, ?_⟩
+        · rw [increment, write]
+          apply emit_prefix _ _ inside copied
+          rw [← read]
+          exact decoded
+        · simpa only [write, List.map_append, List.map_singleton] using namedNext
+  · simpa [Inv, prefixWork] using And.intro live named
 
 /-- The prepared-table checker receives all plan declarations in their original
 order. A successful conversion spends exactly the original structural charge. -/
 theorem encode_spec {O : Type} {observer : sort_input.InputObserver O} {valid : O → Prop}
-    (correct : CorrectObserver observer valid) (state : O) (live : valid state) (nm : Option Nat → Sym)
+    {namesAt : O → List U32 → Prop} (correct : CorrectObserver observer valid namesAt)
+    (state : O) (live : valid state) (named : namesAt state []) (nm : Option Nat → Sym)
     (source : Slice PlanDeclaration) (width work : Usize) :
     sort_input.encode observer state source width work ⦃ out =>
       valid out.2.1 ∧
         match out.1 with
         | .Ok input => SortDecision.SortsAt nm input.declarations.deref (source.val.map (planDeclaration nm)) ∧
-            out.2.2.val + prefixWork source.val = work.val
+            out.2.2.val + prefixWork source.val = work.val ∧
+            namesAt out.2.1 (input.declarations.val.map sort_decision.Declaration.name)
         | .Err _ => True ⦄ := by
   unfold sort_input.encode
-  step with declarations_spec correct state live nm source width work 0#usize
+  step with declarations_spec correct state live named nm source width work 0#usize
     as ⟨converted, next, remaining, largest, ready, copied⟩
   cases converted with
   | Err _ => simp [core.result.Result.Insts.CoreOpsTry.branch, residual_eq, WP.spec_ok, ready]
@@ -426,6 +454,6 @@ theorem encode_spec {O : Type} {observer : sort_input.InputObserver O} {valid : 
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, lift]
     cases Usize.checked_add largest 1#usize with
     | none => exact (WP.spec_ok _).mpr ⟨ready, trivial⟩
-    | some _ => exact (WP.spec_ok _).mpr ⟨ready, by simpa [SortDecision.SortsAt, vec_deref] using copied.1, copied.2⟩
+    | some _ => exact (WP.spec_ok _).mpr ⟨ready, by simpa [SortDecision.SortsAt, vec_deref] using copied.1, copied.2.1, copied.2.2⟩
 
 end RwLogVerified.Runtime.Sorts.SortInput
