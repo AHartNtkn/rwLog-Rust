@@ -84,6 +84,16 @@ def BoundaryAt (row : Usize → Span → Prop) : Option Usize → Option Span �
   | none, none => True
   | _, _ => False
 
+theorem BoundaryAt.mapRow {left right : Usize → Span → Prop}
+    (keep : ∀ {id span}, left id span → right id span)
+    {id : Option Usize} {span : Option Span} (known : BoundaryAt left id span) :
+    BoundaryAt right id span := by
+  cases id <;> cases span
+  · trivial
+  · exact known
+  · exact known
+  · exact keep known
+
 /-- A compressed product keeps the singleton row, or the two span boundaries
 and a remaining call. Row meaning is supplied by the native readback proof. -/
 inductive ProductAt (row : Usize → Span → Prop) : machine.Product → Chain → Prop where
@@ -93,11 +103,25 @@ inductive ProductAt (row : Usize → Span → Prop) : machine.Product → Chain 
       (ends : BoundaryAt row last (boundary chain.getLast?)) :
       ProductAt row (.Open first last) chain
 
+theorem ProductAt.mapRow {left right : Usize → Span → Prop}
+    (keep : ∀ {id span}, left id span → right id span)
+    {product : machine.Product} {chain : Chain} (known : ProductAt left product chain) :
+    ProductAt right product chain := by
+  cases known with
+  | closed reads => exact .closed (keep reads)
+  | opened calls starts ends => exact .opened calls (starts.mapRow keep) (ends.mapRow keep)
+
 structure RangeAt (row : Usize → Span → Prop) (state : machine.Reference)
     (range : machine.Range) (value : ProductList) : Prop where
   ordered : range.first.val ≤ range.end.val
   bounded : range.end.val ≤ state.products.val.length
   exact : List.Forall₂ (ProductAt row) (rangeProducts state range) value
+
+theorem RangeAt.mapRow {left right : Usize → Span → Prop}
+    (keep : ∀ {id span}, left id span → right id span) {state : machine.Reference}
+    {range : machine.Range} {value : ProductList} (known : RangeAt left state range value) :
+    RangeAt right state range value :=
+  ⟨known.ordered, known.bounded, known.exact.imp fun _ _ product => product.mapRow keep⟩
 
 abbrev RoundValuesAt (row : Usize → Span → Prop) (state : machine.Reference) (values : List ProductList) : Prop :=
   List.Forall₂ (RangeAt row state) state.values.val values
@@ -135,6 +159,16 @@ inductive Normalizing (P : Program) (tape : source.SourceTape) (row : Usize → 
       (remaining : Continuation P tape outer (values ++ [value]) result) :
       Normalizing P tape row state result
 
+
+theorem Normalizing.mapRow {P tape state result} {left right : Usize → Span → Prop}
+    (keep : ∀ {id span}, left id span → right id span) (known : Normalizing P tape left state result) :
+    Normalizing P tape right state result := by
+  cases known with
+  | dispatch phase stack remaining =>
+    exact .dispatch phase (stack.imp fun _ _ value => value.mapRow keep) remaining
+  | union phase stack top work denotes remaining =>
+    exact .union phase (stack.imp fun _ _ value => value.mapRow keep) top work
+      (denotes.imp fun _ _ value => value.mapRow keep) remaining
 
 theorem values_append_pool {row : Usize → Span → Prop} {before after : machine.Reference}
     {windows : List machine.Range} {values : List ProductList}

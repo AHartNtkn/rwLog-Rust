@@ -1,3 +1,6 @@
+import RwLogVerified.DirectReference.CrossPair
+import RwLogVerified.DirectReference.LeafVisit
+import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.Arena
 import RwLogVerified.CheckedFusion
@@ -118,8 +121,8 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.DirectReference.reifier_step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.reifier_step_spec
 
-/-- info: 'RwLogVerified.DirectReference.read_row_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_row_denotation
+/-- info: 'RwLogVerified.DirectReference.read_span_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_span_finishes
 
 /-- info: 'RwLogVerified.DirectReference.step_enter_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_enter_pinned_round
@@ -150,3 +153,12 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.advance_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.advance_pinned_round
+
+/-- info: 'RwLogVerified.DirectReference.concrete_pair_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.concrete_pair_finishes
+
+/-- info: 'RwLogVerified.DirectReference.leaf_visit_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.leaf_visit_finishes
+
+/-- info: 'RwLogVerified.DirectReference.visit_finishes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.visit_finishes

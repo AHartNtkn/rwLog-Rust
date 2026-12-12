@@ -71,6 +71,5 @@ Rust uses native allocation, handle sharing, byte/string operations,
 indexing and error conversion in these adapters.
 
 The protected cursor publishes raw constrained rows, including repeated
-derivations. Existing query tests still exercise native constraint
-reduction, deduplication and early completion. Those tests remain in place
-while the corresponding checked behavior is restored.
+derivations. Native constraint reduction, deduplication and optimized early
+completion are pending behind the checked boundary.

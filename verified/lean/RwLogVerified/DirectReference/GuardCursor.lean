@@ -141,30 +141,27 @@ theorem begin_second_range (ctx : ReadContext) (input : machine.Input) (base : L
 the next native credit returns the exact interpreted row. -/
 theorem complete_guard_ranges (ctx : ReadContext) (input : machine.Input) (base : List Usize)
     (cursor : Usize) (reader : readback.Readback) (nodes : alloc.vec.Vec Node) (guards : alloc.vec.Vec Usize)
-    (original : Span) (first second : List Pat) (M : Interp)
+    (original : Span) (first second : List Pat)
     (split : original.c = first ++ second)
     (final : GuardCursorAt ctx input base .second cursor reader nodes.deref guards original.l original.r first second [])
     (idle : ReaderIdle ctx reader nodes.deref) :
     ∃ (settled : readback.Readback) (row : machine.Row) (dense : Span) (ready : readback.Readback),
       reader.step input nodes guards = .ok (.Pending, settled, nodes, guards) ∧
       settled.step input nodes guards = .ok (.Ready row, ready, nodes, guards) ∧
-      Runtime.Term.TermAt nodes.deref ctx.spell settled.reifier.names.val.length ⟨row.left, 0#usize⟩ dense.l ∧
-      Runtime.Term.TermAt nodes.deref ctx.spell settled.reifier.names.val.length ⟨row.right, 0#usize⟩ dense.r ∧
-      List.Forall₂ (fun id p => Runtime.Term.TermAt nodes.deref ctx.spell settled.reifier.names.val.length ⟨id, 0#usize⟩ p)
-        ((guards.val.drop row.first_guard.val).take (row.end_guard.val - row.first_guard.val)) dense.c ∧
-      dense.denAt M = original.denAt M := by
+      RowSpanAt nodes.deref ctx.spell guards.val row dense ∧
+      SpanScopeAt settled.reifier.names.val dense original ∧ base <+: guards.val := by
   let settled := { reader with root := .Done }
   have terminalBuffer : GuardBuffer ctx base settled nodes.deref guards original.c := by
     rw [split]
     exact final.buffer.kept rfl (.refl _) (.refl _)
-  obtain ⟨⟨event, ready, recent, retained⟩, actual, kept, same, row, dense, reported, _, lhs, rhs, gs, pairs⟩ :=
-    read_result (ready_guard_denotation ctx original base settled input nodes guards M
+  obtain ⟨⟨event, ready, recent, retained⟩, actual, kept, same, row, dense, reported, shape, scopeAt, retainedBase⟩ :=
+    read_result (ready_guard_scope ctx original base settled input nodes guards
       rfl idle.noAppend idle.alpha final.leftAt final.rightAt terminalBuffer)
   subst event
   subst recent
   subst retained
   exact ⟨settled, row, dense, ready, second_range_done reader input nodes guards final.end_position idle.noAppend,
-    actual, lhs, rhs, gs, pairs⟩
+    actual, shape, scopeAt, retainedBase⟩
 
 /-- The actual return from the right endpoint initializes the guard-prefix
 invariant. Both endpoint handles are interpreted under the updated shared

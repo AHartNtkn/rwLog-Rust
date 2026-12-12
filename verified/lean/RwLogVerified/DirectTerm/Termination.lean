@@ -256,7 +256,7 @@ inductive NativeRun (nodes : Slice Node) (start : Unifier) : Nat → Unifier →
       Unifier.step before nodes = .ok (status, after) →
       NativeRun nodes start (n + 1) after
 
-private theorem unifier_step_of_kernel {nodes : Slice Node} {width : Usize} {before after : KernelState}
+theorem unifier_step_of_kernel {nodes : Slice Node} {width : Usize} {before after : KernelState}
     (loaded : before.bindings.val.length = width.val) (called : direct.Kernel.step before nodes = .ok after) :
     Unifier.step ⟨width, before⟩ nodes = .ok (StatusOf after.phase, ⟨width, after⟩) := by
   have dense : before.bindings.len = width := UScalar.eq_of_val_eq loaded
@@ -276,13 +276,16 @@ private theorem native_trace {nodes : Slice Node} {names : Nat → Sym} {width :
 
 /-- From a fully allocated, well-typed equation system the protected
 unifier reaches a solved or rejected status with that exact decision. -/
-theorem unifier_terminates (nodes : Slice Node) (names : Nat → Sym) (distinct : Function.Injective names)
+theorem unifier_terminates_traced (nodes : Slice Node) (names : Nat → Sym) (distinct : Function.Injective names)
     (width : Usize) (equations : List Equation) (start : Unifier)
     (typed : InitialEquations nodes names width equations) (boot : BootAt equations width start)
     (loaded : start.state.bindings.val.length = width.val)
     (space : ∀ n state, Trace (NativeEdge nodes names) start.state n state → Room state) :
     ∃ n final status, NativeRun nodes start n final ∧ final.state.phase = .Done status ∧
-      (status = .Solved ∨ status = .NoSolution) ∧ DecisionAt nodes names width equations final status := by
+      (status = .Solved ∨ status = .NoSolution) ∧ DecisionAt nodes names width equations final status ∧
+      final.width = width ∧ final.state.bindings.val.length = width.val ∧
+      ∃ rank, RankedMatch nodes names start.state Term.var rank ∧
+        Trace (NativeEdge nodes names) start.state n final.state := by
   have initialized := allocated_at nodes names width equations typed start boot loaded
   obtain ⟨widthAt, dense, ⟨θ, well⟩, equivalent⟩ := initialized
   have blank := boot.2.2.1
@@ -301,7 +304,19 @@ theorem unifier_terminates (nodes : Slice Node) (names : Nat → Sym) (distinct 
   have choice := decision_of_state nodes names width equations ⟨width, final⟩ finalAt
   change DecisionAt nodes names width equations ⟨width, final⟩ (StatusOf final.phase) at choice
   rw [finished] at choice
-  exact ⟨cost, ⟨width, final⟩, status, starting.symm ▸ progress.1, finished, settled, choice⟩
+  exact ⟨cost, ⟨width, final⟩, status, starting.symm ▸ progress.1, finished, settled,
+    choice, rfl, progress.2.1, rank, ranked, steps⟩
+
+theorem unifier_terminates (nodes : Slice Node) (names : Nat → Sym) (distinct : Function.Injective names)
+    (width : Usize) (equations : List Equation) (start : Unifier)
+    (typed : InitialEquations nodes names width equations) (boot : BootAt equations width start)
+    (loaded : start.state.bindings.val.length = width.val)
+    (space : ∀ n state, Trace (NativeEdge nodes names) start.state n state → Room state) :
+    ∃ n final status, NativeRun nodes start n final ∧ final.state.phase = .Done status ∧
+      (status = .Solved ∨ status = .NoSolution) ∧ DecisionAt nodes names width equations final status := by
+  obtain ⟨n, final, status, run, done, normal, decision, _⟩ :=
+    unifier_terminates_traced nodes names distinct width equations start typed boot loaded space
+  exact ⟨n, final, status, run, done, normal, decision⟩
 
 
 theorem NativeRun.append {nodes : Slice Node} {start boundary final : Unifier} {n m : Nat}
@@ -311,15 +326,20 @@ theorem NativeRun.append {nodes : Slice Node} {start boundary final : Unifier} {
   | start => simpa using first
   | step _ stepAt ih => simpa only [Nat.add_assoc] using ih.step stepAt
 
+/-- Actual pending calls used to allocate the initial empty bank. -/
+abbrev PendingAlloc (nodes : Slice Node) :=
+  Relation.ReflTransGen (fun before after : Unifier => Unifier.step before nodes = .ok (.Pending, after))
+
 /-- Dense initialization completes after one native step per remaining slot. -/
 theorem allocation_terminates (nodes : Slice Node) (width : Usize) (equations : List Equation)
     (start : Unifier) (boot : BootAt equations width start) :
     ∃ loaded, NativeRun nodes start (width.val - start.state.bindings.val.length) loaded ∧
-      BootAt equations width loaded ∧ loaded.state.bindings.val.length = width.val := by
+      BootAt equations width loaded ∧ loaded.state.bindings.val.length = width.val ∧
+      PendingAlloc nodes start loaded := by
   let remaining (state : Unifier) := width.val - state.state.bindings.val.length
   let Claim := fun n => ∀ state, BootAt equations width state → n = remaining state →
     ∃ loaded, NativeRun nodes state n loaded ∧ BootAt equations width loaded ∧
-      loaded.state.bindings.val.length = width.val
+      loaded.state.bindings.val.length = width.val ∧ PendingAlloc nodes state loaded
   have loop : ∀ n, Claim n := by
     intro n
     induction n with
@@ -327,24 +347,55 @@ theorem allocation_terminates (nodes : Slice Node) (width : Usize) (equations : 
       intro state atBoot hzero
       have below := atBoot.2.1
       dsimp [remaining] at hzero
-      exact ⟨state, .start, atBoot, by omega⟩
+      exact ⟨state, .start, atBoot, by omega, .refl⟩
     | succ n ih =>
       intro state atBoot hmore
       dsimp [remaining] at hmore
       have short : state.state.bindings.val.length < width.val := by omega
-      obtain ⟨⟨status, next⟩, taken, _, nextBoot, added⟩ :=
+      obtain ⟨⟨status, next⟩, taken, rfl, nextBoot, added⟩ :=
         result_exact (allocate_spec nodes state equations width atBoot short)
       have increment : next.state.bindings.val.length = state.state.bindings.val.length + 1 := by
         simp [added]
       have lower : n = remaining next := by
         dsimp [remaining]
         omega
-      obtain ⟨loaded, later, loadedBoot, full⟩ := ih next nextBoot lower
+      obtain ⟨loaded, later, loadedBoot, full, pending⟩ := ih next nextBoot lower
       have first : NativeRun nodes state 1 next := NativeRun.start.step taken
       have complete := first.append later
       rw [Nat.add_comm] at complete
-      exact ⟨loaded, complete, loadedBoot, full⟩
+      have pulse : PendingAlloc nodes state next := Relation.ReflTransGen.single taken
+      exact ⟨loaded, complete, loadedBoot, full, pulse.trans pending⟩
   exact loop _ start boot rfl
+
+/-- Preserve the allocation calls and the ranked dense kernel trace of the
+same finite Rust unification run. -/
+theorem boot_terminates_traced (nodes : Slice Node) (names : Nat → Sym) (distinct : Function.Injective names)
+    (width : Usize) (equations : List Equation) (start : Unifier)
+    (typed : InitialEquations nodes names width equations) (boot : BootAt equations width start)
+    (space : ∀ n state, NativeRun nodes start n state →
+      state.state.bindings.val.length = width.val → Room state.state) :
+    ∃ n loaded final status,
+      NativeRun nodes start (width.val - start.state.bindings.val.length + n) final ∧
+      PendingAlloc nodes start loaded ∧
+      loaded.width = width ∧ loaded.state.bindings.val.length = width.val ∧ loaded.state.phase = .Pending ∧
+      final.width = width ∧ final.state.bindings.val.length = width.val ∧ final.state.phase = .Done status ∧
+      (status = .Solved ∨ status = .NoSolution) ∧ DecisionAt nodes names width equations final status ∧
+      ∃ rank, RankedMatch nodes names loaded.state Term.var rank ∧
+        Trace (NativeEdge nodes names) loaded.state n final.state ∧
+        ∀ i state, Trace (NativeEdge nodes names) loaded.state i state → Room state := by
+  obtain ⟨loaded, allocated, ready, full, pending⟩ := allocation_terminates nodes width equations start boot
+  have bounded : ∀ n state, Trace (NativeEdge nodes names) loaded.state n state → Room state := by
+    intro n later traced
+    have physical := native_trace traced full
+    have identity : loaded = (⟨width, loaded.state⟩ : Unifier) := by
+      cases loaded
+      simp_all [BootAt]
+    rw [← identity] at physical
+    exact space _ _ (allocated.append physical.1) physical.2.1
+  obtain ⟨n, final, status, run, finished, classified, decision, finalWidth, dense, rank, ranked, trace⟩ :=
+    unifier_terminates_traced nodes names distinct width equations loaded typed ready full bounded
+  exact ⟨n, loaded, final, status, allocated.append run, pending, ready.1, full, ready.2.2.2.2.2.2,
+    finalWidth, dense, finished, classified, decision, rank, ranked, trace, bounded⟩
 
 /-- Starting from the actual Rust constructor, the unifier has a finite
 native run ending in either a most-general solution or exact rejection.
@@ -359,19 +410,9 @@ theorem new_terminates (nodes : Slice Node) (names : Nat → Sym) (distinct : Fu
       (status = .Solved ∨ status = .NoSolution) ∧ DecisionAt nodes names width equations.val final status := by
   have boot := new_spec width equations
   rw [created] at boot
-  obtain ⟨loaded, allocated, ready, full⟩ := allocation_terminates nodes width equations.val start
-    ((WP.spec_ok _).mp boot)
-  have bounded : ∀ n state, Trace (NativeEdge nodes names) loaded.state n state → Room state := by
-    intro n later traced
-    have physical := native_trace traced full
-    have identity : loaded = (⟨width, loaded.state⟩ : Unifier) := by
-      cases loaded
-      simp_all [BootAt]
-    rw [← identity] at physical
-    exact space _ _ (allocated.append physical.1) physical.2.1
-  obtain ⟨n, final, status, run, finished, classified, exactResult⟩ :=
-    unifier_terminates nodes names distinct width equations.val loaded typed ready full bounded
-  exact ⟨_, final, status, allocated.append run, finished, classified, exactResult⟩
+  obtain ⟨_, _, final, status, run, _, _, _, _, _, _, finished, classified, decided, _⟩ :=
+    boot_terminates_traced nodes names distinct width equations.val start typed ((WP.spec_ok _).mp boot) space
+  exact ⟨_, final, status, run, finished, classified, decided⟩
 
 end
 

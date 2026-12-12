@@ -104,9 +104,9 @@ theorem guard_buffer_finish {ctx : ReadContext} {base : List Usize} {reader : re
 
 /-- A settled reader really exposes a row with the decoded endpoints and
 the consumed guard family. The native Ready event fixes its guard interval. -/
-theorem ready_guard_denotation (ctx : ReadContext) (original : Span) (base : List Usize)
+theorem ready_guard_scope (ctx : ReadContext) (original : Span) (base : List Usize)
     (reader : readback.Readback) (input : machine.Input) (nodes : alloc.vec.Vec Node)
-    (guards : alloc.vec.Vec Usize) (M : Interp)
+    (guards : alloc.vec.Vec Usize)
     (done : reader.root = .Done) (idle : reader.append_guard = none)
     (distinct : reader.reifier.names.val.Nodup)
     (left : OutputAt ctx.spell nodes.deref reader.reifier.names.val reader.row.left original.l)
@@ -114,13 +114,9 @@ theorem ready_guard_denotation (ctx : ReadContext) (original : Span) (base : Lis
     (buffer : GuardBuffer ctx base reader nodes.deref guards original.c) :
     reader.step input nodes guards ⦃ event _ recent retained =>
       recent = nodes ∧ retained = guards ∧
-      ∃ (row : machine.Row) (dense : Span), event = .Ready row ∧ row.width = reader.reifier.names.len ∧
-        Runtime.Term.TermAt nodes.deref ctx.spell reader.reifier.names.val.length ⟨row.left, 0#usize⟩ dense.l ∧
-        Runtime.Term.TermAt nodes.deref ctx.spell reader.reifier.names.val.length ⟨row.right, 0#usize⟩ dense.r ∧
-        List.Forall₂ (fun id p => Runtime.Term.TermAt nodes.deref ctx.spell reader.reifier.names.val.length
-          ⟨id, 0#usize⟩ p)
-          ((guards.val.drop row.first_guard.val).take (row.end_guard.val - row.first_guard.val)) dense.c ∧
-        dense.denAt M = original.denAt M ⦄ := by
+      ∃ (row : machine.Row) (dense : Span), event = .Ready row ∧
+        RowSpanAt nodes.deref ctx.spell guards.val row dense ∧
+        SpanScopeAt reader.reifier.names.val dense original ∧ base <+: guards.val ⦄ := by
   apply WP.spec_mono (readback_ready_spec reader input nodes guards done idle)
   rintro ⟨event, after, recent, retained⟩ ⟨reported, stepAt, sameNodes, sameGuards⟩
   subst event
@@ -138,8 +134,22 @@ theorem ready_guard_denotation (ctx : ReadContext) (original : Span) (base : Lis
     have takeLen : base.length + ids.length - base.length = ids.length := by omega
     rw [takeLen, split]
     simp
-  obtain ⟨dense, lhs, rhs, guardsAt, meaning⟩ := read_row_denotation ctx.spell nodes.deref _
-    row guards.val original logical M distinct left right (window.symm ▸ values) (fun p => (covers p).symm)
-  exact ⟨rfl, rfl, row, dense, rfl, rfl, lhs, rhs, guardsAt, meaning⟩
+  obtain ⟨dense, lhs, rhs, guardsAt, meaning⟩ := read_row_scope ctx.spell nodes.deref _
+    row guards.val original logical distinct left right (window.symm ▸ values) (fun p => (covers p).symm)
+  rw [window] at guardsAt
+  refine ⟨rfl, rfl, row, dense, rfl, ⟨lhs, rhs, ?_, ?_⟩, meaning, ?_⟩
+  · change reader.row.first_guard.val + dense.c.length = guards.val.length
+    rw [buffer.start, split, List.length_append, guardsAt.length_eq]
+  · intro i pat selected
+    obtain ⟨inDense, atDense⟩ := List.getElem?_eq_some_iff.mp selected
+    have inIds : i < ids.length := by rw [guardsAt.length_eq]; exact inDense
+    refine ⟨ids[i], ?_, ?_⟩
+    · change guards.val[reader.row.first_guard.val + i]? = some ids[i]
+      rw [buffer.start, split, List.getElem?_append_right (by omega)]
+      have atOffset : base.length + i - base.length = i := by omega
+      rw [atOffset, List.getElem?_eq_getElem inIds]
+    · rw [← atDense]
+      exact guardsAt.get inIds inDense
+  · exact split.symm ▸ List.prefix_append _ _
 
 end RwLogVerified.DirectReference

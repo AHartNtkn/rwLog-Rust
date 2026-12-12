@@ -62,7 +62,7 @@ theorem selected_root_finishes (ctx : ReadContext) (input : machine.Input) (read
 source or solved span family, assuming room at every reachable credit. -/
 theorem read_span_finishes (ctx : ReadContext) (input : machine.Input) (reader : readback.Readback)
     (nodes : alloc.vec.Vec Node) (guards : alloc.vec.Vec Usize) (lhs rhs : View)
-    (firstRange secondRange : readback.GuardRange) (original : Span) (first second : List Pat) (M : Interp)
+    (firstRange secondRange : readback.GuardRange) (original : Span) (first second : List Pat)
     (rank : View → Nat) (order : ReadOrder ctx rank) (well : ctx.Well) (source : input.terms.deref = ctx.source)
     (layout : ReaderStart reader ctx.scope lhs rhs firstRange secondRange guards.len)
     (arena : Keeps ctx.base nodes.deref) (topo : Topological nodes.deref)
@@ -75,11 +75,9 @@ theorem read_span_finishes (ctx : ReadContext) (input : machine.Input) (reader :
     ∃ n settled built output row, ∃ dense : Span, ∃ ready,
       ReadRun input reader nodes guards n settled built output ∧
       settled.step input built output = .ok (.Ready row, ready, built, output) ∧
-      Runtime.Term.TermAt built.deref ctx.spell settled.reifier.names.val.length ⟨row.left, 0#usize⟩ dense.l ∧
-      Runtime.Term.TermAt built.deref ctx.spell settled.reifier.names.val.length ⟨row.right, 0#usize⟩ dense.r ∧
-      List.Forall₂ (fun id p => Runtime.Term.TermAt built.deref ctx.spell settled.reifier.names.val.length ⟨id, 0#usize⟩ p)
-        ((output.val.drop row.first_guard.val).take (row.end_guard.val - row.first_guard.val)) dense.c ∧
-      dense.denAt M = original.denAt M := by
+      RowSpanAt built.deref ctx.spell output.val row dense ∧
+      SpanScopeAt settled.reifier.names.val dense original ∧
+      Keeps ctx.base built.deref ∧ Topological built.deref ∧ guards.val <+: output.val := by
   have idle := layout.idle_at arena topo
   have firstRoot : reader.root_view input guards.deref = .ok (some lhs) := by
     simp [readback.Readback.root_view, layout.root, layout.leftAt]
@@ -142,12 +140,12 @@ theorem read_span_finishes (ctx : ReadContext) (input : machine.Input) (reader :
   obtain ⟨secondWork, afterSecond, lastNodes, lastGuards, secondEnd, secondPath, secondDone, secondKnown, _, _⟩ :=
     guard_range_finishes ctx input guards.val .second secondStart afterFirst.second.first firstNodes firstGuards
       original.l original.r first [] second secondCursor secondIdle rank order well source roomSecond
-  obtain ⟨settled, row, dense, ready, closed, actual, leftAt, rightAt, guardsAt, denotes⟩ :=
-    complete_guard_ranges ctx input guards.val secondEnd afterSecond lastNodes lastGuards original first second M
+  obtain ⟨settled, row, dense, ready, closed, actual, shape, scopeAt, retained⟩ :=
+    complete_guard_ranges ctx input guards.val secondEnd afterSecond lastNodes lastGuards original first second
       originalGuards secondKnown secondDone
   have closePath : ReadRun input afterSecond lastNodes lastGuards 1 settled lastNodes lastGuards :=
     (ReadRun.root _ _ _).step closed
   exact ⟨_, settled, lastNodes, lastGuards, row, dense, ready, (fromFirst.append secondPath).append closePath,
-    actual, leftAt, rightAt, guardsAt, denotes⟩
+    actual, shape, scopeAt, secondDone.arena, secondDone.topological, retained⟩
 
 end RwLogVerified.DirectReference

@@ -93,14 +93,27 @@ structure CrossRound (P : Program) (tape : source.SourceTape) (row : Usize → S
   continuation : ∃ values, RoundValuesAt row state values ∧ Continuation P tape outer
     (values ++ [done ++ todo.filterMap fun p => pairProduct pair.operation p.1 p.2]) result
 
+theorem CrossRound.mapRow {P tape before outer pair done todo result} {left right : Usize → Span → Prop}
+    (keep : ∀ {id span}, left id span → right id span)
+    (known : CrossRound P tape left before outer pair done todo result) :
+    CrossRound P tape right before outer pair done todo result := by
+  obtain ⟨work, values, stack, remaining⟩ := known
+  refine ⟨⟨work.top, work.leftBound, work.rightOrder, work.rightFrom, work.rightBound,
+    work.outputBound, work.workDone.imp (fun _ _ value => value.mapRow keep), ?_⟩, values,
+    stack.imp (fun _ _ value => value.mapRow keep), remaining⟩
+  apply work.workTodo.imp
+  rintro _ _ ⟨l, r, lAt, rAt, lMeaning, rMeaning⟩
+  exact ⟨l, r, lAt, rAt, lMeaning.mapRow keep, rMeaning.mapRow keep⟩
+
 theorem CrossRound.advance {P tape row before after outer pair done p q tail product result}
     (known : CrossRound P tape row before outer pair done ((p,q) :: tail) result)
     (actual : CommittedPair before outer pair product after)
     (meaning : PairResultAt row product (pairProduct pair.operation p q)) :
-    ∃ next, CrossRound P tape row after outer next (done ++ (pairProduct pair.operation p q).toList) tail result := by
+    ∃ next, PairAdvance pair next ∧
+      CrossRound P tape row after outer next (done ++ (pairProduct pair.operation p q).toList) tail result := by
   obtain ⟨next, position, work⟩ := known.work.advance actual meaning
   obtain ⟨values, stack, remaining⟩ := known.continuation
-  refine ⟨next, work, values, ?_, ?_⟩
+  refine ⟨next, position, work, values, ?_, ?_⟩
   · have ret : after.values.val = before.values.val := by rw [actual.fields]
     change List.Forall₂ (RangeAt row after) after.values.val values
     rw [ret]
@@ -113,11 +126,15 @@ theorem CrossRound.advance {P tape row before after outer pair done p q tail pro
 
 /-- The exhausted native Cartesian frame transfers exactly its ordered
 survivor window to the enclosing normalization continuation. -/
-theorem step_cross_finish_normalizing {P tape row before outer pair done todo result}
+theorem step_cross_finish_framed {P tape row before outer pair done todo result}
     (known : CrossRound P tape row before outer pair done todo result)
     (phase : before.phase = .Normalize) (closed : pair.left = pair.left_end ∨ pair.right_start = pair.right_end)
     (room : before.values.val.length < Usize.max) :
-    before.step ⦃ event after => event = .Pending ∧ Normalizing P tape row after result ⦄ := by
+    before.step ⦃ event after => event = .Pending ∧ Normalizing P tape row after result ∧
+      after.frames.val = outer ∧ after.values.val = before.values.val ++ [⟨pair.output, after.products.len⟩] ∧
+      after = { before with frames := after.frames, values := after.values } ∧
+      RangeAt row after ⟨pair.output, after.products.len⟩
+        (done ++ todo.filterMap fun p => pairProduct pair.operation p.1 p.2) ⦄ := by
   apply step_top_pending_spec before outer (.Cross pair) known.work.top phase
   apply WP.spec_mono (cross_exhausted_spec before pair outer known.work.top closed room)
   rintro ⟨_, after⟩ ⟨pending, exhausted, frames, transferred, same⟩
@@ -129,13 +146,23 @@ theorem step_cross_finish_normalizing {P tape row before outer pair done todo re
     refine ⟨by simpa using known.work.outputBound, by simp [pool], ?_⟩
     change List.Forall₂ (ProductAt row) (window after.products.val pair.output.val before.products.len.val) done
     simpa only [pool, alloc.vec.Vec.len_val, window, ← List.length_drop, List.take_length] using known.work.workDone
-  refine ⟨pending, .dispatch (values := values ++ [done]) ?_ ?_ ?_⟩
+  have samePool : after.products = before.products := by rw [same]
+  refine ⟨pending, .dispatch (values := values ++ [done]) ?_ ?_ ?_, frames,
+    by rw [samePool]; exact transferred, same, ?_⟩
   · rw [same]; exact phase
   · change List.Forall₂ (RangeAt row after) after.values.val (values ++ [done])
     rw [transferred]
     exact add_value (values_append_pool stack retained) resultAt
   · rw [frames]
     simpa [noPairs] using remaining
+  · simpa [samePool, noPairs] using resultAt
+
+theorem step_cross_finish_normalizing {P tape row before outer pair done todo result}
+    (known : CrossRound P tape row before outer pair done todo result)
+    (phase : before.phase = .Normalize) (closed : pair.left = pair.left_end ∨ pair.right_start = pair.right_end)
+    (room : before.values.val.length < Usize.max) :
+    before.step ⦃ event after => event = .Pending ∧ Normalizing P tape row after result ⦄ :=
+  WP.spec_mono (step_cross_finish_framed known phase closed room) (fun _ receipt => ⟨receipt.1, receipt.2.1⟩)
 
 private def SlotMeaning (row : Usize → Span → Prop) (products : List machine.Product)
     (position : Nat) (value : Chain) : Prop :=

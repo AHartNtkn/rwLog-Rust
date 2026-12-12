@@ -6,7 +6,28 @@ guards may be discarded without changing the span denotation. -/
 
 namespace RwLogVerified.DirectReference
 
-open Aeneas Aeneas.Std RwLog
+open Aeneas Aeneas.Std RwLog rwlog_certificate
+open Runtime.Term (Node TermAt)
+
+structure RowSpanAt (nodes : Slice Node) (spell : Nat → Sym) (guards : List Usize)
+    (row : machine.Row) (span : Span) : Prop where
+  left : TermAt nodes spell row.width.val ⟨row.left, 0#usize⟩ span.l
+  right : TermAt nodes spell row.width.val ⟨row.right, 0#usize⟩ span.r
+  guardCount : row.first_guard.val + span.c.length = row.end_guard.val
+  guardAt : ∀ i pat, span.c[i]? = some pat →
+    ∃ id, guards[row.first_guard.val + i]? = some id ∧
+      TermAt nodes spell row.width.val ⟨id, 0#usize⟩ pat
+
+theorem RowSpanAt.kept {nodes recent : Slice Node} {spell : Nat → Sym} {guards written : List Usize}
+    {row : machine.Row} {span : Span} (known : RowSpanAt nodes spell guards row span)
+    (arena : Keeps nodes recent) (guardPrefix : guards <+: written) :
+    RowSpanAt recent spell written row span := by
+  exact ⟨term_kept arena (Nat.le_refl _) known.left, term_kept arena (Nat.le_refl _) known.right,
+    known.guardCount, fun i p exactGuard => by
+      obtain ⟨id, address, term⟩ := known.guardAt i p exactGuard
+      obtain ⟨extra, rfl⟩ := guardPrefix
+      rw [List.getElem?_append_left ((List.getElem?_eq_some_iff.mp address).1)]
+      exact ⟨id, address, term_kept arena (Nat.le_refl _) term⟩⟩
 
 structure SpanScopeAt (names : List Usize) (dense original : Span) : Prop where
   distinct : names.Nodup
@@ -71,11 +92,11 @@ theorem ValuesAt.dense {spell : Nat → Sym} {nodes : Slice Runtime.Term.Node} {
     · exact descriptor.variables_lt
     · exact bounded t stored
 
-/-- A row's actual endpoint and guard handles denote the source span under
-every interpretation when the finished scan retains its guard membership. -/
-theorem read_row_denotation (spell : Nat → Sym) (nodes : Slice Runtime.Term.Node)
+/-- Each actual endpoint and retained guard uses the same dense variable
+bank. The recovered original guards agree up to duplicates. -/
+theorem read_row_scope (spell : Nat → Sym) (nodes : Slice Runtime.Term.Node)
     (names : List Usize) (row : rwlog_certificate.machine.Row) (guards : List Usize)
-    (original : Span) (logicalGuards : List Pat) (M : Interp)
+    (original : Span) (logicalGuards : List Pat)
     (distinct : names.Nodup)
     (left : OutputAt spell nodes names row.left original.l)
     (right : OutputAt spell nodes names row.right original.r)
@@ -87,11 +108,11 @@ theorem read_row_denotation (spell : Nat → Sym) (nodes : Slice Runtime.Term.No
       Runtime.Term.TermAt nodes spell names.length ⟨row.right, 0#usize⟩ dense.r ∧
       List.Forall₂ (fun id p => Runtime.Term.TermAt nodes spell names.length ⟨id, 0#usize⟩ p)
         ((guards.drop row.first_guard.val).take (row.end_guard.val - row.first_guard.val)) dense.c ∧
-      dense.denAt M = original.denAt M := by
+      SpanScopeAt names dense original := by
   obtain ⟨l, leftAt, hl⟩ := left
   obtain ⟨r, rightAt, hr⟩ := right
   obtain ⟨c, guardsAt, hc, bounded⟩ := readGuards.dense
-  refine ⟨⟨l, r, c⟩, leftAt, rightAt, guardsAt, span_scope_denotation ⟨distinct, hl, hr, ?_, ?_⟩ M⟩
+  refine ⟨⟨l, r, c⟩, leftAt, rightAt, guardsAt, ⟨distinct, hl, hr, ?_, ?_⟩⟩
   · intro guard
     change guard ∈ original.c ↔ guard ∈ c.map (Term.bind (alpha names))
     rw [hc]
