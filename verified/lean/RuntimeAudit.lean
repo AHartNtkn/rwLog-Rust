@@ -1137,6 +1137,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.kernel_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.kernel_step
 
+/-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.kernel_ready' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.kernel_ready
+
+/-- info: 'RwLogVerified.RuntimePairRegistry.PumpWrites.preserve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePairRegistry.PumpWrites.preserve
+
 /-- info: 'RwLogVerified.RuntimePublicationTrace.step_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationTrace.step_publications
 

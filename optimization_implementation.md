@@ -428,6 +428,14 @@ and failed key checks identify the native inputs of a newly admitted job,
 including when a later callback fails. At a direct primitive publication
 the report combines the carried selection, the solver's captured draft, and
 the native key check to derive source support.
+The report carries the installed left and right ports of a conjunction
+through native registration and retirement. The frozen join cursor selects
+one retained row from each port. Their captured meanings and source
+derivations justify the exact joined draft and its destination key. A
+rejected key check starts a separate join of the exact ready candidate
+with the native ground restriction. Its source derivation is carried from
+the earlier solver result, and its key evidence comes from the width-zero
+restriction operand.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
@@ -438,8 +446,8 @@ that do not check closure. The local probe readout identifies its
 original and retained addresses in the compiler's probe table. The
 cursor proof uses the physical tape and cursor frames, the compiler's
 original source and port descriptions, and the native capacity
-bound. The report also takes provenance for readers and resumes present
-on entry. It reads the native job's captured draft and operand handles.
-The proof still needs to derive those assembly readouts through preparation
-and selection, establish semantic support for derived jobs and reduction
-candidates, and derive source coverage at root seal.
+bound. The report also takes provenance for installed inputs and resumes
+present on entry. It reads the native job's captured draft and operand
+handles. The proof still needs to derive those assembly readouts through
+preparation and selection, establish semantic support for transport,
+hiding, and reduction candidates, and derive source coverage at root seal.

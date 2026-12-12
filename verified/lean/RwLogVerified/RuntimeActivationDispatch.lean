@@ -395,7 +395,7 @@ def Readout.ServiceAt (readout : Readout service pending first allocated rows st
       Activations storage after + 1 = Activations storage recorded ∧
       readout.inputs after target = installedInputs (readout.inputs issued target) installed
 
-theorem Readout.service_framed_spec (readout : Readout service pending first allocated rows storage registryPort)
+theorem Readout.service_framed_install_spec (readout : Readout service pending first allocated rows storage registryPort)
     (extra : S → S → Prop)
     (refl : ∀ a, extra a a)
     (trans : ∀ {a b c}, extra a b → extra b c → extra a c)
@@ -409,7 +409,11 @@ theorem Readout.service_framed_spec (readout : Readout service pending first all
         extra before after ⦄)
     (probeFrame : ∀ {after} {demand : activation.Demand} {probe : open_calls.CompletionProbe} {outcome},
       registryPort.probed before after ⟨probe.with_call, demand.key⟩ target outcome → extra before after)
-    (recordFrame : ∀ state installed, readout.host.record_inputs state target installed ⦃ extra state ⦄)
+    (recordFrame : ∀ demand event installed issued,
+      readout.demandOf before target = some demand →
+      readout.selected before demand resolved (.Install event) →
+      InstalledAt readout.effects before target demand.key event installed issued →
+      readout.host.record_inputs issued target installed ⦃ extra issued ⦄)
     (retireFrame : ∀ state, readout.host.retire_activation state ⦃ out => extra state out.2 ⦄) :
     activation.service_activation readout.host before target resolved ⦃ (outcome, after) =>
       Frame service pending first allocated rows before after ∧
@@ -448,7 +452,7 @@ theorem Readout.service_framed_spec (readout : Readout service pending first all
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using And.intro framed.1 queued
       | Ok installed =>
         simp only [Std.bind_ok]
-        step with WP.spec_and (readout.record issued target installed) (recordFrame issued installed)
+        step with WP.spec_and (readout.record issued target installed) (recordFrame demand event installed issued readDemand exactSelection exactInstall)
           as ⟨recorded, sameFields, sameDebt, layout, recordExtra⟩
         step with WP.spec_and (readout.retire recorded) (retireFrame recorded)
           as ⟨outcome, after, retiredFields, stableInputs, native, retired, sameResult, retireExtra⟩
@@ -467,6 +471,28 @@ theorem Readout.service_framed_spec (readout : Readout service pending first all
             ⟨demand, .Install event, readDemand, exactSelection, installed, issued, recorded,
               rfl, exactInstall, framed.2, sameDebt, paid, by rw [stableInputs, layout]⟩
           cases installed <;> simpa [Std.bind_ok, WP.spec_ok, WhenOk, installedReaders] using And.intro carried (And.intro correct queuedAfter)
+
+theorem Readout.service_framed_spec (readout : Readout service pending first allocated rows storage registryPort)
+    (extra : S → S → Prop)
+    (refl : ∀ a, extra a a)
+    (trans : ∀ {a b c}, extra a b → extra b c → extra a c)
+    (before : S) (target : Usize) (resolved : Option Usize)
+    (installFrame : ∀ demand event,
+      readout.demandOf before target = some demand →
+      readout.selected before demand resolved (.Install event) →
+      activation.install readout.host.ActivationSinkInst before target demand.key event ⦃ (outcome, after) =>
+        AdmittedFrame storage first allocated rows before after ∧
+        WhenOk outcome (fun installed => InstalledAt readout.effects before target demand.key event installed after) ∧
+        extra before after ⦄)
+    (probeFrame : ∀ {after} {demand : activation.Demand} {probe : open_calls.CompletionProbe} {outcome},
+      registryPort.probed before after ⟨probe.with_call, demand.key⟩ target outcome → extra before after)
+    (recordFrame : ∀ state installed, readout.host.record_inputs state target installed ⦃ extra state ⦄)
+    (retireFrame : ∀ state, readout.host.retire_activation state ⦃ out => extra state out.2 ⦄) :
+    activation.service_activation readout.host before target resolved ⦃ (outcome, after) =>
+      Frame service pending first allocated rows before after ∧
+        WhenOk outcome (readout.ServiceAt before after target resolved) ∧ extra before after ⦄ :=
+  readout.service_framed_install_spec extra refl trans before target resolved installFrame probeFrame
+    (fun _ _ installed state _ _ _ => recordFrame state installed) retireFrame
 
 theorem Readout.service_spec (readout : Readout service pending first allocated rows storage registryPort)
     (before : S) (target : Usize) (resolved : Option Usize) :

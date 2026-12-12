@@ -33,18 +33,30 @@ structure Activation (readout : PumpReadout pump service pending first allocated
   offered : pump.offer before = .ok (.Ready (activationWork target resolved), running)
   selected : readout.activation.PrimitiveKernelOrigin running target resolved ticket
 
-inductive Derived (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid) :
-    queue.Ticketed Work → Prop where
-  | delivered {running source reader ticket} :
-      readout.consume.ConsumeKernelOrigin running source reader ticket → Derived readout ticket
-  | joined {running work ticket} :
-      readout.pair.JoinKernelOrigin running work ticket → Derived readout ticket
-  | restricted {running stepped retired after target job row} :
+inductive Derived (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
+    (running : S) : Work → queue.Ticketed Work → Prop where
+  | delivered {source reader ticket} :
+      readout.consume.ConsumeKernelOrigin running source reader ticket → Derived readout running (.Consume source reader) ticket
+  | joined {work ticket} :
+      readout.pair.JoinKernelOrigin running work ticket → Derived readout running (.Join work) ticket
+  | restricted {stepped retired after target id job row} :
       readout.kernel.host.step_job running job = .ok (.Ok (.Ready (some row)), stepped) →
       readout.kernel.host.retire_kernel stepped = .ok (.Ok (), retired) →
       readout.kernel.host.satisfies_key retired target row = .ok false →
       readout.kernel.RestrictionAdmission retired after target row →
-      Derived readout ⟨allocated retired, .Kernel target (allocated retired) (readout.kernel.restrictJob retired target row) false⟩
+      Derived readout running (.Kernel target id job true)
+        ⟨allocated retired, .Kernel target (allocated retired) (readout.kernel.restrictJob retired target row) false⟩
+
+/-- An admission refers to the actual offered work, so its inputs can
+be read from the same scheduler snapshot. -/
+structure DerivedAt (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
+    (before : S) (ticket : queue.Ticketed Work) where
+  running : S
+  stamp : U64
+  work : Work
+  queued : (⟨stamp, work⟩ : queue.Ticketed Work) ∈ pending before
+  offered : pump.offer before = .ok (.Ready work, running)
+  origin : Derived readout running work ticket
 
 /-- A resume keeps the owner, logical ID and key flag of the work at
 the previous head. Delivery, joins and key restriction start a new job. -/
@@ -56,7 +68,7 @@ inductive Born (readout : PumpReadout pump service pending first allocated rows 
       readout.kernel.host.step_job running oldJob = .ok (.Ok (.Pending nextJob), stepped) →
       pending posted = pending running ++ [⟨allocated running, .Kernel target id nextJob flag⟩] →
       Born readout before ⟨allocated running, .Kernel target id nextJob flag⟩
-  | derived {ticket} : Derived readout ticket → Born readout before ticket
+  | derived {ticket} : DerivedAt readout before ticket → Born readout before ticket
 
 private theorem noNew {Publish Reduce : Type} {before after : List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
     (kept : NoKernel before after) (permits : queue.Ticketed (producer.Work Job Publish Reduce Key) → Prop) :
@@ -79,6 +91,11 @@ theorem step
   have taken : NewTickets (pending before) (pending running) permits :=
     fun _ queued => .inl (front.symm ▸ List.mem_cons_of_mem head queued)
   have headAt : head ∈ pending before := by rw [front]; exact List.mem_cons_self
+  have derived {work : Work} (named : head.work = work) {ticket : queue.Ticketed Work}
+      (origin : Derived readout running work ticket) : born ticket := by
+    have exactHead : head = (⟨head.ticket, work⟩ : queue.Ticketed Work) :=
+      congrArg (fun payload => (⟨head.ticket, payload⟩ : queue.Ticketed Work)) named
+    exact .derived ⟨running, head.ticket, work, exactHead ▸ headAt, named ▸ popped, origin⟩
   have activation (target : Usize) (resolved : Option Usize) (named : head.work = activationWork target resolved)
       {result : core.result.Result Effect Error} {sent : S}
       (actual : service.dispatched running (activationWork target resolved) result sent) :
@@ -103,16 +120,18 @@ theorem step
       intro ticket issued isKernel
       cases issued isKernel with
       | resume advanced _ _ queued => exact .continued (named ▸ headAt) advanced queued
-      | restrict stepped retired _ keyed _ admitted _ => exact .derived (.restricted stepped retired keyed admitted)
+      | restrict stepped retired enforcing keyed _ admitted _ =>
+        exact derived (work.trans (congrArg (producer.Work.Kernel target id job) enforcing))
+          (.restricted stepped retired keyed admitted)
     | CheckClose table =>
       obtain ⟨_, checked, _⟩ := (readout.handler.notice running table reply sent).mp (work ▸ actual)
       exact noNew (RuntimeClosureKernels.checked_no_kernels readout _ _ _ _ checked) born
     | Consume _ _ =>
       exact (readout.consume.consume_kernel_tickets (RuntimeClosureKernels.checked_no_kernels readout)
-        (work ▸ actual)).mono (fun _ produced isKernel => .derived (.delivered (produced isKernel)))
+        (work ▸ actual)).mono (fun _ produced isKernel => derived work (.delivered (produced isKernel)))
     | Join _ =>
       exact (readout.pair.join_kernel_tickets (work ▸ actual)).mono
-        (fun _ produced isKernel => .derived (.joined (produced isKernel)))
+        (fun _ produced isKernel => derived work (.joined (produced isKernel)))
     | CloseReaders _ _ _ =>
       exact noNew (RuntimeClosureKernels.close_readers_no_kernels readout offer.1.1 (work ▸ actual)) born
     | Closure =>

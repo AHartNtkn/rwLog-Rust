@@ -154,6 +154,29 @@ variable {storage : StorageAt service pending}
 
 /-- Read the same finished handles from the scheduler's arena, then
 transport the row and its meaning across subsequent arena appends. -/
+theorem SolverReadout.ready_meaning
+    {host : solve.KernelHost S Job NativeAnswer Error} {M : Interp}
+    (solver : SolverReadout host M) {before stepped : S} {job : Job} {row : NativeAnswer}
+    {draft : RwLogAnswers.Draft} (captured : CapturedDraft solver before job draft)
+    (ready : host.step_job before job = .ok (.Ok (.Ready (some row)), stepped))
+    {prior later : Slice Node} (names : Nat → Sym)
+    (readback : ∃ term, solver.model.decode (solver.state stepped) row = decodeRow term (nativeRecorded row) ∧
+      ∀ handle, InRow row handle → TermAt prior names row.width.val ⟨handle, 0#usize⟩ (term handle))
+    (extension : RwLogAnswers.PrefixAt prior later) :
+    Captured later names row ∧ ∀ σ, meaning M later names row σ ↔ draft.ValidInterp M σ := by
+  obtain ⟨term, decoded, handles⟩ := readback
+  obtain ⟨found, read⟩ := RuntimeRowArena.finished_readback term handles
+  have width : row.width.val ≤ 2^UScalarTy.Usize.numBits :=
+    Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
+  have stable := found.decode_stable extension row.width.val row.width.val
+    (Nat.le_refl _) (Nat.le_refl _) width width
+  refine ⟨found.retained extension, fun σ => ?_⟩
+  unfold meaning
+  rw [← stable, read, ← decoded]
+  exact solver.ready_exact_interp ready captured σ
+
+/-- A directly published row uses the result of the same native solver
+step that the key gate accepted. -/
 theorem Readout.PublicationOrigin.ready_meaning
     {readout : Readout service pending first allocated rows storage} {M : Interp}
     {before after : S} {target destination : Usize} {job : Job} {enforce : Bool} {row : NativeAnswer}
@@ -167,18 +190,8 @@ theorem Readout.PublicationOrigin.ready_meaning
       RwLogAnswers.PrefixAt (arena stepped) (arena after)) :
     destination = target ∧ Captured (arena after) names row ∧
       ∀ σ, meaning M (arena after) names row σ ↔ draft.ValidInterp M σ := by
-  obtain ⟨owner, stepped, ready, valid⟩ := origin.ready_exact_interp solver captured
-  obtain ⟨term, decoded, handles⟩ := readback stepped ready
-  obtain ⟨found, read⟩ := RuntimeRowArena.finished_readback term handles
-  have extension := kept stepped ready
-  have width : row.width.val ≤ 2^UScalarTy.Usize.numBits :=
-    Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
-  have stable := found.decode_stable extension row.width.val row.width.val
-    (Nat.le_refl _) (Nat.le_refl _) width width
-  refine ⟨owner, found.retained extension, fun σ => ?_⟩
-  unfold meaning
-  rw [← stable, read, ← decoded]
-  exact valid σ
+  obtain ⟨owner, _, stepped, _, ready, _, _⟩ := origin
+  exact ⟨owner, solver.ready_meaning captured ready names (readback stepped ready) (kept stepped ready)⟩
 
 end NativeRows
 
