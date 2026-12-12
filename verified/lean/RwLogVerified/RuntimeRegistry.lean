@@ -156,8 +156,7 @@ def ActivationAt {Key Table Index Work Queue : Type} (view : Index → Key → O
       | some table => view directory key = some table ∧ table.val = tables.val.length ∧
         (∃ new, demandOf new = key ∧ initialized new ∧ installed.val = tables.val ++ [new]) ∧
         owed.val = activations.val + 1 ∧ issued.val = ticket.val + 1 ∧
-        (observe queued).map (fun task => purpose task.work) =
-          (observe pending).map (fun task => purpose task.work) ++ [some table]
+        ∃ work, purpose work = some table ∧ observe queued = observe pending ++ [⟨ticket, work⟩]
 
 /-- Demand resolution and activation insertion are one native transition.
 Reusing a table preserves its whole queue. A newly installed table gets
@@ -199,9 +198,41 @@ theorem demand_active_spec {Key Table Index Work Queue : Type} (copy : core.mark
         have appended : observe queued = observe pending ++ [⟨ticket, work⟩] := scheduled.2
         refine (WP.spec_ok _).mpr ⟨valid, ?_⟩
         simp only [missing]
-        exact ⟨installedAt, fresh, newTable, increasedOwed, scheduled.1, by
-          rw [appended, List.map_append, List.map_singleton]
-          simp [projects]⟩
+        exact ⟨installedAt, fresh, newTable, increasedOwed, scheduled.1, work, projects, appended⟩
+
+/-- A table slot that becomes occupied in the native registry transition
+receives the activation just appended to the actual queue. -/
+theorem new_table_queues_activation {Key Table Index Work Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {key : Key} {tables installed : Vec Table} {ids updated : Index} {owed owedAfter : Usize}
+    {observe : Queue → List (queue.Ticketed Work)} {purpose : Work → Option Usize}
+    {pending queued : Queue} {ticket issued : U64} {selected : Option Usize}
+    (receipt : ActivationAt view demandOf initialized key tables ids owed observe purpose pending ticket
+      (selected, installed, updated, owedAfter, queued, issued))
+    {table : Usize} {entry : Table} (missing : tables.val[table.val]? = none)
+    (present : installed.val[table.val]? = some entry) :
+    ∃ work, purpose work = some table ∧ observe queued = observe pending ++ [⟨ticket, work⟩] := by
+  cases found : view ids key with
+  | some prior =>
+    simp only [ActivationAt, found] at receipt
+    rw [receipt.2.2.1, missing] at present
+    contradiction
+  | none =>
+    cases selected with
+    | none =>
+      simp only [ActivationAt, found] at receipt
+      rw [receipt.2.1, missing] at present
+      contradiction
+    | some created =>
+      simp only [ActivationAt, found] at receipt
+      obtain ⟨_, fresh, ⟨new, _, _, appended⟩, _, _, work, activation, scheduled⟩ := receipt.2
+      have index : table.val = tables.val.length := by
+        have outside := List.getElem?_eq_none_iff.mp missing
+        have inside := (List.getElem?_eq_some_iff.mp present).1
+        rw [appended, List.length_append, List.length_singleton] at inside
+        omega
+      obtain rfl : created = table := UScalar.eq_of_val_eq (fresh.trans index.symm)
+      exact ⟨work, activation, scheduled⟩
 
 /-- The initial source demand gets table zero and one activation, or
 leaves the fresh registry and queue empty on capacity failure. -/
@@ -232,10 +263,11 @@ theorem first_demand_spec {Key Table Index Work Queue : Type} (copy : core.marke
     obtain ⟨sameTables, _, sameOwed, sameQueue, sameTicket⟩ := ready.2
     exact ⟨by simpa [Vec.new] using sameTables, sameQueue.trans vacant, sameOwed, sameTicket⟩
   | some root =>
-    obtain ⟨found, first, ⟨new, descriptor, ready, written⟩, madeOwed, advanced, scheduled⟩ := ready.2
+    obtain ⟨found, first, ⟨new, descriptor, ready, written⟩, madeOwed, advanced, work, purposeAt, scheduled⟩ :=
+      ready.2
     change installed.val = (Vec.new Table).val ++ [new] at written
     exact ⟨by simpa [Vec.new] using first, by simp [Vec.new, written, descriptor], found,
-      by simpa using madeOwed, by simpa using advanced, by simpa [vacant] using scheduled,
+      by simpa using madeOwed, by simpa using advanced, by simp [scheduled, vacant, purposeAt],
       by simpa [Vec.new, written] using ready⟩
 
 end RwLogVerified.RuntimeRegistry

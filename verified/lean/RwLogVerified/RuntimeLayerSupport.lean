@@ -20,30 +20,6 @@ open RuntimeRowArena (meaning)
 open RuntimeRowArena (Captured decode)
 open RuntimePublication (ProductionAt ObservesRows)
 
-open rwlog_agenda.delivery (Consumer)
-open RuntimeRelay (SealAt)
-
-/-- The physical seal schedules a check for each waiter already in the
-registered prefix. The shared scheduler services that exact notice. -/
-theorem sealed_table_checks_reader {Work : Type}
-    {readers : Nat → Slice (RuntimeDelivery.Reader Consumer)} {closed : Nat → Bool}
-    {waiting : Nat → List Work} {offered : Nat → Option Work}
-    {notice : Usize → Usize → Work} {checked : Nat → Usize → Prop}
-    (run : RuntimeLocalDrain.NoticeRun readers closed waiting offered notice checked)
-    {source count : Usize} {start position : Nat} {route : Consumer}
-    {before after : List (rwlog_agenda.queue.Ticketed Work)} {ticket next : U64}
-    (sealed : SealAt (fun _ => notice) source count false before after ticket next (.Ok ()) (closed start))
-    (queue : after.map (·.work) = waiting start)
-    (captured : count.val = (readers start).val.length) (inside : position < count.val)
-    (registered : ((readers start).val.map (·.route))[position]? = some route) :
-    ∃ tick, start ≤ tick ∧ checked tick (RuntimeRelay.target route) := by
-  have nonempty : count ≠ 0#usize := by
-    intro same
-    simp [same] at inside
-  obtain ⟨closedAt, noticeAt⟩ := sealed.queued_notice nonempty
-  exact run.checks_retained_reader closedAt (queue ▸ noticeAt)
-    ⟨by simp, inside, captured.le⟩ registered
-
 theorem row_top_iff_columns (arena : Slice Node) (names : Nat → Sym)
     (row : NativeAnswer) (σ : Assignment) :
     meaning ⊤ arena names row σ ↔

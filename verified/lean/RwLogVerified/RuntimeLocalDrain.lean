@@ -183,7 +183,7 @@ theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (targe
 open Aeneas
 open rwlog_agenda.delivery (Consumer)
 open RuntimeDelivery (Reader)
-open RuntimeRelay (target CloseNoticeAt)
+open RuntimeRelay (target CloseNoticeAt SealAt)
 
 structure NoticeRun {Work : Type} (readers : Nat → Slice (Reader Consumer)) (closed : Nat → Bool)
     (waiting : Nat → List Work) (offered : Nat → Option Work)
@@ -196,7 +196,7 @@ structure NoticeRun {Work : Type} (readers : Nat → Slice (Reader Consumer)) (c
       ∀ node resume, result = some (node, resume) →
         checked tick node ∧ ∀ after ∈ resume, notice after limit ∈ waiting (tick + 1)
 
-private theorem retained_route {old new : List Consumer} {index : Nat} {route : Consumer}
+theorem retained_route {old new : List Consumer} {index : Nat} {route : Consumer}
     (kept : old <+: new) (stored : old[index]? = some route) : new[index]? = some route := by
   obtain ⟨suffix, rfl⟩ := kept
   exact (List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1).trans stored
@@ -275,6 +275,26 @@ theorem NoticeRun.checks_retained_reader {Work : Type}
               (queued after rfl) (by omega) sizeNext routeNext
             exact ⟨final, by omega, gotChecked⟩
   exact finish (remaining next) start next rfl sealed pending inside.1 inside.2.2 registered
+
+/-- A successful native seal appends the notice for its captured reader
+prefix. Later appends in the dispatch keep the ticket and its route. -/
+theorem NoticeRun.seal_checks_reader {Work : Type}
+    {readers : Nat → Slice (Reader Consumer)} {closed : Nat → Bool}
+    {waiting : Nat → List Work} {offered : Nat → Option Work}
+    {notice : Usize → Usize → Work} {checked : Nat → Usize → Prop}
+    (run : NoticeRun readers closed waiting offered notice checked)
+    {source count : Usize} {start position : Nat} {route : Consumer}
+    {before after : List (rwlog_agenda.queue.Ticketed Work)} {ticket next : U64} {sealedBit : Bool}
+    (sealed : SealAt (fun _ => notice) source count false before after ticket next (.Ok ()) sealedBit)
+    (closedAt : closed start = true) (queue : after.map (·.work) <+: waiting start)
+    (bound : count.val ≤ (readers start).val.length) (inside : position < count.val)
+    (registered : ((readers start).val.map (·.route))[position]? = some route) :
+    ∃ tick, start ≤ tick ∧ checked tick (RuntimeRelay.target route) := by
+  have nonempty : count ≠ 0#usize := by
+    intro same
+    simp [same] at inside
+  obtain ⟨_, queued⟩ := sealed.queued_notice nonempty
+  exact run.checks_retained_reader closedAt (queue.subset queued) ⟨by simp, inside, bound⟩ registered
 
 open rwlog_agenda.queue (Ticketed)
 open alloc.vec (Vec)

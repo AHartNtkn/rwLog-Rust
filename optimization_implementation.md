@@ -104,9 +104,12 @@ Under continued healthy FIFO service, a queued layer build reaches its
 upper-table test in finitely many dispatches. The native closure notice
 reads one route from the sealed producer's captured reader prefix and
 advances to the next route. The same FIFO service proof gives each
-captured reader a finite horizon for its closure check. The public status
-proof uses a complete retained root observation from ordinary closure or
-publication of an exact finite layer.
+captured reader a finite horizon for its closure check. A watch on an
+already sealed table instead admits a direct closure-check ticket. The
+root service proof uses those native receipts at the first sealed
+boundary after registration. The public status proof uses a complete
+retained root observation from ordinary closure or publication of an
+exact finite layer.
 `reference_termination_reaches_copy` obtains the first final depth from
 pinned termination. Under continued native service, the root seals or
 starts Copy by that depth. The final acceptance uses the sealed upper
@@ -196,7 +199,12 @@ callback at the first boundary with drained inputs and zero outstanding
 row work. Activation, owned work retirement, final delivery, or the
 captured seal notice supplies that callback. `finite_producer_seals`
 uses this result by induction over the finite tape's decreasing operand
-addresses under the native queue, reader, and accounting contracts.
+addresses under the native queue, reader, and accounting contracts. The
+activation proof recovers the original ticket from table allocation,
+including when a watch reuses a table whose activation already ran. Its
+dependency ranks use the same producer instruction at activation and at
+watch registration on the append-only tape. The root service proof calls
+this finite producer theorem for both the upper and retained tables.
 
 The native ground-state traversal now proves a strict decrease in the
 weight of its pending frames on each credit that leaves work. The weight

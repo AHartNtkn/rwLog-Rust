@@ -18,8 +18,8 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRelay.SealAt.queued_notice' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.SealAt.queued_notice
 
-/-- info: 'RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.sealed_table_checks_reader
+/-- info: 'RwLogVerified.RuntimeLocalDrain.NoticeRun.seal_checks_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLocalDrain.NoticeRun.seal_checks_reader
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.complete_empty_upper_refutes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.complete_empty_upper_refutes
@@ -50,6 +50,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact
+
+/-- info: 'RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root
 
 /-- info: 'RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy
@@ -435,6 +438,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.activation_within' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.activation_within
 
+/-- info: 'RwLogVerified.RuntimeLayerFinite.ActivationQueue.services_known_demand' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.ActivationQueue.services_known_demand
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.checked_install_within_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.checked_install_within_prefix
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.finite_prefix_probe_absent' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.finite_prefix_probe_absent
+
 /-- info: 'RwLogVerified.RuntimeLayerFinite.installed_readers_within' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.installed_readers_within
 
@@ -632,6 +644,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeRegistry.demand_active_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.demand_active_spec
+
+/-- info: 'RwLogVerified.RuntimeRegistry.new_table_queues_activation' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.new_table_queues_activation
 
 /-- info: 'RwLogVerified.RuntimeRegistry.first_demand_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.first_demand_spec
