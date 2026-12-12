@@ -28,7 +28,7 @@ remaining backend capabilities are tracked below.
 - [x] Share compiled call bodies and compose exact families on a checked
   single join key, including nested compositions with symbolic operands.
 - [x] Run indexed delta joins and deduplicate rows in recursive components and
-  multi-key finite compositions over ground-symbol pairs. Verify finite
+  multi-key finite compositions over pairs of ground DAG handles. Verify finite
   derivations and closure before publishing tables through the family gate.
 - [x] Evaluate compound ground guards using states computed from the checked
   tree automaton on the source DAG. Preserve first-match declarations and
@@ -127,14 +127,17 @@ and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
 `AnswerFamily::contains` takes a ground term arena and a fuel budget.
-It handles composite nodes and binary search over finite tables. The gate
+It handles composite nodes, reuses the checked index to resolve ground terms,
+and searches finite tables by canonical handle. The gate
 retains the checked sort automaton and evaluates each ground source DAG node
 once. A false compound ground guard can certify an empty span with variable
-endpoints. Ground-symbol endpoints with accepted guards supply singleton pairs.
+endpoints. Ground DAG endpoints with accepted guards supply singleton pairs.
+`AnswerFamily::ground_pair` returns source handles for singletons and tables.
+`AnswerFamily::source_node` reads their nodes from the checked source DAG.
 When a conjunction or composition has a checked empty operand, the circuit
 uses that operand as the certificate for an empty result. The optimizer can
 skip the sibling demand.
-For recursive ground-symbol demands and finite joins with multiple separator
+For recursive ground-term demands and finite joins with multiple separator
 keys, the native table scheduler processes new facts against consumer indexes
 and shares rows across demanded components. Both native tables and certificate
 entries scale with the number of reached demands. The native producer exports

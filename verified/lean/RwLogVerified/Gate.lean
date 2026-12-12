@@ -523,13 +523,14 @@ theorem start_ground_keys {Reader : Type}
     (input.term_order.val.map UScalar.val).Perm (List.range input.terms.val.length) ∧
       (input.term_order.val.filterMap (fun id => input.terms.val[id.val]?)).Pairwise SourceIndex.Before ∧
       ∃ key : Nat → RwLog.GTerm, Function.Injective key ∧
-        ∀ i, input.term_ground.val[i]? = some true ↔ SourceIndex.GroundAt input.terms.val spell i (key i) := by
+        (∀ i, input.term_ground.val[i]? = some true ↔ SourceIndex.GroundAt input.terms.val spell i (key i)) ∧
+        ∀ i term, SourceIndex.GroundAt input.terms.val spell i term → key i = term := by
   obtain ⟨_, _, _, _, _, _, ordered, grounded⟩ := start_source bytesAt run
   obtain ⟨permutation, unique, sorted⟩ := SourceIndex.check_order_exact ordered
   have ground := SourceIndex.check_ground_exact grounded
   simp only [Runtime.Term.deref_list] at permutation unique sorted ground
   obtain ⟨key, injective, reads⟩ := SourceIndex.ground_total_key unique distinct
-  refine ⟨permutation, sorted, key, injective, ?_⟩
+  refine ⟨permutation, sorted, key, injective, ?_, reads⟩
   intro i
   constructor
   · intro bit

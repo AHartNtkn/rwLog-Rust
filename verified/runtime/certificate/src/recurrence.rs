@@ -2,6 +2,7 @@
 
 use crate::machine::Input;
 use crate::source::{Instruction, TermRecord, Window, APPLICATION, SYMBOL, VARIABLE};
+use crate::source_index;
 use rwlog_term::Node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,15 +103,28 @@ fn node_at(nodes: &[Node], term: usize) -> Option<Node> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Arena<'a> {
+    External(&'a [Node]),
+    Source(&'a [TermRecord]),
+}
+
+fn arena_node_at(arena: Arena<'_>, term: usize) -> Option<Node> {
+    match arena {
+        Arena::External(nodes) => node_at(nodes, term),
+        Arena::Source(terms) => source_index::node_at(terms, term),
+    }
+}
+
 pub(crate) fn contains_right(
-    nodes: &[Node],
+    arena: Arena<'_>,
     mut term: usize,
     claim: RecurrenceClaim,
     mut budget: usize,
 ) -> Membership {
     while budget > 0 {
         budget -= 1;
-        match node_at(nodes, term) {
+        match arena_node_at(arena, term) {
             Some(Node::Sym(symbol)) => {
                 return if symbol == claim.zero {
                     Membership::Member
@@ -124,7 +138,7 @@ pub(crate) fn contains_right(
                     return Membership::Limit;
                 }
                 budget -= 1;
-                match node_at(nodes, function) {
+                match arena_node_at(arena, function) {
                     Some(Node::Sym(symbol)) if symbol == claim.successor => term = argument,
                     Some(_) => return Membership::Outside,
                     None => return Membership::Malformed,
@@ -151,7 +165,7 @@ pub fn contains(
     }
     match node_at(nodes, left) {
         Some(Node::Sym(symbol)) if symbol == claim.zero => {
-            contains_right(nodes, right, claim, budget - 1)
+            contains_right(Arena::External(nodes), right, claim, budget - 1)
         }
         Some(_) => Membership::Outside,
         None => Membership::Malformed,

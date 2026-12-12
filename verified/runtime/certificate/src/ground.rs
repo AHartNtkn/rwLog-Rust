@@ -215,8 +215,11 @@ pub fn seed(scope: Scope<'_>, demand: usize) -> Seed {
         return Seed::Unsupported;
     };
     match guards_hold(scope, guards) {
-        Some(true) => match (symbol(scope.input, left), symbol(scope.input, right)) {
-            (Some(a), Some(b)) => Seed::Pair(a, b),
+        Some(true) => match (
+            scope.input.term_ground.get(left),
+            scope.input.term_ground.get(right),
+        ) {
+            (Some(&true), Some(&true)) => Seed::Pair(left, right),
             _ => Seed::Unsupported,
         },
         Some(false) => Seed::Empty,

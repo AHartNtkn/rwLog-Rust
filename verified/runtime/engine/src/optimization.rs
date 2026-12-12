@@ -210,8 +210,8 @@ impl Optimizer {
                         }
                     },
                     Instruction::Call { definition } => {
-                        if let Some(claim) = recurrence(input, definition) {
-                            FamilyNode::Recurrence(claim)
+                        if let Some((claim, zero_term)) = recurrence(input, definition) {
+                            FamilyNode::Recurrence(claim, zero_term)
                         } else {
                             self.schedule(
                                 scope,
@@ -311,7 +311,7 @@ fn symbol(input: &Input, handle: usize) -> Option<usize> {
     }
 }
 
-fn recurrence(input: &Input, definition: usize) -> Option<RecurrenceClaim> {
+fn recurrence(input: &Input, definition: usize) -> Option<(RecurrenceClaim, usize)> {
     let Instruction::Or {
         left: seed,
         right: step,
@@ -319,7 +319,10 @@ fn recurrence(input: &Input, definition: usize) -> Option<RecurrenceClaim> {
     else {
         return None;
     };
-    let Instruction::Span { left: seed, .. } = *input.instructions.get(seed)? else {
+    let Instruction::Span {
+        left: zero_term, ..
+    } = *input.instructions.get(seed)?
+    else {
         return None;
     };
     let Instruction::Seq { right: edge, .. } = *input.instructions.get(step)? else {
@@ -328,10 +331,10 @@ fn recurrence(input: &Input, definition: usize) -> Option<RecurrenceClaim> {
     let Instruction::Span { right: edge, .. } = *input.instructions.get(edge)? else {
         return None;
     };
-    let zero = symbol(input, seed)?;
+    let zero = symbol(input, zero_term)?;
     let (APPLICATION, constructor, _) = *input.terms.get(edge)? else {
         return None;
     };
     let successor = symbol(input, constructor)?;
-    Some(RecurrenceClaim { zero, successor })
+    Some((RecurrenceClaim { zero, successor }, zero_term))
 }

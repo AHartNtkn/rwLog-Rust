@@ -55,7 +55,8 @@ fn main() {
                     println!("{} -> {}", numeral(&query, *left), numeral(&query, *right));
                 }
                 rwlog::Answer::Family(root) => {
-                    let Some(FamilyNode::Recurrence(summary)) = query.answers().node(root) else {
+                    let Some(FamilyNode::Recurrence(summary, _)) = query.answers().node(root)
+                    else {
                         panic!("expected the counting recurrence");
                     };
                     let zero = query.symbol(summary.zero).expect("zero symbol");

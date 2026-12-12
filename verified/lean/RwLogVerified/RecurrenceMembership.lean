@@ -1,4 +1,5 @@
 import RwLogVerified.DirectTerm.Views
+import RwLogVerified.SourceIndex
 import RwLog.Optimized.Recurrence
 
 /-! The exact unary family and its finite native membership traversal. -/
@@ -7,6 +8,7 @@ namespace RwLogVerified.RecurrenceMembership
 
 open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate rwlog_certificate.rwlog_term
 open Runtime.Term (Node View TermAt HeadAt slice_get_list)
+open SourceCertificate (TermRecord)
 
 abbrev power {W : Type} (zero successor : Sym) (exponent : Nat) : Term W :=
   RwLog.Optimized.Recurrence.tower successor exponent (.sym zero)
@@ -26,6 +28,59 @@ private theorem node_at_app (nodes : Slice Node) (term function argument : Usize
     (precedesF : function.val < term.val) (precedesA : argument.val < term.val) :
     recurrence.node_at nodes term = .ok (some (.App function argument)) := by
   simp [recurrence.node_at, slice_get_list, bind_ok, read, Nat.not_le_of_lt precedesF, Nat.not_le_of_lt precedesA]
+
+private inductive Decoded (arena : recurrence.Arena) (spell : Nat → Sym) : Usize → Pat → Prop where
+  | var {term raw : Usize} {slot : Nat}
+      (read : recurrence.arena_node_at arena term = .ok (some (.Var raw))) :
+      Decoded arena spell term (.var slot)
+  | sym {term code : Usize}
+      (read : recurrence.arena_node_at arena term = .ok (some (.Sym code))) :
+      Decoded arena spell term (.sym (spell code.val))
+  | app {term function argument : Usize} {f a : Pat}
+      (read : recurrence.arena_node_at arena term = .ok (some (.App function argument)))
+      (earlier : argument.val < term.val) (head : Decoded arena spell function f)
+      (tail : Decoded arena spell argument a) : Decoded arena spell term (.app f a)
+
+private theorem external_decoded {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
+    {view : View} {pattern : Pat} (decoded : TermAt nodes spell width view pattern) :
+    Decoded (.External nodes) spell view.term pattern := by
+  induction decoded with
+  | @var v slot atVar =>
+    obtain ⟨raw, read, _, _⟩ := atVar
+    exact .var (by simpa only [recurrence.arena_node_at] using node_at_var nodes v.term raw read)
+  | @sym v code read =>
+    exact .sym (by simpa only [recurrence.arena_node_at] using node_at_sym nodes v.term code read)
+  | @app v f a _ _ atApp _ _ head tail =>
+    obtain ⟨read, _, _, beforeF, beforeA⟩ := atApp
+    exact .app (node_at_app nodes v.term f.term a.term read beforeF beforeA) beforeA head tail
+
+theorem source_node_sym {records : Slice TermRecord} {id code : Usize}
+    (read : records.val[id.val]? = some (1#u8, code, 0#usize)) :
+    source_index.node_at records id = .ok (some (.Sym code)) := by
+  unfold source_index.node_at
+  rw [slice_get_list, bind_ok, read]
+  rfl
+
+theorem source_node_app {records : Slice TermRecord} {id left right : Usize}
+    (read : records.val[id.val]? = some (2#u8, left, right))
+    (earlierLeft : left.val < id.val) (earlierRight : right.val < id.val) :
+    source_index.node_at records id = .ok (some (.App left right)) := by
+  unfold source_index.node_at
+  rw [slice_get_list, bind_ok, read]
+  change (if left < id then if right < id then ok (some (view.Node.App left right))
+    else ok none else ok none) = _
+  rw [ite_eq_left ((UScalar.lt_equiv _ _).mpr earlierLeft), ite_eq_left ((UScalar.lt_equiv _ _).mpr earlierRight)]
+
+private theorem source_decoded {records : Slice TermRecord} {spell : Nat → Sym}
+    {position : Nat} {value : GTerm} (decoded : SourceIndex.GroundAt records.val spell position value)
+    (id : Usize) (atId : id.val = position) :
+    Decoded (.Source records) spell id (value.rename (Empty.elim : Empty → Nat)) := by
+  induction decoded generalizing id with
+  | @sym index code read =>
+    exact .sym (source_node_sym (atId.symm ▸ read))
+  | @app index left right a b read earlierLeft earlierRight _ _ head tail =>
+    exact .app (source_node_app (atId.symm ▸ read) (atId.symm ▸ earlierLeft) (atId.symm ▸ earlierRight))
+      (atId.symm ▸ earlierRight) (head left rfl) (tail right rfl)
 
 private def RightAt (zero successor : Sym) (pattern : Pat) (term budget : Nat) :
     recurrence.Membership → Prop
@@ -81,32 +136,31 @@ private theorem right_one_budget {zero successor : Sym} {f a : Pat} {term budget
   | zero => cases agrees
   | succ n => omega
 
-private theorem right_spec {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
-    {v : View} {p : Pat} (decoded : TermAt nodes spell width v p)
+private theorem right_spec {arena : recurrence.Arena} {spell : Nat → Sym}
+    {term : Usize} {p : Pat} (decoded : Decoded arena spell term p)
     (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
-    recurrence.contains_right nodes v.term claim budget ⦃ outcome =>
-      RightAt (spell claim.zero.val) (spell claim.successor.val) p v.term.val budget.val outcome ⦄ := by
+    recurrence.contains_right arena term claim budget ⦃ outcome =>
+      RightAt (spell claim.zero.val) (spell claim.successor.val) p term.val budget.val outcome ⦄ := by
   induction decoded generalizing budget with
-  | @var v slot atVar =>
-    obtain ⟨raw, read, _, _⟩ := atVar
+  | @var term raw slot read =>
     unfold recurrence.contains_right recurrence.contains_right_loop
     rw [loop.eq_1]
     simp only [recurrence.contains_right_loop.body]
     split
     · step with Usize.sub_spec (x := budget) (y := 1#usize) (by scalar_tac)
-      simp only [node_at_var nodes v.term raw read, bind_ok, WP.spec_ok]
+      simp only [read, bind_ok, WP.spec_ok]
       intro n agrees
       cases n <;> cases agrees
     · simp only [bind_ok, WP.spec_ok]
-      exact right_no_budget _ _ _ v.term.val budget.val (by scalar_tac)
-  | @sym v code root =>
+      exact right_no_budget _ _ _ term.val budget.val (by scalar_tac)
+  | @sym term code read =>
     unfold recurrence.contains_right recurrence.contains_right_loop
     rw [loop.eq_1]
     simp only [recurrence.contains_right_loop.body]
     split
     · rename_i someBudget
       step with Usize.sub_spec (x := budget) (y := 1#usize) (by scalar_tac)
-      simp only [node_at_sym nodes v.term code root, bind_ok]
+      simp only [read, bind_ok]
       split
       · rename_i same
         simp only [bind_ok, WP.spec_ok]
@@ -118,26 +172,24 @@ private theorem right_spec {nodes : Slice Node} {spell : Nat → Sym} {width : N
         | zero => exact other (UScalar.eq_of_val_eq (distinct (Term.sym.inj agrees)))
         | succ n => cases agrees
     · simp only [bind_ok, WP.spec_ok]
-      exact right_no_budget _ _ _ v.term.val budget.val (by scalar_tac)
-  | @app v f a fp ap root first _ _ ih =>
-    obtain ⟨read, _, _, beforeF, beforeA⟩ := root
+      exact right_no_budget _ _ _ term.val budget.val (by scalar_tac)
+  | @app term function argument f a read beforeA first _ _ ih =>
     unfold recurrence.contains_right recurrence.contains_right_loop
     rw [loop.eq_1]
     simp only [recurrence.contains_right_loop.body]
     split
     · step with Usize.sub_spec (x := budget) (y := 1#usize) (by scalar_tac) as ⟨remaining, tick⟩
-      simp only [node_at_app nodes v.term f.term a.term read beforeF beforeA, bind_ok]
+      simp only [read, bind_ok]
       split
       · simp only [bind_ok, WP.spec_ok]
-        exact right_one_budget (term := v.term.val) (budget := budget.val) (by omega) (by scalar_tac)
+        exact right_one_budget (term := term.val) (budget := budget.val) (by omega) (by scalar_tac)
       · step with Usize.sub_spec (x := remaining) (y := 1#usize) (by scalar_tac) as ⟨rest, tick'⟩
         cases first with
-        | @var _ slot root =>
-          obtain ⟨raw, atNode, _, _⟩ := root
-          simp only [node_at_var nodes f.term raw atNode, bind_ok, WP.spec_ok]
+        | var atNode =>
+          simp only [atNode, bind_ok, WP.spec_ok]
           exact right_app_wrong (by intro same; cases same)
-        | @sym _ code root =>
-          simp only [node_at_sym nodes f.term code root, bind_ok]
+        | @sym _ code atNode =>
+          simp only [atNode, bind_ok]
           split
           · rename_i same
             subst code
@@ -147,12 +199,11 @@ private theorem right_spec {nodes : Slice Node} {spell : Nat → Sym} {width : N
             simp only [bind_ok, WP.spec_ok]
             exact right_app_wrong
               (fun equal => different (UScalar.eq_of_val_eq (distinct (Term.sym.inj equal))))
-        | @app _ lf la left right root _ _ =>
-          obtain ⟨atNode, _, _, lfPrecedes, laPrecedes⟩ := root
-          simp only [node_at_app nodes f.term lf.term la.term atNode lfPrecedes laPrecedes, bind_ok, WP.spec_ok]
+        | app atNode _ _ _ =>
+          simp only [atNode, bind_ok, WP.spec_ok]
           exact right_app_wrong (by intro same; cases same)
     · simp only [bind_ok, WP.spec_ok]
-      exact right_no_budget _ _ _ v.term.val budget.val (by scalar_tac)
+      exact right_no_budget _ _ _ term.val budget.val (by scalar_tac)
 
 /-- Exact positive and negative decisions over decoded handles. Running out
 of credits stays distinct from a negative answer. With sufficient
@@ -211,7 +262,7 @@ theorem contains_spec {nodes : Slice Node} {spell : Nat → Sym} {width : Nat}
       · rename_i same
         subst symbol
         step with Usize.sub_spec (x := budget) (y := 1#usize) (by scalar_tac) as ⟨remaining, spend⟩
-        exact WP.spec_mono (right_spec rightAt distinct claim remaining)
+        exact WP.spec_mono (right_spec (external_decoded rightAt) distinct claim remaining)
           (fun _ tail => ContainsAt.from_right tail (by scalar_tac))
       · rename_i other
         exact (WP.spec_ok _).mpr (left_wrong
@@ -325,17 +376,13 @@ theorem contains_ground {nodes : Slice Node} {spell : Nat → Sym} {left right :
   refine and_congr_right (fun _ => exists_congr fun n => ?_)
   rw [← power_ground_pattern, ground_pattern_eq]
 
-theorem contains_right_ground {nodes : Slice Node} {spell : Nat → Sym} {right : Usize} {term : GTerm}
-    (atTerm : TermAt nodes spell 0 ⟨right, 0#usize⟩ (term.rename (Empty.elim : Empty → Nat)))
-    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
-    recurrence.contains_right nodes right claim budget ⦃ outcome =>
-      (outcome = .Member ∨ outcome = .Outside) →
-      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ⦄ := by
-  apply WP.spec_mono (right_spec atTerm distinct claim budget)
-  intro answer exactAt decided
+private theorem right_at_ground {zero successor : Sym} {term : GTerm} {handle budget : Nat}
+    {answer : recurrence.Membership}
+    (exactAt : RightAt zero successor (term.rename (Empty.elim : Empty → Nat)) handle budget answer)
+    (decided : answer = .Member ∨ answer = .Outside) :
+    answer = .Member ↔ ∃ n, term = power zero successor n := by
   have equalAt (n : Nat) : term.rename (Empty.elim : Empty → Nat) = power
-      (spell claim.zero.val) (spell claim.successor.val) n ↔
-      term = power (spell claim.zero.val) (spell claim.successor.val) n := by
+      zero successor n ↔ term = power zero successor n := by
     rw [← power_ground_pattern, ground_pattern_eq]
   cases answer with
   | Member =>
@@ -348,5 +395,65 @@ theorem contains_right_ground {nodes : Slice Node} {spell : Nat → Sym} {right 
     · rintro ⟨n, atPower⟩
       exact (exactAt n ((equalAt n).mpr atPower)).elim
   | Malformed | Limit => simp at decided
+
+private theorem right_ground {arena : recurrence.Arena} {spell : Nat → Sym} {right : Usize} {term : GTerm}
+    (atTerm : Decoded arena spell right (term.rename (Empty.elim : Empty → Nat)))
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
+    recurrence.contains_right arena right claim budget ⦃ outcome =>
+      (outcome = .Member ∨ outcome = .Outside) →
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ⦄ :=
+  WP.spec_mono (right_spec atTerm distinct claim budget) (fun _ => right_at_ground)
+
+private theorem right_ground_decides {arena : recurrence.Arena} {spell : Nat → Sym} {right : Usize} {term : GTerm}
+    (atTerm : Decoded arena spell right (term.rename (Empty.elim : Empty → Nat)))
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize)
+    (enough : 2 * right.val + 1 ≤ budget.val) :
+    recurrence.contains_right arena right claim budget ⦃ outcome =>
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ∧
+      (outcome = .Member ∨ outcome = .Outside) ⦄ := by
+  apply WP.spec_mono (right_spec atTerm distinct claim budget)
+  intro answer exactAt
+  have decided : answer = .Member ∨ answer = .Outside := by
+    cases answer with
+    | Member => exact .inl rfl
+    | Outside => exact .inr rfl
+    | Malformed => exact exactAt.elim
+    | Limit => have bounded := exactAt.1; omega
+  exact ⟨right_at_ground exactAt decided, decided⟩
+
+theorem contains_right_ground {nodes : Slice Node} {spell : Nat → Sym} {right : Usize} {term : GTerm}
+    (atTerm : TermAt nodes spell 0 ⟨right, 0#usize⟩ (term.rename (Empty.elim : Empty → Nat)))
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
+    recurrence.contains_right (.External nodes) right claim budget ⦃ outcome =>
+      (outcome = .Member ∨ outcome = .Outside) →
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ⦄ :=
+  right_ground (external_decoded atTerm) distinct claim budget
+
+theorem contains_right_decides_ground {nodes : Slice Node} {spell : Nat → Sym} {right : Usize} {term : GTerm}
+    (atTerm : TermAt nodes spell 0 ⟨right, 0#usize⟩ (term.rename (Empty.elim : Empty → Nat)))
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize)
+    (enough : 2 * right.val + 1 ≤ budget.val) :
+    recurrence.contains_right (.External nodes) right claim budget ⦃ outcome =>
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ∧
+      (outcome = .Member ∨ outcome = .Outside) ⦄ :=
+  right_ground_decides (external_decoded atTerm) distinct claim budget enough
+
+theorem contains_right_source_ground {records : Slice TermRecord} {spell : Nat → Sym}
+    {right : Usize} {term : GTerm} (atTerm : SourceIndex.GroundAt records.val spell right.val term)
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
+    recurrence.contains_right (.Source records) right claim budget ⦃ outcome =>
+      (outcome = .Member ∨ outcome = .Outside) →
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ⦄ :=
+  right_ground (source_decoded atTerm right rfl) distinct claim budget
+
+/-- With enough credits, the same walker decides membership for a checked source key. -/
+theorem contains_right_source_decides {records : Slice TermRecord} {spell : Nat → Sym}
+    {right : Usize} {term : GTerm} (atTerm : SourceIndex.GroundAt records.val spell right.val term)
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize)
+    (enough : 2 * right.val + 1 ≤ budget.val) :
+    recurrence.contains_right (.Source records) right claim budget ⦃ outcome =>
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ∧
+      (outcome = .Member ∨ outcome = .Outside) ⦄ :=
+  right_ground_decides (source_decoded atTerm right rfl) distinct claim budget enough
 
 end RwLogVerified.RecurrenceMembership

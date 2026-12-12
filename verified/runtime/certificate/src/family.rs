@@ -21,7 +21,7 @@ pub enum FamilyNode {
         left: usize,
         right: usize,
     },
-    Recurrence(RecurrenceClaim),
+    Recurrence(RecurrenceClaim, usize),
     Table(usize),
     Union(FamilyId, FamilyId),
     Meet(FamilyId, FamilyId),
@@ -95,8 +95,8 @@ pub fn column_keys(entries: &[ClaimEntry], node: FamilyNode) -> Option<ColumnKey
             left: Some(left),
             right: Some(right),
         }),
-        FamilyNode::Recurrence(claim) => Some(ColumnKeys {
-            left: Some(claim.zero),
+        FamilyNode::Recurrence(_, zero_term) => Some(ColumnKeys {
+            left: Some(zero_term),
             right: None,
         }),
         FamilyNode::Union(left, right) => {
@@ -193,7 +193,12 @@ fn source_valid(scope: Scope<'_>, claim: &FamilyClaim, index: usize, entry: Clai
             Some(child) => empty_operand(claim, index, instruction, child),
             None => matches!(ground::seed(scope, entry.instruction), Seed::Empty),
         },
-        (FamilyNode::Recurrence(claim), _) => recurrence::check(input, entry.instruction, claim),
+        (FamilyNode::Recurrence(claim, zero_term), _) => match ground::symbol(input, zero_term) {
+            Some(symbol) if symbol == claim.zero => {
+                recurrence::check(input, entry.instruction, claim)
+            }
+            _ => false,
+        },
         (FamilyNode::Pair { left, right }, _) => match ground::seed(scope, entry.instruction) {
             Seed::Pair(a, b) => left == a && right == b,
             _ => false,

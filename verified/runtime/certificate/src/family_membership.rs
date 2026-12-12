@@ -1,7 +1,10 @@
 //! Ground membership for the checked family circuit.
 
 use crate::family::{FamilyClaim, FamilyId, FamilyNode};
-use crate::recurrence::{self, Membership, RecurrenceClaim};
+use crate::machine::Input;
+use crate::recurrence::{self, Arena, Membership, RecurrenceClaim};
+use crate::source::{APPLICATION, SYMBOL};
+use crate::source_index;
 use crate::table;
 use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
 use rwlog_term::{read, Head, Node, View};
@@ -25,9 +28,13 @@ struct Branch {
     decisive: bool,
 }
 
-fn atom(nodes: &[Node], port: Port) -> Option<Option<usize>> {
+fn atom(input: &Input, nodes: &[Node], port: Port) -> Option<Option<usize>> {
     match port {
-        Port::Key(code) => Some(Some(code)),
+        Port::Key(key) => match source_index::node_at(&input.terms, key) {
+            Some(Node::Sym(code)) => Some(Some(code)),
+            Some(Node::App(..)) => Some(None),
+            _ => None,
+        },
         Port::Term(term) => match read(nodes, View { term, offset: 0 }, 0) {
             Ok(Head::Sym(code)) => Some(Some(code)),
             Ok(Head::App(..)) => Some(None),
@@ -66,6 +73,7 @@ fn decided(result: Membership) -> Option<bool> {
 }
 
 fn recurrence_member(
+    input: &Input,
     nodes: &[Node],
     demand: Demand,
     summary: RecurrenceClaim,
@@ -77,33 +85,120 @@ fn recurrence_member(
         };
         return decided(recurrence::contains(nodes, left, right, summary, budget));
     }
-    let Some(left) = atom(nodes, demand.left) else {
+    let Some(left) = atom(input, nodes, demand.left) else {
         return None;
     };
     if !atoms_equal(left, summary.zero) {
         return Some(false);
     }
+    let term = match demand.right {
+        Port::Key(key) => key,
+        Port::Term(term) => term,
+    };
+    let Some(budget) = reserve(fuel, term, 1) else {
+        return None;
+    };
     match demand.right {
-        Port::Key(code) => Some(code == summary.zero),
-        Port::Term(term) => {
-            let Some(budget) = reserve(fuel, term, 1) else {
-                return None;
-            };
-            decided(recurrence::contains_right(nodes, term, summary, budget))
+        Port::Key(_) => decided(recurrence::contains_right(
+            Arena::Source(&input.terms),
+            term,
+            summary,
+            budget,
+        )),
+        Port::Term(_) => decided(recurrence::contains_right(
+            Arena::External(nodes),
+            term,
+            summary,
+            budget,
+        )),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Resolution {
+    Invalid,
+    Absent,
+    Interned(usize),
+}
+
+fn resolve(
+    input: &Input,
+    cache: &[Resolution],
+    node: Node,
+    fuel: &mut usize,
+) -> Option<Resolution> {
+    let descriptor = match node {
+        Node::Sym(symbol) => (SYMBOL, symbol, 0),
+        Node::Var(_) => return Some(Resolution::Invalid),
+        Node::App(left, right) => match (cache.get(left), cache.get(right)) {
+            (Some(&Resolution::Interned(a)), Some(&Resolution::Interned(b))) => (APPLICATION, a, b),
+            (None | Some(Resolution::Invalid), _) | (_, None | Some(Resolution::Invalid)) => {
+                return Some(Resolution::Invalid);
+            }
+            _ => return Some(Resolution::Absent),
+        },
+    };
+    match source_index::find(&input.terms, &input.term_order, descriptor, fuel) {
+        Some(Some(key)) => Some(Resolution::Interned(key)),
+        Some(None) => Some(Resolution::Absent),
+        None => None,
+    }
+}
+
+fn resolve_prefix(
+    input: &Input,
+    nodes: &[Node],
+    term: usize,
+    cache: &mut Vec<Resolution>,
+    fuel: &mut usize,
+) -> bool {
+    while cache.len() <= term {
+        if *fuel == 0 {
+            return false;
         }
+        *fuel -= 1;
+        let Some(resolved) = resolve(input, cache, nodes[cache.len()], fuel) else {
+            return false;
+        };
+        cache.push(resolved);
+    }
+    true
+}
+
+fn ground_key(
+    input: &Input,
+    nodes: &[Node],
+    port: Port,
+    cache: &mut Vec<Resolution>,
+    fuel: &mut usize,
+) -> Option<Option<usize>> {
+    let term = match port {
+        Port::Key(key) => return Some(Some(key)),
+        Port::Term(term) => term,
+    };
+    if term >= nodes.len() || !resolve_prefix(input, nodes, term, cache, fuel) {
+        return None;
+    }
+    match cache[term] {
+        Resolution::Invalid => None,
+        Resolution::Absent => Some(None),
+        Resolution::Interned(key) => Some(Some(key)),
     }
 }
 
 fn ground_table(
+    input: &Input,
     claim: &FamilyClaim,
     nodes: &[Node],
     demand: Demand,
     address: usize,
+    cache: &mut Vec<Resolution>,
+    fuel: &mut usize,
 ) -> Option<bool> {
-    let Some(left) = atom(nodes, demand.left) else {
+    let Some(left) = ground_key(input, nodes, demand.left, cache, fuel) else {
         return None;
     };
-    let Some(right) = atom(nodes, demand.right) else {
+    let Some(right) = ground_key(input, nodes, demand.right, cache, fuel) else {
         return None;
     };
     let (Some(left), Some(right)) = (left, right) else {
@@ -136,7 +231,14 @@ enum Step {
     Value(bool),
 }
 
-fn step(claim: &FamilyClaim, nodes: &[Node], demand: Demand, fuel: &mut usize) -> Option<Step> {
+fn step(
+    input: &Input,
+    claim: &FamilyClaim,
+    nodes: &[Node],
+    demand: Demand,
+    cache: &mut Vec<Resolution>,
+    fuel: &mut usize,
+) -> Option<Step> {
     let Some(entry) = claim.entries.get(demand.family.0) else {
         return None;
     };
@@ -146,22 +248,23 @@ fn step(claim: &FamilyClaim, nodes: &[Node], demand: Demand, fuel: &mut usize) -
     let next = match node {
         FamilyNode::Empty => Step::Value(false),
         FamilyNode::Pair { left: a, right: b } => {
-            let Some(found_left) = atom(nodes, left) else {
+            let Some(found_left) = ground_key(input, nodes, left, cache, fuel) else {
                 return None;
             };
-            let Some(found_right) = atom(nodes, right) else {
+            let Some(found_right) = ground_key(input, nodes, right, cache, fuel) else {
                 return None;
             };
             Step::Value(atoms_equal(found_left, a) && atoms_equal(found_right, b))
         }
         FamilyNode::Table(address) => {
-            let Some(value) = ground_table(claim, nodes, demand, address) else {
+            let Some(value) = ground_table(input, claim, nodes, demand, address, cache, fuel)
+            else {
                 return None;
             };
             Step::Value(value)
         }
-        FamilyNode::Recurrence(summary) => {
-            let Some(value) = recurrence_member(nodes, demand, summary, fuel) else {
+        FamilyNode::Recurrence(summary, _) => {
+            let Some(value) = recurrence_member(input, nodes, demand, summary, fuel) else {
                 return None;
             };
             Step::Value(value)
@@ -214,6 +317,7 @@ fn follow(stack: &mut Stack<Branch>, value: bool) -> Option<Demand> {
 }
 
 pub(crate) fn contains(
+    input: &Input,
     claim: &FamilyClaim,
     nodes: &[Node],
     root: FamilyId,
@@ -230,12 +334,13 @@ pub(crate) fn contains(
         slots: Vec::new(),
         used: 0,
     };
+    let mut cache = Vec::new();
     loop {
         let Some(remaining) = fuel.checked_sub(1) else {
             return None;
         };
         fuel = remaining;
-        let Some(state) = step(claim, nodes, next, &mut fuel) else {
+        let Some(state) = step(input, claim, nodes, next, &mut cache, &mut fuel) else {
             return None;
         };
         match state {

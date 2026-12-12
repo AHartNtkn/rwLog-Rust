@@ -1,21 +1,26 @@
 import RwLogVerified.RecurrenceCertificate
 import RwLogVerified.TableScan
+import RwLogVerified.SourceIndex
 
 /-! Exact interpretation of the ground guard decisions used by family and table certificates. -/
 
 namespace RwLogVerified.GroundCertificate
 
 open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
-open SourceCertificate (RawTerm RawSpan RawExpr ExprAt TermAt returnedBind sourceRel sourceSpan rawPattern)
+open SourceCertificate (RawTerm RawSpan RawExpr TermRecord ExprAt TermAt returnedBind sourceRel sourceSpan rawPattern)
 open TableScan (read_vec row_read)
 
 structure ScopeAt (tape : source.SourceTape) (scope : ground.Scope)
-    (spell : Nat → Sym) (S : Sorts) : Prop where
+    (spell : Nat → Sym) (key : Nat → GTerm) (S : Sorts) : Prop where
   expressions : tape.expressions.val = scope.input.instructions.val
   terms : tape.terms.val = scope.input.terms.val
   guards : tape.guards.val = scope.input.guards.val
   spells : ∀ id : Usize, ∀ label, tape.symbols.val[id.val]? = some label → spell id.val = label
   distinct : Function.Injective spell
+  key_injective : Function.Injective key
+  keys : ∀ i, scope.input.term_ground.val[i]? = some true ↔
+    SourceIndex.GroundAt scope.input.terms.val spell i (key i)
+  key_at : ∀ i term, SourceIndex.GroundAt scope.input.terms.val spell i term → key i = term
   member : ∀ {sortId argument : Usize} {label : String} {term : RawTerm} {answer : Bool},
     tape.symbols.val[sortId.val]? = some label → TermAt tape.symbols tape.terms argument term →
     ground.member scope.automaton sortId argument = .ok (some answer) →
@@ -39,8 +44,32 @@ private theorem symbol_read {input : machine.Input} {position id : Usize}
     by_cases tagAt : tag = 1#u8 <;> by_cases empty : rest = 0#usize <;>
       simp_all [source.SYMBOL]
 
+theorem ground_pattern {symbols : Slice String} {records : Slice TermRecord} {spell : Nat → Sym}
+    (spells : ∀ (id : Usize) label, symbols.val[id.val]? = some label → spell id.val = label)
+    {position : Usize} {raw : RawTerm} {term : GTerm}
+    (typed : TermAt symbols records position raw)
+    (ground : SourceIndex.GroundAt records.val spell position.val term) (σ : Nat → GTerm) :
+    (rawPattern raw).bind σ = term := by
+  induction typed generalizing term with
+  | var read =>
+    cases ground with
+    | sym other | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+  | sym read named =>
+    cases ground with
+    | sym other =>
+      cases Option.some.inj (read.symm.trans other)
+      simp only [rawPattern, Term.bind, spells _ _ named]
+    | app other _ _ _ _ => cases Option.some.inj (read.symm.trans other)
+  | app read _ _ _ _ ihLeft ihRight =>
+    cases ground with
+    | sym other => cases Option.some.inj (read.symm.trans other)
+    | app other _ _ left right =>
+      cases Option.some.inj (read.symm.trans other)
+      simp only [rawPattern, Term.bind, ihLeft left, ihRight right]
+
 private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
-    {S : Sorts} (sourceAt : ScopeAt tape scope spell S) {position : Usize} {term : RawTerm}
+    {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
+    {position : Usize} {term : RawTerm}
     (typed : TermAt tape.symbols tape.terms position term) {out : Bool}
     (run : ground.guard scope position = .ok (some out)) (σ : Nat → GTerm) :
     out = true ↔ (rawPattern term).bind σ ∈ S.interp := by
@@ -71,7 +100,7 @@ private theorem guard_correct {tape : source.SourceTape} {scope : ground.Scope} 
     · simp at run
 
 private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
-    {S : Sorts} (sourceAt : ScopeAt tape scope spell S) {span : RawSpan}
+    {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S) {span : RawSpan}
     {left right : Usize} {window : source.Window}
     (typed : SourceCertificate.SpanAt tape span left right window)
     {out : Bool} (run : ground.guards_hold scope window = .ok (some out)) (σ : Nat → GTerm) :
@@ -182,13 +211,14 @@ private theorem guards_correct {tape : source.SourceTape} {scope : ground.Scope}
     exact hold (rawPattern c) (List.mem_map.mpr ⟨c, List.mem_of_getElem? read, rfl⟩)
 
 private theorem seed_receipt {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
-    {S : Sorts} (sourceAt : ScopeAt tape scope spell S) {position : Usize} {expr : RawExpr}
+    {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
+    {position : Usize} {expr : RawExpr}
     (typed : ExprAt tape position expr) {seed : ground.Seed}
     (checked : ground.seed scope position = .ok seed) (supported : seed ≠ .Unsupported) :
     ∃ span left right window out, expr = .Span span ∧ SourceCertificate.SpanAt tape span left right window ∧
       ground.guards_hold scope window = .ok (some out) ∧
-      (if out then ∃ a b, seed = .Pair a b ∧ ground.symbol scope.input left = .ok (some a) ∧
-        ground.symbol scope.input right = .ok (some b) else seed = .Empty) := by
+      (if out then seed = .Pair left right ∧ scope.input.term_ground.val[left.val]? = some true ∧
+        scope.input.term_ground.val[right.val]? = some true else seed = .Empty) := by
   simp only [ground.seed, read_vec, bind_ok, ← sourceAt.expressions] at checked
   cases typed with
   | @span _ span left right window record shape =>
@@ -201,18 +231,48 @@ private theorem seed_receipt {tape : source.SourceTape} {scope : ground.Scope} {
       cases out with
       | false => exact (Result.ok_injective more).symm
       | true =>
-        obtain ⟨first, leftRead, next⟩ := returnedBind more
-        obtain ⟨last, rightRead, ends⟩ := returnedBind next
-        cases first with
-        | none => exact (supported (Result.ok_injective ends).symm).elim
-        | some a =>
-          cases last with
-          | none => exact (supported (Result.ok_injective ends).symm).elim
-          | some b => exact ⟨a, b, (Result.ok_injective ends).symm, leftRead, rightRead⟩
+        simp only [ite_true] at more
+        cases lhs : scope.input.term_ground.val[left.val]? with
+        | none => simp [lhs] at more; exact (supported more.symm).elim
+        | some first =>
+          cases rhs : scope.input.term_ground.val[right.val]? with
+          | none => simp [lhs, rhs] at more; exact (supported more.symm).elim
+          | some last =>
+            cases first <;> cases last <;> simp_all
   | _ => simp_all
 
+/-- Every accepted pair seed uses ground source handles at both endpoints. -/
+theorem pair_flags {scope : ground.Scope} {position a b : Usize}
+    (checked : ground.seed scope position = .ok (.Pair a b)) :
+    scope.input.term_ground.val[a.val]? = some true ∧
+    scope.input.term_ground.val[b.val]? = some true := by
+  simp only [ground.seed, read_vec, bind_ok] at checked
+  cases found : scope.input.instructions.val[position.val]? with
+  | none => simp [found] at checked
+  | some instruction =>
+    cases instruction with
+    | Span left right window =>
+      simp only [found] at checked
+      obtain ⟨answer, _, more⟩ := returnedBind checked
+      cases answer with
+      | none => simp at more
+      | some verdict =>
+        cases verdict with
+        | false => simp at more
+        | true =>
+          simp only [ite_true] at more
+          cases lhs : scope.input.term_ground.val[left.val]? with
+          | none => simp [lhs] at more
+          | some first =>
+            cases rhs : scope.input.term_ground.val[right.val]? with
+            | none => simp [lhs, rhs] at more
+            | some last =>
+              cases first <;> cases last <;> simp_all
+    | _ => simp [found] at checked
+
 theorem empty_meaning {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
-    {S : Sorts} (sourceAt : ScopeAt tape scope spell S) {position : Usize} {expr : RawExpr}
+    {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
+    {position : Usize} {expr : RawExpr}
     (typed : ExprAt tape position expr) (checked : ground.seed scope position = .ok .Empty)
     (rho : Name → PRel) : denoteAt S.interp rho (sourceRel expr) = ∅ := by
   obtain ⟨span, left, right, window, out, rfl, shape, verdict, exactSeed⟩ :=
@@ -225,28 +285,26 @@ theorem empty_meaning {tape : source.SourceTape} {scope : ground.Scope} {spell :
     exact Bool.false_ne_true ((guards_correct sourceAt shape verdict σ).mpr allowed)
 
 theorem pair_meaning {tape : source.SourceTape} {scope : ground.Scope} {spell : Nat → Sym}
-    {S : Sorts} (sourceAt : ScopeAt tape scope spell S) {position a b : Usize} {expr : RawExpr}
+    {key : Nat → GTerm} {S : Sorts} (sourceAt : ScopeAt tape scope spell key S)
+    {position a b : Usize} {expr : RawExpr}
     (typed : ExprAt tape position expr) (checked : ground.seed scope position = .ok (.Pair a b))
     (rho : Name → PRel) :
-    denoteAt S.interp rho (sourceRel expr) = {(.sym (spell a.val), .sym (spell b.val))} := by
+    denoteAt S.interp rho (sourceRel expr) = {(key a.val, key b.val)} := by
   obtain ⟨span, left, right, window, out, rfl, shape, verdict, exactSeed⟩ :=
     seed_receipt sourceAt typed checked (by intro impossible; cases impossible)
   cases out with
   | false => simp at exactSeed
   | true =>
-    obtain ⟨first, last, same, leftRead, rightRead⟩ := exactSeed
+    obtain ⟨same, leftRead, rightRead⟩ := exactSeed
     obtain ⟨rfl, rfl⟩ := ground.Seed.Pair.inj same
-    obtain ⟨lhs, lhsAt, leftAt⟩ := RecurrenceCertificate.symbol_at shape.lhs
-      (sourceAt.terms.symm ▸ symbol_read leftRead)
-    obtain ⟨rhs, rhsAt, rightAt⟩ := RecurrenceCertificate.symbol_at shape.rhs
-      (sourceAt.terms.symm ▸ symbol_read rightRead)
+    have leftAt := ground_pattern sourceAt.spells shape.lhs (sourceAt.terms.symm ▸ (sourceAt.keys _).mp leftRead)
+    have rightAt := ground_pattern sourceAt.spells shape.rhs (sourceAt.terms.symm ▸ (sourceAt.keys _).mp rightRead)
     ext ⟨u, v⟩
-    simp only [sourceRel, denoteAt, sourceSpan, lhsAt, rhsAt, Span.denAt, rawPattern,
-      Set.mem_ofPred_eq, Term.bind, Set.mem_singleton_iff, Prod.mk.injEq,
-      sourceAt.spells _ _ leftAt, sourceAt.spells _ _ rightAt]
+    simp only [sourceRel, denoteAt, sourceSpan, Span.denAt, Set.mem_ofPred_eq,
+      Set.mem_singleton_iff, Prod.mk.injEq, leftAt, rightAt]
     refine ⟨fun ⟨_, lhsEq, rhsEq, _⟩ => ⟨lhsEq, rhsEq⟩, ?_⟩
     intro same
-    let σ : Nat → GTerm := fun _ => .sym lhs
+    let σ : Nat → GTerm := fun _ => .sym ""
     exact ⟨σ, same.1, same.2, (guards_correct sourceAt shape verdict σ).mp rfl⟩
 
 end RwLogVerified.GroundCertificate

@@ -1,24 +1,25 @@
 use std::collections::BTreeSet;
 
 use rwlog::{
-    start, Answer, EngineStatus, Expr, FamilyNode, Query, SourceProgram, SourceSortDef, SourceTerm,
-    Span,
+    start, Answer, AnswerFamily, EngineStatus, Expr, FamilyNode, Node, Query, SourceProgram,
+    SourceSortDef, SourceTerm, Span, TermId,
 };
 
 fn symbol(name: &str) -> SourceTerm {
     SourceTerm::Sym(name.into())
 }
 
+fn unary_term(argument: &str) -> SourceTerm {
+    SourceTerm::App(Box::new(symbol("f")), Box::new(symbol(argument)))
+}
+
 fn guarded_edge(left: &str, right: &str, guard_argument: &str) -> Expr {
     Expr::Span(Span {
-        l: symbol(left),
-        r: symbol(right),
+        l: unary_term(left),
+        r: unary_term(right),
         c: vec![SourceTerm::App(
             Box::new(symbol("Good")),
-            Box::new(SourceTerm::App(
-                Box::new(symbol("f")),
-                Box::new(symbol(guard_argument)),
-            )),
+            Box::new(unary_term(guard_argument)),
         )],
     })
 }
@@ -65,6 +66,23 @@ fn guarded_reachability(unused_definitions: usize) -> Query {
     start(source, call("reach"), Default::default()).expect("guarded reachability is well formed")
 }
 
+fn unary_argument<'query>(
+    query: &'query Query,
+    answers: &AnswerFamily<'_>,
+    term: TermId,
+) -> &'query str {
+    let Some(Node::App(function, argument)) = answers.source_node(term) else {
+        panic!("expected a compound term in the accepted closure");
+    };
+    let (Some(Node::Sym(function)), Some(Node::Sym(argument))) =
+        (answers.source_node(function), answers.source_node(argument))
+    else {
+        panic!("expected two symbol children in the accepted closure");
+    };
+    assert_eq!(query.symbol(function), Some("f"));
+    query.symbol(argument).expect("a checked source symbol")
+}
+
 fn assert_optimizer_completes_with_budget_chunks(
     mut query: Query,
     chunks: impl Iterator<Item = usize>,
@@ -102,7 +120,12 @@ fn assert_optimizer_completes_with_budget_chunks(
     assert!(matches!(answers.node(family), Some(FamilyNode::Table(_))));
     let pairs: BTreeSet<_> = (0..)
         .map_while(|index| answers.ground_pair(family, index))
-        .map(|(left, right)| (query.symbol(left).unwrap(), query.symbol(right).unwrap()))
+        .map(|(left, right)| {
+            (
+                unary_argument(&query, &answers, left),
+                unary_argument(&query, &answers, right),
+            )
+        })
         .collect();
     assert_eq!(pairs, BTreeSet::from([("p", "q"), ("p", "r"), ("q", "r")]));
     graph_work

@@ -5,6 +5,7 @@ use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
 use crate::gate::{AdmittedSource, Advance as ProtectedAdvance, Query as Protected, Status};
 use crate::ground::{Automaton, Scope};
+use crate::source_index;
 use rwlog_term::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,11 +199,21 @@ impl Query {
         if self.exact.is_some() {
             if let Some(checked) = &self.family {
                 return crate::family_membership::contains(
-                    checked, nodes, id, pair.0, pair.1, fuel,
+                    self.protected.input(),
+                    checked,
+                    nodes,
+                    id,
+                    pair.0,
+                    pair.1,
+                    fuel,
                 );
             }
         }
         None
+    }
+
+    pub fn source_node(&self, id: usize) -> Option<Node> {
+        source_index::node_at(&self.protected.input().terms, id)
     }
 
     pub fn nodes(&self) -> &[Node] {

@@ -126,6 +126,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.FamilyMembership.public_contains_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_exact
 
+/-- info: 'RwLogVerified.FamilyKeys.ground_key_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyKeys.ground_key_exact
+
 /-- info: 'RwLogVerified.FamilyGate.read_family_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.read_family_node
 

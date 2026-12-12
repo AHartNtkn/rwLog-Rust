@@ -154,9 +154,14 @@ impl AnswerFamily<'_> {
         self.checked.read_answer(index)
     }
 
-    /// Read one pair of a finite ground-symbol family.
-    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(SymbolId, SymbolId)> {
+    /// Read one pair of a finite ground family as handles into the checked source DAG.
+    pub fn ground_pair(&self, id: FamilyId, index: usize) -> Option<(TermId, TermId)> {
         self.checked.ground_pair(id, index)
+    }
+
+    /// Read a source DAG descriptor for a term returned by a ground family.
+    pub fn source_node(&self, id: TermId) -> Option<Node> {
+        self.checked.source_node(id)
     }
 
     /// Decide membership in a compiled family for a pair of ground terms.
