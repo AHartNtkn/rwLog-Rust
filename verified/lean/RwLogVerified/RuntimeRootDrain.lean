@@ -386,17 +386,18 @@ theorem TakeoverPrefix.native_component_declines {State Work Effect Error Host R
 live component walk that had already marked the target root. -/
 theorem marked_copy_admission {Work G : Type} {marks : G → Usize → U64} {graph : G}
     {probe : completion.ComponentProbe} {checked : Set Usize} {owner : producer.Producer}
-    {waiting after : List (queue.Ticketed Work)} {allocated : U64} {copy : Work}
-    {admitted : producer.Admission} {next : Option completion.ComponentProbe}
-    (actual : RuntimeProducer.AdmissionAt waiting allocated copy (some owner) (some probe) (.Ok admitted) after next)
+    {target : Usize} {waiting after : List (queue.Ticketed Work)} {allocated nextAllocated : U64} {copy : Work}
+    {nextOwner : Option producer.Producer} {next : Option completion.ComponentProbe}
+    (actual : RuntimeProducer.AdmissionAt waiting allocated copy (some owner) (some probe)
+      (.Ok ()) after next nextAllocated nextOwner)
     (ledger : RuntimeComponent.Ledger marks graph probe checked)
-    (mark : owner.mark = marks graph owner.table)
-    (watched : owner.table ∈ probe.next.val ∨ owner.table ∈ checked) :
+    (mark : owner.mark = marks graph target)
+    (watched : target ∈ probe.next.val ∨ target ∈ checked) :
     after = waiting ++ [⟨allocated, copy⟩] ∧
-      ∃ debt dirty, admitted.updated = some (owner.table, debt) ∧
+      ∃ debt dirty, nextOwner = some { owner with outstanding := debt } ∧
         debt.val = owner.outstanding.val + 1 ∧ next = some dirty ∧ dirty.dirty = true := by
   obtain ⟨_, queued, _, ⟨debt, record, increased⟩, notified⟩ := actual
-  have watchedAt : owner.mark = probe.stamp := mark.trans ((ledger owner.table).mpr watched)
+  have watchedAt : owner.mark = probe.stamp := mark.trans ((ledger target).mpr watched)
   refine ⟨queued, debt, { probe with dirty := true }, record, increased, ?_, rfl⟩
   simpa [watchedAt] using notified
 

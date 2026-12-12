@@ -1,5 +1,5 @@
 import RwLogAnswers.PrimitiveDraft
-import RwLog.Runtime.SchedulerInvariant
+import RwLogVerified.RuntimePublication
 import Mathlib.Data.Set.Card
 
 /-! Primitive templates use the shared FIFO for their arena scan, ordered
@@ -8,7 +8,8 @@ column emission, and handoff to the same native answer job. -/
 namespace RwLogVerified.RuntimePrimitiveService
 
 open Aeneas Aeneas.Std Result alloc.vec RwLog rwlog_term
-open RwLog.Runtime.SchedulerInvariant
+open RwLog.Runtime.SchedulerInvariant RuntimePublication
+open rwlog_agenda
 open RwLogAnswers.JoinAssembly (NativeDraft NativeView Reserves decodedDraft)
 open RwLogAnswers.PrimitiveDraft (RawLocal QueueAt Drained Covers)
 open RwLogVerified.Runtime.Term (Node)
@@ -47,17 +48,17 @@ structure TemplateRun {Work Slots Space : Type}
     (tickets : TemplateTickets Work Slots) (collector : locals.LocalCollector Slots)
     (storage : assemble.Reserve Space) (heap : assemble.OrderedLocals Slots)
     (op : PrimitiveOp) (original : Slice Node) (capturedAt : Nat) (arena : Nat → Slice Node)
-    (width : Nat → Usize → Option Usize) (waiting : Nat → List Work) (offered : Nat → Option Work) : Prop where
-  fifo : ∀ tick job first rest, tickets.pending job → job ∈ waiting tick → waiting tick = first :: rest →
-    offered tick = some first ∧ FifoStep (waiting tick) first (waiting (tick + 1))
+    (width : Nat → Usize → Option Usize) (waiting : Nat → List Work) (offered : Nat → Option Work)
+    (final : Nat) : Prop where
+  fifo : FifoBefore waiting offered final
   stable : ∀ tick, capturedAt ≤ tick → PrefixAt original (arena tick)
-  scan : ∀ tick frontier slots draft, offered tick = some (tickets.scan frontier slots draft) →
+  scan : ∀ tick frontier slots draft, tick < final → offered tick = some (tickets.scan frontier slots draft) →
     ∃ status after updated, locals.step collector (arena tick) frontier slots = .ok (status, after, updated) ∧
       match status with
       | .Pending => tickets.scan after updated draft ∈ waiting (tick + 1)
       | .Done => tickets.columns updated draft ∈ waiting (tick + 1)
       | .Invalid | .Capacity => False
-  columns : ∀ tick slots draft, offered tick = some (tickets.columns slots draft) →
+  columns : ∀ tick slots draft, tick < final → offered tick = some (tickets.columns slots draft) →
     ∃ done columns rest, assemble.emit_local storage heap draft slots = .ok (.Ok done, columns, rest) ∧
       if done then ∃ assembled, Attached storage (width tick) op columns assembled ∧
         tickets.handoff assembled ∈ waiting (tick + 1)
@@ -66,35 +67,43 @@ structure TemplateRun {Work Slots Space : Type}
 variable {Work Slots Space : Type} {tickets : TemplateTickets Work Slots}
 variable {collector : locals.LocalCollector Slots} {storage : assemble.Reserve Space}
 variable {heap : assemble.OrderedLocals Slots} {op : PrimitiveOp} {original : Slice Node}
-variable {capturedAt : Nat}
+variable {capturedAt final : Nat}
 variable {arena : Nat → Slice Node} {width : Nat → Usize → Option Usize}
 variable {waiting : Nat → List Work} {offered : Nat → Option Work}
 variable {visit : Slots → Set Usize} {items : Slots → Set RawLocal}
 
 private theorem TemplateRun.services_position
-    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered)
-    {job : Work} (owned : tickets.pending job) (start offset : Nat) (placed : (waiting start)[offset]? = some job) :
-    offered (start + offset) = some job := by
+    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered final)
+    (drained : ∀ job, tickets.pending job → job ∉ waiting final)
+    {job : Work} (owned : tickets.pending job) (start offset : Nat) (time : start ≤ final)
+    (placed : (waiting start)[offset]? = some job) :
+    start + offset < final ∧ offered (start + offset) = some job := by
+  have beforeFinal {tick} (bound : tick ≤ final) (present : job ∈ waiting tick) : tick < final := by
+    by_contra! late
+    obtain rfl : tick = final := by omega
+    exact drained job owned present
   induction offset generalizing start with
   | zero =>
+    have before := beforeFinal time (List.mem_of_getElem? placed)
     cases front : waiting start with
     | nil => simp [front] at placed
     | cons first rest =>
       have same : first = job := by simpa [front] using placed
-      simpa [same] using (run.fifo start job first rest owned (List.mem_of_getElem? placed) front).1
+      exact ⟨by omega, by simpa [same] using (run.fifo start before first rest front).1⟩
   | succ offset ih =>
+    have before := beforeFinal time (List.mem_of_getElem? placed)
     cases front : waiting start with
     | nil => simp [front] at placed
     | cons first rest =>
-      obtain ⟨_, tail, added, prior, next⟩ :=
-        run.fifo start job first rest owned (List.mem_of_getElem? placed) front
+      obtain ⟨_, tail, added, prior, next⟩ := run.fifo start before first rest front
       have same : tail = rest := (List.cons.inj (prior.symm.trans front)).2
       subst tail
       have stored : rest[offset]? = some job := by simpa [front] using placed
       have inside := (List.getElem?_eq_some_iff.mp stored).1
       have following : (waiting (start + 1))[offset]? = some job := by
         rw [next, List.getElem?_append_left inside, stored]
-      simpa [Nat.add_assoc, Nat.add_comm offset 1] using ih (start + 1) following
+      simpa [Nat.add_assoc, Nat.add_comm offset 1] using
+        ih (start + 1) (by omega) following
 
 def CapturedSlots (nodes : Slice Node) (roots : List Usize) (slots : Set RawLocal) : Prop :=
   ∀ slot id, (slot, id) ∈ slots ↔ Reaches nodes roots id ∧ nodes.val[id.val]? = some (.Var slot)
@@ -102,41 +111,42 @@ def CapturedSlots (nodes : Slice Node) (roots : List Usize) (slots : Set RawLoca
 /-- Finish the one-step-at-a-time scan even when other tickets extend the
 arena. The first column ticket has every reachable variable handle. -/
 theorem TemplateRun.scan_is_submitted
-    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered)
+    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered final)
+    (drained : ∀ job, tickets.pending job → job ∉ waiting final)
     (laws : StoreAt collector visit items) (available : Finset Usize)
     (captured : ∀ id, Reaches original op.roots id → id ∈ available ∧ ∃ node, original.val[id.val]? = some node)
     {start : Nat} {frontier : Vec Usize} {slots : Slots} {draft : NativeDraft}
-    (sinceCapture : capturedAt ≤ start) (queued : tickets.scan frontier slots draft ∈ waiting start)
+    (sinceCapture : capturedAt ≤ start) (time : start ≤ final) (queued : tickets.scan frontier slots draft ∈ waiting start)
     (scanning : ScanAt original op.roots frontier.val (visit slots) (items slots)) :
-    ∃ tick collected, start < tick ∧ tickets.columns collected draft ∈ waiting tick ∧
+    ∃ tick collected, start < tick ∧ tick ≤ final ∧ tickets.columns collected draft ∈ waiting tick ∧
       CapturedSlots original op.roots (items collected) := by
   let rank (frontier : Vec Usize) (slots : Slots) := remainingWork available (visit slots) frontier.val
-  have finishes (fuel : Nat) : ∀ start frontier slots, rank frontier slots = fuel → capturedAt ≤ start →
+  have finishes (fuel : Nat) : ∀ start frontier slots, rank frontier slots = fuel → capturedAt ≤ start → start ≤ final →
       tickets.scan frontier slots draft ∈ waiting start →
       ScanAt original op.roots frontier.val (visit slots) (items slots) →
-      ∃ tick collected, start < tick ∧ tickets.columns collected draft ∈ waiting tick ∧
+      ∃ tick collected, start < tick ∧ tick ≤ final ∧ tickets.columns collected draft ∈ waiting tick ∧
         CapturedSlots original op.roots (items collected) := by
     induction fuel using Nat.strong_induction_on with
     | h fuel smaller =>
-      intro start frontier slots size sinceCapture queued scanning
+      intro start frontier slots size sinceCapture time queued scanning
       obtain ⟨offset, placed⟩ := List.getElem?_of_mem queued
       let tick := start + offset
-      have offer := run.services_position (.inl ⟨frontier, slots, draft, rfl⟩) start offset placed
-      obtain ⟨status, after, updated, native, handoff⟩ := run.scan tick frontier slots draft offer
+      obtain ⟨before, offer⟩ := run.services_position drained (.inl ⟨frontier, slots, draft, rfl⟩) start offset time placed
+      obtain ⟨status, after, updated, native, handoff⟩ := run.scan tick frontier slots draft before offer
       have checked := RwLogVerified.Runtime.Term.Locals.step_covers_slots collector original (arena tick)
         op.roots frontier slots visit items laws (run.stable tick (by omega)) available captured scanning
       rw [native] at checked
       have step := (WP.spec_ok _).mp checked
       cases status with
       | Invalid | Capacity => exact handoff.elim
-      | Done => exact ⟨tick + 1, updated, by omega, handoff, step⟩
+      | Done => exact ⟨tick + 1, updated, by omega, by omega, handoff, step⟩
       | Pending =>
         obtain ⟨known, shrank⟩ := step
         have smallerRank : rank after updated < fuel := size ▸ shrank
-        obtain ⟨when, collected, later, queued, exactSlots⟩ :=
-          smaller _ smallerRank (tick + 1) after updated rfl (by omega) handoff known
-        exact ⟨when, collected, by omega, queued, exactSlots⟩
-  exact finishes _ start frontier slots rfl sinceCapture queued scanning
+        obtain ⟨when, collected, later, inTime, queued, exactSlots⟩ :=
+          smaller _ smallerRank (tick + 1) after updated rfl (by omega) (by omega) handoff known
+        exact ⟨when, collected, by omega, inTime, queued, exactSlots⟩
+  exact finishes _ start frontier slots rfl sinceCapture time queued scanning
 
 private theorem captured_slots_finite {nodes : Slice Node} {roots : List Usize} {slots : Set RawLocal}
     (available : Finset Usize) (stored : ∀ id, Reaches nodes roots id → id ∈ available)
@@ -153,27 +163,28 @@ private theorem captured_slots_finite {nodes : Slice Node} {roots : List Usize} 
 /-- A heap pass appends exactly one captured column per pending step. The
 empty-heap ticket performs the original equation or guard assembly. -/
 theorem TemplateRun.columns_are_submitted
-    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered)
+    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered final)
+    (absent : ∀ job, tickets.pending job → job ∉ waiting final)
     (reserves : Reserves storage) (exactQueue : QueueAt heap items)
     {start : Nat} {slots : Slots} {draft : NativeDraft} (finite : (items slots).Finite)
-    (queued : tickets.columns slots draft ∈ waiting start) :
-    ∃ tick columns assembled, start ≤ tick ∧ Drained storage heap slots draft columns ∧
+    (time : start ≤ final) (queued : tickets.columns slots draft ∈ waiting start) :
+    ∃ tick columns assembled, start ≤ tick ∧ tick < final ∧ Drained storage heap slots draft columns ∧
       Attached storage (width tick) op columns assembled ∧ tickets.handoff assembled ∈ waiting (tick + 1) := by
   have finishes (fuel : Nat) : ∀ start slots draft, (items slots).ncard = fuel →
-      (items slots).Finite → tickets.columns slots draft ∈ waiting start →
-      ∃ tick columns assembled, start ≤ tick ∧ Drained storage heap slots draft columns ∧
+      (items slots).Finite → start ≤ final → tickets.columns slots draft ∈ waiting start →
+      ∃ tick columns assembled, start ≤ tick ∧ tick < final ∧ Drained storage heap slots draft columns ∧
         Attached storage (width tick) op columns assembled ∧ tickets.handoff assembled ∈ waiting (tick + 1) := by
     induction fuel using Nat.strong_induction_on with
     | h fuel smaller =>
-      intro start slots draft size finite queued
+      intro start slots draft size finite time queued
       obtain ⟨offset, placed⟩ := List.getElem?_of_mem queued
       let tick := start + offset
-      have offer := run.services_position (.inr ⟨slots, draft, rfl⟩) start offset placed
-      obtain ⟨done, columns, rest, native, handoff⟩ := run.columns tick slots draft offer
+      obtain ⟨before, offer⟩ := run.services_position absent (.inr ⟨slots, draft, rfl⟩) start offset time placed
+      obtain ⟨done, columns, rest, native, handoff⟩ := run.columns tick slots draft before offer
       cases done with
       | true =>
         obtain ⟨assembled, attached, queued⟩ := handoff
-        exact ⟨tick, columns, assembled, by omega, .done native, attached, queued⟩
+        exact ⟨tick, columns, assembled, by omega, before, .done native, attached, queued⟩
       | false =>
         have checked := RwLogAnswers.PrimitiveDraft.emit_spec storage heap reserves items exactQueue draft slots
         rw [native] at checked
@@ -185,20 +196,21 @@ theorem TemplateRun.columns_are_submitted
           have still : entry ∈ items slots \ {entry} := unchanged.symm ▸ popped
           exact still.2 rfl
         have fewer : (items rest).ncard < fuel := size ▸ Set.ncard_lt_ncard shrank finite
-        obtain ⟨when, finalColumns, assembled, later, drained, attached, queued⟩ :=
-          smaller _ fewer (tick + 1) rest columns rfl (finite.subset shrank.subset) handoff
-        exact ⟨when, finalColumns, assembled, by omega, .next native drained, attached, queued⟩
-  exact finishes _ start slots draft rfl finite queued
+        obtain ⟨when, finalColumns, assembled, later, inTime, drained, attached, queued⟩ :=
+          smaller _ fewer (tick + 1) rest columns rfl (finite.subset shrank.subset) (by omega) handoff
+        exact ⟨when, finalColumns, assembled, by omega, inTime, .next native drained, attached, queued⟩
+  exact finishes _ start slots draft rfl finite time queued
 
 /-- Every captured variable is emitted before the real primitive assembly
 hands the completed draft to the shared solver. -/
 theorem TemplateRun.primitive_draft_is_submitted
-    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered)
+    (run : TemplateRun tickets collector storage heap op original capturedAt arena width waiting offered final)
+    (absent : ∀ job, tickets.pending job → job ∉ waiting final)
     (laws : StoreAt collector visit items) (reserves : Reserves storage) (exactQueue : QueueAt heap items)
     (available : Finset Usize)
     (captured : ∀ id, Reaches original op.roots id → id ∈ available ∧ ∃ node, original.val[id.val]? = some node)
     {start : Nat} {frontier : Vec Usize} {slots : Slots} {draft : NativeDraft}
-    (sinceCapture : capturedAt ≤ start) (queued : tickets.scan frontier slots draft ∈ waiting start)
+    (sinceCapture : capturedAt ≤ start) (time : start ≤ final) (queued : tickets.scan frontier slots draft ∈ waiting start)
     (scanning : ScanAt original op.roots frontier.val (visit slots) (items slots))
     (initiallyEmpty : draft.terms.columns.val = [])
     {symbol : Nat → Sym} {roots : List (Usize × Pat)} {scope : Nat} (handles : roots.map Prod.fst = op.roots)
@@ -206,17 +218,143 @@ theorem TemplateRun.primitive_draft_is_submitted
     (decode : NativeView → Pat)
     (reads : ∀ slot id : Usize, original.val[id.val]? = some (.Var slot) → decode ⟨id, 0#usize⟩ = .var slot.val) :
     ∃ scanDone tick collected columns assembled,
-      start < scanDone ∧ scanDone ≤ tick ∧ CapturedSlots original op.roots (items collected) ∧
+      start < scanDone ∧ scanDone ≤ tick ∧ tick < final ∧ CapturedSlots original op.roots (items collected) ∧
       Drained storage heap collected draft columns ∧ Covers (decodedDraft decode columns).columns
         (roots.flatMap (fun root => root.2.vars)) ∧
       Attached storage (width tick) op columns assembled ∧ tickets.handoff assembled ∈ waiting (tick + 1) := by
-  obtain ⟨scanDone, collected, reached, waiting, exactSlots⟩ :=
-    run.scan_is_submitted laws available captured sinceCapture queued scanning
+  obtain ⟨scanDone, collected, reached, scanInTime, waiting, exactSlots⟩ :=
+    run.scan_is_submitted absent laws available captured sinceCapture time queued scanning
   have finite := captured_slots_finite available (fun id reached => (captured id reached).1) exactSlots
-  obtain ⟨tick, columns, assembled, later, drained, attached, handed⟩ :=
-    run.columns_are_submitted reserves exactQueue finite waiting
+  obtain ⟨tick, columns, assembled, later, inTime, drained, attached, handed⟩ :=
+    run.columns_are_submitted absent reserves exactQueue finite scanInTime waiting
   have covered := RwLogAnswers.PrimitiveDraft.drained_covers reserves exactQueue drained initiallyEmpty inputs
     (by simpa only [CapturedSlots, handles] using exactSlots) decode reads
-  exact ⟨scanDone, tick, collected, columns, assembled, reached, later, exactSlots, drained, covered, attached, handed⟩
+  exact ⟨scanDone, tick, collected, columns, assembled, reached, later, inTime, exactSlots, drained, covered, attached, handed⟩
+
+/-- Decode the original primitive roots in native scan order. -/
+def PrimitiveOp.decodedRoots (op : PrimitiveOp) (term : NativeView → Pat) : List (Usize × Pat) :=
+  op.roots.map (fun id => (id, term ⟨id, 0#usize⟩))
+
+def PrimitiveOp.Holds (op : PrimitiveOp) (term : NativeView → Pat)
+    (interp : Interp) (external : RwLogAnswers.Assignment) : Prop :=
+  match op with
+  | .equation left right => (term ⟨left, 0#usize⟩).bind external = (term ⟨right, 0#usize⟩).bind external
+  | .domain guard => (term ⟨guard, 0#usize⟩).bind external ∈ interp
+
+private theorem Attached.draft_exact {atWidth : Usize → Option Usize} {columns assembled : NativeDraft}
+    (attached : Attached storage atWidth op columns assembled) (reserves : Reserves storage)
+    (empty : columns.equations.val = [] ∧ columns.terms.constraints.val = [])
+    (term : NativeView → Pat) (interp : Interp)
+    (covered : Covers (decodedDraft term columns).columns ((op.decodedRoots term).flatMap (·.2.vars))) :
+    ∀ external, (decodedDraft term assembled).ValidInterp interp external ↔ op.Holds term interp external := by
+  cases op with
+  | equation left right =>
+    have ready := RwLogAnswers.PrimitiveDraft.equation_draft_exact storage reserves columns left right
+      (atWidth left) (atWidth right) term _ _ rfl rfl
+      empty (by simpa [Covers, PrimitiveOp.decodedRoots, PrimitiveOp.roots, List.mem_append, or_comm] using covered)
+      interp
+    rw [show assemble.equation storage columns left right (atWidth left) (atWidth right) =
+        .ok (.Ok (), assembled) from attached, WP.spec_ok] at ready
+    exact ready rfl
+  | domain guard =>
+    have ready := RwLogAnswers.PrimitiveDraft.domain_draft_exact storage reserves columns guard (atWidth guard)
+      term _ rfl empty (by simpa [PrimitiveOp.decodedRoots, PrimitiveOp.roots] using covered) interp
+    rw [show assemble.domain storage columns guard (atWidth guard) = .ok (.Ok (), assembled) from attached,
+      WP.spec_ok] at ready
+    exact ready rfl
+
+open rwlog_answers.solve (DraftSolver SolvePhase)
+
+/-- The queued equation or domain keeps the same primitive through arena
+scan and column emission. Its ready value comes from the common solver and
+has exactly the relation of that primitive before destination restriction. -/
+theorem TemplateRun.primitive_solver_handoff {S Reg Matching Read : Type}
+    {agenda : Nat → List (queue.Ticketed Work)} {owner : Work → Option Usize} {target : Usize}
+    (run : TemplateRun tickets collector storage heap op original capturedAt arena width
+      (fun tick => (agenda tick).map (·.work)) offered final)
+    (laws : StoreAt collector visit items) (reserves : Reserves storage) (exactQueue : QueueAt heap items)
+    (available : Finset Usize)
+    (captured : ∀ id, Reaches original op.roots id → id ∈ available ∧ ∃ node, original.val[id.val]? = some node)
+    {start : Nat} {frontier : Vec Usize} {slots : Slots} {draft : NativeDraft}
+    (sinceCapture : capturedAt ≤ start) (time : start ≤ final)
+    (queued : tickets.scan frontier slots draft ∈ (agenda start).map (·.work))
+    (scanning : ScanAt original op.roots frontier.val (visit slots) (items slots))
+    (empty : draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
+    (term : NativeView → Pat) {symbol : Nat → Sym} {scope : Nat}
+    (inputs : ∀ root ∈ op.decodedRoots term, Runtime.Term.GuardHead.TermIdAt original symbol scope root.1 root.2)
+    (reads : ∀ slot id : Usize, original.val[id.val]? = some (.Var slot) → term ⟨id, 0#usize⟩ = .var slot.val)
+    (native : DraftSolver S Reg Matching Read Answer)
+    (model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer)
+    (interp : Interp) (law : RwLogAnswers.SolveFlow.SolverAtInterp native model interp)
+    {kernel : Nat → S} {solveTicket : NativeDraft → SolvePhase Reg Matching Read → Work}
+    (beginSolve : NativeDraft → SolvePhase Reg Matching Read)
+    (startsSolve : ∀ assembled, tickets.handoff assembled = solveTicket assembled (beginSolve assembled))
+    {ready : Nat → S → Option Answer → Prop}
+    (solves : ∀ tick assembled phase, start ≤ tick → tick < final →
+      offered tick = some (solveTicket assembled phase) →
+      SolveServiceAt native (kernel tick) (solveTicket assembled) (fun tick => (agenda tick).map (·.work))
+        ready tick phase ∧
+      RwLogAnswers.SolveFlow.PhaseAt model (decodedDraft term assembled) (kernel tick) phase)
+    (ownsTemplate : ∀ job, tickets.pending job → owner job = some target)
+    (ownsSolve : ∀ assembled phase, owner (solveTicket assembled phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (agenda final) none = 0) :
+    ∃ tick, start ≤ tick ∧ tick < final ∧ ∃ after value,
+      ready tick after value ∧ ∀ external,
+        RwLogAnswers.SolveFlow.ObservesInterp model interp after value external ↔ op.Holds term interp external := by
+  have absent : ∀ job, tickets.pending job → job ∉ (agenda final).map (·.work) := by
+    intro job tracked present
+    obtain ⟨entry, retained, same⟩ := List.mem_map.mp present
+    exact (RuntimeProducer.zero_owed owner target _).mp idle entry retained (same ▸ ownsTemplate job tracked)
+  have handles : (op.decodedRoots term).map Prod.fst = op.roots := by
+    simp [PrimitiveOp.decodedRoots, List.map_map, Function.comp_def]
+  obtain ⟨scanDone, attachedAt, collected, columns, assembled, scanned, ordered, before,
+      _, drained, covered, attached, handed⟩ :=
+    run.primitive_draft_is_submitted absent laws reserves exactQueue available captured
+      sinceCapture time queued scanning empty.1 handles inputs term reads
+  have frame := drained.exact reserves exactQueue
+  have emptyAfter : columns.equations.val = [] ∧ columns.terms.constraints.val = [] :=
+    ⟨by rw [frame.2.1, empty.2.1], by rw [frame.2.2.1, empty.2.2]⟩
+  have exactDraft := attached.draft_exact reserves emptyAfter term interp covered
+  rw [startsSolve] at handed
+  have serviced tick phase (since : attachedAt + 1 ≤ tick) (bound : tick < final)
+      (atHead : offered tick = some (solveTicket assembled phase)) :=
+    solves tick assembled phase (by omega) bound atHead
+  obtain ⟨tick, since, bound, phase, after, value, atHead, stepped, delivered⟩ :=
+    solve_value_at_drain (show attachedAt + 1 ≤ final by omega) handed run.fifo
+      (fun tick phase since bound atHead => (serviced tick phase since bound atHead).1)
+      owner target (ownsSolve assembled) idle
+  have meaning := RwLogAnswers.SolveFlow.ready_observes_interp native model interp _ law
+    (serviced tick phase since bound atHead).2 .start (op.Holds term interp) exactDraft
+  rw [stepped, WP.spec_ok] at meaning
+  exact ⟨tick, by omega, bound, after, value, delivered, meaning value rfl⟩
+
+/-- A satisfying primitive result reaches publication through the same key
+restriction and reduction callbacks as recognized by the physical scheduler. -/
+theorem primitive_payload_at_drain {S Reg Matching Read : Type}
+    {model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer} {interp : Interp}
+    {term : NativeView → Pat} {ready : Nat → S → Option Answer → Prop} {start : Nat}
+    (handoff : ∃ tick, start ≤ tick ∧ tick < final ∧ ∃ after value,
+      ready tick after value ∧ ∀ external,
+        RwLogAnswers.SolveFlow.ObservesInterp model interp after value external ↔ op.Holds term interp external)
+    {agenda : Nat → List (queue.Ticketed Work)} {owner : Work → Option Usize} {target : Usize}
+    {external : RwLogAnswers.Assignment} {observed : Nat → Set RwLogAnswers.Assignment}
+    (meaning : op.Holds term interp external)
+    (run : ScopedPublicationRun agenda offered owner target final external observed)
+    (continues : ∀ tick after candidate, start ≤ tick → tick < final → ready tick after (some candidate) →
+      (model.decode after candidate).ValidInterp interp external →
+      ∃ queuedAt, tick < queuedAt ∧ queuedAt ≤ final ∧
+        (ScopedPublicationQueued run.ticket ((agenda queuedAt).map (·.work)) run.decode external ∨
+          ∃ job ∈ (agenda queuedAt).map (·.work), run.tracked job))
+    (fifo : FifoBefore (fun tick => (agenda tick).map (·.work)) offered final)
+    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
+    (idle : RuntimeProducer.Owed owner target (agenda final) none = 0) :
+    external ∈ observed final := by
+  obtain ⟨tick, since, before, after, value, returned, exactMeaning⟩ := handoff
+  have valid := (exactMeaning external).mpr meaning
+  cases value with
+  | none => exact False.elim valid
+  | some candidate =>
+    obtain ⟨_, _, byFinal, queued⟩ := continues tick after candidate since before returned valid
+    exact run.covers_at_drain byFinal queued fifo grows idle
 
 end RwLogVerified.RuntimePrimitiveService

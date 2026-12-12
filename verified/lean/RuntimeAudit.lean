@@ -81,6 +81,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_draft_is_submitted
 
+/-- info: 'RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_solver_handoff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.TemplateRun.primitive_solver_handoff
+
+/-- info: 'RwLogVerified.RuntimePrimitiveService.primitive_payload_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveService.primitive_payload_at_drain
+
 /-- info: 'RwLogVerified.RuntimeReadStore.pending_row_decreases' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReadStore.pending_row_decreases
 

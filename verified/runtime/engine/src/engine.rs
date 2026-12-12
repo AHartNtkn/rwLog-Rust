@@ -237,10 +237,8 @@ pub(crate) struct StepRecord {
 struct Table {
     demand: Demand,
     inputs: Inputs,
-    row_work: usize,
-    closed: bool,
+    producer: Producer,
     closure_requested: bool,
-    closure_mark: u64,
     rows: AnswerFamily,
     index: RowIndex,
     readers: Vec<Reader<Consumer>>,
@@ -260,10 +258,12 @@ impl TableEntry<Demand> for Table {
             demand,
             inputs: Inputs::Independent,
             // The demand registry schedules this table's first activation.
-            row_work: 1,
-            closed: false,
+            producer: Producer {
+                closed: false,
+                outstanding: 1,
+                mark: 0,
+            },
             closure_requested: false,
-            closure_mark: 0,
             rows: Vec::new(),
             index: RowIndex::default(),
             readers: Vec::new(),
@@ -455,11 +455,13 @@ impl producer::Service<Work, StepEffect, EngineError> for Engine {
     }
 
     fn outstanding(&self, producer: usize) -> Option<usize> {
-        self.tables.get(producer).map(|table| table.row_work)
+        self.tables
+            .get(producer)
+            .map(|table| table.producer.outstanding)
     }
 
     fn set_outstanding(&mut self, producer: usize, remaining: usize) {
-        self.tables[producer].row_work = remaining;
+        self.tables[producer].producer.outstanding = remaining;
     }
 
     fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
@@ -478,8 +480,8 @@ impl ReaderFrontiers<EngineError> for Engine {
             .get(input.reader)
             .ok_or(EngineError::InvalidTask)?;
         Ok(ReaderFrontier {
-            closed: table.closed,
-            row_work: table.row_work,
+            closed: table.producer.closed,
+            row_work: table.producer.outstanding,
             cursor: reader.next,
             rows: table.rows.len(),
         })
@@ -495,8 +497,8 @@ impl ComponentGraph for Engine {
         let [left, right] = table.inputs.readers();
         component_dependencies(
             self,
-            table.closed,
-            table.row_work,
+            table.producer.closed,
+            table.producer.outstanding,
             matches!(table.inputs, Inputs::Probe { .. }),
             left,
             right,
@@ -506,10 +508,10 @@ impl ComponentGraph for Engine {
 
     fn stamp(&mut self, node: usize, stamp: u64) -> Result<bool, ComponentError> {
         let table = self.tables.get_mut(node).ok_or(ComponentError::Invalid)?;
-        if table.closure_mark == stamp {
+        if table.producer.mark == stamp {
             Ok(false)
         } else {
-            table.closure_mark = stamp;
+            table.producer.mark = stamp;
             Ok(true)
         }
     }
@@ -726,7 +728,7 @@ impl PairSink<JoinHead, Arc<Answer>, EngineError> for Engine {
 impl RelaySink<Arc<Answer>, EngineError> for Engine {
     fn closed(&self, target: usize) -> Result<bool, EngineError> {
         let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
-        Ok(table.closed || self.completion_took_over(target))
+        Ok(table.producer.closed || self.completion_took_over(target))
     }
 
     fn forward(&mut self, target: usize, row: Arc<Answer>) -> Result<(), EngineError> {
@@ -781,6 +783,7 @@ impl TableClosure<EngineError> for Engine {
             .tables
             .get(table)
             .ok_or(EngineError::InvalidTask)?
+            .producer
             .closed)
     }
 
@@ -810,7 +813,7 @@ impl TableClosure<EngineError> for Engine {
             .get(input.source)
             .ok_or(EngineError::InvalidTask)?;
         Ok(Some(LocalProbe {
-            closed: source.closed,
+            closed: source.producer.closed,
             empty: source.rows.is_empty(),
             original: table.demand.instruction,
             retained: without_calls,
@@ -858,11 +861,11 @@ impl TableClosure<EngineError> for Engine {
 impl RootCompletion<EngineError> for Engine {
     fn source_progress(&self, source: usize) -> Result<(bool, usize), EngineError> {
         let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        Ok((table.closed, table.rows.len()))
+        Ok((table.producer.closed, table.rows.len()))
     }
 
     fn rows_pending(&self, root: usize) -> usize {
-        self.tables[root].row_work
+        self.tables[root].producer.outstanding
     }
 
     fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, EngineError> {
@@ -1028,7 +1031,8 @@ impl Engine {
     }
 
     fn root_closed(&self) -> bool {
-        self.root.is_some_and(|root| self.tables[root].closed)
+        self.root
+            .is_some_and(|root| self.tables[root].producer.closed)
     }
 
     fn completion_took_over(&self, node: usize) -> bool {
@@ -1042,29 +1046,19 @@ impl Engine {
     fn push(&mut self, work: Work) -> Result<(), EngineError> {
         let owner = match work.producer() {
             Some(node) => {
-                let table = self.tables.get(node).ok_or(EngineError::InvalidTask)?;
-                Some(Producer {
-                    table: node,
-                    closed: table.closed,
-                    outstanding: table.row_work,
-                    mark: table.closure_mark,
-                })
+                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+                Some(&mut table.producer)
             }
             None => None,
         };
-        let admission = producer::admit(
+        producer::admit(
             &mut self.pending,
             &mut self.closure_probe,
-            self.next_ticket,
+            &mut self.next_ticket,
             work,
             owner,
         )
-        .map_err(producer_error)?;
-        self.next_ticket = admission.first_unused;
-        if let Some((table, count)) = admission.updated {
-            self.tables[table].row_work = count;
-        }
-        Ok(())
+        .map_err(producer_error)
     }
 
     fn read_progress(&self, input: Option<Input>) -> Result<InputProgress, EngineError> {
@@ -1082,7 +1076,7 @@ impl Engine {
     fn seal_table(&mut self, node: usize) -> Result<(), EngineError> {
         let table = &mut self.tables[node];
         seal_active(
-            &mut table.closed,
+            &mut table.producer.closed,
             table.readers.len(),
             node,
             &mut self.pending,
@@ -1154,7 +1148,7 @@ impl Engine {
                     .pop_front()
                     .ok_or(EngineError::InvalidTask)?;
                 let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
-                if table.closed || table.row_work != 0 {
+                if table.producer.closed || table.producer.outstanding != 0 {
                     table.closure_requested = false;
                     return self.finish_closure_step();
                 }
@@ -1174,7 +1168,7 @@ impl Engine {
         limit: usize,
     ) -> Result<StepEffect, EngineError> {
         let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        let (target, resume) = close_notice(&table.readers, table.closed, next, limit)
+        let (target, resume) = close_notice(&table.readers, table.producer.closed, next, limit)
             .ok_or(EngineError::InvalidTask)?;
         self.try_close(target)?;
         if let Some(after) = resume {
@@ -1188,7 +1182,7 @@ impl Engine {
     }
 
     fn notify_closed_source(&mut self, source: usize, target: usize) -> Result<(), EngineError> {
-        if self.tables[source].closed {
+        if self.tables[source].producer.closed {
             self.enqueue(TaskTag::CheckClose { node: target })?;
         }
         Ok(())
@@ -1673,13 +1667,13 @@ mod tests {
         let queued = engine.pending.len();
         engine.next_ticket = u64::MAX;
         assert_eq!(engine.seal_table(root), Err(EngineError::Capacity));
-        assert!(!engine.tables[root].closed);
+        assert!(!engine.tables[root].producer.closed);
         assert_eq!(engine.pending.len(), queued);
         assert_eq!(engine.next_ticket, u64::MAX);
 
         engine.next_ticket = next;
         assert_eq!(engine.seal_table(root), Ok(()));
-        assert!(engine.tables[root].closed);
+        assert!(engine.tables[root].producer.closed);
         assert_eq!(engine.seal_table(root), Ok(()));
         assert_eq!(engine.pending.len(), queued + 1);
         assert_eq!(engine.next_ticket, next + 1);
@@ -2037,7 +2031,7 @@ mod tests {
             .iter()
             .filter(|table| table.demand.instruction == body)
             .map(|table| {
-                assert!(table.closed);
+                assert!(table.producer.closed);
                 let first = table.demand.key.bindings().next().unwrap();
                 assert_eq!(first.0, 0);
                 (symbol_at(&engine, first.1), table.rows.len())
@@ -2103,7 +2097,7 @@ mod tests {
         let mut engine = engine(vec![Instruction::Unit], 0, Arena::new());
         let root = engine.root.unwrap();
         let outstanding = engine.outstanding;
-        let row_work = engine.tables[root].row_work;
+        let row_work = engine.tables[root].producer.outstanding;
         let pending = engine.pending.len();
         engine.next_ticket = u64::MAX;
 
@@ -2123,7 +2117,7 @@ mod tests {
         );
 
         assert_eq!(engine.outstanding, outstanding);
-        assert_eq!(engine.tables[root].row_work, row_work);
+        assert_eq!(engine.tables[root].producer.outstanding, row_work);
         assert_eq!(engine.pending.len(), pending);
         assert_eq!(engine.next_ticket, u64::MAX);
     }
@@ -2139,7 +2133,7 @@ mod tests {
         engine.next_ticket = u64::MAX;
 
         assert_eq!(engine.seal_table(root), Err(EngineError::Capacity));
-        assert!(!engine.tables[root].closed);
+        assert!(!engine.tables[root].producer.closed);
         assert_eq!(engine.pending.len(), pending);
         assert_eq!(engine.next_ticket, u64::MAX);
     }
@@ -2159,7 +2153,7 @@ mod tests {
     fn a_quiet_agenda_with_an_open_root_cannot_report_completion() {
         let mut engine = engine(vec![Instruction::Empty], 0, Arena::new());
         assert_eq!(engine.advance(1).status, EngineStatus::Complete);
-        engine.tables[engine.root.unwrap()].closed = false;
+        engine.tables[engine.root.unwrap()].producer.closed = false;
         assert_eq!(
             engine.advance(1).status,
             EngineStatus::Failed(EngineError::UnscheduledWork)

@@ -3,17 +3,10 @@
 use crate::completion::{note_row_work, ComponentProbe};
 use crate::queue::{schedule, Fifo, Ticketed};
 
-#[derive(Clone, Copy)]
 pub struct Producer {
-    pub table: usize,
     pub closed: bool,
     pub outstanding: usize,
     pub mark: u64,
-}
-
-pub struct Admission {
-    pub first_unused: u64,
-    pub updated: Option<(usize, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,11 +20,11 @@ pub enum ProducerError {
 pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
     storage: &mut Queue,
     probe: &mut Option<ComponentProbe>,
-    first_unused: u64,
+    first_unused: &mut u64,
     work: Work,
-    target: Option<Producer>,
-) -> Result<Admission, ProducerError> {
-    let updated = match target {
+    target: Option<&mut Producer>,
+) -> Result<(), ProducerError> {
+    let updated = match &target {
         Some(owner) => {
             if owner.closed {
                 return Err(ProducerError::Invalid);
@@ -39,20 +32,21 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
             let Some(added) = owner.outstanding.checked_add(1) else {
                 return Err(ProducerError::Capacity);
             };
-            Some((owner.table, added))
+            Some(added)
         }
         None => None,
     };
-    let Some(first_unused) = schedule(storage, first_unused, work) else {
+    let Some(next) = schedule(storage, *first_unused, work) else {
         return Err(ProducerError::Capacity);
     };
-    if let (Some(owner), Some(active)) = (target, probe) {
-        note_row_work(active, owner.mark);
+    *first_unused = next;
+    if let (Some(owner), Some(added)) = (target, updated) {
+        owner.outstanding = added;
+        if let Some(active) = probe {
+            note_row_work(active, owner.mark);
+        }
     }
-    Ok(Admission {
-        first_unused,
-        updated,
-    })
+    Ok(())
 }
 
 /// A handler keeps the running item charged while it queues successors.

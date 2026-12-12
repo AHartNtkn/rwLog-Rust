@@ -8,67 +8,69 @@ open Aeneas Aeneas.Std Result rwlog_agenda
 
 namespace RwLogVerified.RuntimeProducer
 
-def UpdatedAt (leading : Option producer.Producer) (probe : Option completion.ComponentProbe)
-    (receipt : producer.Admission) (after : Option completion.ComponentProbe) : Prop :=
-  match leading with
-  | none => receipt.updated = none ∧ after = probe
-  | some owner =>
-    owner.closed = false ∧
-    (∃ owed, receipt.updated = some (owner.table, owed) ∧ owed.val = owner.outstanding.val + 1) ∧
-    after = probe.map fun visit => { visit with dirty := visit.dirty || decide (owner.mark = visit.stamp) }
+def UpdatedAt (owner : Option producer.Producer) (probe : Option completion.ComponentProbe)
+    (nextOwner : Option producer.Producer) (after : Option completion.ComponentProbe) : Prop :=
+  match owner with
+  | none => nextOwner = none ∧ after = probe
+  | some producer =>
+    producer.closed = false ∧
+    (∃ owed, nextOwner = some { producer with outstanding := owed } ∧ owed.val = producer.outstanding.val + 1) ∧
+    after = probe.map fun visit => { visit with dirty := visit.dirty || decide (producer.mark = visit.stamp) }
 
 def AdmissionAt {T : Type} (queued : List (queue.Ticketed T)) (allocated : U64) (work : T)
     (owner : Option producer.Producer) (probe : Option completion.ComponentProbe)
-    (receipt : core.result.Result producer.Admission producer.ProducerError)
-    (after : List (queue.Ticketed T)) (newProbe : Option completion.ComponentProbe) : Prop :=
+    (receipt : core.result.Result Unit producer.ProducerError)
+    (after : List (queue.Ticketed T)) (newProbe : Option completion.ComponentProbe)
+    (nextAllocated : U64) (nextOwner : Option producer.Producer) : Prop :=
   match receipt with
-  | .Err .Invalid => (∃ table, owner = some table ∧ table.closed = true) ∧ after = queued ∧ newProbe = probe
-  | .Err .Capacity => after = queued ∧ newProbe = probe ∧
+  | .Err .Invalid => after = queued ∧ newProbe = probe ∧ nextAllocated = allocated ∧ nextOwner = owner ∧
+      ∃ table, owner = some table ∧ table.closed = true
+  | .Err .Capacity => after = queued ∧ newProbe = probe ∧ nextAllocated = allocated ∧ nextOwner = owner ∧
       (U64.max < allocated.val + 1 ∨ ∃ table, owner = some table ∧ Usize.max < table.outstanding.val + 1)
-  | .Ok admission =>
-    admission.first_unused.val = allocated.val + 1 ∧ after = queued ++ [⟨allocated, work⟩] ∧
-      UpdatedAt owner probe admission newProbe
+  | .Ok () =>
+    nextAllocated.val = allocated.val + 1 ∧ after = queued ++ [⟨allocated, work⟩] ∧
+      UpdatedAt owner probe nextOwner newProbe
 
-/-- The production admission appends exactly one ticket and increments its
-producer. A completion walk that has marked the producer is invalidated by
-that same transition. A failed admission leaves the queue and probe intact. -/
+/-- The production admission appends exactly one ticket and writes its
+allocation frontier and producer count through their actual borrows.
+A failed admission changes neither cell, the queue, nor the probe. -/
 theorem admit_spec {T Queue : Type} (native : queue.Fifo Queue (queue.Ticketed T))
     (view : Queue → List (queue.Ticketed T)) (laws : RuntimeQueue.FifoAt native view)
     (queue : Queue) (probe : Option completion.ComponentProbe) (allocated : U64) (work : T)
     (owner : Option producer.Producer) :
-    producer.admit native queue probe allocated work owner ⦃ (receipt, after, newProbe) =>
-      AdmissionAt (view queue) allocated work owner probe receipt (view after) newProbe ⦄ := by
+    producer.admit native queue probe allocated work owner ⦃ (receipt, after, newProbe, nextAllocated, nextOwner) =>
+      AdmissionAt (view queue) allocated work owner probe receipt (view after) newProbe nextAllocated nextOwner ⦄ := by
   unfold producer.admit
   cases owner with
   | none =>
     step with RuntimeQueue.schedule_spec native view laws queue allocated work as ⟨next, after, effect⟩
     cases next with
-    | none => exact (WP.spec_ok _).mpr ⟨effect.2, rfl, .inl effect.1⟩
+    | none => exact (WP.spec_ok _).mpr ⟨effect.2, rfl, rfl, rfl, .inl effect.1⟩
     | some _ => exact (WP.spec_ok _).mpr ⟨effect.1, effect.2, rfl, rfl⟩
   | some table =>
     cases sealed : table.closed with
     | true =>
       simp only [sealed, ite_true, WP.spec_ok]
-      exact ⟨⟨table, rfl, sealed⟩, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl, rfl, ⟨table, rfl, sealed⟩⟩
     | false =>
       simp only [sealed, Bool.false_eq_true, ite_false, lift, Std.bind_ok]
       have increase := Usize.checked_add_bv_spec table.outstanding 1#usize
       cases added : table.outstanding.checked_add 1#usize with
       | none =>
         rw [added] at increase
-        exact (WP.spec_ok _).mpr ⟨rfl, rfl, .inr ⟨table, rfl, increase⟩⟩
+        exact (WP.spec_ok _).mpr ⟨rfl, rfl, rfl, rfl, .inr ⟨table, rfl, increase⟩⟩
       | some owed =>
         rw [added] at increase
         step with RuntimeQueue.schedule_spec native view laws queue allocated work as ⟨next, after, effect⟩
         cases next with
-        | none => exact (WP.spec_ok _).mpr ⟨effect.2, rfl, .inl effect.1⟩
+        | none => exact (WP.spec_ok _).mpr ⟨effect.2, rfl, rfl, rfl, .inl effect.1⟩
         | some ticket =>
           cases probe with
           | none =>
-            exact (WP.spec_ok _).mpr ⟨effect.1, effect.2, sealed, ⟨owed, rfl, increase.2.1⟩, rfl⟩
+            exact (WP.spec_ok _).mpr ⟨effect.1, effect.2, sealed, ⟨owed, by rw [sealed], increase.2.1⟩, rfl⟩
           | some active =>
             step with RuntimeComponent.note_row_work_spec active table.mark as ⟨marked, changed⟩
-            exact ⟨effect.1, effect.2, sealed, ⟨owed, rfl, increase.2.1⟩, congrArg some changed⟩
+            exact ⟨effect.1, effect.2, sealed, ⟨owed, by rw [sealed], increase.2.1⟩, congrArg some changed⟩
 
 theorem retire_spec (outstanding : Usize) :
     producer.retire outstanding ⦃ (result, remaining) =>
@@ -281,56 +283,55 @@ theorem offered_preserves_owed {T : Type} (owns : T → Option Usize) (target : 
     Owed owns target (ticket :: remaining) none = Owed owns target remaining (owns ticket.work) := by
   simp [Owed, queuedFor, List.countP_cons]
 
-def installedCount (target : Usize) (previous : Nat) : Option (Usize × Usize) → Nat
-  | none => previous
-  | some (table, count) => if table = target then count.val else previous
-
-/-- A successful native admission adds precisely one unit to the owner,
-and keeps every other table's count. The in-service item remains charged. -/
+/-- The updated borrowed cell is the charge for the exact native
+queue, including the running item. The allocation frontier stays aligned
+on both success and failure. -/
 theorem admit_preserves_owed {T Queue : Type} (native : queue.Fifo Queue (queue.Ticketed T))
     (view : Queue → List (queue.Ticketed T)) (laws : RuntimeQueue.FifoAt native view)
-    (queue : Queue) (probe : Option completion.ComponentProbe) (allocated : U64) (work : T)
+    (queue : Queue) (probe : Option completion.ComponentProbe) (first allocated : U64) (work : T)
     (owner : Option producer.Producer) (owns : T → Option Usize) (running : Option Usize)
-    (target : Usize) (corresponds : owner.map producer.Producer.table = owns work)
-    (counts : ∀ table, owner = some table →
-      table.outstanding.val = Owed owns table.table (view queue) running) :
-    producer.admit native queue probe allocated work owner ⦃ (receipt, after, newProbe) =>
-      AdmissionAt (view queue) allocated work owner probe receipt (view after) newProbe ∧
-      match receipt with
-      | .Err _ => Owed owns target (view after) running = Owed owns target (view queue) running
-      | .Ok admission =>
-        (admission.updated.map Prod.fst = owns work) ∧
-        installedCount target (Owed owns target (view queue) running) admission.updated =
-          Owed owns target (view after) running ⦄ := by
+    (target : Usize) (corresponds : owner.isSome = (owns work).isSome)
+    (counts : ∀ producer, owner = some producer → owns work = some target →
+      producer.outstanding.val = Owed owns target (view queue) running)
+    (aligned : RuntimeQueue.Contiguous first.val allocated.val (view queue)) :
+    producer.admit native queue probe allocated work owner ⦃ (receipt, after, newProbe, nextAllocated, nextOwner) =>
+      AdmissionAt (view queue) allocated work owner probe receipt (view after) newProbe nextAllocated nextOwner ∧
+      RuntimeQueue.Contiguous first.val nextAllocated.val (view after) ∧
+      (if owns work = some target then
+        (nextOwner.map fun producer => producer.outstanding.val).getD (Owed owns target (view queue) running)
+      else Owed owns target (view queue) running) = Owed owns target (view after) running ⦄ := by
   refine WP.spec_mono (admit_spec native view laws queue probe allocated work owner) ?_
-  rintro ⟨result, after, active⟩ transition
+  rintro ⟨result, after, active, nextAllocated, nextOwner⟩ transition
   refine ⟨transition, ?_⟩
   cases result with
   | Err error =>
-    cases error with
-    | Invalid =>
-      change _ ∧ view after = view queue ∧ active = probe at transition
-      rw [transition.2.1]
-    | Capacity =>
-      change view after = view queue ∧ _ at transition
-      rw [transition.1]
+    have unchanged : view after = view queue ∧ nextAllocated = allocated ∧ nextOwner = owner := by
+      cases error <;> exact ⟨transition.1, transition.2.2.1, transition.2.2.2.1⟩
+    obtain ⟨stable, allocatedAt, ownerAt⟩ := unchanged
+    rw [stable, allocatedAt, ownerAt]
+    refine ⟨aligned, ?_⟩
+    split
+    · rename_i label
+      cases owner with
+      | none => rfl
+      | some producer => exact counts producer rfl label
+    · rfl
   | Ok receipt =>
-    obtain ⟨_, appended, producerAt⟩ := transition
-    rw [appended]
-    cases owner with
-    | none =>
-      have independent : owns work = none := corresponds.symm
-      obtain ⟨read, _⟩ := producerAt
-      simp [read, independent, installedCount, Owed, queuedFor]
-    | some producer =>
-      have produced : owns work = some producer.table := corresponds.symm
-      obtain ⟨_, ⟨count, updated, increased⟩, _⟩ := producerAt
-      refine ⟨by simp [updated, produced], ?_⟩
-      by_cases here : producer.table = target
-      · subst target
-        simp [installedCount, updated, increased, counts producer rfl, produced, Owed, queuedFor]
-        omega
-      · simp [installedCount, updated, produced, here, Owed, queuedFor]
+    cases receipt
+    obtain ⟨advances, appended, producerAt⟩ := transition
+    refine ⟨?_, ?_⟩
+    · rw [advances, appended]
+      exact aligned.append ⟨allocated, work⟩ rfl
+    · rw [appended]
+      by_cases here : owns work = some target
+      · cases owner with
+        | none => simp [here] at corresponds
+        | some producer =>
+          obtain ⟨_, ⟨count, updated, increased⟩, _⟩ := producerAt
+          have charged := counts producer rfl here
+          simp [here, updated, increased, charged, Owed, queuedFor]
+          omega
+      · simp [here, Owed, queuedFor]
 
 /-- Retiring an item only after its successors have been admitted leaves
 the producer with exactly the number of queued obligations. -/

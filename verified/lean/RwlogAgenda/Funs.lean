@@ -1835,15 +1835,15 @@ def dispatch_ticket
          ok (some i)
 
 /-- [rwlog_agenda::producer::admit]:
-    Source: 'agenda/src/producer.rs', lines 27:0-56:1
+    Source: 'agenda/src/producer.rs', lines 20:0-50:1
     Visibility: public -/
 def producer.admit
   {Work : Type _} {Queue : Type _} (queueFifoQueueTicketedInst : queue.Fifo
   Queue (queue.Ticketed Work)) (storage : Queue)
   (probe : Option completion.ComponentProbe) (first_unused : Std.U64)
   (work : Work) (target : Option producer.Producer) :
-  Result ((core.result.Result producer.Admission producer.ProducerError) ×
-    Queue × (Option completion.ComponentProbe))
+  Result ((core.result.Result Unit producer.ProducerError) × Queue × (Option
+    completion.ComponentProbe) × Std.U64 × (Option producer.Producer))
   := do
   match target with
   | none =>
@@ -1852,46 +1852,38 @@ def producer.admit
     match o with
     | none =>
       ok (core.result.Result.Err producer.ProducerError.Capacity, storage1,
-        probe)
-    | some first_unused1 =>
-      ok (core.result.Result.Ok
-        { first_unused := first_unused1, updated := none }, storage1, probe)
+        probe, first_unused, none)
+    | some next => ok (core.result.Result.Ok (), storage1, probe, next, none)
   | some owner =>
     if owner.closed
     then
       ok (core.result.Result.Err producer.ProducerError.Invalid, storage,
-        probe)
+        probe, first_unused, target)
     else
       let o ← lift (Usize.checked_add owner.outstanding 1#usize)
       match o with
       | none =>
         ok (core.result.Result.Err producer.ProducerError.Capacity, storage,
-          probe)
+          probe, first_unused, target)
       | some added =>
         let (o1, storage1) ←
           queue.schedule queueFifoQueueTicketedInst storage first_unused work
         match o1 with
         | none =>
           ok (core.result.Result.Err producer.ProducerError.Capacity, storage1,
-            probe)
-        | some first_unused1 =>
+            probe, first_unused, target)
+        | some next =>
           match probe with
           | none =>
-            ok (core.result.Result.Ok
-              {
-                first_unused := first_unused1,
-                updated := (some (owner.table, added))
-              }, storage1, none)
+            ok (core.result.Result.Ok (), storage1, none, next, some
+              { owner with outstanding := added })
           | some active =>
             let active1 ← completion.note_row_work active owner.mark
-            ok (core.result.Result.Ok
-              {
-                first_unused := first_unused1,
-                updated := (some (owner.table, added))
-              }, storage1, some active1)
+            ok (core.result.Result.Ok (), storage1, some active1, next, some
+              { owner with outstanding := added })
 
 /-- [rwlog_agenda::producer::retire]:
-    Source: 'agenda/src/producer.rs', lines 59:0-65:1
+    Source: 'agenda/src/producer.rs', lines 53:0-59:1
     Visibility: public -/
 def producer.retire
   (outstanding : Std.Usize) :
@@ -1904,7 +1896,7 @@ def producer.retire
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
 /-- [rwlog_agenda::producer::service]:
-    Source: 'agenda/src/producer.rs', lines 77:0-95:1
+    Source: 'agenda/src/producer.rs', lines 71:0-89:1
     Visibility: public -/
 def producer.service
   {Host : Type _} {Work : Type _} {Effect : Type _} {Error : Type _}

@@ -453,23 +453,15 @@ structure delivery.Committed where
   publication : delivery.Publication
 
 /-- [rwlog_agenda::producer::Producer]
-    Source: 'agenda/src/producer.rs', lines 7:0-12:1
+    Source: 'agenda/src/producer.rs', lines 6:0-10:1
     Visibility: public -/
 structure producer.Producer where
-  table : Std.Usize
   closed : Bool
   outstanding : Std.Usize
   mark : Std.U64
 
-/-- [rwlog_agenda::producer::Admission]
-    Source: 'agenda/src/producer.rs', lines 14:0-17:1
-    Visibility: public -/
-structure producer.Admission where
-  first_unused : Std.U64
-  updated : Option (Std.Usize × Std.Usize)
-
 /-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 20:0-23:1
+    Source: 'agenda/src/producer.rs', lines 13:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.ProducerError where
@@ -477,7 +469,7 @@ inductive producer.ProducerError where
 | Capacity : producer.ProducerError
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 67:0-73:1
+    Source: 'agenda/src/producer.rs', lines 61:0-67:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Work : Type _) (Effect : Type _)
   (Error : Type _) where

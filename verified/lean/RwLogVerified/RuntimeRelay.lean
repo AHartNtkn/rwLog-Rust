@@ -328,8 +328,8 @@ structure ContinuationQueueAt {S Row Storage Work Error : Type}
     (probe : S → Option completion.ComponentProbe) (allocated : S → U64)
     (consume : Usize → Usize → Work) : Prop where
   resume : ∀ before source reader after, view.resume before source reader after →
-    ∃ admission, producer.admit native (waiting before) (probe before) (allocated before) (consume source reader) none =
-      .ok (.Ok admission, waiting after, probe after)
+    producer.admit native (waiting before) (probe before) (allocated before) (consume source reader) none =
+      .ok (.Ok (), waiting after, probe after, allocated after, none)
   check : ∀ before target after, view.check before target after →
     ClosureStep closure before target (.Ok ()) after
 
@@ -345,7 +345,7 @@ private theorem ContinuationQueueAt.resume_append
     (fifo : RuntimeQueue.FifoAt native entries)
     {before after : S} {source reader : Usize} (resumed : view.resume before source reader after) :
     entries (waiting after) = entries (waiting before) ++ [⟨allocated before, consume source reader⟩] := by
-  obtain ⟨_, ran⟩ := effects.resume before source reader after resumed
+  have ran := effects.resume before source reader after resumed
   have receipt := RuntimeProducer.admit_spec native entries fifo (waiting before) (probe before)
     (allocated before) (consume source reader) none
   rw [ran, WP.spec_ok] at receipt
