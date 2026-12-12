@@ -9,6 +9,7 @@ pub mod demand;
 mod driver;
 mod interning;
 mod lowering;
+mod native_storage;
 mod open_calls;
 mod plan;
 mod sort_lowering;

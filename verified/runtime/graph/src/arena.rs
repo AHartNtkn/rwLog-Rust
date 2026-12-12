@@ -1,27 +1,25 @@
-use std::collections::HashMap;
-use std::sync::Arc;
-
 use rwlog_term::{Node, TermId};
 
 use crate::interning::{intern_name, intern_scoped, NodeIndex, SymbolIndex};
+use crate::native_storage::{text_view, Index, SharedName};
 use crate::sort_lowering::SymbolSink;
 
 pub type SymbolId = usize;
 
 /// An append-only term arena shared by the plan and all of its rows through
 /// stable handles. Application children are allocated before their parents.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Arena {
     nodes: Vec<Node>,
     widths: Vec<Option<usize>>,
-    ids: HashMap<Node, TermId>,
-    symbols: Vec<Arc<str>>,
-    symbol_ids: HashMap<Arc<str>, SymbolId>,
+    ids: Index<Node, TermId>,
+    symbols: Vec<SharedName>,
+    symbol_ids: Index<SharedName, SymbolId>,
 }
 
-impl NodeIndex for HashMap<Node, TermId> {
+impl NodeIndex for Index<Node, TermId> {
     fn find_node(&self, node: Node) -> Option<usize> {
-        self.get(&node).copied()
+        self.get(&node)
     }
 
     fn record_node(&mut self, node: Node, index: usize) {
@@ -29,27 +27,39 @@ impl NodeIndex for HashMap<Node, TermId> {
     }
 }
 
-impl SymbolIndex<Arc<str>> for HashMap<Arc<str>, SymbolId> {
+impl SymbolIndex<SharedName> for Index<SharedName, SymbolId> {
     fn find_symbol(&self, name: &str) -> Option<usize> {
-        self.get(name).copied()
+        self.get_spelling(name)
     }
 
-    fn allocate_symbol(name: &str) -> Arc<str> {
-        name.into()
+    fn allocate_symbol(name: &str) -> SharedName {
+        SharedName::new(name)
     }
 
-    fn share_symbol(key: &Arc<str>) -> Arc<str> {
-        Arc::clone(key)
+    fn share_symbol(key: &SharedName) -> SharedName {
+        key.share()
     }
 
-    fn record_symbol(&mut self, key: Arc<str>, handle: usize) {
+    fn record_symbol(&mut self, key: SharedName, handle: usize) {
         self.insert(key, handle);
+    }
+}
+
+impl Default for Arena {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 impl Arena {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            nodes: Vec::new(),
+            widths: Vec::new(),
+            ids: Index::new(),
+            symbols: Vec::new(),
+            symbol_ids: Index::new(),
+        }
     }
 
     pub fn nodes(&self) -> &[Node] {
@@ -70,7 +80,10 @@ impl Arena {
 
     /// The least dense binding width that can address every slot in this term.
     pub fn scope_width(&self, term: TermId) -> Option<usize> {
-        self.widths.get(term).copied().flatten()
+        match self.widths.get(term) {
+            Some(width) => *width,
+            None => None,
+        }
     }
 
     pub fn intern_symbol(&mut self, name: &str) -> SymbolId {
@@ -78,7 +91,10 @@ impl Arena {
     }
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
-        self.symbols.get(id).map(AsRef::as_ref)
+        match self.symbols.get(id) {
+            Some(name) => Some(name.spelling()),
+            None => None,
+        }
     }
 
     pub fn contains_symbol(&self, id: SymbolId) -> bool {
@@ -90,13 +106,13 @@ impl Arena {
     }
 
     pub fn symbol_id(&self, name: &str) -> Option<SymbolId> {
-        self.symbol_ids.get(name).copied()
+        self.symbol_ids.get_spelling(name)
     }
 }
 
 impl SymbolSink for Arena {
     fn intern(&mut self, name: &String) -> SymbolId {
-        self.intern_symbol(name.as_str())
+        self.intern_symbol(text_view(name))
     }
 }
 

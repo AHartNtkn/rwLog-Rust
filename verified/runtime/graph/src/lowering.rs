@@ -1,5 +1,6 @@
 use rwlog_term::TermId;
 
+use crate::native_storage::unbox;
 use crate::{Expr, Instruction, SourceTerm, Span};
 
 pub(crate) const EMPTY: usize = 0;
@@ -44,6 +45,23 @@ pub(crate) fn stack_pop<T>(stack: &mut Stack<T>) -> Option<T> {
     std::mem::replace(&mut stack.slots[stack.used], None)
 }
 
+fn schedule_term<S: TermSink>(
+    sink: &mut S,
+    jobs: &mut Stack<TermJob>,
+    results: &mut Stack<TermId>,
+    term: SourceTerm,
+) {
+    match term {
+        SourceTerm::Var(index) => stack_push(results, sink.variable(index)),
+        SourceTerm::Sym(name) => stack_push(results, sink.symbol(name)),
+        SourceTerm::App(function, argument) => {
+            stack_push(jobs, TermJob::App);
+            stack_push(jobs, TermJob::Visit(unbox(argument)));
+            stack_push(jobs, TermJob::Visit(unbox(function)));
+        }
+    }
+}
+
 pub(crate) fn compile_term<S: TermSink>(sink: &mut S, term: SourceTerm) -> TermId {
     let mut jobs = Stack {
         slots: Vec::new(),
@@ -56,15 +74,7 @@ pub(crate) fn compile_term<S: TermSink>(sink: &mut S, term: SourceTerm) -> TermI
     stack_push(&mut jobs, TermJob::Visit(term));
     while let Some(job) = stack_pop(&mut jobs) {
         match job {
-            TermJob::Visit(SourceTerm::Var(index)) => {
-                stack_push(&mut results, sink.variable(index))
-            }
-            TermJob::Visit(SourceTerm::Sym(name)) => stack_push(&mut results, sink.symbol(name)),
-            TermJob::Visit(SourceTerm::App(function, argument)) => {
-                stack_push(&mut jobs, TermJob::App);
-                stack_push(&mut jobs, TermJob::Visit(*argument));
-                stack_push(&mut jobs, TermJob::Visit(*function));
-            }
+            TermJob::Visit(term) => schedule_term(sink, &mut jobs, &mut results, term),
             TermJob::App => {
                 let argument = stack_pop(&mut results).expect("compiled argument");
                 let function = stack_pop(&mut results).expect("compiled function");
@@ -161,26 +171,26 @@ pub(crate) fn schedule_expr(
         Expr::Call(name) => Visit::Call(name),
         Expr::Or(a, b) => {
             stack_push(jobs, ExprJob::Choice);
-            stack_push(jobs, ExprJob::Visit(*b, left, right));
-            stack_push(jobs, ExprJob::Visit(*a, left, right));
+            stack_push(jobs, ExprJob::Visit(unbox(b), left, right));
+            stack_push(jobs, ExprJob::Visit(unbox(a), left, right));
             Visit::Descend
         }
         Expr::And(a, b) => {
             stack_push(jobs, ExprJob::Both(left));
-            stack_push(jobs, ExprJob::Visit(*b, left, right));
-            stack_push(jobs, ExprJob::Visit(*a, left, right));
+            stack_push(jobs, ExprJob::Visit(unbox(b), left, right));
+            stack_push(jobs, ExprJob::Visit(unbox(a), left, right));
             Visit::Descend
         }
         Expr::Seq(a, b) => {
             let ((a_left, a_right), (b_left, b_right)) = composition_slots(left, right);
             stack_push(jobs, ExprJob::Hide);
             stack_push(jobs, ExprJob::Both(0));
-            stack_push(jobs, ExprJob::Visit(*b, b_left, b_right));
-            stack_push(jobs, ExprJob::Visit(*a, a_left, a_right));
+            stack_push(jobs, ExprJob::Visit(unbox(b), b_left, b_right));
+            stack_push(jobs, ExprJob::Visit(unbox(a), a_left, a_right));
             Visit::Descend
         }
         Expr::Conv(body) => {
-            stack_push(jobs, ExprJob::Visit(*body, right, left));
+            stack_push(jobs, ExprJob::Visit(unbox(body), right, left));
             Visit::Descend
         }
     }

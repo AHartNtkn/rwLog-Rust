@@ -1,11 +1,10 @@
-use std::collections::HashMap;
-
 use rwlog_term::{Node, TermId};
 
 use crate::activation::{prepare, ActivationError, Demand, Prepared};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::cut_scope::Ports;
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
+use crate::native_storage::{empty_text, text_view, Index};
 use crate::sort_lowering::lower_sorts;
 use crate::{
     Arena, CompletionLayers, CompletionProbe, Expr, GroundKey, LayerProgress, SortDef,
@@ -43,7 +42,7 @@ pub struct Plan {
     pub root: usize,
     pub arena: Arena,
     pub sorts: Vec<(SymbolId, SortDef)>,
-    join_slots: HashMap<usize, usize>,
+    join_slots: Index<usize, usize>,
     mandatory: Vec<Option<GroundKey>>,
     constructor_empty: Vec<bool>,
     slots: Vec<Slots>,
@@ -52,9 +51,29 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub fn root_instruction(&self) -> usize {
+        self.root
+    }
+
+    pub fn instruction_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn arena(&self) -> &Arena {
+        &self.arena
+    }
+
+    pub fn arena_mut(&mut self) -> &mut Arena {
+        &mut self.arena
+    }
+
+    pub fn sort_declarations(&self) -> &[(SymbolId, SortDef)] {
+        &self.sorts
+    }
+
     /// Choose a source boundary slot for indexing a conjunction's candidates.
     pub fn join_slot(&self, node: usize) -> Option<usize> {
-        self.join_slots.get(&node).copied()
+        self.join_slots.get(&node)
     }
 
     pub fn prepare_activation(
@@ -74,7 +93,11 @@ impl Plan {
     }
 
     pub fn completion_layers(&self) -> Option<CompletionLayers> {
-        (!self.completion_ports.is_empty()).then(CompletionLayers::default)
+        if self.completion_ports.is_empty() {
+            None
+        } else {
+            Some(CompletionLayers::default())
+        }
     }
 
     /// Append a bounded cut step to the production tape. Derived instructions
@@ -85,48 +108,51 @@ impl Plan {
             .resize(self.nodes.len(), Some(GroundKey::EMPTY));
         self.constructor_empty.resize(self.nodes.len(), false);
         self.slots.resize(self.nodes.len(), Slots::Unknown);
-        let layer = layer?;
-        for (new, original) in layer.joins {
-            if let Some(slot) = self.join_slots.get(&original).copied() {
-                self.join_slots.insert(new, slot);
-            }
-        }
+        let Some(layer) = layer else {
+            return None;
+        };
+        inherit_join_slots(&mut self.join_slots, &layer.joins);
         Some(layer.progress)
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
     /// after emission so recursive targets require no unfolding.
     pub fn compile(program: SourceProgram, query: Expr) -> Self {
-        let SourceProgram { defs, sorts } = program;
+        let SourceProgram { mut defs, sorts } = program;
         let mut compiler = Compiler {
             arena: Arena::new(),
-            definitions: HashMap::with_capacity(defs.len()),
-            locals: HashMap::new(),
-            join_slots: HashMap::new(),
-            span_ports: HashMap::new(),
+            definitions: Index::with_capacity(defs.len()),
+            locals: Index::new(),
+            join_slots: Index::new(),
+            span_ports: Index::new(),
         };
-        let interned_sorts = lower_sorts(&mut compiler.arena, &sorts);
-        drop(sorts);
-        let mut definitions: Vec<_> = defs.into_iter().map(Some).collect();
+        let interned_sorts = {
+            let declarations = sorts;
+            lower_sorts(&mut compiler.arena, &declarations)
+        };
+        let mut definitions = Vec::with_capacity(defs.len());
+        let mut index = 0;
+        while index < defs.len() {
+            let definition = std::mem::replace(&mut defs[index], (empty_text(), Expr::Zero));
+            definitions.push(Some(definition));
+            index += 1;
+        }
         let mut adapter = Adapter { store: compiler };
         let (mut nodes, root) = compile_with_storage(&mut adapter, &mut definitions, query);
         let mut compiler = adapter.store;
-        let source_has_calls = nodes
-            .iter()
-            .any(|node| matches!(node, Instruction::Call { .. }));
-        let source_has_cycle = source_has_calls && crate::cut_scope::has_cycle(&nodes);
+        let source_has_cycle = if has_named_calls(&nodes) {
+            crate::cut_scope::has_cycle(&nodes)
+        } else {
+            false
+        };
         let completion_ports = if source_has_cycle {
             compiler.arena.prepare_ports(&nodes)
         } else {
             Vec::new()
         };
         let completion_probes = if let Some(cut) = crate::open_calls::build(&nodes) {
-            for (new, original) in cut.join_origins {
-                if let Some(slot) = compiler.join_slots.get(&original).copied() {
-                    compiler.join_slots.insert(new, slot);
-                }
-            }
-            nodes.extend(cut.instructions);
+            inherit_join_slots(&mut compiler.join_slots, &cut.join_origins);
+            nodes.extend_from_slice(&cut.instructions);
             cut.probes
         } else {
             Vec::new()
@@ -146,6 +172,28 @@ impl Plan {
             completion_probes,
             completion_ports,
         }
+    }
+}
+
+fn has_named_calls(nodes: &[Instruction]) -> bool {
+    let mut index = 0;
+    while index < nodes.len() {
+        if let Instruction::Call { .. } = nodes[index] {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
+fn inherit_join_slots(slots: &mut Index<usize, usize>, origins: &[(usize, usize)]) {
+    let mut index = 0;
+    while index < origins.len() {
+        let (derived, source) = origins[index];
+        if let Some(slot) = slots.get(&source) {
+            slots.insert(derived, slot);
+        }
+        index += 1;
     }
 }
 
@@ -359,13 +407,19 @@ fn read_slots(slots: &[Slots], index: usize) -> Slots {
     slots[index]
 }
 
+fn instruction_at(nodes: &[Instruction], pc: usize) -> Instruction {
+    nodes[pc]
+}
+
 fn node_slots(
     nodes: &[Instruction],
     term_slots: &[Slots],
-    span_ports: &HashMap<usize, (usize, usize)>,
+    span_ports: &Index<usize, (usize, usize)>,
 ) -> Vec<Slots> {
     let mut slots: Vec<Slots> = Vec::with_capacity(nodes.len());
-    for (pc, &instruction) in nodes.iter().enumerate() {
+    let mut pc = 0;
+    while pc < nodes.len() {
+        let instruction = instruction_at(nodes, pc);
         let used = match instruction {
             Instruction::Empty | Instruction::Unit => Slots::EMPTY,
             Instruction::Equation(left, right) => term_slots[left].union(term_slots[right]),
@@ -375,21 +429,22 @@ fn node_slots(
                 slots[left].union(slots[right])
             }
             Instruction::Hide { count, body } => match span_ports.get(&pc) {
-                Some(&(left, right)) => Slots::one(left).union(Slots::one(right)),
+                Some((left, right)) => Slots::one(left).union(Slots::one(right)),
                 None => slots[body].out_of_hidden_body(count),
             },
         };
         slots.push(used);
+        pc += 1;
     }
     slots
 }
 
 struct Compiler {
     arena: Arena,
-    definitions: HashMap<String, usize>,
-    locals: HashMap<usize, usize>,
-    join_slots: HashMap<usize, usize>,
-    span_ports: HashMap<usize, (usize, usize)>,
+    definitions: Index<String, usize>,
+    locals: Index<usize, usize>,
+    join_slots: Index<usize, usize>,
+    span_ports: Index<usize, (usize, usize)>,
 }
 
 impl Storage for Compiler {
@@ -398,19 +453,19 @@ impl Storage for Compiler {
     }
 
     fn local_entry(&mut self, key: usize, next: usize) -> usize {
-        *self.locals.entry(key).or_insert(next)
+        self.locals.get_or_insert(key, next)
     }
 
     fn new_locals(&mut self) {
-        self.locals = HashMap::new();
+        self.locals = Index::new();
     }
 
     fn named_root(&self, relation: &String) -> Option<usize> {
-        self.definitions.get(relation).copied()
+        self.definitions.get(relation)
     }
 
     fn record_first(&mut self, relation: String, root: usize) {
-        self.definitions.entry(relation).or_insert(root);
+        self.definitions.record_first(relation, root);
     }
 
     fn intern_node(&mut self, node: Node) -> TermId {
@@ -418,7 +473,7 @@ impl Storage for Compiler {
     }
 
     fn intern_name(&mut self, spelling: String) -> usize {
-        self.arena.intern_symbol(&spelling)
+        self.arena.intern_symbol(text_view(&spelling))
     }
 
     fn note_ports(&mut self, root: usize, left: usize, right: usize) {

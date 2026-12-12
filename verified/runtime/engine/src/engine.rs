@@ -378,6 +378,10 @@ pub(crate) struct Engine<S: EngineStorage = StdStorage> {
     failure: Option<EngineError>,
 }
 
+fn builds_completion(phase: RootPhase) -> bool {
+    matches!(phase, RootPhase::Build)
+}
+
 fn missing_owner(outstanding: usize) -> EngineError {
     if outstanding == usize::MAX {
         EngineError::Capacity
@@ -784,7 +788,7 @@ impl<S: EngineStorage> Engine<S> {
         self.start_publication(root, row)
     }
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
-        let root = plan.root;
+        let root = plan.root_instruction();
         let completion = match plan.completion_layers() {
             Some(layers) => Some(CompletionSearch {
                 layers,
@@ -834,7 +838,7 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     pub fn arena(&self) -> &Arena {
-        &self.plan.arena
+        self.plan.arena()
     }
 
     pub fn answers(&self) -> &[Arc<Answer>] {
@@ -1093,7 +1097,7 @@ impl<S: EngineStorage> Engine<S> {
     }
 
     fn check_node(&self, node: usize) -> Result<(), EngineError> {
-        if node < self.plan.nodes.len() {
+        if node < self.plan.instruction_count() {
             Ok(())
         } else {
             Err(EngineError::InvalidPlan)
@@ -1259,7 +1263,7 @@ impl<S: EngineStorage> Engine<S> {
         let key = self
             .plan
             .join_slot(table.demand.instruction)
-            .map(|slot| head_key(row, slot, &self.plan.arena));
+            .map(|slot| head_key(row, slot, self.plan.arena()));
         admit_delivery(
             self,
             JoinArrival {
@@ -1383,7 +1387,7 @@ impl<S: EngineStorage> Engine<S> {
         enforce_key: bool,
     ) -> Result<StepEffect, EngineError> {
         let step = state
-            .step(&mut self.plan.arena)
+            .step(self.plan.arena_mut())
             .map_err(|_| EngineError::AnswerKernel)?;
         match step {
             JobStep::Pending(state) => {
@@ -1431,7 +1435,7 @@ impl<S: EngineStorage> Engine<S> {
     fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
         let step = reduction
             .state
-            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
+            .step(&self.sorts, self.plan.arena(), &mut self.ground_states)
             .map_err(|_| EngineError::ConstraintKernel)?;
         match step {
             ReductionStep::Pending(state) => {
@@ -1588,7 +1592,7 @@ impl<S: EngineStorage> Engine<S> {
             .ok_or(EngineError::InvalidTask)?
             .phase;
         let root = self.root.ok_or(EngineError::InvalidTask)?;
-        if !matches!(phase, RootPhase::Build) {
+        if !builds_completion(phase) {
             return Err(EngineError::InvalidTask);
         }
         let next = match self.extend_layer()? {

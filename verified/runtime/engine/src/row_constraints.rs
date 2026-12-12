@@ -6,7 +6,6 @@ use rwlog_agenda::reduction::ReductionStep;
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
 use rwlog_sorts::filter::{Cursor, GuardPoll, GuardStep, VecGuards};
-use rwlog_sorts::grouping::GroupingError;
 use rwlog_sorts::projection::{self, UnaryGuard};
 use rwlog_sorts::reduction::{self, ReductionPhase, ReductionProgress};
 use rwlog_term::{unary_local, TermId};
@@ -17,15 +16,6 @@ pub(crate) struct RowReduction {
     row: Answer,
     phase: ReductionPhase<HashMap<usize, usize>>,
     current: Option<ConstraintJob>,
-}
-
-impl From<GroupingError> for ConstraintError {
-    fn from(error: GroupingError) -> Self {
-        match error {
-            GroupingError::Invalid => Self::Malformed,
-            GroupingError::Capacity => Self::Capacity,
-        }
-    }
 }
 
 struct GuardDecoder<'a> {

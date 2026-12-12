@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=versions.env
 . "$here/versions.env"
 
-kernels=(term graph answers agenda sorts)
+kernels=(term graph answers agenda sorts native-graph validation)
 check=0
 if [[ "${1:-}" == --check ]]; then
   check=1
@@ -37,12 +37,34 @@ extract() {
   local destination="$here/lean/$namespace"
   local model="$scratch/rwlog_$package.llbc"
   local generated_dir="$scratch/$package"
+  local crate="rwlog_$package"
   local roots=()
+  local charon_flags=()
+  local aeneas_flags=()
   local name old
+  if [[ "$package" == engine ]]; then
+    crate=rwlog
+  fi
   for name in "$@"; do
-    roots+=(--start-from "rwlog_$package::$name")
+    case "$name" in
+      \{*) roots+=(--start-from "$name") ;;
+      *) roots+=(--start-from "$crate::$name") ;;
+    esac
   done
-  if [[ "$package" == graph ]]; then
+  if [[ "$namespace" == RwlogNativeGraph ]]; then
+    model="$scratch/rwlog_native_graph.llbc"
+    generated_dir="$scratch/native-graph"
+    charon_flags+=(--sysroot default --include rwlog_sorts::sort_input::SortDef
+      --include rwlog_term::view::Node --opaque rwlog_graph::native_storage)
+    aeneas_flags+=(-namespace rwlog_native_graph -abort-on-error)
+  elif [[ "$namespace" == RwlogValidation ]]; then
+    model="$scratch/rwlog_validation.llbc"
+    generated_dir="$scratch/validation"
+    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head
+      --include rwlog_graph::source_structure --include rwlog_graph::lowering::stack_pop
+      --include rwlog_graph::lowering::stack_push)
+    aeneas_flags+=(-abort-on-error)
+  elif [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
     roots+=(--start-from '{core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default'
       --include 'alloc::vec::{core::default::Default for alloc::vec::Vec}::default'
@@ -54,11 +76,24 @@ extract() {
   mkdir "$generated_dir"
   (
     cd "$here/runtime/$package"
-    charon cargo --preset=aeneas --dest-file "$model" "${roots[@]}" -- --locked --lib
+    export CARGO_TARGET_DIR="$scratch/target"
+    if [[ "$namespace" == RwlogNativeGraph ]]; then
+      export CARGO_TARGET_DIR="$scratch/native-graph-target"
+    fi
+    charon cargo --preset=aeneas --dest-file "$model" "${charon_flags[@]}" "${roots[@]}" -- --locked --lib
   )
-  aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar
+  aeneas -backend lean "$model" -dest "$generated_dir" -split-files -no-progress-bar "${aeneas_flags[@]}"
 
-  if [[ "$check" == 1 ]]; then
+  if [[ "$namespace" == RwlogNativeGraph || "$namespace" == RwlogValidation ]]; then
+    mkdir -p "$destination"
+    for name in Types.lean Funs.lean; do
+      if [[ "$check" == 1 ]]; then
+        diff -u "$destination/$name" "$generated_dir/$name"
+      else
+        cp "$generated_dir/$name" "$destination/$name"
+      fi
+    done
+  elif [[ "$check" == 1 ]]; then
     diff -ru "$destination" "$generated_dir"
   else
     mkdir -p "$destination"
@@ -98,6 +133,17 @@ for kernel in "${kernels[@]}"; do
       registry::demand_active registry::subscribe registry::source_progress registry::query_progress registry::retained_row producer::Work::owner producer::admit producer::resume_activation producer::start_query producer::start_kernel producer::start_publication producer::start_reduction reduction::service_reduction producer::notify_closed_source producer::subscribe_probe producer::retire producer::service \
       candidates::admit_delivery candidates::service_pair candidates::freeze_all candidates::freeze_matching \
       candidates::is_empty candidates::step candidates::append_index ;;
+    native-graph) extract graph RwlogNativeGraph plan::Plan::compile plan::Plan::root_instruction \
+      plan::Plan::instruction_count plan::Plan::arena plan::Plan::arena_mut plan::Plan::sort_declarations \
+      plan::Plan::join_slot plan::Plan::prepare_activation plan::Plan::completion_layers plan::Plan::extend_completion \
+      arena::Arena::new arena::Arena::nodes arena::Arena::intern arena::Arena::intern_symbol arena::Arena::scope_width \
+      arena::Arena::symbol arena::Arena::symbol_id arena::Arena::contains_symbol arena::Arena::symbol_count \
+      adapter::compile_with_storage ;;
+    validation) extract engine RwlogValidation validation::prepare_sorts_on validation::validate_structure_on \
+      '{core::default::Default for rwlog::validation::GroundStates}::default' \
+      '{core::convert::From for rwlog::validation::ConstraintError}::from' \
+      validation::PreparedSorts::start_constraint validation::PreparedSorts::membership_table \
+      validation::PreparedSorts::sort_column validation::ConstraintJob::advance_on ;;
     sorts) extract sorts RwlogSorts reduction::step sort_input::encode grouping::record projection::begin projection::step projection::in_scope guard::step guard::classify guard::column_empty guard::ground_sort \
       guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check_prepared \
       tree_cardinality_synth::synthesize ;;

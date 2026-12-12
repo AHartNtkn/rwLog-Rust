@@ -32,6 +32,12 @@ lean_lib RwlogTerm where
 lean_lib RwlogGraph where
   globs := #[.submodules `RwlogGraph]
 
+lean_lib RwlogNativeGraph where
+  globs := #[.submodules `RwlogNativeGraph]
+
+lean_lib RwlogValidation where
+  globs := #[.submodules `RwlogValidation]
+
 lean_lib RwlogAnswers where
   globs := #[.submodules `RwlogAnswers]
 

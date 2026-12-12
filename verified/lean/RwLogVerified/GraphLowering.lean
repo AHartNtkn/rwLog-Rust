@@ -130,18 +130,21 @@ theorem schedule_expr_spec (jobs : Stack lowering.ExprJob) (pending : List lower
   | Call _ => exact (WP.spec_ok _).mpr ⟨rfl, jobsAt⟩
   | Or a b =>
     unfold lowering.schedule_expr
+    simp only [native_storage.unbox, Std.bind_ok]
     step with stack_push_spec jobs .Choice pending jobsAt (by omega) as ⟨one, hOne⟩
     step with stack_push_spec one (.Visit b l r) (.Choice :: pending) hOne (by simp; omega) as ⟨two, hTwo⟩
     step with stack_push_spec two (.Visit a l r) (.Visit b l r :: .Choice :: pending) hTwo (by simp; omega)
     assumption
   | And a b =>
     unfold lowering.schedule_expr
+    simp only [native_storage.unbox, Std.bind_ok]
     step with stack_push_spec jobs (.Both l) pending jobsAt (by omega) as ⟨one, hOne⟩
     step with stack_push_spec one (.Visit b l r) (.Both l :: pending) hOne (by simp; omega) as ⟨two, hTwo⟩
     step with stack_push_spec two (.Visit a l r) (.Visit b l r :: .Both l :: pending) hTwo (by simp; omega)
     assumption
   | Seq a b =>
     unfold lowering.schedule_expr
+    simp only [native_storage.unbox, Std.bind_ok]
     step with composition_slots_spec l r leftBound rightBound as ⟨aL, aR, bL, bR, hAL, hAR, hBL, hBR⟩
     have hA : aR = 0#usize := by scalar_tac
     have hB : bL = 0#usize := by scalar_tac
@@ -154,6 +157,7 @@ theorem schedule_expr_spec (jobs : Stack lowering.ExprJob) (pending : List lower
     exact ⟨aL, bR, hAL, hBR, by simpa only [hA, hB] using hFour⟩
   | Conv body =>
     unfold lowering.schedule_expr
+    simp only [native_storage.unbox, Std.bind_ok]
     step with stack_push_spec jobs (.Visit body r l) pending jobsAt (by omega)
     assumption
 

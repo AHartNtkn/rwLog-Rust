@@ -187,6 +187,7 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
       simp only [head]
       cases job with
       | Visit term =>
+        unfold lowering.schedule_term
         cases term with
         | Var key =>
           cases finish with
@@ -195,7 +196,9 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have varValid : valid currentSink (key :: (keys todo ++ later)) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
             step with correct.«variable» currentSink key (keys todo ++ later) varValid available
-              as ⟨id, nextSink, validNext, exactValue, keep, growth⟩
+              as ⟨value, validNext, exactValue, keep, growth⟩
+            obtain ⟨id, nextSink⟩ := value
+            change footprint nextSink ≤ footprint currentSink + 1 at growth
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
             simp only [jobWork, sourceWork] at space measureBefore capacity
@@ -210,7 +213,9 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
             have symValid : valid currentSink (keys todo ++ later) := by
               simpa [keys, jobKeys, sourceKeys] using currentValid
             step with correct.symbol currentSink sym (keys todo ++ later) symValid available
-              as ⟨id, nextSink, validNext, exactValue, keep, growth⟩
+              as ⟨value, validNext, exactValue, keep, growth⟩
+            obtain ⟨id, nextSink⟩ := value
+            change footprint nextSink ≤ footprint currentSink + 1 at growth
             step with stack_push_spec currentResults id produced producedAt pushRoom as ⟨nextResults, resultAt⟩
             have mnext := stack_work_eq more
             simp only [jobWork, sourceWork] at space measureBefore capacity
@@ -221,6 +226,7 @@ private theorem compile_term_loop_spec {S : Type} (sink : lowering.TermSink S)
         | App a b =>
           cases finish with
           | descend remaining =>
+            simp only [native_storage.unbox, Std.bind_ok]
             have count := stack_count_le_work todo
             have leftWork := source_work_positive a
             have rightWork := source_work_positive b

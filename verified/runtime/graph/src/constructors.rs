@@ -1,14 +1,13 @@
 //! Required constructor heads for graph nodes.
 
-use std::collections::HashMap;
-
 use rwlog_term::Node;
 
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body};
+use crate::native_storage::Index;
 use crate::{GroundKey, Instruction, SymbolId};
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
-struct Constructor {
+pub(crate) struct Constructor {
     symbol: SymbolId,
     arity: usize,
 }
@@ -59,9 +58,8 @@ trait ConstructorIndex {
     fn intern(&mut self, constructor: Constructor) -> usize;
 }
 
-#[derive(Default)]
 struct ConstructorMap {
-    by_constructor: HashMap<Constructor, usize>,
+    by_constructor: Index<Constructor, usize>,
     constructors: Vec<Constructor>,
 }
 
@@ -71,11 +69,13 @@ impl ConstructorIndex for ConstructorMap {
     }
 
     fn intern(&mut self, constructor: Constructor) -> usize {
-        *self.by_constructor.entry(constructor).or_insert_with(|| {
-            let id = self.constructors.len();
-            self.constructors.push(constructor);
-            id
-        })
+        if let Some(id) = self.by_constructor.get(&constructor) {
+            return id;
+        }
+        let id = self.constructors.len();
+        self.constructors.push(constructor);
+        self.by_constructor.insert(constructor, id);
+        id
     }
 }
 
@@ -206,7 +206,11 @@ fn empty_indexed<I: ConstructorIndex>(
 }
 
 pub(crate) fn empty_nodes(terms: &[Node], instructions: &[Instruction]) -> Vec<bool> {
-    empty_indexed(terms, instructions, &mut ConstructorMap::default())
+    let mut catalog = ConstructorMap {
+        by_constructor: Index::new(),
+        constructors: Vec::new(),
+    };
+    empty_indexed(terms, instructions, &mut catalog)
 }
 
 pub(crate) fn refutes(empty: &[bool], instructions: usize, node: usize) -> bool {

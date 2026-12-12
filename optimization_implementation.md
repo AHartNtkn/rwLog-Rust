@@ -31,12 +31,12 @@ queues. The production instance uses `HashMap` and `VecDeque`.
 | --- | --- |
 | `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
 | `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `ComponentRequests`, `ComponentAgenda`, `ActivationSink`, `ActivationHost`, `RegisteredRead`, `ArrivalSink`, `PairSink`, `RelaySink`, and `PublicationHost` implementations. |
-| `engine/src/validation.rs` | Source-name lookup, constructor discovery, validation budgets, reachable-state table construction, `PreparedSorts`, `GroundStates`, `ConstraintJob`, and the concrete `DefinitionNames`, `InputObserver`, `ground::Storage` on `GroundMemo`, `ground::Transitions`, and `GuardWork` implementations. |
+| `engine/src/validation.rs` | `RwlogValidation` extracts source validation, sort preparation and ground constraint evaluation through the production generic functions. The entry-point links still need to connect the native container instances and the compiler's actual sort data to those functions. |
 | `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
 | `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
 | `answers/src/lib.rs` | `AnswerJob`, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer construction and observation, and concrete `ReadStore`, `RowSink`, `OrderedLocals`, `LocalCollector`, and `DraftSolver` implementations. |
-| `graph/src/arena.rs` | `Arena` construction, node and symbol interning, node and name access, and the concrete `SymbolSink` implementation. |
-| `graph/src/plan.rs` | `Plan::compile`, the concrete compiler adapter and `Storage` implementation, activation and pair address lookups, and the plan's completion-layer operations. |
+| `graph/src/arena.rs` | `RwlogNativeGraph` extracts construction, node and symbol interning, node and name access, and the concrete `SymbolSink` implementation. Its result still needs linking to the extracted query. |
+| `graph/src/plan.rs` | `RwlogNativeGraph` extracts `Plan::compile`, its concrete compiler adapter and `Storage` implementation, activation and pair address lookups, and the completion-layer operations. Its result still needs linking to the extracted query. |
 | `graph/src/constructors.rs`, `graph/src/cut_scope.rs`, `graph/src/demand.rs` | Concrete pair indexing and constructor analysis, call dependency construction and cycle detection, and ground-key adapters. |
 | `agenda/src/publication.rs`, `agenda/src/component_request.rs`, `agenda/src/queue.rs`, `agenda/src/registry.rs` | Concrete row-index storage, key advance and publication, waiting-root and FIFO storage, and demand-directory operations. The generated models cover the corresponding generic queue and registry operations. |
 | `answers/src/slots.rs`, `sorts/src/grouping.rs`, `sorts/src/filter.rs`, `term/src/unify.rs`, `term/src/view.rs` | The native empty-slot and unification constructors, sort group and filter storage, occurs memo operations, and the native view helper. The shared unification, sort reduction and readback operations have focused extracted models. |
@@ -47,7 +47,10 @@ adapters are `DemandMap` for `HashMap`, `Fifo`, `WaitingRoots` and
 `EngineQueue` for `VecDeque`, `NodeIndex` and `SymbolIndex` for
 `HashMap`, `OccursMemo` for `BTreeSet`, `AlphaIndex` for `HashMap`,
 `ConstraintIndex` for `HashSet`, and `Reserve` for checked vector
-capacity. Shared row and symbol handles use `Arc`. Sort preparation,
+capacity. Shared row and symbol handles use `Arc`. The native graph model supplies
+concrete Lean values for the `native_storage.rs` map, shared string,
+and box-move operations. These abstractions erase allocator behavior,
+capacity and reference counts. Sort preparation,
 the join index, publication indexing, and answer construction also use
 standard collections. Their indexing and orchestration logic belongs in
 the extracted model. The table records verification work still required at those boundaries.
@@ -55,10 +58,12 @@ The Rust toolchain also supplies derived equality, hashing, cloning, and
 standard container initialization for the reachable types. Validation's
 `ValidationMap`, `ConstructorSet`, and `GroundStorage` interfaces expose
 these same map and set operations for sort setup and ground-term caching.
-Direct extraction checks now cover the Rust source validator, sort
-preparation, ground constraint evaluator, and row reducer in isolation.
-Connecting those modules to the extracted query and proving its semantic
-contract remain open.
+`RwlogValidation` contains the extracted source validator, sort
+preparation, and ground constraint evaluator. Its only separately
+defined standard operation is `String::clone`, modeled as preserving
+the string's contents. The row reducer also passed direct extraction
+in isolation. Linking those modules to the extracted query and proving
+its semantic contract remain open.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

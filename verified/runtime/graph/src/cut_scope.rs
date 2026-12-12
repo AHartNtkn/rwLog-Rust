@@ -2,7 +2,7 @@
 
 use crate::{
     interning::{intern_scoped, NodeIndex},
-    lowering::emit,
+    lowering::{emit, stack_pop, stack_push, Stack},
     Instruction,
 };
 use rwlog_term::{Node, TermId};
@@ -10,17 +10,28 @@ use rwlog_term::{Node, TermId};
 struct Order {
     parents: Vec<Vec<usize>>,
     pending: Vec<usize>,
-    ready: Vec<usize>,
+    ready: Stack<usize>,
 }
 
 impl Order {
     fn new(source: &[Instruction]) -> Self {
         let mut order = Self {
-            parents: vec![Vec::new(); source.len()],
-            pending: vec![0; source.len()],
-            ready: Vec::new(),
+            parents: Vec::with_capacity(source.len()),
+            pending: Vec::with_capacity(source.len()),
+            ready: Stack {
+                slots: Vec::new(),
+                used: 0,
+            },
         };
-        for (node, &instruction) in source.iter().enumerate() {
+        let mut node = 0;
+        while node < source.len() {
+            order.parents.push(Vec::new());
+            order.pending.push(0);
+            node += 1;
+        }
+        node = 0;
+        while node < source.len() {
+            let instruction = instruction_at(source, node);
             match instruction {
                 Instruction::Choice { left, right } | Instruction::Both { left, right } => {
                     order.dependency(node, left);
@@ -29,8 +40,9 @@ impl Order {
                 Instruction::Hide { body, .. } | Instruction::Call { target: body, .. } => {
                     order.dependency(node, body);
                 }
-                _ => order.ready.push(node),
+                _ => stack_push(&mut order.ready, node),
             }
+            node += 1;
         }
         order
     }
@@ -41,21 +53,28 @@ impl Order {
     }
 
     fn finish(&mut self, child: usize) {
-        for &parent in &self.parents[child] {
+        let mut index = 0;
+        while index < self.parents[child].len() {
+            let parent = self.parents[child][index];
             if self.pending[parent] != 0 {
                 self.pending[parent] -= 1;
                 if self.pending[parent] == 0 {
-                    self.ready.push(parent);
+                    stack_push(&mut self.ready, parent);
                 }
             }
+            index += 1;
         }
     }
+}
+
+fn instruction_at(source: &[Instruction], pc: usize) -> Instruction {
+    source[pc]
 }
 
 pub(crate) fn has_cycle(source: &[Instruction]) -> bool {
     let mut order = Order::new(source);
     let mut count = 0;
-    while let Some(node) = order.ready.pop() {
+    while let Some(node) = stack_pop(&mut order.ready) {
         count += 1;
         order.finish(node);
     }

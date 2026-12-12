@@ -94,7 +94,7 @@ inductive activation.ActivationError where
 | Capacity : activation.ActivationError
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 16:0-38:1
+    Source: 'graph/src/plan.rs', lines 15:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -188,12 +188,12 @@ structure adapter.Adapter (S : Type _) where
   store : S
 
 /-- Trait declaration: [rwlog_graph::lowering::DefinitionLookup]
-    Source: 'graph/src/lowering.rs', lines 118:0-120:1 -/
+    Source: 'graph/src/lowering.rs', lines 128:0-130:1 -/
 structure lowering.DefinitionLookup (Self : Type _) where
   definition : Self → String → Result (Option Std.Usize)
 
 /-- Trait declaration: [rwlog_graph::lowering::TermSink]
-    Source: 'graph/src/lowering.rs', lines 13:0-17:1 -/
+    Source: 'graph/src/lowering.rs', lines 14:0-18:1 -/
 structure lowering.TermSink (Self : Type _) where
   «variable» : Self → Std.Usize → Result (Std.Usize × Self)
   symbol : Self → String → Result (Std.Usize × Self)
@@ -242,13 +242,13 @@ inductive source.Expr where
 | Call : String → source.Expr
 
 /-- [rwlog_graph::lowering::CallFixup]
-    Source: 'graph/src/lowering.rs', lines 113:0-116:1 -/
+    Source: 'graph/src/lowering.rs', lines 123:0-126:1 -/
 structure lowering.CallFixup where
   index : Std.Usize
   relation : String
 
 /-- [rwlog_graph::lowering::Visit]
-    Source: 'graph/src/lowering.rs', lines 145:0-150:1 -/
+    Source: 'graph/src/lowering.rs', lines 155:0-160:1 -/
 @[discriminant isize]
 inductive lowering.Visit where
 | Empty : lowering.Visit
@@ -257,7 +257,7 @@ inductive lowering.Visit where
 | Descend : lowering.Visit
 
 /-- [rwlog_graph::lowering::ExprJob]
-    Source: 'graph/src/lowering.rs', lines 138:0-143:1 -/
+    Source: 'graph/src/lowering.rs', lines 148:0-153:1 -/
 @[discriminant isize]
 inductive lowering.ExprJob where
 | Visit : source.Expr → Std.Usize → Std.Usize → lowering.ExprJob
@@ -266,13 +266,13 @@ inductive lowering.ExprJob where
 | Hide : lowering.ExprJob
 
 /-- [rwlog_graph::lowering::Stack]
-    Source: 'graph/src/lowering.rs', lines 25:0-28:1 -/
+    Source: 'graph/src/lowering.rs', lines 26:0-29:1 -/
 structure lowering.Stack (T : Type _) where
   slots : alloc.vec.Vec (Option T)
   used : Std.Usize
 
 /-- [rwlog_graph::lowering::TermJob]
-    Source: 'graph/src/lowering.rs', lines 19:0-22:1 -/
+    Source: 'graph/src/lowering.rs', lines 20:0-23:1 -/
 @[discriminant isize]
 inductive lowering.TermJob where
 | Visit : source.SourceTerm → lowering.TermJob
@@ -285,13 +285,13 @@ structure driver.Tape where
   calls : alloc.vec.Vec lowering.CallFixup
 
 /-- [rwlog_graph::constructors::Constructor]
-    Source: 'graph/src/constructors.rs', lines 11:0-14:1 -/
+    Source: 'graph/src/constructors.rs', lines 10:0-13:1 -/
 structure constructors.Constructor where
   symbol : Std.Usize
   arity : Std.Usize
 
 /-- [rwlog_graph::constructors::PatternHead]
-    Source: 'graph/src/constructors.rs', lines 17:0-21:1 -/
+    Source: 'graph/src/constructors.rs', lines 16:0-20:1 -/
 @[discriminant isize]
 inductive constructors.PatternHead where
 | Variable : Std.Usize → constructors.PatternHead
@@ -299,18 +299,18 @@ inductive constructors.PatternHead where
 | Unknown : constructors.PatternHead
 
 /-- [rwlog_graph::constructors::Bounds]
-    Source: 'graph/src/constructors.rs', lines 26:0-26:25 -/
+    Source: 'graph/src/constructors.rs', lines 25:0-25:25 -/
 @[reducible]
 def constructors.Bounds := demand.GroundKey
 
 /-- Trait declaration: [rwlog_graph::constructors::ConstructorIndex]
-    Source: 'graph/src/constructors.rs', lines 57:0-60:1 -/
+    Source: 'graph/src/constructors.rs', lines 56:0-59:1 -/
 structure constructors.ConstructorIndex (Self : Type _) where
   get : Self → Std.Usize → Result constructors.Constructor
   intern : Self → constructors.Constructor → Result (Std.Usize × Self)
 
 /-- [rwlog_graph::cut_scope::Ports]
-    Source: 'graph/src/cut_scope.rs', lines 66:0-71:1 -/
+    Source: 'graph/src/cut_scope.rs', lines 85:0-90:1 -/
 structure cut_scope.Ports where
   inner_left : Std.Usize
   outer_left : Std.Usize

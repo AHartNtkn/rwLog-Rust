@@ -9,6 +9,7 @@ use rwlog_graph::{
 };
 use rwlog_sorts::filter::GuardStep as ConstraintStep;
 use rwlog_sorts::{
+    grouping::GroupingError,
     guard::{self, GroundCheck, GuardHeadObservation as Head, GuardPhase, GuardWork, HeadStep},
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
@@ -314,7 +315,11 @@ fn true_flags(count: usize) -> Vec<bool> {
 #[cfg(test)]
 impl SortSource {
     fn encode(plan: &Plan, work: &mut Work) -> Result<Self, ValidationError> {
-        Self::encode_with::<BTreeSet<u32>>(&plan.sorts, plan.arena.symbol_count(), work)
+        Self::encode_with::<BTreeSet<u32>>(
+            plan.sort_declarations(),
+            plan.arena().symbol_count(),
+            work,
+        )
     }
 }
 
@@ -675,6 +680,15 @@ pub(crate) enum ConstraintError {
     Capacity,
 }
 
+impl From<GroupingError> for ConstraintError {
+    fn from(error: GroupingError) -> Self {
+        match error {
+            GroupingError::Invalid => Self::Malformed,
+            GroupingError::Capacity => Self::Capacity,
+        }
+    }
+}
+
 pub(crate) trait GroundStorage: ValidationMap<TermId> {
     fn pop_frame(frames: &mut Vec<ground::GroundFrame>) -> Option<ground::GroundFrame>;
     fn reserve_frames(frames: &mut Vec<ground::GroundFrame>, additional: usize) -> bool;
@@ -904,9 +918,9 @@ pub(crate) fn prepare_sorts(
     budget: ValidationBudget,
 ) -> Result<PreparedSorts, ValidationError> {
     prepare_sorts_on::<HashMap<u32, usize>, BTreeSet<u32>, HashMap<SortState, usize>>(
-        &plan.sorts,
-        plan.arena.symbol_count(),
-        plan.arena.symbol_id("!="),
+        plan.sort_declarations(),
+        plan.arena().symbol_count(),
+        plan.arena().symbol_id("!="),
         budget,
     )
 }

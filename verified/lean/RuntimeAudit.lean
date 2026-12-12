@@ -1,4 +1,28 @@
 import RwLogVerified
+import RwlogNativeGraph.Laws
+import RwlogNativeGraph.StorageLaw
+import RwlogValidation.Funs
+
+/-- info: 'rwlog.validation.validate_structure_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.validate_structure_on
+
+/-- info: 'rwlog.validation.prepare_sorts_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.prepare_sorts_on
+
+/-- info: 'rwlog.validation.ConstraintJob.advance_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.ConstraintJob.advance_on
+
+/-- info: 'rwlog_native_graph.plan.Plan.compile' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_graph.plan.Plan.compile
+
+/-- info: 'rwlog_native_graph.plan.Plan.extend_completion' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_graph.plan.Plan.extend_completion
+
+/-- info: 'rwlog_native_graph.arena.Arena.intern' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_graph.arena.Arena.intern
+
+/-- info: 'rwlog_native_graph.arena.Arena.intern_symbol' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_native_graph.arena.Arena.intern_symbol
 
 /-- info: 'RwLogVerified.RuntimeCompletion.registered_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.registered_progress_spec
