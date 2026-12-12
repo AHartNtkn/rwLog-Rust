@@ -40,16 +40,22 @@ variable {rootTable rootInstruction : Usize} {count : Nat}
 variable {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph}
 variable {waiting : Nat → List Work} {offered : Nat → Option Work} {build : Work}
 
+private theorem first_service {Job : Type} {waiting : Nat → List Job} {offered : Nat → Option Job}
+    (fifo : Continues waiting offered) {start : Nat} {job : Job} (queued : job ∈ waiting start) :
+    ∃ offset, offered (start + offset) = some job ∧
+      ∀ earlier, earlier < offset → offered (start + earlier) ≠ some job := by
+  classical
+  obtain ⟨offset, atPosition⟩ := List.getElem?_of_mem queued
+  have finite : ∃ j, offered (start + j) = some job :=
+    ⟨offset, services_position fifo start offset atPosition⟩
+  exact ⟨Nat.find finite, Nat.find_spec finite, fun earlier before => Nat.find_min finite before⟩
+
 private theorem BuildRun.next_build
     (run : BuildRun view state phase layers tape rootTable rootInstruction count term M graphs waiting offered build)
     {start : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start) :
     ∃ tick, start ≤ tick ∧ offered tick = some build ∧
       phase (state tick) = .Build ∧ layers (state tick) = layers (state start) := by
-  classical
-  obtain ⟨offset, atPosition⟩ := List.getElem?_of_mem queued
-  have finite : ∃ j, offered (start + j) = some build :=
-    ⟨offset, services_position run.fifo start offset atPosition⟩
-  let first := Nat.find finite
+  obtain ⟨first, served, earliest⟩ := first_service run.fifo queued
   have unchanged : ∀ j, j ≤ first →
       phase (state (start + j)) = .Build ∧ layers (state (start + j)) = layers (state start) := by
     intro j bound
@@ -57,11 +63,11 @@ private theorem BuildRun.next_build
     | zero => simpa using building
     | succ j ih =>
       have before := ih (by omega)
-      have unserved : offered (start + j) ≠ some build := Nat.find_min finite (by omega)
+      have unserved : offered (start + j) ≠ some build := earliest j (by omega)
       obtain ⟨samePhase, sameLayer⟩ := run.frame (start + j) before.1 unserved
       exact ⟨by simpa only [Nat.add_assoc] using samePhase,
         by simpa only [Nat.add_assoc] using sameLayer.trans before.2⟩
-  exact ⟨start + first, by omega, Nat.find_spec finite, unchanged first (Nat.le_refl _)⟩
+  exact ⟨start + first, by omega, served, unchanged first (Nat.le_refl _)⟩
 
 /-- Servicing a queued build finishes this layer in a finite number of
 dispatches, regardless of other packets appended behind its build tickets. -/
@@ -205,5 +211,79 @@ theorem NoticeRun.checks_retained_reader {Work : Type}
               (queued after rfl) (by omega) sizeNext routeNext
             exact ⟨final, by omega, gotChecked⟩
   exact finish (remaining next) start next rfl sealed pending inside.1 inside.2.2 registered
+
+structure CopyRun {State Work : Type} (view : Effects State)
+    (state : Nat → State) (phase : State → RootPhase) (root : Usize)
+    (waiting : Nat → List Work) (offered : Nat → Option Work) (copy : Work) : Prop where
+  fifo : Continues waiting offered
+  frame : ∀ tick source index limit, phase (state tick) = .Copy source index limit →
+    offered tick ≠ some copy → phase (state (tick + 1)) = .Copy source index limit
+  service : ∀ tick source index limit, phase (state tick) = .Copy source index limit →
+    offered tick = some copy →
+    CopiedAt view (state tick) root source index limit (phase (state (tick + 1))) (state (tick + 1))
+  queued : ∀ tick published, view.scheduleCopy published root (state (tick + 1)) →
+    copy ∈ waiting (tick + 1)
+
+def PrefixSubmitted {State : Type} (view : Effects State) (state : Nat → State)
+    (root source first limit : Usize) (start drained : Nat) : Prop :=
+  ∀ row : Usize, first.val ≤ row.val → row.val < limit.val →
+    ∃ tick, start ≤ tick ∧ tick < drained ∧
+      ∃ published, view.publish (state tick) root source row published
+
+/-- Copy service reaches the drain phase after every member of the captured
+prefix has been submitted to the existing publication path. -/
+theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
+    {state : Nat → State} {phase : State → RootPhase} {root : Usize}
+    {waiting : Nat → List Work} {offered : Nat → Option Work} {copy : Work}
+    (run : CopyRun view state phase root waiting offered copy) {start : Nat} {source index limit : Usize}
+    (copying : phase (state start) = .Copy source index limit) (queued : copy ∈ waiting start) :
+    ∃ drained, start < drained ∧ phase (state drained) = .Drain ∧
+      PrefixSubmitted view state root source index limit start drained := by
+  let remaining (index : Usize) := limit.val - index.val
+  have finish (fuel : Nat) : ∀ start index, remaining index = fuel →
+      phase (state start) = .Copy source index limit → copy ∈ waiting start →
+      ∃ drained, start < drained ∧ phase (state drained) = .Drain ∧
+        PrefixSubmitted view state root source index limit start drained := by
+    induction fuel using Nat.strong_induction_on with
+    | h fuel smaller =>
+      intro start index amount copying queued
+      obtain ⟨offset, served, first⟩ := first_service run.fifo queued
+      let tick := start + offset
+      have later : start ≤ tick := by omega
+      have frozen : ∀ n, n ≤ offset → phase (state (start + n)) = .Copy source index limit := by
+        intro n bound
+        induction n with
+        | zero => simpa using copying
+        | succ n ih =>
+          simpa only [Nat.add_assoc] using run.frame (start + n) source index limit
+            (ih (by omega)) (first n (by omega))
+      have service := run.service tick source index limit (frozen offset (Nat.le_refl _)) served
+      by_cases inside : index.val < limit.val
+      · simp only [CopiedAt, inside, ↓reduceIte] at service
+        obtain ⟨published, wrote, continued⟩ := service
+        by_cases more : index.val + 1 < limit.val
+        · simp only [more, ↓reduceIte] at continued
+          obtain ⟨after, successor, nextPhase, schedule⟩ := continued
+          have reduced : remaining after < fuel := by
+            dsimp [remaining] at amount ⊢
+            omega
+          obtain ⟨drained, endAt, completed, copied⟩ := smaller _ reduced (tick + 1) after rfl
+            nextPhase (run.queued tick published schedule)
+          refine ⟨drained, by omega, completed, fun row needed atLimit => ?_⟩
+          by_cases equal : row.val = index.val
+          · have same := UScalar.eq_of_val_eq equal
+            subst row
+            exact ⟨tick, later, by omega, published, wrote⟩
+          · obtain ⟨time, visited, during, submitted⟩ := copied row (by omega) atLimit
+            exact ⟨time, by omega, during, submitted⟩
+        · simp only [more, ↓reduceIte] at continued
+          refine ⟨tick + 1, by omega, continued.1, fun row needed atLimit => ?_⟩
+          have equal : row.val = index.val := by omega
+          have same := UScalar.eq_of_val_eq equal
+          subst row
+          exact ⟨tick, later, by omega, published, wrote⟩
+      · simp only [CopiedAt, inside, ↓reduceIte] at service
+        exact ⟨tick + 1, by omega, service.1, fun row needed atLimit => by omega⟩
+  exact finish (remaining index) start index rfl copying queued
 
 end RwLogVerified.RuntimeLayerService

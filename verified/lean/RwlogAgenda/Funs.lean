@@ -1380,6 +1380,49 @@ def producer.retire
     ok (core.result.Result.Err producer.ProducerError.Invalid, outstanding)
   | some remaining => ok (core.result.Result.Ok (), remaining)
 
+/-- [rwlog_agenda::producer::service]:
+    Source: 'agenda/src/producer.rs', lines 77:0-95:1
+    Visibility: public -/
+def producer.service
+  {Host : Type _} {Work : Type _} {Effect : Type _} {Error : Type _}
+  (ServiceInst : producer.Service Host Work Effect Error) (host : Host)
+  (work : Work) (invalid : Error) :
+  Result ((core.result.Result Effect Error) × Host)
+  := do
+  let owner ← ServiceInst.producer work
+  let (r, host1) ← ServiceInst.dispatch host work
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match owner with
+    | none => ok (core.result.Result.Ok val, host1)
+    | some owner1 =>
+      let o ← ServiceInst.outstanding host1 owner1
+      match o with
+      | none => ok (core.result.Result.Err invalid, host1)
+      | some remaining =>
+        let (r1, remaining1) ← producer.retire remaining
+        match r1 with
+        | core.result.Result.Ok _ =>
+          let host2 ← ServiceInst.set_outstanding host1 owner1 remaining1
+          let (r2, host3) ← ServiceInst.check_close host2 owner1
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok val, host3)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Effect (core.convert.FromSame Error) residual
+            ok (r3, host3)
+        | core.result.Result.Err _ =>
+          ok (core.result.Result.Err invalid, host1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Effect (core.convert.FromSame Error) residual
+    ok (r1, host1)
+
 /-- [rwlog_agenda::publication::descend]:
     Source: 'agenda/src/publication.rs', lines 47:0-67:1
     Visibility: public -/

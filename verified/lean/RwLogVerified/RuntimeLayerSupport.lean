@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeLayerFinite
+import RwLogVerified.RuntimeLayerService
 
 /-! The guard reducer preserves the columns on every surviving row.
 Under the universal guard interpretation this gives the same source
@@ -131,5 +132,42 @@ theorem copy_publication {plan : DecodedPlan} {M : Interp} {arena : Slice Node}
   apply Publication.replay backing
   refine ⟨id, source, registered, ?_, row, List.mem_of_getElem? stored, observed⟩
   exact congrArg (Demand.mk source.demand.instruction.val) key
+
+/-- Submitting the whole captured prefix and settling its publications
+supplies the exact retained root observation used by the status check. -/
+theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects State}
+    {state : Nat → State} {start drained : Nat} {root source limit : Usize}
+    {plan : DecodedPlan} {P : Program} {query : Rel}
+    (compiled : plan.SourceAt P query) (observed : Demand → Assignment → Prop)
+    (arena : Slice Node) (names : Nat → Sym) (retained : List NativeAnswer)
+    (captured : retained.length = limit.val)
+    (exactSource : ∀ σ, (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ →
+      RuntimePublication.ObservesRows (meaning P.sorts.interp arena names) retained σ)
+    (submitted : RuntimeLayerService.PrefixSubmitted view state root source 0#usize limit start drained)
+    (settled : ∀ tick published index row, start ≤ tick → tick < drained →
+      view.publish (state tick) root source index published → retained[index.val]? = some row →
+      ∀ σ, meaning P.sorts.interp arena names row σ → observed ⟨plan.root, []⟩ σ) :
+    Saved (plan := plan) (M := plan.sorts.interp) ⟨plan.root, []⟩ (fun _ => observed) := by
+  refine ⟨0, fun depth σ needed => ?_⟩
+  let fact : Demand → Assignment → Prop := fun demand atRow => demand = ⟨plan.root, []⟩ ∧ atRow = σ
+  have supported : Supported plan plan.sorts.interp (fun _ => fact) := by
+    rintro _ _ _ ⟨rfl, rfl⟩
+    exact ⟨depth, needed⟩
+  have point := root_report_sound compiled supported 0
+    (show (σ 0, σ 1) ∈ rootReport plan (fun _ => fact) 0 from ⟨σ, rfl, rfl, rfl, rfl⟩)
+  have held := (compileWith_holds P.sorts.interp (P.meaningAt P.sorts.interp) query 0 1 σ).mpr point
+  obtain ⟨row, member, valid⟩ := exactSource σ held
+  obtain ⟨offset, read⟩ := List.getElem?_of_mem member
+  have bound := (List.getElem?_eq_some_iff.mp read).1
+  have fits : offset < 2 ^ UScalarTy.Usize.numBits := by
+    rw [captured] at bound
+    have capacity : limit.val < 2 ^ UScalarTy.Usize.numBits := by
+      simpa [UScalarTy.Usize_numBits_eq] using limit.bv.isLt
+    exact bound.trans capacity
+  let index := Usize.ofNatCore offset fits
+  have located : index.val = offset := Usize.ofNatCore_val_eq _
+  obtain ⟨tick, since, beforeDrain, published, wrote⟩ :=
+    submitted index (by scalar_tac) (by simpa only [located, ← captured] using bound)
+  exact settled tick published index row since beforeDrain wrote (located.symm ▸ read) σ valid
 
 end RwLogVerified.RuntimeLayerSupport

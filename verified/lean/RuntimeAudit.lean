@@ -312,6 +312,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader
 
+/-- info: 'RwLogVerified.RuntimeLayerService.CopyRun.submits_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.CopyRun.submits_prefix
+
 /-- info: 'RwLogVerified.RuntimeLayerSupport.projected_top' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.projected_top
 
@@ -323,6 +326,15 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copy_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copy_publication
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.copied_layer_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_layer_saved
+
+/-- info: 'RwLogVerified.RuntimeProducer.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_spec
+
+/-- info: 'RwLogVerified.RuntimeProducer.service_appends' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_appends
 
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec

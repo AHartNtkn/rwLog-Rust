@@ -446,19 +446,34 @@ impl Pump<Work, StepEffect, EngineError> for Engine {
     }
 
     fn run(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        let producer = work.producer();
-        let result = self.dispatch(work)?;
-        if let Some(node) = producer {
-            let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
-            producer::retire(&mut table.row_work).map_err(producer_error)?;
-            self.try_close(node)?;
-        }
-        Ok(result)
+        producer::service(self, work, EngineError::InvalidTask)
     }
 
     fn fail(&mut self, error: EngineError) -> StepEffect {
         self.failure = Some(error);
         StepEffect::Failed(error)
+    }
+}
+
+impl producer::Service<Work, StepEffect, EngineError> for Engine {
+    fn producer(work: &Work) -> Option<usize> {
+        work.producer()
+    }
+
+    fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
+        Engine::dispatch(self, work)
+    }
+
+    fn outstanding(&self, producer: usize) -> Option<usize> {
+        self.tables.get(producer).map(|table| table.row_work)
+    }
+
+    fn set_outstanding(&mut self, producer: usize, remaining: usize) {
+        self.tables[producer].row_work = remaining;
+    }
+
+    fn check_close(&mut self, producer: usize) -> Result<(), EngineError> {
+        self.try_close(producer)
     }
 }
 

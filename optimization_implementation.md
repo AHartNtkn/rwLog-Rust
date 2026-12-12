@@ -49,6 +49,13 @@ captured reader a finite horizon for its closure check. The public status
 proof uses a complete retained root observation, which can come from
 ordinary closure or publication of an exact finite layer.
 
+The extracted producer service checks closure after dispatch has queued
+successors and retired the running charge. Its append theorem connects
+these callback effects to the public credit pump. Under continued FIFO
+service, the copy controller submits every member of its captured prefix
+before entering the drain phase. Settling those publications supplies the
+retained observation required by the status proof.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion
