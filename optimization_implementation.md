@@ -74,6 +74,9 @@ retained producer, and a sealed retained producer can start the root copy
 even while ordinary evaluation continues. Finite producer sealing reduces
 to local drainage after the installed child tables have sealed. Each
 child's reader cursor eventually drains its fixed prefix and stays drained.
+The proof identifies a time when every installed input cursor is drained
+and its consume tickets have stopped. Local job drainage and the
+closure check use the host service after that time.
 `RuntimeLayerService.bounded_layers_reach_copy` composes the live layer
 builder, the two watched seals, and the physical upper snapshot. Under
 the continued-service and snapshot contracts, the root seals or starts
@@ -117,6 +120,10 @@ that job, including arena appends between offers. A refutation rules out
 the conjunction of the captured rows. A solved match hands the verified
 binding vector to the readback ticket under the scheduler callback
 contract.
+`RuntimeJoinService.JoinRun.admitted_pair_is_submitted` identifies the
+FIFO offer for each admitted pair and the match ticket carrying both
+retained operands. The proof follows the original opposite-prefix
+cursor as the index grows.
 `RuntimeReadStore.pending_row_decreases` checks the remaining readback
 work against the native row and stack receipts. Each pending step writes
 a column or constraint root, or uses up work on the current root under

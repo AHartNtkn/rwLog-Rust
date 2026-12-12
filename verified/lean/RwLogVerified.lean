@@ -18,6 +18,7 @@ import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.Runtime.Guard
 import RwLogVerified.Runtime.HiddenSorts
 import RwLogVerified.RuntimeJoinIndex
+import RwLogVerified.RuntimeJoinService
 import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeLayerService

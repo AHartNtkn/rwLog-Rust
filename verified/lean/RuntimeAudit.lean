@@ -345,6 +345,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.finite_producer_seals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.finite_producer_seals
 
+/-- info: 'RwLogVerified.RuntimeLayerFinite.installed_inputs_stop' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.installed_inputs_stop
+
+/-- info: 'RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted
+
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 

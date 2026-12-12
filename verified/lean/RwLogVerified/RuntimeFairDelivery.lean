@@ -638,4 +638,85 @@ theorem NativeReaderRun.sealed_prefix_drains
   exact ⟨current, atLater, same ▸ routeAt, Nat.le_antisymm bound
     ((sealed later since).le.trans (consumed.trans didNotRewind))⟩
 
+/-- Once a sealed input has drained, no queued or subsequent consume can
+submit more work through its installed reader. -/
+theorem NativeReaderRun.sealed_reader_stops
+    (run : NativeReaderRun source index readers rows pending offered)
+    {clock : Nat} {initial : Reader Route}
+    (registered : (readers clock).val[index.val]? = some initial)
+    (sealed : ∀ later, clock ≤ later → (rows later).val.length = (rows clock).val.length) :
+    ∃ horizon, clock ≤ horizon ∧ ∀ later, horizon ≤ later →
+      (∃ current, (readers later).val[index.val]? = some current ∧ current.route = initial.route ∧
+        current.next.val = (rows later).val.length) ∧
+      some (source, .consume index.val) ∉ pending later ∧
+      offered later ≠ some (some (source, .consume index.val)) := by
+  obtain ⟨horizon, since, stable⟩ := run.sealed_prefix_drains registered sealed
+  have noService (later : Nat) (past : horizon ≤ later) :
+      offered later ≠ some (some (source, .consume index.val)) := by
+    intro offeredRead
+    obtain ⟨cursor, stored, _, drained⟩ := stable later past
+    obtain ⟨_, _, ran⟩ := cursor_receipt run offeredRead
+    obtain ⟨_, old, exactRead, _, unread, _⟩ := ran
+    have same : old = cursor := Option.some.inj (exactRead.symm.trans stored)
+    subst old
+    exact (Nat.not_lt.mpr drained.ge) unread
+  refine ⟨horizon, since, fun later past => ⟨stable later past, ?_, noService later past⟩⟩
+  intro queued
+  obtain ⟨offset, atPosition⟩ := List.getElem?_of_mem queued
+  exact noService (later + offset) (by omega) (services_position run.fifo later offset atPosition)
+
+/-- The installed inputs of a producer share one finite horizon after all
+their sources have sealed. The reader identities stay fixed from installation. -/
+theorem sealed_inputs_stop {Route Row : Type}
+    (readers : Nat → Nat → Vec (Reader Route)) (rows : Nat → Nat → Vec Row)
+    (pending : Nat → List GlobalJob) (offered : Nat → Option GlobalJob)
+    (inputs : List (Nat × Usize)) (installed sealed : Nat) (afterInstall : installed ≤ sealed)
+    (runs : ∀ source index, (source, index) ∈ inputs →
+      NativeReaderRun source index (fun tick => readers tick source) (fun tick => rows tick source)
+        pending offered)
+    (registered : ∀ source index, (source, index) ∈ inputs →
+      ∃ original, (readers installed source).val[index.val]? = some original)
+    (fixed : ∀ source index, (source, index) ∈ inputs →
+      ∀ tick, sealed ≤ tick → (rows tick source).val.length = (rows sealed source).val.length) :
+    ∃ horizon, sealed ≤ horizon ∧ ∀ tick, horizon ≤ tick → ∀ source index, (source, index) ∈ inputs →
+      (∃ current, (readers tick source).val[index.val]? = some current ∧
+        current.next.val = (rows tick source).val.length) ∧
+      some (source, .consume index.val) ∉ pending tick ∧
+      offered tick ≠ some (some (source, .consume index.val)) := by
+  have each (source : Nat) (index : Usize) (input : (source, index) ∈ inputs) :
+      ∃ horizon, sealed ≤ horizon ∧ ∀ tick, horizon ≤ tick →
+        (∃ current, (readers tick source).val[index.val]? = some current ∧
+          current.next.val = (rows tick source).val.length) ∧
+        some (source, .consume index.val) ∉ pending tick ∧
+        offered tick ≠ some (some (source, .consume index.val)) := by
+    have run := runs source index input
+    obtain ⟨original, stored⟩ := registered source index input
+    obtain ⟨retained, present, _⟩ := preserves_route run (delta := sealed - installed) stored
+    rw [Nat.add_sub_of_le afterInstall] at present
+    obtain ⟨horizon, afterSeal, quiet⟩ := run.sealed_reader_stops present (fixed source index input)
+    refine ⟨horizon, afterSeal, fun tick later => ?_⟩
+    obtain ⟨⟨current, exactRead, _, drained⟩, unqueued, unoffered⟩ := quiet tick later
+    exact ⟨⟨current, exactRead, drained⟩, unqueued, unoffered⟩
+  let settled (input : Nat × Usize) (tick : Nat) :=
+    (∃ current, (readers tick input.1).val[input.2.val]? = some current ∧
+      current.next.val = (rows tick input.1).val.length) ∧
+      some (input.1, .consume input.2.val) ∉ pending tick ∧
+      offered tick ≠ some (some (input.1, .consume input.2.val))
+  have together (ports : List (Nat × Usize))
+      (eventually : ∀ input ∈ ports, ∃ horizon, sealed ≤ horizon ∧
+        ∀ tick, horizon ≤ tick → settled input tick) :
+      ∃ horizon, sealed ≤ horizon ∧ ∀ tick, horizon ≤ tick →
+        ∀ input ∈ ports, settled input tick := by
+    induction ports with
+    | nil => exact ⟨sealed, le_rfl, by simp⟩
+    | cons first rest ih =>
+      obtain ⟨left, leftBound, leftDone⟩ := eventually first List.mem_cons_self
+      obtain ⟨right, _, rightDone⟩ := ih (fun input member => eventually input (List.mem_cons_of_mem _ member))
+      refine ⟨max left right, leftBound.trans (Nat.le_max_left _ _), fun tick past input member => ?_⟩
+      rcases List.mem_cons.mp member with rfl | later
+      · exact leftDone tick ((Nat.le_max_left _ _).trans past)
+      · exact rightDone tick ((Nat.le_max_right _ _).trans past) input later
+  obtain ⟨horizon, afterSeal, quiet⟩ := together inputs (fun input member => each _ _ member)
+  exact ⟨horizon, afterSeal, fun tick past source index member => quiet tick past (source, index) member⟩
+
 end RwLogVerified.RuntimeDeliveryInvariant

@@ -1,6 +1,7 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeCompletion
+import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeSnapshot
 
@@ -186,10 +187,67 @@ theorem installed_readers_within {S Registration : Type} {effects : Effects S Re
 
 open rwlog_agenda.completion (InputProgress can_close)
 
+/-- The reader indices returned by native activation identify the inputs
+that stop submitting work once their finite producer prefixes drain. -/
+theorem installed_inputs_stop {State Registration Row : Type}
+    {effects : Effects State Registration} {readout : RegistrationReadout State Registration}
+    (laws : RegistrationLaws effects readout)
+    {nodes : List Instruction} {target pc : Usize} {key : RuntimeDemand.Key}
+    {event : activation.Activation} {issued : activation.Installed Registration} {before : State}
+    {term : Usize → Pat} {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop}
+    (finite : FiniteAt nodes pc.val) (reads : DecodesTape plan term nodes)
+    (active : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (state : Nat → State) (installed sealed : Nat) (afterInstall : installed ≤ sealed)
+    (activation : InstalledAt effects before target key event issued (state installed))
+    (readers : Nat → Nat → alloc.vec.Vec (RuntimeDelivery.Reader Consumer))
+    (rows : Nat → Nat → alloc.vec.Vec Row)
+    (snapshot : ∀ table, (readers installed table.val).val = readout.readers (state installed) table)
+    (pending : Nat → List DeliveryInvariant.GlobalJob) (offered : Nat → Option DeliveryInvariant.GlobalJob)
+    (runs : ∀ reader ∈ installedReaders issued,
+      RuntimeDeliveryInvariant.NativeReaderRun (readout.source reader).val (readout.index reader)
+        (fun tick => readers tick (readout.source reader).val) (fun tick => rows tick (readout.source reader).val)
+        pending offered)
+    (fixed : ∀ reader ∈ installedReaders issued, ∀ tick, sealed ≤ tick →
+      (rows tick (readout.source reader).val).val.length = (rows sealed (readout.source reader).val).val.length) :
+    ∃ horizon, sealed ≤ horizon ∧ ∀ tick, horizon ≤ tick → ∀ reader ∈ installedReaders issued,
+      (∃ current, (readers tick (readout.source reader).val).val[(readout.index reader).val]? = some current ∧
+        current.next.val = (rows tick (readout.source reader).val).val.length) ∧
+      some ((readout.source reader).val, .consume (readout.index reader).val) ∉ pending tick ∧
+      offered tick ≠ some (some ((readout.source reader).val, .consume (readout.index reader).val)) := by
+  let port (reader : Registration) := ((readout.source reader).val, readout.index reader)
+  let inputs := (installedReaders issued).map port
+  have nativeRun source index (member : (source, index) ∈ inputs) :
+      RuntimeDeliveryInvariant.NativeReaderRun source index (fun tick => readers tick source)
+        (fun tick => rows tick source) pending offered := by
+    obtain ⟨reader, installedAt, named⟩ := List.mem_map.mp member
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj named
+    exact runs reader installedAt
+  have registered source index (member : (source, index) ∈ inputs) :
+      ∃ current, (readers installed source).val[index.val]? = some current := by
+    obtain ⟨reader, installedAt, named⟩ := List.mem_map.mp member
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj named
+    obtain ⟨_, _, receipt, _, _, _⟩ :=
+      installed_readers_within laws finite reads active activation reader installedAt
+    have located := receipt.2
+    rw [← snapshot, List.getElem?_map] at located
+    cases atReader : (readers installed (readout.source reader).val).val[(readout.index reader).val]? with
+    | none => simp [atReader] at located
+    | some current => exact ⟨current, rfl⟩
+  have frozen source index (member : (source, index) ∈ inputs) tick (afterSeal : sealed ≤ tick) :
+      (rows tick source).val.length = (rows sealed source).val.length := by
+    obtain ⟨reader, installedAt, named⟩ := List.mem_map.mp member
+    obtain ⟨rfl, _⟩ := Prod.mk.inj named
+    exact fixed reader installedAt tick afterSeal
+  obtain ⟨horizon, afterSeal, quiet⟩ := RuntimeDeliveryInvariant.sealed_inputs_stop readers rows
+    pending offered inputs installed sealed afterInstall nativeRun registered frozen
+  exact ⟨horizon, afterSeal, fun tick past reader member =>
+    quiet tick past (readout.source reader).val (readout.index reader) (List.mem_map_of_mem member)⟩
+
 /-- Finite tape rank reduces sealing to the local scheduler obligations.
 Once the installed inputs seal, the trace either has sealed the table or
 reaches a local check with settled readers and row work. -/
-theorem finite_producer_seals {S Registration : Type} {effects : Effects S Registration}
+theorem finite_producer_seals {S Registration Row : Type} {effects : Effects S Registration}
     {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
     {nodes : List Instruction} {term : Usize → Pat} {plan : DecodedPlan} {M : Interp}
     {pattern : Nat → Pat} {identify : Usize → GTerm} {valid : Usize → Prop}
@@ -197,6 +255,18 @@ theorem finite_producer_seals {S Registration : Type} {effects : Effects S Regis
     (inputs : S → Usize → List (Usize × Usize))
     (checking : Nat → Usize → Usize → Bool → InputProgress → InputProgress → Prop)
     (monotone : ∀ table first last, first ≤ last → sealed first table → sealed last table)
+    (readers : Nat → Nat → alloc.vec.Vec (RuntimeDelivery.Reader Consumer))
+    (rows : Nat → Nat → alloc.vec.Vec Row)
+    (snapshot : ∀ tick table, (readers tick table.val).val = readout.readers (state tick) table)
+    (pending : Nat → List DeliveryInvariant.GlobalJob) (offered : Nat → Option DeliveryInvariant.GlobalJob)
+    (readerRun : ∀ tick table issued, inputs (state tick) table =
+      (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader)) →
+      ∀ reader ∈ installedReaders issued,
+        RuntimeDeliveryInvariant.NativeReaderRun (readout.source reader).val (readout.index reader)
+          (fun time => readers time (readout.source reader).val) (fun time => rows time (readout.source reader).val)
+          pending offered)
+    (sealedCount : ∀ first last table, first ≤ last → sealed first table →
+      (rows last table.val).val.length = (rows first table.val).val.length)
     (activates : ∀ clock table demand,
       readout.demand (state clock) table = some demand → FiniteAt nodes demand.instruction.val →
       ∃ tick, clock ≤ tick ∧ (sealed tick table ∨
@@ -209,6 +279,11 @@ theorem finite_producer_seals {S Registration : Type} {effects : Effects S Regis
       inputs (state installed) table =
         (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader)) →
       (∀ reader ∈ installedReaders issued, sealed settled (readout.source reader)) →
+      (∀ tick, settled ≤ tick → ∀ reader ∈ installedReaders issued,
+        (∃ current, (readers tick (readout.source reader).val).val[(readout.index reader).val]? = some current ∧
+          current.next.val = (rows tick (readout.source reader).val).val.length) ∧
+        some ((readout.source reader).val, .consume (readout.index reader).val) ∉ pending tick ∧
+        offered tick ≠ some (some ((readout.source reader).val, .consume (readout.index reader).val))) →
       ∃ tick, settled ≤ tick ∧ (sealed tick table ∨
         ∃ pending join left right, checking tick table pending join left right ∧
           RuntimeCompletion.Ready pending.val join left right))
@@ -247,8 +322,13 @@ theorem finite_producer_seals {S Registration : Type} {effects : Effects S Regis
         obtain ⟨child, _, registered, _, earlier, childFinite⟩ := dependencies reader member
         exact smaller _ (earlier.trans_le rank.le) _ _ child rfl registered.1 childFinite
       obtain ⟨settled, installedLe, allSealed⟩ := together (tick + 1) (installedReaders issued) eventual
+      obtain ⟨horizon, settledBefore, quiet⟩ := installed_inputs_stop laws actual reads active
+        state (tick + 1) settled installedLe installed readers rows (snapshot (tick + 1)) pending offered
+        (readerRun (tick + 1) table issued saved)
+        (fun reader member later since => sealedCount settled later _ since (allSealed reader member))
       obtain ⟨later, settledLe, already | ⟨pending, join, left, right, seen, ready⟩⟩ :=
-        locallyDrains (tick + 1) settled table issued installedLe saved allSealed
+        locallyDrains (tick + 1) horizon table issued (installedLe.trans settledBefore) saved
+          (fun reader member => monotone _ _ _ settledBefore (allSealed reader member)) quiet
       · exact ⟨later, by omega, already⟩
       have computed : can_close pending join left right = .ok true := by
         have checked := RuntimeCompletion.can_close_spec pending join left right

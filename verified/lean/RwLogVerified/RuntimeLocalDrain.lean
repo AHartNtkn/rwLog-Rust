@@ -16,22 +16,21 @@ once its input frontiers have finished. Each successor has lower rank
 in the producer's work order. -/
 theorem ranked_queue_drains {Work Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
     (owns : Work → Bool) (rank : Work → Rank) (pending : Nat → List Work) (offered : Nat → Option Work)
-    (fifo : Continues pending offered)
-    (successors : ∀ tick job rest added,
+    (fifo : Continues pending offered) (start : Nat)
+    (successors : ∀ tick job rest added, start ≤ tick →
       offered tick = some job → pending tick = job :: rest → pending (tick + 1) = rest ++ added →
-      ∀ next ∈ added, owns next = true → owns job = true ∧ rank next < rank job)
-    (start : Nat) :
+      ∀ next ∈ added, owns next = true → owns job = true ∧ rank next < rank job) :
     ∃ drained, start ≤ drained ∧ ∀ job ∈ pending drained, owns job = false := by
   classical
   let ranks (tick : Nat) : Multiset Rank := ((pending tick).filter owns).map rank
   have founded : WellFounded (Multiset.IsDershowitzMannaLT (α := Rank)) :=
     Multiset.wellFounded_isDershowitzMannaLT
   have finish (initial : Multiset Rank) :
-      ∀ tick, ranks tick = initial →
+      ∀ tick, start ≤ tick → ranks tick = initial →
         ∃ drained, tick ≤ drained ∧ ∀ job ∈ pending drained, owns job = false := by
     induction initial using founded.induction with
     | h initial smaller =>
-      intro tick atRank
+      intro tick since atRank
       cases owned : (pending tick).filter owns with
       | nil =>
         refine ⟨tick, Nat.le_refl _, fun job member => ?_⟩
@@ -68,7 +67,8 @@ theorem ranked_queue_drains {Work Rank : Type} [Preorder Rank] [WellFoundedLT Ra
               have noNew : added.filter owns = [] := by
                 apply List.filter_eq_nil_iff.mpr
                 intro job member isOwned
-                have sameOwner := (successors (tick + offset) head tail added seen waiting next job member isOwned).1
+                have sameOwner :=
+                  (successors (tick + offset) head tail added (by omega) seen waiting next job member isOwned).1
                 simp [foreign] at sameOwner
               rw [show tick + (offset + 1) = tick + offset + 1 by omega, next, List.filter_append, noNew,
                 List.append_nil]
@@ -103,29 +103,29 @@ theorem ranked_queue_drains {Work Rank : Type} [Preorder Rank] [WellFoundedLT Ra
               change grade ∈ (added.filter owns).map rank at member
               obtain ⟨child, childAt, rfl⟩ := List.mem_map.mp member
               obtain ⟨newMember, sameOwner⟩ := List.mem_filter.mp childAt
-              exact ⟨rank head, by simp, (successors when head tail added seen waiting next child newMember sameOwner).2⟩
-          obtain ⟨final, advanced, drained⟩ := smaller _ advancing (when + 1) rfl
+              exact ⟨rank head, by simp,
+                (successors when head tail added (by omega) seen waiting next child newMember sameOwner).2⟩
+          obtain ⟨final, advanced, drained⟩ := smaller _ advancing (when + 1) (by omega) rfl
           exact ⟨final, by omega, drained⟩
-  exact finish (ranks start) start rfl
+  exact finish (ranks start) start le_rfl rfl
 
 /-- Accounted native row work reaches zero under the same rank condition. -/
 theorem accounted_work_drains {Work Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
     (owner : Work → Option Usize) (target : Usize) (rank : Work → Rank)
     (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
-    (fifo : Continues pending offered)
-    (successors : ∀ tick job rest added,
+    (fifo : Continues pending offered) (start : Nat)
+    (successors : ∀ tick job rest added, start ≤ tick →
       offered tick = some job → pending tick = job :: rest → pending (tick + 1) = rest ++ added →
       ∀ next ∈ added, owner next.work = some target →
         owner job.work = some target ∧ rank next.work < rank job.work)
     (rowWork : Nat → Usize)
-    (accounted : ∀ tick,
-      (rowWork tick).val = RuntimeProducer.Owed owner target (pending tick) none)
-    (start : Nat) :
+    (accounted : ∀ tick, start ≤ tick →
+      (rowWork tick).val = RuntimeProducer.Owed owner target (pending tick) none) :
     ∃ drained, start ≤ drained ∧ (rowWork drained).val = 0 := by
   obtain ⟨drained, reached, empty⟩ := ranked_queue_drains
     (fun job => decide (owner job.work = some target)) (fun job => rank job.work)
-    pending offered fifo (by simpa using successors) start
-  refine ⟨drained, reached, (accounted drained).trans ?_⟩
+    pending offered fifo start (by simpa using successors)
+  refine ⟨drained, reached, (accounted drained reached).trans ?_⟩
   apply (RuntimeProducer.zero_owed owner target _).mpr
   simpa using empty
 
@@ -134,10 +134,10 @@ owned by the target. The producer service therefore checks closure on
 that same dispatch. -/
 theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (target : Usize)
     (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
-    (fifo : Continues pending offered) (rowWork : Nat → Usize)
-    (accounted : ∀ tick,
+    (fifo : Continues pending offered) (rowWork : Nat → Usize) {start : Nat}
+    (accounted : ∀ tick, start ≤ tick →
       (rowWork tick).val = RuntimeProducer.Owed owner target (pending tick) none)
-    {start : Nat} (busy : (rowWork start).val ≠ 0)
+    (busy : (rowWork start).val ≠ 0)
     (settles : ∃ drained, start ≤ drained ∧ (rowWork drained).val = 0) :
     ∃ tick job, start ≤ tick ∧ offered tick = some job ∧ owner job.work = some target ∧
       (rowWork (tick + 1)).val = 0 := by
@@ -153,9 +153,10 @@ theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (targe
     have before : (rowWork tick).val ≠ 0 := Nat.find_min reachable (by omega)
     have after : (rowWork (tick + 1)).val = 0 := by simpa [selected, tick, Nat.add_assoc] using first
     have quiet := (RuntimeProducer.zero_owed owner target (pending (tick + 1))).mp
-      ((accounted (tick + 1)).symm.trans after)
+      ((accounted (tick + 1) (by omega)).symm.trans after)
+    have charged := accounted tick (by omega)
     cases waiting : pending tick with
-    | nil => exact (before (by simp [accounted, waiting, RuntimeProducer.Owed, RuntimeProducer.queuedFor])).elim
+    | nil => exact (before (by simpa [waiting, RuntimeProducer.Owed, RuntimeProducer.queuedFor] using charged)).elim
     | cons job rest =>
       obtain ⟨served, suffix, added, prior, next⟩ := fifo tick job rest waiting
       have same := (List.cons.inj (prior.symm.trans waiting)).2
@@ -163,7 +164,7 @@ theorem last_owned_dispatch {Work : Type} (owner : Work → Option Usize) (targe
       refine ⟨tick, job, by omega, served, ?_, after⟩
       by_contra foreign
       apply before
-      rw [accounted, waiting, RuntimeProducer.zero_owed]
+      rw [charged, waiting, RuntimeProducer.zero_owed]
       intro entry member
       rcases List.mem_cons.mp member with rfl | later
       · exact foreign
@@ -177,16 +178,16 @@ theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
     (closure : RuntimeCompletion.ClosureView State Error)
     (state : Nat → State) (target : Usize)
     (pending : Nat → List (queue.Ticketed Work)) (offered : Nat → Option (queue.Ticketed Work))
-    (fifo : Continues pending offered) (rank : Work → Rank)
-    (successors : ∀ tick job rest added,
+    (fifo : Continues pending offered) (rank : Work → Rank) (start : Nat)
+    (successors : ∀ tick job rest added, start ≤ tick →
       offered tick = some job → pending tick = job :: rest → pending (tick + 1) = rest ++ added →
       ∀ next ∈ added, service.owner next.work = some target →
         service.owner job.work = some target ∧ rank next.work < rank job.work)
     (rowWork : Nat → Usize)
-    (accounted : ∀ tick, (rowWork tick).val =
+    (accounted : ∀ tick, start ≤ tick → (rowWork tick).val =
       RuntimeProducer.Owed service.owner target (pending tick) none)
-    (count : ∀ tick, service.outstanding (state tick) target = some (rowWork tick))
-    (dispatched : ∀ tick job, offered tick = some job →
+    (count : ∀ tick, start ≤ tick → service.outstanding (state tick) target = some (rowWork tick))
+    (dispatched : ∀ tick job, start ≤ tick → offered tick = some job →
       ∃ invalid event, RuntimeProducer.ServiceStep service (state tick) job.work invalid
         (.Ok event) (state (tick + 1)))
     (countGrows : ∀ retired last previous next,
@@ -204,15 +205,16 @@ theorem ready_producer_drains_to_seal {State Work Effect Error Rank : Type}
           RuntimeCompletion.Ready (closure.pending observed target).val join left right)
     (sealed : ∀ before after, closure.sealTable before target (.Ok ()) after →
       closure.sealed after target = .Ok true)
-    (start : Nat) (busy : (rowWork start).val ≠ 0) :
+    (busy : (rowWork start).val ≠ 0) :
     ∃ final, start < final ∧ closure.sealed (state final) target = .Ok true := by
-  have settles := accounted_work_drains service.owner target rank pending offered fifo
-    successors rowWork accounted start
+  have settles := accounted_work_drains service.owner target rank pending offered fifo start
+    successors rowWork accounted
   obtain ⟨tick, job, since, served, owns, zero⟩ :=
     last_owned_dispatch service.owner target pending offered fifo rowWork accounted busy settles
-  obtain ⟨invalid, event, actual⟩ := dispatched tick job served
+  obtain ⟨invalid, event, actual⟩ := dispatched tick job since served
   have idle : service.outstanding (state (tick + 1)) target = some 0#usize := by
-    rw [count, UScalar.eq_of_val_eq (show (rowWork (tick + 1)).val = (0#usize : Usize).val from zero)]
+    rw [count _ (by omega),
+      UScalar.eq_of_val_eq (show (rowWork (tick + 1)).val = (0#usize : Usize).val from zero)]
   obtain ⟨retired, retiredIdle, reported⟩ := actual.checks_idle ⟨event, rfl⟩ owns idle countGrows
   obtain ⟨openTable, ordinary, localReady⟩ := ready retired _ retiredIdle reported
   obtain ⟨observed, _, closed⟩ := (checked retired _ reported).seals_ready openTable ordinary localReady
