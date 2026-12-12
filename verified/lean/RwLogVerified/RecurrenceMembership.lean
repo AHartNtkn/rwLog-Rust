@@ -325,4 +325,28 @@ theorem contains_ground {nodes : Slice Node} {spell : Nat → Sym} {left right :
   refine and_congr_right (fun _ => exists_congr fun n => ?_)
   rw [← power_ground_pattern, ground_pattern_eq]
 
+theorem contains_right_ground {nodes : Slice Node} {spell : Nat → Sym} {right : Usize} {term : GTerm}
+    (atTerm : TermAt nodes spell 0 ⟨right, 0#usize⟩ (term.rename (Empty.elim : Empty → Nat)))
+    (distinct : Function.Injective spell) (claim : recurrence.RecurrenceClaim) (budget : Usize) :
+    recurrence.contains_right nodes right claim budget ⦃ outcome =>
+      (outcome = .Member ∨ outcome = .Outside) →
+      (outcome = .Member ↔ ∃ n, term = power (spell claim.zero.val) (spell claim.successor.val) n) ⦄ := by
+  apply WP.spec_mono (right_spec atTerm distinct claim budget)
+  intro answer exactAt decided
+  have equalAt (n : Nat) : term.rename (Empty.elim : Empty → Nat) = power
+      (spell claim.zero.val) (spell claim.successor.val) n ↔
+      term = power (spell claim.zero.val) (spell claim.successor.val) n := by
+    rw [← power_ground_pattern, ground_pattern_eq]
+  cases answer with
+  | Member =>
+    obtain ⟨n, h, _⟩ := exactAt
+    exact ⟨fun _ => ⟨n, (equalAt n).mp h⟩, fun _ => rfl⟩
+  | Outside =>
+    constructor
+    · intro impossible
+      cases impossible
+    · rintro ⟨n, atPower⟩
+      exact (exactAt n ((equalAt n).mpr atPower)).elim
+  | Malformed | Limit => simp at decided
+
 end RwLogVerified.RecurrenceMembership

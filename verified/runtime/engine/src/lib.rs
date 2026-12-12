@@ -153,6 +153,19 @@ impl AnswerFamily<'_> {
         self.checked.ground_pair(id, index)
     }
 
+    /// Decide membership in a compiled family for a pair of ground terms.
+    /// The arena uses this query's symbol IDs and child-before-parent order.
+    /// An undecided result indicates unavailable data or exhausted fuel.
+    pub fn contains(
+        &self,
+        id: FamilyId,
+        nodes: &[Node],
+        pair: (TermId, TermId),
+        fuel: usize,
+    ) -> Option<bool> {
+        self.checked.contains(id, nodes, pair, fuel)
+    }
+
     /// Read a node of a published family. Links use IDs in the same query.
     pub fn node(&self, id: FamilyId) -> Option<FamilyNode> {
         self.checked.family_node(id)

@@ -32,8 +32,9 @@ def Slice.Insts.CoreCmpPartialEqSlice {T : Type _} {U : Type _}
 }
 
 /-- [rwlog_graph::lowering::stack_push]:
-    Source: 'graph/src/lowering.rs', lines 7:0-7:59
-    Name pattern: [rwlog_graph::lowering::stack_push] -/
+    Source: 'graph/src/lowering.rs', lines 7:0-7:52
+    Name pattern: [rwlog_graph::lowering::stack_push]
+    Visibility: public -/
 @[rust_fun "rwlog_graph::lowering::stack_push"]
 def rwlog_graph.lowering.stack_push
   {T : Type _} (stack : rwlog_graph.lowering.Stack T) (value : T) :
@@ -53,8 +54,9 @@ def rwlog_graph.lowering.stack_push
   ok { slots := v, used := i1 }
 
 /-- [rwlog_graph::lowering::stack_pop]:
-    Source: 'graph/src/lowering.rs', lines 16:0-16:61
-    Name pattern: [rwlog_graph::lowering::stack_pop] -/
+    Source: 'graph/src/lowering.rs', lines 16:0-16:54
+    Name pattern: [rwlog_graph::lowering::stack_pop]
+    Visibility: public -/
 @[rust_fun "rwlog_graph::lowering::stack_pop"]
 def rwlog_graph.lowering.stack_pop
   {T : Type _} (stack : rwlog_graph.lowering.Stack T) :
@@ -5662,6 +5664,471 @@ def family.ground_pair
     | family.FamilyNode.Alias _ => ok none
     | family.FamilyNode.Join _ _ _ => ok none
 
+/-- [rwlog_certificate::family_membership::atom]:
+    Source: 'certificate/src/family_membership.rs', lines 28:0-37:1 -/
+def family_membership.atom
+  (nodes : Slice rwlog_term.view.Node) (port : family_membership.Port) :
+  Result (Option (Option Std.Usize))
+  := do
+  match port with
+  | family_membership.Port.Term term =>
+    let r ← rwlog_term.view.read nodes { term, offset := 0#usize } 0#usize
+    match r with
+    | core.result.Result.Ok h =>
+      match h with
+      | rwlog_term.view.Head.Var _ => ok none
+      | rwlog_term.view.Head.Sym code => ok (some (some code))
+      | rwlog_term.view.Head.App _ _ => ok (some none)
+    | core.result.Result.Err _ => ok none
+  | family_membership.Port.Key code => ok (some (some code))
+
+/-- [rwlog_certificate::family_membership::atoms_equal]:
+    Source: 'certificate/src/family_membership.rs', lines 39:0-44:1 -/
+def family_membership.atoms_equal
+  (present : Option Std.Usize) (expected : Std.Usize) : Result Bool := do
+  match present with
+  | none => ok false
+  | some actual => ok (actual = expected)
+
+/-- [rwlog_certificate::family_membership::reserve]:
+    Source: 'certificate/src/family_membership.rs', lines 46:0-58:1 -/
+def family_membership.reserve
+  (fuel : Std.Usize) (right : Std.Usize) (reads : Std.Usize) :
+  Result ((Option Std.Usize) × Std.Usize)
+  := do
+  let o ← lift (Usize.checked_mul right 2#usize)
+  match o with
+  | none => ok (none, fuel)
+  | some doubled =>
+    let o1 ← lift (Usize.checked_add doubled reads)
+    match o1 with
+    | none => ok (none, fuel)
+    | some bound =>
+      let o2 ← lift (Usize.checked_sub fuel bound)
+      match o2 with
+      | none => ok (none, fuel)
+      | some remaining => ok (o1, remaining)
+
+/-- [rwlog_certificate::family_membership::decided]:
+    Source: 'certificate/src/family_membership.rs', lines 60:0-66:1 -/
+def family_membership.decided
+  (result : recurrence.Membership) : Result (Option Bool) := do
+  match result with
+  | recurrence.Membership.Member => ok (some true)
+  | recurrence.Membership.Outside => ok (some false)
+  | recurrence.Membership.Malformed => ok none
+  | recurrence.Membership.Limit => ok none
+
+/-- [rwlog_certificate::recurrence::node_at]:
+    Source: 'certificate/src/recurrence.rs', lines 97:0-103:1 -/
+def recurrence.node_at
+  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize) :
+  Result (Option rwlog_term.view.Node)
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      rwlog_term.view.Node) nodes term
+  match o with
+  | none => ok none
+  | some n =>
+    match n with
+    | rwlog_term.view.Node.Var _ => ok o
+    | rwlog_term.view.Node.Sym _ => ok o
+    | rwlog_term.view.Node.App function argument =>
+      if function >= term
+      then ok none
+      else if argument >= term
+           then ok none
+           else ok o
+
+/-- [rwlog_certificate::recurrence::contains_right]: loop body 0:
+    Source: 'certificate/src/recurrence.rs', lines 111:4-137:1 -/
+@[rust_loop_body]
+def recurrence.contains_right_loop.body
+  (nodes : Slice rwlog_term.view.Node) (claim : recurrence.RecurrenceClaim)
+  (term : Std.Usize) (budget : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) recurrence.Membership)
+  := do
+  if budget > 0#usize
+  then
+    let budget1 ← budget - 1#usize
+    let o ← recurrence.node_at nodes term
+    match o with
+    | none => ok (done recurrence.Membership.Malformed)
+    | some n =>
+      match n with
+      | rwlog_term.view.Node.Var _ => ok (done recurrence.Membership.Outside)
+      | rwlog_term.view.Node.Sym symbol =>
+        if symbol = claim.zero
+        then ok (done recurrence.Membership.Member)
+        else ok (done recurrence.Membership.Outside)
+      | rwlog_term.view.Node.App function argument =>
+        if budget1 = 0#usize
+        then ok (done recurrence.Membership.Limit)
+        else
+          let budget2 ← budget1 - 1#usize
+          let o1 ← recurrence.node_at nodes function
+          match o1 with
+          | none => ok (done recurrence.Membership.Malformed)
+          | some n1 =>
+            match n1 with
+            | rwlog_term.view.Node.Var _ =>
+              ok (done recurrence.Membership.Outside)
+            | rwlog_term.view.Node.Sym symbol =>
+              if symbol = claim.successor
+              then ok (cont (argument, budget2))
+              else ok (done recurrence.Membership.Outside)
+            | rwlog_term.view.Node.App _ _ =>
+              ok (done recurrence.Membership.Outside)
+  else ok (done recurrence.Membership.Limit)
+
+/-- [rwlog_certificate::recurrence::contains_right]: loop 0:
+    Source: 'certificate/src/recurrence.rs', lines 111:4-137:1 -/
+@[rust_loop]
+def recurrence.contains_right_loop
+  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize)
+  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
+  Result recurrence.Membership
+  := do
+  loop
+    (fun (term1, budget1) => recurrence.contains_right_loop.body nodes claim
+      term1 budget1)
+    (term, budget)
+
+/-- [rwlog_certificate::recurrence::contains_right]:
+    Source: 'certificate/src/recurrence.rs', lines 105:0-137:1 -/
+@[reducible]
+def recurrence.contains_right
+  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize)
+  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
+  Result recurrence.Membership
+  := do
+  recurrence.contains_right_loop nodes term claim budget
+
+/-- [rwlog_certificate::recurrence::contains]:
+    Source: 'certificate/src/recurrence.rs', lines 142:0-159:1
+    Visibility: public -/
+def recurrence.contains
+  (nodes : Slice rwlog_term.view.Node) (left : Std.Usize) (right : Std.Usize)
+  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
+  Result recurrence.Membership
+  := do
+  if budget = 0#usize
+  then ok recurrence.Membership.Limit
+  else
+    let o ← recurrence.node_at nodes left
+    match o with
+    | none => ok recurrence.Membership.Malformed
+    | some n =>
+      match n with
+      | rwlog_term.view.Node.Var _ => ok recurrence.Membership.Outside
+      | rwlog_term.view.Node.Sym symbol =>
+        if symbol = claim.zero
+        then
+          let i ← budget - 1#usize
+          recurrence.contains_right nodes right claim i
+        else ok recurrence.Membership.Outside
+      | rwlog_term.view.Node.App _ _ => ok recurrence.Membership.Outside
+
+/-- [rwlog_certificate::family_membership::recurrence_member]:
+    Source: 'certificate/src/family_membership.rs', lines 68:0-95:1 -/
+def family_membership.recurrence_member
+  (nodes : Slice rwlog_term.view.Node) (demand : family_membership.Demand)
+  (summary : recurrence.RecurrenceClaim) (fuel : Std.Usize) :
+  Result ((Option Bool) × Std.Usize)
+  := do
+  match demand.left with
+  | family_membership.Port.Term left =>
+    match demand.right with
+    | family_membership.Port.Term right =>
+      let (o, fuel1) ← family_membership.reserve fuel right 2#usize
+      match o with
+      | none => ok (none, fuel1)
+      | some budget =>
+        let m ← recurrence.contains nodes left right summary budget
+        let o1 ← family_membership.decided m
+        ok (o1, fuel1)
+    | family_membership.Port.Key _ =>
+      let o ← family_membership.atom nodes demand.left
+      match o with
+      | none => ok (none, fuel)
+      | some left1 =>
+        let b ← family_membership.atoms_equal left1 summary.zero
+        if b
+        then
+          match demand.right with
+          | family_membership.Port.Term term =>
+            let (o1, fuel1) ← family_membership.reserve fuel term 1#usize
+            match o1 with
+            | none => ok (none, fuel1)
+            | some budget =>
+              let m ← recurrence.contains_right nodes term summary budget
+              let o2 ← family_membership.decided m
+              ok (o2, fuel1)
+          | family_membership.Port.Key code =>
+            ok (some (code = summary.zero), fuel)
+        else ok (some false, fuel)
+  | family_membership.Port.Key _ =>
+    let o ← family_membership.atom nodes demand.left
+    match o with
+    | none => ok (none, fuel)
+    | some left =>
+      let b ← family_membership.atoms_equal left summary.zero
+      if b
+      then
+        match demand.right with
+        | family_membership.Port.Term term =>
+          let (o1, fuel1) ← family_membership.reserve fuel term 1#usize
+          match o1 with
+          | none => ok (none, fuel1)
+          | some budget =>
+            let m ← recurrence.contains_right nodes term summary budget
+            let o2 ← family_membership.decided m
+            ok (o2, fuel1)
+        | family_membership.Port.Key code =>
+          ok (some (code = summary.zero), fuel)
+      else ok (some false, fuel)
+
+/-- [rwlog_certificate::family_membership::ground_table]:
+    Source: 'certificate/src/family_membership.rs', lines 97:0-119:1 -/
+def family_membership.ground_table
+  (claim : family.FamilyClaim) (nodes : Slice rwlog_term.view.Node)
+  (demand : family_membership.Demand) (address : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let o ← family_membership.atom nodes demand.left
+  match o with
+  | none => ok none
+  | some left =>
+    let o1 ← family_membership.atom nodes demand.right
+    match o1 with
+    | none => ok none
+    | some right =>
+      match left with
+      | none => ok (some false)
+      | some left1 =>
+        match right with
+        | none => ok (some false)
+        | some right1 =>
+          match claim.table with
+          | none => ok none
+          | some snapshot =>
+            let o2 ← table.rows snapshot address
+            match o2 with
+            | none => ok none
+            | some rows =>
+              let b ← table.contains rows (left1, right1)
+              ok (some b)
+
+/-- [rwlog_certificate::family_membership::nested]:
+    Source: 'certificate/src/family_membership.rs', lines 121:0-131:1 -/
+def family_membership.nested
+  (parent : family_membership.Demand) (child : family.FamilyId)
+  (left : family_membership.Port) (right : family_membership.Port) :
+  Result (Option family_membership.Demand)
+  := do
+  let i := parent.family
+  if child < i
+  then ok (some { family := child, left, right })
+  else ok none
+
+/-- [rwlog_certificate::family_membership::combine]:
+    Source: 'certificate/src/family_membership.rs', lines 192:0-205:1 -/
+def family_membership.combine
+  (parent : family_membership.Demand)
+  (operands : (family.FamilyId × family.FamilyId))
+  (inner : (family_membership.Port × family_membership.Port))
+  (decisive : Bool) :
+  Result (Option family_membership.Step)
+  := do
+  let (fi, fi1) := operands
+  let (p, p1) := inner
+  let o ← family_membership.nested parent fi parent.left p
+  match o with
+  | none => ok none
+  | some first =>
+    let o1 ← family_membership.nested parent fi1 p1 parent.right
+    match o1 with
+    | none => ok none
+    | some other =>
+      ok (some (family_membership.Step.Test first { other, decisive }))
+
+/-- [rwlog_certificate::family_membership::step]:
+    Source: 'certificate/src/family_membership.rs', lines 139:0-190:1 -/
+def family_membership.step
+  (claim : family.FamilyClaim) (nodes : Slice rwlog_term.view.Node)
+  (demand : family_membership.Demand) (fuel : Std.Usize) :
+  Result ((Option family_membership.Step) × Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref claim.entries
+  let i := demand.family
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) s i
+  match o with
+  | none => ok (none, fuel)
+  | some entry =>
+    match entry.node with
+    | family.FamilyNode.Empty =>
+      ok (some (family_membership.Step.Value false), fuel)
+    | family.FamilyNode.Pair a b =>
+      let o1 ← family_membership.atom nodes demand.left
+      match o1 with
+      | none => ok (none, fuel)
+      | some found_left =>
+        let o2 ← family_membership.atom nodes demand.right
+        match o2 with
+        | none => ok (none, fuel)
+        | some found_right =>
+          let b1 ← family_membership.atoms_equal found_left a
+          if b1
+          then
+            let b2 ← family_membership.atoms_equal found_right b
+            ok (some (family_membership.Step.Value b2), fuel)
+          else ok (some (family_membership.Step.Value false), fuel)
+    | family.FamilyNode.Recurrence summary =>
+      let (o1, fuel1) ←
+        family_membership.recurrence_member nodes demand summary fuel
+      match o1 with
+      | none => ok (none, fuel1)
+      | some value => ok (some (family_membership.Step.Value value), fuel1)
+    | family.FamilyNode.Table address =>
+      let o1 ← family_membership.ground_table claim nodes demand address
+      match o1 with
+      | none => ok (none, fuel)
+      | some value => ok (some (family_membership.Step.Value value), fuel)
+    | family.FamilyNode.Union a b =>
+      let o1 ←
+        family_membership.combine demand (a, b) (demand.right, demand.left)
+          true
+      ok (o1, fuel)
+    | family.FamilyNode.Meet a b =>
+      let o1 ←
+        family_membership.combine demand (a, b) (demand.right, demand.left)
+          false
+      ok (o1, fuel)
+    | family.FamilyNode.Converse child =>
+      let o1 ← family_membership.nested demand child demand.right demand.left
+      match o1 with
+      | none => ok (none, fuel)
+      | some next => ok (some (family_membership.Step.Descend next), fuel)
+    | family.FamilyNode.Alias child =>
+      let o1 ← family_membership.nested demand child demand.left demand.right
+      match o1 with
+      | none => ok (none, fuel)
+      | some next => ok (some (family_membership.Step.Descend next), fuel)
+    | family.FamilyNode.Join a b key =>
+      let o1 ←
+        family_membership.combine demand (a, b) (family_membership.Port.Key
+          key, family_membership.Port.Key key) false
+      ok (o1, fuel)
+
+/-- [rwlog_certificate::family_membership::follow]: loop body 0:
+    Source: 'certificate/src/family_membership.rs', lines 208:4-214:1 -/
+@[rust_loop_body]
+def family_membership.follow_loop.body
+  (value : Bool) (stack : rwlog_graph.lowering.Stack family_membership.Branch)
+  :
+  Result (ControlFlow (rwlog_graph.lowering.Stack family_membership.Branch)
+    ((Option family_membership.Demand) × (rwlog_graph.lowering.Stack
+    family_membership.Branch)))
+  := do
+  let (o, stack1) ← rwlog_graph.lowering.stack_pop stack
+  match o with
+  | none => ok (done (none, stack1))
+  | some branch =>
+    if branch.decisive != value
+    then ok (done (some branch.other, stack1))
+    else ok (cont stack1)
+
+/-- [rwlog_certificate::family_membership::follow]: loop 0:
+    Source: 'certificate/src/family_membership.rs', lines 208:4-214:1 -/
+@[rust_loop]
+def family_membership.follow_loop
+  (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
+  :
+  Result ((Option family_membership.Demand) × (rwlog_graph.lowering.Stack
+    family_membership.Branch))
+  := do
+  loop
+    (fun stack1 => family_membership.follow_loop.body value stack1)
+    stack
+
+/-- [rwlog_certificate::family_membership::follow]:
+    Source: 'certificate/src/family_membership.rs', lines 207:0-214:1 -/
+@[reducible]
+def family_membership.follow
+  (stack : rwlog_graph.lowering.Stack family_membership.Branch) (value : Bool)
+  :
+  Result ((Option family_membership.Demand) × (rwlog_graph.lowering.Stack
+    family_membership.Branch))
+  := do
+  family_membership.follow_loop stack value
+
+/-- [rwlog_certificate::family_membership::contains]: loop body 0:
+    Source: 'certificate/src/family_membership.rs', lines 233:4-254:5 -/
+@[rust_loop_body]
+def family_membership.contains_loop.body
+  (claim : family.FamilyClaim) (nodes : Slice rwlog_term.view.Node)
+  (fuel : Std.Usize) (next : family_membership.Demand)
+  (stack : rwlog_graph.lowering.Stack family_membership.Branch) :
+  Result (ControlFlow (Std.Usize × family_membership.Demand ×
+    (rwlog_graph.lowering.Stack family_membership.Branch)) (Option Bool))
+  := do
+  let o ← lift (Usize.checked_sub fuel 1#usize)
+  match o with
+  | none => ok (done none)
+  | some remaining =>
+    let (o1, remaining1) ← family_membership.step claim nodes next remaining
+    match o1 with
+    | none => ok (done none)
+    | some state =>
+      match state with
+      | family_membership.Step.Descend child =>
+        ok (cont (remaining1, child, stack))
+      | family_membership.Step.Test child branch =>
+        let stack1 ← rwlog_graph.lowering.stack_push stack branch
+        ok (cont (remaining1, child, stack1))
+      | family_membership.Step.Value value =>
+        let (o2, stack1) ← family_membership.follow stack value
+        match o2 with
+        | none => ok (done (some value))
+        | some child => ok (cont (remaining1, child, stack1))
+
+/-- [rwlog_certificate::family_membership::contains]: loop 0:
+    Source: 'certificate/src/family_membership.rs', lines 233:4-254:5 -/
+@[rust_loop]
+def family_membership.contains_loop
+  (claim : family.FamilyClaim) (nodes : Slice rwlog_term.view.Node)
+  (fuel : Std.Usize) (next : family_membership.Demand)
+  (stack : rwlog_graph.lowering.Stack family_membership.Branch) :
+  Result (Option Bool)
+  := do
+  loop
+    (fun (fuel1, next1, stack1) => family_membership.contains_loop.body claim
+      nodes fuel1 next1 stack1)
+    (fuel, next, stack)
+
+/-- [rwlog_certificate::family_membership::contains]:
+    Source: 'certificate/src/family_membership.rs', lines 216:0-255:1 -/
+@[reducible]
+def family_membership.contains
+  (claim : family.FamilyClaim) (nodes : Slice rwlog_term.view.Node)
+  (root : family.FamilyId) (left : Std.Usize) (right : Std.Usize)
+  (fuel : Std.Usize) :
+  Result (Option Bool)
+  := do
+  family_membership.contains_loop claim nodes fuel
+    {
+      family := root,
+      left := (family_membership.Port.Term left),
+      right := (family_membership.Port.Term right)
+    }
+    {
+      slots := (alloc.vec.Vec.new (Option family_membership.Branch)),
+      used := 0#usize
+    }
+
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::PendingStartup}::sorts]:
     Source: 'certificate/src/gate.rs', lines 58:4-60:5
     Visibility: public -/
@@ -8824,122 +9291,30 @@ def query.Query.ground_pair
     | some checked => family.ground_pair checked id index
   else ok none
 
+/-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
+    Source: 'certificate/src/query.rs', lines 142:4-157:5
+    Visibility: public -/
+def query.Query.contains
+  (self : query.Query) (id : family.FamilyId)
+  (nodes : Slice rwlog_term.view.Node) (pair : (Std.Usize × Std.Usize))
+  (fuel : Std.Usize) :
+  Result (Option Bool)
+  := do
+  let b := core.option.Option.is_some self.exact
+  if b
+  then
+    match self.family with
+    | none => ok none
+    | some checked =>
+      let (i, i1) := pair
+      family_membership.contains checked nodes id i i1 fuel
+  else ok none
+
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 142:4-144:5
+    Source: 'certificate/src/query.rs', lines 159:4-161:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do
   gate.Query.nodes self.protected
-
-/-- [rwlog_certificate::recurrence::node_at]:
-    Source: 'certificate/src/recurrence.rs', lines 97:0-103:1 -/
-def recurrence.node_at
-  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize) :
-  Result (Option rwlog_term.view.Node)
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      rwlog_term.view.Node) nodes term
-  match o with
-  | none => ok none
-  | some n =>
-    match n with
-    | rwlog_term.view.Node.Var _ => ok o
-    | rwlog_term.view.Node.Sym _ => ok o
-    | rwlog_term.view.Node.App function argument =>
-      if function >= term
-      then ok none
-      else if argument >= term
-           then ok none
-           else ok o
-
-/-- [rwlog_certificate::recurrence::contains_right]: loop body 0:
-    Source: 'certificate/src/recurrence.rs', lines 111:4-137:1 -/
-@[rust_loop_body]
-def recurrence.contains_right_loop.body
-  (nodes : Slice rwlog_term.view.Node) (claim : recurrence.RecurrenceClaim)
-  (term : Std.Usize) (budget : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) recurrence.Membership)
-  := do
-  if budget > 0#usize
-  then
-    let budget1 ← budget - 1#usize
-    let o ← recurrence.node_at nodes term
-    match o with
-    | none => ok (done recurrence.Membership.Malformed)
-    | some n =>
-      match n with
-      | rwlog_term.view.Node.Var _ => ok (done recurrence.Membership.Outside)
-      | rwlog_term.view.Node.Sym symbol =>
-        if symbol = claim.zero
-        then ok (done recurrence.Membership.Member)
-        else ok (done recurrence.Membership.Outside)
-      | rwlog_term.view.Node.App function argument =>
-        if budget1 = 0#usize
-        then ok (done recurrence.Membership.Limit)
-        else
-          let budget2 ← budget1 - 1#usize
-          let o1 ← recurrence.node_at nodes function
-          match o1 with
-          | none => ok (done recurrence.Membership.Malformed)
-          | some n1 =>
-            match n1 with
-            | rwlog_term.view.Node.Var _ =>
-              ok (done recurrence.Membership.Outside)
-            | rwlog_term.view.Node.Sym symbol =>
-              if symbol = claim.successor
-              then ok (cont (argument, budget2))
-              else ok (done recurrence.Membership.Outside)
-            | rwlog_term.view.Node.App _ _ =>
-              ok (done recurrence.Membership.Outside)
-  else ok (done recurrence.Membership.Limit)
-
-/-- [rwlog_certificate::recurrence::contains_right]: loop 0:
-    Source: 'certificate/src/recurrence.rs', lines 111:4-137:1 -/
-@[rust_loop]
-def recurrence.contains_right_loop
-  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize)
-  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
-  Result recurrence.Membership
-  := do
-  loop
-    (fun (term1, budget1) => recurrence.contains_right_loop.body nodes claim
-      term1 budget1)
-    (term, budget)
-
-/-- [rwlog_certificate::recurrence::contains_right]:
-    Source: 'certificate/src/recurrence.rs', lines 105:0-137:1 -/
-@[reducible]
-def recurrence.contains_right
-  (nodes : Slice rwlog_term.view.Node) (term : Std.Usize)
-  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
-  Result recurrence.Membership
-  := do
-  recurrence.contains_right_loop nodes term claim budget
-
-/-- [rwlog_certificate::recurrence::contains]:
-    Source: 'certificate/src/recurrence.rs', lines 142:0-159:1
-    Visibility: public -/
-def recurrence.contains
-  (nodes : Slice rwlog_term.view.Node) (left : Std.Usize) (right : Std.Usize)
-  (claim : recurrence.RecurrenceClaim) (budget : Std.Usize) :
-  Result recurrence.Membership
-  := do
-  if budget = 0#usize
-  then ok recurrence.Membership.Limit
-  else
-    let o ← recurrence.node_at nodes left
-    match o with
-    | none => ok recurrence.Membership.Malformed
-    | some n =>
-      match n with
-      | rwlog_term.view.Node.Var _ => ok recurrence.Membership.Outside
-      | rwlog_term.view.Node.Sym symbol =>
-        if symbol = claim.zero
-        then
-          let i ← budget - 1#usize
-          recurrence.contains_right nodes right claim i
-        else ok recurrence.Membership.Outside
-      | rwlog_term.view.Node.App _ _ => ok recurrence.Membership.Outside
 
 end rwlog_certificate

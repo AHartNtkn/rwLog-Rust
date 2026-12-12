@@ -1,6 +1,6 @@
 //! Typed source definitions and structural admission.
 
-mod lowering;
+pub mod lowering;
 mod source;
 pub mod source_structure;
 

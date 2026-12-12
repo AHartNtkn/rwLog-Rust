@@ -21,8 +21,9 @@ set_option maxRecDepth 2048
 namespace rwlog_certificate
 
 /-- [rwlog_graph::lowering::Stack]
-    Source: 'graph/src/lowering.rs', lines 2:0-2:26
-    Name pattern: [rwlog_graph::lowering::Stack] -/
+    Source: 'graph/src/lowering.rs', lines 2:0-2:19
+    Name pattern: [rwlog_graph::lowering::Stack]
+    Visibility: public -/
 @[rust_type "rwlog_graph::lowering::Stack"]
 structure rwlog_graph.lowering.Stack (T : Type _) where
   slots : alloc.vec.Vec (Option T)
@@ -616,6 +617,47 @@ inductive ground.Seed where
 | Empty : ground.Seed
 | Pair : Std.Usize → Std.Usize → ground.Seed
 
+/-- [rwlog_certificate::family_membership::Port]
+    Source: 'certificate/src/family_membership.rs', lines 10:0-13:1 -/
+@[discriminant isize]
+inductive family_membership.Port where
+| Term : Std.Usize → family_membership.Port
+| Key : Std.Usize → family_membership.Port
+
+/-- [rwlog_certificate::family_membership::Demand]
+    Source: 'certificate/src/family_membership.rs', lines 16:0-20:1 -/
+structure family_membership.Demand where
+  family : family.FamilyId
+  left : family_membership.Port
+  right : family_membership.Port
+
+/-- [rwlog_certificate::family_membership::Branch]
+    Source: 'certificate/src/family_membership.rs', lines 23:0-26:1 -/
+structure family_membership.Branch where
+  other : family_membership.Demand
+  decisive : Bool
+
+/-- [rwlog_certificate::recurrence::Membership]
+    Source: 'certificate/src/recurrence.rs', lines 90:0-95:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence.Membership where
+| Member : recurrence.Membership
+| Outside : recurrence.Membership
+| Malformed : recurrence.Membership
+| Limit : recurrence.Membership
+
+/-- [rwlog_certificate::family_membership::Step]
+    Source: 'certificate/src/family_membership.rs', lines 133:0-137:1 -/
+@[discriminant isize]
+inductive family_membership.Step where
+| Descend : family_membership.Demand → family_membership.Step
+| Test :
+  family_membership.Demand →
+  family_membership.Branch →
+  family_membership.Step
+| Value : Bool → family_membership.Step
+
 /-- [rwlog_certificate::gate::Status]
     Source: 'certificate/src/gate.rs', lines 16:0-20:1
     Visibility: public -/
@@ -1001,15 +1043,5 @@ structure query.Query where
   declarations : alloc.vec.Vec (Std.Usize × rwlog_sorts.sort_input.SortDef)
   family : Option family.FamilyClaim
   exact : Option query.PublishedFamily
-
-/-- [rwlog_certificate::recurrence::Membership]
-    Source: 'certificate/src/recurrence.rs', lines 90:0-95:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recurrence.Membership where
-| Member : recurrence.Membership
-| Outside : recurrence.Membership
-| Malformed : recurrence.Membership
-| Limit : recurrence.Membership
 
 end rwlog_certificate

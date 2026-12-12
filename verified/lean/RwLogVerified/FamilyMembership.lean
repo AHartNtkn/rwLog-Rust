@@ -1,0 +1,595 @@
+import RwLogVerified.FamilyGate
+import RwLogVerified.RecurrenceMembership
+
+/-! Ground membership over the native, shared family circuit. -/
+
+namespace RwLogVerified.FamilyMembership
+
+open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
+open Runtime.Term (Node HeadAt TermAt head_unique read_spec)
+open SourceCertificate (returnedBind StackAt stack_push_sound stack_pop_sound)
+open FamilyCertificate (pairs recurrencePairs)
+open family_membership
+
+abbrev Spelling := Nat → Sym
+abbrev Readback := Usize → GTerm
+
+private def portValue (spell : Spelling) (terms : Readback) : Port → GTerm
+  | .Key id => .sym (spell id.val)
+  | .Term id => terms id
+
+def PortAt (nodes : Slice Node) (spell : Spelling) (terms : Readback) : Port → Prop
+  | .Key _ => True
+  | .Term id => TermAt nodes spell 0 ⟨id, 0#usize⟩ ((terms id).rename (Empty.elim : Empty → Nat))
+
+private def DemandAt (nodes : Slice Node) (spell : Spelling) (terms : Readback) (demand : Demand) : Prop :=
+  PortAt nodes spell terms demand.left ∧ PortAt nodes spell terms demand.right
+
+private def point (spell : Spelling) (terms : Readback) (demand : Demand) : GTerm × GTerm :=
+  (portValue spell terms demand.left, portValue spell terms demand.right)
+
+private def member (spell : Spelling) (terms : Readback) (claim : family.FamilyClaim) (demand : Demand) : Prop :=
+  point spell terms demand ∈ pairs spell claim.table claim.entries.val demand.family.val
+
+private def operand (holds : Demand → Prop) (branch : Branch) (answer : Prop) : Prop :=
+  if branch.decisive then answer ∨ holds branch.other else answer ∧ holds branch.other
+
+private def meaning (holds : Demand → Prop) : Step → Prop
+  | .Descend demand => holds demand
+  | .Test first branch => operand holds branch (holds first)
+  | .Value b => b = true
+
+private def Readable (valid : Demand → Prop) : Step → Prop
+  | .Descend demand => valid demand
+  | .Test first branch => valid first ∧ valid branch.other
+  | .Value _ => True
+
+private def continuation (holds : Demand → Prop) : List Branch → Prop → Prop
+  | [], answer => answer
+  | branch :: rest, answer => continuation holds rest (operand holds branch answer)
+
+private theorem same_symbol {spell : Spelling} (separate : Function.Injective spell) {a b : Usize} :
+    a = b ↔ spell a.val = spell b.val :=
+  ⟨fun same => congrArg (fun i : Usize => spell i.val) same,
+   fun same => UScalar.eq_of_val_eq (separate same)⟩
+
+private theorem atom_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {port : Port} {out : Option Usize} (apart : Function.Injective spell)
+    (atPort : PortAt nodes spell terms port) (ran : atom nodes port = .ok (some out)) :
+    ∀ code, out = some code ↔ portValue spell terms port = .sym (spell code.val) := by
+  cases port with
+  | Key actual =>
+    obtain rfl := Option.some.inj (Result.ok_injective ran)
+    intro code
+    simp [portValue, same_symbol apart]
+  | Term id =>
+    change TermAt nodes spell 0 ⟨id, 0#usize⟩ ((terms id).rename (Empty.elim : Empty → Nat)) at atPort
+    unfold atom at ran
+    obtain ⟨read, inspected, tail⟩ := returnedBind ran
+    have root := read_spec nodes ⟨id, 0#usize⟩ 0#usize
+    rw [inspected, WP.spec_ok] at root
+    cases found : terms id with
+    | var impossible => exact impossible.elim
+    | sym label =>
+      rw [found] at atPort
+      change TermAt nodes spell 0 ⟨id, 0#usize⟩ (.sym label) at atPort
+      cases atPort with
+      | @sym _ actual expected =>
+        have distinctRead : read = .Ok (.Sym actual) := by
+          cases read with
+          | Err failure =>
+            cases failure
+            · exact (root ⟨_, expected⟩).elim
+            · exact root.elim
+          | Ok observed => exact congrArg core.result.Result.Ok (head_unique root expected)
+        rw [distinctRead] at tail
+        obtain rfl := Option.some.inj (Result.ok_injective tail)
+        intro code
+        simpa only [Option.some.injEq, Term.sym.injEq, portValue, found] using
+          (@same_symbol spell apart actual code)
+    | app left right =>
+      rw [found] at atPort
+      cases atPort with
+      | @app _ f a _ _ expected _ _ =>
+        have distinctRead : read = .Ok (.App f a) := by
+          cases read with
+          | Err failure =>
+            cases failure
+            · exact (root ⟨_, expected⟩).elim
+            · exact root.elim
+          | Ok observed => exact congrArg core.result.Result.Ok (head_unique root expected)
+        rw [distinctRead] at tail
+        obtain rfl := Option.some.inj (Result.ok_injective tail)
+        simp [portValue, found]
+
+
+private theorem atoms_equal_exact {atom : Option Usize} {code : Usize} {out : Bool}
+    (ran : atoms_equal atom code = .ok out) : out = true ↔ atom = some code := by
+  cases atom with
+  | none => simp_all [atoms_equal]
+  | some actual =>
+    have confirmed : decide (actual = code) = out := Result.ok_injective ran
+    rw [← confirmed]
+    simp
+
+private theorem reserved {fuel right reads budget remaining : Usize}
+    (ran : reserve fuel right reads = .ok (some budget, remaining)) :
+    budget.val = 2 * right.val + reads.val ∧ remaining.val ≤ fuel.val := by
+  simp only [reserve, lift, bind_ok] at ran
+  cases mulAt : Usize.checked_mul right 2#usize with
+  | none => simp [mulAt] at ran
+  | some doubled =>
+    simp only [mulAt] at ran
+    cases addAt : Usize.checked_add doubled reads with
+    | none => simp [addAt] at ran
+    | some bound =>
+      simp only [addAt] at ran
+      cases subAt : Usize.checked_sub fuel bound with
+      | none => simp [subAt] at ran
+      | some rest =>
+        simp only [subAt] at ran
+        obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+        obtain rfl := Option.some.inj same
+        have doubledAt := Usize.checked_mul_bv_spec right 2#usize
+        have boundAt := Usize.checked_add_bv_spec doubled reads
+        have restAt := Usize.checked_sub_bv_spec fuel bound
+        rw [mulAt] at doubledAt
+        rw [addAt] at boundAt
+        rw [subAt] at restAt
+        constructor <;> scalar_tac
+
+private theorem decided_at {verdict : recurrence.Membership} {out : Bool}
+    (ran : decided verdict = .ok (some out)) :
+    (out = true ↔ verdict = .Member) ∧ (verdict = .Member ∨ verdict = .Outside) := by
+  cases verdict <;> simp_all [decided]
+
+private theorem key_power {term zero successor : Sym} :
+    (∃ n, (Term.sym term : GTerm) = RwLog.Optimized.Recurrence.tower successor n (.sym zero)) ↔
+      term = zero := by
+  constructor
+  · rintro ⟨n, exactTerm⟩
+    cases n
+    · exact Term.sym.inj exactTerm
+    · cases exactTerm
+  · rintro rfl
+    exact ⟨0, rfl⟩
+
+private theorem term_recurrence {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {index left right fuel remaining : Usize} {summary : recurrence.RecurrenceClaim} {out : Bool}
+    (apart : Function.Injective spell)
+    (leftAt : PortAt nodes spell terms (.Term left)) (rightAt : PortAt nodes spell terms (.Term right))
+    (ran : recurrence_member nodes ⟨index, .Term left, .Term right⟩ summary fuel =
+      .ok (some out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = true ↔ (terms left, terms right) ∈ recurrencePairs spell summary) := by
+  simp only [recurrence_member] at ran
+  obtain ⟨⟨bound, after⟩, allocated, rest⟩ := returnedBind ran
+  cases bound with
+  | none => simp at rest
+  | some budget =>
+    obtain ⟨verdict, tested, last⟩ := returnedBind rest
+    obtain ⟨result, decoded, same⟩ := returnedBind last
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective same)
+    obtain ⟨reads, budgetAt⟩ := reserved allocated
+    have view := RecurrenceMembership.contains_ground (pair := (terms left, terms right))
+      leftAt rightAt apart summary budget (by scalar_tac)
+    rw [tested, WP.spec_ok] at view
+    exact ⟨budgetAt, (decided_at decoded).1.trans view.1⟩
+
+private theorem recurrence_tail {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {demand : Demand} {fuel remaining : Usize} {summary : recurrence.RecurrenceClaim} {out : Bool}
+    (apart : Function.Injective spell) (ports : DemandAt nodes spell terms demand)
+    (ran : (do
+      let left ← atom nodes demand.left
+      match left with
+      | none => ok (none, fuel)
+      | some left =>
+        let equal ← atoms_equal left summary.zero
+        if equal then
+          match demand.right with
+          | .Term term =>
+            let (bound, remaining) ← reserve fuel term 1#usize
+            match bound with
+            | none => ok (none, remaining)
+            | some budget =>
+              let answer ← recurrence.contains_right nodes term summary budget
+              let read ← decided answer
+              ok (read, remaining)
+          | .Key code => ok (some (decide (code = summary.zero)), fuel)
+        else ok (some false, fuel)) = .ok (some out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = true ↔ point spell terms demand ∈ recurrencePairs spell summary) := by
+  unfold recurrencePairs
+  rw [RwLog.Optimized.Recurrence.pairs_one]
+  change remaining.val ≤ fuel.val ∧ (out = true ↔
+    portValue spell terms demand.left = .sym (spell summary.zero.val) ∧
+      ∃ n, portValue spell terms demand.right = RwLog.Optimized.Recurrence.tower
+        (spell summary.successor.val) n (.sym (spell summary.zero.val)))
+  obtain ⟨observed, leftRead, rest⟩ := returnedBind ran
+  cases observed with
+  | none => simp at rest
+  | some left =>
+    obtain ⟨verdict, inspected, tail⟩ := returnedBind rest
+    have correct := (atoms_equal_exact inspected).trans (atom_exact apart ports.1 leftRead summary.zero)
+    cases verdict with
+    | false =>
+      obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective tail)
+      obtain rfl := Option.some.inj same
+      exact ⟨Nat.le_refl _, by simp [← correct]⟩
+    | true =>
+      have lhs := correct.mp rfl
+      rw [lhs]
+      simp only [eq_self, true_and]
+      cases port : demand.right with
+      | Key code =>
+        simp only [ite_true, port] at tail
+        obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective tail)
+        obtain rfl := Option.some.inj same
+        exact ⟨Nat.le_refl _, by simp [portValue, key_power, same_symbol apart]⟩
+      | Term handle =>
+        simp only [ite_true, port] at tail
+        obtain ⟨⟨trial, after⟩, planned, read⟩ := returnedBind tail
+        cases trial with
+        | none => simp at read
+        | some budget =>
+          obtain ⟨answer, tested, finish⟩ := returnedBind read
+          obtain ⟨result, checked, returned⟩ := returnedBind finish
+          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+          have atTerm := ports.2
+          rw [port] at atTerm
+          have meaning := RecurrenceMembership.contains_right_ground atTerm apart summary budget
+          rw [tested, WP.spec_ok] at meaning
+          obtain ⟨correct, present⟩ := decided_at checked
+          exact ⟨(reserved planned).2, by simpa only [port, portValue] using correct.trans (meaning present)⟩
+
+private theorem recurrence_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {demand : Demand} {fuel remaining : Usize} {summary : recurrence.RecurrenceClaim} {out : Bool}
+    (apart : Function.Injective spell) (ports : DemandAt nodes spell terms demand)
+    (ran : recurrence_member nodes demand summary fuel = .ok (some out, remaining)) :
+    remaining.val ≤ fuel.val ∧ (out = true ↔ point spell terms demand ∈ recurrencePairs spell summary) := by
+  rcases demand with ⟨index, a, b⟩
+  cases a <;> cases b
+  · exact term_recurrence apart ports.1 ports.2 ran
+  all_goals exact recurrence_tail apart ports ran
+
+private def SortedTables (claim : family.FamilyClaim) : Prop :=
+  ∀ snapshot, claim.table = some snapshot → ∀ address rows,
+    TableScan.selected snapshot address = some rows → TableScan.Sorted rows.val
+
+private theorem tables_sorted {scope : ground.Scope} {claim : family.FamilyClaim}
+    (checked : family.check scope claim = .ok true) : SortedTables claim := by
+  intro snapshot held address rows present
+  simp only [family.check, held] at checked
+  obtain ⟨accepted, tableAt, circuit⟩ := returnedBind checked
+  cases accepted with
+  | false => simp at circuit
+  | true => exact ((TableScan.accepted tableAt).rows address rows present).1
+
+private theorem table_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {claim : family.FamilyClaim} {demand : Demand} {address : Usize} {out : Bool}
+    (apart : Function.Injective spell) (sorted : SortedTables claim)
+    (ports : DemandAt nodes spell terms demand)
+    (ran : ground_table claim nodes demand address = .ok (some out)) :
+    out = true ↔ point spell terms demand ∈
+      (match claim.table with | some snapshot => TableCertificate.pairs spell snapshot address | none => ∅) := by
+  unfold ground_table at ran
+  obtain ⟨observedLeft, readLeft, next⟩ := returnedBind ran
+  cases observedLeft with
+  | none => simp at next
+  | some left =>
+    obtain ⟨observedRight, readRight, finished⟩ := returnedBind next
+    cases observedRight with
+    | none => simp at finished
+    | some right =>
+      have symbols (row : TableScan.Pair) : TableCertificate.decode spell row = point spell terms demand ↔
+          left = some row.1 ∧ right = some row.2 := by
+        rw [atom_exact apart ports.1 readLeft, atom_exact apart ports.2 readRight]
+        simp [TableCertificate.decode, point, eq_comm]
+      cases held : claim.table with
+      | none => cases left <;> cases right <;> simp_all
+      | some snapshot =>
+        change out = true ↔ point spell terms demand ∈ TableCertificate.pairs spell snapshot address
+        rw [TableCertificate.pairs]
+        cases found : TableScan.selected snapshot address with
+        | none =>
+          cases left <;> cases right <;> simp_all [TableScan.rows_eval]
+        | some rows =>
+          simp only [TableCertificate.decodedRows, Set.mem_ofPred_eq, symbols]
+          cases left with
+          | none =>
+            have no : out = false := (Option.some.inj (Result.ok_injective finished)).symm
+            simp [no]
+          | some a =>
+            cases right with
+            | none =>
+              have no : out = false := (Option.some.inj (Result.ok_injective finished)).symm
+              simp [no]
+            | some b =>
+              simp only [held, TableScan.rows_eval, bind_ok, found] at finished
+              obtain ⟨result, tested, same⟩ := returnedBind finished
+              obtain rfl := Option.some.inj (Result.ok_injective same)
+              rw [TableScan.contains_at (sorted snapshot held address rows found) tested]
+              constructor
+              · intro present
+                exact ⟨(a, b), present, rfl, rfl⟩
+              · rintro ⟨⟨u, v⟩, present, eqLeft, eqRight⟩
+                have l : a = u := Option.some.inj eqLeft
+                have r : b = v := Option.some.inj eqRight
+                subst u
+                subst v
+                exact present
+
+
+private theorem nested_at {parent childDemand : Demand} {child : Usize} {left right : Port}
+    (ran : nested parent child left right = .ok (some childDemand)) :
+    child.val < parent.family.val ∧ childDemand = ⟨child, left, right⟩ := by
+  unfold nested at ran
+  dsimp only at ran
+  split at ran
+  · rename_i before
+    exact ⟨before, (Option.some.inj (Result.ok_injective ran)).symm⟩
+  · simp at ran
+
+private theorem combined_at {parent : Demand} {l r : Usize} {inner : Port × Port}
+    {decisive : Bool} {out : Step}
+    (ran : combine parent (l, r) inner decisive = .ok (some out)) :
+    l.val < parent.family.val ∧ r.val < parent.family.val ∧
+      out = .Test ⟨l, parent.left, inner.1⟩ ⟨⟨r, inner.2, parent.right⟩, decisive⟩ := by
+  unfold combine at ran
+  obtain ⟨first, left, rest⟩ := returnedBind ran
+  cases first with
+  | none => simp at rest
+  | some a =>
+    obtain ⟨second, right, finished⟩ := returnedBind rest
+    cases second with
+    | none => simp at finished
+    | some b =>
+      obtain ⟨lAt, rfl⟩ := nested_at left
+      obtain ⟨rAt, rfl⟩ := nested_at right
+      exact ⟨lAt, rAt, (Option.some.inj (Result.ok_injective finished)).symm⟩
+
+private theorem step_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {claim : family.FamilyClaim} {demand : Demand} {fuel remaining : Usize} {out : Step}
+    (apart : Function.Injective spell) (sorted : SortedTables claim) (ports : DemandAt nodes spell terms demand)
+    (ran : step claim nodes demand fuel = .ok (some out, remaining)) :
+    remaining.val ≤ fuel.val ∧ Readable (DemandAt nodes spell terms) out ∧
+      (meaning (member spell terms claim) out ↔ member spell terms claim demand) := by
+  simp only [step, TableScan.read_vec, bind_ok] at ran
+  cases found : claim.entries.val[demand.family.val]? with
+  | none => simp [found] at ran
+  | some entry =>
+    simp only [found] at ran
+    cases node : entry.node with
+    | Empty =>
+      simp only [node] at ran
+      obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
+      obtain rfl := Option.some.inj same
+      exact ⟨Nat.le_refl _, trivial, by simp only [member, pairs, found, node, meaning]; simp⟩
+    | Pair a b =>
+      simp only [node] at ran
+      obtain ⟨l, lhs, more⟩ := returnedBind ran
+      cases l with
+      | none => simp at more
+      | some left =>
+        obtain ⟨r, rhs, rest⟩ := returnedBind more
+        cases r with
+        | none => simp at rest
+        | some right =>
+          obtain ⟨le, eqLeft, tail⟩ := returnedBind rest
+          have leftAt := (atoms_equal_exact eqLeft).trans (atom_exact apart ports.1 lhs a)
+          cases le with
+          | false =>
+            obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective tail)
+            obtain rfl := Option.some.inj same
+            exact ⟨Nat.le_refl _, trivial, by
+              simp only [member, pairs, found, node, meaning, point, Set.mem_singleton_iff, Prod.mk.injEq]
+              simp [← leftAt]⟩
+          | true =>
+            obtain ⟨re, eqRight, finish⟩ := returnedBind tail
+            obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective finish)
+            obtain rfl := Option.some.inj same
+            have rightAt := (atoms_equal_exact eqRight).trans (atom_exact apart ports.2 rhs b)
+            exact ⟨Nat.le_refl _, trivial, by
+              simp only [member, pairs, found, node, meaning, point, Set.mem_singleton_iff, Prod.mk.injEq]
+              simpa only [leftAt.mp rfl, true_and] using rightAt⟩
+    | Recurrence summary =>
+      simp only [node] at ran
+      obtain ⟨⟨candidate, next⟩, tested, returned⟩ := returnedBind ran
+      cases candidate with
+      | none => simp at returned
+      | some value =>
+        obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        obtain rfl := Option.some.inj same
+        obtain ⟨left, truth⟩ := recurrence_exact apart ports tested
+        exact ⟨left, trivial, by simpa only [member, pairs, found, node, meaning] using truth⟩
+    | Table address =>
+      simp only [node] at ran
+      obtain ⟨candidate, tested, returned⟩ := returnedBind ran
+      cases candidate with
+      | none => simp at returned
+      | some value =>
+        obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        obtain rfl := Option.some.inj same
+        exact ⟨Nat.le_refl _, trivial, by
+          cases held : claim.table <;>
+            simpa only [member, pairs, found, node, meaning, held] using table_exact apart sorted ports tested⟩
+    | Alias child | Converse child =>
+      all_goals
+        simp only [node] at ran
+        obtain ⟨candidate, tested, returned⟩ := returnedBind ran
+        cases candidate with
+        | none => simp at returned
+        | some next =>
+          obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+          obtain rfl := Option.some.inj same
+          obtain ⟨prior, rfl⟩ := nested_at tested
+          refine ⟨Nat.le_refl _, ?_, ?_⟩
+          · first | exact ports | exact ⟨ports.2, ports.1⟩
+          · simp only [meaning, member]
+            conv_rhs => rw [pairs, found]
+            simp [node, prior, point, PRel.inv]
+    | Union a b | Meet a b | Join a b _ =>
+      all_goals
+        simp only [node] at ran
+        obtain ⟨candidate, tested, returned⟩ := returnedBind ran
+        obtain ⟨same, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
+        subst candidate
+        obtain ⟨leftAt, rightAt, rfl⟩ := combined_at tested
+        refine ⟨Nat.le_refl _, ?_, ?_⟩
+        · first | exact ⟨ports, ports⟩ | exact ⟨⟨ports.1, trivial⟩, ⟨trivial, ports.2⟩⟩
+        · simp only [meaning, member, operand]
+          conv_rhs => rw [pairs, found]
+          simp [node, leftAt, rightAt, point, portValue]
+
+
+private theorem continuation_congr (holds : Demand → Prop) (trail : List Branch)
+    {left right : Prop} (same : left ↔ right) :
+    continuation holds trail left ↔ continuation holds trail right := by
+  rw [propext same]
+
+private theorem follow_exact {holds valid : Demand → Prop} {value : Bool}
+    {stack resumed : rwlog_graph.lowering.Stack Branch} {trail : List Branch}
+    {next : Option Demand} (frames : StackAt stack trail)
+    (ports : ∀ frame ∈ trail, valid frame.other)
+    (ran : follow stack value = .ok (next, resumed)) :
+    match next with
+    | none => continuation holds trail (value = true) ↔ value = true
+    | some demand => ∃ more, StackAt resumed more ∧ (∀ frame ∈ more, valid frame.other) ∧
+        valid demand ∧
+        (continuation holds trail (value = true) ↔ continuation holds more (holds demand)) := by
+  induction trail generalizing stack with
+  | nil =>
+    unfold follow follow_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨tick, step, finish⟩ := returnedBind ran
+    unfold follow_loop.body at step
+    obtain ⟨⟨branch, rest⟩, taken, returned⟩ := returnedBind step
+    have first := (stack_pop_sound frames taken).1
+    subst branch
+    obtain rfl := (Result.ok_injective returned).symm
+    obtain ⟨rfl, _⟩ := Prod.mk.inj (Result.ok_injective finish)
+    rfl
+  | cons top tail ih =>
+    unfold follow follow_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨tick, step, finish⟩ := returnedBind ran
+    unfold follow_loop.body at step
+    obtain ⟨⟨branch, rest⟩, taken, returned⟩ := returnedBind step
+    obtain ⟨first, tailAt⟩ := stack_pop_sound frames taken
+    subst branch
+    have tailPorts : ∀ frame ∈ tail, valid frame.other :=
+      fun frame h => ports frame (List.mem_cons_of_mem _ h)
+    have topPorts := ports top List.mem_cons_self
+    simp only [List.tail_cons] at tailAt
+    change (if top.decisive != value then ok (done (some top.other, rest)) else
+      ok (cont rest)) = .ok tick at returned
+    split at returned
+    · rename_i different
+      obtain rfl := (Result.ok_injective returned).symm
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective finish)
+      refine ⟨tail, tailAt, tailPorts, topPorts, continuation_congr holds tail ?_⟩
+      cases top with
+      | mk other decisive => cases decisive <;> cases value <;> simp_all [operand]
+    · rename_i same
+      obtain rfl := (Result.ok_injective returned).symm
+      have absorbed : operand holds top (value = true) ↔ value = true := by
+        cases top with
+        | mk other decisive => cases decisive <;> cases value <;> simp_all [operand]
+      have exactTail := ih tailAt tailPorts finish
+      have fold := continuation_congr holds tail absorbed
+      cases next with
+      | none => exact fold.trans exactTail
+      | some demand =>
+        obtain ⟨more, framesAt, restPorts, ready, equal⟩ := exactTail
+        exact ⟨more, framesAt, restPorts, ready, fold.trans equal⟩
+
+private theorem loop_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {claim : family.FamilyClaim} {fuel : Usize} {demand : Demand}
+    {stack : rwlog_graph.lowering.Stack Branch} {trail : List Branch} {out : Bool}
+    (apart : Function.Injective spell) (sorted : SortedTables claim)
+    (atDemand : DemandAt nodes spell terms demand)
+    (frames : StackAt stack trail)
+    (ports : ∀ frame ∈ trail, DemandAt nodes spell terms frame.other)
+    (ran : contains_loop claim nodes fuel demand stack = .ok (some out)) :
+    out = true ↔ continuation (member spell terms claim) trail (member spell terms claim demand) := by
+  generalize fuelAt : fuel.val = credits
+  induction credits using Nat.strong_induction_on generalizing fuel demand stack trail with
+  | h credits ih =>
+    unfold contains_loop at ran
+    rw [loop.eq_1] at ran
+    obtain ⟨result, tick, suffix⟩ := returnedBind ran
+    change contains_loop.body claim nodes fuel demand stack = .ok result at tick
+    simp only [contains_loop.body, lift, bind_ok] at tick
+    cases cut : Usize.checked_sub fuel 1#usize with
+    | none =>
+      simp only [cut] at tick
+      obtain rfl := (Result.ok_injective tick).symm
+      simp at suffix
+    | some rest =>
+      simp only [cut] at tick
+      obtain ⟨⟨state, balance⟩, checked, waiting⟩ := returnedBind tick
+      cases state with
+      | none =>
+        obtain rfl := (Result.ok_injective waiting).symm
+        simp at suffix
+      | some next =>
+        obtain ⟨budget, ready, exactAt⟩ := step_exact apart sorted atDemand checked
+        have spend := Usize.checked_sub_bv_spec fuel 1#usize
+        rw [cut] at spend
+        have decreases : balance.val < credits := by scalar_tac
+        have relates := continuation_congr (member spell terms claim) trail exactAt
+        cases next with
+        | Descend child =>
+          obtain rfl := (Result.ok_injective waiting).symm
+          exact (ih balance.val decreases ready frames ports suffix rfl).trans relates
+        | Test child branch =>
+          obtain ⟨more, saved, continued⟩ := returnedBind waiting
+          obtain rfl := (Result.ok_injective continued).symm
+          refine (ih balance.val decreases ready.1 (stack_push_sound frames saved) ?_ suffix rfl).trans relates
+          intro frame used
+          rcases List.mem_cons.mp used with rfl | old
+          · exact ready.2
+          · exact ports frame old
+        | Value value =>
+          obtain ⟨⟨resume, after⟩, restored, returned⟩ := returnedBind waiting
+          have lookup := follow_exact (holds := member spell terms claim) frames ports restored
+          cases resume with
+          | none =>
+            obtain rfl := (Result.ok_injective returned).symm
+            obtain rfl := Option.some.inj (Result.ok_injective suffix)
+            exact lookup.symm.trans relates
+          | some child =>
+            obtain rfl := (Result.ok_injective returned).symm
+            obtain ⟨more, saved, tailPorts, childAt, exactSuffix⟩ := lookup
+            exact (ih balance.val decreases childAt saved tailPorts suffix rfl).trans (exactSuffix.symm.trans relates)
+
+/-- A positive or negative decision through the extracted family traversal
+agrees with the same denotation used by the query contract. -/
+theorem contains_exact {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {scope : ground.Scope} {claim : family.FamilyClaim} {fuel root left right : Usize} {out : Bool}
+    (apart : Function.Injective spell)
+    (l : PortAt nodes spell terms (.Term left)) (r : PortAt nodes spell terms (.Term right))
+    (checked : family.check scope claim = .ok true)
+    (ran : family_membership.contains claim nodes root left right fuel = .ok (some out)) :
+    out = true ↔ (terms left, terms right) ∈ pairs spell claim.table claim.entries.val root.val := by
+  have empty : StackAt (⟨alloc.vec.Vec.new (Option Branch), 0#usize⟩ :
+      rwlog_graph.lowering.Stack Branch) [] := ⟨rfl, [], rfl⟩
+  exact loop_exact apart (tables_sorted checked) (⟨l, r⟩ : DemandAt nodes spell terms
+    ⟨root, .Term left, .Term right⟩) empty (by simp) ran
+
+/-- A decision exposed by the public Rust answer view uses a circuit
+accepted on the original source even when it was offered after startup. -/
+theorem public_contains_exact {started after : query.Query} {credits : Nat}
+    {nodes : Slice Node} {spell : Spelling} {terms : Readback}
+    {id left right fuel : Usize} {out : Bool} {exact : query.PublishedFamily}
+    {claim : family.FamilyClaim}
+    (trace : FamilyGate.Run started credits after)
+    (noFamily : started.family = none) (unpublished : started.exact = none)
+    (apart : Function.Injective spell)
+    (l : PortAt nodes spell terms (.Term left)) (r : PortAt nodes spell terms (.Term right))
+    (settled : after.exact = some exact) (stored : after.family = some claim)
+    (ran : after.contains id nodes (left, right) fuel = .ok (some out)) :
+    out = true ↔ (terms left, terms right) ∈ pairs spell claim.table claim.entries.val id.val := by
+  obtain ⟨_, certified, _, _⟩ := trace.protected_service noFamily unpublished
+  exact contains_exact apart l r (certified claim stored)
+    (by simpa [query.Query.contains, core.option.Option.is_some, settled, stored] using ran)
+
+end RwLogVerified.FamilyMembership

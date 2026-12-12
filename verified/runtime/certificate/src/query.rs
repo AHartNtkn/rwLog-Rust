@@ -139,6 +139,23 @@ impl Query {
         None
     }
 
+    pub fn contains(
+        &self,
+        id: FamilyId,
+        nodes: &[Node],
+        pair: (usize, usize),
+        fuel: usize,
+    ) -> Option<bool> {
+        if self.exact.is_some() {
+            if let Some(checked) = &self.family {
+                return crate::family_membership::contains(
+                    checked, nodes, id, pair.0, pair.1, fuel,
+                );
+            }
+        }
+        None
+    }
+
     pub fn nodes(&self) -> &[Node] {
         self.protected.nodes()
     }

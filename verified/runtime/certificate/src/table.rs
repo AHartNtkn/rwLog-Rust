@@ -138,7 +138,7 @@ fn lower_bound(rows: &[Row], pair: Pair) -> usize {
     first
 }
 
-fn contains(rows: &[Row], pair: Pair) -> bool {
+pub(crate) fn contains(rows: &[Row], pair: Pair) -> bool {
     match rows.get(lower_bound(rows, pair)) {
         Some(row) => equal(row.pair, pair),
         None => false,

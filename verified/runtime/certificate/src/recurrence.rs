@@ -102,7 +102,7 @@ fn node_at(nodes: &[Node], term: usize) -> Option<Node> {
     }
 }
 
-fn contains_right(
+pub(crate) fn contains_right(
     nodes: &[Node],
     mut term: usize,
     claim: RecurrenceClaim,

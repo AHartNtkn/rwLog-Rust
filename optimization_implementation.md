@@ -42,7 +42,10 @@ remaining backend capabilities are tracked below.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Check each late offer on the bound source before it can
   affect publication or completion.
-- [ ] Extend mixed family operations, including ground membership.
+- [x] Check ground membership through one family operation for finite tables,
+  unary recurrences, and their compositions.
+- [ ] Extend exact family operations to additional symbolic formats and
+  support restriction, projection and enumeration.
 
 ## Executable verification boundary
 
@@ -85,6 +88,8 @@ for the lower inclusion. `GroundCertificate` ties the atomic guard decisions
 to the trusted interpretation used by both checkers. `read_answer_decoded`
 checks the selected span's columns and guards. The family readout exposes
 the circuit chosen by the gate without copying its nodes.
+`public_contains_exact` relates every definitive membership decision to that
+same checked circuit, including after a late offer.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -100,7 +105,9 @@ dependencies and share compiled subexpressions. It composes singleton pairs
 and unary recurrence families through union, intersection, converse, calls,
 and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
-column evidence at each node before enabling publication and completion. A
+column evidence at each node before enabling publication and completion.
+`AnswerFamily::contains` takes a ground term arena and a fuel budget.
+It handles composite nodes and binary search over finite tables. A
 false ground sort guard certifies an empty span even when its endpoints contain
 variables. Ground-symbol endpoints with accepted guards supply singleton pairs.
 When a conjunction or composition has a checked empty operand, the circuit

@@ -5,6 +5,7 @@ import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.FamilyContract
+import RwLogVerified.FamilyMembership
 import RwLogVerified.RecurrenceMembership
 import RwLogVerified.DirectReference.CrossRun
 import RwLogVerified.DirectReference.CrossWork
@@ -118,6 +119,9 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.FamilyCertificate.check_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyCertificate.check_exact
+
+/-- info: 'RwLogVerified.FamilyMembership.public_contains_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyMembership.public_contains_exact
 
 /-- info: 'RwLogVerified.FamilyGate.read_family_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.read_family_node

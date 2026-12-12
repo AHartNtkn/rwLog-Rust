@@ -1,0 +1,255 @@
+//! Ground membership for the checked family circuit.
+
+use crate::family::{FamilyClaim, FamilyId, FamilyNode};
+use crate::recurrence::{self, Membership, RecurrenceClaim};
+use crate::table;
+use rwlog_graph::lowering::{stack_pop, stack_push, Stack};
+use rwlog_term::{read, Head, Node, View};
+
+#[derive(Clone, Copy)]
+enum Port {
+    Term(usize),
+    Key(usize),
+}
+
+#[derive(Clone, Copy)]
+struct Demand {
+    family: FamilyId,
+    left: Port,
+    right: Port,
+}
+
+#[derive(Clone, Copy)]
+struct Branch {
+    other: Demand,
+    decisive: bool,
+}
+
+fn atom(nodes: &[Node], port: Port) -> Option<Option<usize>> {
+    match port {
+        Port::Key(code) => Some(Some(code)),
+        Port::Term(term) => match read(nodes, View { term, offset: 0 }, 0) {
+            Ok(Head::Sym(code)) => Some(Some(code)),
+            Ok(Head::App(..)) => Some(None),
+            _ => None,
+        },
+    }
+}
+
+fn atoms_equal(present: Option<usize>, expected: usize) -> bool {
+    match present {
+        Some(actual) => actual == expected,
+        None => false,
+    }
+}
+
+fn reserve(fuel: &mut usize, right: usize, reads: usize) -> Option<usize> {
+    let Some(doubled) = right.checked_mul(2) else {
+        return None;
+    };
+    let Some(bound) = doubled.checked_add(reads) else {
+        return None;
+    };
+    let Some(remaining) = fuel.checked_sub(bound) else {
+        return None;
+    };
+    *fuel = remaining;
+    Some(bound)
+}
+
+fn decided(result: Membership) -> Option<bool> {
+    match result {
+        Membership::Member => Some(true),
+        Membership::Outside => Some(false),
+        Membership::Malformed | Membership::Limit => None,
+    }
+}
+
+fn recurrence_member(
+    nodes: &[Node],
+    demand: Demand,
+    summary: RecurrenceClaim,
+    fuel: &mut usize,
+) -> Option<bool> {
+    if let (Port::Term(left), Port::Term(right)) = (demand.left, demand.right) {
+        let Some(budget) = reserve(fuel, right, 2) else {
+            return None;
+        };
+        return decided(recurrence::contains(nodes, left, right, summary, budget));
+    }
+    let Some(left) = atom(nodes, demand.left) else {
+        return None;
+    };
+    if !atoms_equal(left, summary.zero) {
+        return Some(false);
+    }
+    match demand.right {
+        Port::Key(code) => Some(code == summary.zero),
+        Port::Term(term) => {
+            let Some(budget) = reserve(fuel, term, 1) else {
+                return None;
+            };
+            decided(recurrence::contains_right(nodes, term, summary, budget))
+        }
+    }
+}
+
+fn ground_table(
+    claim: &FamilyClaim,
+    nodes: &[Node],
+    demand: Demand,
+    address: usize,
+) -> Option<bool> {
+    let Some(left) = atom(nodes, demand.left) else {
+        return None;
+    };
+    let Some(right) = atom(nodes, demand.right) else {
+        return None;
+    };
+    let (Some(left), Some(right)) = (left, right) else {
+        return Some(false);
+    };
+    let Some(snapshot) = &claim.table else {
+        return None;
+    };
+    let Some(rows) = table::rows(snapshot, address) else {
+        return None;
+    };
+    Some(table::contains(rows, (left, right)))
+}
+
+fn nested(parent: Demand, child: FamilyId, left: Port, right: Port) -> Option<Demand> {
+    if child.0 < parent.family.0 {
+        Some(Demand {
+            family: child,
+            left,
+            right,
+        })
+    } else {
+        None
+    }
+}
+
+enum Step {
+    Descend(Demand),
+    Test(Demand, Branch),
+    Value(bool),
+}
+
+fn step(claim: &FamilyClaim, nodes: &[Node], demand: Demand, fuel: &mut usize) -> Option<Step> {
+    let Some(entry) = claim.entries.get(demand.family.0) else {
+        return None;
+    };
+    let node = entry.node;
+    let left = demand.left;
+    let right = demand.right;
+    let next = match node {
+        FamilyNode::Empty => Step::Value(false),
+        FamilyNode::Pair { left: a, right: b } => {
+            let Some(found_left) = atom(nodes, left) else {
+                return None;
+            };
+            let Some(found_right) = atom(nodes, right) else {
+                return None;
+            };
+            Step::Value(atoms_equal(found_left, a) && atoms_equal(found_right, b))
+        }
+        FamilyNode::Table(address) => {
+            let Some(value) = ground_table(claim, nodes, demand, address) else {
+                return None;
+            };
+            Step::Value(value)
+        }
+        FamilyNode::Recurrence(summary) => {
+            let Some(value) = recurrence_member(nodes, demand, summary, fuel) else {
+                return None;
+            };
+            Step::Value(value)
+        }
+        FamilyNode::Alias(child) => {
+            let Some(next) = nested(demand, child, left, right) else {
+                return None;
+            };
+            Step::Descend(next)
+        }
+        FamilyNode::Converse(child) => {
+            let Some(next) = nested(demand, child, right, left) else {
+                return None;
+            };
+            Step::Descend(next)
+        }
+        FamilyNode::Union(a, b) => return combine(demand, (a, b), (right, left), true),
+        FamilyNode::Meet(a, b) => return combine(demand, (a, b), (right, left), false),
+        FamilyNode::Join {
+            left: a,
+            right: b,
+            key,
+        } => return combine(demand, (a, b), (Port::Key(key), Port::Key(key)), false),
+    };
+    Some(next)
+}
+
+fn combine(
+    parent: Demand,
+    operands: (FamilyId, FamilyId),
+    inner: (Port, Port),
+    decisive: bool,
+) -> Option<Step> {
+    let Some(first) = nested(parent, operands.0, parent.left, inner.0) else {
+        return None;
+    };
+    let Some(other) = nested(parent, operands.1, inner.1, parent.right) else {
+        return None;
+    };
+    Some(Step::Test(first, Branch { other, decisive }))
+}
+
+fn follow(stack: &mut Stack<Branch>, value: bool) -> Option<Demand> {
+    while let Some(branch) = stack_pop(stack) {
+        if branch.decisive != value {
+            return Some(branch.other);
+        }
+    }
+    None
+}
+
+pub(crate) fn contains(
+    claim: &FamilyClaim,
+    nodes: &[Node],
+    root: FamilyId,
+    left: usize,
+    right: usize,
+    mut fuel: usize,
+) -> Option<bool> {
+    let mut next = Demand {
+        family: root,
+        left: Port::Term(left),
+        right: Port::Term(right),
+    };
+    let mut stack = Stack {
+        slots: Vec::new(),
+        used: 0,
+    };
+    loop {
+        let Some(remaining) = fuel.checked_sub(1) else {
+            return None;
+        };
+        fuel = remaining;
+        let Some(state) = step(claim, nodes, next, &mut fuel) else {
+            return None;
+        };
+        match state {
+            Step::Descend(child) => next = child,
+            Step::Test(child, branch) => {
+                stack_push(&mut stack, branch);
+                next = child;
+            }
+            Step::Value(value) => {
+                let Some(child) = follow(&mut stack, value) else {
+                    return Some(value);
+                };
+                next = child;
+            }
+        }
+    }
+}

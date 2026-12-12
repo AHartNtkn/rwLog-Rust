@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod family;
+mod family_membership;
 pub mod gate;
 pub mod ground;
 pub mod machine;

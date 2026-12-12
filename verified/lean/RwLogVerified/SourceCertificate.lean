@@ -1529,7 +1529,7 @@ theorem SourceAt.calls_defined {program : RawProgram} {query : RawExpr} {tape : 
 
 open rwlog_graph.lowering rwlog_graph.source_structure
 
-private def StackAt {T : Type} (stack : Stack T) (next : List T) : Prop :=
+def StackAt {T : Type} (stack : Stack T) (next : List T) : Prop :=
   stack.used.val = next.length ∧
     ∃ spare, stack.slots.val = next.reverse.map some ++ spare
 
@@ -1548,7 +1548,7 @@ private theorem useIndexMut {α : Type} {vector : alloc.vec.Vec α} {i : Usize}
   have spec := alloc.vec.Vec.index_mut_usize_spec vector i inside
   rwa [returned, WP.spec_ok] at spec
 
-private theorem stack_push_sound {T : Type} {before after : Stack T}
+theorem stack_push_sound {T : Type} {before after : Stack T}
     {rest : List T} {entry : T} (known : StackAt before rest)
     (returned : stack_push before entry = .ok after) : StackAt after (entry :: rest) := by
   obtain ⟨used, spare, storage⟩ := known
@@ -1591,7 +1591,7 @@ private theorem stack_push_sound {T : Type} {before after : Stack T}
       rw [alloc.vec.Vec.set_val_eq]
       simp [storage, used, List.set_append_right, List.append_assoc]
 
-private theorem stack_pop_sound {T : Type} {before after : Stack T}
+theorem stack_pop_sound {T : Type} {before after : Stack T}
     {pending : List T} {entry : Option T} (known : StackAt before pending)
     (returned : stack_pop before = .ok (entry, after)) :
     entry = pending.head? ∧ StackAt after pending.tail := by
