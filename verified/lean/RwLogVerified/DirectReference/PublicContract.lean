@@ -251,21 +251,20 @@ theorem gate_direct_equivalence {raw : RawProgram} {query : RawExpr} {tape : sou
 
 /-- The denotational contract for the extracted Rust gate. Progress uses
 available native capacity and finite protected service. -/
-structure PublicContract (P : Program) (q : Rel) (spell : Nat → Sym) (started : gate.Query) : Prop where
-  sound : ∀ {after credits}, PublicRun started credits after →
-    publishedPairs spell after P.sorts.interp ⊆ P.pairs q
-  complete : ∀ point ∈ P.pairs q, ∃ after credits, PublicRun started credits after ∧
-    point ∈ publishedPairs spell after P.sorts.interp
-  symbolic : ∀ n, ∃ after credits, PublicRun started credits after ∧
-    EpochTrace.runtime.emittedPairs P q n ⊆ publishedPairs spell after P.sorts.interp
-  derivations : ∀ span, Derives P q span → ∃ after credits, PublicRun started credits after ∧
-    span.denAt P.sorts.interp ⊆ publishedPairs spell after P.sorts.interp
-  completeReport : ∀ {after credits}, PublicRun started credits after → after.status = .Complete →
-    publishedPairs spell after P.sorts.interp = P.pairs q
+structure PublicContract (P : Program) (q : Rel) {State : Type}
+    (run : State → Nat → State → Prop) (pairs : State → PRel) (finished : State → Prop)
+    (started : State) : Prop where
+  sound : ∀ {after credits}, run started credits after → pairs after ⊆ P.pairs q
+  complete : ∀ point ∈ P.pairs q, ∃ after credits, run started credits after ∧ point ∈ pairs after
+  symbolic : ∀ n, ∃ after credits, run started credits after ∧
+    EpochTrace.runtime.emittedPairs P q n ⊆ pairs after
+  derivations : ∀ span, Derives P q span → ∃ after credits, run started credits after ∧
+    span.denAt P.sorts.interp ⊆ pairs after
+  completeReport : ∀ {after credits}, run started credits after → finished after → pairs after = P.pairs q
   preservesTermination : Epoch1.Reference.Terminates (Epoch1.ofProgram P) (Epoch1.ofRel q) →
-    ∃ after credits, PublicRun started credits after ∧ after.status = .Complete
-  equivalent : {point | ∃ after credits, PublicRun started credits after ∧
-    point ∈ publishedPairs spell after P.sorts.interp} = EpochTrace.runtime.allEmittedPairs P q
+    ∃ after credits, run started credits after ∧ finished after
+  equivalent : {point | ∃ after credits, run started credits after ∧ point ∈ pairs after} =
+    EpochTrace.runtime.allEmittedPairs P q
 
 /-- The actual accepted source on the extracted startup and subsequent
 actual Rust advance calls satisfy the pinned reference contract, at the
@@ -278,7 +277,9 @@ theorem checked_public_contract {Names : Type}
     (executed : gate.Query.start raw query input claims = .ok (some (started, sorts)))
     (validation : Gate.SortValidation sorts) :
     ∃ spell, CheckedGate raw query (Gate.inputTape input claims) spell started ∧
-      (GateRoom started → PublicContract (sourceProgram raw) (sourceRel query) spell started) := by
+      (GateRoom started → PublicContract (sourceProgram raw) (sourceRel query) PublicRun
+        (fun state => publishedPairs spell state (sourceProgram raw).sorts.interp)
+        (fun state => state.status = .Complete) started) := by
   obtain ⟨spell, checked⟩ := checked_gate_start executed
   have valid := Gate.startup_checked_well_formed structureChecked executed validation
   refine ⟨spell, checked, fun room => ⟨gate_sound checked room valid,

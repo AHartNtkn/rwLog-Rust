@@ -636,7 +636,7 @@ structure generality.Derivation where
   tape : Slice refutation.EqualityStep
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 19:0-23:1
+    Source: 'certificate/src/lib.rs', lines 21:0-25:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -645,7 +645,7 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 26:0-30:1
+    Source: 'certificate/src/lib.rs', lines 28:0-32:1
     Visibility: public -/
 structure Image where
   template : Std.Usize
@@ -659,6 +659,53 @@ structure generality.ScopeImages where
   scope : Std.Usize
   images : Slice Image
   proofs : Slice Std.Usize
+
+/-- [rwlog_certificate::recurrence::RecurrenceClaim]
+    Source: 'certificate/src/recurrence.rs', lines 8:0-11:1
+    Visibility: public -/
+structure recurrence.RecurrenceClaim where
+  zero : Std.Usize
+  successor : Std.Usize
+
+/-- [rwlog_certificate::query::FamilyClaim]
+    Source: 'certificate/src/query.rs', lines 10:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive query.FamilyClaim where
+| Recurrence : recurrence.RecurrenceClaim → query.FamilyClaim
+
+/-- [rwlog_certificate::query::ExactAnswer]
+    Source: 'certificate/src/query.rs', lines 15:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive query.ExactAnswer where
+| Span : answer.SpanReadout → query.ExactAnswer
+| Recurrence : recurrence.RecurrenceClaim → query.ExactAnswer
+
+/-- [rwlog_certificate::query::PublishedRecurrence]
+    Source: 'certificate/src/query.rs', lines 21:0-25:1 -/
+structure query.PublishedRecurrence where
+  claim : recurrence.RecurrenceClaim
+  index : Std.Usize
+  «end» : Std.Usize
+
+/-- [rwlog_certificate::query::Query]
+    Source: 'certificate/src/query.rs', lines 27:0-31:1
+    Visibility: public -/
+structure query.Query where
+  «protected» : gate.Query
+  proposal : Option query.FamilyClaim
+  exact : Option query.PublishedRecurrence
+
+/-- [rwlog_certificate::recurrence::Membership]
+    Source: 'certificate/src/recurrence.rs', lines 90:0-95:1
+    Visibility: public -/
+@[discriminant isize]
+inductive recurrence.Membership where
+| Member : recurrence.Membership
+| Outside : recurrence.Membership
+| Malformed : recurrence.Membership
+| Limit : recurrence.Membership
 
 /-- [rwlog_certificate::refutation::Move]
     Source: 'certificate/src/refutation.rs', lines 198:0-202:1

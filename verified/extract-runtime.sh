@@ -90,6 +90,13 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::gate::Query::answer \
   --start-from rwlog_certificate::gate::Query::published_len \
   --start-from rwlog_certificate::gate::Query::read_answer \
+  --start-from rwlog_certificate::query::Query::new \
+  --start-from rwlog_certificate::query::Query::advance \
+  --start-from rwlog_certificate::query::Query::status \
+  --start-from rwlog_certificate::query::Query::published_len \
+  --start-from rwlog_certificate::query::Query::read_answer \
+  --start-from rwlog_certificate::query::Query::nodes \
+  --start-from rwlog_certificate::recurrence::contains \
   --start-from rwlog_certificate::gate::Query::nodes \
   --start-from rwlog_certificate::gate::Query::guards \
   --start-from rwlog_certificate::source::check_source \

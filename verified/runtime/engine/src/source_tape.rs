@@ -1,7 +1,8 @@
 //! Build and validate the raw tape retained by the protected reference lane.
 
-use rwlog_certificate::gate::{Query, SourceClaims};
+use rwlog_certificate::gate::{Query as Protected, SourceClaims};
 use rwlog_certificate::machine::Input;
+use rwlog_certificate::query::Query;
 use rwlog_certificate::source::{
     Bindings, Instruction, Sort, SortCase, SortDefault, TermRecord, Window, APPLICATION, SYMBOL,
     VARIABLE,
@@ -259,16 +260,18 @@ pub(crate) fn start(
     let mut sorted_symbols: Vec<_> = (0..symbols.len()).collect();
     sorted_symbols.sort_unstable_by(|&left, &right| symbols[left].cmp(&symbols[right]));
     let definition_order = declaration_order(&definitions);
-    let (checked, sorts) = Query::start(
+    let input = Input {
+        terms,
+        instructions: expressions,
+        guards,
+        bodies,
+        root,
+    };
+    let proposal = crate::optimization::propose(&input);
+    let (checked, sorts) = Protected::start(
         program,
         query,
-        Input {
-            terms,
-            instructions: expressions,
-            guards,
-            bodies,
-            root,
-        },
+        input,
         SourceClaims {
             symbols: &symbols,
             sorted_symbols: &sorted_symbols,
@@ -283,5 +286,5 @@ pub(crate) fn start(
             exclusions: &encoder.exclusions,
         },
     )?;
-    Some((checked, symbols, sorts))
+    Some((Query::new(checked, proposal), symbols, sorts))
 }

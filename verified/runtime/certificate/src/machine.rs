@@ -136,6 +136,9 @@ fn port(term: usize, offset: usize) -> View {
 }
 
 impl Reference {
+    pub fn input(&self) -> &Input {
+        &self.input
+    }
     pub fn new(input: Input) -> Self {
         let mut cached_leaves = Vec::new();
         cached_leaves.resize(input.instructions.len(), (None, None));

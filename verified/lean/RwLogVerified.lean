@@ -4,6 +4,8 @@ import RwLogVerified.DirectReference.PublicContract
 import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
+import RwLogVerified.FamilyContract
+import RwLogVerified.RecurrenceMembership
 import RwLogVerified.Arena
 import RwLogVerified.CheckedFusion
 import RwLogVerified.DirectReference.CrossRun
@@ -173,3 +175,12 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.read_answer_decoded' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_answer_decoded
+
+/-- info: 'RwLogVerified.FamilyGate.checked_family_contract' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.checked_family_contract
+
+/-- info: 'RwLogVerified.RecurrenceCertificate.check_exact_pairs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceCertificate.check_exact_pairs
+
+/-- info: 'RwLogVerified.RecurrenceMembership.contains_ground' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RecurrenceMembership.contains_ground

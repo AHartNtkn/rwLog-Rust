@@ -131,6 +131,9 @@ fn sort_declarations(
 }
 
 impl Query {
+    pub(crate) fn input(&self) -> &Input {
+        self.reference.input()
+    }
     /// Check the same owned tape that the protected lane will execute.
     pub fn start(
         program: &SourceProgram,

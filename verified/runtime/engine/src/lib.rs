@@ -4,12 +4,14 @@
 mod engine;
 #[cfg(test)]
 mod join_index;
+mod optimization;
 #[cfg(test)]
 mod row_constraints;
 mod source_tape;
 mod validation;
 
-pub use rwlog_certificate::answer::SpanReadout as Answer;
+pub use rwlog_certificate::query::ExactAnswer as Answer;
+pub use rwlog_certificate::recurrence::{contains as recurrence_contains, Membership};
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
     SymbolId,
@@ -17,7 +19,8 @@ pub use rwlog_graph::{
 pub use rwlog_term::{Node, TermId};
 pub use validation::{ValidationBudget, ValidationError};
 
-use rwlog_certificate::gate::{Query as CheckedQuery, Status};
+use rwlog_certificate::gate::Status;
+use rwlog_certificate::query::Query as CheckedQuery;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EngineError {
@@ -79,7 +82,7 @@ fn engine_status(status: Status) -> EngineStatus {
 impl Query {
     /// Resume the protected cursor using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let step = self.checked.advance(work, false);
+        let step = self.checked.advance(work);
         Advance {
             status: engine_status(step.status),
             spent: step.spent,

@@ -45,10 +45,20 @@ fn main() {
         let advance = query.advance(128);
         for row in advance.emitted.take(remaining) {
             let answer = query.answers().get(row).expect("published answer");
-            let [(0, left), (1, right)] = answer.columns.as_slice() else {
-                panic!("expected a pair of numerals");
-            };
-            println!("{} -> {}", numeral(&query, *left), numeral(&query, *right));
+            match answer {
+                rwlog::Answer::Span(row) => {
+                    let [(0, left), (1, right)] = row.columns.as_slice() else {
+                        panic!("expected a pair of numerals");
+                    };
+                    println!("{} -> {}", numeral(&query, *left), numeral(&query, *right));
+                }
+                rwlog::Answer::Recurrence(summary) => {
+                    let zero = query.symbol(summary.zero).expect("zero symbol");
+                    let successor = query.symbol(summary.successor).expect("successor symbol");
+                    println!("{zero} -> {successor}^n({zero}) for n >= 0");
+                    return;
+                }
+            }
             remaining -= 1;
         }
         match advance.status {
