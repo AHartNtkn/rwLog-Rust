@@ -1128,6 +1128,24 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 
+/-- info: 'RwLogVerified.RuntimeActivationHistory.At.of_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationHistory.At.of_start
+
+/-- info: 'RwLogVerified.RuntimeActivationHistory.At.serviced_of_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationHistory.At.serviced_of_idle
+
+/-- info: 'RwLogVerified.RuntimeBirthDispatch.advance' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeBirthDispatch.advance
+
+/-- info: 'RwLogVerified.RuntimePrimitiveSettlement.SlotsAt.of_start' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveSettlement.SlotsAt.of_start
+
+/-- info: 'RwLogVerified.RuntimePrimitiveSettlement.SlotsAt.advance' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveSettlement.SlotsAt.advance
+
+/-- info: 'RwLogVerified.RuntimePrimitiveSettlement.IndependentProgress.operator_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePrimitiveSettlement.IndependentProgress.operator_at_idle
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
 

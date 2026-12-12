@@ -430,29 +430,29 @@ private theorem Readout.frames {storage : StorageAt service pending}
     PairFrames readout.arrival readout.native (fun before after =>
       Frame service pending first allocated rows before after ∧
         PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-        NoReduction (pending before) (pending after)) where
+        NoReduction (pending before) (pending after) ∧ RuntimeConsume.QuietQueue (pending before) (pending after)) where
   record := fun before due => WP.spec_mono (readout.record before due) fun _ fields =>
-    ⟨fields.frame, .stable fields.pending, .stable fields.pending⟩
+    ⟨fields.frame, .stable fields.pending, .stable fields.pending, .same fields.pending⟩
   submit := fun before target lhs rhs => by
     apply WP.spec_mono (readout.submit before target lhs rhs)
     rintro ⟨_, after⟩ ⟨fields, _, called⟩
     exact ⟨storage.started_kernel fields called, storage.kernel_publish_delta called,
-      NoReduction.of_exact (storage.kernel_tickets called) (by nofun)⟩
+      NoReduction.of_exact (storage.kernel_tickets called) (by nofun), storage.kernel_quiet called⟩
   enqueue := fun before work => WP.spec_mono (readout.enqueue before work) fun _ call =>
-    ⟨storage.resumed rfl call, storage.resumed_publish_delta call (by nofun), call.newTickets (by nofun)⟩
+    ⟨storage.resumed rfl call, storage.resumed_publish_delta call (by nofun), call.newTickets (by nofun), call.quiet (by nofun)⟩
 
 private theorem Readout.service_frame {storage : StorageAt service pending}
     (readout : Readout service pending first allocated rows storage) (before : S) (work : candidates.JoinWork Key) :
     candidates.service_pair readout.copyKey readout.copyError readout.arrival readout.native before work
       readout.invalid ⦃ (reply, after) =>
         (Frame service pending first allocated rows before after ∧
-          PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoReduction (pending before) (pending after)) ∧
+          PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoReduction (pending before) (pending after) ∧ RuntimeConsume.QuietQueue (pending before) (pending after)) ∧
           OnSuccess reply (fun joined => PairServiced readout.view readout.queue before work joined after) ⦄ :=
   service_pair_with_frame_spec readout.copyKey readout.copyError readout.arrival readout.native readout.queue
     readout.view readout.queueLaw readout.pairLaw _
-    (fun _ => ⟨⟨.refl, rfl⟩, .stable rfl, .stable rfl⟩) (by
+    (fun _ => ⟨⟨.refl, rfl⟩, .stable rfl, .stable rfl, .same rfl⟩) (by
       intro _ _ _ a b
-      exact ⟨⟨a.1.1.trans b.1.1, b.1.2.trans a.1.2⟩, a.2.1.trans b.2.1, a.2.2.trans b.2.2⟩)
+      exact ⟨⟨a.1.1.trans b.1.1, b.1.2.trans a.1.2⟩, a.2.1.trans b.2.1, a.2.2.1.trans b.2.2.1, a.2.2.2.trans b.2.2.2⟩)
     readout.frames before work readout.invalid
 
 /-- The actual pair handler returns the complete agenda trace on every
@@ -470,7 +470,7 @@ private theorem Readout.join_frame {storage : StorageAt service pending}
     {before after : S} {work : candidates.JoinWork Key} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Join work) result after) :
     Frame service pending first allocated rows before after ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoReduction (pending before) (pending after) := by
+      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoReduction (pending before) (pending after) ∧ RuntimeConsume.QuietQueue (pending before) (pending after) := by
   have routes := readout.dispatched before work result after dispatched
   by_cases valid : SourcesAt (readout.inputs before work.arrival.target) work.arrival
   · obtain ⟨_, called, _⟩ := routes.1 valid
@@ -478,7 +478,7 @@ private theorem Readout.join_frame {storage : StorageAt service pending}
     rw [called, WP.spec_ok] at executed
     exact executed.1
   · obtain ⟨_, rfl⟩ := routes.2 valid
-    exact ⟨⟨.refl, rfl⟩, .stable rfl, .stable rfl⟩
+    exact ⟨⟨.refl, rfl⟩, .stable rfl, .stable rfl, .same rfl⟩
 
 /-- A rejected source guard writes nothing. Admitted source addresses run
 the same native pair handler and retain its exact agenda transitions. -/
@@ -505,7 +505,14 @@ theorem Readout.join_no_reductions {storage : StorageAt service pending}
     {before after : S} {work : candidates.JoinWork Key} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Join work) result after) :
     NoReduction (pending before) (pending after) :=
-  (readout.join_frame dispatched).2.2
+  (readout.join_frame dispatched).2.2.1
+
+theorem Readout.join_quiet_queue {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    {before after : S} {work : candidates.JoinWork Key} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Join work) result after) :
+    RuntimeConsume.QuietQueue (pending before) (pending after) :=
+  (readout.join_frame dispatched).2.2.2
 
 /-- A newly queued matcher names the original join and its actual two
 retained operands, in installed left/right orientation. -/

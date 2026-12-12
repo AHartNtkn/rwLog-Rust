@@ -41,6 +41,11 @@ structure Readout (storage : StorageAt service pending) (construct : delivery.De
           source next limit (storage.storage before) (allocated before) =
           .ok (outcome, readers after source, storage.storage after, allocated after)
 
+private def wakeSuccessor (source next limit : Usize) : Work Job Row Reduce Key → Prop
+  | .Consume table reader => table = source ∧ reader = next
+  | .Wake table _ endAt => table = source ∧ endAt = limit
+  | _ => False
+
 /-- Use exact ticket allocation and the unowned successor constructors to
 account for every return of the native wake dispatch. Capacity rejection
 is checked before native cursor or agenda writes. -/
@@ -48,11 +53,10 @@ private theorem Readout.dispatch_frame (readout : Readout storage construct firs
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Wake source next limit) result after) :
     Frame service pending first allocated rows before after ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-      RuntimeQueue.NewTickets (pending before) (pending after)
-        (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
+      ∃ suffix, pending after = pending before ++ suffix ∧
+        ∀ ticket ∈ suffix, wakeSuccessor source next limit ticket.work := by
   obtain miss | ⟨head, kept, charge, outcome, called⟩ := readout.dispatched _ _ _ _ _ _ dispatched
-  · exact ⟨miss.frame, .stable miss.pending, RuntimeQueue.NewTickets.stable miss.pending⟩
+  · exact ⟨miss.frame, [], by simpa using miss.pending, by simp⟩
   have receipt := service_wake_spec construct readout.project readout.constructLaws storage.fifo storage.entries
     storage.fifoLaw (readout.readers before source) (readout.retained before source) source next limit
     (storage.storage before) (allocated before)
@@ -63,49 +67,51 @@ private theorem Readout.dispatch_frame (readout : Readout storage construct firs
     (allocated before) (allocated after) at agenda
   rw [storage.aligned, storage.aligned] at agenda
   have accounted : Step service pending first allocated before after ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-      RuntimeQueue.NewTickets (pending before) (pending after)
-        (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
+      ∃ suffix, pending after = pending before ++ suffix ∧
+        ∀ ticket ∈ suffix, wakeSuccessor source next limit ticket.work := by
     cases agenda with
     | stable sameQueue sameTicket =>
-      exact ⟨.stable head sameTicket sameQueue charge, .stable sameQueue, RuntimeQueue.NewTickets.stable sameQueue⟩
+      exact ⟨.stable head sameTicket sameQueue charge, [], by simpa using sameQueue, by simp⟩
     | consume work built appended issued =>
       have exactWork := readout.consume source next
       rw [built, WP.spec_ok] at exactWork
       subst work
       exact ⟨.enqueue (.Consume source next) head issued appended (fun target => by simp [workOwner, charge]),
-        .append appended (by nofun),
-        RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket, IsReductionTicket])⟩
+        [_], appended, by simp [wakeSuccessor]⟩
     | wake cursor work built appended issued =>
       have exactWork := readout.wake source cursor limit
       rw [built, WP.spec_ok] at exactWork
       subst work
       exact ⟨.enqueue (.Wake source cursor limit) head issued appended (fun target => by simp [workOwner, charge]),
-        .append appended (by nofun),
-        RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket, IsReductionTicket])⟩
+        [_], appended, by simp [wakeSuccessor]⟩
     | both cursor consume wake middle consumeCall wakeCall appended consumeTicket wakeTicket =>
       have exactConsume := readout.consume source next
       have exactWake := readout.wake source cursor limit
       rw [consumeCall, WP.spec_ok] at exactConsume
       rw [wakeCall, WP.spec_ok] at exactWake
       subst consume wake
-      refine ⟨.batch [⟨allocated before, .Consume source next⟩, ⟨middle, .Wake source cursor limit⟩]
-        head ?_ (by simpa only [List.append_assoc, List.singleton_append] using appended) ?_, ?_⟩
+      let suffix : List (queue.Ticketed (Work Job Row Reduce Key)) :=
+        [⟨allocated before, .Consume source next⟩, ⟨middle, .Wake source cursor limit⟩]
+      have exactQueue : pending after = pending before ++ suffix := by
+        simpa only [suffix, List.append_assoc, List.singleton_append] using appended
+      refine ⟨.batch suffix head ?_ exactQueue ?_, suffix, exactQueue, ?_⟩
       · refine .cons rfl (.cons consumeTicket ?_)
         rw [wakeTicket, consumeTicket]
         exact .empty _
       · intro target
-        simp [queuedFor, workOwner, charge]
-      · have consumeDelta : PublishDelta (pending before)
-            (pending before ++ [⟨allocated before, .Consume source next⟩]) (fun _ _ => False) :=
-          .append rfl (by nofun)
-        have consumeWork : RuntimeQueue.NewTickets (pending before)
-            (pending before ++ [⟨allocated before, .Consume source next⟩])
-            (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) :=
-          RuntimeQueue.NewTickets.append rfl (by simp [IsKernelTicket, IsReductionTicket])
-        exact ⟨consumeDelta.trans (.append appended (by nofun)),
-          consumeWork.trans (RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket, IsReductionTicket]))⟩
+        simp [suffix, queuedFor, workOwner, charge]
+      · simp [suffix, wakeSuccessor]
   exact ⟨⟨.single accounted.1, kept⟩, accounted.2⟩
+
+private theorem Readout.dispatch_new_tickets (readout : Readout storage construct first allocated rows)
+    {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Wake source next limit) result after) :
+    RuntimeQueue.NewTickets (pending before) (pending after)
+      (fun ticket => wakeSuccessor source next limit ticket.work) := by
+  obtain ⟨suffix, written, allowed⟩ := (readout.dispatch_frame dispatched).2
+  intro ticket present
+  rw [written] at present
+  exact (List.mem_append.mp present).imp id (allowed ticket)
 
 theorem Readout.dispatch_agenda (readout : Readout storage construct first allocated rows)
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
@@ -116,19 +122,33 @@ theorem Readout.dispatch_agenda (readout : Readout storage construct first alloc
 theorem Readout.wake_no_publications (readout : Readout storage construct first allocated rows)
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Wake source next limit) result after) :
-    PublishDelta (pending before) (pending after) (fun _ _ => False) :=
-  (readout.dispatch_frame dispatched).2.1
+    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+  intro ticket target held queued
+  exact readout.dispatch_new_tickets dispatched ⟨ticket, .Publish target held⟩ queued
 
 theorem Readout.wake_no_kernels (readout : Readout storage construct first allocated rows)
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Wake source next limit) result after) :
     NoKernel (pending before) (pending after) :=
-  (readout.dispatch_frame dispatched).2.2.mono (fun _ kinds => kinds.1)
+  (readout.dispatch_new_tickets dispatched).mono (by
+    rintro ticket allowed ⟨target, id, job, enforce, names⟩
+    rw [names] at allowed
+    exact allowed)
 
 theorem Readout.wake_no_reductions (readout : Readout storage construct first allocated rows)
     {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.Wake source next limit) result after) :
     NoReduction (pending before) (pending after) :=
-  (readout.dispatch_frame dispatched).2.2.mono (fun _ kinds => kinds.2)
+  (readout.dispatch_new_tickets dispatched).mono (by
+    rintro ticket allowed ⟨target, job, names⟩
+    rw [names] at allowed
+    exact allowed)
+
+theorem Readout.wake_quiet_queue (readout : Readout storage construct first allocated rows)
+    {before after : S} {source next limit : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Wake source next limit) result after) :
+    RuntimeConsume.QuietQueue (pending before) (pending after) := by
+  obtain ⟨suffix, written, allowed⟩ := (readout.dispatch_frame dispatched).2
+  exact ⟨suffix, written, fun id slot present => allowed ⟨id, .Activate slot⟩ present⟩
 
 end RwLogVerified.RuntimeWake

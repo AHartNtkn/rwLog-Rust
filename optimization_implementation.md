@@ -468,6 +468,15 @@ with that candidate.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
+`RuntimeBirthDispatch.advance` connects each new slot to the exact native
+activation ticket allocated with it. The dispatch proof covers
+registrations that survive a later callback failure. Across healthy
+credits, the report carries the ticket from registration to its FIFO
+offer and proves that an idle table has serviced its first activation. For ordinary closure of a Unit or Empty table,
+`RuntimePrimitiveSettlement.SlotsAt` follows the native preparation
+decision and, for a Unit publication, its successors through the
+retained row. The report derives operator coverage for those cases from
+this history.
 
 The report theorem still requires physical host projections, including
 reader frames outside native registration and queue frames for handlers
@@ -480,5 +489,6 @@ present on entry. It reads the native job's captured draft and operand
 handles and uses physical row ordering and key-policy readouts. The
 reducer proof uses the native field readbacks and the guard-poll and
 projection cursor contracts. Assembly readouts through preparation and
-selection, concrete Engine projections, and source coverage at root
-seal remain open.
+selection, concrete Engine projections, the rest of the ordinary and
+component operator coverage, and preservation of reference termination
+remain open.

@@ -101,6 +101,26 @@ private theorem Contiguous.head_tail {T : Type} {first last : Nat} {head : queue
   cases aligned with
   | cons first rest => exact ⟨first, rest⟩
 
+/-- Every queued identifier belongs to the native allocation interval. -/
+theorem Contiguous.ticket_range {T : Type} {first last : Nat} {entries : List (queue.Ticketed T)}
+    (aligned : Contiguous first last entries) (entry : queue.Ticketed T) (present : entry ∈ entries) :
+    first ≤ entry.ticket.val ∧ entry.ticket.val < last := by
+  induction aligned with
+  | empty => simp at present
+  | cons exactHead rest ih =>
+    rcases List.mem_cons.mp present with rfl | later
+    · have limit := rest.ordered
+      omega
+    · obtain ⟨lower, upper⟩ := ih later
+      exact ⟨by omega, upper⟩
+
+theorem Contiguous.head_not_mem_tail {T : Type} {first last : Nat} {head : queue.Ticketed T}
+    {tail : List (queue.Ticketed T)} (aligned : Contiguous first last (head :: tail)) : head ∉ tail := by
+  intro present
+  obtain ⟨exactHead, rest⟩ := aligned.head_tail
+  have range := rest.ticket_range head present
+  omega
+
 /-- Scheduling preserves ticket alignment. Capacity failure changes no
 queued work. -/
 theorem schedule_aligned {Storage T : Type} (native : queue.Fifo Storage (queue.Ticketed T))

@@ -416,7 +416,8 @@ def Readout.ServiceAt (readout : Readout service pending first allocated rows st
       Activations storage before ≤ Activations storage issued ∧
       Activations storage recorded = Activations storage issued ∧
       Activations storage after + 1 = Activations storage recorded ∧
-      readout.inputs after target = installedInputs (readout.inputs issued target) installed
+      readout.inputs after target = installedInputs (readout.inputs issued target) installed ∧
+      pending after = pending issued
 
 theorem Readout.service_framed_install_spec (readout : Readout service pending first allocated rows storage registryPort)
     (extra : S → S → Prop)
@@ -492,7 +493,8 @@ theorem Readout.service_framed_install_spec (readout : Readout service pending f
           rw [retired, ok, WP.spec_ok] at paid
           have correct : readout.ServiceAt before after target resolved (installedReaders installed) :=
             ⟨demand, .Install event, readDemand, exactSelection, installed, issued, recorded,
-              rfl, exactInstall, framed.2, sameDebt, paid, by rw [stableInputs, layout]⟩
+              rfl, exactInstall, framed.2, sameDebt, paid, by rw [stableInputs, layout],
+              retiredFields.pending.trans sameFields.pending⟩
           cases installed <;> simpa [Std.bind_ok, WP.spec_ok, WhenOk, installedReaders] using And.intro carried (And.intro correct queuedAfter)
 
 theorem Readout.service_framed_spec (readout : Readout service pending first allocated rows storage registryPort)
@@ -880,6 +882,113 @@ theorem Readout.activation_reduction_tickets (readout : Readout service pending 
     (fun state => WP.spec_mono (readout.retire state) (fun _ fields => .stable fields.1.pending))
   rw [called, WP.spec_ok] at exactOutcome
   exact exactOutcome.2.2
+
+/-- The unit callback seeds a fresh publication or reduction using the
+row actually assembled for the demand. Both carry the exact physical
+admission and use its allocation frontier as logical job ID. -/
+inductive Readout.UnitSeed (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (key : demand.GroundKey) : Ticketed (Task Job Row State Head) → Prop where
+  | publish {issued : S} {row : Row} :
+      readout.unitRow before key row → readout.reductionState row = none →
+      producer.start_publication storage.fifo target row (storage.cell before target)
+        (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+          .ok (.Ok (), storage.cell issued target, storage.debt issued, storage.storage issued,
+            storage.probe issued, allocated issued) →
+      UnitSeed readout before target key ⟨allocated before, .Publish target ⟨allocated before, row, 0#usize, .Width⟩⟩
+  | reduce {issued : S} {row : Row} {state : State} :
+      readout.unitRow before key row → readout.reductionState row = some state →
+      producer.start_reduction storage.fifo target state (storage.cell before target)
+        (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+          .ok (.Ok (), storage.cell issued target, storage.debt issued, storage.storage issued,
+            storage.probe issued, allocated issued) →
+      UnitSeed readout before target key ⟨allocated before, .Reduce target ⟨allocated before, state⟩⟩
+
+theorem Readout.UnitAt.queued {readout : Readout service pending first allocated rows storage registryPort}
+    {before issued : S} {target : Usize} {key : demand.GroundKey}
+    (installed : readout.UnitAt before target key issued (.Ok ())) :
+    ∃ ticket ∈ pending issued, readout.UnitSeed before target key ticket := by
+  obtain ⟨row, made, routed⟩ := installed
+  cases chosen : readout.reductionState row with
+  | none =>
+    simp only [chosen] at routed
+    obtain ⟨_, native, called, succeeded⟩ := routed
+    change native = .Ok () at succeeded
+    subst native
+    have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+      target row (storage.cell before target) (storage.debt before) (storage.storage before)
+      (storage.probe before) (allocated before)
+    rw [called, WP.spec_ok] at receipt
+    refine ⟨_, ?_, .publish made chosen called⟩
+    have waiting := storage.aligned before ▸ storage.aligned issued ▸ receipt.2.2.1.2.1
+    rw [waiting]
+    exact List.mem_append_right _ List.mem_cons_self
+  | some state =>
+    simp only [chosen] at routed
+    obtain ⟨_, native, called, succeeded⟩ := routed
+    change native = .Ok () at succeeded
+    subst native
+    have receipt := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+      target state (storage.cell before target) (storage.debt before) (storage.storage before)
+      (storage.probe before) (allocated before)
+    rw [called, WP.spec_ok] at receipt
+    refine ⟨_, ?_, .reduce made chosen called⟩
+    have waiting := storage.aligned before ▸ storage.aligned issued ▸ receipt.2.2.1.2.1
+    rw [waiting]
+    exact List.mem_append_right _ List.mem_cons_self
+
+theorem KernelAt.queued {storage : StorageAt service pending} {before issued : S} {target : Usize}
+    {job : Job} {enforce : Bool}
+    (installed : KernelAt storage first allocated rows before issued target job enforce (.Ok ())) :
+    (⟨allocated before, .Kernel target (allocated before) job enforce⟩ : Ticketed _) ∈ pending issued := by
+  obtain ⟨_, native, called, succeeded⟩ := installed
+  change native = .Ok () at succeeded
+  subst native
+  have receipt := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job enforce (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at receipt
+  have waiting := storage.aligned before ▸ storage.aligned issued ▸ receipt.2.2.1.2.1
+  rw [waiting]
+  exact List.mem_append_right _ List.mem_cons_self
+
+def Readout.SelectedSeed (readout : Readout service pending first allocated rows storage registryPort)
+    (before after : S) (target : Usize) (key : demand.GroundKey) : activation.Prepared → Prop
+  | .Install .Unit => ∃ ticket ∈ pending after, readout.UnitSeed before target key ticket
+  | .Install (.Equation left right) =>
+      (⟨allocated before, .Kernel target (allocated before) (readout.equationJob left right)
+        (readout.enforce before target)⟩ : Ticketed _) ∈ pending after
+  | .Install (.Domain guard) =>
+      (⟨allocated before, .Kernel target (allocated before) (readout.domainJob guard)
+        (readout.enforce before target)⟩ : Ticketed _) ∈ pending after
+  | _ => True
+
+/-- The actual successful activation selects the table's demand and
+leaves the exact seed in the queue after installing and retiring. -/
+theorem Readout.ServiceAt.selected_seed
+    {readout : Readout service pending first allocated rows storage registryPort}
+    {before after : S} {target : Usize} {resolved : Option Usize} {registrations : Registrations}
+    (serviced : readout.ServiceAt before after target resolved registrations) :
+    ∃ demand prepared, readout.demandOf before target = some demand ∧
+      readout.selected before demand resolved prepared ∧ readout.SelectedSeed before after target demand.key prepared := by
+  obtain ⟨demand, prepared, readDemand, selected, installed⟩ := serviced
+  refine ⟨demand, prepared, readDemand, selected, ?_⟩
+  cases prepared with
+  | Probe _ => trivial
+  | Install event =>
+    obtain ⟨installed, issued, _, _, installedAt, _, _, _, _, waiting⟩ := installed
+    cases event <;> try trivial
+    case Unit =>
+      cases installed <;> try contradiction
+      rw [Readout.SelectedSeed, waiting]
+      exact Readout.UnitAt.queued installedAt
+    case Equation left right =>
+      cases installed <;> try contradiction
+      rw [Readout.SelectedSeed, waiting]
+      exact KernelAt.queued installedAt
+    case Domain guard =>
+      cases installed <;> try contradiction
+      rw [Readout.SelectedSeed, waiting]
+      exact KernelAt.queued installedAt
 
 end Storage
 

@@ -14,6 +14,94 @@ open RuntimeQueue (Contiguous)
 open RwLog.Runtime.DeliveryInvariant (Task)
 open queue (Ticketed)
 
+/-- Existing table keys and tickets retain their indices. Every newly
+occupied slot has exactly one activation number in the appended suffix,
+and every activation in that suffix belongs to a newly occupied slot. -/
+structure BirthDelta {Demand Job Publish Reduce Key : Type}
+    (oldKeys newKeys : List Demand)
+    (oldQueue newQueue : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop where
+  keeps : oldKeys <+: newKeys
+  agenda : ∃ suffix, newQueue = oldQueue ++ suffix ∧
+    (∀ (slot : Usize) key, oldKeys[slot.val]? = none → newKeys[slot.val]? = some key →
+      ∃ id : U64, (⟨id, .Activate slot⟩ : Ticketed _) ∈ suffix) ∧
+    (∀ (id : U64) (slot : Usize), (⟨id, .Activate slot⟩ : Ticketed _) ∈ suffix →
+      oldKeys[slot.val]? = none ∧ ∃ key, newKeys[slot.val]? = some key) ∧
+    (∀ (slot : Usize) (id another : U64), (⟨id, .Activate slot⟩ : Ticketed _) ∈ suffix →
+      (⟨another, .Activate slot⟩ : Ticketed _) ∈ suffix → id = another)
+
+namespace BirthDelta
+
+variable {Demand Job Publish Reduce Key : Type} {oldKeys middleKeys newKeys : List Demand}
+  {oldQueue middleQueue newQueue : List (Ticketed (producer.Work Job Publish Reduce Key))}
+
+private theorem retains {A : Type} {old new : List A} (prefixes : old <+: new)
+    {slot : Nat} {key : A} (stored : old[slot]? = some key) : new[slot]? = some key := by
+  obtain ⟨suffix, appended⟩ := prefixes
+  rw [← appended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
+
+private theorem absent_before {A : Type} {old new : List A} (prefixes : old <+: new)
+    {slot : Nat} (missing : new[slot]? = none) : old[slot]? = none := by
+  cases found : old[slot]? with
+  | none => rfl
+  | some key =>
+    have kept := retains prefixes found
+    rw [missing] at kept
+    cases kept
+
+theorem of_no_births {suffix : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    (sameKeys : newKeys = oldKeys) (queued : newQueue = oldQueue ++ suffix)
+    (noActivate : ∀ (id : U64) (slot : Usize), (⟨id, .Activate slot⟩ : Ticketed _) ∉ suffix) :
+    BirthDelta oldKeys newKeys oldQueue newQueue := by
+  subst newKeys
+  refine ⟨List.prefix_rfl, suffix, queued, ?_, ?_, ?_⟩
+  · intro slot key missing present
+    simp [missing] at present
+  · exact fun id slot found => (noActivate id slot found).elim
+  · exact fun slot id _ found _ => (noActivate id slot found).elim
+
+theorem of_quiet (sameKeys : newKeys = oldKeys)
+    (queue : RuntimeConsume.QuietQueue oldQueue newQueue) :
+    BirthDelta oldKeys newKeys oldQueue newQueue := by
+  obtain ⟨_, appended, excluded⟩ := queue
+  exact of_no_births sameKeys appended excluded
+
+theorem stable (sameKeys : newKeys = oldKeys) (sameQueue : newQueue = oldQueue) :
+    BirthDelta oldKeys newKeys oldQueue newQueue :=
+  .of_no_births (suffix := []) sameKeys (by simpa using sameQueue) (by simp)
+
+theorem trans (early : BirthDelta oldKeys middleKeys oldQueue middleQueue)
+    (late : BirthDelta middleKeys newKeys middleQueue newQueue) :
+    BirthDelta oldKeys newKeys oldQueue newQueue := by
+  obtain ⟨first, appended, forward, backward, unique⟩ := early.agenda
+  obtain ⟨last, appendedLater, forwardLater, backwardLater, uniqueLater⟩ := late.agenda
+  refine ⟨early.keeps.trans late.keeps, first ++ last, by rw [appendedLater, appended, List.append_assoc], ?_, ?_, ?_⟩
+  · intro slot key missing present
+    cases stored : middleKeys[slot.val]? with
+    | none =>
+      obtain ⟨id, replied⟩ := forwardLater slot key stored present
+      exact ⟨id, List.mem_append_right _ replied⟩
+    | some prior =>
+      obtain ⟨id, replied⟩ := forward slot prior missing stored
+      exact ⟨id, List.mem_append_left _ replied⟩
+  · intro id slot found
+    rcases List.mem_append.mp found with older | newer
+    · obtain ⟨missing, key, stored⟩ := backward id slot older
+      exact ⟨missing, key, retains late.keeps stored⟩
+    · obtain ⟨missing, key, stored⟩ := backwardLater id slot newer
+      exact ⟨absent_before early.keeps missing, key, stored⟩
+  · intro slot id another a b
+    rcases List.mem_append.mp a with earlyA | lateA <;> rcases List.mem_append.mp b with earlyB | lateB
+    · exact unique slot id another earlyA earlyB
+    · obtain ⟨_, key, present⟩ := backward id slot earlyA
+      rw [(backwardLater another slot lateB).1] at present
+      cases present
+    · obtain ⟨_, key, present⟩ := backward another slot earlyB
+      rw [(backwardLater id slot lateA).1] at present
+      cases present
+    · exact uniqueLater slot id another lateA lateB
+
+end BirthDelta
+
 /-- Every resume-activation ticket in the resulting queue already had
 the same number and payload in the prior queue. -/
 def NoResume {Job Publish Reduce Key : Type}
@@ -274,6 +362,50 @@ def Readout.ProbeAt (readout : Readout service pending first allocated rows stor
     (allocated before) = .ok (outcome, readout.tables after, readout.ids after, storage.debt after,
       storage.storage after, storage.probe after, allocated after)
 
+def Readout.keys (readout : Readout service pending first allocated rows storage Demand) (state : S) : List Demand :=
+  (readout.tables state).val.map readout.demandOf
+
+private def Readout.birthShape (readout : Readout service pending first allocated rows storage Demand)
+    (entry : readout.Table) : Demand × List Row × Bool × producer.Producer :=
+  (readout.demandOf entry, readout.rowsOf entry, readout.closedOf entry, readout.cellOf entry)
+
+private theorem Readout.reader_birth_shape (readout : Readout service pending first allocated rows storage Demand)
+    (table : readout.Table) : readout.ports.readers_mut table ⦃ (_, write) =>
+      ∀ incoming, readout.birthShape (write incoming) = readout.birthShape table ⦄ := by
+  apply WP.spec_mono (WP.spec_and (readout.portsLaw.readers table) (readout.readerCell table))
+  rintro ⟨_, write⟩ ⟨⟨_, registry⟩, cell⟩ incoming
+  obtain ⟨demand, rows, closed, _⟩ := registry incoming
+  simp [Readout.birthShape, demand, rows, closed, cell incoming]
+
+/-- The allocation survives subsequent reader registration. The native
+reader write may change the table value, but keeps its initialized shape. -/
+structure Readout.FreshTable (readout : Readout service pending first allocated rows storage Demand)
+    (before after : S) (demand : Demand) (slot : Usize) : Prop where
+  index : slot.val = (readout.tables before).val.length
+  missing : (readout.tables before).val[slot.val]? = none
+  directoryBefore : readout.mapping (readout.ids before) demand = none
+  directoryAfter : readout.mapping (readout.ids after) demand = some slot
+  stored : ∃ current initial, (readout.tables after).val[slot.val]? = some current ∧
+    readout.demandOf current = demand ∧ (readout.cellOf current).outstanding.val = 1 ∧
+    readout.initialized initial ∧ readout.demandOf initial = demand ∧
+    readout.rowsOf current = readout.rowsOf initial ∧ readout.closedOf current = readout.closedOf initial
+
+/-- One subscription can allocate at most one slot. Its activation is
+the first ticket appended by that callback, even if registration fails. -/
+structure Readout.BirthReceipt (readout : Readout service pending first allocated rows storage Demand)
+    (before after : S) (demand : Demand) : Prop where
+  delta : BirthDelta (readout.keys before) (readout.keys after) (pending before) (pending after)
+  oldSlots : ∀ (slot : Usize) old, (readout.tables before).val[slot.val]? = some old → ∃ current,
+    (readout.tables after).val[slot.val]? = some current ∧ readout.demandOf current = readout.demandOf old ∧
+    readout.rowsOf current = readout.rowsOf old ∧ readout.closedOf current = readout.closedOf old ∧
+    readout.cellOf current = readout.cellOf old
+  exactBirth : readout.keys after = readout.keys before ∨ ∃ (slot : Usize), ∃ suffix,
+    readout.FreshTable before after demand slot ∧
+    readout.keys after = readout.keys before ++ [demand] ∧
+    pending after = pending before ++ (⟨allocated before, .Activate slot⟩ :: suffix) ∧
+    Contiguous ((allocated before).val + 1) (allocated after).val suffix ∧
+    ∀ (id : U64) (table : Usize), (⟨id, .Activate table⟩ : Ticketed _) ∉ suffix
+
 def Readout.ActivationDelta (readout : Readout service pending first allocated rows storage Demand)
     (before after : S) : Prop :=
   (storage.debt after).activations.val = (storage.debt before).activations.val +
@@ -351,6 +483,36 @@ private theorem Readout.effects (readout : Readout service pending first allocat
   exact (congrArg (fun out : Outstanding => out.activations.val) debt).trans
     (by simpa only [length] using exactCount)
 
+private theorem Readout.registry_call_with_shape (readout : Readout service pending first allocated rows storage Demand)
+    {Shape : Type} (shape : readout.Table → Shape)
+    (keepsShape : ∀ table, readout.ports.readers_mut table ⦃ (_, write) =>
+      ∀ incoming, shape (write incoming) = shape table ⦄)
+    (before : S) (demand : Demand) (consumer : delivery.Consumer)
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf)) :
+    registry.subscribe readout.copy readout.entry readout.ports readout.directory
+      (activationWork Job Row Reduce Key) (deliveryWork Job Row Reduce Key) storage.fifo demand consumer
+      (readout.tables before) (readout.ids before) (storage.debt before) (storage.storage before) (allocated before)
+    ⦃ (result, finalTables, finalIds, debt, queued, issued) =>
+      (At (readout.mapping finalIds) (finalTables.val.map readout.demandOf) ∧
+        RuntimeRelay.OnSuccess result (fun receipt =>
+          SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
+            (readout.tables before).val finalTables.val demand consumer receipt)) ∧
+      SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized shape demand
+        (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
+        (storage.storage before) (allocated before) finalTables finalIds debt queued issued ⦄ := by
+  have activates : ∀ table, (activationWork Job Row Reduce Key).activate table ⦃ work =>
+      activationTarget work = some table ⦄ := fun _ => (WP.spec_ok _).mpr rfl
+  have dispatch : WakeWorkAt (deliveryWork Job Row Reduce Key) readerWork :=
+    ⟨fun _ _ => (WP.spec_ok _).mpr rfl, fun _ _ _ => (WP.spec_ok _).mpr rfl⟩
+  apply WP.spec_mono (RuntimeRegistry.subscribe_with_agenda_spec readout.copy readout.entry readout.ports
+    readout.demandOf readout.rowsOf readout.closedOf readout.readersOf readout.initialized readout.entryLaw
+    readout.portsLaw shape keepsShape readout.directory readout.mapping readout.maps
+    (activationWork Job Row Reduce Key) activationTarget activates (deliveryWork Job Row Reduce Key) readerWork
+    dispatch storage.fifo storage.entries storage.fifoLaw demand consumer (readout.tables before) (readout.ids before)
+    (storage.debt before) (storage.storage before) (allocated before) known)
+  rintro ⟨result, _, _, _, _, _⟩ ⟨⟨valid, selected⟩, agenda⟩
+  exact ⟨⟨valid, by cases result with | Err _ => trivial | Ok receipt => exact selected.1⟩, agenda⟩
+
 private theorem Readout.registry_call (readout : Readout service pending first allocated rows storage Demand)
     (before : S) (demand : Demand) (consumer : delivery.Consumer)
     (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf)) :
@@ -364,19 +526,178 @@ private theorem Readout.registry_call (readout : Readout service pending first a
             (readout.tables before).val finalTables.val demand consumer receipt)) ∧
       SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.cellOf demand
         (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
-        (storage.storage before) (allocated before) finalTables finalIds debt queued issued ⦄ := by
-  have activates : ∀ table, (activationWork Job Row Reduce Key).activate table ⦃ work =>
-      activationTarget work = some table ⦄ := fun _ => (WP.spec_ok _).mpr rfl
-  have dispatch : WakeWorkAt (deliveryWork Job Row Reduce Key) readerWork :=
-    ⟨fun _ _ => (WP.spec_ok _).mpr rfl, fun _ _ _ => (WP.spec_ok _).mpr rfl⟩
-  apply WP.spec_mono (RuntimeRegistry.subscribe_with_agenda_spec readout.copy readout.entry readout.ports
-    readout.demandOf readout.rowsOf readout.closedOf readout.readersOf readout.initialized readout.entryLaw
-    readout.portsLaw readout.cellOf readout.readerCell readout.directory readout.mapping readout.maps
-    (activationWork Job Row Reduce Key) activationTarget activates (deliveryWork Job Row Reduce Key) readerWork
-    dispatch storage.fifo storage.entries storage.fifoLaw demand consumer (readout.tables before) (readout.ids before)
-    (storage.debt before) (storage.storage before) (allocated before) known)
-  rintro ⟨result, _, _, _, _, _⟩ ⟨⟨valid, selected⟩, agenda⟩
-  exact ⟨⟨valid, by cases result with | Err _ => trivial | Ok receipt => exact selected.1⟩, agenda⟩
+        (storage.storage before) (allocated before) finalTables finalIds debt queued issued ⦄ :=
+  readout.registry_call_with_shape readout.cellOf readout.readerCell before demand consumer known
+
+private theorem BirthDelta.of_birth {Demand Job Publish Reduce Key : Type}
+    {oldKeys newKeys : List Demand} {oldQueue newQueue suffix : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    {slot : Usize} {key : Demand} {id : U64} (index : slot.val = oldKeys.length)
+    (keys : newKeys = oldKeys ++ [key])
+    (queue : newQueue = oldQueue ++ (⟨id, .Activate slot⟩ :: suffix))
+    (noActivate : ∀ (ticket : U64) (table : Usize), (⟨ticket, .Activate table⟩ : Ticketed _) ∉ suffix) :
+    BirthDelta oldKeys newKeys oldQueue newQueue := by
+  have activated {ticket : U64} {table : Usize}
+      (found : (⟨ticket, .Activate table⟩ : Ticketed _) ∈ (⟨id, .Activate slot⟩ :: suffix)) :
+      ticket = id ∧ table = slot := by
+    rcases List.mem_cons.mp found with same | later
+    · exact ⟨congrArg Ticketed.ticket same, producer.Work.Activate.inj (congrArg Ticketed.work same)⟩
+    · exact (noActivate ticket table later).elim
+  have missing : oldKeys[slot.val]? = none :=
+    List.getElem?_eq_none_iff.mpr (by rw [index])
+  have present : newKeys[slot.val]? = some key := by
+    rw [keys, index, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+    rfl
+  refine ⟨⟨[key], keys.symm⟩, _, queue, ?_, ?_, ?_⟩
+  · intro table supplied absent kept
+    have outside := List.getElem?_eq_none_iff.mp absent
+    have inside := (List.getElem?_eq_some_iff.mp kept).1
+    rw [keys, List.length_append, List.length_singleton] at inside
+    have same : table = slot := UScalar.eq_of_val_eq (by omega)
+    subst table
+    exact ⟨id, List.mem_cons_self⟩
+  · intro ticket table found
+    obtain ⟨_, rfl⟩ := activated found
+    exact ⟨missing, key, present⟩
+  · intro table first second a b
+    exact (activated a).1.trans (activated b).1.symm
+
+private theorem Readout.birthShape_at (readout : Readout service pending first allocated rows storage Demand)
+    {before after : List readout.Table} {place : Nat} {old : readout.Table}
+    (keeps : before.map readout.birthShape <+: after.map readout.birthShape)
+    (stored : before[place]? = some old) :
+    ∃ current, after[place]? = some current ∧ readout.demandOf current = readout.demandOf old ∧
+      readout.rowsOf current = readout.rowsOf old ∧ readout.closedOf current = readout.closedOf old ∧
+      readout.cellOf current = readout.cellOf old := by
+  have atOld : (before.map readout.birthShape)[place]? = some (readout.birthShape old) := by
+    simp only [List.getElem?_map, stored, Option.map_some]
+  have atNew := BirthDelta.retains keeps atOld
+  rw [List.getElem?_map] at atNew
+  obtain ⟨current, kept, shape⟩ := Option.map_eq_some_iff.mp atNew
+  simp only [Readout.birthShape, Prod.mk.injEq] at shape
+  exact ⟨current, kept, shape⟩
+
+private theorem Readout.births_of_agenda (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {queuedAfter : storage.Queue} {issuedAfter : U64}
+    (receipt : SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.birthShape demand
+      (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
+      (storage.storage before) (allocated before) (readout.tables after) (readout.ids after) (storage.debt after)
+      queuedAfter issuedAfter)
+    (tail : ∃ suffix, AppendedAt (storage.entries queuedAfter) (storage.entries (storage.storage after)) issuedAfter
+      (allocated after) suffix ∧ (∀ target, queuedFor workOwner target suffix = 0) ∧
+      NoResume (storage.entries queuedAfter) (storage.entries (storage.storage after))) :
+    readout.BirthReceipt before after demand := by
+  obtain ⟨selected, resolved, count, queued, issued, activated, shape, _, registered⟩ := receipt
+  have registration : ∃ suffix, AppendedAt (storage.entries queued) (storage.entries queuedAfter) issued
+      issuedAfter suffix ∧ (∀ target, queuedFor workOwner target suffix = 0) ∧
+      NoResume (storage.entries queued) (storage.entries queuedAfter) := by
+    cases selected with
+    | none => exact ⟨[], .nil_at registered.1 registered.2, fun _ => rfl, .stable registered.1⟩
+    | some source =>
+      obtain ⟨_, reader⟩ := registered
+      exact registration_suffix reader
+  obtain ⟨catchup, consume, unownedConsume, _⟩ := registration
+  obtain ⟨notice, notified, unownedNotice, _⟩ := tail
+  have later := consume.concat notified
+  have noActivate (ticket : U64) (table : Usize) :
+      (⟨ticket, .Activate table⟩ : Ticketed _) ∉ catchup ++ notice := by
+    intro found
+    rcases List.mem_append.mp found with catches | notices
+    · exact List.countP_eq_zero.mp (unownedConsume table) _ catches (by simp [workOwner])
+    · exact List.countP_eq_zero.mp (unownedNotice table) _ notices (by simp [workOwner])
+  have keys : readout.keys after = resolved.val.map readout.demandOf := by
+    simpa only [Readout.keys, List.map_map, Function.comp_def, Readout.birthShape] using congrArg (List.map Prod.fst) shape
+  have quiet (sameTables : resolved.val = (readout.tables before).val)
+      (sameQueue : storage.entries queued = pending before) :
+      readout.BirthReceipt before after demand := by
+    have sameKeys : readout.keys after = readout.keys before := by rw [keys, sameTables]; rfl
+    have queueEq : pending after = pending before ++ (catchup ++ notice) := by
+      simpa only [storage.aligned, sameQueue] using later.queue
+    have observed : (readout.tables after).val.map readout.birthShape =
+        (readout.tables before).val.map readout.birthShape := by rwa [sameTables] at shape
+    refine ⟨.of_no_births sameKeys queueEq noActivate, ?_, .inl sameKeys⟩
+    intro slot old stored
+    exact readout.birthShape_at (observed ▸ List.prefix_rfl) stored
+  cases found : readout.mapping (readout.ids before) demand with
+  | some prior =>
+    have known := activated.2
+    rw [found] at known
+    exact quiet known.2.1 (by simpa only [storage.aligned] using known.2.2.2.2.1)
+  | none =>
+    cases selected with
+    | none =>
+      have rejected := activated.2
+      rw [found] at rejected
+      exact quiet rejected.1 (by simpa only [storage.aligned] using rejected.2.2.2.1)
+    | some slot =>
+      have opened := activated.2
+      rw [found] at opened
+      obtain ⟨atDirectory, index, ⟨initial, initialKey, initialized, appended⟩, _, issuedAt, _, _, _⟩ := opened
+      have missing : (readout.tables before).val[slot.val]? = none :=
+        List.getElem?_eq_none_iff.mpr (by rw [index])
+      have initialAt : resolved.val[slot.val]? = some initial := by
+        rw [appended, index, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+        rfl
+      obtain ⟨work, activation, queue⟩ := RuntimeRegistry.new_table_queues_activation activated missing initialAt
+      obtain rfl := activation_exact activation
+      have stored : (readout.tables after).val.map readout.birthShape =
+          ((readout.tables before).val.map readout.birthShape) ++ [readout.birthShape initial] := by
+        rw [shape, appended, List.map_append, List.map_singleton]
+      have bornKeys : readout.keys after = readout.keys before ++ [demand] := by
+        rw [keys, appended, List.map_append, List.map_singleton, initialKey]
+        rfl
+      have bornQueue : pending after = pending before ++ (⟨allocated before, .Activate slot⟩ :: (catchup ++ notice)) := by
+        have laterQueue := later.queue
+        rw [queue, storage.aligned, storage.aligned, List.append_assoc, List.singleton_append] at laterQueue
+        exact laterQueue
+      have laterFrontier := later.frontier
+      rw [issuedAt] at laterFrontier
+      have keptShape : resolved.val.map readout.birthShape <+:
+          (readout.tables after).val.map readout.birthShape := by rw [shape]
+      have installed := readout.birthShape_at keptShape initialAt
+      obtain ⟨current, atCurrent, named, retained, closed, cell⟩ := installed
+      exact ⟨.of_birth (by simpa [Readout.keys] using index) bornKeys bornQueue noActivate,
+        fun _ _ known => readout.birthShape_at ⟨[readout.birthShape initial], stored.symm⟩ known,
+        .inr ⟨slot, catchup ++ notice,
+          ⟨index, missing, found, atDirectory, current, initial, atCurrent, named.trans initialKey,
+            (congrArg (fun p : producer.Producer => p.outstanding.val) cell).trans (readout.initialCell _ initialized),
+            initialized, initialKey, retained, closed⟩, bornKeys, bornQueue, laterFrontier, noActivate⟩⟩
+
+/-- The actual ordinary reader callback retains a fresh slot and its
+activation even if reader registration returns an error. -/
+theorem Readout.subscribe_births (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {consumer : delivery.Consumer}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) (readout.keys before))
+    (called : readout.SubscribeAt before after demand consumer outcome) :
+    readout.BirthReceipt before after demand := by
+  have receipt := readout.registry_call_with_shape readout.birthShape readout.reader_birth_shape before demand consumer known
+  unfold SubscribeAt at called
+  rw [called, WP.spec_ok] at receipt
+  exact readout.births_of_agenda receipt.2 ⟨[], .nil_at rfl rfl, fun _ => rfl, .stable rfl⟩
+
+/-- A probe notification may fail after registration. The exact native
+notification suffix still preserves the earlier table and activation. -/
+theorem Readout.probe_births (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) (readout.keys before))
+    (called : readout.ProbeAt before after demand target outcome) :
+    readout.BirthReceipt before after demand := by
+  let agenda := SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.birthShape demand
+    (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
+    (storage.storage before) (allocated before)
+  have registered := readout.registry_call_with_shape readout.birthShape readout.reader_birth_shape before demand (.Probe target) known
+  have receipt := RuntimeProducer.subscribe_probe_with_agenda_spec readout.copy readout.entry readout.ports
+    readout.directory storage.fifo readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
+    storage.fifoLaw readout.mapping demand target (readout.tables before) (readout.ids before) (storage.debt before)
+    (storage.storage before) (storage.probe before) (allocated before) readout.portsLaw.closed agenda
+    (WP.spec_mono registered (by
+      rintro ⟨result, _, _, _, _, _⟩ ⟨⟨directory, semantic⟩, framed⟩
+      exact ⟨⟨directory, by cases result <;> exact semantic⟩, framed⟩))
+  unfold ProbeAt at called
+  rw [called, WP.spec_ok] at receipt
+  obtain ⟨_, _, _, registry, notice⟩ := receipt
+  exact readout.births_of_agenda registry (notice_suffix notice)
 
 private theorem Readout.registry_readers (readout : Readout service pending first allocated rows storage Demand)
     (before : S) (demand : Demand) (consumer : delivery.Consumer)

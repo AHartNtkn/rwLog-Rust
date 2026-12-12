@@ -65,6 +65,35 @@ abbrev NoKernel {Job Publish Reduce Key : Type}
     (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
   KernelDelta before after (fun _ => False)
 
+section QuietQueue
+
+variable {Job Publish Reduce Key : Type}
+
+/-- The appended suffix contains no positive producer activation. Resuming
+an existing activation remains a separate operation. -/
+def QuietQueue (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
+  ∃ appended, after = before ++ appended ∧ ∀ id slot, (⟨id, .Activate slot⟩ : Ticketed (producer.Work Job Publish Reduce Key)) ∉ appended
+
+variable {before middle after : List (queue.Ticketed (producer.Work Job Publish Reduce Key))}
+
+theorem QuietQueue.same (equal : after = before) : QuietQueue before after :=
+  ⟨[], by simpa only [List.append_nil] using equal, by simp⟩
+
+theorem QuietQueue.one {ticket : Ticketed (producer.Work Job Publish Reduce Key)} (equal : after = before ++ [ticket])
+    (other : ∀ slot, ticket.work ≠ .Activate slot) : QuietQueue before after := by
+  refine ⟨[ticket], equal, ?_⟩
+  intro id slot member
+  exact other slot (congrArg queue.Ticketed.work (List.mem_singleton.mp member).symm)
+
+theorem QuietQueue.trans (early : QuietQueue before middle) (late : QuietQueue middle after) : QuietQueue before after := by
+  obtain ⟨first, written, noFirst⟩ := early
+  obtain ⟨last, finished, noLast⟩ := late
+  refine ⟨first ++ last, by rw [finished, written, List.append_assoc], ?_⟩
+  intro id slot member
+  exact (List.mem_append.mp member).elim (noFirst id slot) (noLast id slot)
+
+end QuietQueue
+
 /-- Observe a typed reduction ticket independently of the queue frontier. -/
 def IsReductionTicket {Job Publish Reduce Key : Type}
     (ticket : Ticketed (producer.Work Job Publish Reduce Key)) : Prop :=
@@ -472,6 +501,90 @@ theorem StorageAt.ResumeAt.newTickets {storage : StorageAt service pending}
       cases done
       exact .append (by simpa only [storage.aligned] using receipt.2.1) accepted
 
+theorem StorageAt.admit_quiet
+    (storage : StorageAt service pending) {before after : S} {work : Work Job Row Reduce Key} {owner updated : Option producer.Producer}
+    {result : core.result.Result Unit producer.ProducerError}
+    (called : producer.admit storage.fifo (storage.storage before) (storage.probe before) (allocated before)
+      work owner = .ok (result, storage.storage after, storage.probe after, allocated after, updated))
+    (other : ∀ slot, work ≠ .Activate slot) : QuietQueue (pending before) (pending after) := by
+  have outcome := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
+    (storage.storage before) (storage.probe before) (allocated before) work owner
+  rw [called, WP.spec_ok] at outcome
+  cases result with
+  | Err error => cases error <;> exact .same (by simpa only [storage.aligned] using outcome.1)
+  | Ok done =>
+    cases done
+    exact .one (by simpa only [storage.aligned] using outcome.2.1) other
+
+theorem StorageAt.publication_quiet (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {row : Row} {result : core.result.Result Unit producer.ProducerError}
+    (called : producer.start_publication storage.fifo target row (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    QuietQueue (pending before) (pending after) := by
+  have outcome := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+    target row (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at outcome
+  cases result with
+  | Err _ => exact .same (by simpa only [storage.aligned] using outcome.2.2.1)
+  | Ok done =>
+    cases done
+    have appended : pending after = pending before ++ [⟨allocated before,
+      .Publish target ⟨allocated before, row, 0#usize, .Width⟩⟩] := by
+      simpa only [storage.aligned] using outcome.2.2.1.2.1
+    exact .one appended (by intro _ impossible; cases impossible)
+
+theorem StorageAt.kernel_quiet (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {job : Job} {key : Bool} {result : core.result.Result Unit producer.ProducerError}
+    (called : producer.start_kernel storage.fifo target job key (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    QuietQueue (pending before) (pending after) := by
+  have outcome := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job key (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at outcome
+  cases result with
+  | Err _ => exact .same (by simpa only [storage.aligned] using outcome.2.2.1)
+  | Ok done =>
+    cases done
+    have appended : pending after = pending before ++ [⟨allocated before,
+      .Kernel target (allocated before) job key⟩] := by
+      simpa only [storage.aligned] using outcome.2.2.1.2.1
+    exact .one appended (by intro _ impossible; cases impossible)
+
+theorem StorageAt.ResumeAt.quiet {storage : StorageAt service pending}
+    {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
+    (resume : storage.ResumeAt first allocated rows before after target task)
+    (other : ∀ node, task ≠ .Activate node) :
+    QuietQueue (pending before) (pending after) := by
+  rcases resume with ⟨_, rfl⟩ | ⟨_, _, _, called⟩
+  · exact .same rfl
+  · exact storage.admit_quiet called other
+
+theorem StorageAt.reduction_quiet {State : Type}
+    {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
+    (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {state : State} {result : core.result.Result Unit producer.ProducerError}
+    (called : producer.start_reduction storage.fifo target state (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    QuietQueue (pending before) (pending after) := by
+  have outcome := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+    target state (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at outcome
+  cases result with
+  | Err _ => exact .same (by simpa only [storage.aligned] using outcome.2.2.1)
+  | Ok done =>
+    cases done
+    have appended : pending after = pending before ++ [⟨allocated before,
+      .Reduce target ⟨allocated before, state⟩⟩] := by
+      simpa only [storage.aligned] using outcome.2.2.1.2.1
+    exact .one appended (by nofun)
+
 /-- Physical callback readouts used by the production Consume handler.
 The native call results below identify the storage and producer cell
 installed by the host, including when an admission is rejected. -/
@@ -631,6 +744,34 @@ theorem ForwardedAt.retained {S Row Error : Type} {native : delivery.RegisteredR
   obtain ⟨delivered, _, _, payload, route, body⟩ := receipt
   exact ⟨delivered.consumed.position.row, body ▸ payload.2.1, route ▸ payload.2.2.1⟩
 
+/-- Pass a physical relation through the native join arrival's index,
+count update, and optional candidate cursor. -/
+theorem Readout.join_with_frame_spec (readout : Readout service pending first allocated rows)
+    (frame : S → S → Prop) (reflexive : ∀ state, frame state state)
+    (transitive : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : RuntimeJoinIndex.ArrivalStepsAt readout.nativeJoin frame)
+    (before : S) (target source index : Usize) (left : Bool) (row : Row) :
+    readout.hooks.join before target source index left row ⦃ out => frame before out.2 ⦄ := by
+  let _ : DecidableEq Key := readout.joinEq
+  apply WP.spec_mono (RuntimeJoinIndex.arrive_steps_spec readout.copyKey readout.compareKey readout.nativeJoin before
+    target ⟨source, index⟩ left (readout.joinInputs before target) (readout.joinKey before target row)
+    readout.openKey readout.invalid readout.capacity _ (readout.join before target source index left row)
+    (step := frame) (by
+      intro inputs stored
+      dsimp only
+      intro valid
+      obtain ⟨size, buckets⟩ := readout.joinObservations before target source left inputs stored valid
+      exact WP.spec_mono (RuntimeJoinIndex.admit_delivery_spec readout.copyKey readout.compareKey readout.nativeJoin
+        readout.joinView readout.joinLaw frames before ⟨target, source, (if left then inputs.2 else inputs.1).source,
+          index, left⟩ (readout.joinKey before target row) readout.openKey readout.invalid readout.capacity
+        readout.keyEquality (readout.oppositeKeys before target left) readout.decodeKey readout.decodeOpen
+        readout.decodeRigid size buckets) (fun _ receipt => receipt.1)))
+  rintro ⟨_, after⟩ trace
+  change Relation.ReflTransGen frame before after at trace
+  induction trace with
+  | refl => exact reflexive _
+  | tail _ next prior => exact transitive prior next
+
 /-- A join arrival only indexes rows, writes its pair count and
 possibly appends its exact Join cursor. -/
 theorem Readout.join_tickets (readout : Readout service pending first allocated rows)
@@ -661,25 +802,10 @@ theorem Readout.join_tickets (readout : Readout service pending first allocated 
       | Ok done =>
         cases done
         exact RuntimeQueue.NewTickets.append admitted.2.1 (allowsJoin _ _)
-  apply WP.spec_mono (RuntimeJoinIndex.arrive_steps_spec readout.copyKey readout.compareKey readout.nativeJoin before
-    target ⟨source, index⟩ left (readout.joinInputs before target) (readout.joinKey before target row)
-    readout.openKey readout.invalid readout.capacity _ (readout.join before target source index left row)
-    (step := fun before after => RuntimeQueue.NewTickets (pending before) (pending after) permits) (by
-      intro inputs stored
-      dsimp only
-      intro valid
-      obtain ⟨size, buckets⟩ := readout.joinObservations before target source left inputs stored valid
-      exact WP.spec_mono (RuntimeJoinIndex.admit_delivery_spec readout.copyKey readout.compareKey readout.nativeJoin
-        readout.joinView readout.joinLaw frames before ⟨target, source, (if left then inputs.2 else inputs.1).source,
-          index, left⟩ (readout.joinKey before target row) readout.openKey readout.invalid readout.capacity
-        readout.keyEquality (readout.oppositeKeys before target left) readout.decodeKey readout.decodeOpen
-        readout.decodeRigid size buckets) (fun _ receipt => receipt.1)))
-  rintro ⟨_, after⟩ trace
-  change Relation.ReflTransGen (fun before after => RuntimeQueue.NewTickets (pending before) (pending after) permits)
-    before after at trace
-  induction trace with
-  | refl => exact RuntimeQueue.NewTickets.stable rfl
-  | tail _ next prior => exact prior.trans next
+  exact readout.join_with_frame_spec
+    (fun prior next => RuntimeQueue.NewTickets (pending prior) (pending next) permits)
+    (fun _ => .stable rfl) (fun _ _ _ earliest latest => earliest.trans latest)
+    frames before target source index left row
 
 private theorem Readout.relay_publications (readout : Readout service pending first allocated rows)
     (checkPublications : ∀ before target result after, service.checked before target result after →

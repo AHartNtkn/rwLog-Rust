@@ -687,6 +687,70 @@ theorem PublicationWrites.row_source {pump : queue.Pump S Work Effect Error}
     have afterDispatch := (writes.retire _ _ _ _ installed).kept afterRetire member
     exact dispatchedFrom actual afterDispatch
 
+/-- Every live registry slot keeps its demand and retained rows through
+an offer, dispatch, retirement, closure, and failure latch. -/
+theorem PublicationWrites.retains_slot {pump : queue.Pump S Work Effect Error}
+    {service : ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List NativeAnswer} {wellFormed failed closed : S → Prop} {invalid : Error}
+    {readout : RuntimeAdvance.PumpReadout pump service pending first allocated rows wellFormed failed closed invalid}
+    (writes : PublicationWrites readout) {before after : S}
+    (step : RuntimeAdvance.NativeStep pump service invalid (fun state => failed state ∨ closed state)
+      pending rows before after)
+    (place : Nat) (old : TableRead) (stored : (registryTables readout.rootDispatch before)[place]? = some old) :
+    ∃ current, (registryTables readout.rootDispatch after)[place]? = some current ∧ current.demand = old.demand ∧ old.rows <+: current.rows := by
+  let tables := registryTables readout.rootDispatch
+  obtain ⟨_, head, running, result, serviced, _, offered, _, ran, returned, _, _⟩ := step
+  have runningAt : (tables running)[place]? = some old := by
+    obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
+    change (registryTables readout.rootDispatch running)[place]? = some old
+    rw [installed, writes.offer before updated next]
+    exact stored
+  have dispatchedTo {sent : S} {reply : core.result.Result Effect Error}
+      (dispatched : service.dispatched running head.work reply sent) :
+      ∃ entry, (tables sent)[place]? = some entry ∧ entry.demand = old.demand ∧ old.rows <+: entry.rows := by
+    cases work : head.work with
+    | Publish target held =>
+      have kept := (writes.publish running target held reply sent (work ▸ dispatched)).1
+      change (tables sent).map TableRead.demand = (tables running).map TableRead.demand at kept
+      have read := congrArg (fun demands : List rwlog_graph.activation.Demand => demands[place]?) kept
+      simp only [List.getElem?_map, runningAt, Option.map_some] at read
+      cases here : (tables sent)[place]? with
+      | none => simp [here] at read
+      | some current =>
+        refine ⟨current, rfl, by simpa [here] using read, ?_⟩
+        by_cases selected : target.val = place
+        · have priorRows := writes.readRows running target old (selected.symm ▸ runningAt)
+          have nextRows := writes.readRows sent target current (selected.symm ▸ here)
+          have changed := readout.publicationAgenda.dispatch_rows writes.advanceRows writes.resumeRows (work ▸ dispatched)
+          rw [priorRows, nextRows] at changed
+          rcases changed with same | appended
+          · rw [same]
+          · rw [appended]
+            exact List.prefix_append _ _
+        · have other := (writes.publish running target held reply sent (work ▸ dispatched)).2 place (Ne.symm selected)
+          change ((tables sent)[place]?).map TableRead.rows = ((tables running)[place]?).map TableRead.rows at other
+          rw [here, runningAt] at other
+          rw [Option.some.inj other]
+    | _ =>
+      exact ⟨old, (writes.ordinary _ _ _ _ (by simp [work]) dispatched).retains place old runningAt, rfl, List.prefix_rfl⟩
+  have servicedDemand : ∃ entry, (tables serviced)[place]? = some entry ∧ entry.demand = old.demand ∧ old.rows <+: entry.rows := by
+    cases ran with
+    | dispatchFailed actual | unowned _ actual | missingOwner _ actual _ | underflow _ actual _ _ =>
+      exact dispatchedTo actual
+    | retired _ actual _ _ installed _ closed =>
+      obtain ⟨entry, read, same, kept⟩ := dispatchedTo actual
+      have retired := (writes.retire _ _ _ _ installed).retains place entry read
+      exact ⟨entry, (writes.close _ _ _ _ closed).retains place entry retired, same, kept⟩
+  cases result with
+  | Ok _ => exact returned ▸ servicedDemand
+  | Err error =>
+    obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
+    have unchanged : tables after = tables serviced := writes.latch serviced error effect after latched
+    change ∃ current, (tables after)[place]? = some current ∧ current.demand = old.demand ∧ old.rows <+: current.rows
+    rw [unchanged]
+    exact servicedDemand
+
 /-- Every live registry slot keeps its instruction and ground key
 through an offer, dispatch, retirement, closure, and failure latch. -/
 theorem PublicationWrites.preservesDemand {pump : queue.Pump S Work Effect Error}
@@ -699,43 +763,8 @@ theorem PublicationWrites.preservesDemand {pump : queue.Pump S Work Effect Error
       pending rows before after)
     (place : Nat) (old : TableRead) (stored : (registryTables readout.rootDispatch before)[place]? = some old) :
     ∃ current, (registryTables readout.rootDispatch after)[place]? = some current ∧ current.demand = old.demand := by
-  let tables := registryTables readout.rootDispatch
-  obtain ⟨_, head, running, result, serviced, _, offered, _, ran, returned, _, _⟩ := step
-  have runningAt : (tables running)[place]? = some old := by
-    obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
-    change (registryTables readout.rootDispatch running)[place]? = some old
-    rw [installed, writes.offer before updated next]
-    exact stored
-  have dispatchedTo {sent : S} {reply : core.result.Result Effect Error}
-      (dispatched : service.dispatched running head.work reply sent) :
-      ∃ entry, (tables sent)[place]? = some entry ∧ entry.demand = old.demand := by
-    cases work : head.work with
-    | Publish target held =>
-      have kept := (writes.publish running target held reply sent (work ▸ dispatched)).1
-      change (tables sent).map TableRead.demand = (tables running).map TableRead.demand at kept
-      have read := congrArg (fun demands : List rwlog_graph.activation.Demand => demands[place]?) kept
-      simp only [List.getElem?_map, runningAt, Option.map_some] at read
-      cases here : (tables sent)[place]? with
-      | none => simp [here] at read
-      | some current => exact ⟨current, rfl, by simpa [here] using read⟩
-    | _ =>
-      exact ⟨old, (writes.ordinary _ _ _ _ (by simp [work]) dispatched).retains place old runningAt, rfl⟩
-  have servicedDemand : ∃ entry, (tables serviced)[place]? = some entry ∧ entry.demand = old.demand := by
-    cases ran with
-    | dispatchFailed actual | unowned _ actual | missingOwner _ actual _ | underflow _ actual _ _ =>
-      exact dispatchedTo actual
-    | retired _ actual _ _ installed _ closed =>
-      obtain ⟨entry, read, same⟩ := dispatchedTo actual
-      have retired := (writes.retire _ _ _ _ installed).retains place entry read
-      exact ⟨entry, (writes.close _ _ _ _ closed).retains place entry retired, same⟩
-  cases result with
-  | Ok _ => exact returned ▸ servicedDemand
-  | Err error =>
-    obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
-    have unchanged : tables after = tables serviced := writes.latch serviced error effect after latched
-    change ∃ current, (tables after)[place]? = some current ∧ current.demand = old.demand
-    rw [unchanged]
-    exact servicedDemand
+  obtain ⟨current, read, same, _⟩ := writes.retains_slot step place old stored
+  exact ⟨current, read, same⟩
 
 /-- The queued row already has a captured meaning for its physical demand,
 and every assignment it represents has a source derivation. -/

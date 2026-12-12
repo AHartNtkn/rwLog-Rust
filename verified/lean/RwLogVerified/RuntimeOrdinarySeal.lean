@@ -197,19 +197,27 @@ def OperatorsAt (plan : DecodedPlan) (M : Interp) (rows : Demand → Assignment 
     snapshot.inputs table = layout.2 ∧ demand table = target ∧
     (∀ input ∈ RuntimeComponent.registered snapshot table, slots input.source = some (demand input.source)) ∧
     (work = 0 → Drained left → Drained right → ∀ op, plan.nodes[(demand table).pc]? = some op →
-      RuntimeComponentSettlement.OperatorAt plan M snapshot demand rows table op) ∧
+      op ≠ .unit → op ≠ .empty → RuntimeComponentSettlement.OperatorAt plan M snapshot demand rows table op) ∧
     (layout.1 = true → JoinAt plan M slots target layout.2.1 layout.2.2)
 
 theorem OperatorsAt.production {target : Demand} {table : Usize} {join : Bool}
     {layout : Bool × Option Input × Option Input} {work : Nat} {left right : InputProgress}
     (operators : OperatorsAt plan M rows slotDemand table target layout work left right)
     (fields : FrontierReads read slotDemand closed rows)
-    (registered : RegisteredProgressAt read layout.1 layout.2.1 layout.2.2 (.Ok (join, left, right))) :
+    (registered : RegisteredProgressAt read layout.1 layout.2.1 layout.2.2 (.Ok (join, left, right)))
+    (independent : ∀ (snapshot : RuntimeComponent.TableSnapshot) (demand : Usize → Demand),
+      demand table = target → ∀ op, plan.nodes[(demand table).pc]? = some op →
+      (op = .unit ∨ op = .empty) → RuntimeComponentSettlement.OperatorAt plan M snapshot demand rows table op) :
     LocalProduction (Error := Error) plan M rows slotDemand closed target work join left right := by
   have atJoin : join = layout.1 := registered.1
   subst join
   obtain ⟨snapshot, demand, installed, named, slots, receipt, joined⟩ := operators
-  exact .of_operator fields registered snapshot demand installed named slots receipt joined
+  apply LocalProduction.of_operator fields registered snapshot demand installed named slots _ joined
+  intro idle leftDrained rightDrained op code
+  by_cases primitive : op = .unit ∨ op = .empty
+  · exact independent snapshot demand named op code primitive
+  · exact receipt idle leftDrained rightDrained op code (fun unit => primitive (.inl unit))
+      (fun empty => primitive (.inr empty))
 
 /-- The two drained inputs use their saved families. In the early join
 case, the one empty operand suffices while its sibling can remain open. -/

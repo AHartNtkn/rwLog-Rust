@@ -759,6 +759,42 @@ theorem Readout.kernel_reductions (readout : Readout service pending first alloc
   rw [called, WP.spec_ok] at reductions
   exact reductions
 
+/-- Solving can append another solver or publication job. It cannot
+activate a newly allocated producer. -/
+theorem Readout.kernel_quiet_queue (readout : Readout service pending first allocated rows storage)
+    {before after : S} {target : Usize} {id : U64} {job : Job} {enforce : Bool}
+    {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Kernel target id job enforce) result after) :
+    RuntimeConsume.QuietQueue (pending before) (pending after) := by
+  let frame : S → S → Prop := fun a b => RuntimeConsume.QuietQueue (pending a) (pending b)
+  have callbacks : KernelFrames readout.host frame (fun before _ _ after => frame before after) := by
+    constructor
+    · intro before job
+      exact WP.spec_mono (readout.step before job) (fun _ stable => .same stable.pending)
+    · intro before target id next enforce
+      exact WP.spec_mono (readout.resume before target id next enforce)
+        (fun _ receipt => receipt.1.quiet (by nofun))
+    · intro before
+      exact WP.spec_mono (readout.retire before) (fun _ stable => .same stable.pending)
+    · intro before target row
+      apply WP.spec_mono (readout.restrict before target row)
+      rintro ⟨_, _⟩ (⟨rfl, _, _⟩ | ⟨_, _, called⟩)
+      · exact .same rfl
+      · exact storage.kernel_quiet called
+    · intro before target row
+      apply WP.spec_mono (readout.reduce before target row)
+      rintro ⟨_, after⟩ ⟨_, routed⟩
+      split at routed
+      · obtain ⟨_, called⟩ := routed
+        exact storage.reduction_quiet called
+      · obtain ⟨_, called⟩ := routed
+        exact storage.publication_quiet called
+  obtain ⟨_, called, _⟩ := readout.dispatched _ _ _ _ _ _ _ dispatched
+  have tracked := service_job_with_frame_spec readout.host _ readout.semantics frame
+    (by intro _ _ _ early late; exact early.trans late) callbacks before target id job enforce
+  rw [called, WP.spec_ok] at tracked
+  exact tracked.1
+
 /-- The exact host step produces the successor stored in the appended
 ticket. Stepping the job itself preserves the queue and its frontier. -/
 theorem Readout.pending_ticket (readout : Readout service pending first allocated rows storage)
