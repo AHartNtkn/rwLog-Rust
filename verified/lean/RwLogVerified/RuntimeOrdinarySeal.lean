@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeJoinService
+import RwLogVerified.RuntimeSealPrefix
 import RwLogVerified.RuntimeSealTrace
 import RwLogVerified.RuntimeComponentSettlement
 
@@ -10,7 +11,59 @@ namespace RwLogVerified.RuntimeOrdinarySeal
 open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect
 open rwlog_agenda
 open completion (Input InputProgress ReaderFrontier)
-open RuntimeCompletion (ClosureView Drained ProgressAt Ready RegisteredInputAt RegisteredProgressAt)
+open RuntimeCompletion (Drained ProgressAt Ready RegisteredInputAt RegisteredProgressAt)
+
+/-- The installed inputs and conjunction flag read by the native Engine. -/
+def inputLayout : RuntimeActivationDispatch.Inputs → Bool × Option Input × Option Input
+  | .independent => (false, none, none)
+  | .forward first second => (false, some first, second)
+  | .join left right => (true, some left, some right)
+  | .probe input _ => (false, some input, none)
+
+section NativeInputs
+
+open RuntimeAdvance (PumpReadout)
+open RuntimeProducer (ServiceView)
+open RuntimeSnapshot (TableRead registryTables)
+
+variable {S Job ReductionState Key Effect Error : Type}
+local notation "Row" => rwlog_answers.Answer
+variable {pump : queue.Pump S (RuntimeConsume.Work Job Row (reduction.ReductionJob ReductionState) Key) Effect Error}
+  {physical : ServiceView S (RuntimeConsume.Work Job Row (reduction.ReductionJob ReductionState) Key) Effect Error}
+  {pending : S → List (queue.Ticketed (RuntimeConsume.Work Job Row (reduction.ReductionJob ReductionState) Key))}
+  {first allocated : S → U64} {rows : S → List Row}
+  {wellFormed failed closed : S → Prop} {invalid : Error}
+  (readout : PumpReadout pump physical pending first allocated rows wellFormed failed closed invalid)
+
+/-- The ordinary closure callback reads installed slots and calls the
+extracted registered-reader progress check. -/
+structure NativeInputs where
+  native : completion.ReaderFrontiers S Error
+  read : S → Input → core.result.Result ReaderFrontier Error
+  frontier : ∀ state input, native.reader_frontier state input ⦃ out => out = read state input ⦄
+  call : ∀ state target,
+    let (join, left, right) := inputLayout (readout.activation.inputs state target)
+    completion.registered_progress native state join left right = .ok (physical.closure.inputs state target)
+  stored : ∀ state input cursor, read state input = .Ok cursor →
+    ∃ entry : TableRead, (registryTables readout.rootDispatch state)[input.source.val]? = some entry ∧
+      cursor.closed = RuntimeSealReadout.bit readout.rootDispatch state input.source ∧ cursor.rows.val = entry.rows.length
+
+theorem NativeInputs.registered (inputs : NativeInputs readout)
+    {state : S} {table : Usize} {join : Bool} {left right : InputProgress}
+    (called : physical.closure.inputs state table = .Ok (join, left, right)) :
+    let layout := inputLayout (readout.activation.inputs state table)
+    RegisteredProgressAt (inputs.read state) layout.1 layout.2.1 layout.2.2 (.Ok (join, left, right)) := by
+  generalize fields : inputLayout (readout.activation.inputs state table) = layout
+  obtain ⟨nativeJoin, first, second⟩ := layout
+  have read := inputs.call state table
+  rw [fields] at read
+  dsimp only at read
+  have exactRead := RuntimeCompletion.registered_progress_spec inputs.native state (inputs.read state)
+    (inputs.frontier state) nativeJoin first second
+  rw [read, called, WP.spec_ok] at exactRead
+  exact exactRead
+
+end NativeInputs
 
 /-- An absent reader does not grant availability of a source relation. -/
 def InputDemand (slotDemand : Usize → Option Demand) (input : Option Input) (demand : Demand) : Prop :=
@@ -26,7 +79,7 @@ structure FrontierReads {Error : Type} (read : Input → core.result.Result Read
     (slotDemand : Usize → Option Demand) (closed : Usize → Bool) (rows : Demand → Assignment → Prop) : Prop where
   closed : ∀ input frontier, read input = .Ok frontier → frontier.closed = closed input.source
   empty : ∀ input frontier demand, read input = .Ok frontier → slotDemand input.source = some demand →
-    frontier.rows.val = 0 → rows demand = (∅ : Set Assignment)
+    frontier.closed = true → frontier.rows.val = 0 → rows demand = (∅ : Set Assignment)
 
 section Snapshots
 
@@ -59,7 +112,7 @@ theorem FrontierReads.empty_input {input : Option Input} {demand : Demand}
       Saved (plan := plan) (M := M) demand (fun _ => rows) := by
   obtain ⟨input, rfl, named⟩ := named
   obtain ⟨frontier, actual, scanned⟩ := ported
-  have empty := fields.empty input frontier demand actual named scanned.2
+  have empty := fields.empty input frontier demand actual named scanned.1 scanned.2
   exact ⟨∅, ⟨fun _ => empty.symm, fun _ => empty⟩,
     saved input.source demand ((fields.closed input frontier actual).symm.trans scanned.1) named⟩
 
@@ -135,6 +188,29 @@ theorem LocalProduction.of_operator {target : Demand} {join : Bool} {leftStatus 
   rw [← active]
   exact RuntimeComponentSettlement.progress_of_operators locals available
 
+/-- The local operator receipt at the installed inputs. Reader progress
+and empty-slot observations come from the native readout. -/
+def OperatorsAt (plan : DecodedPlan) (M : Interp) (rows : Demand → Assignment → Prop)
+    (slots : Usize → Option Demand) (table : Usize) (target : Demand)
+    (layout : Bool × Option Input × Option Input) (work : Nat) (left right : InputProgress) : Prop :=
+  ∃ (snapshot : RuntimeComponent.TableSnapshot) (demand : Usize → Demand),
+    snapshot.inputs table = layout.2 ∧ demand table = target ∧
+    (∀ input ∈ RuntimeComponent.registered snapshot table, slots input.source = some (demand input.source)) ∧
+    (work = 0 → Drained left → Drained right → ∀ op, plan.nodes[(demand table).pc]? = some op →
+      RuntimeComponentSettlement.OperatorAt plan M snapshot demand rows table op) ∧
+    (layout.1 = true → JoinAt plan M slots target layout.2.1 layout.2.2)
+
+theorem OperatorsAt.production {target : Demand} {table : Usize} {join : Bool}
+    {layout : Bool × Option Input × Option Input} {work : Nat} {left right : InputProgress}
+    (operators : OperatorsAt plan M rows slotDemand table target layout work left right)
+    (fields : FrontierReads read slotDemand closed rows)
+    (registered : RegisteredProgressAt read layout.1 layout.2.1 layout.2.2 (.Ok (join, left, right))) :
+    LocalProduction (Error := Error) plan M rows slotDemand closed target work join left right := by
+  have atJoin : join = layout.1 := registered.1
+  subst join
+  obtain ⟨snapshot, demand, installed, named, slots, receipt, joined⟩ := operators
+  exact .of_operator fields registered snapshot demand installed named slots receipt joined
+
 /-- The two drained inputs use their saved families. In the early join
 case, the one empty operand suffices while its sibling can remain open. -/
 theorem LocalProduction.saved_at_ready {target : Demand} {join : Bool} {leftStatus rightStatus : InputProgress} {work : Nat}
@@ -156,83 +232,4 @@ theorem LocalProduction.saved_at_ready {target : Demand} {join : Bool} {leftStat
 
 end Snapshots
 
-/-- The root observer leaves the table to the native local check, and
-that check invokes its seal using the same input read. -/
-def SealInvocation {S Error : Type} (view : ClosureView S Error) (before : S)
-    (table : Usize) (result : core.result.Result Unit Error) (after : S) : Prop :=
-  ∃ observed join left right, view.observeRoot before table (.Ok false) observed ∧
-    view.localProbe observed table = .Ok none ∧ view.inputs observed table = .Ok (join, left, right) ∧
-    Ready (view.pending observed table).val join left right ∧ view.sealTable observed table result after
-
-/-- The actual ordinary local seal case gives the observed slot reads
-without any obligation for the other branches of `check_table`. -/
-theorem SealInvocation.of_local {S Error : Type} {view : ClosureView S Error}
-    {before observed after : S} {table : Usize} {result : core.result.Result Unit Error}
-    {join : Bool} {left right : InputProgress}
-    (unhandled : view.observeRoot before table (.Ok false) observed)
-    (noProbe : view.localProbe observed table = .Ok none)
-    (inputs : view.inputs observed table = .Ok (join, left, right))
-    (ready : Ready (view.pending observed table).val join left right)
-    (sealed : view.sealTable observed table result after) :
-    SealInvocation view before table result after :=
-  ⟨observed, join, left, right, unhandled, noProbe, inputs, ready, sealed⟩
-
-/-- Project the host's retained snapshot at the very input reads that
-caused the successful ordinary closure. -/
-structure SealReadout {S Error : Type} (view : ClosureView S Error) (before : S)
-    (table : Usize) (result : core.result.Result Unit Error) (after : S)
-    (plan : DecodedPlan) (M : Interp) (rows : Demand → Assignment → Prop)
-    (slotDemand : Usize → Option Demand) (closed : S → Usize → Bool) (target : Demand) : Prop where
-  targetAt : slotDemand table = some target
-  producing : ∀ observed join left right, view.observeRoot before table (.Ok false) observed →
-    view.localProbe observed table = .Ok none → view.inputs observed table = .Ok (join, left, right) →
-    view.sealTable observed table result after →
-    LocalProduction (Error := Error) plan M rows slotDemand (closed observed) target
-      (view.pending observed table).val join left right
-
-theorem SealInvocation.saved {S Error : Type} {view : ClosureView S Error}
-    {before after : S} {table : Usize} {result : core.result.Result Unit Error}
-    {plan : DecodedPlan} {M : Interp} {rows : Demand → Assignment → Prop} {target : Demand}
-    {slotDemand : Usize → Option Demand} {closed : S → Usize → Bool}
-    (decision : SealInvocation view before table result after)
-    (receipt : SealReadout view before table result after plan M rows slotDemand closed target)
-    (earlier : ∀ observed, view.observeRoot before table (.Ok false) observed →
-      ClosedSaved plan M slotDemand (closed observed) rows)
-    (sound : Supported plan M (fun _ => rows)) :
-    Saved (plan := plan) (M := M) target (fun _ => rows) := by
-  obtain ⟨observed, join, left, right, unhandled, noProbe, inputs, ready, sealed⟩ := decision
-  exact (receipt.producing observed join left right unhandled noProbe inputs sealed).saved_at_ready
-    ready (earlier observed unhandled) sound
-
 end RwLogVerified.RuntimeOrdinarySeal
-
-namespace RwLogVerified.RuntimeSealTrace
-
-open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect
-open rwlog_agenda
-open RuntimeOrdinarySeal (ClosedSaved SealReadout)
-open RuntimeAdvance (PumpReadout)
-open RuntimeProducer (ServiceView)
-
-/-- Use the observed slot bits of this native ordinary seal, after the
-root observer has declined the table. The target is any physical producer. -/
-theorem OrdinaryAt.saved {S Job ReductionState Key Effect Error : Type}
-    {pump : queue.Pump S (RuntimeConsume.Work Job rwlog_answers.Answer (reduction.ReductionJob ReductionState) Key) Effect Error}
-    {service : ServiceView S (RuntimeConsume.Work Job rwlog_answers.Answer (reduction.ReductionJob ReductionState) Key) Effect Error}
-    {pending : S → List (queue.Ticketed (RuntimeConsume.Work Job rwlog_answers.Answer (reduction.ReductionJob ReductionState) Key))}
-    {first allocated : S → U64} {rows : S → List rwlog_answers.Answer}
-    {wellFormed failed closed : S → Prop} {invalid : Error}
-    {readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid}
-    {before opened after : S} {table : Usize} {plan : DecodedPlan} {M : Interp}
-    {observed : Demand → Assignment → Prop} {slotDemand : Usize → Option Demand} {target : Demand}
-    (ordinary : OrdinaryAt readout before opened after table)
-    (receipt : SealReadout service.closure before table (.Ok ()) after plan M observed slotDemand
-      (RuntimeSealReadout.bit readout.rootDispatch) target)
-    (earlier : ClosedSaved plan M slotDemand (RuntimeSealReadout.bit readout.rootDispatch opened) observed)
-    (sound : Supported plan M (fun _ => observed)) :
-    Saved (plan := plan) (M := M) target (fun _ => observed) := by
-  obtain ⟨join, left, right, inputs, ready⟩ := ordinary.ready
-  exact (receipt.producing opened join left right ordinary.observed ordinary.noProbe inputs ordinary.sealed).saved_at_ready
-    ready earlier sound
-
-end RwLogVerified.RuntimeSealTrace

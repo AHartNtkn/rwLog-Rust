@@ -354,9 +354,15 @@ def CopiedAt {S : Type} (view : Effects S) (state : S) (root source index limit 
       else phase = .Drain ∧ next = published
   else phase = .Drain ∧ next = state
 
-theorem copy_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+/-- A copy credit only publishes the selected row and schedules its
+optional continuation. These are its only mutating callbacks. -/
+structure CopyFrames {S Error : Type} (host : RootCompletion S Error) (frame : S → S → Prop) : Prop where
+  publish : ∀ state root source index, host.publish_from state root source index ⦃ out => frame state out.2 ⦄
+  copy : ∀ state root, host.schedule_copy state root ⦃ out => frame state out.2 ⦄
+
+theorem copy_root_callbacks_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
-    (frames : Frames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S)
+    (frames : CopyFrames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S)
     (root : Usize) (phase : RootPhase) (invalid : Error) :
     completion.copy_root host state root phase invalid ⦃ out =>
       (match phase with
@@ -403,6 +409,16 @@ theorem copy_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
       apply (WP.spec_ok _).mpr
       simp only [OnSuccess, CopiedAt, atRow, mt hasMore.mpr more, ↓reduceIte]
       exact ⟨⟨published, publishedRow, by simp⟩, publishedFrame⟩
+
+theorem copy_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S)
+    (root : Usize) (phase : RootPhase) (invalid : Error) :
+    completion.copy_root host state root phase invalid ⦃ out =>
+      (match phase with
+      | .Copy source index limit => OnSuccess out.1 fun phase => CopiedAt view state root source index limit phase out.2
+      | _ => out.1 = .Err invalid) ∧ frame state out.2 ⦄ :=
+  copy_root_callbacks_spec host view laws ⟨frames.publish, frames.copy⟩ refl trans state root phase invalid
 
 theorem copy_root_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) (state : S)

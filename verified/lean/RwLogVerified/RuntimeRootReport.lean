@@ -4,7 +4,7 @@ import RwLogVerified.RuntimeOrdinarySeal
 import RwLogVerified.RuntimeSealedBuffers
 import RwLogVerified.GraphReferenceClosure
 import RwLogVerified.RuntimeComponentSettlement
-import RwLogVerified.RuntimeComponentSealTrace
+import RwLogVerified.RuntimeSealDispatch
 
 /-! The public report uses the root table selected by the live query
 and follows its native scheduler trace. -/
@@ -36,7 +36,7 @@ variable {service : rwlog_agenda.advance.Service S Status}
 /-- The seal site belongs to the successful credit that changed the
 selected bit. Readouts can use both its local and report snapshots. -/
 structure SealCredit (before after : S) (slot : Usize)
-    (site : RuntimeComponentSealTrace.Site S) : Prop where
+    (site : RuntimeSealDispatch.Site S) : Prop where
   step : RuntimeAdvance.NativeStep pump physical invalid
     (fun state => failed state ∨ closed state) pending rows before after
   openBefore : RuntimeSealReadout.bit readout.rootDispatch before slot = false
@@ -44,17 +44,7 @@ structure SealCredit (before after : S) (slot : Usize)
   serviceAt : ∃ work running event,
     pump.offer before = .ok (.Ready work, running) ∧
     RuntimeProducer.ServiceStep physical running work invalid (.Ok event) after ∧
-    ((∃ checked, site = .checked checked ∧ RuntimeSealTrace.Origin readout slot running after work (some checked)) ∨
-      (RuntimeSealTrace.Origin readout slot running after work none ∧ RuntimeComponentSealTrace.Origin readout slot site))
-
-/-- A closed input observed by a sealing callback has the same retained
-buffer at the preceding boundary. -/
-def ClosedInputsFrom (before reader : S) : Prop :=
-  ∀ (slot : Usize) (entry : TableRead),
-    (registryTables readout.rootDispatch reader)[slot.val]? = some entry →
-    RuntimeSealReadout.bit readout.rootDispatch reader slot = true →
-    (registryTables readout.rootDispatch before)[slot.val]? = some entry ∧
-    RuntimeSealReadout.bit readout.rootDispatch before slot = true
+    RuntimeSealDispatch.Located readout before after slot site
 
 /-- The native seal paths expose local operator and source history
 evidence. Previously closed input coverage is carried by the trace. -/
@@ -62,12 +52,13 @@ structure TableSettlement (P : Program) (query : Rel) (plan : S → DecodedPlan)
     (arena : S → Slice Node) (names : Nat → Sym) (identify : Usize → GTerm) : Prop where
   writes : RuntimeSealTrace.PumpWrites readout
   componentWrites : RuntimeComponentSealTrace.Physical readout
+  componentTables : RuntimeComponentPrefix.RegistryWrites readout
   leafWrites : RuntimeSealedBuffers.LeafWrites readout
+  observerTables : RuntimeSealPrefix.ObserverTables readout
+  nestedWrites : RuntimeNestedSeal.Writes readout
+  nativeInputs : Nonempty (RuntimeOrdinarySeal.NativeInputs readout)
   latchBits : ∀ before error effect after, pump.fail before error = .ok (effect, after) →
     RuntimeSealReadout.bit readout.rootDispatch after = RuntimeSealReadout.bit readout.rootDispatch before
-  references : ∀ state, wellFormed state →
-    GraphLowering.Postorder (readout.rootDispatch.tape state).val ∧
-    GraphLowering.CallTargetsAt (readout.rootDispatch.tape state).val
   address : ∀ state, wellFormed state → ∀ (slot : Usize) entry,
     (registryTables readout.rootDispatch state)[slot.val]? = some entry →
     (demandOf identify entry).pc < (plan state).nodes.size
@@ -79,15 +70,16 @@ structure TableSettlement (P : Program) (query : Rel) (plan : S → DecodedPlan)
     RuntimeConsume.rowWork physical state slot = 0
   copyClosed : ∀ state slot entry, (registryTables readout.rootDispatch state)[slot.val]? = some entry →
     readout.rootDispatch.view.closed state slot = RuntimeSealReadout.bit readout.rootDispatch state slot
-  ordinary : ∀ start before opened settled final slot entry,
+  ordinary : ∀ start before opened settled final slot entry join left right,
     wellFormed final → (registryTables readout.rootDispatch final)[slot.val]? = some entry →
     SealCredit readout start final slot (.checked (.ordinary before opened settled)) →
     RuntimeSealTrace.OrdinaryAt readout before opened settled slot →
-    ClosedInputsFrom readout start opened ∧
-    RuntimeOrdinarySeal.SealReadout physical.closure before slot (.Ok ()) settled (plan final) P.sorts.interp
+    physical.closure.inputs opened slot = .Ok (join, left, right) →
+    RuntimeOrdinarySeal.OperatorsAt (plan final) P.sorts.interp
       (Observes P.sorts.interp names identify (arena final) (registryTables readout.rootDispatch final))
-      (slotDemand identify (registryTables readout.rootDispatch final))
-      (RuntimeSealReadout.bit readout.rootDispatch) (demandOf identify entry)
+      (slotDemand identify (registryTables readout.rootDispatch final)) slot (demandOf identify entry)
+      (RuntimeOrdinarySeal.inputLayout (readout.activation.inputs opened slot))
+      (physical.closure.pending opened slot).val left right
   copy : ∀ start before observed final slot reply,
     wellFormed final →
     SealCredit readout start final slot (.checked (.drain before observed)) →
@@ -106,7 +98,6 @@ structure TableSettlement (P : Program) (query : Rel) (plan : S → DecodedPlan)
     readout.component.requestView.released stamped slot released →
     physical.closure.sealTable released slot result sealed →
     RuntimeSealReadout.NativeSealAt readout.rootDispatch released slot sealed →
-    ClosedInputsFrom readout start released ∧
     Nonempty (RuntimeComponentSettlement.AtReleasedSeal readout.rootDispatch readout.component.graph stamped released final
       next slot (plan final) P.sorts.interp identify
       (Observes P.sorts.interp names identify (arena final) (registryTables readout.rootDispatch final)))
@@ -124,6 +115,8 @@ theorem TableSettlement.saved {P : Program} {query : Rel} {plan : S → DecodedP
     (grows : RwLogAnswers.PrefixAt (arena before) (arena after))
     (captured : ∀ (slot : Usize) (entry : TableRead), (registryTables readout.rootDispatch before)[slot.val]? = some entry →
       ∀ row ∈ entry.rows, Captured (arena before) names row)
+    (unique : ∀ (slot : Usize) entry, (registryTables readout.rootDispatch after)[slot.val]? = some entry →
+      Owns identify (registryTables readout.rootDispatch after) slot.val (demandOf identify entry))
     (prior : SavedSlots (plan after) P.sorts.interp names identify (arena before) (registryTables readout.rootDispatch before)
       (RuntimeSealReadout.bit readout.rootDispatch before))
     (sound : Supported (plan after) P.sorts.interp
@@ -139,11 +132,11 @@ theorem TableSettlement.saved {P : Program} {query : Rel} {plan : S → DecodedP
       (tables after)[inputSlot.val]? = (tables before)[inputSlot.val]? :=
     (RuntimeSealedBuffers.step readout publicationWrites settlement.writes settlement.componentWrites
       settlement.leafWrites settlement.latchBits initial step inputSlot sealed).2
-  have carried {reader : S} (frame : ClosedInputsFrom readout before reader)
+  have carried {reader : S} (frame : RuntimeSealPrefix.Prefix readout before reader)
       (slot : Usize) (entry : TableRead) (read : (tables reader)[slot.val]? = some entry)
       (sealed : RuntimeSealReadout.bit readout.rootDispatch reader slot = true) :
       Saved (plan := plan after) (M := P.sorts.interp) (demandOf identify entry) (fun _ => observed) := by
-    obtain ⟨old, priorSeal⟩ := frame slot entry read sealed
+    obtain ⟨old, priorSeal⟩ := frame.reads readout slot read sealed
     have finalRead := (kept slot priorSeal).trans old
     exact ⟨0, fun depth σ allowed => ⟨slot.val, entry, finalRead, rfl,
       prior.carry old priorSeal grows (captured slot entry old) allowed⟩⟩
@@ -153,13 +146,15 @@ theorem TableSettlement.saved {P : Program} {query : Rel} {plan : S → DecodedP
     simpa only [registryTables, List.getElem?_map] using stored
   obtain ⟨nativeEntry, nativeRead, entryIs⟩ := Option.map_eq_some_iff.mp storedNative
   obtain ⟨head, running, event, _, offered, ready, ran, _⟩ := readout.successful initial step noFault
-  obtain ⟨site, origin⟩ :=
-    RuntimeSealTrace.of_service readout settlement.writes slot ready offered ran openBit closedBit
-  have settleChecked {site : RuntimeSealTrace.CheckSite S}
-      (credit : SealCredit readout before after slot (.checked site))
-      (checked : RuntimeSealTrace.CheckedSeal readout slot site) :
-      Saved (plan := plan after) (M := P.sorts.interp) (demandOf identify entry) (fun _ => observed) := by
-    cases checked with
+  obtain ⟨site, location⟩ :=
+    RuntimeSealDispatch.of_service readout publicationWrites settlement.writes settlement.leafWrites
+      settlement.observerTables settlement.nestedWrites settlement.componentWrites settlement.componentTables
+      ready offered ran openBit closedBit
+  have credit : SealCredit readout before after slot site :=
+    ⟨step, openBit, closedBit, head.work, running, event, offered, ran, location⟩
+  cases location with
+  | checked earlier located _ =>
+    cases located with
     | drain _ drain =>
       obtain ⟨selected, receipt, boundary⟩ := settlement.copy before _ _ after slot _ final.1 credit drain
       obtain ⟨rootEntry, rootRead, unrestricted⟩ := (queryReadout.registered after final.1).selected selected
@@ -173,41 +168,43 @@ theorem TableSettlement.saved {P : Program} {query : Rel} {plan : S → DecodedP
         intro slot entry read sealed depth σ admitted
         exact prior slot entry read ((settlement.copyClosed before slot entry read).symm ▸ sealed) depth σ admitted
       exact target.symm ▸ receipt.saved compiled debt boundary copyPrior
-    | ordinary ordinary =>
-      obtain ⟨frame, receipt⟩ := settlement.ordinary before _ _ _ after slot entry final.1 stored credit ordinary
-      apply ordinary.saved receipt _ sound
-      intro slot demand closedInput named
+    | @ordinary opened settled ordinary reader =>
+      have frame := earlier.trans readout reader
+      obtain ⟨native⟩ := settlement.nativeInputs
+      obtain ⟨join, left, right, called, readyToSeal⟩ := ordinary.ready
+      have operators := settlement.ordinary before _ opened _ after slot entry join left right
+        final.1 stored credit ordinary called
+      have registered := native.registered readout called
+      have fields : RuntimeOrdinarySeal.FrontierReads (native.read opened)
+          (slotDemand identify (tables after)) (RuntimeSealReadout.bit readout.rootDispatch opened) observed := by
+        refine ⟨fun _ _ read => (native.stored opened _ _ read).choose_spec.2.1, ?_⟩
+        intro input frontier demand read named sealed empty
+        obtain ⟨current, currentAt, bitAt, rowsAt⟩ := native.stored opened input frontier read
+        obtain ⟨priorAt, priorBit⟩ := frame.reads readout input.source currentAt (bitAt.symm.trans sealed)
+        have finalAt := (kept input.source priorBit).trans priorAt
+        have demandAt : demandOf identify current = demand := by
+          change ((tables after)[input.source.val]?).map (demandOf identify) = some demand at named
+          rw [finalAt] at named
+          exact Option.some.inj named
+        have vacant := List.length_eq_zero_iff.mp (rowsAt.symm.trans empty)
+        subst demand
+        ext σ
+        change Observes P.sorts.interp names identify (arena after) (tables after) (demandOf identify current) σ ↔
+          σ ∈ (∅ : Set Assignment)
+        rw [← observe_selected finalAt (unique input.source current finalAt) σ]
+        simp [ObservesRows, vacant]
+      apply (operators.production fields registered).saved_at_ready readyToSeal _ sound
+      intro inputSlot demand closedInput named
       obtain ⟨input, read⟩ := RuntimeSealedBuffers.registered_of_sealed readout closedInput
-      obtain ⟨old, priorSeal⟩ := frame slot input read closedInput
-      have frameRead := (kept slot priorSeal).trans old
+      obtain ⟨old, priorSeal⟩ := frame.reads readout inputSlot read closedInput
+      have frameRead := (kept inputSlot priorSeal).trans old
       have same : demandOf identify input = demand := by
-        change ((tables after)[slot.val]?).map (demandOf identify) = some demand at named
+        change ((tables after)[inputSlot.val]?).map (demandOf identify) = some demand at named
         rw [frameRead] at named
         exact Option.some.inj named
-      exact same ▸ carried frame slot input read closedInput
-  cases site with
-  | some site =>
-    have checked : RuntimeSealTrace.CheckedSeal readout slot site := by
-      cases origin with
-      | retired _ _ _ checked | direct _ _ checked | consume _ _ checked | closeReaders _ _ checked => exact checked
-    exact settleChecked ⟨step, openBit, closedBit, head.work, running, event, offered, ran, .inl ⟨site, rfl, origin⟩⟩ checked
-  | none =>
-    obtain ⟨sent, native, call, openRoot, closedRoot⟩ :
-        ∃ sent native,
-          rwlog_agenda.completion.service_component_ticket readout.component.graph readout.closing
-            readout.component.requests readout.component.native readout.component.conversion running invalid =
-              .ok (native, sent) ∧
-          RuntimeSealReadout.bit readout.rootDispatch running slot = false ∧ RuntimeSealReadout.bit readout.rootDispatch sent slot = true := by
-      cases origin with
-      | componentVisit _ _ call openRoot closedRoot => exact ⟨_, _, call, openRoot, closedRoot⟩
-    obtain ⟨site, cause⟩ := RuntimeComponentSealTrace.of_native readout settlement.componentWrites
-      settlement.writes.closureWrites slot ready call openRoot closedRoot
-    have credit : SealCredit readout before after slot site :=
-      ⟨step, openBit, closedBit, head.work, running, event, offered, ran, .inr ⟨origin, cause⟩⟩
-    cases cause with
-    | retry _ _ _ checked => exact settleChecked credit checked
-    | @sealed _ _ releasedAt _ _ _ _ visited released sealed exactSeal =>
-      obtain ⟨frame, ⟨receipt⟩⟩ := settlement.component before _ _ _ _ after slot _ _ _ final.1
+      exact same ▸ carried frame inputSlot input read closedInput
+  | @component _ _ releasedAt _ _ _ _ frame visited released sealed exactSeal _ =>
+      obtain ⟨receipt⟩ := settlement.component before _ _ _ _ after slot _ _ _ final.1
         credit visited released sealed exactSeal
       rw [← entryIs]
       apply receipt.saved nativeRead _ sound
@@ -284,6 +281,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     (initialReaders : RuntimeForwardRegistry.SupportedRoutes readout.rootDispatch (plan state) P.sorts.interp identify state)
     (initialCursor : RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms state ∨
       RuntimeLayerCursor.Fresh readout.rootDispatch P query instruction roots compilerTerms state)
+    (initialTape : RuntimeLayerCursor.TapeAt readout.rootDispatch state)
     (initialPairs : RuntimePairRegistry.Supported readout (plan state) P.sorts.interp identify state)
     (initialResume : QueuedResumesSupported (plan state) P.sorts.interp
       (registryTables readout.rootDispatch state) (pending state))
@@ -300,6 +298,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       RuntimeForwardRegistry.SupportedRoutes readout.rootDispatch (plan final) P.sorts.interp identify final ∧
       GraphLowering.DecodesTape (plan final) probeCompiler.term probeCompiler.tape ∧
       RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms final ∧
+      RuntimeLayerCursor.TapeAt readout.rootDispatch final ∧
       RuntimePairRegistry.Supported readout (plan final) P.sorts.interp identify final ∧
       QueuedResumesSupported (plan final) P.sorts.interp (registryTables readout.rootDispatch final) (pending final) ∧
       QueuedKernelSources readout (plan final) P.sorts.interp (arena final) names identify (registryTables readout.rootDispatch final) final ∧
@@ -398,6 +397,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         (Observes P.sorts.interp names identify (arena prior) (tables prior)))
       (readers : RuntimeForwardRegistry.SupportedRoutes readout.rootDispatch (plan prior) P.sorts.interp identify prior)
       (cursor : RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms prior)
+      (tape : RuntimeLayerCursor.TapeAt readout.rootDispatch prior)
       (pairs : RuntimePairRegistry.Supported readout (plan prior) P.sorts.interp identify prior)
       (resuming : QueuedResumesSupported (plan prior) P.sorts.interp (tables prior) (pending prior))
       (kernels : QueuedKernelSources readout (plan prior) P.sorts.interp (arena prior) names identify (tables prior) prior)
@@ -408,6 +408,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         (Observes P.sorts.interp names identify (arena later) (tables later)) ∧
       RuntimeForwardRegistry.SupportedRoutes readout.rootDispatch (plan later) P.sorts.interp identify later ∧
       RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms later ∧
+      RuntimeLayerCursor.TapeAt readout.rootDispatch later ∧
       RuntimePairRegistry.Supported readout (plan later) P.sorts.interp identify later ∧
       QueuedResumesSupported (plan later) P.sorts.interp (tables later) (pending later) ∧
       QueuedKernelSources readout (plan later) P.sorts.interp (arena later) names identify (tables later) later ∧
@@ -415,12 +416,14 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       QueuedPublicationsSupported (plan later) P.sorts.interp (arena later) names identify
         (tables later) (pending later) ∧ (¬ failed later → savedSlots later) := by
     induction path with
-    | zero => exact ⟨supported, readers, cursor, pairs, resuming, kernels, reductions, queued, saved⟩
+    | zero => exact ⟨supported, readers, cursor, tape, pairs, resuming, kernels, reductions, queued, saved⟩
     | @snoc _ _ before after earlier pulse previous =>
-      obtain ⟨priorSound, priorReaders, priorCursor, priorPairs, priorResume, priorKernels, priorReductions, priorQueue, priorSaved⟩ :=
-        previous pulse.1 saved compiled probeReads supported readers cursor pairs resuming kernels reductions queued
+      obtain ⟨priorSound, priorReaders, priorCursor, priorTape, priorPairs, priorResume, priorKernels, priorReductions,
+        priorQueue, priorSaved⟩ :=
+        previous pulse.1 saved compiled probeReads supported readers cursor tape pairs resuming kernels reductions queued
       have compiledBefore := sourceAfterRun earlier compiled
-      have cursorAfter := priorCursor.through readout.rootDispatch (cursorWrites.trace readout tapeWrites pulse.2)
+      obtain ⟨cursorAfter, tapeAfter⟩ := priorCursor.through_tape readout.rootDispatch priorTape
+        (cursorWrites.trace readout tapeWrites pulse.2)
       have arenaGrew := grows before after pulse.2
       have tapeGrew := extendsTape pulse
       have activationAt (running : State) (target : Usize) (resolved : Option Usize)
@@ -485,7 +488,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
           simp [named, rootAddress before pulse.1.1]
         have rootPc : instruction.val = (plan before).root := by rw [decoded]; rfl
         have described := (RuntimeLayerCursor.Step.stable (root := readout.rootDispatch)
-          cursorFrame (tapeFrame.symm ▸ List.prefix_rfl)).preserves readout.rootDispatch priorCursor
+          cursorFrame tapeFrame).preserves readout.rootDispatch priorCursor
         have reads : GraphLowering.DecodesTape (plan before) compilerTerms (readout.rootDispatch.tape running).val := by
           intro pc code codeAt
           rw [tapeFrame] at codeAt
@@ -509,7 +512,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
             exact priorName ▸ sound σ ((meaning_stable arenaGrew rowAt σ).mpr meaningAt)
         obtain ⟨depth, keyHolds, derivation⟩ := fromSource
         exact ⟨depth, keyHolds, DecodedPlan.DerivesWithin.extend _ derivation tapeGrew⟩
-      refine ⟨currentSupport, readersAfter, cursorAfter, pairsAfter, resumes,
+      refine ⟨currentSupport, readersAfter, cursorAfter, tapeAfter, pairsAfter, resumes,
           sources.kernel_step publicationWrites pulse.1 pulse.2 priorKernels priorResume priorSound
             (captured before pulse.1.1) pairPhysical pairWrites priorPairs
             (fun _ _ _ _ _ offered readerAt =>
@@ -544,10 +547,9 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
             (fun target => publicationWrites.preservesDemand pulse.2 target.val)
       · intro noFault
         have known := priorSaved (fun failedBefore => pulse.2.1 (.inl failedBefore))
-        obtain ⟨ordered, calls⟩ := settlement.references before pulse.1.1
         have references : (plan before).ReferencesClosed := by
           rw [decoded before]
-          exact GraphLowering.decodePlan_referencesClosed instruction roots (terms before) P.sorts ordered calls
+          exact GraphLowering.decodePlan_referencesClosed instruction roots (terms before) P.sorts priorTape.ordered priorTape.calls
         have inLaterPlan := known.restrict_plan (later := plan after) (fun slot entry stored _ _ _ allowed =>
           ⟨allowed.1, allowed.2.restrict tapeGrew references
             (settlement.address before pulse.1.1 slot entry stored)⟩)
@@ -557,12 +559,14 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         intro slot entry stored wasOpen nowClosed depth σ allowed
         obtain ⟨_, exactAt⟩ := settlement.saved readout observations publicationWrites pulse.1 boundary pulse.2 noFault
           (sourceAfterRun (.snoc earlier pulse) compiled) (rootPc after boundary.1) arenaGrew
-          (fun slot => captured before pulse.1.1 slot.val) inLaterPlan (fun _ => currentSupport) stored wasOpen nowClosed
+          (fun slot => captured before pulse.1.1 slot.val) (unique after boundary.1)
+          inLaterPlan (fun _ => currentSupport) stored wasOpen nowClosed
         exact (observe_selected stored (unique after boundary.1 slot entry stored) σ).mpr (exactAt depth σ allowed)
   have initialDescribed := initialCursor.elim id (RuntimeLayerCursor.Fresh.described readout.rootDispatch)
-  obtain ⟨finalSupport, finalReaders, finalCursor, finalPairs, finalResume, finalKernels, finalReductions, finalQueued, finalSlots⟩ :=
+  obtain ⟨finalSupport, finalReaders, finalCursor, finalTape, finalPairs, finalResume, finalKernels, finalReductions,
+    finalQueued, finalSlots⟩ :=
     after_run run healthy initialSaved initialCompiled initialProbeReads initialSupport initialReaders initialDescribed
-      initialPairs initialResume initialKernels initialReductions initialQueued
+      initialTape initialPairs initialResume initialKernels initialReductions initialQueued
   have finalSource := sourceAfterRun run initialCompiled
   have sound : Supported (plan final) (plan final).sorts.interp
       (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
@@ -590,6 +594,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     RuntimeForwardRegistry.SupportedRoutes readout.rootDispatch (plan final) P.sorts.interp identify final ∧
     GraphLowering.DecodesTape (plan final) probeCompiler.term probeCompiler.tape ∧
     RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms final ∧
+    RuntimeLayerCursor.TapeAt readout.rootDispatch final ∧
     RuntimePairRegistry.Supported readout (plan final) P.sorts.interp identify final ∧
     QueuedResumesSupported (plan final) P.sorts.interp (tables final) (pending final) ∧
     QueuedKernelSources readout (plan final) P.sorts.interp (arena final) names identify (tables final) final ∧
@@ -603,7 +608,8 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
   rw [emitted]
   refine ⟨healthy, finalSource, finalSupport, finalReaders, probesAfterRun run initialProbeReads,
-    finalCursor, finalPairs, finalResume, finalKernels, finalReductions, finalQueued, finalSlots, finalSaved, append, ?_, ?_, ?_⟩
+    finalCursor, finalTape, finalPairs, finalResume, finalKernels, finalReductions, finalQueued, finalSlots, finalSaved,
+    append, ?_, ?_, ?_⟩
   · apply Set.ext
     intro pair
     rw [append]

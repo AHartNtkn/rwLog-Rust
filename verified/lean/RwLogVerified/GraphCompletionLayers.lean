@@ -91,16 +91,16 @@ private def Lifted (term : Usize → Pat) (M : Interp) (left right : Nat) (befor
 private theorem lift_variant_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pat)
     (M : Interp) (ports : cut_scope.Ports) (left right : Nat) (body : Usize)
     (decoded : PortTerms term ports left right) (room : nodes.val.length + 5 ≤ Usize.max)
-    (empty : At term M nodes.val open_calls.EMPTY (fun _ => False)) :
+    (empty : At term M nodes.val open_calls.EMPTY (fun _ => False)) (inside : body.val < nodes.val.length) :
     open_calls.lift_variant nodes ports body ⦃ (linked, after) =>
       nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧
-        Lifted term M left right nodes.val after.val body linked ⦄ := by
+        Lifted term M left right nodes.val after.val body linked ∧ ReferenceGrowth nodes.val after.val ⦄ := by
   unfold open_calls.lift_variant
   split
   · rename_i absent
     subst body
     rw [WP.spec_ok]
-    refine ⟨List.prefix_refl _, by omega, ?_⟩
+    refine ⟨List.prefix_refl _, by omega, ?_, .refl _⟩
     intro meaning known
     refine ⟨empty.finite, ?_⟩
     intro plan reads depth σ
@@ -110,25 +110,27 @@ private theorem lift_variant_spec (nodes : alloc.vec.Vec Instruction) (term : Us
   · unfold cut_scope.Ports.link
     step with link_spec nodes ports.inner_left ports.outer_left ports.inner_right ports.outer_right body room
       as ⟨linked, after, receipt⟩
-    exact ⟨receipt.keeps, receipt.size.le, fun meaning bodyAt => receipt.meaning term M left right meaning decoded bodyAt⟩
+    exact ⟨receipt.keeps, receipt.size.le,
+      fun meaning bodyAt => receipt.meaning term M left right meaning decoded bodyAt, receipt.references inside⟩
 
 private theorem lift_or_share_spec {before : List Instruction} (nodes : alloc.vec.Vec Instruction)
     (term : Usize → Pat) (M : Interp) (ports : cut_scope.Ports) (left right : Nat) (same other reused : Usize)
     (decoded : PortTerms term ports left right) (room : nodes.val.length + 5 ≤ Usize.max)
     (kept : before <+: nodes.val) (empty : At term M before open_calls.EMPTY (fun _ => False))
+    (inside : other.val < before.length)
     (previous : Lifted term M left right before nodes.val same reused) :
     (if other = same then ok (nodes, reused) else do
       let (linked, after) ← open_calls.lift_variant nodes ports other
       ok (after, linked)) ⦃ (after, linked) =>
         nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧
-          Lifted term M left right before after.val other linked ⦄ := by
+          Lifted term M left right before after.val other linked ∧ ReferenceGrowth nodes.val after.val ⦄ := by
   split
   · rename_i equal
     subst other
-    exact (WP.spec_ok _).mpr ⟨List.prefix_refl _, by omega, previous⟩
+    exact (WP.spec_ok _).mpr ⟨List.prefix_refl _, by omega, previous, .refl _⟩
   · step with lift_variant_spec nodes term M ports left right other decoded room (empty.extend kept)
-      as ⟨linked, after, grew, size, lifted⟩
-    exact ⟨grew, size, fun meaning input => lifted meaning (input.extend kept)⟩
+      (inside.trans_le kept.length_le) as ⟨linked, after, grew, size, lifted, references⟩
+    exact ⟨grew, size, fun meaning input => lifted meaning (input.extend kept), references⟩
 
 private theorem through_ports_holds (M : Interp) (env : Name → PRel) (left right : Nat) (g : Graph) (σ : Assignment) :
     throughPorts left right (g.holds M env) σ ↔ (callScope left right g).holds M env σ := by
@@ -149,12 +151,13 @@ theorem lift_split_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pa
     (known : SplitAt term M nodes.val g previous) :
     open_calls.lift_split nodes ports previous ⦃ (split, after) =>
       nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 15 ∧
-        SplitAt term M after.val (callScope left right g) split ⦄ := by
+        SplitAt term M after.val (callScope left right g) split ∧ ReferenceGrowth nodes.val after.val ⦄ := by
   unfold open_calls.lift_split
-  step with lift_variant_spec nodes term M ports left right previous.all decoded (by omega) empty
-    as ⟨all, first, prefixOne, sizeOne, allLifted⟩
+  step with lift_variant_spec nodes term M ports left right previous.all decoded (by omega) empty known.all.finite.in_bounds
+    as ⟨all, first, prefixOne, sizeOne, allLifted, firstRefs⟩
   step with lift_or_share_spec first term M ports left right previous.all previous.without_calls all decoded
-    (by omega) prefixOne empty allLifted as ⟨second, clean, prefixTwo, sizeTwo, cleanLifted⟩
+    (by omega) prefixOne empty known.withoutCalls.finite.in_bounds allLifted
+    as ⟨second, clean, prefixTwo, sizeTwo, cleanLifted, secondRefs⟩
   have preserved := prefixOne.trans prefixTwo
   have close {after : List Instruction} {openPart : Usize} (keep : second.val <+: after)
       (marked : At term M after openPart (throughPorts left right (Possible M g))) :
@@ -167,10 +170,12 @@ theorem lift_split_spec (nodes : alloc.vec.Vec Instruction) (term : Usize → Pa
   split
   · rename_i equal
     have marked := allLifted (Possible M g) (by simpa only [equal] using known.withCall)
-    exact (WP.spec_ok _).mpr ⟨preserved, by omega, close (List.prefix_refl _) (marked.extend prefixTwo)⟩
+    exact (WP.spec_ok _).mpr ⟨preserved, by omega, close (List.prefix_refl _) (marked.extend prefixTwo), firstRefs.trans secondRefs⟩
   · step with lift_variant_spec second term M ports left right previous.with_call decoded (by omega)
-      (empty.extend preserved) as ⟨openPart, after, prefixThree, sizeThree, marked⟩
-    exact ⟨preserved.trans prefixThree, by omega, close prefixThree (marked _ (known.withCall.extend preserved))⟩
+      (empty.extend preserved) (known.withCall.finite.in_bounds.trans_le preserved.length_le)
+      as ⟨openPart, after, prefixThree, sizeThree, marked, lastRefs⟩
+    exact ⟨preserved.trans prefixThree, by omega, close prefixThree (marked _ (known.withCall.extend preserved)),
+      firstRefs.trans (secondRefs.trans lastRefs)⟩
 
 private theorem cut_structural_spec (nodes : alloc.vec.Vec Instruction) (current : Slice open_calls.Split)
     (term : Usize → Pat) (M : Interp) (index hole : Usize) (code : Instruction) (g : Graph)
@@ -178,7 +183,8 @@ private theorem cut_structural_spec (nodes : alloc.vec.Vec Instruction) (current
     (empty : At term M nodes.val open_calls.EMPTY (fun _ => False))
     (unrestricted : At term M nodes.val hole (fun _ => True)) (room : nodes.val.length + 5 ≤ Usize.max) :
     open_calls.cut_structural nodes current index code hole ⦃ ((split, _joins), after) =>
-      nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧ SplitAt term M after.val g split ⦄ := by
+      nodes.val <+: after.val ∧ after.val.length ≤ nodes.val.length + 5 ∧ SplitAt term M after.val g split ∧
+        ReferenceGrowth nodes.val after.val ⦄ := by
   let builder : Builder := ⟨nodes.len, ⟨alloc.vec.Vec.new _, alloc.vec.Vec.new _, alloc.vec.Vec.new _⟩⟩
   have beforeTape : tape nodes.val builder = nodes.val := by simp [tape, builder, alloc.vec.Vec.new]
   have base : builder.base.val = nodes.val.length := by simp [builder]
@@ -200,9 +206,12 @@ private theorem cut_structural_spec (nodes : alloc.vec.Vec Instruction) (current
       (l := result.cut.instructions.deref.val) (fun _ _ => rfl) as ⟨copied, exactCopy, _⟩
     simp [tape, exactCopy, alloc.vec.Vec.deref]
   step with append as ⟨after, written⟩
-  refine ⟨⟨result.cut.instructions.val, written.symm⟩, ?_, written.symm ▸ meanings⟩
-  rw [written, tape, List.length_append]
-  omega
+  refine ⟨⟨result.cut.instructions.val, written.symm⟩, ?_, written.symm ▸ meanings, ?_⟩
+  · rw [written, tape, List.length_append]
+    omega
+  · have preserved : ReferenceGrowth (tape nodes.val builder) (tape nodes.val result) := grown.references nodes.val base
+    rw [beforeTape] at preserved
+    simpa only [written] using preserved
 
 private def targetAt (code : Instruction) (initial : Bool) : Option Usize :=
   if initial then none else match code with
@@ -233,7 +242,7 @@ theorem cut_instruction_spec (state : open_calls.CompletionLayers) (nodes : allo
     (unrestricted : At term M nodes.val hole (fun _ => True)) :
     open_calls.CompletionLayers.cut_instruction state nodes ports index code hole ⦃ (result, after) =>
       ∃ split joins, result = some (split, joins) ∧ nodes.val <+: after.val ∧
-        after.val.length ≤ nodes.val.length + 15 ∧ SplitAt term M after.val g split ⦄ := by
+        after.val.length ≤ nodes.val.length + 15 ∧ SplitAt term M after.val g split ∧ ReferenceGrowth nodes.val after.val ⦄ := by
   obtain ⟨reused, structural, call⟩ := planned
   unfold open_calls.CompletionLayers.cut_instruction
   step with alloc.vec.Vec.index_usize_spec state.source_has_call index flags as ⟨flag, flagRead⟩
@@ -247,9 +256,9 @@ theorem cut_instruction_spec (state : open_calls.CompletionLayers) (nodes : allo
       have operands := structural targetRead.symm
       step with cut_structural_spec nodes state.current.deref term M index hole code g
         (by simpa [alloc.vec.Vec.deref] using operands) empty unrestricted (by omega)
-        as ⟨part, after, kept, size, meaning⟩
+        as ⟨part, after, kept, size, meaning, references⟩
       obtain ⟨split, joins⟩ := part
-      exact ⟨split, joins, rfl, kept, by omega, meaning⟩
+      exact ⟨split, joins, rfl, kept, by omega, meaning, references⟩
     | some target =>
       obtain ⟨boundary, callee, previous, left, right, portRead, oldRead, names, rfl, meaning⟩ := call target targetRead.symm
       have ⟨portInside, readPort⟩ := List.getElem?_eq_some_iff.mp portRead
@@ -260,13 +269,13 @@ theorem cut_instruction_spec (state : open_calls.CompletionLayers) (nodes : allo
       step with alloc.vec.Vec.index_usize_spec state.previous target oldInside as ⟨loadedSplit, atTarget⟩
       rw [atTarget.trans readOld]
       step with lift_split_spec nodes term M boundary left right previous callee names room empty meaning
-        as ⟨split, after, kept, size, related⟩
-      exact ⟨split, _, rfl, kept, size, related⟩
+        as ⟨split, after, kept, size, related, references⟩
+      exact ⟨split, _, rfl, kept, size, related, references⟩
   · rename_i callFree
     have isFalse : flag = false := by cases flag <;> simp_all
     have stored : state.source_has_call.val[index.val]? = some false :=
       List.getElem?_eq_some_iff.mpr ⟨flags, flagRead.symm.trans isFalse⟩
-    exact (WP.spec_ok _).mpr ⟨_, _, rfl, List.prefix_refl _, by omega, reused stored⟩
+    exact (WP.spec_ok _).mpr ⟨_, _, rfl, List.prefix_refl _, by omega, reused stored, .refl _⟩
 
 def FlagsAt (graphs : Nat → Graph) (flags : List Bool) : Prop :=
   ∀ pc, flags[pc]? = some false → CallFree (graphs pc)
@@ -875,23 +884,25 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
         next.source_has_call.val.length ≤ ports.val.length ∧
         next.current.val.length ≤ next.source_has_call.val.length ∧
         ∃ hole, next.hole = some hole ∧ At term M after.val hole (fun _ => True) ∧
-          RecordedLayer term M graphs after.val state.current.len root ports.val.length state next done.progress ⦄ := by
+          RecordedLayer term M graphs after.val state.current.len root ports.val.length state next done.progress ∧
+            ReferenceGrowth nodes.val after.val ⦄ := by
   have openHole : (match state.hole with
     | none => do
       let (hole, next) ← lowering.emit nodes .Unit
       ok (hole, next, hole)
     | some hole => ok (hole, nodes, hole)) ⦃ (saved, next, hole) =>
       saved = hole ∧ nodes.val <+: next.val ∧ next.val.length ≤ nodes.val.length + 1 ∧
-      At term M next.val hole (fun _ => True) ⦄ := by
+      At term M next.val hole (fun _ => True) ∧ ReferenceGrowth nodes.val next.val ⦄ := by
     cases existing : state.hole with
-    | some hole => exact (WP.spec_ok _).mpr ⟨rfl, List.prefix_refl _, by omega, holeAt hole existing⟩
+    | some hole => exact (WP.spec_ok _).mpr ⟨rfl, List.prefix_refl _, by omega, holeAt hole existing, .refl _⟩
     | none =>
       step with GraphLowering.emit_spec nodes .Unit (by omega) as ⟨hole, next, address, appended⟩
       have stored : next.val[hole.val]? = some .Unit := by
         rw [appended, address, List.getElem?_concat_length]
-      exact ⟨⟨[.Unit], appended.symm⟩, by simp [appended], unit_at stored⟩
+      exact ⟨⟨[.Unit], appended.symm⟩, by simp [appended], unit_at stored,
+        (ReferenceGrowth.refl _).snoc appended trivial (by nofun)⟩
   unfold open_calls.CompletionLayers.step
-  step with openHole as ⟨saved, based, hole, same, extended, growing, unrestricted⟩
+  step with openHole as ⟨saved, based, hole, same, extended, growing, unrestricted, holeRefs⟩
   subst saved
   let index := state.current.len
   have indexAt : index.val = state.current.val.length := by simp [index]
@@ -913,7 +924,7 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
     (fun pc partition read => (known pc partition read).extend extended) (empty.extend extended)
   step with cut_instruction_spec {state with source_has_call := nextFlags, hole := some hole}
     based ports term M index hole code (graphs index.val) chosen flagInside (by omega)
-    (empty.extend extended) unrestricted as ⟨result, after, split, joins, ready, more, _, meaning⟩
+    (empty.extend extended) unrestricted as ⟨result, after, split, joins, ready, more, _, meaning, cutRefs⟩
   subst result
   simp only
   step with alloc.vec.Vec.push_spec state.current split (by omega) as ⟨current, appended⟩
@@ -928,13 +939,14 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
       rw [nowLen]
       exact flagInside
     exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
-      unrestricted.extend more, rfl, nowLen, still, allKnown⟩
+      unrestricted.extend more, ⟨rfl, nowLen, still, allKnown⟩, holeRefs.trans cutRefs⟩
   · have endOfLayer : current.val.length = ports.val.length := by scalar_tac
     apply WP.spec_bind (finish_layer_spec current state.previous root (by omega))
     rintro ⟨probe, next, retained⟩ ⟨newEmpty, rfl, partition, found, exactFinite, exactMarked⟩
     have position : next.val.length ≤ nextFlags.val.length := by simp [newEmpty]
     exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
-      unrestricted.extend more, newEmpty, endOfLayer, allKnown, partition, found, exactFinite, exactMarked, allKnown _ _ found⟩
+      unrestricted.extend more, ⟨newEmpty, endOfLayer, allKnown, partition, found, exactFinite, exactMarked,
+        allKnown _ _ found⟩, holeRefs.trans cutRefs⟩
 
 /-- The resumable builder retains the preceding layer and the processed
 prefix of the current one. The depth labels proofs of the native state. -/
@@ -1079,7 +1091,7 @@ theorem LiveLayerAt.retained {live : DecodedPlan} {M : Interp} {root retained : 
 
 /-- The actual step preserves the described layer invariant and, on a
 completed probe, leaves the builder ready for the next depth. -/
-theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec Instruction)
+theorem step_described_with_references_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec Instruction)
     (original : List Instruction) (order : GraphLowering.Postorder original)
     (ports : Slice (Option cut_scope.Ports)) (root : Usize) (term : Usize → Pat) (raw : Nat → Graph)
     (M : Interp) (depth : Nat) (source : SourceTape term raw original)
@@ -1092,7 +1104,7 @@ theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc
         RecordedLayer term M (describedLayers original order term raw depth)
           after.val state.current.len root ports.val.length state next done.progress ∧
         DescribedStateAt original order term raw M
-          (match done.progress with | .Working => depth | .Ready _ => depth + 1) after.val next ⦄ := by
+          (match done.progress with | .Working => depth | .Ready _ => depth + 1) after.val next ∧ ReferenceGrowth nodes.val after.val ⦄ := by
   have nonempty : original.length ≠ 0 := by omega
   have initial : (state.previous.val.length = 0) = (depth = 0) := by
     by_cases first : depth = 0 <;> simp [known.olderSize, first, nonempty]
@@ -1109,13 +1121,13 @@ theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc
     known.flagCursor (by simpa only [count] using known.flagBound)
     known.flags previousSize known.previous known.current known.empty known.hole room) ?_
   rintro ⟨result, next, after⟩
-    ⟨done, exactResult, extension, flags, flagBound, flagCursor, hole, saved, unit, recorded⟩
+    ⟨done, exactResult, extension, flags, flagBound, flagCursor, hole, saved, unit, recorded, references⟩
   have holeAt : ∀ handle, next.hole = some handle → At term M after.val handle (fun _ => True) := by
     intro handle same
     obtain rfl := Option.some.inj (saved.symm.trans same)
     exact unit
   have kept := known.tape.trans extension
-  refine ⟨done, exactResult, extension, recorded, ?_⟩
+  refine ⟨done, exactResult, extension, recorded, ?_, references⟩
   cases progress : done.progress with
   | Working =>
     simp only [RecordedLayer, progress] at recorded
@@ -1132,6 +1144,25 @@ theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc
     · simpa using priorLength.trans count
     · simpa using allPrevious
     · simp [vacant, KnownSplits]
+
+theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec Instruction)
+    (original : List Instruction) (order : GraphLowering.Postorder original)
+    (ports : Slice (Option cut_scope.Ports)) (root : Usize) (term : Usize → Pat) (raw : Nat → Graph)
+    (M : Interp) (depth : Nat) (source : SourceTape term raw original)
+    (callPorts : CallPortsAt term original ports.val) (targets : CallTargetsAt original)
+    (count : ports.val.length = original.length) (rootInside : root.val < ports.val.length)
+    (known : DescribedStateAt original order term raw M depth nodes.val state)
+    (room : nodes.val.length + 16 ≤ Usize.max) :
+    open_calls.CompletionLayers.step state nodes ports root ⦃ (result, next, after) =>
+      ∃ done, result = some done ∧ nodes.val <+: after.val ∧
+        RecordedLayer term M (describedLayers original order term raw depth)
+          after.val state.current.len root ports.val.length state next done.progress ∧
+        DescribedStateAt original order term raw M
+          (match done.progress with | .Working => depth | .Ready _ => depth + 1) after.val next ⦄ :=
+  WP.spec_mono
+    (step_described_with_references_spec state nodes original order ports root term raw M depth
+      source callPorts targets count rootInside known room)
+    (fun _ ⟨done, ready, tape, recorded, cursor, _⟩ => ⟨done, ready, tape, recorded, cursor⟩)
 
 open alloc.vec (Vec)
 

@@ -97,17 +97,22 @@ every table open. Each credit preserves the exact row buffer of every
 already sealed slot, including on a failed pulse. Appending terms preserves
 the interpretation of those rows. Appending instructions preserves the
 meaning of old demands by restricting each finite derivation to the
-earlier tape, whose operands and call targets are already in bounds.
+earlier tape. The checked completion cursor carries structural postorder
+and bounded call targets through the native tape writes.
 
 For a newly sealed slot, `TableSettlement` reads the installed operands
 for ordinary closure, the accepted split and serviced publication prefix
 for finite-layer closure, or the native walk for component closure.
 Completeness of closed dependencies comes from the preceding boundary's
-`SavedSlots`. For a complete report, the public registry selects the root
-from those saved slots, giving agreement with the pinned evaluator on
-well-formed queries. The full engine proof still needs to establish the
-physical closure readouts, including how a nested callback reads the
-preceding boundary's slots, and the local operator progress receipts.
+`SavedSlots`. The native offer, retirement, reader and component proofs
+locate the specific callback that sealed the slot. The chain of writes
+before that callback preserves each earlier sealed buffer at its original
+registry index. The ordinary check reads the installed input indices and
+uses the extracted reader progress check. For a complete report, the
+public registry selects the root from those saved slots, giving agreement
+with the pinned evaluator on well-formed queries under the host contracts.
+The whole-engine refinement still needs concrete adapter readouts and
+the local operator service proofs.
 
 Completion layer construction preserves the native instruction prefix,
 including a refusal after emitting an instruction. The advance proof

@@ -1134,17 +1134,32 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.successful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.successful
 
-/-- info: 'RwLogVerified.RuntimeSealTrace.of_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSealTrace.of_service
+/-- info: 'RwLogVerified.RuntimeSealDispatch.of_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSealDispatch.of_service
 
-/-- info: 'RwLogVerified.RuntimeComponentSealTrace.of_native' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSealTrace.of_native
+/-- info: 'RwLogVerified.RuntimeComponentPrefix.of_native' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentPrefix.of_native
+
+/-- info: 'RwLogVerified.RuntimeNestedSeal.service_located' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeNestedSeal.service_located
+
+/-- info: 'RwLogVerified.RuntimeSealPrefix.first_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSealPrefix.first_seal
+
+/-- info: 'RwLogVerified.RuntimeOrdinarySeal.NativeInputs.registered' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOrdinarySeal.NativeInputs.registered
+
+/-- info: 'RwLogVerified.RuntimeLayerCursor.TapeAt.of_static_cut' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerCursor.TapeAt.of_static_cut
+
+/-- info: 'RwLogVerified.RuntimeLayerCursor.Described.through_tape' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerCursor.Described.through_tape
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.CopySealReceipt.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.CopySealReceipt.saved
 
-/-- info: 'RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOrdinarySeal.SealInvocation.saved
+/-- info: 'RwLogVerified.RuntimeOrdinarySeal.LocalProduction.saved_at_ready' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOrdinarySeal.LocalProduction.saved_at_ready
 
 /-- info: 'RwLogVerified.RuntimeComponentSettlement.AtReleasedSeal.saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentSettlement.AtReleasedSeal.saved

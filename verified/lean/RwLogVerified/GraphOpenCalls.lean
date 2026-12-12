@@ -180,15 +180,50 @@ private theorem Emitted.earlier_of_finite {original : List Instruction} {before 
   rw [emits.atEnd, base, ← List.length_append]
   exact finite.in_bounds
 
+/-- Generated suffixes have backward structural operands. A call
+instruction in the resulting tape was already in the input tape. -/
+structure ReferenceGrowth (before after : List Instruction) : Prop where
+  ordered : GraphLowering.Postorder before → GraphLowering.Postorder after
+  calls : GraphLowering.CallsBefore before after
+
+theorem ReferenceGrowth.refl (nodes : List Instruction) : ReferenceGrowth nodes nodes :=
+  ⟨id, GraphLowering.CallsBefore.refl nodes⟩
+
+theorem ReferenceGrowth.trans {before middle after : List Instruction}
+    (first : ReferenceGrowth before middle) (last : ReferenceGrowth middle after) :
+    ReferenceGrowth before after := ⟨fun ordered => last.ordered (first.ordered ordered), first.calls.trans last.calls⟩
+
+theorem ReferenceGrowth.snoc {before middle after : List Instruction} {code : Instruction}
+    (initial : ReferenceGrowth before middle) (read : after = middle ++ [code])
+    (operands : GraphLowering.OperandsBefore middle.length code)
+    (ordinary : ∀ target left right, code ≠ .Call target left right) : ReferenceGrowth before after :=
+  ⟨fun ordered => (initial.ordered ordered).snoc read operands, initial.calls.snoc read ordinary⟩
+
+theorem ReferenceGrowth.targets {before after : List Instruction} (growth : ReferenceGrowth before after)
+    (kept : before <+: after) (targets : GraphLowering.CallTargetsAt before) : GraphLowering.CallTargetsAt after :=
+  fun pc target left right stored => (targets pc target left right (growth.calls pc target left right stored)).trans_le kept.length_le
+
+private theorem Emitted.references {original : List Instruction} {before after : Builder} {code : Instruction}
+    {address : Usize} (emitted : Emitted before code address after)
+    (base : before.base.val = original.length) (operands : GraphLowering.OperandsBefore address.val code)
+    (ordinary : ∀ target left right, code ≠ .Call target left right) :
+    ReferenceGrowth (tape original before) (tape original after) := by
+  have written : tape original after = tape original before ++ [code] := by
+    simp [tape, emitted.instructions, List.append_assoc]
+  have atEnd : address.val = (tape original before).length := by simp [tape, base, emitted.atEnd]
+  exact (ReferenceGrowth.refl _).snoc written (atEnd ▸ operands) ordinary
+
 structure Grows (before after : Builder) (bound : Nat) : Prop where
   base : after.base = before.base
   keepsTape : before.cut.instructions.val <+: after.cut.instructions.val
   instructions : after.cut.instructions.val.length ≤ before.cut.instructions.val.length + bound
   origins : after.cut.join_origins.val.length ≤ before.cut.join_origins.val.length + bound
   probes : after.cut.probes = before.cut.probes
+  references : ∀ original, before.base.val = original.length →
+    ReferenceGrowth (tape original before) (tape original after)
 
 private theorem Grows.same (state : Builder) (bound : Nat) : Grows state state bound :=
-  ⟨rfl, ⟨[], List.append_nil _⟩, Nat.le_add_right _ _, Nat.le_add_right _ _, rfl⟩
+  ⟨rfl, ⟨[], List.append_nil _⟩, Nat.le_add_right _ _, Nat.le_add_right _ _, rfl, fun _ _ => .refl _⟩
 
 private theorem Grows.tape_prefix {original : List Instruction} {before after : Builder} {bound : Nat}
     (grown : Grows before after bound) : tape original before <+: tape original after := by
@@ -198,17 +233,20 @@ private theorem Grows.tape_prefix {original : List Instruction} {before after : 
 private theorem Grows.trans {first middle last : Builder} {a b : Nat}
     (firstStep : Grows first middle a) (secondStep : Grows middle last b) : Grows first last (a + b) := by
   refine ⟨secondStep.base.trans firstStep.base, firstStep.keepsTape.trans secondStep.keepsTape,
-    ?_, ?_, secondStep.probes.trans firstStep.probes⟩
+    ?_, ?_, secondStep.probes.trans firstStep.probes, ?_⟩
   · have before := firstStep.instructions
     have after := secondStep.instructions
     omega
   · have before := firstStep.origins
     have after := secondStep.origins
     omega
+  · intro original base
+    exact (firstStep.references original base).trans
+      (secondStep.references original ((congrArg UScalar.val firstStep.base).trans base))
 
 private theorem Grows.le {first last : Builder} {a b : Nat} (grown : Grows first last a) (enough : a ≤ b) :
     Grows first last b := ⟨grown.base, grown.keepsTape, grown.instructions.trans (Nat.add_le_add_left enough _),
-      grown.origins.trans (Nat.add_le_add_left enough _), grown.probes⟩
+      grown.origins.trans (Nat.add_le_add_left enough _), grown.probes, grown.references⟩
 
 private theorem empty_here {original : List Instruction} {term : Usize → Pat} {M : Interp}
     (known : At term M original open_calls.EMPTY (fun _ => False)) (builder : Builder) :
@@ -244,9 +282,11 @@ theorem choice_spec {original : List Instruction} {term : Usize → Pat} {M : In
         apply WP.spec_mono (emit_spec builder (.Choice left right) room)
         rintro ⟨address, after⟩ ⟨written, origins, probes⟩
         have ⟨previous, stored⟩ := written.at_tape base
-        exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins], probes⟩,
-          choice_at stored (written.earlier_of_finite base lvalue.finite)
-            (written.earlier_of_finite base rvalue.finite) (lvalue.extend previous) (rvalue.extend previous)⟩
+        have l := written.earlier_of_finite base lvalue.finite
+        have r := written.earlier_of_finite base rvalue.finite
+        exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins],
+          probes, fun original prior => written.references prior ⟨l, r⟩ (by nofun)⟩,
+          choice_at stored l r (lvalue.extend previous) (rvalue.extend previous)⟩
 
 theorem both_spec {original : List Instruction} {term : Usize → Pat} {M : Interp}
     (builder : Builder) (origin left right : Usize) (lhs rhs : Assignment → Prop)
@@ -272,10 +312,11 @@ theorem both_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
       step with alloc.vec.Vec.push_spec after.cut.join_origins (address, origin) (by rwa [origins])
         as ⟨indexed, appended⟩
       have ⟨previous, stored⟩ := written.at_tape base
-      refine ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions],
-        by simp [appended, origins], probes⟩, ?_⟩
-      exact both_at stored (written.earlier_of_finite base lvalue.finite)
-        (written.earlier_of_finite base rvalue.finite) (lvalue.extend previous) (rvalue.extend previous)
+      have l := written.earlier_of_finite base lvalue.finite
+      have r := written.earlier_of_finite base rvalue.finite
+      exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions],
+        by simp [appended, origins], probes, fun original prior => written.references prior ⟨l, r⟩ (by nofun)⟩,
+        both_at stored l r (lvalue.extend previous) (rvalue.extend previous)⟩
 
 theorem hide_spec {original : List Instruction} {term : Usize → Pat} {M : Interp}
     (builder : Builder) (count body : Usize) (child : Assignment → Prop)
@@ -298,8 +339,10 @@ theorem hide_spec {original : List Instruction} {term : Usize → Pat} {M : Inte
     apply WP.spec_mono (emit_spec builder (.Hide count body) room)
     rintro ⟨address, after⟩ ⟨written, origins, probes⟩
     have ⟨previous, stored⟩ := written.at_tape base
-    exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins], probes⟩,
-      hide_at stored (written.earlier_of_finite base bvalue.finite) (bvalue.extend previous)⟩
+    have bodyPrior := written.earlier_of_finite base bvalue.finite
+    exact ⟨⟨written.base, ⟨_, written.instructions.symm⟩, by simp [written.instructions], by simp [origins], probes,
+      fun original prior => written.references prior bodyPrior (by nofun)⟩,
+      hide_at stored bodyPrior (bvalue.extend previous)⟩
 
 structure SplitAt (term : Usize → Pat) (M : Interp) (nodes : List Instruction)
     (graph : Graph) (partition : open_calls.Split) : Prop where
@@ -369,6 +412,7 @@ structure LinksPorts (before after : List Instruction) (root body innerLeft oute
     after[root.val]? = some (.Hide 2#usize joined) ∧
     first.val < ports.val ∧ second.val < ports.val ∧ ports.val < joined.val ∧
     before.length ≤ joined.val ∧ joined.val < root.val
+  references : body.val < before.length → ReferenceGrowth before after
 
 /-- The live scope linker keeps a callee's two endpoint variables local and
 connects them to the original caller slots, including coincident endpoints. -/
@@ -401,9 +445,17 @@ theorem link_spec (nodes : alloc.vec.Vec Instruction) (innerLeft outerLeft inner
     obtain ⟨tail, written⟩ := kept
     rw [← written, List.getElem?_append_left (List.getElem?_eq_some_iff.mp stored).1, stored]
   have finalSize : linked.val.length = four.val.length + 1 := by simp [appendRoot]
-  exact ⟨firstRead.1.trans keepsOne, by omega, first, second, pair, inside,
+  refine ⟨firstRead.1.trans keepsOne, by omega, ⟨first, second, pair, inside,
     retained keepsOne firstRead.2, retained keepsTwo secondRead.2, retained keepsThree pairRead.2,
-    retained rootRead.1 insideRead.2, rootRead.2, by omega, by omega, by omega, by omega, by omega⟩
+    retained rootRead.1 insideRead.2, rootRead.2, by omega, by omega, by omega, by omega, by omega⟩, ?_⟩
+  intro bodyPrior
+  have firstGrew := (ReferenceGrowth.refl _).snoc appendFirst trivial (by nofun)
+  have secondGrew := firstGrew.snoc appendSecond trivial (by nofun)
+  have portsGrew := secondGrew.snoc appendPair
+    (show first.val < two.val.length ∧ second.val < two.val.length from ⟨by omega, by omega⟩) (by nofun)
+  have bodyGrew := portsGrew.snoc appendInside
+    (show pair.val < three.val.length ∧ body.val < three.val.length from ⟨by omega, by omega⟩) (by nofun)
+  exact bodyGrew.snoc appendRoot (show inside.val < four.val.length from by omega) (by nofun)
 
 def throughPorts (left right : Nat) (meaning : Assignment → Prop) (σ : Assignment) : Prop :=
   ∃ χ : Fin 2 → GTerm, (σ.enter χ) 0 = σ left ∧ (σ.enter χ) 1 = σ right ∧ meaning (σ.enter χ)
@@ -957,18 +1009,21 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
     (initialOrigins : initial.cut.join_origins.val = []) (initialProbes : initial.cut.probes.val = [])
     (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max)
     (empty : At term M nodes.val open_calls.EMPTY (fun _ => False))
-    (unrestricted : At term M (tape nodes.val initial) hole (fun _ => True)) :
+    (unrestricted : At term M (tape nodes.val initial) hole (fun _ => True))
+    (initialRefs : ReferenceGrowth nodes.val (tape nodes.val initial)) :
     open_calls.build_loop1 nodes shapes 0#usize initial hole (alloc.vec.Vec.with_capacity open_calls.Split nodes.len) ⦃ out =>
-      out.base = initial.base ∧ out.cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs out ⦄ := by
+      out.base = initial.base ∧ out.cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs out ∧
+        ReferenceGrowth nodes.val (tape nodes.val out) ⦄ := by
   let Invariant (state : Usize × Builder × alloc.vec.Vec open_calls.Split) : Prop :=
     let (index, builder, known) := state
     index.val ≤ nodes.val.length ∧ known.val.length = index.val ∧ builder.base = initial.base ∧
       builder.cut.instructions.val.length ≤ 1 + 5 * index.val ∧ builder.cut.join_origins.val.length ≤ 5 * index.val ∧
       builder.cut.probes.val.length = index.val ∧ KnownSplits term M (tape nodes.val builder) graphs known.val ∧
-      ProbesAt term M nodes.val graphs builder ∧ At term M (tape nodes.val builder) hole (fun _ => True)
+      ProbesAt term M nodes.val graphs builder ∧ At term M (tape nodes.val builder) hole (fun _ => True) ∧
+      ReferenceGrowth nodes.val (tape nodes.val builder)
   unfold open_calls.build_loop1
   apply loop.spec_decr_nat (fun state : Usize × Builder × alloc.vec.Vec open_calls.Split => nodes.val.length - state.1.val) Invariant
-  · rintro ⟨index, builder, known⟩ ⟨within, knownCount, sameBase, size, originCount, probeCount, knownAt, probesAt, holeAt⟩
+  · rintro ⟨index, builder, known⟩ ⟨within, knownCount, sameBase, size, originCount, probeCount, knownAt, probesAt, holeAt, references⟩
     unfold open_calls.build_loop1.body
     dsimp only
     split
@@ -1013,7 +1068,7 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
       have currentOrigins := grown.origins
       constructor
       · refine ⟨by scalar_tac, ?_, grown.base.trans sameBase, by scalar_tac, by scalar_tac, ?_, ?_, ?_,
-          holeAt.extend grown.tape_prefix⟩
+          holeAt.extend grown.tape_prefix, references.trans (grown.references nodes.val currentBase)⟩
         · rw [addedSplit, List.length_append, List.length_singleton, knownCount]
           scalar_tac
         · change probes.val.length = next.val
@@ -1035,15 +1090,16 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
             simpa [whereAt, probeCount, expected, tape] using
               And.intro meaning.withoutCalls (And.intro meaning.withCall (mentionsCalls accepted))
       · scalar_tac
-    · exact (WP.spec_ok _).mpr ⟨sameBase, by scalar_tac, probesAt⟩
+    · exact (WP.spec_ok _).mpr ⟨sameBase, by scalar_tac, probesAt, references⟩
   · exact ⟨by simp, rfl, rfl, initialGraph, by simp [initialOrigins], by simp [initialProbes],
-      by simp [KnownSplits, alloc.vec.Vec.with_capacity], by simp [ProbesAt, initialProbes], unrestricted⟩
+      by simp [KnownSplits, alloc.vec.Vec.with_capacity], by simp [ProbesAt, initialProbes], unrestricted, initialRefs⟩
 
-theorem build_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph)
+theorem build_with_references_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph)
     (source : SourceTape term graphs nodes.val) (empty : nodes.val[open_calls.EMPTY.val]? = some .Empty)
     (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max) :
     open_calls.build nodes ⦃ result => ∀ cut, result = some cut →
-      cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs ⟨nodes.len, cut⟩ ⦄ := by
+      cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs ⟨nodes.len, cut⟩ ∧
+        ReferenceGrowth nodes.val (nodes.val ++ cut.instructions.val) ⦄ := by
   unfold open_calls.build
   step with shape_pass_spec nodes term graphs source as ⟨shapes, wanted, shapeCount, shaped⟩
   cases wanted
@@ -1059,16 +1115,30 @@ theorem build_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Inter
     have size : builder.cut.instructions.val.length ≤ 1 := by simp [emitted.instructions, alloc.vec.Vec.new]
     have originsEmpty : builder.cut.join_origins.val = [] := by simp [origins, alloc.vec.Vec.new]
     have probesEmpty : builder.cut.probes.val = [] := by simp [probes, alloc.vec.Vec.with_capacity]
+    have initialTape : tape nodes.val initial = nodes.val := by simp [tape, initial, alloc.vec.Vec.new]
+    have references : ReferenceGrowth nodes.val (tape nodes.val builder) := by
+      have preserves : ReferenceGrowth (tape nodes.val initial) (tape nodes.val builder) :=
+        emitted.references initialBase trivial (by nofun)
+      rw [initialTape] at preserves
+      exact preserves
     step with split_pass_spec nodes shapes term M graphs builder hole source shaped shapeCount
       ((congrArg UScalar.val emitted.base).trans initialBase) size originsEmpty probesEmpty room
-      (empty_at empty) (unit_at holeStored) as ⟨result, base, length, meaning⟩
+      (empty_at empty) (unit_at holeStored) references as ⟨result, base, length, meaning, refs⟩
     rintro _ ⟨rfl⟩
     refine ⟨length, ?_⟩
     have atBase : result.base = nodes.len := base.trans emitted.base
     obtain ⟨address, cut⟩ := result
     change address = nodes.len at atBase
     subst address
-    exact meaning
+    exact ⟨meaning, refs⟩
+
+theorem build_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph)
+    (source : SourceTape term graphs nodes.val) (empty : nodes.val[open_calls.EMPTY.val]? = some .Empty)
+    (room : nodes.val.length + (1 + 5 * nodes.val.length) ≤ Usize.max) :
+    open_calls.build nodes ⦃ result => ∀ cut, result = some cut →
+      cut.probes.val.length = nodes.val.length ∧ ProbesAt term M nodes.val graphs ⟨nodes.len, cut⟩ ⦄ :=
+  WP.spec_mono (build_with_references_spec nodes term M graphs source empty room)
+    (fun _ checked cut found => ⟨(checked cut found).1, (checked cut found).2.1⟩)
 
 theorem build_postorder_spec (nodes : Slice Instruction) (term : Usize → Pat) (M : Interp)
     (ordered : GraphLowering.Postorder nodes.val) (declAt : Nat → Name)

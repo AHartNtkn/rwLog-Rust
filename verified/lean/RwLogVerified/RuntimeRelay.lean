@@ -455,6 +455,26 @@ structure RelayFramesFor {S Row Error : Type} (hooks : delivery.RelaySink S Row 
   resume : ∀ s source reader, hooks.resume_reader s source reader ⦃ out => frame s out.2 ⦄
   check : ∀ s id, hooks.check_target s id ⦃ out => frame s out.2 ⦄
 
+/-- The submission part of a relay cannot invoke the table check. -/
+structure SubmitFramesFor {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (frame : S → S → Prop) (start : S) (route : delivery.Consumer) (row : Row) : Prop where
+  forward : ∀ id, route = .Forward id → hooks.forward start id row ⦃ out => frame start out.2 ⦄
+  transport : ∀ id left right, route = .Transport id left right →
+    hooks.transport start id left right row ⦃ out => frame start out.2 ⦄
+  hide : ∀ id count, route = .Hide id count → hooks.hide start id count row ⦃ out => frame start out.2 ⦄
+  join : ∀ id source index left, hooks.join start id source index left row ⦃ out => frame start out.2 ⦄
+
+private theorem RelayFramesFor.submission {S Row Error : Type} {hooks : delivery.RelaySink S Row Error}
+    {frame : S → S → Prop} {start : S} {route : delivery.Consumer} {row : Row}
+    (frames : RelayFramesFor hooks frame start route row) : SubmitFramesFor hooks frame start route row :=
+  ⟨frames.forward, frames.transport, frames.hide, frames.join⟩
+
+structure RelayCheckFramesFor {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (steady frame : S → S → Prop) (start : S) (route : delivery.Consumer) (row : Row) : Prop where
+  submission : SubmitFramesFor hooks steady start route row
+  resume : ∀ state source reader, hooks.resume_reader state source reader ⦃ out => steady state out.2 ⦄
+  check : ∀ state id, hooks.check_target state id ⦃ out => frame state out.2 ⦄
+
 private theorem RelayFrames.forInput {S Row Error : Type} {hooks : delivery.RelaySink S Row Error}
     {frame : S → S → Prop} (frames : RelayFrames hooks frame) (start : S) (route : delivery.Consumer) (row : Row) :
     RelayFramesFor hooks frame start route row :=
@@ -483,10 +503,10 @@ def SubmittedAt {S Row : Type} (view : Effects S Row) (s : S) (source index : Us
     | .JoinLeft id => ∃ work, arrival = some work ∧ view.join s id source index true row work next
     | .JoinRight id => ∃ work, arrival = some work ∧ view.join s id source index false row work next
 
-theorem submit_with_input_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+theorem submit_with_submission_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
     (frameRefl : ∀ s, frame s s) (s : S) (source index : Usize) (route : delivery.Consumer) (row : Row)
-    (frames : RelayFramesFor hooks frame s route row) :
+    (frames : SubmitFramesFor hooks frame s route row) :
     delivery.submit hooks s (target route) source index route row ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => SubmittedAt view s source index route row arrival out.2) ⦄ := by
   unfold delivery.submit
@@ -521,6 +541,14 @@ theorem submit_with_input_frame_spec {S Row Error : Type} (hooks : delivery.Rela
         · simp_all [WP.spec_ok, OnSuccess, SubmittedAt, target]
         · simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, acted]
 
+theorem submit_with_input_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s) (s : S) (source index : Usize) (route : delivery.Consumer) (row : Row)
+    (frames : RelayFramesFor hooks frame s route row) :
+    delivery.submit hooks s (target route) source index route row ⦃ out =>
+      frame s out.2 ∧ OnSuccess out.1 (fun arrival => SubmittedAt view s source index route row arrival out.2) ⦄ :=
+  submit_with_submission_frame_spec hooks view laws frame frameRefl s source index route row frames.submission
+
 theorem submit_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
     (frameRefl : ∀ s, frame s s) (frames : RelayFrames hooks frame)
@@ -548,32 +576,33 @@ def RelayedAt {S Row : Type} (view : Effects S Row) (s : S) (source reader : Usi
     if delivered.consumed.position.more then view.resume submitted source reader next
     else view.check submitted (target delivered.route) next
 
-/-- Every relay preserves the composed host-state relation. A successful
-handoff uses the installed route and either resumes or checks its reader. -/
-theorem relay_with_input_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
-    (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
-    (frameRefl : ∀ s, frame s s)
-    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+/-- Submission and resumption are steady writes. The native relay can
+enter the checked relation only at its last callback. -/
+theorem relay_with_input_check_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (steady frame : S → S → Prop)
+    (steadyRefl : ∀ s, steady s s) (lift : ∀ ⦃before after⦄, steady before after → frame before after)
+    (compose : ∀ ⦃before between after⦄, steady before between → frame between after → frame before after)
     (s : S) (source reader : Usize) (delivered : delivery.Delivered delivery.Consumer Row)
-    (frames : RelayFramesFor hooks frame s delivered.route delivered.row) :
+    (frames : RelayCheckFramesFor hooks steady frame s delivered.route delivered.row) :
     delivery.relay hooks s source reader delivered ⦃ out =>
       frame s out.2 ∧ OnSuccess out.1 (fun arrival => RelayedAt view s source reader delivered arrival out.2) ⦄ := by
   unfold delivery.relay
   step with target_spec delivered.route as ⟨id, exactId⟩
   subst id
-  step with submit_with_input_frame_spec hooks view laws frame frameRefl s source delivered.consumed.position.row
-    delivered.route delivered.row frames as ⟨result, submitted, acted, dispatched⟩
+  step with submit_with_submission_frame_spec hooks view laws steady steadyRefl s source delivered.consumed.position.row
+    delivered.route delivered.row frames.submission as ⟨result, submitted, acted, dispatched⟩
   cases result with
   | Err error =>
+    have unchanged := lift acted
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, acted]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, unchanged]
   | Ok arrival =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
     · rename_i moreRows
       step with WP.spec_and (frames.resume submitted source reader) (laws.resume submitted source reader) as
         ⟨effect, next, advanced, queued⟩
-      have composed := frameTrans acted advanced
+      have composed := compose acted (lift advanced)
       cases effect with
       | Err =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
@@ -583,13 +612,24 @@ theorem relay_with_input_frame_spec {S Row Error : Type} (hooks : delivery.Relay
     · rename_i caughtUp
       step with WP.spec_and (frames.check submitted (target delivered.route))
         (laws.check submitted (target delivered.route)) as ⟨effect, next, inspected, checked⟩
-      have composed := frameTrans acted inspected
+      have composed := compose acted inspected
       cases effect with
       | Err =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
       | Ok =>
         simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
         exact ⟨composed, submitted, dispatched, by simpa only [OnSuccess, ite_eq_right caughtUp] using checked⟩
+
+theorem relay_with_input_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
+    (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (s : S) (source reader : Usize) (delivered : delivery.Delivered delivery.Consumer Row)
+    (frames : RelayFramesFor hooks frame s delivered.route delivered.row) :
+    delivery.relay hooks s source reader delivered ⦃ out =>
+      frame s out.2 ∧ OnSuccess out.1 (fun arrival => RelayedAt view s source reader delivered arrival out.2) ⦄ :=
+  relay_with_input_check_frame_spec hooks view laws frame frame frameRefl (by intros; assumption) frameTrans s source reader delivered
+    ⟨frames.submission, frames.resume, frames.check⟩
 
 theorem relay_with_frame_spec {S Row Error : Type} (hooks : delivery.RelaySink S Row Error)
     (view : Effects S Row) (laws : Realizes hooks view) (frame : S → S → Prop)
@@ -640,16 +680,16 @@ structure ReadFrames {S Row : Type} (view : ReadView S Row) (frame : S → S →
 
 /-- Compose the reader update, debt write, submission and continuation.
 The host relation survives each native error branch as well as success. -/
-theorem consume_relay_with_payload_frame_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+theorem consume_relay_with_payload_check_frame_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
     (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)
-    (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (frame : S → S → Prop)
-    (frameRefl : ∀ s, frame s s)
-    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
-    (readFrames : ReadFrames readView frame) (s : S) (source reader : Usize)
+    (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (steady frame : S → S → Prop)
+    (steadyRefl : ∀ s, steady s s) (lift : ∀ ⦃before after⦄, steady before after → frame before after)
+    (compose : ∀ ⦃before between after⦄, steady before between → frame between after → frame before after)
+    (readFrames : ReadFrames readView steady) (s : S) (source reader : Usize)
     (frames : ∀ delivered updated,
       native.take_payload s source reader = .ok (.Ok delivered, readView.install s source updated) →
       PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) →
-      RelayFramesFor hooks frame (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+      RelayCheckFramesFor hooks steady frame (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
         delivered.route delivered.row) :
     delivery.consume_active native hooks s source reader ⦃ (result, after) =>
       frame s after ∧
@@ -669,25 +709,48 @@ theorem consume_relay_with_payload_frame_spec {S Row Error : Type} (native : del
   step with WP.spec_and (readerLaw.take s source reader) exactRead as ⟨result, installed, read, called⟩
   cases result with
   | Err error =>
+    have unchanged := lift (steadyRefl s)
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, read, frameRefl]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, read, unchanged]
   | Ok delivered =>
     obtain ⟨updated, stored, rfl⟩ := read
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     step with readerLaw.record (readView.install s source updated) delivered.consumed.debt as ⟨recorded, same⟩
     subst recorded
-    have recordedFrame := frameTrans (readFrames.install _ _ _ _ _ stored)
-      (readFrames.record _ delivered.consumed.debt)
-    step with relay_with_input_frame_spec hooks view laws frame frameRefl frameTrans _ source reader delivered
+    step with relay_with_input_check_frame_spec hooks view laws steady frame steadyRefl lift compose _ source reader delivered
       (frames delivered updated called stored) as
       ⟨result, after, advanced, routed⟩
-    have composed := frameTrans recordedFrame advanced
+    have composed := compose (readFrames.install _ _ _ _ _ stored)
+      (compose (readFrames.record _ delivered.consumed.debt) advanced)
     cases result with
     | Err error =>
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
     | Ok arrival =>
       simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
       exact ⟨composed, delivered, updated, rfl, stored, routed⟩
+
+theorem consume_relay_with_payload_frame_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+    (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)
+    (readerLaw : ReadAt native readView) (laws : Realizes hooks view) (frame : S → S → Prop)
+    (frameRefl : ∀ s, frame s s)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (readFrames : ReadFrames readView frame) (s : S) (source reader : Usize)
+    (frames : ∀ delivered updated,
+      native.take_payload s source reader = .ok (.Ok delivered, readView.install s source updated) →
+      PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) →
+      RelayFramesFor hooks frame (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+        delivered.route delivered.row) :
+    delivery.consume_active native hooks s source reader ⦃ (result, after) =>
+      frame s after ∧
+      OnSuccess result (fun (position, arrival) => ∃ delivered updated,
+        position = delivered.consumed.position ∧
+        PayloadAt (readView.readers s source) (readView.rows s source) reader (readView.debt s) (.Ok delivered, updated) ∧
+        RelayedAt view (readView.recordDebt (readView.install s source updated) delivered.consumed.debt)
+          source reader delivered arrival after) ⦄ :=
+  consume_relay_with_payload_check_frame_spec native hooks readView view readerLaw laws frame frame frameRefl
+    (by intros; assumption) frameTrans readFrames s source reader (fun delivered updated read selected =>
+      let callbacks := frames delivered updated read selected
+      ⟨callbacks.submission, callbacks.resume, callbacks.check⟩)
 
 theorem consume_relay_with_frame_spec {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
     (hooks : delivery.RelaySink S Row Error) (readView : ReadView S Row) (view : Effects S Row)

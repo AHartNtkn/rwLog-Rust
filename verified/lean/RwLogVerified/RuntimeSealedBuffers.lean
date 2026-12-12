@@ -157,7 +157,7 @@ theorem registered_of_sealed {state : S} {slot : Usize} (sealed : Bit state slot
     refine ⟨⟨sub.demandOf raw, sub.rowsOf raw⟩, ?_⟩
     simp [registryTables, List.getElem?_map, sub, found]
 
-private theorem dispatch_rows_keeps (writes : PublicationWrites readout) (leaf : LeafWrites readout)
+theorem dispatch_rows_keeps (writes : PublicationWrites readout) (leaf : LeafWrites readout)
     {before after : S} {work : RuntimeConsume.Work Job Row (reduction.ReductionJob ReductionState) Key}
     {result : core.result.Result Effect Error} {slot : Usize} {entry : TableRead}
     (sealed : Bit before slot = true) (stored : (Tables before)[slot.val]? = some entry)

@@ -9,6 +9,7 @@ namespace RwLogVerified.RuntimeLayerCursor
 
 open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime
 open rwlog_agenda rwlog_graph GraphCompletionLayers
+open GraphOpenCalls (ReferenceGrowth)
 open RuntimeConsume (StorageAt Work)
 open RuntimeProducer (ServiceView)
 
@@ -32,6 +33,40 @@ variable {service : ServiceView S (RuntimeConsume.Work Job Row Reduce Key) Effec
 variable {pending : S → List (queue.Ticketed (RuntimeConsume.Work Job Row Reduce Key))}
   {first allocated : S → U64} {rows : S → List Row} {storage : StorageAt service pending}
 variable (root : RuntimeRootDispatch.Readout storage first allocated rows)
+
+/-- Every structural edge points backwards and every resolved call
+target belongs to the live physical tape. -/
+structure TapeAt (state : S) : Prop where
+  ordered : GraphLowering.Postorder (root.tape state).val
+  calls : GraphLowering.CallTargetsAt (root.tape state).val
+
+/-- Initial tape coverage follows from the ordinary compiler's bounds
+and the observed cut that the native plan constructor appends. -/
+theorem TapeAt.of_static_cut {state : S} (source : alloc.vec.Vec plan.Instruction) (term : Usize → Pat)
+    (M : Interp) (graphs : Nat → Graph) (sourceAt : GraphOpenCalls.SourceTape term graphs source.val)
+    (ordered : GraphLowering.Postorder source.val) (targets : GraphLowering.CallTargetsAt source.val)
+    (empty : source.val[open_calls.EMPTY.val]? = some .Empty)
+    (room : source.val.length + (1 + 5 * source.val.length) ≤ Usize.max)
+    {cut : Option open_calls.Cut} (built : open_calls.build source.deref = .ok cut)
+    (assembled : (root.tape state).val = source.val ++ (cut.map fun output => output.instructions.val).getD []) :
+    TapeAt root state := by
+  cases cut with
+  | none =>
+    have same : (root.tape state).val = source.val := by simpa using assembled
+    exact ⟨by rw [same]; exact ordered, by rw [same]; exact targets⟩
+  | some output =>
+    have sourceRead : source.deref.val = source.val := by simp [alloc.vec.Vec.deref]
+    have checked := GraphOpenCalls.build_with_references_spec source.deref term M graphs
+      (sourceRead.symm ▸ sourceAt) (sourceRead.symm ▸ empty) (sourceRead.symm ▸ room)
+    rw [built, WP.spec_ok] at checked
+    have grown : ReferenceGrowth source.val (source.val ++ output.instructions.val) := by
+      simpa only [sourceRead] using (checked output rfl).2.2
+    have same : (root.tape state).val = source.val ++ output.instructions.val := by simpa using assembled
+    refine ⟨?_, ?_⟩
+    · rw [same]
+      exact grown.ordered ordered
+    · rw [same]
+      exact grown.targets ⟨output.instructions.val, rfl⟩ targets
 
 def Described (P : Program) (query : Rel) (instruction : Usize)
     (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (state : S) : Prop :=
@@ -67,7 +102,7 @@ theorem Fresh.described {P : Program} {query : Rel} {instruction : Usize}
 reads the precise state and tape returned by the extracted Rust step. -/
 inductive Step : S → S → Prop where
   | stable {before after} : root.layerInput after = root.layerInput before →
-      (root.tape before).val <+: (root.tape after).val → Step before after
+      root.tape after = root.tape before → Step before after
   | advanced {before after} (input : RuntimeRootDispatch.LayerInput)
       (next : open_calls.CompletionLayers) (result : Option open_calls.LayerStep) :
       root.layerInput before = some input →
@@ -77,25 +112,47 @@ inductive Step : S → S → Prop where
       (root.tape before).val.length + 16 ≤ Usize.max →
       Step before after
 
-theorem Step.preserves {P : Program} {query : Rel} {instruction : Usize}
+private theorem Step.checked {P : Program} {query : Rel} {instruction : Usize}
     {roots : GraphSpanDriver.Roots} {term : Usize → Pat} {before after : S}
     (changed : Step root before after) (known : Described root P query instruction roots term before) :
-    Described root P query instruction roots term after := by
-  intro input selected
+    Described root P query instruction roots term after ∧
+      (root.tape before).val <+: (root.tape after).val ∧
+      ReferenceGrowth (root.tape before).val (root.tape after).val := by
   cases changed with
-  | stable same kept =>
-    obtain ⟨context, depth, named, ports, described⟩ := known input (same ▸ selected)
-    exact ⟨context, depth, named, ports, described.extend kept⟩
+  | stable same tape =>
+    refine ⟨?_, ?_, ?_⟩
+    · intro input selected
+      obtain ⟨context, depth, named, ports, described⟩ := known input (same ▸ selected)
+      exact ⟨context, depth, named, ports, tape.symm ▸ described⟩
+    · rw [tape]
+    · rw [tape]
+      exact .refl _
   | advanced prior next result old called saved room =>
-    obtain rfl := Option.some.inj (selected.symm.trans saved)
     obtain ⟨context, depth, named, ports, described⟩ := known prior old
-    have made := step_described_spec prior.cursor (root.tape before) context.original.val context.order
+    have made := step_described_with_references_spec prior.cursor (root.tape before) context.original.val context.order
       context.ports instruction term context.graphs P.sorts.interp depth context.source
       context.callPorts context.targets context.count context.rootInside described room
     rw [named, ports] at called
     rw [called, WP.spec_ok] at made
-    obtain ⟨done, _, _, _, nextAt⟩ := made
+    obtain ⟨done, _, retained, _, nextAt, references⟩ := made
+    refine ⟨?_, retained, references⟩
+    intro input selected
+    obtain rfl := Option.some.inj (selected.symm.trans saved)
     exact ⟨context, _, named, ports, nextAt⟩
+
+theorem Step.preserves {P : Program} {query : Rel} {instruction : Usize}
+    {roots : GraphSpanDriver.Roots} {term : Usize → Pat} {before after : S}
+    (changed : Step root before after) (known : Described root P query instruction roots term before) :
+    Described root P query instruction roots term after :=
+  (changed.checked root known).1
+
+theorem Step.preserves_tape {P : Program} {query : Rel} {instruction : Usize}
+    {roots : GraphSpanDriver.Roots} {term : Usize → Pat} {before after : S}
+    (changed : Step root before after) (known : Described root P query instruction roots term before)
+    (tape : TapeAt root before) :
+    Described root P query instruction roots term after ∧ TapeAt root after := by
+  obtain ⟨next, kept, references⟩ := changed.checked root known
+  exact ⟨next, references.ordered tape.ordered, references.targets kept tape.calls⟩
 
 theorem Described.through {P : Program} {query : Rel} {instruction : Usize}
     {roots : GraphSpanDriver.Roots} {term : Usize → Pat} {before after : S}
@@ -105,6 +162,17 @@ theorem Described.through {P : Program} {query : Rel} {instruction : Usize}
   induction path with
   | refl => exact known
   | tail _ next prior => exact next.preserves root prior
+
+/-- The live cursor and native tape bounds survive every returned
+callback and credit of the same scheduler trace. -/
+theorem Described.through_tape {P : Program} {query : Rel} {instruction : Usize}
+    {roots : GraphSpanDriver.Roots} {term : Usize → Pat} {before after : S}
+    (known : Described root P query instruction roots term before) (tape : TapeAt root before)
+    (path : Relation.ReflTransGen (Step root) before after) :
+    Described root P query instruction roots term after ∧ TapeAt root after := by
+  induction path with
+  | refl => exact ⟨known, tape⟩
+  | tail _ next prior => exact next.preserves_tape root prior.1 prior.2
 
 /-- Physical projections of callbacks that run before or after the
 native layer build. Only extend_layer can change the cursor. -/
@@ -140,7 +208,7 @@ theorem BuildWrites.trace (writes : BuildWrites root) {before after : S} {result
             | none =>
               rw [input] at observed
               exact .single (.stable (observed.2.2.trans input.symm)
-                (observed.2.1.symm ▸ List.prefix_rfl))
+                observed.2.1)
             | some prior =>
               rw [input] at observed
               obtain ⟨result, cursor, called, kept, _⟩ := observed
@@ -148,11 +216,11 @@ theorem BuildWrites.trace (writes : BuildWrites root) {before after : S} {result
           watch := fun state target instruction => by
             apply WP.spec_mono (WP.spec_and (root.watch state target instruction) (writes.watch state target instruction))
             rintro _ ⟨⟨tape, _⟩, cursor⟩
-            exact .single (.stable cursor (tape.symm ▸ List.prefix_rfl))
+            exact .single (.stable cursor tape)
           build := fun state => by
             apply WP.spec_mono (WP.spec_and (root.scheduleBuild state) (writes.reschedule state))
             rintro _ ⟨⟨tape, _⟩, cursor⟩
-            exact .single (.stable cursor (tape.symm ▸ List.prefix_rfl)) }
+            exact .single (.stable cursor tape) }
       have proof := RuntimeRootCompletion.build_root_controller_spec root.host root.view root.laws frames
         (fun _ => .refl) (fun first last => first.trans last) before target phase root.invalid
       obtain ⟨outcome, stepped, called, written⟩ := ran
@@ -167,7 +235,7 @@ theorem BuildWrites.trace (writes : BuildWrites root) {before after : S} {result
         | some _ =>
           rw [current] at written
           obtain ⟨_, _, _, _, _, tape, cursor⟩ := written
-          exact proof.2.tail (.stable cursor (tape.symm ▸ List.prefix_rfl))
+          exact proof.2.tail (.stable cursor tape)
 
 /-- Assemble the semantic retained-layer interface from the preserved
 cursor and the compiler's physical instruction readout. -/
@@ -181,6 +249,79 @@ theorem Described.live {P : Program} {query : Rel} {instruction : Usize} {roots 
   obtain ⟨context, depth, _, _, cursor⟩ := described input selected
   exact ⟨⟨P, query, context.original, roots, term, context.graphs, context.compiled,
     context.order, context.source, depth, compiled, rootAt, reads, cursor⟩⟩
+
+private theorem returned_tape_eq {Value : Type} {ret : completion.RootPhase → Result Value}
+    {native : Result (core.result.Result completion.RootPhase Error × S)}
+    {result : core.result.Result Value Error} {before after : S}
+    (framed : native ⦃ out => root.tape out.2 = root.tape before ⦄)
+    (returned : RuntimeRootDispatch.ReturnedAt root.phase root.invalid ret
+      (fun stepped after => RuntimeConsume.StableFields service pending first allocated rows stepped after ∧
+        root.tape after = root.tape stepped) native result after) :
+    root.tape after = root.tape before := by
+  obtain ⟨outcome, stepped, called, installed⟩ := returned
+  rw [called, WP.spec_ok] at framed
+  cases outcome with
+  | Err error => exact installed.2.symm ▸ framed
+  | Ok next =>
+    cases phase : root.phase stepped with
+    | none =>
+      rw [phase] at installed
+      exact installed.2.symm ▸ framed
+    | some old =>
+      rw [phase] at installed
+      obtain ⟨_, _, _, _, _, same⟩ := installed
+      exact same.trans framed
+
+/-- Observing a root can register a watch or admit other controller work.
+None of the observer's four callbacks writes the instruction tape. -/
+private theorem observe_tape_eq {before after : S} {owner : Usize} {outcome : core.result.Result Bool Error}
+    (called : service.closure.observeRoot before owner outcome after) :
+    root.tape after = root.tape before := by
+  have ran := root.observe _ _ _ _ called
+  by_cases selected : root.root before = some owner
+  · rw [ite_eq_left selected] at ran
+    cases current : root.phase before with
+    | none =>
+      rw [current] at ran
+      exact congrArg root.tape ran.2
+    | some phase =>
+      rw [current] at ran
+      have frames : RuntimeRootCompletion.ObserverFrames root.host root.view
+          (fun prior next => root.tape next = root.tape prior) before owner phase :=
+        ⟨fun instruction => WP.spec_mono (root.watch before owner instruction) (fun _ read => read.1),
+          WP.spec_mono (root.scheduleBuild before) (fun _ read => read.1),
+          WP.spec_mono (root.scheduleCopy before owner) (fun _ read => read.1),
+          fun _ _ => WP.spec_mono (root.sealRoot before owner) (fun _ read => read.1)⟩
+      have checked := RuntimeRootCompletion.observe_root_exact_frame_spec root.host root.view root.laws
+        before owner phase frames rfl
+      exact returned_tape_eq root (WP.spec_mono checked (fun _ receipt => receipt.2)) ran
+  · rw [ite_eq_right selected] at ran
+    exact congrArg root.tape ran.2
+
+private theorem publish_tape_eq (before : S) (target source index : Usize) :
+    root.host.publish_from before target source index ⦃ out => root.tape out.2 = root.tape before ⦄ := by
+  rw [root.publishFrom]
+  apply WP.spec_bind (RuntimeRegistry.retained_row_spec root.rowPorts root.subscription.rowsOf root.rowPort
+    (root.subscription.tables before).deref source index)
+  intro chosen _
+  cases chosen with
+  | none => exact (WP.spec_ok _).mpr rfl
+  | some row => exact WP.spec_mono (root.publish before target row) (fun _ changed => changed.1)
+
+/-- Reading or continuing a retained-copy cursor keeps the tape even on
+partial failure after publication. -/
+private theorem copy_tape_eq {before after : S} {target : Usize} {outcome : core.result.Result Effect Error}
+    (called : service.dispatched before (.CopyCompletion target) outcome after) :
+    root.tape after = root.tape before := by
+  rcases root.copy _ _ _ _ called with ⟨_, rfl⟩ | ⟨phase, _, _, _, ran⟩
+  · rfl
+  · let frame := fun prior next => root.tape next = root.tape prior
+    have frames : RuntimeRootCompletion.CopyFrames root.host frame :=
+      ⟨publish_tape_eq root,
+        fun before rootSlot => WP.spec_mono (root.scheduleCopy before rootSlot) (fun _ written => written.1)⟩
+    have checked := RuntimeRootCompletion.copy_root_callbacks_spec root.host root.view root.laws frames
+      (fun _ => rfl) (fun earlier later => later.trans earlier) before target phase root.invalid
+    exact returned_tape_eq root (WP.spec_mono checked (fun _ receipt => receipt.2)) ran
 
 end Cursor
 
@@ -230,6 +371,36 @@ theorem PumpWrites.atOffer (writes : PumpWrites readout) (tapeWrites : RuntimeAd
   obtain ⟨cursor, root⟩ := writes.offer before updated next
   exact ⟨cursor, root, tapeWrites.offer before updated next⟩
 
+private theorem checked_tape_eq (writes : RuntimeAdvance.TapeWrites readout)
+    {before after : S} {owner : Usize} {outcome : core.result.Result Unit Error}
+    (checked : service.checked before owner outcome after) :
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before := by
+  cases checked with
+  | sealedFailed _ | alreadySealed _ => rfl
+  | rootFailed _ observed | rootOwns _ observed => exact observe_tape_eq readout.rootDispatch observed
+  | @localCheck intermediate _ _ _ observed decision =>
+    refine Eq.trans ?_ (observe_tape_eq readout.rootDispatch observed)
+    cases decision with
+    | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => rfl
+    | resume _ _ _ resumed => exact writes.resume _ _ _ _ _ resumed
+    | component _ _ _ _ requested => exact writes.component _ _ _ _ requested
+    | sealedReady _ _ _ sealed =>
+      have native := readout.rootDispatch.sealRoot intermediate owner
+      rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at native
+      exact native.1
+
+private theorem nonbuild_tape_eq (writes : RuntimeAdvance.TapeWrites readout)
+    {before after : S} {work : Work} {outcome : core.result.Result Effect Error}
+    (notBuild : work ≠ .BuildCompletion) (called : service.dispatched before work outcome after) :
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before := by
+  cases work with
+  | BuildCompletion => exact (notBuild rfl).elim
+  | CopyCompletion _ => exact copy_tape_eq readout.rootDispatch called
+  | CheckClose owner =>
+    obtain ⟨_, checked, _⟩ := (readout.handler.notice before owner outcome after).mp called
+    exact checked_tape_eq readout writes checked
+  | _ => exact writes.ordinary _ _ _ _ (by trivial) called
+
 theorem PumpWrites.trace (writes : PumpWrites readout) (tapeWrites : RuntimeAdvance.TapeWrites readout)
     {before after : S}
     (ran : RuntimeAdvance.NativeStep pump service invalid (fun state => failed state ∨ closed state)
@@ -239,28 +410,28 @@ theorem PumpWrites.trace (writes : PumpWrites readout) (tapeWrites : RuntimeAdva
   let root := readout.rootDispatch
   have taken : Step root before running := by
     obtain ⟨cursor, _, tape⟩ := writes.atOffer readout tapeWrites offered
-    exact .stable cursor (tape.symm ▸ List.prefix_rfl)
+    exact .stable cursor tape
   have dispatch {sent : S} {reply : core.result.Result Effect Error}
       (called : service.dispatched running head.work reply sent) :
       Relation.ReflTransGen (Step root) running sent := by
     by_cases build : head.work = .BuildCompletion
     · exact writes.build.trace root (build ▸ called)
-    · exact .single (.stable (writes.ordinary _ _ _ _ build called) (tapeWrites.dispatch_prefix called))
+    · exact .single (.stable (writes.ordinary _ _ _ _ build called) (nonbuild_tape_eq readout tapeWrites build called))
   have servicedTrace : Relation.ReflTransGen (Step root) running serviced := by
     cases served with
     | dispatchFailed called | unowned _ called | missingOwner _ called _ | underflow _ called _ _ =>
       exact dispatch called
     | retired _ called _ _ retired _ checked =>
       have mid := (dispatch called).tail (.stable (writes.retire _ _ _ _ retired)
-        ((tapeWrites.retire _ _ _ _ retired).symm ▸ List.prefix_rfl))
-      exact mid.tail (.stable (writes.close _ _ _ _ checked) (tapeWrites.checked_prefix checked))
+        (tapeWrites.retire _ _ _ _ retired))
+      exact mid.tail (.stable (writes.close _ _ _ _ checked) (checked_tape_eq readout tapeWrites checked))
   have path := Relation.ReflTransGen.head taken servicedTrace
   cases result with
   | Ok _ => exact returned.symm ▸ path
   | Err error =>
     obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
     exact path.tail (.stable (writes.latch serviced error effect after latched)
-      ((tapeWrites.latch serviced error effect after latched).symm ▸ List.prefix_rfl))
+      (tapeWrites.latch serviced error effect after latched))
 
 end Pump
 

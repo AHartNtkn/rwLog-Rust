@@ -104,9 +104,32 @@ structure ExactFrames (readout : Readout service pending first allocated rows st
     readout.requestView.released stamped target released →
     service.closure.sealTable released target result after → frame released after
 
-private theorem ExactFrames.stamp_both
+/-- Component preparations and the single result callback carry separate
+relations, so a prefix can reach the exact release read. -/
+structure ExactSplitFrames (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (frame : S → S → Prop) (callback : S → S → Prop) where
+  Snapshot : Type
+  snapshot : S → Snapshot
+  stamp : RuntimeComponent.StampFrame readout.graph snapshot
+  stamped : ∀ before after, valid before → snapshot after = snapshot before → frame before after
+  retain : ∀ before probe after, readout.requestView.retained before probe after → frame before after
+  release : ∀ before root after, readout.requestView.released before root after → frame before after
+  takeActive : ∀ before, valid before → readout.native.take_active_component before ⦃ out => frame before out.2 ⦄
+  takeWaiting : ∀ before, valid before → readout.native.take_waiting_component before ⦃ out => frame before out.2 ⦄
+  clear : ∀ before, valid before → readout.native.clear_component_ticket before ⦃ frame before ⦄
+  schedule : ∀ before, valid before → readout.native.schedule_component_visit before ⦃ out => frame before out.2 ⦄
+  retry : ∀ before probe stamped next target released result after,
+    completion.service_component readout.graph before probe = .ok (.Ok (.Retry target), stamped, next) →
+    readout.requestView.released stamped target released →
+    service.checked released target result after → callback released after
+  sealComponent : ∀ before probe stamped next target released result after,
+    completion.service_component readout.graph before probe = .ok (.Ok (.Sealed target), stamped, next) →
+    readout.requestView.released stamped target released →
+    service.closure.sealTable released target result after → callback released after
+
+private theorem ExactSplitFrames.stamp_both
     {readout : Readout service pending first allocated rows storage closing invalid valid}
-    {frame : S → S → Prop} (frames : ExactFrames readout frame) :
+    {frame callback : S → S → Prop} (frames : ExactSplitFrames readout frame callback) :
     RuntimeComponent.StampFrame readout.graph
       (fun state => (stateFields service pending first allocated rows valid state, frames.snapshot state)) := by
   intro state node token
@@ -114,7 +137,7 @@ private theorem ExactFrames.stamp_both
     (fun _ same => Prod.ext same.1 same.2)
 
 private theorem Readout.finish_exact_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
-    {frame : S → S → Prop} (frames : ExactFrames readout frame) (before : S) (ready : valid before) :
+    {frame callback : S → S → Prop} (frames : ExactSplitFrames readout frame callback) (before : S) (ready : valid before) :
     completion.finish_component_ticket readout.native before ⦃ out => frame before out.2 ⦄ := by
   unfold completion.finish_component_ticket
   step with readout.more before ready as ⟨waiting⟩
@@ -131,12 +154,13 @@ private theorem Readout.finish_exact_frame_spec (readout : Readout service pendi
 
 private theorem Readout.advance_exact_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
-    {frame : S → S → Prop}
+    {frame callback : S → S → Prop}
     (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
-    (frames : ExactFrames readout frame)
+    (enter : ∀ ⦃before between after⦄, frame before between → callback between after → callback before after)
+    (frames : ExactSplitFrames readout frame callback)
     (before : S) (probe : completion.ComponentProbe) (ready : valid before) :
     completion.advance_component readout.graph closing readout.requests readout.conversion before probe ⦃ out =>
-      valid out.2 ∧ frame before out.2 ⦄ := by
+      valid out.2 ∧ (frame before out.2 ∨ callback before out.2) ⦄ := by
   have visit := RuntimeComponent.service_component_with_frame_spec readout.graph readout.marks readout.dependencies
     readout.graphLaw _ frames.stamp_both before probe
   cases ran : completion.service_component readout.graph before probe using Result.cases with
@@ -149,55 +173,60 @@ private theorem Readout.advance_exact_frame_spec (readout : Readout service pend
     apply WP.spec_mono (RuntimeCompletion.advance_component_spec readout.graph readout.conversion
       closureLaw readout.requestLaw readout.convert readout.convertLaw ran visited)
     rintro ⟨result, after⟩ ⟨healthy, effect⟩
-    refine ⟨healthy, compose (frames.stamped _ _ ready (congrArg Prod.snd visit.2)) ?_⟩
+    refine ⟨healthy, ?_⟩
+    have prepared := frames.stamped _ _ ready (congrArg Prod.snd visit.2)
     cases event with
     | Err error =>
       have same : after = stamped := effect.2
       subst after
-      exact frames.stamped _ _ visited rfl
+      exact .inl prepared
     | Ok step =>
       cases step with
-      | Pending => exact frames.retain stamped next after effect.2
-      | Busy root => exact frames.release stamped root after effect.2
+      | Pending => exact .inl (compose prepared (frames.retain stamped next after effect.2))
+      | Busy root => exact .inl (compose prepared (frames.release stamped root after effect.2))
       | Retry root =>
         obtain ⟨released, freed, checked⟩ := effect
-        exact compose (frames.release _ _ _ freed) (frames.retry _ _ _ _ _ _ _ _ ran freed checked)
+        exact .inr (enter (compose prepared (frames.release _ _ _ freed)) (frames.retry _ _ _ _ _ _ _ _ ran freed checked))
       | Sealed root =>
         obtain ⟨released, freed, sealed⟩ := effect
-        exact compose (frames.release _ _ _ freed) (frames.sealComponent _ _ _ _ _ _ _ _ ran freed sealed)
+        exact .inr (enter (compose prepared (frames.release _ _ _ freed)) (frames.sealComponent _ _ _ _ _ _ _ _ ran freed sealed))
 
-theorem Readout.service_exact_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+/-- A visit runs at most one outcome callback. The intervening controller writes
+are composed only before or after that invocation. -/
+theorem Readout.service_exact_split_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
-    {frame : S → S → Prop}
+    {frame callback : S → S → Prop}
     (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
-    (frames : ExactFrames readout frame)
+    (enter : ∀ ⦃before between after⦄, frame before between → callback between after → callback before after)
+    (finish : ∀ ⦃before between after⦄, callback before between → frame between after → callback before after)
+    (frames : ExactSplitFrames readout frame callback)
     (before : S) (ready : valid before) :
     completion.service_component_ticket readout.graph closing readout.requests readout.native readout.conversion
-      before invalid ⦃ out => frame before out.2 ⦄ := by
+      before invalid ⦃ out => frame before out.2 ∨ callback before out.2 ⦄ := by
   have advance (state : S) (probe : completion.ComponentProbe) (healthy : valid state)
       (prior : frame before state) :
       completion.visit_component_ticket readout.graph closing readout.requests readout.native readout.conversion
-        state probe ⦃ out => frame before out.2 ⦄ := by
+        state probe ⦃ out => frame before out.2 ∨ callback before out.2 ⦄ := by
     unfold completion.visit_component_ticket
-    step with readout.advance_exact_frame_spec closureLaw compose frames state probe healthy as
+    step with readout.advance_exact_frame_spec closureLaw compose enter frames state probe healthy as
       ⟨result, after, healthyAfter, advanced⟩
-    have preceding := compose prior advanced
+    have preceding := advanced.imp (compose prior) (enter prior)
     cases result with
     | Err error =>
       simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using preceding
     | Ok _ =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
-      exact WP.spec_mono (readout.finish_exact_frame_spec frames after healthyAfter) fun _ finished => compose preceding finished
+      exact WP.spec_mono (readout.finish_exact_frame_spec frames after healthyAfter) fun _ finished => preceding.imp (compose · finished) (finish · finished)
   have release (state : S) (root : Usize) (healthy : valid state)
       (prior : frame before state) :
       (do
         let after ← readout.requests.release_component state root
         completion.finish_component_ticket readout.native after) ⦃
-        out => frame before out.2 ⦄ := by
+        out => frame before out.2 ∨ callback before out.2 ⦄ := by
     step with readout.requestLaw.release state root healthy as ⟨released, validReleased, freed⟩
     exact WP.spec_mono (readout.finish_exact_frame_spec frames released validReleased) fun _ finished =>
-      compose (compose prior (frames.release state root released freed)) finished
+      .inl (compose (compose prior (frames.release state root released freed)) finished)
   unfold completion.service_component_ticket
   step with WP.spec_and (readout.takeActive before ready) (frames.takeActive before ready) as
     ⟨active, afterActive, activeValid, _, tookActive⟩
@@ -210,14 +239,14 @@ theorem Readout.service_exact_frame_spec (readout : Readout service pending firs
     cases waiting with
     | none =>
       simpa [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using removed
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using (Or.inl removed : frame before afterWaiting ∨ callback before afterWaiting)
     | some root =>
       simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
       step with closureLaw.sealed afterWaiting root waitingValid as ⟨closed, readClosed⟩
       cases closed with
       | Err error =>
         simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using removed
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using (Or.inl removed : frame before afterWaiting ∨ callback before afterWaiting)
       | Ok closed =>
         simp only [Std.bind_ok]
         cases closed with
@@ -249,7 +278,28 @@ theorem Readout.service_exact_frame_spec (readout : Readout service pending firs
                   let err ← readout.conversion.from error
                   ok (core.result.Result.Err err : core.result.Result Unit Error)) ⦃ _ => True ⦄ := by
                 step with readout.convertLaw error
-              exact WP.spec_bind mapped fun _ _ => (WP.spec_ok _).mpr preceding
+              exact WP.spec_bind mapped fun _ _ => (WP.spec_ok _).mpr (.inl preceding)
+
+theorem Readout.service_exact_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
+    {frame : S → S → Prop}
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : ExactFrames readout frame) (before : S) (ready : valid before) :
+    completion.service_component_ticket readout.graph closing readout.requests readout.native readout.conversion
+      before invalid ⦃ out => frame before out.2 ⦄ :=
+  WP.spec_mono (readout.service_exact_split_frame_spec closureLaw compose compose compose
+    { Snapshot := frames.Snapshot
+      snapshot := frames.snapshot
+      stamp := frames.stamp
+      stamped := frames.stamped
+      retain := frames.retain
+      release := frames.release
+      takeActive := frames.takeActive
+      takeWaiting := frames.takeWaiting
+      clear := frames.clear
+      schedule := frames.schedule
+      retry := frames.retry
+      sealComponent := frames.sealComponent } before ready) (fun _ result => result.elim id id)
 
 theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)

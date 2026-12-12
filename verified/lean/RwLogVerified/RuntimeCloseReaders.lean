@@ -36,17 +36,18 @@ variable {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
   {pending : S → List (Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64} {rows : S → List Row}
   {storage : StorageAt service pending} {closing : completion.TableClosure S Error} {invalid : Error} {valid : S → Prop}
 
-theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+theorem Readout.service_check_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
-    (frame : S → S → Prop) (reflexive : ∀ state, frame state state)
-    (transitive : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (steady frame : S → S → Prop) (reflexive : ∀ state, steady state state)
+    (lift : ∀ ⦃before after⦄, steady before after → frame before after)
+    (compose : ∀ ⦃before between after⦄, frame before between → steady between after → frame before after)
     (checkFrame : ∀ before target result after, service.checked before target result after → frame before after)
     (resumeFrame : ∀ before source next limit, valid before →
-      readout.native.resume_close_readers before source next limit ⦃ out => frame before out.2 ⦄)
+      readout.native.resume_close_readers before source next limit ⦃ out => steady before out.2 ⦄)
     (before : S) (source next limit : Usize) (ready : valid before) :
     delivery.service_close_readers readout.native closing before source next limit invalid ⦃ out =>
       frame before out.2 ⦄ := by
-  have unchanged := reflexive before
+  have unchanged := lift (reflexive before)
   unfold delivery.service_close_readers
   step with readout.read before source ready as ⟨result, sourceAt⟩
   cases result with
@@ -76,9 +77,22 @@ theorem Readout.service_frame_spec (readout : Readout service pending first allo
         | none => exact (WP.spec_ok _).mpr carried
         | some after =>
           step with resumeFrame afterCheck source after limit healthy as ⟨resumed, final, continued⟩
-          have complete := transitive carried continued
+          have complete := compose carried continued
           cases resumed <;> simpa [core.convert.FromSame.from,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using complete
+
+theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
+    (frame : S → S → Prop) (reflexive : ∀ state, frame state state)
+    (transitive : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (checkFrame : ∀ before target result after, service.checked before target result after → frame before after)
+    (resumeFrame : ∀ before source next limit, valid before →
+      readout.native.resume_close_readers before source next limit ⦃ out => frame before out.2 ⦄)
+    (before : S) (source next limit : Usize) (ready : valid before) :
+    delivery.service_close_readers readout.native closing before source next limit invalid ⦃ out =>
+      frame before out.2 ⦄ :=
+  readout.service_check_frame_spec closureLaw frame frame reflexive (by intros; assumption) transitive checkFrame resumeFrame
+    before source next limit ready
 
 /-- The exact selected reader reaches the closure controller. Only a
 successful check resumes the same sealed prefix, even when either
