@@ -1,6 +1,7 @@
 import RwLogVerified.RuntimeJoinCursor
 import RwLogVerified.RuntimeAgenda
 import RwLogVerified.Runtime.Term.Views
+import RwLogVerified.RuntimeRelay
 import RwLog.Runtime.JoinIndex
 import Mathlib.Data.List.Nodup
 
@@ -384,6 +385,212 @@ theorem admit_spec (left : Bool) (row lSeen rSeen : Usize) (keys : List HeadKey)
       rw [WP.spec_ok]
       exact ⟨checked, selects, owns_exact left row lSeen rSeen keys key same.val openRows.val
         update frozen checked limit selects⟩
+
+open RuntimeRelay (OnSuccess)
+
+structure ArrivalView (S Key : Type) where
+  seen : S → Usize → Usize × Usize
+  buckets : S → Usize → Bool → Key → Slice Usize × Slice Usize
+  pairs : S → Usize
+  indexed : S → candidates.JoinArrival → Key → S → Prop
+  recorded : S → Usize → JoinStep → Usize → S → Prop
+  enqueued : S → candidates.JoinWork Key → S → Prop
+
+structure ArrivalHostAt {S Key Error : Type} (native : candidates.ArrivalSink S Key Error)
+    (view : ArrivalView S Key) : Prop where
+  seen : ∀ s target, native.seen s target ⦃ out => out = view.seen s target ⦄
+  buckets : ∀ s target left key, native.bucket_lengths s target left key ⦃ out =>
+    out = ((view.buckets s target left key).1.len, (view.buckets s target left key).2.len) ⦄
+  index : ∀ s arrival key, native.index_row s arrival key ⦃ (result, after) =>
+    OnSuccess result fun _ => view.indexed s arrival key after ∧ view.pairs after = view.pairs s ⦄
+  pairs : ∀ s, native.pairs s ⦃ out => out = view.pairs s ⦄
+  record : ∀ s target step due, native.record_admission s target step due ⦃ after =>
+    view.recorded s target step due after ∧ view.seen after target = (step.left_seen, step.right_seen) ∧
+    view.pairs after = due ⦄
+  enqueue : ∀ s work, native.enqueue_pairs s work ⦃ (result, after) =>
+    OnSuccess result fun _ => view.enqueued s work after ∧
+      view.seen after work.arrival.target = view.seen s work.arrival.target ∧ view.pairs after = view.pairs s ⦄
+
+def selectedKey {Key : Type} [DecidableEq Key] (key : Option Key) (openKey : Key) : Option Key :=
+  match key with
+  | none => none
+  | some head => if head = openKey then none else some head
+
+def IndexedArrival {S Key : Type} (view : ArrivalView S Key)
+    (state : S) (arrival : candidates.JoinArrival) (key : Option Key) (after : S) : Prop :=
+  (match key with | none => after = state | some head => view.indexed state arrival head after) ∧
+  view.pairs after = view.pairs state
+
+def ArrivalQueued {S Key : Type} (view : ArrivalView S Key) (state : S)
+    (arrival : candidates.JoinArrival) (key rigid : Option Key) (admission : candidates.Admission)
+    (report : delivery.Arrival) (after : S) : Prop :=
+  ∃ indexed recorded total,
+    IndexedArrival view state arrival key indexed ∧
+    view.recorded indexed arrival.target admission.update total recorded ∧
+    total.val = (view.pairs state).val + admission.frozen.count.val ∧
+    view.pairs after = total ∧
+    view.seen after arrival.target = (admission.update.left_seen, admission.update.right_seen) ∧
+    report.opposite_limit = admission.update.opposite_limit ∧ report.scheduled_pairs = admission.frozen.count ∧
+    if admission.frozen.count = 0#usize then after = recorded else
+      view.enqueued recorded ⟨arrival, admission.update.opposite_limit, rigid, admission.frozen⟩ after
+
+private theorem selected_ne_open {Key : Type} [DecidableEq Key]
+    {key : Option Key} {openKey head : Key} (selected : selectedKey key openKey = some head) :
+    head ≠ openKey := by
+  cases key with
+  | none => simp [selectedKey] at selected
+  | some key =>
+    by_cases opens : key = openKey
+    · simp [selectedKey, opens] at selected
+    · have equal : key = head := by simpa [selectedKey, opens] using selected
+      exact equal ▸ opens
+
+/-- A live delivery captures the opposite reader counts and buckets once.
+Every positive frozen count submits the exact cursor with its fixed two
+sources and arrival position. -/
+theorem admit_delivery_spec {S Key Error : Type} [DecidableEq Key]
+    (copy : core.marker.Copy Key) (compare : core.cmp.PartialEq Key Key)
+    (native : candidates.ArrivalSink S Key Error) (view : ArrivalView S Key) (law : ArrivalHostAt native view)
+    (state : S) (arrival : candidates.JoinArrival) (key : Option Key) (openKey : Key) (invalid capacity : Error)
+    (eqLaw : ∀ head, compare.ne head openKey ⦃ out => out = decide (head ≠ openKey) ⦄)
+    (keys : List HeadKey) (decode : Key → HeadKey) (opened : decode openKey = .openSlot)
+    (rigid : ∀ head, head ≠ openKey → decode head ≠ .openSlot)
+    (length : (if arrival.left then (view.seen state arrival.target).2.val
+      else (view.seen state arrival.target).1.val) = keys.length)
+    (bucketLaw : ∀ head, head ≠ openKey →
+      (view.buckets state arrival.target arrival.left head).1.val.map UScalar.val = bucketFor keys (decode head) ∧
+      (view.buckets state arrival.target arrival.left head).2.val.map UScalar.val = bucketFor keys .openSlot) :
+    let selected := selectedKey key openKey
+    let captured := view.buckets state arrival.target arrival.left (selected.getD openKey)
+    candidates.admit_delivery copy compare native state arrival key openKey invalid capacity ⦃ (result, after) =>
+      OnSuccess result fun report => ∃ admission,
+        AdmissionAt arrival.left arrival.row (view.seen state arrival.target).1 (view.seen state arrival.target).2
+          keys (decode (selected.getD openKey)) captured.1.val captured.2.val admission ∧
+        ArrivalQueued view state arrival key selected admission report after ⦄ := by
+  dsimp only
+  unfold candidates.admit_delivery
+  have chooses : (match key with
+      | none => ok none
+      | some head => do
+        let different ← compare.ne head openKey
+        if different then ok key else ok none) ⦃ out => out = selectedKey key openKey ⦄ := by
+    cases key with
+    | none => exact (WP.spec_ok _).mpr rfl
+    | some head =>
+      step with eqLaw head as ⟨different, same⟩
+      subst different
+      by_cases opens : head = openKey <;> simp [selectedKey, opens, WP.spec_ok]
+  step with chooses as ⟨selected, chosen⟩
+  subst selected
+  step with law.seen state arrival.target as ⟨lSeen, rSeen, readCounts⟩
+  have leftExact : lSeen = (view.seen state arrival.target).1 := congrArg Prod.fst readCounts
+  have rightExact : rSeen = (view.seen state arrival.target).2 := congrArg Prod.snd readCounts
+  subst lSeen rSeen
+  let selected := selectedKey key openKey
+  let captured := view.buckets state arrival.target arrival.left (selected.getD openKey)
+  have readWanted : (match selected with
+      | none => ok candidates.Wanted.All
+      | some head => do
+        let (same, openRows) ← native.bucket_lengths state arrival.target arrival.left head
+        ok (.Matching same openRows)) ⦃ wanted =>
+      WantedAt keys captured.1 captured.2 (decode (selected.getD openKey)) wanted ⦄ := by
+    cases picked : selected with
+    | none =>
+      simp only [captured, picked, Option.getD_none, opened, WP.spec_ok]
+      exact .all
+    | some head =>
+      have nonOpen := selected_ne_open (show selectedKey key openKey = some head from picked)
+      obtain ⟨same, openRows⟩ := bucketLaw head nonOpen
+      simp only [captured, picked, Option.getD_some]
+      refine WP.spec_bind (law.buckets state arrival.target arrival.left head) ?_
+      rintro ⟨sameLen, openLen⟩ exactLengths
+      have sameExact : sameLen = (view.buckets state arrival.target arrival.left head).1.len :=
+        congrArg Prod.fst exactLengths
+      have openExact : openLen = (view.buckets state arrival.target arrival.left head).2.len :=
+        congrArg Prod.snd exactLengths
+      subst sameLen openLen
+      exact (WP.spec_ok _).mpr (.matching (decode head) (rigid head nonOpen) same openRows)
+  step with readWanted as ⟨wanted, reads⟩
+  step with admit_spec arrival.left arrival.row (view.seen state arrival.target).1 (view.seen state arrival.target).2
+    keys _ captured.1 captured.2 wanted reads length as ⟨admission, capturedReceipt⟩
+  cases admission with
+  | none =>
+    simp [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+  | some admitted =>
+    simp only [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    have indexRow : (match key with
+        | none => ok (state, core.result.Result.Ok ())
+        | some head => do
+          let (result, indexed) ← native.index_row state arrival head
+          ok (indexed, result)) ⦃ (indexed, result) =>
+        OnSuccess result fun _ => IndexedArrival view state arrival key indexed ⦄ := by
+      cases key with
+      | none => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+      | some head =>
+        step with law.index state arrival head as ⟨result, indexed, actual⟩
+        cases result with
+        | Err error => trivial
+        | Ok done => exact actual
+    step with indexRow as ⟨indexed, status, indexedAt⟩
+    cases status with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+    | Ok done =>
+      simp only [Std.bind_ok]
+      step with law.pairs indexed as ⟨debt, readDebt⟩
+      subst debt
+      simp only [lift, Std.bind_ok]
+      have sum := Usize.checked_add_bv_spec (view.pairs indexed) admitted.frozen.count
+      cases added : (view.pairs indexed).checked_add admitted.frozen.count with
+      | none =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      | some total =>
+        rw [added] at sum
+        have counted : total.val = (view.pairs state).val + admitted.frozen.count.val :=
+          (congrArg UScalar.val indexedAt.2) ▸ sum.2.1
+        simp only [Std.bind_ok]
+        step with law.record indexed arrival.target admitted.update total as ⟨recorded, wrote, seen, pairs⟩
+        by_cases zero : admitted.frozen.count = 0#usize
+        · have empty : (admitted.frozen.count != 0#usize) = false := by simp [zero]
+          simp only [empty, Bool.false_eq_true, ite_false, WP.spec_ok, OnSuccess]
+          refine ⟨admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
+            pairs, seen, rfl, rfl, ?_⟩
+          simp [zero]
+        · have positive : (admitted.frozen.count != 0#usize) = true := bne_iff_ne.mpr zero
+          simp only [positive, ite_true]
+          step with law.enqueue recorded ⟨arrival, admitted.update.opposite_limit, selected, admitted.frozen⟩
+            as ⟨result, after, scheduled⟩
+          cases result with
+          | Err error =>
+            simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+          | Ok done =>
+            simp only [Std.bind_ok, WP.spec_ok, OnSuccess]
+            refine ⟨admitted, capturedReceipt, indexed, recorded, total, indexedAt, wrote, counted,
+              scheduled.2.2.trans pairs, scheduled.2.1.trans seen, rfl, rfl, ?_⟩
+            simpa only [ite_eq_right zero] using scheduled.1
+
+/-- Compatibility at the crossing forces a positive frozen count and
+identifies the work queued by the same live admission. -/
+theorem ArrivalQueued.enqueued_pair {S Key : Type} {view : ArrivalView S Key} {state after : S}
+    {arrival : candidates.JoinArrival} {key selected : Option Key} {admitted : candidates.Admission}
+    {report : delivery.Arrival} (queued : ArrivalQueued view state arrival key selected admitted report after)
+    {keys : List HeadKey} {head : HeadKey} {same openRows : List Usize}
+    (admission : AdmissionAt arrival.left arrival.row (view.seen state arrival.target).1
+      (view.seen state arrival.target).2 keys head same openRows admitted)
+    {i j : Nat} (crossed : Enters ((view.seen state arrival.target).1.val, (view.seen state arrival.target).2.val)
+      (admitted.update.left_seen.val, admitted.update.right_seen.val) i j)
+    (compatible : Eligible keys head (if arrival.left then j else i)) :
+    ∃ recorded, view.enqueued recorded ⟨arrival, admitted.update.opposite_limit, selected, admitted.frozen⟩ after ∧
+      PairAt arrival.left arrival.row (remaining same openRows admitted.frozen.cursor) i j := by
+  have included := (admission.frozen.exact _).mpr compatible
+  have count : 0 < admitted.frozen.count.val := admission.frozen.count ▸ List.length_pos_of_mem included
+  have nonzero : admitted.frozen.count ≠ 0#usize := by
+    intro zero
+    simp [zero] at count
+  obtain ⟨_, recorded, _, _, _, _, _, _, _, _, committed⟩ := queued
+  exact ⟨recorded, by simpa only [ite_eq_right nonzero] using committed,
+    (admission.owns i j).mpr ⟨crossed, compatible⟩⟩
 
 /-- A pair captured by the extracted admission has exactly one owner
 event. The two positions remain separate for a self-join on one producer

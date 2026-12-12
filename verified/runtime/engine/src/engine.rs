@@ -1,9 +1,10 @@
 //! The single agenda and shared demand tables for compiled rwLog plans.
 
-use crate::join_index::{head_key, Candidates, HeadIndex, IndexError};
+use crate::join_index::{head_key, HeadIndex, IndexError};
 use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
+use rwlog_agenda::candidates::{admit_delivery, is_empty, ArrivalSink, JoinArrival, JoinWork};
 use rwlog_agenda::completion::{
     advance_component, begin_component, build_root, check_table, component_dependencies, copy_root,
     input_progress, observe_root, query_lifecycle, quiet_inputs, ComponentError, ComponentGraph,
@@ -19,7 +20,7 @@ use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{PublishPhase, RowIndex};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 use rwlog_agenda::registry::{demand_active, ActivateWork, TableEntry};
-use rwlog_agenda::{Lifecycle, Outstanding};
+use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
 };
@@ -27,7 +28,7 @@ use rwlog_graph::activation::{
     install, Activation, ActivationError, ActivationSink, Demand, Installed, Route, Subscription,
 };
 use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
-use rwlog_term::TermId;
+use rwlog_term::{JoinHead, TermId};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
@@ -294,15 +295,6 @@ struct Reduction {
     state: RowReduction,
 }
 
-struct JoinWork {
-    target: usize,
-    arrived: RowId,
-    arrived_left: bool,
-    opposite_limit: usize,
-    candidates: Candidates,
-    remaining: usize,
-}
-
 enum Work {
     Agenda(TaskTag),
     Publish(Publication),
@@ -313,7 +305,7 @@ enum Work {
         enforce_key: bool,
     },
     Reduce(Reduction),
-    Join(JoinWork),
+    Join(JoinWork<JoinHead>),
 }
 
 impl Work {
@@ -327,7 +319,7 @@ impl Work {
             | Self::Kernel { node, .. } => Some(*node),
             Self::Publish(publication) => Some(publication.node),
             Self::Reduce(reduction) => Some(reduction.node),
-            Self::Join(join) => Some(join.target),
+            Self::Join(join) => Some(join.arrival.target),
             Self::Agenda(_) => None,
         }
     }
@@ -381,10 +373,13 @@ impl Work {
                 job: reduction.id,
             },
             Self::Join(work) => TaskTag::Join {
-                target: work.target,
-                arrived: work.arrived,
-                arrived_left: work.arrived_left,
-                candidates: work.remaining,
+                target: work.arrival.target,
+                arrived: RowId {
+                    node: work.arrival.source,
+                    index: work.arrival.row,
+                },
+                arrived_left: work.arrival.left,
+                candidates: work.frozen.count,
                 opposite_limit: work.opposite_limit,
             },
         }
@@ -656,6 +651,50 @@ impl KernelHost<AnswerJob, Answer, EngineError> for Engine {
 
     fn reduce_row(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
         self.start_reduction(node, row)
+    }
+}
+
+impl ArrivalSink<JoinHead, EngineError> for Engine {
+    fn seen(&self, target: usize) -> (usize, usize) {
+        let table = &self.tables[target];
+        (table.left_seen, table.right_seen)
+    }
+
+    fn bucket_lengths(&self, target: usize, left: bool, key: JoinHead) -> (usize, usize) {
+        let table = &self.tables[target];
+        let other = if left {
+            &table.right_index
+        } else {
+            &table.left_index
+        };
+        other.bucket_lengths(key)
+    }
+
+    fn index_row(&mut self, arrival: JoinArrival, key: JoinHead) -> Result<(), EngineError> {
+        let table = &mut self.tables[arrival.target];
+        let own = if arrival.left {
+            &mut table.left_index
+        } else {
+            &mut table.right_index
+        };
+        own.insert(key, arrival.row).map_err(|error| match error {
+            IndexError::Invalid => EngineError::InvalidTask,
+            IndexError::Capacity => EngineError::Capacity,
+        })
+    }
+
+    fn pairs(&self) -> usize {
+        self.outstanding.pairs
+    }
+
+    fn record_admission(&mut self, target: usize, update: JoinStep, outstanding: usize) {
+        self.outstanding.pairs = outstanding;
+        self.tables[target].left_seen = update.left_seen;
+        self.tables[target].right_seen = update.right_seen;
+    }
+
+    fn enqueue_pairs(&mut self, work: JoinWork<JoinHead>) -> Result<(), EngineError> {
+        self.push(Work::Join(work))
     }
 }
 
@@ -1433,63 +1472,36 @@ impl Engine {
         arrived_left: bool,
         row: &Answer,
     ) -> Result<Arrival, EngineError> {
+        let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
+        let Inputs::Join([left, right]) = table.inputs else {
+            return Err(EngineError::InvalidTask);
+        };
+        let (own, opposite) = if arrived_left {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        if arrived.node != own.source {
+            return Err(EngineError::InvalidTask);
+        }
         let key = self
             .plan
-            .join_slot(
-                self.tables
-                    .get(target)
-                    .ok_or(EngineError::InvalidTask)?
-                    .demand
-                    .instruction,
-            )
+            .join_slot(table.demand.instruction)
             .map(|slot| head_key(row, slot, &self.plan.arena));
-        let table = self
-            .tables
-            .get_mut(target)
-            .ok_or(EngineError::InvalidTask)?;
-        let (own, other) = if arrived_left {
-            (&mut table.left_index, &table.right_index)
-        } else {
-            (&mut table.right_index, &table.left_index)
-        };
-        let (candidates, scheduled, update) = other
-            .admit(
-                key,
-                arrived_left,
-                arrived.index,
-                table.left_seen,
-                table.right_seen,
-            )
-            .ok_or(EngineError::InvalidTask)?;
-        let limit = update.opposite_limit;
-        if let Some(key) = key {
-            own.insert(key, arrived.index)
-                .map_err(|error| match error {
-                    IndexError::Invalid => EngineError::InvalidTask,
-                    IndexError::Capacity => EngineError::Capacity,
-                })?;
-        }
-        self.outstanding.pairs = self
-            .outstanding
-            .pairs
-            .checked_add(scheduled)
-            .ok_or(EngineError::Capacity)?;
-        table.left_seen = update.left_seen;
-        table.right_seen = update.right_seen;
-        if scheduled > 0 {
-            self.push(Work::Join(JoinWork {
+        admit_delivery(
+            self,
+            JoinArrival {
                 target,
-                arrived,
-                arrived_left,
-                opposite_limit: limit,
-                candidates,
-                remaining: scheduled,
-            }))?;
-        }
-        Ok(Arrival {
-            opposite_limit: limit,
-            scheduled_pairs: scheduled,
-        })
+                source: arrived.node,
+                opposite: opposite.source,
+                row: arrived.index,
+                left: arrived_left,
+            },
+            key,
+            JoinHead::Open,
+            EngineError::InvalidTask,
+            EngineError::Capacity,
+        )
     }
 
     fn consume(&mut self, source: usize, reader_id: usize) -> Result<StepEffect, EngineError> {
@@ -1506,45 +1518,51 @@ impl Engine {
         })
     }
 
-    fn join(&mut self, mut work: JoinWork) -> Result<StepEffect, EngineError> {
+    fn join(&mut self, mut work: JoinWork<JoinHead>) -> Result<StepEffect, EngineError> {
+        let arrival = work.arrival;
         let table = self
             .tables
-            .get(work.target)
+            .get(arrival.target)
             .ok_or(EngineError::InvalidTask)?;
         let Inputs::Join([left, right]) = table.inputs else {
             return Err(EngineError::InvalidTask);
         };
         let (left, right) = (left.source, right.source);
-        let (expected, other, index) = if work.arrived_left {
+        let (expected, other, index) = if arrival.left {
             (left, right, &table.right_index)
         } else {
             (right, left, &table.left_index)
         };
-        if work.arrived.node != expected {
+        if arrival.source != expected || arrival.opposite != other {
             return Err(EngineError::InvalidTask);
         }
         let next = index
-            .next(&mut work.candidates)
+            .next(work.key, &mut work.frozen.cursor)
             .ok_or(EngineError::InvalidTask)?;
         if next >= work.opposite_limit {
             return Err(EngineError::InvalidTask);
         }
         let previous = RowId {
-            node: other,
+            node: arrival.opposite,
             index: next,
         };
-        let (left, right) = if work.arrived_left {
-            (work.arrived, previous)
+        let arrived = RowId {
+            node: arrival.source,
+            index: arrival.row,
+        };
+        let (left, right) = if arrival.left {
+            (arrived, previous)
         } else {
-            (previous, work.arrived)
+            (previous, arrived)
         };
         let lhs = Arc::clone(self.answer(left).ok_or(EngineError::InvalidTask)?);
         let rhs = Arc::clone(self.answer(right).ok_or(EngineError::InvalidTask)?);
-        work.remaining = work
-            .remaining
+        work.frozen.count = work
+            .frozen
+            .count
             .checked_sub(1)
             .ok_or(EngineError::InvalidTask)?;
-        if work.candidates.is_empty() != (work.remaining == 0) {
+        if is_empty(work.frozen.cursor) != (work.frozen.count == 0) {
             return Err(EngineError::InvalidTask);
         }
         self.outstanding.pairs = self
@@ -1552,9 +1570,9 @@ impl Engine {
             .pairs
             .checked_sub(1)
             .ok_or(EngineError::InvalidTask)?;
-        let target = work.target;
+        let target = arrival.target;
         self.start_kernel(target, AnswerJob::start_join(lhs, rhs))?;
-        if work.remaining > 0 {
+        if work.frozen.count > 0 {
             self.push(Work::Join(work))?;
         }
         Ok(StepEffect::Joined {

@@ -164,6 +164,11 @@ that job, including arena appends between offers. A refutation rules out
 the conjunction of the captured rows. A solved match hands the verified
 binding vector to the readback ticket under the scheduler callback
 contract.
+`RuntimeJoinIndex.admit_delivery_spec` checks the live arrival dispatch.
+It freezes the opposite prefix, updates the reader and pair counts, and
+queues the exact cursor with both installed sources and the arrival
+position. `ArrivalQueued.enqueued_pair` identifies that queued work for a
+compatible pair at its crossing.
 `RuntimeJoinService.JoinRun.admitted_pair_is_submitted` identifies the
 FIFO offer for each admitted pair and the match ticket carrying both
 retained operands. The proof follows the original opposite-prefix

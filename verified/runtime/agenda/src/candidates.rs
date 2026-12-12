@@ -1,6 +1,6 @@
 //! Bounded candidate cursors over the captured prefixes of reader buckets.
 
-use crate::{join_prefix, JoinStep};
+use crate::{delivery::Arrival, join_prefix, JoinStep};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Interval {
@@ -80,6 +80,77 @@ pub fn admit(
         }
     };
     Some(Admission { update, frozen })
+}
+
+#[derive(Clone, Copy)]
+pub struct JoinArrival {
+    pub target: usize,
+    pub source: usize,
+    pub opposite: usize,
+    pub row: usize,
+    pub left: bool,
+}
+
+pub struct JoinWork<Key> {
+    pub arrival: JoinArrival,
+    pub opposite_limit: usize,
+    pub key: Option<Key>,
+    pub frozen: Frozen,
+}
+
+pub trait ArrivalSink<Key, Error> {
+    fn seen(&self, target: usize) -> (usize, usize);
+    fn bucket_lengths(&self, target: usize, left: bool, key: Key) -> (usize, usize);
+    fn index_row(&mut self, arrival: JoinArrival, key: Key) -> Result<(), Error>;
+    fn pairs(&self) -> usize;
+    fn record_admission(&mut self, target: usize, update: JoinStep, outstanding: usize);
+    fn enqueue_pairs(&mut self, work: JoinWork<Key>) -> Result<(), Error>;
+}
+
+/// Capture the opposite prefix at delivery and queue precisely that cursor.
+pub fn admit_delivery<Key: Copy + PartialEq, Error, Host: ArrivalSink<Key, Error>>(
+    host: &mut Host,
+    arrival: JoinArrival,
+    key: Option<Key>,
+    open: Key,
+    invalid: Error,
+    capacity: Error,
+) -> Result<Arrival, Error> {
+    let rigid = match key {
+        Some(key) if key != open => Some(key),
+        _ => None,
+    };
+    let (left_seen, right_seen) = host.seen(arrival.target);
+    let wanted = match rigid {
+        Some(key) => {
+            let (same, open) = host.bucket_lengths(arrival.target, arrival.left, key);
+            Wanted::Matching { same, open }
+        }
+        None => Wanted::All,
+    };
+    let admission =
+        admit(arrival.left, arrival.row, left_seen, right_seen, wanted).ok_or(invalid)?;
+    let indexed = match key {
+        Some(key) => host.index_row(arrival, key),
+        None => Ok(()),
+    };
+    indexed?;
+    let scheduled = admission.frozen.count;
+    let total = host.pairs().checked_add(scheduled).ok_or(capacity)?;
+    host.record_admission(arrival.target, admission.update, total);
+    let limit = admission.update.opposite_limit;
+    if scheduled != 0 {
+        host.enqueue_pairs(JoinWork {
+            arrival,
+            opposite_limit: limit,
+            key: rigid,
+            frozen: admission.frozen,
+        })?;
+    }
+    Ok(Arrival {
+        opposite_limit: limit,
+        scheduled_pairs: scheduled,
+    })
 }
 
 pub fn is_empty(cursor: Cursor) -> bool {

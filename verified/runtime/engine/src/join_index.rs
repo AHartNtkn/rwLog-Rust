@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
-use rwlog_agenda::candidates::{self, Cursor, Frozen, Next, Wanted};
-use rwlog_agenda::JoinStep;
+use rwlog_agenda::candidates::{self, Cursor, Next};
 use rwlog_answers::Answer;
 use rwlog_graph::Arena;
 use rwlog_term::{checked_join_head, JoinHead as HeadKey};
@@ -16,27 +15,6 @@ pub(super) fn head_key(row: &Answer, slot: usize, arena: &Arena) -> HeadKey {
 #[derive(Default)]
 pub(super) struct HeadIndex {
     buckets: HashMap<HeadKey, Vec<usize>>,
-}
-
-pub(super) struct Candidates {
-    key: Option<HeadKey>,
-    cursor: Cursor,
-}
-
-impl Candidates {
-    fn from_frozen(key: Option<HeadKey>, frozen: Frozen) -> (Self, usize) {
-        (
-            Self {
-                key,
-                cursor: frozen.cursor,
-            },
-            frozen.count,
-        )
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        candidates::is_empty(self.cursor)
-    }
 }
 
 pub(super) enum IndexError {
@@ -62,36 +40,19 @@ impl HeadIndex {
         self.buckets.get(&key).map_or(&[], Vec::as_slice)
     }
 
-    pub(super) fn admit(
-        &self,
-        key: Option<HeadKey>,
-        arrived_left: bool,
-        row: usize,
-        left_seen: usize,
-        right_seen: usize,
-    ) -> Option<(Candidates, usize, JoinStep)> {
-        let rigid = key.filter(|key| *key != HeadKey::Open);
-        let wanted = match rigid {
-            Some(key) => Wanted::Matching {
-                same: self.rows(key).len(),
-                open: self.rows(HeadKey::Open).len(),
-            },
-            None => Wanted::All,
-        };
-        let admitted = candidates::admit(arrived_left, row, left_seen, right_seen, wanted)?;
-        let (cursor, count) = Candidates::from_frozen(rigid, admitted.frozen);
-        Some((cursor, count, admitted.update))
+    pub(super) fn bucket_lengths(&self, key: HeadKey) -> (usize, usize) {
+        (self.rows(key).len(), self.rows(HeadKey::Open).len())
     }
 
-    pub(super) fn next(&self, pending: &mut Candidates) -> Option<usize> {
-        let (same, open) = match pending.key {
+    pub(super) fn next(&self, key: Option<HeadKey>, pending: &mut Cursor) -> Option<usize> {
+        let (same, open) = match key {
             Some(key) => (self.rows(key), self.rows(HeadKey::Open)),
             None => (&[][..], &[][..]),
         };
-        match candidates::step(pending.cursor, same, open) {
+        match candidates::step(*pending, same, open) {
             Next::Invalid | Next::Finished => None,
             Next::Row { index, cursor } => {
-                pending.cursor = cursor;
+                *pending = cursor;
                 Some(index)
             }
         }
@@ -101,6 +62,7 @@ impl HeadIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use candidates::Wanted;
 
     #[test]
     fn retained_cursor_ignores_later_compatible_bucket_appends() {
@@ -114,27 +76,35 @@ mod tests {
             assert!(index.insert(key, row).is_ok());
         }
 
-        let (mut captured, count, _) = index.admit(Some(a), true, 0, 0, 6).unwrap();
-        assert_eq!(count, 4);
-        assert_eq!(index.next(&mut captured), Some(0));
+        let (same, open) = index.bucket_lengths(a);
+        let frozen = candidates::admit(true, 0, 0, 6, Wanted::Matching { same, open })
+            .unwrap()
+            .frozen;
+        let mut captured = frozen.cursor;
+        assert_eq!(frozen.count, 4);
+        assert_eq!(index.next(Some(a), &mut captured), Some(0));
         assert!(index.insert(HeadKey::Open, 6).is_ok());
         assert!(index.insert(a, 7).is_ok());
 
-        assert_eq!(index.next(&mut captured), Some(1));
-        assert_eq!(index.next(&mut captured), Some(4));
-        assert_eq!(index.next(&mut captured), Some(5));
-        assert!(captured.is_empty());
-        assert_eq!(index.next(&mut captured), None);
+        assert_eq!(index.next(Some(a), &mut captured), Some(1));
+        assert_eq!(index.next(Some(a), &mut captured), Some(4));
+        assert_eq!(index.next(Some(a), &mut captured), Some(5));
+        assert!(candidates::is_empty(captured));
+        assert_eq!(index.next(Some(a), &mut captured), None);
         assert!(matches!(index.insert(a, 7), Err(IndexError::Invalid)));
 
-        let (mut later, count, _) = index.admit(Some(a), true, 0, 0, 8).unwrap();
-        assert_eq!(count, 6);
+        let (same, open) = index.bucket_lengths(a);
+        let frozen = candidates::admit(true, 0, 0, 8, Wanted::Matching { same, open })
+            .unwrap()
+            .frozen;
+        let mut later = frozen.cursor;
+        assert_eq!(frozen.count, 6);
         assert_eq!(
-            (0..count)
-                .map(|_| index.next(&mut later).unwrap())
+            (0..frozen.count)
+                .map(|_| index.next(Some(a), &mut later).unwrap())
                 .collect::<Vec<_>>(),
             [0, 1, 4, 5, 6, 7]
         );
-        assert!(later.is_empty());
+        assert!(candidates::is_empty(later));
     }
 }

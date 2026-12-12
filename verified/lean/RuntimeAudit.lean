@@ -303,6 +303,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinIndex.admit_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.admit_spec
 
+/-- info: 'RwLogVerified.RuntimeJoinIndex.admit_delivery_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.admit_delivery_spec
+
+/-- info: 'RwLogVerified.RuntimeJoinIndex.ArrivalQueued.enqueued_pair' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinIndex.ArrivalQueued.enqueued_pair
+
 /-- info: 'RwLogVerified.RuntimePublicationKey.next_cell_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationKey.next_cell_spec
 

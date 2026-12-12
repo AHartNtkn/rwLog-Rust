@@ -82,8 +82,50 @@ structure candidates.Admission where
   update : JoinStep
   frozen : candidates.Frozen
 
+/-- [rwlog_agenda::candidates::JoinArrival]
+    Source: 'agenda/src/candidates.rs', lines 86:0-92:1
+    Visibility: public -/
+structure candidates.JoinArrival where
+  target : Std.Usize
+  source : Std.Usize
+  opposite : Std.Usize
+  row : Std.Usize
+  left : Bool
+
+/-- [rwlog_agenda::candidates::JoinWork]
+    Source: 'agenda/src/candidates.rs', lines 94:0-99:1
+    Visibility: public -/
+structure candidates.JoinWork (Key : Type _) where
+  arrival : candidates.JoinArrival
+  opposite_limit : Std.Usize
+  key : Option Key
+  frozen : candidates.Frozen
+
+/-- Trait declaration: [rwlog_agenda::candidates::ArrivalSink]
+    Source: 'agenda/src/candidates.rs', lines 101:0-108:1
+    Visibility: public -/
+structure candidates.ArrivalSink (Self : Type _) (Key : Type _) (Error :
+  Type _) where
+  seen : Self → Std.Usize → Result (Std.Usize × Std.Usize)
+  bucket_lengths : Self → Std.Usize → Bool → Key → Result (Std.Usize ×
+    Std.Usize)
+  index_row : Self → candidates.JoinArrival → Key → Result
+    ((core.result.Result Unit Error) × Self)
+  pairs : Self → Result Std.Usize
+  record_admission : Self → Std.Usize → JoinStep → Std.Usize → Result
+    Self
+  enqueue_pairs : Self → candidates.JoinWork Key → Result
+    ((core.result.Result Unit Error) × Self)
+
+/-- [rwlog_agenda::delivery::Arrival]
+    Source: 'agenda/src/delivery.rs', lines 109:0-112:1
+    Visibility: public -/
+structure delivery.Arrival where
+  opposite_limit : Std.Usize
+  scheduled_pairs : Std.Usize
+
 /-- [rwlog_agenda::candidates::Next]
-    Source: 'agenda/src/candidates.rs', lines 93:0-97:1
+    Source: 'agenda/src/candidates.rs', lines 164:0-168:1
     Visibility: public -/
 @[discriminant isize]
 inductive candidates.Next where
@@ -323,13 +365,6 @@ inductive delivery.Consumer where
 | Hide : Std.Usize → Std.Usize → delivery.Consumer
 | JoinLeft : Std.Usize → delivery.Consumer
 | JoinRight : Std.Usize → delivery.Consumer
-
-/-- [rwlog_agenda::delivery::Arrival]
-    Source: 'agenda/src/delivery.rs', lines 109:0-112:1
-    Visibility: public -/
-structure delivery.Arrival where
-  opposite_limit : Std.Usize
-  scheduled_pairs : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::delivery::RelaySink]
     Source: 'agenda/src/delivery.rs', lines 114:0-135:1

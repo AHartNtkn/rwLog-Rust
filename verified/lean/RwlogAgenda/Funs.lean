@@ -148,8 +148,106 @@ def candidates.admit
       | none => ok none
       | some frozen => ok (some { update, frozen })
 
+/-- [rwlog_agenda::candidates::admit_delivery]:
+    Source: 'agenda/src/candidates.rs', lines 111:0-154:1
+    Visibility: public -/
+def candidates.admit_delivery
+  {Key : Type _} {Error : Type _} {Host : Type _} (coremarkerCopyInst :
+  core.marker.Copy Key) (corecmpPartialEqInst : core.cmp.PartialEq Key Key)
+  (ArrivalSinkInst : candidates.ArrivalSink Host Key Error) (host : Host)
+  (arrival : candidates.JoinArrival) (key : Option Key) («open» : Key)
+  (invalid : Error) (capacity : Error) :
+  Result ((core.result.Result delivery.Arrival Error) × Host)
+  := do
+  let rigid ←
+    match key with
+    | none => ok none
+    | some key1 =>
+      do
+      let b ← corecmpPartialEqInst.ne key1 «open»
+      if b
+      then ok key
+      else ok none
+  let (left_seen, right_seen) ← ArrivalSinkInst.seen host arrival.target
+  let wanted ←
+    match rigid with
+    | none => ok candidates.Wanted.All
+    | some key1 =>
+      do
+      let (same, open1) ←
+        ArrivalSinkInst.bucket_lengths host arrival.target arrival.left key1
+      ok (candidates.Wanted.Matching same open1)
+  let o ←
+    candidates.admit arrival.left arrival.row left_seen right_seen wanted
+  let r ← core.option.Option.ok_or o invalid
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (host1, indexed) ←
+      match key with
+      | none => ok (host, core.result.Result.Ok ())
+      | some key1 =>
+        do
+        let (indexed1, host2) ← ArrivalSinkInst.index_row host arrival key1
+        ok (host2, indexed1)
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch indexed
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      let i ← ArrivalSinkInst.pairs host1
+      let o1 ← lift (Usize.checked_add i val.frozen.count)
+      let r1 ← core.option.Option.ok_or o1 capacity
+      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf2 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let host2 ←
+          ArrivalSinkInst.record_admission host1 arrival.target val.update val1
+        if val.frozen.count != 0#usize
+        then
+          let (r2, host3) ←
+            ArrivalSinkInst.enqueue_pairs host2
+              {
+                arrival,
+                opposite_limit := val.update.opposite_limit,
+                key := rigid,
+                frozen := val.frozen
+              }
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r2
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            ok (core.result.Result.Ok
+              {
+                opposite_limit := val.update.opposite_limit,
+                scheduled_pairs := val.frozen.count
+              }, host3)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r3 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                delivery.Arrival (core.convert.FromSame Error) residual
+            ok (r3, host3)
+        else
+          ok (core.result.Result.Ok
+            {
+              opposite_limit := val.update.opposite_limit,
+              scheduled_pairs := val.frozen.count
+            }, host2)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            delivery.Arrival (core.convert.FromSame Error) residual
+        ok (r2, host1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          delivery.Arrival (core.convert.FromSame Error) residual
+      ok (r1, host1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        delivery.Arrival (core.convert.FromSame Error) residual
+    ok (r1, host)
+
 /-- [rwlog_agenda::candidates::is_empty]:
-    Source: 'agenda/src/candidates.rs', lines 85:0-90:1
+    Source: 'agenda/src/candidates.rs', lines 156:0-161:1
     Visibility: public -/
 def candidates.is_empty (cursor : candidates.Cursor) : Result Bool := do
   match cursor with
@@ -160,7 +258,7 @@ def candidates.is_empty (cursor : candidates.Cursor) : Result Bool := do
     else ok false
 
 /-- [rwlog_agenda::candidates::head]:
-    Source: 'agenda/src/candidates.rs', lines 99:0-105:1 -/
+    Source: 'agenda/src/candidates.rs', lines 170:0-176:1 -/
 def candidates.head
   (rows : Slice Std.Usize) (range : candidates.Interval) :
   Result (Option Std.Usize)
@@ -171,7 +269,7 @@ def candidates.head
   else ok none
 
 /-- [rwlog_agenda::candidates::step]:
-    Source: 'agenda/src/candidates.rs', lines 109:0-158:1
+    Source: 'agenda/src/candidates.rs', lines 180:0-229:1
     Visibility: public -/
 def candidates.step
   (cursor : candidates.Cursor) (same_rows : Slice Std.Usize)
@@ -235,7 +333,7 @@ def candidates.step
                       { «open» with next := i2 }))
 
 /-- [rwlog_agenda::candidates::append_index]:
-    Source: 'agenda/src/candidates.rs', lines 162:0-172:1
+    Source: 'agenda/src/candidates.rs', lines 233:0-243:1
     Visibility: public -/
 def candidates.append_index
   (bucket : alloc.vec.Vec Std.Usize) (row : Std.Usize) :
