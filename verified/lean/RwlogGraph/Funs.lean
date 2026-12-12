@@ -21,6 +21,26 @@ set_option maxRecDepth 2048
 
 namespace rwlog_graph
 
+/-- [core::option::{impl core::default::Default for core::option::Option<T>}::default]:
+    Source: '/rustc/library/core/src/option.rs', lines 2314:4-2314:29
+    Name pattern: [core::option::{core::default::Default<core::option::Option<@T>>}::default]
+    Visibility: public -/
+@[rust_fun
+  "core::option::{core::default::Default<core::option::Option<@T>>}::default"]
+def core.option.Option.Insts.CoreDefaultDefault.default
+  (T : Type _) : Result (Option T) := do
+  ok none
+
+/-- [alloc::vec::{impl core::default::Default for alloc::vec::Vec<T>}::default]:
+    Source: '/rustc/library/alloc/src/vec/mod.rs', lines 4417:4-4417:26
+    Name pattern: [alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default]
+    Visibility: public -/
+@[rust_fun
+  "alloc::vec::{core::default::Default<alloc::vec::Vec<@T>>}::default"]
+def alloc.vec.Vec.Insts.CoreDefaultDefault.default
+  (T : Type _) : Result (alloc.vec.Vec T) := do
+  ok (alloc.vec.Vec.new T)
+
 /-- [rwlog_graph::activation::read_instruction]:
     Source: 'graph/src/activation.rs', lines 40:0-42:1 -/
 def activation.read_instruction
@@ -2524,6 +2544,16 @@ def open_calls.build
       open_calls.build_loop1 nodes shapes1 0#usize builder hole known
     ok (some builder1.cut)
   else ok none
+
+/-- [rwlog_graph::open_calls::{impl core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default]:
+    Source: 'graph/src/open_calls.rs', lines 215:9-215:16
+    Visibility: public -/
+def open_calls.CompletionLayers.Insts.CoreDefaultDefault.default
+  : Result open_calls.CompletionLayers := do
+  let v ← alloc.vec.Vec.Insts.CoreDefaultDefault.default open_calls.Split
+  let v1 ← alloc.vec.Vec.Insts.CoreDefaultDefault.default Bool
+  let o ← core.option.Option.Insts.CoreDefaultDefault.default Std.Usize
+  ok { previous := v, current := v, source_has_call := v1, hole := o }
 
 /-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::retained_instruction]:
     Source: 'graph/src/open_calls.rs', lines 225:4-231:5 -/

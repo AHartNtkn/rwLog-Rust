@@ -1101,6 +1101,21 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphCompletionLayers.LiveLayerAt.retained' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.LiveLayerAt.retained
 
+/-- info: 'RwLogVerified.GraphCompletionStart.default_described_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionStart.default_described_spec
+
+/-- info: 'RwLogVerified.RuntimeLayerCursor.Step.preserves' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerCursor.Step.preserves
+
+/-- info: 'RwLogVerified.RuntimeLayerCursor.BuildWrites.trace' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerCursor.BuildWrites.trace
+
+/-- info: 'RwLogVerified.RuntimeLayerCursor.PumpWrites.trace' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerCursor.PumpWrites.trace
+
+/-- info: 'RwLogVerified.RuntimeProbeCompiler.resume_of_compiler' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProbeCompiler.resume_of_compiler
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 

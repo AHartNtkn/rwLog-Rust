@@ -953,6 +953,19 @@ structure DescribedStateAt (original : List Instruction) (order : GraphLowering.
   empty : At term M nodes open_calls.EMPTY (fun _ => False)
   hole : ∀ handle, state.hole = some handle → At term M nodes handle (fun _ => True)
 
+theorem DescribedStateAt.extend {original before after : List Instruction}
+    {order : GraphLowering.Postorder original} {term : Usize → Pat} {raw : Nat → Graph}
+    {M : Interp} {depth : Nat} {cursor : open_calls.CompletionLayers}
+    (described : DescribedStateAt original order term raw M depth before cursor)
+    (kept : before <+: after) :
+    DescribedStateAt original order term raw M depth after cursor :=
+  { described with
+    tape := described.tape.trans kept
+    previous := fun pc split found => (described.previous pc split found).extend kept
+    current := fun pc split found => (described.current pc split found).extend kept
+    empty := described.empty.extend kept
+    hole := fun handle found => (described.hole handle found).extend kept }
+
 /-- The native cursor remembers the most recent complete layer in
 `previous`. That exact root slot supplies the retained certificate. -/
 def RetainedLayerAt.of_previous

@@ -56,6 +56,8 @@ import RwLogVerified.RuntimeRootDrain
 import RwLogVerified.RuntimeRowArena
 import RwLogVerified.RuntimeForwardRegistry
 import RwLogVerified.RuntimeResumeTrace
+import RwLogVerified.RuntimeLayerCursor
+import RwLogVerified.RuntimeProbeCompiler
 import RwLogVerified.RuntimeSnapshot
 import RwLogVerified.RuntimeStart
 import RwLogVerified.RuntimeWake

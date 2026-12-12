@@ -1,7 +1,8 @@
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationTrace
 import RwLogVerified.RuntimeForwardRegistry
-import RwLogVerified.RuntimeResumeTrace
+import RwLogVerified.RuntimeLayerCursor
+import RwLogVerified.RuntimeProbeCompiler
 import RwLogVerified.RuntimeKernelSolve
 import RwLogVerified.RuntimeOpenCalls
 import RwLogVerified.RuntimeReductionMeaning
@@ -739,13 +740,6 @@ structure PublicationSources
     pump.offer before = .ok (.Ready (.Consume source reader), running) →
     RuntimeForwardRegistry.forwardTarget ((readout.consume.read.readers running source).val[reader.val]?.map
       delivery.Reader.route) = RuntimeForwardRegistry.route readout.rootDispatch before source reader
-  copyLayers : ∀ before running (target : Usize) (input : RuntimeRootDispatch.LayerInput) (entry : TableRead),
-    wellFormed before → pump.offer before = .ok (.Ready (.CopyCompletion target), running) →
-    readout.rootDispatch.root running = some target →
-    readout.rootDispatch.layerInput running = some input →
-    (registryTables readout.rootDispatch before)[target.val]? = some entry →
-    Nonempty (GraphCompletionLayers.LiveLayerAt (plan before) sorts.interp entry.demand.instruction
-      (readout.rootDispatch.tape running).val input.cursor)
   unitRow : ∀ before running key row, wellFormed before → readout.activation.unitRow running key row →
     ∃ (Space : Type) (native : rwlog_answers.assemble.Reserve Space),
       Reserves native ∧ rwlog_answers.assemble.restriction native key.first key.second = .ok (.Ok row) ∧
@@ -763,13 +757,6 @@ structure PublicationSources
       Normal demand.key ∧ Grounds fields.valid demand.key ∧
       rwlog_graph.activation.prepare fields.nodes fields.empty fields.mandatory fields.slots fields.probes
         demand resolved = .ok (.Ok prepared)
-  resumeProbe : ∀ before after (ticket : U64) (target instruction : Usize),
-    wellFormed before →
-    RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
-    ∀ origin : RuntimeResumeTrace.Origin readout ticket target instruction,
-      ∃ (entry : TableRead) (context : RuntimeOpenCalls.ProbeContext (plan after) sorts.interp entry.demand.instruction),
-        (registryTables readout.rootDispatch after)[target.val]? = some entry ∧
-        origin.probe.original = entry.demand.instruction ∧ origin.probe.retained = context.probe.without_calls
   activationDemand : ∀ state (target : Usize),
     readout.activation.demandOf state target =
       ((registryTables readout.rootDispatch state)[target.val]?).map TableRead.demand
@@ -833,6 +820,13 @@ theorem PublicationSources.supported
     (forwarding : RuntimeForwardRegistry.Supported readout.rootDispatch (plan before) sorts.interp before)
     (resuming : QueuedResumesSupported (plan before) sorts.interp
       (registryTables readout.rootDispatch before) (pending before))
+    (copyLayer : ∀ running (input : RuntimeRootDispatch.LayerInput) (entry : TableRead),
+      pump.offer before = .ok (.Ready (.CopyCompletion target), running) →
+      readout.rootDispatch.root running = some target →
+      readout.rootDispatch.layerInput running = some input →
+      (registryTables readout.rootDispatch before)[target.val]? = some entry →
+      Nonempty (GraphCompletionLayers.LiveLayerAt (plan before) sorts.interp entry.demand.instruction
+        (readout.rootDispatch.tape running).val input.cursor))
     (extension : RwLogAnswers.PrefixAt (arena before) (arena after))
     (tape : (plan before).nodes.toList <+: (plan after).nodes.toList)
     (keeps : ∀ (place : Usize) (entry : TableRead),
@@ -958,7 +952,7 @@ theorem PublicationSources.supported
       have rootDemand : old.demand = readout.rootDispatch.subscription.demandOf rootEntry :=
         congrArg TableRead.demand (Option.some.inj (oldAt.symm.trans exactRoot))
       rw [← rootDemand] at sameKey retainedAt
-      obtain ⟨described⟩ := sources.copyLayers before running target input old ready offered rooted cursor oldAt
+      obtain ⟨described⟩ := copyLayer running input old offered rooted cursor oldAt
       obtain ⟨layer⟩ := described.retained retainedAt
       exact retained source entry sourceAt (List.mem_of_getElem? selected)
         (.replay (congrArg (decodeBindings identify) sameKey) (layer.backing (demandOf identify old).key))
@@ -993,6 +987,10 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     {P : Program} {query : Rel} (plan : State → DecodedPlan)
     (arena : State → Slice Node)
     (instruction : Usize) (roots : GraphSpanDriver.Roots) (terms : State → Usize → Pat)
+    (compilerTerms : Usize → Pat)
+    (compilerOperands : ∀ state, wellFormed state → readout.rootDispatch.layerInput state ≠ none →
+      ∀ code ∈ (readout.rootDispatch.tape state).val,
+        GraphLowering.decodeInstruction compilerTerms code = GraphLowering.decodeInstruction (terms state) code)
     (rootAddress : ∀ state, wellFormed state → observations.instruction state = instruction)
     (decoded : ∀ state, plan state = GraphProgramDriver.decodePlan (readout.rootDispatch.tape state)
       instruction roots (terms state) P.sorts)
@@ -1008,7 +1006,15 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       (registryTables readout.rootDispatch state)[place]? = some entry →
       ∀ row ∈ entry.rows, Captured (arena state) names row)
     (sources : PublicationSources readout plan P.sorts arena names identify)
+    (probeCompiler : RuntimeProbeCompiler.Built)
+    (resumeInputs : ∀ before after (ticket : U64) (target resolved : Usize),
+      wellFormed before →
+      RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
+      ∀ origin : RuntimeResumeTrace.Origin readout ticket target resolved,
+        ∃ entry : TableRead, (registryTables readout.rootDispatch after)[target.val]? = some entry ∧
+          RuntimeProbeCompiler.InstalledProbe probeCompiler origin.probe entry.demand.instruction)
     (readerWrites : RuntimeForwardRegistry.PumpWrites readout)
+    (cursorWrites : RuntimeLayerCursor.PumpWrites readout)
     (resumeWrites : RuntimeResumeTrace.Ordinary (service := physical) (pending := pending))
     (settleAtSeal : ∀ before after,
       RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
@@ -1017,12 +1023,15 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         (fun _ => Observes P.sorts.interp names identify (arena after) (registryTables readout.rootDispatch after)))
     (state : State) (work : Usize) (initial : RuntimeAdvance.BoundaryAt physical pending first allocated wellFormed failed state)
     (initialCompiled : (plan state).SourceAt P query)
+    (initialProbeReads : GraphLowering.DecodesTape (plan state) probeCompiler.term probeCompiler.tape)
     (initialSaved : closed state → ¬ failed state →
       Saved (plan := plan state) (M := P.sorts.interp) ⟨(plan state).root, []⟩
         (fun _ => Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state)))
     (initialSupport : SnapshotSupported (plan := plan state) (M := P.sorts.interp)
       (Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state)))
     (initialForward : RuntimeForwardRegistry.Supported readout.rootDispatch (plan state) P.sorts.interp state)
+    (initialCursor : RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms state ∨
+      RuntimeLayerCursor.Fresh readout.rootDispatch P query instruction roots compilerTerms state)
     (initialResume : QueuedResumesSupported (plan state) P.sorts.interp
       (registryTables readout.rootDispatch state) (pending state))
     (initialQueued : QueuedPublicationsSupported (plan state) P.sorts.interp (arena state) names identify
@@ -1033,6 +1042,8 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       (plan final).SourceAt P query ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena final) (registryTables readout.rootDispatch final)) ∧
       RuntimeForwardRegistry.Supported readout.rootDispatch (plan final) P.sorts.interp final ∧
+      GraphLowering.DecodesTape (plan final) probeCompiler.term probeCompiler.tape ∧
+      RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms final ∧
       QueuedResumesSupported (plan final) P.sorts.interp (registryTables readout.rootDispatch final) (pending final) ∧
       QueuedPublicationsSupported (plan final) P.sorts.interp (arena final) names identify
         (registryTables readout.rootDispatch final) (pending final) ∧
@@ -1095,23 +1106,44 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
   have extension := arena_prefix run
   have emitted : ((rows final).take report.end.val).drop report.first.val = added := by
     rw [finish, List.take_of_length_le (Nat.le_refl _), start, append, List.drop_append_length]
+  have sourceAfterRun {n : Nat} {entry tail : State} (path : RuntimeAdvance.Runs offered n entry tail)
+      (compiled : (plan entry).SourceAt P query) : (plan tail).SourceAt P query := by
+    induction path with
+    | zero => exact compiled
+    | @snoc _ _ before after _ pulse previous =>
+      rw [decoded after]
+      exact GraphProgramDriver.decodePlan_extend_readout _ _ instruction roots (terms before) (terms after) P.sorts
+        (tapeWrites.step_prefix pulse.2) (stableOperands before after pulse.2) (decoded before ▸ previous compiled)
+  have probesAfterRun {n : Nat} {entry tail : State} (path : RuntimeAdvance.Runs offered n entry tail)
+      (reads : GraphLowering.DecodesTape (plan entry) probeCompiler.term probeCompiler.tape) :
+      GraphLowering.DecodesTape (plan tail) probeCompiler.term probeCompiler.tape := by
+    induction path with
+    | zero => exact reads
+    | snoc _ pulse prior => exact probeCompiler.reads_extend (prior reads) (extendsTape pulse)
   have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
+      (compiled : (plan prior).SourceAt P query)
+      (probeReads : GraphLowering.DecodesTape (plan prior) probeCompiler.term probeCompiler.tape)
       (supported : SnapshotSupported (plan := plan prior) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena prior) (tables prior)))
       (forwarding : RuntimeForwardRegistry.Supported readout.rootDispatch (plan prior) P.sorts.interp prior)
+      (cursor : RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms prior)
       (resuming : QueuedResumesSupported (plan prior) P.sorts.interp (tables prior) (pending prior))
       (queued : QueuedPublicationsSupported (plan prior) P.sorts.interp (arena prior) names identify
         (tables prior) (pending prior)) :
       SnapshotSupported (plan := plan later) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena later) (tables later)) ∧
       RuntimeForwardRegistry.Supported readout.rootDispatch (plan later) P.sorts.interp later ∧
+      RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms later ∧
       QueuedResumesSupported (plan later) P.sorts.interp (tables later) (pending later) ∧
       QueuedPublicationsSupported (plan later) P.sorts.interp (arena later) names identify
         (tables later) (pending later) := by
     induction path with
-    | zero => exact ⟨supported, forwarding, resuming, queued⟩
-    | @snoc _ _ before after _ pulse previous =>
-      obtain ⟨priorSound, priorForward, priorResume, priorQueue⟩ := previous supported forwarding resuming queued
+    | zero => exact ⟨supported, forwarding, cursor, resuming, queued⟩
+    | @snoc _ _ before after earlier pulse previous =>
+      obtain ⟨priorSound, priorForward, priorCursor, priorResume, priorQueue⟩ :=
+        previous compiled probeReads supported forwarding cursor resuming queued
+      have compiledBefore := sourceAfterRun earlier compiled
+      have cursorAfter := priorCursor.through readout.rootDispatch (cursorWrites.trace readout tapeWrites pulse.2)
       have arenaGrew := grows before after pulse.2
       have tapeGrew := extendsTape pulse
       have forwards : RuntimeForwardRegistry.Supported readout.rootDispatch (plan after) P.sorts.interp after := by
@@ -1138,9 +1170,39 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
           have address := congrArg rwlog_graph.activation.Demand.instruction same
           exact ⟨current, kept, ⟨address.symm ▸ resolved.extend tapeGrew⟩⟩
         · obtain ⟨origin⟩ := born
-          obtain ⟨entry, context, stored, original, retained⟩ :=
-            sources.resumeProbe before after ticket target instruction pulse.1.1 pulse.2 origin
-          exact ⟨entry, stored, ⟨⟨context, origin.probe, original, retained, origin.resolution⟩⟩⟩
+          obtain ⟨entry, stored, installed⟩ :=
+            resumeInputs before after ticket target instruction pulse.1.1 pulse.2 origin
+          have reads := probeCompiler.reads_extend (probesAfterRun earlier probeReads) tapeGrew
+          exact ⟨entry, stored, RuntimeProbeCompiler.resume_of_compiler origin probeCompiler reads installed⟩
+      have copyLayer (target : Usize) (running : State) (input : RuntimeRootDispatch.LayerInput) (entry : TableRead)
+          (offered : pump.offer before = .ok (.Ready (.CopyCompletion target), running))
+          (rooted : readout.rootDispatch.root running = some target)
+          (selected : readout.rootDispatch.layerInput running = some input)
+          (stored : (tables before)[target.val]? = some entry) :
+          Nonempty (GraphCompletionLayers.LiveLayerAt (plan before) P.sorts.interp entry.demand.instruction
+            (readout.rootDispatch.tape running).val input.cursor) := by
+        obtain ⟨cursorFrame, rootFrame, tapeFrame⟩ := cursorWrites.atOffer readout tapeWrites offered
+        have rootBefore := rootFrame.symm.trans rooted
+        have cursorBefore := cursorFrame.symm.trans selected
+        have present : readout.rootDispatch.layerInput before ≠ none := by
+          simp [cursorBefore]
+        obtain ⟨native, found, named⟩ := (observations.registered before pulse.1.1).selected rootBefore
+        have read : (tables before)[target.val]? = some
+            ⟨readout.rootDispatch.subscription.demandOf native, readout.rootDispatch.subscription.rowsOf native⟩ := by
+          simp [tables, registryTables, List.getElem?_map, found]
+        have entryAt : entry.demand.instruction = instruction := by
+          have same := Option.some.inj (stored.symm.trans read)
+          rw [same]
+          simp [named, rootAddress before pulse.1.1]
+        have rootPc : instruction.val = (plan before).root := by rw [decoded]; rfl
+        have described := (RuntimeLayerCursor.Step.stable (root := readout.rootDispatch)
+          cursorFrame (tapeFrame.symm ▸ List.prefix_rfl)).preserves readout.rootDispatch priorCursor
+        have reads : GraphLowering.DecodesTape (plan before) compilerTerms (readout.rootDispatch.tape running).val := by
+          intro pc code codeAt
+          rw [tapeFrame] at codeAt
+          rw [decoded before, GraphProgramDriver.decodePlan_read, codeAt]
+          exact congrArg some (compilerOperands before pulse.1.1 present code (List.mem_of_getElem? codeAt)).symm
+        exact entryAt.symm ▸ described.live readout.rootDispatch selected compiledBefore rootPc reads
       constructor
       · rintro demand σ ⟨place, entry, stored, named, row, member, meaningAt⟩
         obtain ⟨prior, priorAt, key, origin⟩ := publicationWrites.row_source pulse.2 stored member
@@ -1157,7 +1219,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
             exact priorName ▸ sound σ ((meaning_stable arenaGrew rowAt σ).mpr meaningAt)
         obtain ⟨depth, keyHolds, derivation⟩ := fromSource
         exact ⟨depth, keyHolds, DecodedPlan.DerivesWithin.extend _ derivation tapeGrew⟩
-      · refine ⟨forwards, resumes, ?_⟩
+      · refine ⟨forwards, cursorAfter, resumes, ?_⟩
         intro ticket target held enqueued
         have origin := RuntimePublicationTrace.step_publications (readout := readout) pulse.1 pulse.2 ticket target held enqueued
         have carry :
@@ -1177,18 +1239,11 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         · exact carry (priorQueue ticket target held old)
         · exact carry (sameRow ▸ priorQueue olderTicket target olderRow reused)
         · exact sources.supported publicationWrites pulse.1.1 pulse.2 born
-            (captured before pulse.1.1) priorSound priorForward priorResume arenaGrew tapeGrew
+            (captured before pulse.1.1) priorSound priorForward priorResume (copyLayer target) arenaGrew tapeGrew
             (fun target => publicationWrites.preservesDemand pulse.2 target.val)
-  have sourceAfterRun {n : Nat} {entry tail : State} (path : RuntimeAdvance.Runs offered n entry tail)
-      (compiled : (plan entry).SourceAt P query) : (plan tail).SourceAt P query := by
-    induction path with
-    | zero => exact compiled
-    | @snoc _ _ before after _ pulse previous =>
-      rw [decoded after]
-      exact GraphProgramDriver.decodePlan_extend_readout _ _ instruction roots (terms before) (terms after) P.sorts
-        (tapeWrites.step_prefix pulse.2) (stableOperands before after pulse.2) (decoded before ▸ previous compiled)
-  obtain ⟨finalSupport, finalForward, finalResume, finalQueued⟩ :=
-    after_run run initialSupport initialForward initialResume initialQueued
+  have initialDescribed := initialCursor.elim id (RuntimeLayerCursor.Fresh.described readout.rootDispatch)
+  obtain ⟨finalSupport, finalForward, finalCursor, finalResume, finalQueued⟩ :=
+    after_run run initialCompiled initialProbeReads initialSupport initialForward initialDescribed initialResume initialQueued
   have finalSource := sourceAfterRun run initialCompiled
   have sound : Supported (plan final) (plan final).sorts.interp
       (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
@@ -1197,6 +1252,8 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
   change valid final ∧ (plan final).SourceAt P query ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
     (Observes P.sorts.interp names identify (arena final) (tables final)) ∧
     RuntimeForwardRegistry.Supported readout.rootDispatch (plan final) P.sorts.interp final ∧
+    GraphLowering.DecodesTape (plan final) probeCompiler.term probeCompiler.tape ∧
+    RuntimeLayerCursor.Described readout.rootDispatch P query instruction roots compilerTerms final ∧
     QueuedResumesSupported (plan final) P.sorts.interp (tables final) (pending final) ∧
     QueuedPublicationsSupported (plan final) P.sorts.interp (arena final) names identify
       (tables final) (pending final) ∧
@@ -1205,7 +1262,8 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
         (fun _ => Observes P.sorts.interp names identify (arena final) (tables final))) ∧
     rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
   rw [emitted]
-  refine ⟨healthy, finalSource, finalSupport, finalForward, finalResume, finalQueued, savedByRun run, append, ?_, ?_, ?_⟩
+  refine ⟨healthy, finalSource, finalSupport, finalForward, probesAfterRun run initialProbeReads,
+    finalCursor, finalResume, finalQueued, savedByRun run, append, ?_, ?_, ?_⟩
   · apply Set.ext
     intro pair
     rw [append]

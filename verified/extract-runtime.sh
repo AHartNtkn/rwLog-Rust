@@ -44,6 +44,9 @@ extract() {
   done
   if [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
+    roots+=(--start-from '{core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default'
+      --include 'alloc::vec::{core::default::Default for alloc::vec::Vec}::default'
+      --include 'core::option::{core::default::Default for core::option::Option}::default')
   fi
   if [[ "$package" == answers ]]; then
     roots+=(--include rwlog_term::view::Head --include rwlog_term::view::Hop)

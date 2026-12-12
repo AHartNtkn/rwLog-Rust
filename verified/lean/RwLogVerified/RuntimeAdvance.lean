@@ -657,6 +657,47 @@ structure TapeWrites {pump : queue.Pump S Work Effect Error}
   component : ∀ before owner result after, service.closure.component before owner result after →
     readout.rootDispatch.tape after = readout.rootDispatch.tape before
 
+/-- A table closure preserves the instruction prefix, including when the
+root observer or the following local action reports an error. -/
+theorem TapeWrites.checked_prefix {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    {readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid}
+    (writes : TapeWrites readout) {prior next : S} {owner : Usize} {reply : core.result.Result Unit Error}
+    (checked : service.checked prior owner reply next) :
+    (readout.rootDispatch.tape prior).val <+: (readout.rootDispatch.tape next).val := by
+  cases checked with
+  | sealedFailed _ | alreadySealed _ => exact List.prefix_rfl
+  | rootFailed _ observed | rootOwns _ observed => exact readout.rootDispatch.observe_tape_prefix observed
+  | @localCheck intermediate _ _ _ observed decision =>
+    apply (readout.rootDispatch.observe_tape_prefix observed).trans
+    cases decision with
+    | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => exact List.prefix_rfl
+    | resume _ _ _ resumed => exact (writes.resume _ _ _ _ _ resumed).symm ▸ List.prefix_rfl
+    | component _ _ _ _ requested => exact (writes.component _ _ _ _ requested).symm ▸ List.prefix_rfl
+    | sealedReady _ _ _ sealed =>
+      have native := readout.rootDispatch.seal_tape_prefix intermediate owner
+      rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at native
+      exact native
+
+/-- Dispatch either extends the completion tape or frames it. -/
+theorem TapeWrites.dispatch_prefix {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    {readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid}
+    (writes : TapeWrites readout) {before after : S} {work : Work} {result : core.result.Result Effect Error}
+    (actual : service.dispatched before work result after) :
+    (readout.rootDispatch.tape before).val <+: (readout.rootDispatch.tape after).val := by
+  cases work with
+  | BuildCompletion => exact readout.rootDispatch.build_tape_prefix actual
+  | CopyCompletion _ => exact readout.rootDispatch.copy_tape_prefix actual
+  | CheckClose owner =>
+    obtain ⟨_, checked, _⟩ := (readout.handler.notice before owner result after).mp actual
+    exact writes.checked_prefix checked
+  | _ => exact (writes.ordinary _ _ _ _ (by trivial) actual).symm ▸ List.prefix_rfl
+
 /-- The recorded dequeue and failure latch keep the tape. A layer build
 extends it before the post-dispatch steps install their results. -/
 theorem TapeWrites.step_prefix {pump : queue.Pump S Work Effect Error}
@@ -672,40 +713,14 @@ theorem TapeWrites.step_prefix {pump : queue.Pump S Work Effect Error}
     obtain ⟨updated, next, installed⟩ := readout.offer.installs offered
     rw [installed]
     exact writes.offer before updated next
-  have closePrefix {prior next : S} {owner : Usize} {reply : core.result.Result Unit Error}
-      (checked : service.checked prior owner reply next) :
-      (readout.rootDispatch.tape prior).val <+: (readout.rootDispatch.tape next).val := by
-    cases checked with
-    | sealedFailed _ | alreadySealed _ => exact List.prefix_rfl
-    | rootFailed _ observed | rootOwns _ observed => exact readout.rootDispatch.observe_tape_prefix observed
-    | @localCheck intermediate _ _ _ observed decision =>
-      apply (readout.rootDispatch.observe_tape_prefix observed).trans
-      cases decision with
-      | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => exact List.prefix_rfl
-      | resume _ _ _ resumed => exact (writes.resume _ _ _ _ _ resumed).symm ▸ List.prefix_rfl
-      | component _ _ _ _ requested => exact (writes.component _ _ _ _ requested).symm ▸ List.prefix_rfl
-      | sealedReady _ _ _ sealed =>
-        have native := readout.rootDispatch.seal_tape_prefix intermediate owner
-        rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at native
-        exact native
-  have dispatch {reply : core.result.Result Effect Error} {sent : S}
-      (actual : service.dispatched running head.work reply sent) :
-      (readout.rootDispatch.tape running).val <+: (readout.rootDispatch.tape sent).val := by
-    cases work : head.work with
-    | BuildCompletion => exact readout.rootDispatch.build_tape_prefix (work ▸ actual)
-    | CopyCompletion _ => exact readout.rootDispatch.copy_tape_prefix (work ▸ actual)
-    | CheckClose owner =>
-      obtain ⟨_, checked, _⟩ := (readout.handler.notice running owner reply sent).mp (work ▸ actual)
-      exact closePrefix checked
-    | _ => exact (writes.ordinary _ _ _ _ (by simp [work]) actual).symm ▸ List.prefix_rfl
   have workFrame : (readout.rootDispatch.tape running).val <+: (readout.rootDispatch.tape serviced).val := by
     cases routed with
     | dispatchFailed actual | unowned _ actual | missingOwner _ actual _ | underflow _ actual _ _ =>
-      exact dispatch actual
+      exact writes.dispatch_prefix actual
     | retired _ actual _ _ installed _ checked =>
-      have kept := closePrefix checked
+      have kept := writes.checked_prefix checked
       rw [writes.retire _ _ _ _ installed] at kept
-      exact (dispatch actual).trans kept
+      exact (writes.dispatch_prefix actual).trans kept
   have lastFrame : readout.rootDispatch.tape after = readout.rootDispatch.tape serviced := by
     cases result with
     | Ok _ => rw [returned]

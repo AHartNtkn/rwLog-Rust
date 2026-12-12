@@ -402,8 +402,10 @@ carries resume tickets from the native closure call that allocated them
 to the exact queue offer that services them. This includes checks
 inside consume, close-reader, and component work. The native decision
 supplies the selected probe and the ticket's original allocation
-frontier. A subsequent offer uses the same ticket's compiler split.
-The report proof also carries Forward reader origins through each credit. Native choice
+frontier. The report derives the split behind that ticket from the
+extracted initial cut builder, using the recorded probe index and the
+original instruction prefix. The report also carries Forward reader
+origins through each credit. Native choice
 subscriptions establish the origins from the actual preparation and
 registration results, including a registration that survives failure
 of a later callback. An ordinary subscription appends exactly the
@@ -414,7 +416,10 @@ the physical root and compares the source demand against the retained
 instruction in the current completion cursor and the root's ground key.
 The extracted check verifies that equality and address lookup in Lean.
 The report obtains source support for the copied row from the same
-compiler cursor and checked addresses. The solve and reduction proofs
+compiler cursor and checked addresses. Lean establishes the cursor
+invariant from Rust's extracted default and carries it through the
+native layer step. A later watch or scheduling failure preserves the
+description of the cursor already written by that step. The solve and reduction proofs
 interpret the actual returned row from the captured job input.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
@@ -422,8 +427,10 @@ from the offer, dispatch, retirement, closure, and failure-latch frames.
 
 The report theorem still requires physical host projections, including
 reader frames outside native registration and queue frames for handlers
-that do not check closure. The local probe readout must identify the
-compiler's recorded split. The theorem takes provenance for readers
-and resumes present on entry, the live completion cursor's compiler
-invariant, queued solver inputs, captured reduction invariants, and
-source coverage at root seal.
+that do not check closure. The local probe readout identifies its
+original and retained addresses in the compiler's probe table. The
+cursor proof uses the physical tape and cursor frames, the compiler's
+original source and port descriptions, and the native capacity
+bound. The report also takes provenance for readers and resumes
+present on entry, queued solver inputs, captured reduction invariants,
+and source coverage at root seal.

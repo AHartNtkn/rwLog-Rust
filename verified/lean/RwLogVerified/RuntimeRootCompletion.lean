@@ -79,6 +79,17 @@ structure ControllerFrames {S Error : Type} (host : RootCompletion S Error) (fra
   copy : ∀ state root, host.schedule_copy state root ⦃ out => frame state out.2 ⦄
   sealRoot : ∀ state root, host.«seal» state root ⦃ out => frame state out.2 ⦄
 
+/-- Only the layer step, upper watch, and build continuation are used by
+a build credit. Other controller callbacks are outside this frame. -/
+structure BuildFrames {S Error : Type} (host : RootCompletion S Error) (frame : S → S → Prop) : Prop where
+  extend : ∀ state, host.extend_layer state ⦃ out => frame state out.2 ⦄
+  watch : ∀ state root instruction, host.watch state root instruction ⦃ out => frame state out.2 ⦄
+  build : ∀ state, host.schedule_build state ⦃ out => frame state out.2 ⦄
+
+theorem ControllerFrames.forBuild {S Error : Type} {host : RootCompletion S Error} {frame : S → S → Prop}
+    (frames : ControllerFrames host frame) : BuildFrames host frame :=
+  ⟨frames.extend, frames.watch, frames.build⟩
+
 private theorem Frames.controller {S Error : Type} {host : RootCompletion S Error}
     {frame : S → S → Prop} (frames : Frames host frame) : ControllerFrames host frame :=
   ⟨frames.extend, frames.watch, frames.build, frames.copy, frames.sealRoot⟩
@@ -123,7 +134,7 @@ def BuiltAt {S : Type} (view : Effects S) (state : S) (root : Usize)
 
 theorem build_root_controller_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
-    (frames : ControllerFrames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
+    (frames : BuildFrames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
     completion.build_root host state root phase invalid ⦃ out =>
       (OnSuccess out.1 fun phase => BuiltAt view state root phase out.2) ∧ frame state out.2 ⦄ := by
   cases phase <;> try exact (WP.spec_ok _).mpr ⟨trivial, refl state⟩
@@ -172,7 +183,7 @@ theorem build_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
     (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
     completion.build_root host state root phase invalid ⦃ out =>
       (OnSuccess out.1 fun phase => BuiltAt view state root phase out.2) ∧ frame state out.2 ⦄ :=
-  build_root_controller_spec host view laws frames.controller refl trans state root phase invalid
+  build_root_controller_spec host view laws frames.controller.forBuild refl trans state root phase invalid
 
 theorem build_root_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (invalid : Error) :

@@ -42,6 +42,24 @@ def ReturnedAt {Value : Type} (phase : S → Option RootPhase) (invalid : Error)
       | some _ =>
         ∃ value, ret next = .ok value ∧ result = .Ok value ∧ phase after = some next ∧ unchanged stepped after
 
+theorem ReturnedAt.weaken {Value : Type} {phase : S → Option RootPhase} {invalid : Error}
+    {ret : RootPhase → Result Value} {strong weak : S → S → Prop}
+    {native : Result (core.result.Result RootPhase Error × S)} {result : core.result.Result Value Error} {after : S}
+    (returned : ReturnedAt phase invalid ret strong native result after)
+    (keeps : ∀ stepped final, strong stepped final → weak stepped final) :
+    ReturnedAt phase invalid ret weak native result after := by
+  obtain ⟨outcome, stepped, called, written⟩ := returned
+  refine ⟨outcome, stepped, called, ?_⟩
+  cases outcome with
+  | Err _ => exact written
+  | Ok _ =>
+    cases old : phase stepped with
+    | none => simpa only [old] using written
+    | some _ =>
+      rw [old] at written
+      obtain ⟨value, read, resultAt, installed, framed⟩ := written
+      exact ⟨value, read, resultAt, installed, keeps stepped after framed⟩
+
 /-- A checked copy uses the query root's key and the retained
 instruction stored by the native completion cursor. -/
 def RetainedCopyAt {Table : Type} (layers : Option LayerInput) (tables : List Table)
@@ -69,7 +87,7 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
   build : ∀ before result after, service.dispatched before .BuildCompletion result after →
     match phase before, root before with
     | some current, some root => ReturnedAt phase invalid (fun _ => .ok checked)
-        (fun stepped after => StableFields service pending first allocated rows stepped after ∧ tape after = tape stepped)
+        (fun stepped after => StableFields service pending first allocated rows stepped after ∧ tape after = tape stepped ∧ layerInput after = layerInput stepped)
         (completion.build_root host before root current invalid) result after
     | _, _ => result = .Err invalid ∧ after = before
   copy : ∀ before target result after, service.dispatched before (.CopyCompletion target) result after →
@@ -93,7 +111,7 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
   extend : ∀ before, host.extend_layer before ⦃ out =>
     StableFields service pending first allocated rows before out.2 ∧
     match layerInput before with
-    | none => out.1 = .Err invalid ∧ tape out.2 = tape before
+    | none => out.1 = .Err invalid ∧ tape out.2 = tape before ∧ layerInput out.2 = none
     | some selected => ∃ result next,
       rwlog_graph.open_calls.CompletionLayers.step selected.cursor (tape before) selected.ports selected.instruction =
         .ok (result, next, tape out.2) ∧
@@ -280,7 +298,7 @@ private theorem Readout.controller_frames (readout : Readout storage first alloc
     rintro out ⟨stable, actual⟩
     refine ⟨⟨stable.frame, ?_⟩, .stable stable.pending⟩
     cases known : readout.layerInput before with
-    | none => exact tape_of_eq ((known ▸ actual).2)
+    | none => exact tape_of_eq ((known ▸ actual).2.1)
     | some selected =>
       obtain ⟨result, next, ran, _, _⟩ := known ▸ actual
       exact GraphCompletionLayers.step_tape_prefix ran
@@ -332,8 +350,9 @@ private theorem Readout.build_framed_steps (readout : Readout storage first allo
     | some target =>
       rw [current, root] at ran
       have spec := RuntimeRootCompletion.build_root_controller_spec readout.host readout.view readout.laws
-        readout.controller_frames readout.publication_refl readout.publication_trans before target phase readout.invalid
-      exact readout.returned_publication_frame (WP.spec_mono spec fun _ out => out.2) ran
+        readout.controller_frames.forBuild readout.publication_refl readout.publication_trans before target phase readout.invalid
+      exact readout.returned_publication_frame (WP.spec_mono spec fun _ out => out.2)
+        (ran.weaken fun _ _ framed => ⟨framed.1, framed.2.1⟩)
 
 /-- Building a layer only changes graph state, schedules the next build,
 or installs the keyed root watch. All agenda effects are preserved on error. -/

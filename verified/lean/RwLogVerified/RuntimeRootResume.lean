@@ -152,9 +152,10 @@ theorem Readout.build_no_resumes (readout : Readout storage first allocated rows
     | some target =>
       rw [current, root] at ran
       have checked := RuntimeRootCompletion.build_root_controller_spec readout.host readout.view readout.laws
-        readout.resume_frames (fun _ => NoResume.stable rfl) (fun first last => first.trans last)
+        readout.resume_frames.forBuild (fun _ => NoResume.stable rfl) (fun first last => first.trans last)
         before target phase readout.invalid
-      exact readout.returned_no_resumes (WP.spec_mono checked fun _ out => out.2) ran
+      exact readout.returned_no_resumes (WP.spec_mono checked fun _ out => out.2)
+        (ran.weaken fun _ _ framed => ⟨framed.1, framed.2.1⟩)
 
 /-- A copy dispatch can publish the selected row and schedule another
 copy. Even a failed schedule keeps the row publication's own ticket. -/
