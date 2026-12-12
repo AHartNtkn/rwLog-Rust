@@ -79,6 +79,12 @@ through completion and metadata preparation. `CompileFrame.sourceAt_of_patterns`
 transports decoded source correspondence from the canonical compiler's core
 output to the final plan. The canonical lowering proof must still supply that
 correspondence at the core output.
+`NativeCompilerStorage` verifies the concrete compiler's dense slot writes,
+first-definition lookup, metadata writes, and stable term and symbol handles
+under the corresponding capacity and readback invariants.
+`NativeDirectory.demand_active_directory` proves that the concrete demand
+operation preserves a unique table per key. A fresh demand appends one
+table and one activation ticket while preserving prior table addresses.
 `Query.advance_trace` relates each returned credit to a concrete FIFO pump
 step on the actual query state. An under-budget return records the physical
 stop condition. `Engine.service_dispatch` connects a serviced ticket to its
@@ -90,6 +96,10 @@ with a `Zero` query, followed by one `advance` credit, reports complete
 with an empty public answer slice equal to the reference relation. The
 proof assumes startup reservations succeed and covers validation, compilation,
 activation, retirement, sealing, and public readout.
+`NativeGroundKey.restriction_denotation` proves that the returned restriction
+row denotes exactly the assignments allowed by the demand key when its handles
+name the stipulated ground terms. `unit_starts_publication` links that row to
+the actual unit instruction's publication call.
 `NativeEquation.observed_equation_at_readback_end` connects the actual
 final equation answer to the equation it solves under the binding and
 readback invariants. Those invariants still need to be composed across the

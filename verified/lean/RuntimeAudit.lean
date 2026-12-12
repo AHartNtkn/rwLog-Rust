@@ -50,6 +50,24 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.NativeBlankPlan.compiled' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBlankPlan.compiled
 
+/-- info: 'RwLogVerified.NativeBlankPlan.sourceAt' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeBlankPlan.sourceAt
+
+/-- info: 'RwLogVerified.NativeCompilerStorage.intern_name' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerStorage.intern_name
+
+/-- info: 'RwLogVerified.NativeCompilerStorage.intern_node' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeCompilerStorage.intern_node
+
+/-- info: 'RwLogVerified.NativeDirectory.demand_active_directory' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeDirectory.demand_active_directory
+
+/-- info: 'RwLogVerified.NativeGroundKey.restriction_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeGroundKey.restriction_denotation
+
+/-- info: 'RwLogVerified.NativeGroundKey.unit_starts_publication' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeGroundKey.unit_starts_publication
+
 /-- info: 'rwlog_engine.engine.Engine.dispatch_literal_empty_root' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.dispatch_literal_empty_root
 

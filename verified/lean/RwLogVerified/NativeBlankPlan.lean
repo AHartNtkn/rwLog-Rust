@@ -1,4 +1,4 @@
-import RwlogNativeGraph.Funs
+import RwLogVerified.NativePlanBridge
 
 open Aeneas Aeneas.Std Result ControlFlow rwlog_native_graph alloc.vec
 
@@ -287,5 +287,17 @@ theorem compiled : plan.Plan.compile program .Zero = .ok plan := by
 @[simp] theorem no_sorts : plan.sorts.val = [] := rfl
 @[simp] theorem singleton_nodes : plan.nodes.val = [.Empty] := rfl
 @[simp] theorem empty_summary : plan.constructor_empty.val = [true] := rfl
+
+open RwLog RwLog.Runtime
+
+/-- Read the literal plan at its actual issued root address. -/
+def decoded : DecodedPlan :=
+  GraphProgramDriver.decodePlan (NativePlanBridge.tapeForm plan.nodes) plan.root [] (fun _ => .var 0) []
+
+/-- The complete native compiler trace for the literal empty query supplies a
+    closed instance of the scoped source relation. -/
+theorem sourceAt : decoded.SourceAt (NativeValidationEntry.decodeProgram program.defs.val [])
+    (NativeValidationEntry.decodeExpr .Zero) := by
+  refine ⟨rfl, .empty ?_, fun _ => .empty ?_⟩ <;> rfl
 
 end RwLogVerified.NativeBlankPlan

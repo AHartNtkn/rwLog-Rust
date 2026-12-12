@@ -1,0 +1,284 @@
+import RwlogEngine.Start
+import RwlogNativeAnswers.StorageLaw
+import RwLogVerified.RuntimeRegistry
+
+open Aeneas Aeneas.Std Result rwlog_engine
+
+namespace RwLogVerified.NativeDirectory
+
+noncomputable section
+
+abbrev Demand := NativeDemand
+abbrev GroundKey := rwlog_native_graph.demand.GroundKey
+abbrev Directory := List (Demand × Usize)
+abbrev Tables := alloc.vec.Vec engine.Table
+abbrev Queue := List StartupTicket
+abbrev Outcome := Option Usize × Tables × Directory × Usize × Queue × U64
+
+private instance : DecidableEq GroundKey := fun left right =>
+  decidable_of_iff (left.first = right.first ∧ left.second = right.second) (by cases left; cases right; simp)
+
+private instance : DecidableEq Demand := fun left right =>
+  decidable_of_iff (left.instruction = right.instruction ∧ left.key = right.key) (by cases left; cases right; simp)
+
+private theorem binding_eq (lhs rhs : Option (Usize × Usize)) :
+    rwlog_graph.demand.same_binding lhs rhs = .ok (decide (lhs = rhs)) := by
+  cases lhs with
+  | none => cases rhs <;> rfl
+  | some lhs =>
+    cases rhs with
+    | none => rfl
+    | some rhs =>
+      obtain ⟨leftSlot, leftTerm⟩ := lhs
+      obtain ⟨rightSlot, rightTerm⟩ := rhs
+      by_cases same : leftSlot = rightSlot <;> simp [rwlog_graph.demand.same_binding, same]
+
+private theorem key_eq (lhs rhs : GroundKey) :
+    rwlog_graph.demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq lhs rhs = .ok (decide (lhs = rhs)) := by
+  obtain ⟨first, second⟩ := lhs
+  obtain ⟨otherFirst, otherSecond⟩ := rhs
+  by_cases same : first = otherFirst <;>
+    simp [rwlog_graph.demand.GroundKey.Insts.CoreCmpPartialEqGroundKey.eq, binding_eq, same]
+
+private theorem demand_eq (lhs rhs : Demand) :
+    rwlog_graph.activation.Demand.Insts.CoreCmpPartialEqDemand.eq lhs rhs = .ok (decide (lhs = rhs)) := by
+  obtain ⟨instruction, key⟩ := lhs
+  obtain ⟨otherInstruction, otherKey⟩ := rhs
+  by_cases same : instruction = otherInstruction <;>
+    simp [rwlog_graph.activation.Demand.Insts.CoreCmpPartialEqDemand.eq, key_eq, same]
+
+/-- Read the checked native HashMap abstraction by concrete demand equality. -/
+def lookup (demand : Demand) : Directory → Option Usize
+  | [] => none
+  | (entry, slot) :: remaining => if demand = entry then some slot else lookup demand remaining
+
+private abbrev directory := nativeStorage.rwlog_agendaregistryDemandMapSelf_DirectoryDemandInst
+private abbrev entries := engine.Table.Insts.Rwlog_agendaRegistryTableEntryDemand
+private abbrev agenda :=
+  nativeStorage.EngineQueueSelf_AgendaTicketedWorkAnswerJobRowPublicationArcAnswerReductionJobRowReductionJoinHeadInst.rwlog_agendaqueueFifoInst
+private abbrev activation :=
+  rwlog_engine.rwlog_agenda.producer.Work.Insts.Rwlog_agendaRegistryActivateWork rwlog_native_answers.AnswerJob
+    (rwlog_engine.rwlog_agenda.publication.RowPublication (alloc.sync.Arc rwlog_native_answers.Answer))
+    (rwlog_engine.rwlog_agenda.reduction.ReductionJob row_constraints.RowReduction) rwlog_term.view.JoinHead
+private abbrev copyDemand := rwlog_graph.activation.Demand.Insts.CoreMarkerCopy
+private abbrev eqDemand := rwlog_graph.activation.Demand.Insts.CoreCmpEq
+
+private theorem map_get (demand : Demand) (ids : Directory) :
+    StdStorage.lookup (core.borrow.Borrow.Blanket Demand) eqDemand demand ids = .ok (lookup demand ids) := by
+  induction ids with
+  | nil => rfl
+  | cons entry remaining ih =>
+    obtain ⟨key, slot⟩ := entry
+    by_cases same : demand = key <;>
+      simp [StdStorage.lookup, core.borrow.Borrow.Blanket.borrow, demand_eq, lookup, same, ih]
+
+theorem find_spec (ids : Directory) (demand : Demand) :
+    directory.find ids demand = .ok (lookup demand ids) := by
+  simp [std.collections.hash.map.HashMapKeyUsizeRandomStateGlobal.Insts.Rwlog_agendaRegistryDemandMap.find,
+    rwlog_engine.std.collections.hash.map.HashMap.get, _root_.std.collections.hash.map.HashMap.get,
+    map_get, core.option.OptionShared0T.copied]
+
+private theorem insert_absent (ids : Directory) (demand : Demand) (slot : Usize)
+    (absent : lookup demand ids = none) :
+    StdStorage.insert eqDemand demand slot ids = .ok (none, ids ++ [(demand, slot)]) := by
+  induction ids with
+  | nil => rfl
+  | cons entry remaining ih =>
+    obtain ⟨key, old⟩ := entry
+    have fresh : demand ≠ key := by
+      intro same
+      simp [lookup, same] at absent
+    have tail : lookup demand remaining = none := by simpa [lookup, fresh] using absent
+    simp [StdStorage.insert, demand_eq, fresh, ih tail]
+
+theorem record_fresh (ids : Directory) (demand : Demand) (slot : Usize) (absent : lookup demand ids = none) :
+    directory.record ids demand slot = .ok (ids ++ [(demand, slot)]) := by
+  simp [std.collections.hash.map.HashMapKeyUsizeRandomStateGlobal.Insts.Rwlog_agendaRegistryDemandMap.record,
+    rwlog_engine.std.collections.hash.map.HashMap.insert, _root_.std.collections.hash.map.HashMap.insert,
+    insert_absent ids demand slot absent]
+
+/-- Successful native registrations and failed capacity checks are observable
+    at the exact counter, table, map, and FIFO boundary. -/
+inductive DemandAt (demand : Demand) (tables : Tables) (ids : Directory) (activations : Usize)
+    (pending : Queue) (ticket : U64) : Outcome → Prop where
+  | known (slot : Usize) (found : lookup demand ids = some slot) :
+      DemandAt demand tables ids activations pending ticket (some slot, tables, ids, activations, pending, ticket)
+  | refused (absent : lookup demand ids = none) :
+      DemandAt demand tables ids activations pending ticket (none, tables, ids, activations, pending, ticket)
+  | fresh (after : Tables) (table : engine.Table) (owed : Usize) (next : U64)
+      (absent : lookup demand ids = none) (apps : Usize.checked_add activations 1#usize = some owed)
+      (ticketed : U64.checked_add ticket 1#u64 = some next)
+      (initial : InitialTable demand table) (appends : after.val = tables.val ++ [table]) :
+      DemandAt demand tables ids activations pending ticket
+        (some tables.len, after, ids ++ [(demand, tables.len)], owed, pending ++ [⟨ticket, .Activate tables.len⟩], next)
+
+private theorem reserve_tables (tables : Tables) :
+    ∃ status, entries.reserve_one tables = .ok (status, tables) := by
+  obtain ⟨status, reserve⟩ := StdStorage.reserve_payload .vector engine.Table tables tables.val.length 1#usize
+  cases status <;> simp [engine.Table.Insts.Rwlog_agendaRegistryTableEntryDemand.reserve_one,
+    alloc.vec.Vec.try_reserve, reserve, core.result.Result.is_ok]
+
+private theorem reserve_directory (ids : Directory) :
+    ∃ status, directory.reserve_one ids = .ok (status, ids) := by
+  obtain ⟨status, reserve⟩ := StdStorage.reserve_payload .hashMap (Demand × Usize) ids ids.length 1#usize
+  cases status <;> simp [std.collections.hash.map.HashMapKeyUsizeRandomStateGlobal.Insts.Rwlog_agendaRegistryDemandMap.reserve_one,
+    rwlog_engine.std.collections.hash.map.HashMap.try_reserve, _root_.std.collections.hash.map.HashMap.try_reserve,
+    reserve, core.result.Result.is_ok]
+
+private theorem schedule_activate (pending : Queue) (slot : Usize) (ticket : U64)
+    (room : ticket ≠ core.num.U64.MAX) :
+    ∃ next, U64.checked_add ticket 1#u64 = some next ∧
+      rwlog_engine.rwlog_agenda.queue.schedule agenda pending ticket (rwlog_engine.rwlog_agenda.producer.Work.Activate slot : StartupWork) =
+        .ok (some next, pending ++ [⟨ticket, .Activate slot⟩]) := by
+  have checked := U64.checked_add_bv_spec ticket 1#u64
+  cases added : U64.checked_add ticket 1#u64 with
+  | none =>
+    rw [added] at checked
+    have maximum : ticket.val = U64.max := by scalar_tac
+    exact (room (UScalar.eq_of_val_eq (by rw [maximum, U64.max_eq]; rfl))).elim
+  | some next =>
+    refine ⟨next, rfl, ?_⟩
+    simp [rwlog_engine.rwlog_agenda.queue.schedule, added, Std.lift,
+      alloc.collections.vec_deque.VecDequeTGlobal.Insts.Rwlog_agendaQueueFifo.append,
+      alloc.collections.vec_deque.VecDeque.push_back]
+
+private inductive ResolvedAt (demand : Demand) (tables : Tables) (ids : Directory)
+    (activations : Usize) (ticket : U64) : Option rwlog_engine.rwlog_agenda.registry.Resolved × Tables × Directory → Prop where
+  | known (slot : Usize) (found : lookup demand ids = some slot) :
+    ResolvedAt demand tables ids activations ticket (some (.Known slot), tables, ids)
+  | refused (absent : lookup demand ids = none) :
+    ResolvedAt demand tables ids activations ticket (none, tables, ids)
+  | fresh (after : Tables) (table : engine.Table) (owed : Usize) (absent : lookup demand ids = none)
+      (adds : Usize.checked_add activations 1#usize = some owed) (ticketRoom : ticket ≠ core.num.U64.MAX)
+      (initial : InitialTable demand table) (appends : after.val = tables.val ++ [table]) :
+    ResolvedAt demand tables ids activations ticket
+      (some (.Opened tables.len owed), after, ids ++ [(demand, tables.len)])
+
+private theorem demand_spec (demand : Demand) (tables : Tables) (ids : Directory) (activations : Usize) (ticket : U64) :
+    rwlog_engine.rwlog_agenda.registry.demand copyDemand entries directory demand tables ids activations ticket ⦃
+      ResolvedAt demand tables ids activations ticket ⦄ := by
+  unfold rwlog_engine.rwlog_agenda.registry.demand
+  rw [find_spec, Std.bind_ok]
+  cases found : lookup demand ids with
+  | some slot => exact (WP.spec_ok _).mpr (ResolvedAt.known slot found)
+  | none =>
+    simp only [Std.lift, Std.bind_ok]
+    cases added : Usize.checked_add activations 1#usize with
+    | none => exact (WP.spec_ok _).mpr (ResolvedAt.refused found)
+    | some owed =>
+      by_cases ticketFull : ticket = core.num.U64.MAX
+      · have refused : ResolvedAt demand tables ids activations ticket (none, tables, ids) := .refused found
+        simpa [ticketFull] using refused
+      · by_cases slotsFull : tables.len = core.num.Usize.MAX
+        · have refused : ResolvedAt demand tables ids activations ticket (none, tables, ids) := .refused found
+          simpa [ticketFull, slotsFull] using refused
+        · obtain ⟨tableRoom, reservingTables⟩ := reserve_tables tables
+          obtain ⟨mapRoom, reservingMap⟩ := reserve_directory ids
+          have room : tables.val.length < Usize.max := by
+            have bounded := tables.property
+            have neq : tables.val.length ≠ Usize.max := fun eq => slotsFull (UScalar.eq_of_val_eq eq)
+            omega
+          simp only [ite_eq_right ticketFull, ite_eq_right slotsFull]
+          change WP.spec (Std.bind (entries.reserve_one tables) _) _
+          rw [reservingTables, Std.bind_ok]
+          cases tableRoom with
+          | false => exact (WP.spec_ok _).mpr (ResolvedAt.refused found)
+          | true =>
+            change WP.spec (Std.bind (directory.reserve_one ids) _) _
+            rw [reservingMap, Std.bind_ok]
+            cases mapRoom with
+            | false => exact (WP.spec_ok _).mpr (ResolvedAt.refused found)
+            | true =>
+              change WP.spec (Std.bind (entries.empty demand) _) _
+              refine WP.spec_bind (initial_table demand) fun table initialized => ?_
+              change WP.spec (Std.bind (directory.record ids demand tables.len) _) _
+              rw [record_fresh ids demand tables.len found, Std.bind_ok]
+              refine WP.spec_bind (alloc.vec.Vec.push_spec tables table room) fun after appended => ?_
+              exact (WP.spec_ok _).mpr (.fresh after table owed found added ticketFull initialized appended)
+
+/-- The Engine's concrete directory reuses a known slot verbatim. A new slot
+    appends one initialized table and exactly one activation to the FIFO. -/
+theorem demand_active_spec (demand : Demand) (tables : Tables) (ids : Directory) (activations : Usize)
+    (pending : Queue) (ticket : U64) :
+    rwlog_engine.rwlog_agenda.registry.demand_active copyDemand entries directory activation agenda
+      demand tables ids activations pending ticket ⦃ DemandAt demand tables ids activations pending ticket ⦄ := by
+  unfold rwlog_engine.rwlog_agenda.registry.demand_active
+  refine WP.spec_bind (demand_spec demand tables ids activations ticket) fun observed receipt => ?_
+  cases receipt with
+  | known slot found => exact (WP.spec_ok _).mpr (DemandAt.known slot found)
+  | refused absent => exact (WP.spec_ok _).mpr (DemandAt.refused absent)
+  | fresh after table owed absent added ticketRoom initialized appended =>
+    obtain ⟨next, addedTicket, queued⟩ := schedule_activate pending tables.len ticket ticketRoom
+    simp [rwlog_engine.rwlog_agenda.producer.Work.Insts.Rwlog_agendaRegistryActivateWork.activate, queued]
+    exact .fresh after table owed next absent added addedTicket initialized appended
+
+/-- The real directory points back to precisely the table carrying the same
+    concrete Demand. In particular, duplicate producer keys are impossible. -/
+def DirectoryAt (tables : Tables) (ids : Directory) : Prop :=
+  RuntimeRegistry.At (fun demand => lookup demand ids) (tables.val.map engine.Table.demand)
+
+private theorem lookup_append (demand : Demand) (before after : Directory) :
+    lookup demand (before ++ after) = (lookup demand before).or (lookup demand after) := by
+  induction before with
+  | nil => rfl
+  | cons entry tail ih =>
+    obtain ⟨key, slot⟩ := entry
+    by_cases same : demand = key <;> simp [lookup, same, ih]
+
+theorem DirectoryAt.unique {tables : Tables} {ids : Directory} (directory : DirectoryAt tables ids)
+    {demand : Demand} {left right : Usize}
+    (lhs : (tables.val.map engine.Table.demand)[left.val]? = some demand)
+    (rhs : (tables.val.map engine.Table.demand)[right.val]? = some demand) : left = right :=
+  Option.some.inj (((directory demand left).mpr lhs).symm.trans ((directory demand right).mpr rhs))
+
+theorem DirectoryAt.empty : DirectoryAt (alloc.vec.Vec.new engine.Table) [] := by
+  intro demand slot
+  simp [lookup, alloc.vec.Vec.new]
+
+theorem DemandAt.directory {demand : Demand} {tables : Tables} {ids : Directory} {activations : Usize}
+    {pending : Queue} {ticket : U64} {out : Outcome}
+    (receipt : DemandAt demand tables ids activations pending ticket out)
+    (before : DirectoryAt tables ids) : DirectoryAt out.2.1 out.2.2.1 := by
+  cases receipt with
+  | known | refused => exact before
+  | fresh after table owed next absent _ _ initial appended =>
+    unfold DirectoryAt
+    simp only [appended, List.map_append, List.map_cons, List.map_nil, initial.key]
+    apply RuntimeRegistry.append_directory before absent (table := tables.len)
+    · simp [lookup_append, absent, lookup]
+    · simp [alloc.vec.Vec.len]
+    · intro previous distinct
+      simp [lookup_append, lookup, distinct]
+
+theorem DemandAt.keeps_tables {demand : Demand} {tables : Tables} {ids : Directory} {activations : Usize}
+    {pending : Queue} {ticket : U64} {out : Outcome}
+    (receipt : DemandAt demand tables ids activations pending ticket out) : tables.val <+: out.2.1.val := by
+  cases receipt with
+  | known | refused => exact List.prefix_rfl
+  | fresh _ table _ _ _ _ _ _ appended => exact ⟨[table], appended.symm⟩
+
+theorem DemandAt.resolved {demand : Demand} {tables : Tables} {ids : Directory} {activations : Usize}
+    {pending : Queue} {ticket : U64} {out : Outcome}
+    (receipt : DemandAt demand tables ids activations pending ticket out) (before : DirectoryAt tables ids)
+    {slot : Usize} (selected : out.1 = some slot) :
+    lookup demand out.2.2.1 = some slot ∧ (out.2.1.val.map engine.Table.demand)[slot.val]? = some demand := by
+  have directory := receipt.directory before
+  suffices found : lookup demand out.2.2.1 = some slot from ⟨found, (directory demand slot).mp found⟩
+  cases receipt with
+  | known index found => exact found.trans selected
+  | refused => cases selected
+  | fresh _ _ _ _ absent _ _ _ _ => simpa [lookup_append, absent, lookup] using selected
+
+/-- The exact Rust registration preserves the directory's bijection and the
+    entire prefix of physical tables, in addition to its exact queue receipt. -/
+theorem demand_active_directory (demand : Demand) (tables : Tables) (ids : Directory) (activations : Usize)
+    (pending : Queue) (ticket : U64) (before : DirectoryAt tables ids) :
+    rwlog_engine.rwlog_agenda.registry.demand_active copyDemand entries directory activation agenda
+      demand tables ids activations pending ticket ⦃ out =>
+      DemandAt demand tables ids activations pending ticket out ∧ DirectoryAt out.2.1 out.2.2.1 ∧
+      tables.val <+: out.2.1.val ⦄ :=
+  WP.spec_mono (demand_active_spec demand tables ids activations pending ticket) fun _ receipt =>
+    ⟨receipt, receipt.directory before, receipt.keeps_tables⟩
+
+end
+end RwLogVerified.NativeDirectory

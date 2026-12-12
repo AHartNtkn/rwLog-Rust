@@ -66,7 +66,7 @@ private def KernelAt (key : NativeDemand) (build : Bool)
     result = (none, .Err .Capacity) ∧ tables.val = [] ∧ ids = [] ∧ debt = firstDebt ∧
       queued = [] ∧ cursor = 0#u64
 
-private theorem initial_table (key : NativeDemand) :
+theorem initial_table (key : NativeDemand) :
     entries.empty key ⦃ table => InitialTable key table ⦄ := by
   have room : 1 ≤ U32.max ∨ 1 ≤ Usize.max := by right; scalar_tac
   simp [engine.Table.Insts.Rwlog_agendaRegistryTableEntryDemand.empty,
