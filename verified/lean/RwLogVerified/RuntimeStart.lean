@@ -68,6 +68,45 @@ def StartAt {Key Table Index Job Publish Reduce JoinKey Queue : Type}
       observe pending = startupQueue build ∧ issued.val = startupFrontier build
   | _ => False
 
+/-- The startup result selects the same physical slot as the directory.
+A failed fresh admission has no table to select. -/
+theorem StartAt.root_selection {Key Table Index Job Publish Reduce JoinKey Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {observe : Queue → List (Ticketed (Work Job Publish Reduce JoinKey))}
+    {key : Key} {build : Bool} {ids updated : Index}
+    {result : Option Usize × core.result.Result Unit producer.ProducerError}
+    {tables : Vec Table} {debt : Outstanding} {pending : Queue} {issued : U64}
+    (receipt : StartAt view demandOf initialized observe key build ids result tables updated debt pending issued) :
+    At (view updated) (tables.val.map demandOf) ∧ view updated key = result.1 ∧
+      match result.1 with
+      | none => tables.val = []
+      | some root => root = 0#usize ∧ ∃ table,
+          tables.val[root.val]? = some table ∧ demandOf table = key ∧ initialized table := by
+  refine ⟨receipt.1, ?_⟩
+  obtain ⟨root, status⟩ := result
+  cases root with
+  | none =>
+    cases status with
+    | Ok completed => cases completed; exact False.elim receipt.2
+    | Err error =>
+      cases error with
+      | Invalid => exact False.elim receipt.2
+      | Capacity =>
+        have empty : tables.val = [] := receipt.2.1
+        refine ⟨?_, empty⟩
+        cases located : view updated key with
+        | none => rfl
+        | some slot =>
+          have present := (receipt.1 key slot).mp located
+          simp [empty] at present
+  | some root =>
+    cases status with
+    | Err error => cases error <;> exact False.elim receipt.2
+    | Ok completed =>
+      cases completed
+      obtain ⟨zero, ⟨table, installed, demand, ready⟩, selected, _⟩ := receipt.2
+      exact ⟨selected, zero, table, by simp [zero, installed], demand, ready⟩
+
 /-- Identify the initialized physical owner with its exact queue charge. -/
 theorem StartAt.accounted {Key Table Index Job Publish Reduce JoinKey Queue : Type}
     {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}

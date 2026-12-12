@@ -953,4 +953,157 @@ theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc
     · simpa using allPrevious
     · simp [vacant, KnownSplits]
 
+open alloc.vec (Vec)
+
+private theorem bind_returned {A B : Type} {call : Result A} {next : A → Result B} {out : B}
+    (returned : Std.bind call next = .ok out) : ∃ value, call = .ok value ∧ next value = .ok out := by
+  cases ran : call using Result.cases with
+  | ret value =>
+    exact ⟨value, rfl, by simpa only [ran, Std.bind_ok] using returned⟩
+  | vis effect resume => simp only [ran, Std.bind_vis, vis_not_ok] at returned
+  | div => simp only [ran, Std.bind_div, div_not_ok] at returned
+
+private theorem emitted_prefix {nodes after : Vec Instruction} {instruction : Instruction} {address : Usize}
+    (ran : lowering.emit nodes instruction = .ok (address, after)) : nodes.val <+: after.val := by
+  unfold lowering.emit at ran
+  obtain ⟨next, pushed, found⟩ := bind_returned ran
+  have same : next = after := congrArg Prod.snd (Result.ok_injective found)
+  subst next
+  unfold Vec.push at pushed
+  dsimp only at pushed
+  split at pushed
+  · exact ⟨[instruction], by simpa using congrArg (fun v : Vec Instruction => v.val) (Result.ok_injective pushed)⟩
+  · simp only [fail_not_ok] at pushed
+
+private theorem linked_prefix {nodes after : Vec Instruction} {il ol ir or body linked : Usize}
+    (ran : cut_scope.link nodes il ol ir or body = .ok (linked, after)) : nodes.val <+: after.val := by
+  unfold cut_scope.link at ran
+  obtain ⟨⟨left, next⟩, lhs, rest⟩ := bind_returned ran
+  obtain ⟨⟨right, paired⟩, rhs, rest⟩ := bind_returned rest
+  obtain ⟨⟨ports, bound⟩, pair, rest⟩ := bind_returned rest
+  obtain ⟨⟨inner, joined⟩, joinedWrite, hidden⟩ := bind_returned rest
+  exact (emitted_prefix lhs).trans ((emitted_prefix rhs).trans
+    ((emitted_prefix pair).trans ((emitted_prefix joinedWrite).trans (emitted_prefix hidden))))
+
+private theorem lifted_variant_prefix {nodes after : Vec Instruction} {ports : cut_scope.Ports} {body linked : Usize}
+    (ran : open_calls.lift_variant nodes ports body = .ok (linked, after)) : nodes.val <+: after.val := by
+  unfold open_calls.lift_variant at ran
+  split at ran
+  · have same : nodes = after := congrArg Prod.snd (Result.ok_injective ran)
+    subst after
+    exact List.prefix_rfl
+  · exact linked_prefix ran
+
+private theorem lifted_split_prefix {nodes after : Vec Instruction} {ports : cut_scope.Ports} {previous out : open_calls.Split}
+    (ran : open_calls.lift_split nodes ports previous = .ok (out, after)) : nodes.val <+: after.val := by
+  unfold open_calls.lift_split at ran
+  obtain ⟨⟨all, next⟩, lifted, rest⟩ := bind_returned ran
+  obtain ⟨⟨ready, retained⟩, retainedRun, rest⟩ := bind_returned rest
+  have keepsRetained : next.val <+: ready.val := by
+    split at retainedRun
+    · have same : next = ready := congrArg Prod.fst (Result.ok_injective retainedRun)
+      subst ready
+      exact List.prefix_rfl
+    · obtain ⟨⟨cut, cutNodes⟩, selected, reported⟩ := bind_returned retainedRun
+      have same : cutNodes = ready := congrArg Prod.fst (Result.ok_injective reported)
+      subst cutNodes
+      exact lifted_variant_prefix selected
+  have keepsUpper : ready.val <+: after.val := by
+    split at rest
+    · have same : ready = after := congrArg Prod.snd (Result.ok_injective rest)
+      subst after
+      exact List.prefix_rfl
+    · obtain ⟨⟨cut, cutNodes⟩, selected, reported⟩ := bind_returned rest
+      have same : cutNodes = after := congrArg Prod.snd (Result.ok_injective reported)
+      subst cutNodes
+      exact lifted_variant_prefix selected
+  exact (lifted_variant_prefix lifted).trans (keepsRetained.trans keepsUpper)
+
+private theorem cut_structural_prefix {nodes after : Vec Instruction}
+    {current : Slice open_calls.Split} {index hole : Usize} {instruction : Instruction}
+    {output : open_calls.Split × Vec (Usize × Usize)}
+    (ran : open_calls.cut_structural nodes current index instruction hole = .ok (output, after)) :
+    nodes.val <+: after.val := by
+  unfold open_calls.cut_structural at ran
+  obtain ⟨⟨split, builder⟩, _, rest⟩ := bind_returned ran
+  obtain ⟨next, append, reported⟩ := bind_returned rest
+  have same : next = after := congrArg Prod.snd (Result.ok_injective reported)
+  subst next
+  unfold Vec.extend_from_slice at append
+  split at append
+  · obtain ⟨extra, _, reported⟩ := bind_returned append
+    exact ⟨extra.val, by simpa using congrArg (fun v : Vec Instruction => v.val) (Result.ok_injective reported)⟩
+  · simp only [fail_not_ok] at append
+
+private theorem cut_instruction_prefix {state : open_calls.CompletionLayers} {nodes after : Vec Instruction}
+    {ports : Slice (Option cut_scope.Ports)} {index hole : Usize} {instruction : Instruction}
+    {out : Option (open_calls.Split × Vec (Usize × Usize))}
+    (ran : open_calls.CompletionLayers.cut_instruction state nodes ports index instruction hole = .ok (out, after)) :
+    nodes.val <+: after.val := by
+  unfold open_calls.CompletionLayers.cut_instruction at ran
+  obtain ⟨flag, _, rest⟩ := bind_returned ran
+  cases flag with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false] at rest
+    have same : nodes = after := congrArg Prod.snd (Result.ok_injective rest)
+    subst after
+    exact List.prefix_rfl
+  | true =>
+    simp only [ite_true] at rest
+    obtain ⟨initial, _, rest⟩ := bind_returned rest
+    obtain ⟨target, _, rest⟩ := bind_returned rest
+    cases target with
+    | none =>
+      obtain ⟨⟨split, next⟩, cut, reported⟩ := bind_returned rest
+      have same : next = after := congrArg Prod.snd (Result.ok_injective reported)
+      subst next
+      exact cut_structural_prefix cut
+    | some target =>
+      obtain ⟨boundary, _, rest⟩ := bind_returned rest
+      cases boundary with
+      | none =>
+        have same : nodes = after := congrArg Prod.snd (Result.ok_injective rest)
+        subst after
+        exact List.prefix_rfl
+      | some boundary =>
+        obtain ⟨old, _, rest⟩ := bind_returned rest
+        obtain ⟨⟨split, next⟩, lifted, reported⟩ := bind_returned rest
+        have same : next = after := congrArg Prod.snd (Result.ok_injective reported)
+        subst next
+        exact lifted_split_prefix lifted
+
+/-- The production layer step only appends instructions. Even a native
+refusal can leave the newly installed unit hole in the tape. A returned
+step never rewrites a previously issued address. -/
+theorem step_tape_prefix {state next : open_calls.CompletionLayers} {nodes after : Vec Instruction}
+    {ports : Slice (Option cut_scope.Ports)} {root : Usize} {result : Option open_calls.LayerStep}
+    (ran : open_calls.CompletionLayers.step state nodes ports root = .ok (result, next, after)) :
+    nodes.val <+: after.val := by
+  unfold open_calls.CompletionLayers.step at ran
+  obtain ⟨⟨saved, based, hole⟩, opened, rest⟩ := bind_returned ran
+  have kept : nodes.val <+: based.val := by
+    split at opened
+    · obtain ⟨⟨created, written⟩, emitted, reported⟩ := bind_returned opened
+      have same : written = based := congrArg (fun x => x.2.1) (Result.ok_injective reported)
+      subst written
+      exact emitted_prefix emitted
+    · have same : nodes = based := congrArg (fun x => x.2.1) (Result.ok_injective opened)
+      subst based
+      exact List.prefix_rfl
+  obtain ⟨code, _, rest⟩ := bind_returned rest
+  obtain ⟨flags, _, rest⟩ := bind_returned rest
+  obtain ⟨⟨selected, extended⟩, cut, reported⟩ := bind_returned rest
+  have newTape := kept.trans (cut_instruction_prefix cut)
+  have same : extended = after := by
+    cases selected with
+    | none => exact congrArg (fun x => x.2.2) (Result.ok_injective reported)
+    | some layer =>
+      obtain ⟨current, _, finished⟩ := bind_returned reported
+      dsimp only at finished
+      split at finished
+      · exact congrArg (fun x => x.2.2) (Result.ok_injective finished)
+      · obtain ⟨⟨completed, current, previous⟩, _, stored⟩ := bind_returned finished
+        exact congrArg (fun x => x.2.2) (Result.ok_injective stored)
+  exact same ▸ newTape
+
 end RwLogVerified.GraphCompletionLayers

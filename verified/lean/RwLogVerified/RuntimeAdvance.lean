@@ -207,31 +207,36 @@ theorem offer_from_aligned {S Storage Work Row : Type}
     refine ⟨keeps updated next work aligned charged, framed updated next, ?_⟩
     exact ⟨head, by rw [queueBefore, queueAfter, original], same⟩
 
-/-- A charged credit identifies the physical head, state after popping
-it, and the dispatch outcome. A reported failure keeps the dispatch's
-already installed queue and rows. -/
+/-- A charged credit starts before the pump has stopped. It identifies
+the physical head, state after popping it, and dispatch outcome. A
+reported failure keeps the dispatch's already installed queue and rows. -/
 def PumpStep {S Work Effect Error Row : Type}
+    (pump : queue.Pump S Work Effect Error)
     (dispatched : S → Work → core.result.Result Effect Error → S → Prop) (stopped : S → Prop)
     (pending : S → List (queue.Ticketed Work)) (rows : S → List Row) (before after : S) : Prop :=
-  ∃ head running result serviced, pending before = head :: pending running ∧
-    rows running = rows before ∧ dispatched running head.work result serviced ∧
+  ¬stopped before ∧ ∃ head running result serviced, pending before = head :: pending running ∧
+    pump.offer before = .ok (.Ready head.work, running) ∧ rows running = rows before ∧
+    dispatched running head.work result serviced ∧
     (match result with
       | .Ok _ => after = serviced
-      | .Err _ => stopped after ∧ pending after = pending serviced ∧ rows after = rows serviced) ∧
+      | .Err error => (∃ effect, pump.fail serviced error = .ok (effect, after)) ∧
+        stopped after ∧ pending after = pending serviced ∧ rows after = rows serviced) ∧
     pending running <+: pending after ∧ rows before <+: rows after
 
 theorem PumpStep.work_fifo {S Work Effect Error Row : Type}
+    {pump : queue.Pump S Work Effect Error}
     {dispatched : S → Work → core.result.Result Effect Error → S → Prop} {stopped : S → Prop}
     {pending : S → List (queue.Ticketed Work)} {rows : S → List Row} {before after : S}
-    (step : PumpStep dispatched stopped pending rows before after) :
+    (step : PumpStep pump dispatched stopped pending rows before after) :
     ∃ work, FifoStep ((pending before).map (·.work)) work ((pending after).map (·.work)) := by
-  obtain ⟨head, running, _, _, offered, _, _, _, ⟨added, appended⟩, _⟩ := step
+  obtain ⟨_, head, running, _, _, offered, _, _, _, _, ⟨added, appended⟩, _⟩ := step
   exact ⟨head.work, (pending running).map (·.work), added.map (·.work),
     by simp [offered], by simp [← appended]⟩
 
-abbrev NativeStep {S Work Effect Error Row : Type} (service : RuntimeProducer.ServiceView S Work Effect Error)
+abbrev NativeStep {S Work Effect Error Row : Type} (pump : queue.Pump S Work Effect Error)
+    (service : RuntimeProducer.ServiceView S Work Effect Error)
     (invalid : Error) (stopped : S → Prop) (pending : S → List (queue.Ticketed Work)) (rows : S → List Row) :=
-  PumpStep (fun state work result after => RuntimeProducer.ServiceStep service state work invalid result after)
+  PumpStep pump (fun state work result after => RuntimeProducer.ServiceStep service state work invalid result after)
     stopped pending rows
 
 /-- Contracts at the production pump's storage and work boundaries. The
@@ -248,6 +253,13 @@ structure PumpLaws {S Work Effect Error Row : Type} (pump : queue.Pump S Work Ef
   fail : ∀ state error, failedDispatch state → pump.fail state error ⦃ out =>
     valid out.2 ∧ stopped out.2 ∧ queue out.2 = queue state ∧ rows out.2 = rows state ⦄
 
+private theorem returned_eq {Value : Type} {call : Result Value} {post : Value → Prop}
+    (verified : call ⦃ post ⦄) : call ⦃ out => call = .ok out ∧ post out ⦄ := by
+  cases ran : call using Result.cases with
+  | vis effect next => exact ((WP.spec_vis _ _).mp (ran ▸ verified)).elim
+  | div => exact (WP.spec_div.mp (ran ▸ verified)).elim
+  | ret out => exact (WP.spec_ok _).mpr ⟨rfl, (WP.spec_ok _).mp (ran ▸ verified)⟩
+
 /-- Each charged pulse is exactly one checked FIFO offer. Successful
 dispatch and reported dispatch failure both preserve previously emitted rows. -/
 theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Effect Error}
@@ -259,7 +271,7 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
     rwlog_agenda.queue.pump pump state invalid ⦃ (effect, final) =>
       valid final ∧ (match effect with
         | none => final = state ∧ (queue state = [] ∨ stopped state)
-        | some _ => PumpStep dispatched stopped queue rows state final) ⦄ := by
+        | some _ => PumpStep pump dispatched stopped queue rows state final) ⦄ := by
   unfold rwlog_agenda.queue.pump
   step with laws.stoppedAt state initial as ⟨stoppedNow, reflects⟩
   cases stoppedNow with
@@ -268,7 +280,7 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
   | false =>
     have running : ¬stopped state := fun seen => Bool.noConfusion (reflects.mpr seen)
     simp only [Bool.false_eq_true, ↓reduceIte]
-    step with laws.front state initial running as ⟨event, popped, front⟩
+    step with returned_eq (laws.front state initial running) as ⟨event, popped, actual, front⟩
     cases event with
     | Idle =>
       obtain ⟨rfl, empty⟩ := front
@@ -280,13 +292,15 @@ theorem pump_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Eff
       rintro ⟨outcome, serviced⟩ ⟨healthy, routed, appended, published⟩
       cases outcome with
       | Ok effect =>
-        exact (WP.spec_ok _).mpr ⟨healthy,
-          head, popped, .Ok effect, serviced, offered, framedRows, workIs.symm ▸ routed, rfl,
+        exact (WP.spec_ok _).mpr ⟨healthy, running,
+          head, popped, .Ok effect, serviced, offered, workIs.symm ▸ actual, framedRows, workIs.symm ▸ routed, rfl,
           appended, framedRows ▸ published⟩
       | Err error =>
-        step with laws.fail serviced error healthy as ⟨effect, failedState, stillValid, failedThere, sameTasks, sameRows⟩
-        exact ⟨stillValid, head, popped, .Err error, serviced, offered, framedRows, workIs.symm ▸ routed,
-          ⟨failedThere, sameTasks, sameRows⟩, sameTasks.symm ▸ appended, sameRows.symm ▸ framedRows ▸ published⟩
+        step with returned_eq (laws.fail serviced error healthy) as
+          ⟨effect, failedState, failedCall, stillValid, failedThere, sameTasks, sameRows⟩
+        exact ⟨stillValid, running, head, popped, .Err error, serviced, offered, workIs.symm ▸ actual, framedRows,
+          workIs.symm ▸ routed, ⟨⟨effect, failedCall⟩, failedThere, sameTasks, sameRows⟩,
+          sameTasks.symm ▸ appended, sameRows.symm ▸ framedRows ▸ published⟩
 
 /-- The production credit counter observes the same checked offer
 whether dispatch returned an effect or latched a failure. -/
@@ -298,7 +312,7 @@ theorem pulse_spec {S Work Effect Error Row : Type} {pump : queue.Pump S Work Ef
     (state : S) (invalid : Error) (initial : valid state) :
     rwlog_agenda.queue.pulse pump state invalid ⦃ result =>
       match result.1 with
-      | some () => valid result.2 ∧ PumpStep dispatched stopped queue rows state result.2
+      | some () => valid result.2 ∧ PumpStep pump dispatched stopped queue rows state result.2
       | none => result.2 = state ∧ (queue state = [] ∨ stopped state) ⦄ := by
   unfold rwlog_agenda.queue.pulse
   step with pump_spec laws state invalid initial as ⟨effect, final, healthy, transition⟩
@@ -317,12 +331,12 @@ theorem service_of_pulse {S Work Effect Error Row Status : Type}
     (usesPulse : ∀ state, service.pump_one state = rwlog_agenda.queue.pulse pump state invalid)
     (count : ∀ state, valid state → service.rows state ⦃ count => count.val = (rows state).length ⦄)
     (observe : ∀ state, valid state → service.status state ⦃ result => result = status state ⦄) :
-    ServiceAt service valid (PumpStep dispatched stopped queue rows) (fun state => queue state = [] ∨ stopped state)
+    ServiceAt service valid (PumpStep pump dispatched stopped queue rows) (fun state => queue state = [] ∨ stopped state)
       rows status := by
   refine ⟨?_, count, observe, ?_⟩
   swap
   · intro _ _ step
-    obtain ⟨_, _, _, _, _, _, _, _, _, added, appended⟩ := step
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, added, appended⟩ := step
     exact ⟨added, appended.symm⟩
   intro state healthy
   rw [usesPulse]
@@ -590,6 +604,99 @@ theorem PumpReadout.laws {pump : queue.Pump S Work Effect Error}
       ⟨⟨good, .inl fault⟩, .inl fault, sameWork, sameRows⟩
 
 end NativePump
+
+section InstructionTape
+
+variable {S Job ReductionState Key Effect Error : Type}
+local notation "Row" => rwlog_answers.Answer
+local notation "Work" => RuntimeConsume.Work Job Row (reduction.ReductionJob ReductionState) Key
+
+/-- Field writes by the engine outside the native completion-layer build. -/
+structure TapeWrites {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid) : Prop where
+  offer : ∀ before updated next,
+    readout.rootDispatch.tape (readout.offer.install before updated next) = readout.rootDispatch.tape before
+  latch : ∀ before error effect after, pump.fail before error = .ok (effect, after) →
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before
+  ordinary : ∀ before work result after, (match work with
+      | .BuildCompletion | .CopyCompletion _ | .CheckClose _ => False
+      | _ => True) →
+    service.dispatched before work result after → readout.rootDispatch.tape after = readout.rootDispatch.tape before
+  retire : ∀ before owner remaining after, service.installed before owner remaining after →
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before
+  resume : ∀ before owner instruction result after, service.closure.resume before owner instruction result after →
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before
+  component : ∀ before owner result after, service.closure.component before owner result after →
+    readout.rootDispatch.tape after = readout.rootDispatch.tape before
+
+/-- The recorded dequeue and failure latch keep the tape. A layer build
+extends it before the post-dispatch steps install their results. -/
+theorem TapeWrites.step_prefix {pump : queue.Pump S Work Effect Error}
+    {service : RuntimeProducer.ServiceView S Work Effect Error}
+    {pending : S → List (queue.Ticketed Work)} {first allocated : S → U64}
+    {rows : S → List Row} {wellFormed failed closed : S → Prop} {invalid : Error}
+    {readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid}
+    (writes : TapeWrites readout) {before after : S}
+    (step : NativeStep pump service invalid (fun state => failed state ∨ closed state) pending rows before after) :
+    (readout.rootDispatch.tape before).val <+: (readout.rootDispatch.tape after).val := by
+  obtain ⟨_, head, running, result, serviced, _, offered, _, routed, returned, _, _⟩ := step
+  have offeredFrame : readout.rootDispatch.tape running = readout.rootDispatch.tape before := by
+    have frame : pump.offer before ⦃ out =>
+        readout.rootDispatch.tape out.2 = readout.rootDispatch.tape before ⦄ := by
+      rw [readout.offer.offer]
+      apply WP.spec_bind (RuntimeQueue.offer_spec readout.offer.native readout.offer.view readout.offer.fifo
+        (readout.offer.storage before) (first before) (allocated before))
+      rintro ⟨_, updated, next⟩ _
+      exact (WP.spec_ok _).mpr (writes.offer before updated next)
+    rw [offered, WP.spec_ok] at frame
+    exact frame
+  have closePrefix {prior next : S} {owner : Usize} {reply : core.result.Result Unit Error}
+      (checked : service.checked prior owner reply next) :
+      (readout.rootDispatch.tape prior).val <+: (readout.rootDispatch.tape next).val := by
+    cases checked with
+    | sealedFailed _ | alreadySealed _ => exact List.prefix_rfl
+    | rootFailed _ observed | rootOwns _ observed => exact readout.rootDispatch.observe_tape_prefix observed
+    | @localCheck intermediate _ _ _ observed decision =>
+      apply (readout.rootDispatch.observe_tape_prefix observed).trans
+      cases decision with
+      | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => exact List.prefix_rfl
+      | resume _ _ _ resumed => exact (writes.resume _ _ _ _ _ resumed).symm ▸ List.prefix_rfl
+      | component _ _ _ _ requested => exact (writes.component _ _ _ _ requested).symm ▸ List.prefix_rfl
+      | sealedReady _ _ _ sealed =>
+        have native := readout.rootDispatch.seal_tape_prefix intermediate owner
+        rw [readout.closureSeal _ _ _ _ sealed, WP.spec_ok] at native
+        exact native
+  have dispatch {reply : core.result.Result Effect Error} {sent : S}
+      (actual : service.dispatched running head.work reply sent) :
+      (readout.rootDispatch.tape running).val <+: (readout.rootDispatch.tape sent).val := by
+    cases work : head.work with
+    | BuildCompletion => exact readout.rootDispatch.build_tape_prefix (work ▸ actual)
+    | CopyCompletion _ => exact readout.rootDispatch.copy_tape_prefix (work ▸ actual)
+    | CheckClose owner =>
+      obtain ⟨_, checked, _⟩ := (readout.handler.notice running owner reply sent).mp (work ▸ actual)
+      exact closePrefix checked
+    | _ => exact (writes.ordinary _ _ _ _ (by simp [work]) actual).symm ▸ List.prefix_rfl
+  have workFrame : (readout.rootDispatch.tape running).val <+: (readout.rootDispatch.tape serviced).val := by
+    cases routed with
+    | dispatchFailed actual | unowned _ actual | missingOwner _ actual _ | underflow _ actual _ _ =>
+      exact dispatch actual
+    | retired _ actual _ _ installed _ checked =>
+      have kept := closePrefix checked
+      rw [writes.retire _ _ _ _ installed] at kept
+      exact (dispatch actual).trans kept
+  have lastFrame : readout.rootDispatch.tape after = readout.rootDispatch.tape serviced := by
+    cases result with
+    | Ok _ => rw [returned]
+    | Err error =>
+      obtain ⟨⟨effect, latched⟩, _, _, _⟩ := returned
+      exact writes.latch serviced error effect after latched
+  rw [← offeredFrame, lastFrame]
+  exact workFrame
+
+end InstructionTape
 
 theorem Runs.rows_prefix {S Row : Type} {offered : S → S → Prop} {rows : S → List Row}
     (keeps : ∀ before after, offered before after → ∃ added, rows after = rows before ++ added)

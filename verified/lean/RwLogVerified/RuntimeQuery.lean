@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimeRootDispatch
+import RwlogGraph.Funs
 
 namespace RwLogVerified.RuntimeQuery
 
@@ -59,13 +60,13 @@ theorem query_status_spec {Error : Type} (snapshot : advance.QueryState)
 
 theorem outcome_complete {Error : Type} {snapshot : advance.QueryState} {failure : Option Error}
     {unscheduled : Error} (complete : outcome snapshot failure unscheduled = .Ok true) :
-    snapshot.root_closed = true := by
+    snapshot.root_closed = true ∧ failure = none := by
   classical
   cases failure with
   | some _ => simp [outcome] at complete
   | none =>
     by_cases allowed : CanComplete snapshot
-    · exact allowed.1
+    · exact ⟨allowed.1, rfl⟩
     · by_cases waiting : StillPending snapshot <;> simp [outcome, allowed, waiting] at complete
 
 section Observation
@@ -82,8 +83,25 @@ def rootEntry (dispatch : RuntimeRootDispatch.Readout storage first allocated ro
 def rootClosed (dispatch : RuntimeRootDispatch.Readout storage first allocated rows) (state : S) : Bool :=
   ((rootEntry dispatch state).map dispatch.subscription.closedOf).getD false
 
-private def rootRows (dispatch : RuntimeRootDispatch.Readout storage first allocated rows) (state : S) : List Row :=
+def rootRows (dispatch : RuntimeRootDispatch.Readout storage first allocated rows) (state : S) : List Row :=
   ((rootEntry dispatch state).map dispatch.subscription.rowsOf).getD []
+
+/-- Startup selects the unrestricted demand at the query instruction. The
+directory can return no table when the initial demand was refused. -/
+def RootRegisteredAt (dispatch : RuntimeRootDispatch.Readout storage first allocated rows) (state : S)
+    (instruction : Usize) : Prop :=
+  let registry := dispatch.subscription
+  RuntimeRegistry.At (registry.mapping (registry.ids state)) ((registry.tables state).val.map registry.demandOf) ∧
+    registry.mapping (registry.ids state) ⟨instruction, rwlog_graph.demand.GroundKey.EMPTY⟩ = dispatch.root state
+
+theorem RootRegisteredAt.selected {dispatch : RuntimeRootDispatch.Readout storage first allocated rows}
+    {state : S} {instruction id : Usize} (registered : RootRegisteredAt dispatch state instruction)
+    (root : dispatch.root state = some id) :
+    ∃ table, (dispatch.subscription.tables state).val[id.val]? = some table ∧
+      dispatch.subscription.demandOf table = ⟨instruction, rwlog_graph.demand.GroundKey.EMPTY⟩ := by
+  have atId := (registered.1 _ id).mp (registered.2.trans root)
+  rw [List.getElem?_map] at atId
+  exact Option.map_eq_some_iff.mp atId
 
 private def queryFields (storage : StorageAt physical pending) (first allocated : S → U64)
     (state : S) (closed : Bool) : advance.QueryState :=
@@ -93,13 +111,14 @@ private def queryFields (storage : StorageAt physical pending) (first allocated 
 table projection as activation, completion watches, and retained-row copy. -/
 structure Readout (service : advance.Service S Status)
     (dispatch : RuntimeRootDispatch.Readout storage first allocated rows)
-    (valid closed : S → Prop) where
+    (valid failed closed : S → Prop) where
   failure : S → Option Error
+  failedAt : ∀ state, failed state ↔ (failure state).isSome = true
   render : core.result.Result Bool Error → Status
   completeResult : ∀ result, render result = render (.Ok true) → result = .Ok true
   unscheduled : Error
-  present : ∀ state, valid state → ∀ id, dispatch.root state = some id →
-    ∃ table, (dispatch.subscription.tables state).val[id.val]? = some table
+  instruction : S → Usize
+  registered : ∀ state, valid state → RootRegisteredAt dispatch state (instruction state)
   selectedRows : ∀ state, rows state = rootRows dispatch state
   selectedSeal : ∀ state, closed state ↔ rootClosed dispatch state = true
   countCall : ∀ state, service.rows state = do
@@ -119,13 +138,13 @@ structure Readout (service : advance.Service S Status)
     | .Err _ => .fail .panic
 
 variable {service : advance.Service S Status}
-  {dispatch : RuntimeRootDispatch.Readout storage first allocated rows} {valid closed : S → Prop}
+  {dispatch : RuntimeRootDispatch.Readout storage first allocated rows} {valid failed closed : S → Prop}
 
-noncomputable def Readout.status (readout : Readout service dispatch valid closed) (state : S) : Status :=
+noncomputable def Readout.status (readout : Readout service dispatch valid failed closed) (state : S) : Status :=
   readout.render (outcome (queryFields storage first allocated state (rootClosed dispatch state))
     (readout.failure state) readout.unscheduled)
 
-private theorem Readout.progress (readout : Readout service dispatch valid closed) (state : S) (ready : valid state) :
+private theorem Readout.progress (readout : Readout service dispatch valid failed closed) (state : S) (ready : valid state) :
     registry.query_progress dispatch.subscription.ports (dispatch.subscription.tables state).deref (dispatch.root state) ⦃ result =>
       ∃ count, result = .Ok (rootClosed dispatch state, count) ∧ count.val = (rows state).length ⦄ := by
   unfold registry.query_progress
@@ -135,7 +154,7 @@ private theorem Readout.progress (readout : Readout service dispatch valid close
     exact (WP.spec_ok _).mpr ⟨0#usize, by simp [rootClosed, rootEntry, selected],
       by simp [rootRows, rootEntry, selected]⟩
   | some id =>
-    obtain ⟨table, installed⟩ := readout.present state ready id selected
+    obtain ⟨table, installed, _⟩ := (readout.registered state ready).selected selected
     have ports := dispatch.subscription.portsLaw.toProgressPortAt
     apply WP.spec_mono (RuntimeRegistry.source_progress_spec _ _ _ ports _ id)
     intro result receipt
@@ -154,14 +173,14 @@ private theorem Readout.progress (readout : Readout service dispatch valid close
       exact ⟨count, by simp [rootClosed, rootEntry, selected, installed, sealed],
         by simpa [rootRows, rootEntry, selected, installed] using length⟩
 
-theorem Readout.count (readout : Readout service dispatch valid closed) (state : S) (ready : valid state) :
+theorem Readout.count (readout : Readout service dispatch valid failed closed) (state : S) (ready : valid state) :
     service.rows state ⦃ count => count.val = (rows state).length ⦄ := by
   rw [readout.countCall]
   apply WP.spec_bind (readout.progress state ready)
   rintro _ ⟨count, rfl, length⟩
   exact (WP.spec_ok _).mpr length
 
-theorem Readout.observe (readout : Readout service dispatch valid closed) (state : S) (ready : valid state) :
+theorem Readout.observe (readout : Readout service dispatch valid failed closed) (state : S) (ready : valid state) :
     service.status state ⦃ result => result = readout.status state ⦄ := by
   rw [readout.statusCall]
   apply WP.spec_bind (readout.progress state ready)
@@ -170,9 +189,12 @@ theorem Readout.observe (readout : Readout service dispatch valid closed) (state
     (readout.failure state) dispatch.invalid readout.unscheduled as ⟨result, classified⟩
   exact congrArg readout.render classified
 
-theorem Readout.complete_seals (readout : Readout service dispatch valid closed)
-    {state : S} (complete : readout.status state = readout.render (.Ok true)) : closed state :=
-  (readout.selectedSeal state).mpr (outcome_complete (readout.completeResult _ complete))
+theorem Readout.complete_seals (readout : Readout service dispatch valid failed closed)
+    {state : S} (complete : readout.status state = readout.render (.Ok true)) : closed state ∧ ¬ failed state := by
+  obtain ⟨sealed, clear⟩ := outcome_complete (readout.completeResult _ complete)
+  refine ⟨(readout.selectedSeal state).mpr sealed, fun fault => ?_⟩
+  have latched := (readout.failedAt state).mp fault
+  simp [clear] at latched
 
 end Observation
 end RwLogVerified.RuntimeQuery

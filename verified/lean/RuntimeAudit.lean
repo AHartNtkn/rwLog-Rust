@@ -342,6 +342,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.seal_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.seal_frame
 
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.build_tape_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.build_tape_prefix
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.copy_tape_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.copy_tape_prefix
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.observe_tape_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.observe_tape_prefix
+
+/-- info: 'RwLogVerified.RuntimeAdvance.TapeWrites.step_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.TapeWrites.step_prefix
+
 /-- info: 'RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative
 
@@ -542,6 +554,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.step_described_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.step_described_spec
+
+/-- info: 'RwLogVerified.GraphCompletionLayers.step_tape_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.step_tape_prefix
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.described_layers_layout' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.described_layers_layout
@@ -782,6 +797,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeStart.start_query_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.start_query_spec
+
+/-- info: 'RwLogVerified.RuntimeStart.StartAt.root_selection' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.StartAt.root_selection
 
 /-- info: 'RwLogVerified.RuntimeStart.StartAt.agenda' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeStart.StartAt.agenda

@@ -88,9 +88,19 @@ failure is latched.
 
 Public count and status reads use the root slot from that same registry.
 `RuntimeSnapshot.advance_root_report` obtains the emission range from
-those native reads. Given the saved relation at the root seal and the
-host trace contracts, a complete report gives the source answer relation
-and agrees with the pinned evaluator on well-formed queries.
+those native reads and projects its semantic table observations from the
+same directory. Startup proves that the unrestricted root lookup returns
+the installed slot or no slot if initial admission fails. Each charged
+step comes from an open query and records its offer and any failure latch.
+For a complete report, the saved relation comes from the initial sealed
+snapshot or the last charged step that sealed the root. Given that seal
+evidence and the host trace contracts, the answer relation agrees with the
+pinned evaluator on well-formed queries.
+
+Completion layer construction preserves the native instruction prefix,
+including a refusal after emitting an instruction. The advance proof
+derives the decoded prefix from that native extension, the tape fields
+preserved by other operations, and the interpretation of existing operands.
 
 `RuntimeSnapshot.empty_activation_seals` follows the sole activation
 charge of an independent Empty table to its native seal. Under the
