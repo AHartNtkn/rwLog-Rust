@@ -495,3 +495,55 @@ where
     }
     Ok(())
 }
+
+/// Fields used to take an active walk or start the next queued request.
+pub trait ComponentAgenda<Error> {
+    fn take_active_component(&mut self) -> Option<ComponentProbe>;
+    fn take_waiting_component(&mut self) -> Option<usize>;
+    fn component_stamp(&self) -> u64;
+    fn has_component_work(&self) -> bool;
+    fn schedule_component_visit(&mut self) -> Result<(), Error>;
+    fn clear_component_ticket(&mut self);
+}
+
+fn finish_component_ticket<Host: ComponentAgenda<Error>, Error>(
+    host: &mut Host,
+) -> Result<(), Error> {
+    if host.has_component_work() {
+        host.schedule_component_visit()?;
+    } else {
+        host.clear_component_ticket();
+    }
+    Ok(())
+}
+
+fn visit_component_ticket<Host, Error>(host: &mut Host, probe: ComponentProbe) -> Result<(), Error>
+where
+    Host: ComponentGraph + TableClosure<Error> + ComponentRequests + ComponentAgenda<Error>,
+    Error: From<ComponentError>,
+{
+    advance_component(host, probe)?;
+    finish_component_ticket(host)
+}
+
+/// Continue the active walk or start one waiting root. A successful visit
+/// keeps at most one closure ticket for the remaining work.
+pub fn service_component_ticket<Host, Error>(host: &mut Host, invalid: Error) -> Result<(), Error>
+where
+    Host: ComponentGraph + TableClosure<Error> + ComponentRequests + ComponentAgenda<Error>,
+    Error: From<ComponentError>,
+{
+    let probe = match host.take_active_component() {
+        Some(probe) => probe,
+        None => {
+            let root = host.take_waiting_component().ok_or(invalid)?;
+            if host.sealed(root)? || host.row_work(root) != 0 {
+                host.release_component(root);
+                return finish_component_ticket(host);
+            }
+            let stamp = host.component_stamp();
+            begin_component(host, root, stamp)?
+        }
+    };
+    visit_component_ticket(host, probe)
+}

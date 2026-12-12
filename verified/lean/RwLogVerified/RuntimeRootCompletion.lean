@@ -60,6 +60,25 @@ structure Realizes {S Error : Type} (host : RootCompletion S Error)
   sealRoot : ∀ state root, host.«seal» state root ⦃ out =>
     OnSuccess out.1 fun _ => view.sealRoot state root out.2 ⦄
 
+/-- Frame every mutating root callback, including a callback that returns
+an error after performing earlier native writes. -/
+structure Frames {S Error : Type} (host : RootCompletion S Error) (frame : S → S → Prop) : Prop where
+  extend : ∀ state, host.extend_layer state ⦃ out => frame state out.2 ⦄
+  watch : ∀ state root instruction, host.watch state root instruction ⦃ out => frame state out.2 ⦄
+  build : ∀ state, host.schedule_build state ⦃ out => frame state out.2 ⦄
+  copy : ∀ state root, host.schedule_copy state root ⦃ out => frame state out.2 ⦄
+  publish : ∀ state root source row, host.publish_from state root source row ⦃ out => frame state out.2 ⦄
+  sealRoot : ∀ state root, host.«seal» state root ⦃ out => frame state out.2 ⦄
+
+private theorem Realizes.trivialFrames {S Error : Type} {host : RootCompletion S Error}
+    {view : Effects S} (laws : Realizes host view) : Frames host (fun _ _ => True) where
+  extend state := WP.spec_mono (laws.extend state) (fun _ _ => trivial)
+  watch state root instruction := WP.spec_mono (laws.watch state root instruction) (fun _ _ => trivial)
+  build state := WP.spec_mono (laws.scheduleBuild state) (fun _ _ => trivial)
+  copy state root := WP.spec_mono (laws.scheduleCopy state root) (fun _ _ => trivial)
+  publish state root source row := WP.spec_mono (laws.publish state root source row) (fun _ _ => trivial)
+  sealRoot state root := WP.spec_mono (laws.sealRoot state root) (fun _ _ => trivial)
+
 theorem Realizes.progress {S Error : Type} {host : RootCompletion S Error}
     {view : Effects S} (laws : Realizes host view) (state : S) (source : Usize) :
     host.source_progress state source ⦃ out =>
@@ -89,46 +108,57 @@ def BuiltAt {S : Type} (view : Effects S) (state : S) (root : Usize)
     | some (upper, retained) => ∃ source, phase = .Test source retained ∧
       view.watch extended root upper source next
 
-theorem build_root_spec {S Error : Type} (host : RootCompletion S Error)
-    (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (invalid : Error) :
-    completion.build_root host state root .Build invalid ⦃ out =>
-      OnSuccess out.1 fun phase => BuiltAt view state root phase out.2 ⦄ := by
+theorem build_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
+    completion.build_root host state root phase invalid ⦃ out =>
+      (OnSuccess out.1 fun phase => BuiltAt view state root phase out.2) ∧ frame state out.2 ⦄ := by
+  cases phase <;> try exact (WP.spec_ok _).mpr ⟨trivial, refl state⟩
   unfold completion.build_root
-  refine WP.spec_bind (laws.extend state) ?_
-  rintro ⟨result, extended⟩ stepped
+  refine WP.spec_bind (WP.spec_and (laws.extend state) (frames.extend state)) ?_
+  rintro ⟨result, extended⟩ ⟨stepped, buildFrame⟩
   cases result
   case Err =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, buildFrame]
   simp only [OnSuccess] at stepped
   change Std.bind _ _ ⦃ _ => _ ⦄
   rw [branch_ok, Std.bind_ok]
   rename_i ready
   cases ready with
   | none =>
-    refine WP.spec_bind (laws.scheduleBuild extended) ?_
-    rintro ⟨result, next⟩ queued
+    refine WP.spec_bind (WP.spec_and (laws.scheduleBuild extended) (frames.build extended)) ?_
+    rintro ⟨result, next⟩ ⟨queued, queueFrame⟩
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, trans buildFrame queueFrame]
     simp only [OnSuccess] at queued
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
-    exact (WP.spec_ok _).mpr ⟨extended, none, stepped, rfl, queued⟩
+    exact (WP.spec_ok _).mpr ⟨⟨extended, none, stepped, rfl, queued⟩, trans buildFrame queueFrame⟩
   | some addresses =>
     obtain ⟨upper, retained⟩ := addresses
-    refine WP.spec_bind (laws.watch extended root upper) ?_
-    rintro ⟨result, next⟩ watched
+    refine WP.spec_bind (WP.spec_and (laws.watch extended root upper) (frames.watch extended root upper)) ?_
+    rintro ⟨result, next⟩ ⟨watched, watchFrame⟩
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, trans buildFrame watchFrame]
     simp only [OnSuccess] at watched
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
     rename_i source
-    exact (WP.spec_ok _).mpr ⟨extended, some (upper, retained), stepped, source, rfl, watched⟩
+    exact (WP.spec_ok _).mpr ⟨⟨extended, some (upper, retained), stepped, source, rfl, watched⟩,
+      trans buildFrame watchFrame⟩
+
+theorem build_root_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (invalid : Error) :
+    completion.build_root host state root .Build invalid ⦃ out =>
+      OnSuccess out.1 fun phase => BuiltAt view state root phase out.2 ⦄ := by
+  apply WP.spec_mono (build_root_framed_spec host view laws laws.trivialFrames
+    (fun _ => trivial) (fun _ _ => trivial) state root .Build invalid)
+  exact fun _ actual => actual.1
 
 def ObservedAt {S : Type} (view : Effects S) (state : S) (root : Usize)
     (before after : RootPhase) (next : S) : Prop :=
@@ -147,12 +177,13 @@ def ObservedAt {S : Type} (view : Effects S) (state : S) (root : Usize)
   | .Drain =>
     after = .Drain ∧ if view.rowWork state root = 0#usize then view.sealRoot state root next else next = state
 
-theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
-    (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (phase : RootPhase) :
+theorem observe_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state) (state : S) (root : Usize) (phase : RootPhase) :
     completion.observe_root host state root phase ⦃ out =>
-      OnSuccess out.1 fun after => ObservedAt view state root phase after out.2 ⦄ := by
+      (OnSuccess out.1 fun after => ObservedAt view state root phase after out.2) ∧ frame state out.2 ⦄ := by
   cases phase with
-  | Build | Copy => exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
+  | Build | Copy => exact (WP.spec_ok _).mpr ⟨⟨rfl, rfl⟩, refl state⟩
   | Test source retained =>
     unfold completion.observe_root
     refine WP.spec_bind (laws.progress state source) ?_
@@ -160,7 +191,7 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl state]
     simp only [OnSuccess] at exactResult
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
@@ -173,30 +204,30 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
       by_cases empty : view.count state source = 0#usize
       · change (if _ then _ else _) ⦃ _ => _ ⦄
         rw [ite_eq_left empty]
-        refine WP.spec_bind (laws.watch state root retained) ?_
-        rintro ⟨result, next⟩ watched
+        refine WP.spec_bind (WP.spec_and (laws.watch state root retained) (frames.watch state root retained)) ?_
+        rintro ⟨result, next⟩ ⟨watched, moved⟩
         cases result
         case Err =>
           simp [core.result.Result.Insts.CoreOpsTry.branch,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, moved]
         simp only [OnSuccess] at watched
         change Std.bind _ _ ⦃ _ => _ ⦄
         rw [branch_ok, Std.bind_ok]
         rename_i exactSource
-        exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, closed, empty, watched])
+        exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, empty, watched], moved⟩
       · change (if _ then _ else _) ⦃ _ => _ ⦄
         rw [ite_eq_right empty]
-        refine WP.spec_bind (laws.scheduleBuild state) ?_
-        rintro ⟨result, next⟩ queued
+        refine WP.spec_bind (WP.spec_and (laws.scheduleBuild state) (frames.build state)) ?_
+        rintro ⟨result, next⟩ ⟨queued, moved⟩
         cases result
         case Err =>
           simp [core.result.Result.Insts.CoreOpsTry.branch,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, moved]
         simp only [OnSuccess] at queued
         change Std.bind _ _ ⦃ _ => _ ⦄
         rw [branch_ok, Std.bind_ok]
-        exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, closed, empty, queued])
-    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt]
+        exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, empty, queued], moved⟩
+    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl state]
   | Read source =>
     unfold completion.observe_root
     refine WP.spec_bind (laws.progress state source) ?_
@@ -204,7 +235,7 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, refl state]
     simp only [OnSuccess] at exactResult
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
@@ -214,17 +245,17 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     by_cases closed : view.closed state source = true
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left closed]
-      refine WP.spec_bind (laws.scheduleCopy state root) ?_
-      rintro ⟨result, next⟩ queued
+      refine WP.spec_bind (WP.spec_and (laws.scheduleCopy state root) (frames.copy state root)) ?_
+      rintro ⟨result, next⟩ ⟨queued, moved⟩
       cases result
       case Err =>
         simp [core.result.Result.Insts.CoreOpsTry.branch,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, moved]
       simp only [OnSuccess] at queued
       change Std.bind _ _ ⦃ _ => _ ⦄
       rw [branch_ok, Std.bind_ok]
-      exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, closed, queued])
-    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt]
+      exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, closed, queued], moved⟩
+    · simp [closed, WP.spec_ok, OnSuccess, ObservedAt, refl state]
   | Drain =>
     unfold completion.observe_root
     apply WP.spec_bind (laws.rows state root)
@@ -233,17 +264,25 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     by_cases drained : view.rowWork state root = 0#usize
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left drained]
-      refine WP.spec_bind (laws.sealRoot state root) ?_
-      rintro ⟨result, next⟩ sealed
+      refine WP.spec_bind (WP.spec_and (laws.sealRoot state root) (frames.sealRoot state root)) ?_
+      rintro ⟨result, next⟩ ⟨sealed, moved⟩
       cases result
       case Err =>
         simp [core.result.Result.Insts.CoreOpsTry.branch,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, moved]
       simp only [OnSuccess] at sealed
       change Std.bind _ _ ⦃ _ => _ ⦄
       rw [branch_ok, Std.bind_ok]
-      exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, drained, sealed])
-    · simp [drained, WP.spec_ok, OnSuccess, ObservedAt]
+      exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, drained, sealed], moved⟩
+    · simp [drained, WP.spec_ok, OnSuccess, ObservedAt, refl state]
+
+theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (phase : RootPhase) :
+    completion.observe_root host state root phase ⦃ out =>
+      OnSuccess out.1 fun after => ObservedAt view state root phase after out.2 ⦄ := by
+  apply WP.spec_mono (observe_root_framed_spec host view laws laws.trivialFrames
+    (fun _ => trivial) state root phase)
+  exact fun _ actual => actual.1
 
 def CopiedAt {S : Type} (view : Effects S) (state : S) (root source index limit : Usize)
     (phase : RootPhase) (next : S) : Prop :=
@@ -255,50 +294,64 @@ def CopiedAt {S : Type} (view : Effects S) (state : S) (root source index limit 
       else phase = .Drain ∧ next = published
   else phase = .Drain ∧ next = state
 
-theorem copy_root_spec {S Error : Type} (host : RootCompletion S Error)
-    (view : Effects S) (laws : Realizes host view) (state : S)
-    (root source index limit : Usize) (invalid : Error) :
-    completion.copy_root host state root (.Copy source index limit) invalid ⦃ out =>
-      OnSuccess out.1 fun phase => CopiedAt view state root source index limit phase out.2 ⦄ := by
+theorem copy_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S)
+    (root : Usize) (phase : RootPhase) (invalid : Error) :
+    completion.copy_root host state root phase invalid ⦃ out =>
+      (match phase with
+      | .Copy source index limit => OnSuccess out.1 fun phase => CopiedAt view state root source index limit phase out.2
+      | _ => out.1 = .Err invalid) ∧ frame state out.2 ⦄ := by
+  cases phase <;> try exact (WP.spec_ok _).mpr ⟨rfl, refl state⟩
+  rename_i source index limit
   unfold completion.copy_root
   apply WP.spec_bind (RuntimeAgenda.consume_cursor_spec index limit)
   intro cursor exactCursor
   cases cursor with
   | none =>
     have exhausted : ¬ index.val < limit.val := by omega
-    exact (WP.spec_ok _).mpr (by simp [OnSuccess, CopiedAt, exhausted])
+    exact (WP.spec_ok _).mpr (by simp [OnSuccess, CopiedAt, exhausted, refl state])
   | some cursor =>
     obtain ⟨atRow, sameRow, nextAt, hasMore⟩ := exactCursor
     simp only [sameRow]
-    refine WP.spec_bind (laws.publish state root source index) ?_
-    rintro ⟨result, published⟩ publishedRow
+    refine WP.spec_bind (WP.spec_and (laws.publish state root source index) (frames.publish state root source index)) ?_
+    rintro ⟨result, published⟩ ⟨publishedRow, publishedFrame⟩
     cases result
     case Err =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, publishedFrame]
     simp only [OnSuccess] at publishedRow
     change Std.bind _ _ ⦃ _ => _ ⦄
     rw [branch_ok, Std.bind_ok]
     by_cases more : cursor.more = true
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left more]
-      refine WP.spec_bind (laws.scheduleCopy published root) ?_
-      rintro ⟨result, next⟩ queued
+      refine WP.spec_bind (WP.spec_and (laws.scheduleCopy published root) (frames.copy published root)) ?_
+      rintro ⟨result, next⟩ ⟨queued, queuedFrame⟩
       cases result
       case Err =>
         simp [core.result.Result.Insts.CoreOpsTry.branch,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, trans publishedFrame queuedFrame]
       simp only [OnSuccess] at queued
       change Std.bind _ _ ⦃ _ => _ ⦄
       rw [branch_ok, Std.bind_ok]
       apply (WP.spec_ok _).mpr
       simp only [OnSuccess, CopiedAt, atRow, hasMore.mp more, ↓reduceIte]
-      exact ⟨published, publishedRow, cursor.next, nextAt, rfl, queued⟩
+      exact ⟨⟨published, publishedRow, cursor.next, nextAt, rfl, queued⟩, trans publishedFrame queuedFrame⟩
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_right more]
       apply (WP.spec_ok _).mpr
       simp only [OnSuccess, CopiedAt, atRow, mt hasMore.mpr more, ↓reduceIte]
-      exact ⟨published, publishedRow, by simp⟩
+      exact ⟨⟨published, publishedRow, by simp⟩, publishedFrame⟩
+
+theorem copy_root_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) (state : S)
+    (root source index limit : Usize) (invalid : Error) :
+    completion.copy_root host state root (.Copy source index limit) invalid ⦃ out =>
+      OnSuccess out.1 fun phase => CopiedAt view state root source index limit phase out.2 ⦄ := by
+  apply WP.spec_mono (copy_root_framed_spec host view laws laws.trivialFrames
+    (fun _ => trivial) (fun _ _ => trivial) state root (.Copy source index limit) invalid)
+  exact fun _ actual => actual.1
 
 theorem owns_publication_spec (phase : RootPhase) :
     completion.RootPhase.owns_publication phase ⦃ owns => owns = true ↔

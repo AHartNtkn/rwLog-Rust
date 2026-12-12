@@ -328,6 +328,19 @@ structure completion.ComponentRequests (Self : Type _) where
   retain_component : Self → completion.ComponentProbe → Result Self
   release_component : Self → Std.Usize → Result Self
 
+/-- Trait declaration: [rwlog_agenda::completion::ComponentAgenda]
+    Source: 'agenda/src/completion.rs', lines 500:0-507:1
+    Visibility: public -/
+structure completion.ComponentAgenda (Self : Type _) (Error : Type _) where
+  take_active_component : Self → Result ((Option completion.ComponentProbe)
+    × Self)
+  take_waiting_component : Self → Result ((Option Std.Usize) × Self)
+  component_stamp : Self → Result Std.U64
+  has_component_work : Self → Result Bool
+  schedule_component_visit : Self → Result ((core.result.Result Unit Error)
+    × Self)
+  clear_component_ticket : Self → Result Self
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 8:0-11:1
     Visibility: public -/

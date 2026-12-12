@@ -112,7 +112,7 @@ for kernel in "${kernels[@]}"; do
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
       open_calls::build open_calls::CompletionLayers::step open_calls::finish_layer open_calls::lift_split \
       cut_scope::link cut_scope::prepare_ports \
-      activation::activation_at activation::prepare activation::install \
+      activation::activation_at activation::prepare activation::install activation::service_activation \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::local_slot readback::service readback::service_row slots::prepare solve::step solve::service_job assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;
     agenda) extract agenda RwlogAgenda delivery::register delivery::commit_publication \
@@ -122,7 +122,7 @@ for kernel in "${kernels[@]}"; do
       completion::registered_progress completion::quiet_inputs completion::component_dependencies \
       completion::check_table \
       completion::build_root completion::observe_root completion::copy_root completion::RootPhase::owns_publication \
-      completion::begin_component completion::advance_component completion::note_row_work \
+      completion::begin_component completion::advance_component completion::service_component_ticket completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::advance_key publication::publish_leaf publication::service_publication \
       registry::demand_active registry::subscribe registry::source_progress registry::retained_row producer::Work::owner producer::admit producer::start_query producer::start_kernel producer::start_publication producer::start_reduction reduction::service_reduction producer::notify_closed_source producer::subscribe_probe producer::retire producer::service \

@@ -38,13 +38,17 @@ theorem note_row_work_spec (probe : ComponentProbe) (marked : U64) :
   unfold completion.note_row_work
   split <;> simp_all [WP.spec_ok]
 
-theorem begin_component_spec {G : Type} (native : completion.ComponentGraph G)
+def StampFrame {G Snapshot : Type} (native : completion.ComponentGraph G) (readout : G → Snapshot) : Prop :=
+  ∀ graph node token, native.stamp graph node token ⦃ out => readout out.2 = readout graph ⦄
+
+theorem begin_component_with_frame_spec {G Snapshot : Type} (native : completion.ComponentGraph G)
     (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
-    (law : GraphAt native marks observed) (graph : G) (root : Usize) (token : U64) :
+    (law : GraphAt native marks observed) (readout : G → Snapshot) (frame : StampFrame native readout)
+    (graph : G) (root : Usize) (token : U64) :
     completion.begin_component native graph root token ⦃ (outcome, next) =>
-      ∀ probe, outcome = .Ok probe →
+      readout next = readout graph ∧ (∀ probe, outcome = .Ok probe →
         probe.root = root ∧ probe.stamp = token ∧ probe.next.val = [root] ∧ probe.dirty = false ∧
-        ∀ target, marks next target = if target = root then token else marks graph target ⦄ := by
+        ∀ target, marks next target = if target = root then token else marks graph target) ⦄ := by
   unfold completion.begin_component
   refine WP.spec_bind (law.reserve (Vec.new Usize)) ?_
   rintro ⟨reserved, next⟩ eq
@@ -52,14 +56,14 @@ theorem begin_component_spec {G : Type} (native : completion.ComponentGraph G)
   subst next
   change (if reserved = true then _ else _) ⦃ _ => _ ⦄
   split
-  · refine WP.spec_bind (law.stamp graph root token) ?_
-    rintro ⟨marked, updated⟩ changes
+  · refine WP.spec_bind (WP.spec_and (law.stamp graph root token) (frame graph root token)) ?_
+    rintro ⟨marked, updated⟩ ⟨changes, framed⟩
     cases marked with
-    | Err => simp [WP.spec_ok]
+    | Err => simp [WP.spec_ok, framed]
     | Ok fresh =>
       have receipt := changes fresh rfl
       cases fresh with
-      | false => simp [WP.spec_ok]
+      | false => simp [WP.spec_ok, framed]
       | true =>
         have room : (Vec.new Usize).val.length < Usize.max := by
           change 0 < Usize.max
@@ -67,10 +71,21 @@ theorem begin_component_spec {G : Type} (native : completion.ComponentGraph G)
         refine WP.spec_bind (Vec.push_spec (Vec.new Usize) root room) ?_
         intro stack added
         apply (WP.spec_ok _).mpr
+        refine ⟨framed, ?_⟩
         intro probe returned
         cases returned
         exact ⟨rfl, rfl, by simpa [Vec.new] using added, rfl, receipt.2⟩
   · simp [WP.spec_ok]
+
+theorem begin_component_spec {G : Type} (native : completion.ComponentGraph G)
+    (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
+    (law : GraphAt native marks observed) (graph : G) (root : Usize) (token : U64) :
+    completion.begin_component native graph root token ⦃ (outcome, next) =>
+      ∀ probe, outcome = .Ok probe →
+        probe.root = root ∧ probe.stamp = token ∧ probe.next.val = [root] ∧ probe.dirty = false ∧
+        ∀ target, marks next target = if target = root then token else marks graph target ⦄ :=
+  WP.spec_mono (begin_component_with_frame_spec native marks observed law (fun _ => ()) (fun _ _ _ =>
+    WP.spec_mono (law.stamp _ _ _) (fun _ _ => rfl)) graph root token) (fun _ result => result.2)
 
 private def added (marks : Usize → U64) (token : U64) (dependency : Option Usize) : List Usize :=
   dependency.toList.filter fun node => decide (marks node ≠ token)
@@ -83,26 +98,22 @@ private structure DiscoveryAt {G : Type} (marks : G → Usize → U64)
   next : after.next.val = before.next.val ++ added (marks beforeGraph) before.stamp dependency
   marked : ∀ target, marks afterGraph target = if dependency = some target then before.stamp else marks beforeGraph target
 
-def StampFrame {G Snapshot : Type} (native : completion.ComponentGraph G) (readout : G → Snapshot) : Prop :=
-  ∀ graph node token, native.stamp graph node token ⦃ out => readout out.2 = readout graph ⦄
-
 private theorem discover_spec {G Snapshot : Type} (native : completion.ComponentGraph G)
     (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
     (law : GraphAt native marks observed) (readout : G → Snapshot) (frame : StampFrame native readout)
     (graph : G) (probe : ComponentProbe) (dependency : Option Usize) :
     completion.discover native graph probe dependency ⦃ (outcome, updated, after) =>
-      outcome = .Ok () → DiscoveryAt marks graph updated probe after dependency ∧ readout updated = readout graph ⦄ := by
+      readout updated = readout graph ∧ (outcome = .Ok () → DiscoveryAt marks graph updated probe after dependency) ⦄ := by
   unfold completion.discover
   cases dependency with
   | none =>
     apply (WP.spec_ok _).mpr
-    intro _
-    exact ⟨⟨rfl, rfl, rfl, by simp [added], by simp⟩, rfl⟩
+    exact ⟨rfl, fun _ => ⟨rfl, rfl, rfl, by simp [added], by simp⟩⟩
   | some source =>
     refine WP.spec_bind (WP.spec_and (law.stamp graph source probe.stamp) (frame graph source probe.stamp)) ?_
     rintro ⟨marked, updated⟩ ⟨receipt, retained⟩
     cases marked with
-    | Err => simp [WP.spec_ok]
+    | Err => simp [WP.spec_ok, retained]
     | Ok fresh =>
       have changes := receipt fresh rfl
       cases fresh with
@@ -110,13 +121,13 @@ private theorem discover_spec {G Snapshot : Type} (native : completion.Component
         have seen : marks graph source = probe.stamp := by
           by_contra missing
           exact Bool.noConfusion (changes.1.mpr missing)
-        exact (WP.spec_ok _).mpr fun _ =>
-          ⟨⟨rfl, rfl, rfl, by simp [added, seen], fun target => by simpa [eq_comm] using changes.2 target⟩, retained⟩
+        exact (WP.spec_ok _).mpr ⟨retained, fun _ =>
+          ⟨rfl, rfl, rfl, by simp [added, seen], fun target => by simpa [eq_comm] using changes.2 target⟩⟩
       | true =>
         have notSeen := changes.1.mp rfl
         change (if probe.next.len = core.num.Usize.MAX then _ else _) ⦃ _ => _ ⦄
         split
-        · simp [WP.spec_ok]
+        · simp [WP.spec_ok, retained]
         · rename_i hasRoom
           refine WP.spec_bind (law.reserve probe.next) ?_
           rintro ⟨reserved, pending⟩ unchanged
@@ -129,12 +140,13 @@ private theorem discover_spec {G Snapshot : Type} (native : completion.Component
                 fun same => hasRoom (UScalar.val_eq_imp _ _ same)
               scalar_tac
             step with Vec.push_spec probe.next source room as ⟨pending, pushed⟩
+            refine ⟨retained, ?_⟩
             intro _
             have freshWord : (marks graph source).val ≠ probe.stamp.val :=
               fun same => notSeen (UScalar.val_eq_imp _ _ same)
-            refine ⟨⟨rfl, rfl, rfl, ?_, fun target => by simpa [eq_comm] using changes.2 target⟩, retained⟩
+            refine ⟨rfl, rfl, rfl, ?_, fun target => by simpa [eq_comm] using changes.2 target⟩
             simpa [added, freshWord] using pushed
-          · simp [WP.spec_ok]
+          · simp [WP.spec_ok, retained]
 
 structure Visited {G : Type} (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
     (beforeGraph afterGraph : G) (before after : ComponentProbe) : Prop where
@@ -169,43 +181,42 @@ theorem service_component_with_frame_spec {G Snapshot : Type} (native : completi
     (law : GraphAt native marks observed) (readout : G → Snapshot) (frame : StampFrame native readout)
     (graph : G) (probe : ComponentProbe) :
     completion.service_component native graph probe ⦃ out =>
-      ServiceAt marks observed graph probe out ∧
-        ∀ event, out.1 = .Ok event → readout out.2.1 = readout graph ⦄ := by
+      ServiceAt marks observed graph probe out ∧ readout out.2.1 = readout graph ⦄ := by
   unfold completion.service_component
   split
   · rename_i dirty
-    exact (WP.spec_ok _).mpr ⟨⟨dirty, rfl, rfl, rfl⟩, fun _ _ => rfl⟩
+    exact (WP.spec_ok _).mpr ⟨⟨dirty, rfl, rfl, rfl⟩, rfl⟩
   · rename_i clean
     have cleanFlag : probe.dirty = false := Bool.eq_false_of_not_eq_true clean
     refine WP.spec_bind (law.pop probe.next) ?_
     rintro ⟨top, tail⟩ stacked
     cases top with
-    | none => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
+    | none => exact (WP.spec_ok _).mpr ⟨trivial, rfl⟩
     | some node =>
       refine WP.spec_bind (law.read graph node) ?_
       intro nextDeps read
       cases nextDeps with
-      | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
+      | Err => exact (WP.spec_ok _).mpr ⟨trivial, rfl⟩
       | Ok deps =>
         have dependency := read deps rfl
         cases deps with
-        | none => exact (WP.spec_ok _).mpr ⟨⟨rfl, node, stacked, dependency.symm⟩, fun _ _ => rfl⟩
+        | none => exact (WP.spec_ok _).mpr ⟨⟨rfl, node, stacked, dependency.symm⟩, rfl⟩
         | some pair =>
           obtain ⟨left, right⟩ := pair
           refine WP.spec_bind (discover_spec native marks observed law readout frame graph { probe with next := tail } left) ?_
-          rintro ⟨addedLeft, between, staged⟩ discoverLeft
+          rintro ⟨addedLeft, between, staged⟩ ⟨firstFrame, discoverLeft⟩
           cases addedLeft with
-          | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
+          | Err => exact (WP.spec_ok _).mpr ⟨trivial, firstFrame⟩
           | Ok accepted =>
             cases accepted
-            obtain ⟨first, firstFrame⟩ := discoverLeft rfl
+            have first := discoverLeft rfl
             refine WP.spec_bind (discover_spec native marks observed law readout frame between staged right) ?_
-            rintro ⟨addedRight, updated, after⟩ discoverRight
+            rintro ⟨addedRight, updated, after⟩ ⟨secondFrame, discoverRight⟩
             cases addedRight with
-            | Err => exact (WP.spec_ok _).mpr ⟨trivial, by simp⟩
+            | Err => exact (WP.spec_ok _).mpr ⟨trivial, secondFrame.trans firstFrame⟩
             | Ok accepted =>
               cases accepted
-              obtain ⟨second, secondFrame⟩ := discoverRight rfl
+              have second := discoverRight rfl
               have visited : Visited marks observed graph updated probe after := by
                 refine ⟨cleanFlag, second.sameRoot.trans first.sameRoot, second.sameStamp.trans first.sameStamp,
                   second.sameFlag.trans (first.sameFlag.trans cleanFlag), node, tail.val, left, right,
@@ -218,10 +229,10 @@ theorem service_component_with_frame_spec {G Snapshot : Type} (native : completi
               | true =>
                 have done : after.next.val = [] := List.length_eq_zero_iff.mp (by
                   simpa [Vec.length] using tested.symm)
-                exact (WP.spec_ok _).mpr ⟨⟨visited, visited.sameRoot, done⟩, fun _ _ => secondFrame.trans firstFrame⟩
+                exact (WP.spec_ok _).mpr ⟨⟨visited, visited.sameRoot, done⟩, secondFrame.trans firstFrame⟩
               | false =>
                 have ready : after.next.val ≠ [] := by simpa [Vec.length] using tested.symm
-                exact (WP.spec_ok _).mpr ⟨⟨visited, ready⟩, fun _ _ => secondFrame.trans firstFrame⟩
+                exact (WP.spec_ok _).mpr ⟨⟨visited, ready⟩, secondFrame.trans firstFrame⟩
 
 theorem service_component_spec {G : Type} (native : completion.ComponentGraph G)
     (marks : G → Usize → U64) (observed : G → Usize → Option Dependencies)
@@ -608,13 +619,13 @@ private theorem SuccessfulWalk.checked {G : Type} {native : completion.Component
     have nativeStep := service_component_with_frame_spec native marks observed law view host.markFrame graph before
     rw [ran, WP.spec_ok] at nativeStep
     obtain ⟨⟨visited, reported, done⟩, framed⟩ := nativeStep
-    obtain ⟨node, retained⟩ := visited.checked host (framed _ rfl) recorded
+    obtain ⟨node, retained⟩ := visited.checked host framed recorded
     exact ⟨insert node prior, retained, done, reported.trans visited.sameRoot.symm, reported, visited.sameStamp⟩
   | @visit graph updated resume final before after next finished root admitted ran frame continues ih =>
     have nativeStep := service_component_with_frame_spec native marks observed law view host.markFrame graph before
     rw [ran, WP.spec_ok] at nativeStep
     obtain ⟨⟨visited, _⟩, framed⟩ := nativeStep
-    obtain ⟨node, retained⟩ := visited.checked host (framed _ rfl) recorded
+    obtain ⟨node, retained⟩ := visited.checked host framed recorded
     have resumed := frame.checked (continues.clean law) retained
     obtain ⟨done, current, empty, rootAt, rootBefore, stamp⟩ := ih resumed
     exact ⟨done, current, empty, rootAt, (rootBefore.trans frame.root).trans visited.sameRoot,

@@ -241,3 +241,44 @@ pub fn install<S: ActivationSink<Reader, Error>, Reader, Error>(
     }
     Ok(Installed::Independent)
 }
+
+pub trait ActivationHost<Reader, Error>: ActivationSink<Reader, Error> {
+    fn prepare_activation(
+        &self,
+        target: usize,
+        resolved: Option<usize>,
+    ) -> Result<(Demand, Prepared), Error>;
+    fn install_probe(
+        &mut self,
+        target: usize,
+        key: GroundKey,
+        probe: CompletionProbe,
+    ) -> Result<Reader, Error>;
+    fn record_inputs(&mut self, target: usize, installed: &Installed<Reader>);
+    fn retire_activation(&mut self) -> Result<(), Error>;
+}
+
+/// Serve either a fresh activation or its selected continuation. A probe
+/// leaves the original activation outstanding until the continuation runs.
+pub fn service_activation<Host: ActivationHost<Reader, Error>, Reader, Error>(
+    host: &mut Host,
+    target: usize,
+    resolved: Option<usize>,
+) -> Result<(Option<Reader>, Option<Reader>), Error> {
+    let (demand, prepared) = host.prepare_activation(target, resolved)?;
+    let event = match prepared {
+        Prepared::Install(event) => event,
+        Prepared::Probe(probe) => {
+            let reader = host.install_probe(target, demand.key, probe)?;
+            return Ok((Some(reader), None));
+        }
+    };
+    let installed = install(host, target, demand.key, event)?;
+    host.record_inputs(target, &installed);
+    host.retire_activation()?;
+    Ok(match installed {
+        Installed::Independent => (None, None),
+        Installed::Forward(first, second) => (Some(first), second),
+        Installed::Join(left, right) => (Some(left), Some(right)),
+    })
+}

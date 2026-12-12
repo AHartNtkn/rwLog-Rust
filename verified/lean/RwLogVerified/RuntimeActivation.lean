@@ -252,6 +252,81 @@ def InstalledAt {S Reader : Type} (effects : Effects S Reader) (before : S) (tar
     ∃ between, effects.joinInput before target left true lhs between ∧ effects.joinInput between target right false rhs after
   | _, _ => False
 
+structure FramedSinkAt {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (frame : S → S → Prop) : Prop where
+  unit : ∀ before target key, native.unit before target key ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.unit before target key after) ⦄
+  equation : ∀ before target left right, native.equation before target left right ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.equation before target left right after) ⦄
+  domain : ∀ before target term, native.domain before target term ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.domain before target term after) ⦄
+  subscribe : ∀ before target edge, native.subscribe before target edge ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun reader => effects.subscribe before target edge reader after) ⦄
+  joinInput : ∀ before target source left, native.join_input before target source left ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun reader => effects.joinInput before target source left reader after) ⦄
+
+/-- An installation that stops after an error still preserves the effects
+already made by the callbacks it ran, including a first registration. -/
+theorem install_framed_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (frame : S → S → Prop)
+    (refl : ∀ state, frame state state) (trans : ∀ {a b c}, frame a b → frame b c → frame a c)
+    (laws : FramedSinkAt native effects frame)
+    (before : S) (target : Usize) (key : Key) (event : activation.Activation) :
+    activation.install native before target key event ⦃ (outcome, after) =>
+      frame before after ∧ WhenOk outcome (fun issued => InstalledAt effects before target key event issued after) ⦄ := by
+  unfold activation.install
+  cases event with
+  | Empty => exact (WP.spec_ok _).mpr ⟨refl _, rfl⟩
+  | Unit =>
+    step with laws.unit before target key as ⟨outcome, after, framed, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Equation left right =>
+    step with laws.equation before target left right as ⟨outcome, after, framed, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Domain term =>
+    step with laws.domain before target term as ⟨outcome, after, framed, done⟩
+    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
+  | Subscribe first second =>
+    step with laws.subscribe before target first as ⟨outcome, between, early, installedFirst⟩
+    cases outcome with
+    | Err =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok] using early
+    | Ok left =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      cases second with
+      | none => exact (WP.spec_ok _).mpr ⟨early, installedFirst⟩
+      | some dependency =>
+        step with laws.subscribe between target dependency as ⟨secondResult, after, late, installedSecond⟩
+        cases secondResult with
+        | Err =>
+          simpa [core.convert.FromSame.from,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+            using trans early late
+        | Ok right =>
+          simp only [Std.bind_ok, WP.spec_ok, WhenOk, InstalledAt]
+          exact ⟨trans early late, between, installedFirst, installedSecond⟩
+  | Join left right =>
+    step with laws.joinInput before target left true as ⟨outcome, between, early, installedLeft⟩
+    cases outcome with
+    | Err =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok] using early
+    | Ok lhs =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      step with laws.joinInput between target right false as ⟨secondResult, after, late, installedRight⟩
+      cases secondResult with
+      | Err =>
+        simpa [core.convert.FromSame.from,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
+          using trans early late
+      | Ok rhs =>
+        simp only [Std.bind_ok, WP.spec_ok, WhenOk, InstalledAt]
+        exact ⟨trans early late, between, installedLeft, installedRight⟩
+
 /-- Successful native installation starts exactly the selected primitive
 or registers the advertised readers in order. An empty activation has
 no effect on the sink. -/
@@ -260,53 +335,14 @@ theorem install_spec {S Reader Error : Type} (native : activation.ActivationSink
     (key : Key) (event : activation.Activation) :
     activation.install native before target key event ⦃ (outcome, after) =>
       WhenOk outcome fun issued => InstalledAt effects before target key event issued after ⦄ := by
-  unfold activation.install
-  cases event with
-  | Empty => exact (WP.spec_ok _).mpr rfl
-  | Unit =>
-    step with laws.unit before target key as ⟨outcome, after, done⟩
-    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
-  | Equation left right =>
-    step with laws.equation before target left right as ⟨outcome, after, done⟩
-    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
-  | Domain term =>
-    step with laws.domain before target term as ⟨outcome, after, done⟩
-    cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
-  | Subscribe first second =>
-    step with laws.subscribe before target first as ⟨outcome, between, installedFirst⟩
-    cases outcome with
-    | Err =>
-      simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
-    | Ok left =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      cases second with
-      | none => exact (WP.spec_ok _).mpr installedFirst
-      | some dependency =>
-        step with laws.subscribe between target dependency as ⟨secondResult, after, installedSecond⟩
-        cases secondResult with
-        | Err =>
-          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
-        | Ok right =>
-          simp [WhenOk, InstalledAt, WP.spec_ok]
-          exact ⟨between, installedFirst, installedSecond⟩
-  | Join left right =>
-    step with laws.joinInput before target left true as ⟨outcome, between, installedLeft⟩
-    cases outcome with
-    | Err =>
-      simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
-    | Ok lhs =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      step with laws.joinInput between target right false as ⟨secondResult, after, installedRight⟩
-      cases secondResult with
-      | Err =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok]
-      | Ok rhs =>
-        simp [WhenOk, InstalledAt, WP.spec_ok]
-        exact ⟨between, installedLeft, installedRight⟩
+  let frame : S → S → Prop := fun _ _ => True
+  have framed : FramedSinkAt native effects frame :=
+    ⟨fun _ _ _ => WP.spec_mono (laws.unit _ _ _) (fun _ done => ⟨trivial, done⟩),
+     fun _ _ _ _ => WP.spec_mono (laws.equation _ _ _ _) (fun _ done => ⟨trivial, done⟩),
+     fun _ _ _ => WP.spec_mono (laws.domain _ _ _) (fun _ done => ⟨trivial, done⟩),
+     fun _ _ _ => WP.spec_mono (laws.subscribe _ _ _) (fun _ done => ⟨trivial, done⟩),
+     fun _ _ _ _ => WP.spec_mono (laws.joinInput _ _ _ _) (fun _ done => ⟨trivial, done⟩)⟩
+  exact WP.spec_mono (install_framed_spec native effects frame (fun _ => trivial) (fun _ _ => trivial)
+    framed before target key event) (fun _ done => done.2)
 
 end RwLogVerified.RuntimeActivation

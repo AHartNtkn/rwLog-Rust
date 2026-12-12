@@ -73,6 +73,12 @@ the first advance. Each charged credit records the exact ticket removed,
 the state passed to the handler, and its native service result. Dispatch
 and closure accounting compose the individual queue and counter writes.
 The seal case reads its optional notice directly from the native seal.
+The scheduler proof now handles every work variant through its native
+dispatch and field contracts. Activation accounts for subscriptions
+before retiring the activation charge. A completion watch holds that
+charge until the demand resumes. A component visit carries its stamp and
+any successor closure ticket. Root completion accounts for both a newly
+installed watch and a queued retained-row publication.
 A failed dispatch keeps the queue and rows already written before the
 failure is latched.
 
@@ -125,7 +131,10 @@ buffer at the registered keyed table and the controller's recorded count.
 The Engine uses one keyed subscription for ordinary activation and probes.
 `RuntimeRegistry.subscribe_spec` verifies the table and cursor returned by
 the Rust call and carries the activation and catch-up queue receipts
-through the selected table write. Earlier cursors keep their addresses
+through the selected table write. The scheduler uses the same receipt
+to account for a fresh activation and any catch-up or closure notification,
+including an activation admitted before a later append fails.
+Earlier cursors keep their addresses
 and routes even when two inputs subscribe to the same physical table.
 The finite producer proof derives its installed reader layout from those
 receipts. Local probes and root watches share the same native driver,

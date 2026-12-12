@@ -536,16 +536,30 @@ def RegistrationServiceAt {Route Work Queue : Type} (before : Vec (Reader Route)
       (view pending).map (fun entry => project entry.work) ++
         if record.queued then [some (source.val, .consume record.reader.val)] else []
 
+/-- The complete physical queue footprint of a registration. A refusal
+and an idle reader leave the agenda and allocation frontier unchanged. -/
+def RegistrationAgendaAt {Work Queue : Type} (view : Queue → List (queue.Ticketed Work))
+    (project : Work → Option (Nat × Task)) (source : Usize) (pending : Queue) (ticket : U64)
+    (result : Fallible delivery.Registered delivery.DeliveryError) (after : Queue) (next : U64) : Prop :=
+  match result with
+  | .Err _ => view after = view pending ∧ next = ticket
+  | .Ok record =>
+    if record.queued then
+      ∃ work, project work = some (source.val, .consume record.reader.val) ∧
+        view after = view pending ++ [⟨ticket, work⟩] ∧ next.val = ticket.val + 1
+    else view after = view pending ∧ next = ticket
+
 /-- Native registration retains the source prefix and schedules exactly
 one catch-up task whenever that prefix contains any rows. -/
-theorem register_active_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
+theorem register_active_with_agenda_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
     (project : Work → Option (Nat × Task)) (constructs : WakeWorkAt construct project)
     (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
     (law : RuntimeQueue.FifoAt queueLaw view)
     (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
     (pending : Queue) (ticket : U64) :
     delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
-      RegistrationServiceAt readers retained source route debt view project pending ticket out ⦄ := by
+      RegistrationServiceAt readers retained source route debt view project pending ticket out ∧
+      RegistrationAgendaAt view project source pending ticket out.1 out.2.2.2.1 out.2.2.2.2 ⦄ := by
   have test : delivery.blocks_registration retained ticket ⦃ blocked =>
       blocked = true ↔ ticket = core.num.U64.MAX ∧ 0 < retained.val ⦄ := by
     unfold delivery.blocks_registration
@@ -561,14 +575,14 @@ theorem register_active_spec {Route Work Queue : Type} (construct : delivery.Del
   unfold delivery.register_active
   step with test as ⟨blocked, decision⟩
   cases blocked
-  case true => simp [RegistrationServiceAt, WP.spec_ok]
+  case true => simp [RegistrationServiceAt, RegistrationAgendaAt, WP.spec_ok]
   simp only [Bool.false_eq_true, ite_false]
   step with register_spec readers retained route debt as ⟨outcome, installed, native⟩
   cases outcome with
   | Err _ =>
     have same : installed.val = readers.val := native.2.1
     simp [core.result.Result.Insts.CoreOpsTry.branch, same,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, RegistrationServiceAt, WP.spec_ok]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, RegistrationServiceAt, RegistrationAgendaAt, WP.spec_ok]
   | Ok record =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     split
@@ -588,8 +602,24 @@ theorem register_active_spec {Route Work Queue : Type} (construct : delivery.Del
       | some after =>
         have appended : view queued = view pending ++ [⟨ticket, consume⟩] := scheduled.2
         simp only [core.option.Option.ok_or, Std.bind_ok, WP.spec_ok]
-        exact ⟨native, rfl, by simp [armed, tag, appended]⟩
+        exact ⟨⟨native, rfl, by simp [armed, tag, appended]⟩, by
+          simp only [RegistrationAgendaAt, armed, ite_true]
+          exact ⟨consume, tag, appended, scheduled.1⟩⟩
     · rename_i idle
-      simp [RegistrationServiceAt, WP.spec_ok, idle, native]
+      simp [RegistrationServiceAt, RegistrationAgendaAt, WP.spec_ok, idle, native]
+
+/-- Native registration retains the source prefix and schedules exactly
+one catch-up task whenever that prefix contains any rows. -/
+theorem register_active_spec {Route Work Queue : Type} (construct : delivery.DeliveryWork Work)
+    (project : Work → Option (Nat × Task)) (constructs : WakeWorkAt construct project)
+    (queueLaw : queue.Fifo Queue (queue.Ticketed Work)) (view : Queue → List (queue.Ticketed Work))
+    (law : RuntimeQueue.FifoAt queueLaw view)
+    (readers : Vec (Reader Route)) (retained source : Usize) (route : Route) (debt : Usize)
+    (pending : Queue) (ticket : U64) :
+    delivery.register_active construct queueLaw readers retained source route debt pending ticket ⦃ out =>
+      RegistrationServiceAt readers retained source route debt view project pending ticket out ⦄ :=
+  WP.spec_mono
+    (register_active_with_agenda_spec construct project constructs queueLaw view law readers retained source route debt pending ticket)
+    (fun _ receipt => receipt.1)
 
 end RwLogVerified.RuntimeDeliveryInvariant

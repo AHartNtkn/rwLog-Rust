@@ -1291,6 +1291,119 @@ def completion.advance_component
         Unit coreconvertFromErrorComponentErrorInst residual
     ok (r1, host1)
 
+/-- [rwlog_agenda::completion::finish_component_ticket]:
+    Source: 'agenda/src/completion.rs', lines 509:0-518:1 -/
+def completion.finish_component_ticket
+  {Host : Type _} {Error : Type _} (ComponentAgendaInst :
+  completion.ComponentAgenda Host Error) (host : Host) :
+  Result ((core.result.Result Unit Error) × Host)
+  := do
+  let b ← ComponentAgendaInst.has_component_work host
+  if b
+  then
+    let (r, host1) ← ComponentAgendaInst.schedule_component_visit host
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue _ =>
+      ok (core.result.Result.Ok (), host1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      ok (r1, host1)
+  else
+    let host1 ← ComponentAgendaInst.clear_component_ticket host
+    ok (core.result.Result.Ok (), host1)
+
+/-- [rwlog_agenda::completion::visit_component_ticket]:
+    Source: 'agenda/src/completion.rs', lines 520:0-527:1 -/
+def completion.visit_component_ticket
+  {Host : Type _} {Error : Type _} (ComponentGraphInst :
+  completion.ComponentGraph Host) (TableClosureInst : completion.TableClosure
+  Host Error) (ComponentRequestsInst : completion.ComponentRequests Host)
+  (ComponentAgendaInst : completion.ComponentAgenda Host Error)
+  (coreconvertFromErrorComponentErrorInst : core.convert.From Error
+  completion.ComponentError) (host : Host) (probe : completion.ComponentProbe)
+  :
+  Result ((core.result.Result Unit Error) × Host)
+  := do
+  let (r, host1) ←
+    completion.advance_component ComponentGraphInst TableClosureInst
+      ComponentRequestsInst coreconvertFromErrorComponentErrorInst host probe
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    completion.finish_component_ticket ComponentAgendaInst host1
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame Error) residual
+    ok (r1, host1)
+
+/-- [rwlog_agenda::completion::service_component_ticket]:
+    Source: 'agenda/src/completion.rs', lines 531:0-549:1
+    Visibility: public -/
+def completion.service_component_ticket
+  {Host : Type _} {Error : Type _} (ComponentGraphInst :
+  completion.ComponentGraph Host) (TableClosureInst : completion.TableClosure
+  Host Error) (ComponentRequestsInst : completion.ComponentRequests Host)
+  (ComponentAgendaInst : completion.ComponentAgenda Host Error)
+  (coreconvertFromErrorComponentErrorInst : core.convert.From Error
+  completion.ComponentError) (host : Host) (invalid : Error) :
+  Result ((core.result.Result Unit Error) × Host)
+  := do
+  let (o, host1) ← ComponentAgendaInst.take_active_component host
+  match o with
+  | none =>
+    let (o1, host2) ← ComponentAgendaInst.take_waiting_component host1
+    let r ← core.option.Option.ok_or o1 invalid
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let r1 ← TableClosureInst.sealed host2 val
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        if val1
+        then
+          let host3 ← ComponentRequestsInst.release_component host2 val
+          completion.finish_component_ticket ComponentAgendaInst host3
+        else
+          let i ← TableClosureInst.row_work host2 val
+          if i != 0#usize
+          then
+            let host3 ← ComponentRequestsInst.release_component host2 val
+            completion.finish_component_ticket ComponentAgendaInst host3
+          else
+            let stamp ← ComponentAgendaInst.component_stamp host2
+            let (r2, host3) ←
+              completion.begin_component ComponentGraphInst host2 val stamp
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              completion.visit_component_ticket ComponentGraphInst
+                TableClosureInst ComponentRequestsInst ComponentAgendaInst
+                coreconvertFromErrorComponentErrorInst host3 val2
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit coreconvertFromErrorComponentErrorInst residual
+              ok (r3, host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        ok (r2, host2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame Error) residual
+      ok (r1, host2)
+  | some probe =>
+    completion.visit_component_ticket ComponentGraphInst TableClosureInst
+      ComponentRequestsInst ComponentAgendaInst
+      coreconvertFromErrorComponentErrorInst host1 probe
+
 /-- [rwlog_agenda::queue::schedule]:
     Source: 'agenda/src/queue.rs', lines 28:0-41:1
     Visibility: public -/

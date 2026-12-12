@@ -605,6 +605,73 @@ def activation.install
           (activation.Installed Reader) (core.convert.FromSame Error) residual
       ok (r1, sink1)
 
+/-- [rwlog_graph::activation::service_activation]:
+    Source: 'graph/src/activation.rs', lines 263:0-284:1
+    Visibility: public -/
+def activation.service_activation
+  {Host : Type _} {Reader : Type _} {Error : Type _} (ActivationHostInst :
+  activation.ActivationHost Host Reader Error) (host : Host)
+  (target : Std.Usize) (resolved : Option Std.Usize) :
+  Result ((core.result.Result ((Option Reader) × (Option Reader)) Error) ×
+    Host)
+  := do
+  let r ← ActivationHostInst.prepare_activation host target resolved
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (demand, prepared) := val
+    match prepared with
+    | activation.Prepared.Install event =>
+      let (r1, host1) ←
+        activation.install ActivationHostInst.ActivationSinkInst host target
+          demand.key event
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let host2 ← ActivationHostInst.record_inputs host1 target val1
+        let (r2, host3) ← ActivationHostInst.retire_activation host2
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue _ =>
+          match val1 with
+          | activation.Installed.Independent =>
+            ok (core.result.Result.Ok (none, none), host3)
+          | activation.Installed.Forward first second =>
+            ok (core.result.Result.Ok (some first, second), host3)
+          | activation.Installed.Join left right =>
+            ok (core.result.Result.Ok (some left, some right), host3)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              ((Option Reader) × (Option Reader)) (core.convert.FromSame
+              Error) residual
+          ok (r3, host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            ((Option Reader) × (Option Reader)) (core.convert.FromSame Error)
+            residual
+        ok (r2, host1)
+    | activation.Prepared.Probe probe =>
+      let (r1, host1) ←
+        ActivationHostInst.install_probe host target demand.key probe
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        ok (core.result.Result.Ok (some val1, none), host1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            ((Option Reader) × (Option Reader)) (core.convert.FromSame Error)
+            residual
+        ok (r2, host1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        ((Option Reader) × (Option Reader)) (core.convert.FromSame Error)
+        residual
+    ok (r1, host)
+
 /-- [rwlog_graph::adapter::{impl rwlog_graph::lowering::DefinitionLookup for rwlog_graph::adapter::Adapter<S>}::definition]:
     Source: 'graph/src/adapter.rs', lines 24:4-26:5 -/
 def adapter.Adapter.Insts.Rwlog_graphLoweringDefinitionLookup.definition

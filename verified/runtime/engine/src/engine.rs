@@ -8,8 +8,8 @@ use rwlog_agenda::candidates::{
     admit_delivery, service_pair, ArrivalSink, JoinArrival, JoinWork, PairSink, RowId,
 };
 use rwlog_agenda::completion::{
-    advance_component, begin_component, build_root, check_table, component_dependencies, copy_root,
-    observe_root, query_lifecycle, quiet_inputs, registered_progress, ComponentError,
+    build_root, check_table, component_dependencies, copy_root, observe_root, query_lifecycle,
+    quiet_inputs, registered_progress, service_component_ticket, ComponentAgenda, ComponentError,
     ComponentGraph, ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe,
     ReaderFrontier, ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
@@ -34,7 +34,8 @@ use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
 };
 use rwlog_graph::activation::{
-    install, ActivationError, ActivationSink, Demand, Installed, Prepared, Route, Subscription,
+    service_activation, ActivationError, ActivationHost, ActivationSink, Demand, Installed,
+    Prepared, Route, Subscription,
 };
 use rwlog_graph::{Arena, CompletionLayers, CompletionProbe, GroundKey, LayerProgress, Plan};
 use rwlog_term::{JoinHead, TermId};
@@ -476,6 +477,32 @@ impl ComponentRequests for Engine {
     }
 }
 
+impl ComponentAgenda<EngineError> for Engine {
+    fn take_active_component(&mut self) -> Option<ComponentProbe> {
+        self.closure_probe.take()
+    }
+
+    fn take_waiting_component(&mut self) -> Option<usize> {
+        self.closure_waiting.pop_front()
+    }
+
+    fn component_stamp(&self) -> u64 {
+        self.first_ticket
+    }
+
+    fn has_component_work(&self) -> bool {
+        self.closure_probe.is_some() || !self.closure_waiting.is_empty()
+    }
+
+    fn schedule_component_visit(&mut self) -> Result<(), EngineError> {
+        self.push(Work::Closure)
+    }
+
+    fn clear_component_ticket(&mut self) {
+        self.closure_scheduled = false;
+    }
+}
+
 impl ActivationSink<Registration, EngineError> for Engine {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
         let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
@@ -519,6 +546,54 @@ impl ActivationSink<Registration, EngineError> for Engine {
             Consumer::JoinRight { target }
         };
         self.subscribe(demand.instruction, demand.key, consumer)
+    }
+}
+
+impl ActivationHost<Registration, EngineError> for Engine {
+    fn prepare_activation(
+        &self,
+        node: usize,
+        resolved: Option<usize>,
+    ) -> Result<(Demand, Prepared), EngineError> {
+        let demand = self
+            .tables
+            .get(node)
+            .ok_or(EngineError::InvalidTask)?
+            .demand;
+        let prepared =
+            self.plan
+                .prepare_activation(demand, resolved)
+                .map_err(|error| match error {
+                    ActivationError::InvalidPlan => EngineError::InvalidPlan,
+                    ActivationError::Capacity => EngineError::Capacity,
+                })?;
+        Ok((demand, prepared))
+    }
+
+    fn install_probe(
+        &mut self,
+        node: usize,
+        key: GroundKey,
+        probe: CompletionProbe,
+    ) -> Result<Registration, EngineError> {
+        self.register_probe(node, key, probe)
+    }
+
+    fn record_inputs(&mut self, node: usize, installed: &Installed<Registration>) {
+        match *installed {
+            Installed::Independent => {}
+            Installed::Forward(first, second) => {
+                self.tables[node].inputs =
+                    Inputs::Forward([Some(first.into()), second.map(Input::from)]);
+            }
+            Installed::Join(left, right) => {
+                self.tables[node].inputs = Inputs::Join([left.into(), right.into()]);
+            }
+        }
+    }
+
+    fn retire_activation(&mut self) -> Result<(), EngineError> {
+        producer::retire(&mut self.outstanding.activations).map_err(producer_error)
     }
 }
 
@@ -1052,16 +1127,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Waiting roots share one agenda ticket with the active walk.
-    fn finish_closure_step(&mut self) -> Result<StepEffect, EngineError> {
-        if self.closure_probe.is_some() || !self.closure_waiting.is_empty() {
-            self.push(Work::Closure)?;
-        } else {
-            self.closure_scheduled = false;
-        }
-        Ok(StepEffect::CheckedClosure)
-    }
-
     fn check_node(&self, node: usize) -> Result<(), EngineError> {
         if node < self.plan.nodes.len() {
             Ok(())
@@ -1324,48 +1389,10 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         node: usize,
         resolved: Option<usize>,
     ) -> Result<StepEffect, EngineError> {
-        let demand = self
-            .tables
-            .get(node)
-            .ok_or(EngineError::InvalidTask)?
-            .demand;
-        let prepared =
-            self.plan
-                .prepare_activation(demand, resolved)
-                .map_err(|error| match error {
-                    ActivationError::InvalidPlan => EngineError::InvalidPlan,
-                    ActivationError::Capacity => EngineError::Capacity,
-                })?;
-        let event = match prepared {
-            Prepared::Install(event) => event,
-            Prepared::Probe(probe) => {
-                let registration = self.register_probe(node, demand.key, probe)?;
-                return Ok(StepEffect::Activated {
-                    node,
-                    registrations: [Some(registration), None],
-                });
-            }
-        };
-        let registrations = match install(self, node, demand.key, event)? {
-            Installed::Independent => [None, None],
-            Installed::Forward(first, second) => {
-                self.tables[node].inputs =
-                    Inputs::Forward([Some(first.into()), second.map(Input::from)]);
-                [Some(first), second]
-            }
-            Installed::Join(left, right) => {
-                self.tables[node].inputs = Inputs::Join([left.into(), right.into()]);
-                [Some(left), Some(right)]
-            }
-        };
-        self.outstanding.activations = self
-            .outstanding
-            .activations
-            .checked_sub(1)
-            .ok_or(EngineError::InvalidTask)?;
+        let (first, second) = service_activation(self, node, resolved)?;
         Ok(StepEffect::Activated {
             node,
-            registrations,
+            registrations: [first, second],
         })
     }
 
@@ -1477,24 +1504,8 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
     }
 
     fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
-        let probe = match self.closure_probe.take() {
-            Some(probe) => probe,
-            None => {
-                let node = self
-                    .closure_waiting
-                    .pop_front()
-                    .ok_or(EngineError::InvalidTask)?;
-                let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
-                if table.producer.closed || table.producer.outstanding != 0 {
-                    table.closure_requested = false;
-                    return self.finish_closure_step();
-                }
-                // The just-consumed ticket gives the walk a fresh stamp.
-                begin_component(self, node, self.first_ticket)?
-            }
-        };
-        advance_component(self, probe)?;
-        self.finish_closure_step()
+        service_component_ticket(self, EngineError::InvalidTask)?;
+        Ok(StepEffect::CheckedClosure)
     }
 
     fn build_completion(&mut self) -> Result<StepEffect, EngineError> {

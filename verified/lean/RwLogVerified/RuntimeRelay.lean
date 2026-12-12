@@ -319,11 +319,9 @@ theorem agenda_steps_prefix {before after : State}
 /-- The closure callbacks expose the ticket writes they actually make.
 An observer can perform several writes while installing its next watch,
 whereas the ordinary table seal uses the single native seal receipt. -/
-structure ClosureAgendaAt {Error : Type} (view : ClosureView State Error)
+structure LocalClosureAgendaAt {Error : Type} (view : ClosureView State Error)
     (pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key))) (first allocated : State → U64)
     (rowWork : State → Usize → Nat) : Prop where
-  root : ∀ before table result after, view.observeRoot before table result after →
-    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
   activation : ∀ before table instruction result after, view.resume before table instruction result after →
     Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
   sealTable : ∀ before table result after, view.sealTable before table result after →
@@ -334,6 +332,26 @@ structure ClosureAgendaAt {Error : Type} (view : ClosureView State Error)
       first after = first before ∧ ∀ target, rowWork after target = rowWork before target
   component : ∀ before table result after, view.component before table result after →
     Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
+
+structure ClosureAgendaAt {Error : Type} (view : ClosureView State Error)
+    (pending : State → List (queue.Ticketed (producer.Work Job Publish Reduce Key))) (first allocated : State → U64)
+    (rowWork : State → Usize → Nat) : Prop extends LocalClosureAgendaAt view pending first allocated rowWork where
+  root : ∀ before table result after, view.observeRoot before table result after →
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after
+
+theorem seal_agenda_steps {Error : Type} {view : ClosureView State Error}
+    (frames : ClosureAgendaAt view pending first allocated rowWork)
+    {before after : State} {table : Usize} {result : Fallible Unit Error}
+    (sealed : view.sealTable before table result after) :
+    Relation.ReflTransGen (AgendaStep pending first allocated rowWork) before after := by
+  obtain ⟨_, _, _, native, receipt, _, sameFirst, sameWork⟩ := frames.sealTable _ _ _ _ sealed
+  cases native with
+  | Ok done =>
+    cases done
+    exact .single (.sealTable receipt sameFirst sameWork)
+  | Err _ =>
+    obtain ⟨sameQueue, sameAllocated⟩ := receipt.failed_unchanged
+    exact .single (.stable sameFirst sameAllocated sameQueue sameWork)
 
 /-- The extracted close retains the agenda effects of every callback
 that ran, including writes before a later callback reports an error. -/
@@ -350,15 +368,7 @@ theorem closure_agenda_steps {Error : Type} {view : ClosureView State Error}
     cases localStep with
     | pending _ | probeFailed _ _ | probeWait _ _ _ | inputsFailed _ _ _ => exact .refl
     | resume _ _ _ scheduled => exact frames.activation _ _ _ _ _ scheduled
-    | sealedReady _ _ _ sealed =>
-      obtain ⟨_, _, _, native, receipt, _, sameFirst, sameWork⟩ := frames.sealTable _ _ _ _ sealed
-      cases native with
-      | Ok done =>
-        cases done
-        exact .single (.sealTable receipt sameFirst sameWork)
-      | Err _ =>
-        obtain ⟨sameQueue, sameAllocated⟩ := receipt.failed_unchanged
-        exact .single (.stable sameFirst sameAllocated sameQueue sameWork)
+    | sealedReady _ _ _ sealed => exact seal_agenda_steps frames sealed
     | component _ _ _ _ requested => exact frames.component _ _ _ _ requested
 
 /-- The close preserves the allocated interval and all producer charges

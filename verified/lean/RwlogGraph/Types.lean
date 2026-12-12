@@ -154,6 +154,21 @@ inductive activation.Installed (Reader : Type _) where
 | Forward : Reader → Option Reader → activation.Installed Reader
 | Join : Reader → Reader → activation.Installed Reader
 
+/-- Trait declaration: [rwlog_graph::activation::ActivationHost]
+    Source: 'graph/src/activation.rs', lines 245:0-259:1
+    Visibility: public -/
+structure activation.ActivationHost (Self : Type _) (Reader : Type _) (Error :
+  Type _) where
+  ActivationSinkInst : activation.ActivationSink Self Reader Error
+  prepare_activation : Self → Std.Usize → Option Std.Usize → Result
+    (core.result.Result (activation.Demand × activation.Prepared) Error)
+  install_probe : Self → Std.Usize → demand.GroundKey →
+    open_calls.CompletionProbe → Result ((core.result.Result Reader Error) ×
+    Self)
+  record_inputs : Self → Std.Usize → activation.Installed Reader → Result
+    Self
+  retire_activation : Self → Result ((core.result.Result Unit Error) × Self)
+
 /-- Trait declaration: [rwlog_graph::adapter::Storage]
     Source: 'graph/src/adapter.rs', lines 7:0-17:1 -/
 structure adapter.Storage (Self : Type _) where

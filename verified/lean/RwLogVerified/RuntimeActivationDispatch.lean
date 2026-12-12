@@ -1,0 +1,427 @@
+import RwLogVerified.RuntimeActivation
+import RwLogVerified.RuntimeReduction
+import RwLogVerified.RuntimeSubscription
+
+namespace RwLogVerified.RuntimeActivationDispatch
+
+open Aeneas Aeneas.Std Result rwlog_graph rwlog_agenda
+open RuntimeActivation (Effects FramedSinkAt InstalledAt WhenOk)
+open RuntimeConsume (Frame OwnedFields StableFields StorageAt Work)
+open RuntimeProducer (ServiceView)
+open queue (Ticketed)
+open registry (Registration)
+open delivery (Consumer)
+
+abbrev Task (Job Row State Head : Type) := Work Job Row (reduction.ReductionJob State) Head
+abbrev Registrations := Option Registration × Option Registration
+
+inductive Inputs where
+  | independent
+  | forward (first : completion.Input) (second : Option completion.Input)
+  | join (left right : completion.Input)
+  | probe (input : completion.Input) (withoutCalls : Usize)
+
+def inputOf (registration : Registration) : completion.Input :=
+  ⟨registration.source, registration.reader⟩
+
+def installedInputs (before : Inputs) : activation.Installed Registration → Inputs
+  | .Independent => before
+  | .Forward first second => .forward (inputOf first) (second.map inputOf)
+  | .Join left right => .join (inputOf left) (inputOf right)
+
+def installedReaders : activation.Installed Registration → Registrations
+  | .Independent => (none, none)
+  | .Forward first second => (some first, second)
+  | .Join left right => (some left, some right)
+
+def consumerFor (target : Usize) : activation.Route → Consumer
+  | .Forward => .Forward target
+  | .Transport left right => .Transport target left right
+  | .Hide count => .Hide target count
+
+def joinConsumer (target : Usize) (left : Bool) : Consumer :=
+  if left then .JoinLeft target else .JoinRight target
+
+section Storage
+
+variable {S Job Row State Head Effect Error : Type}
+variable {service : ServiceView S (Task Job Row State Head) Effect Error}
+variable {pending : S → List (Ticketed (Task Job Row State Head))}
+variable {first allocated : S → U64} {rows : S → List Row}
+
+private theorem frame_trans {a b c : S} (early : Frame service pending first allocated rows a b)
+    (late : Frame service pending first allocated rows b c) : Frame service pending first allocated rows a c :=
+  ⟨early.1.trans late.1, late.2.trans early.2⟩
+
+abbrev Activations (storage : StorageAt service pending) (state : S) := (storage.debt state).activations.val
+
+def AdmittedFrame (storage : StorageAt service pending) (first allocated : S → U64) (rows : S → List Row)
+    (before after : S) : Prop :=
+  Frame service pending first allocated rows before after ∧ Activations storage before ≤ Activations storage after
+
+def KernelAt (storage : StorageAt service pending) (first allocated : S → U64) (rows : S → List Row)
+    (before after : S) (target : Usize) (job : Job) (enforce : Bool)
+    (outcome : core.result.Result Unit Error) : Prop :=
+  OwnedFields service first rows before after target ∧
+  ∃ native, producer.start_kernel storage.fifo target job enforce (storage.cell before target)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+      .ok (native, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after) ∧
+    WhenOk outcome (fun _ => native = .Ok ())
+
+def PublishAt (storage : StorageAt service pending) (first allocated : S → U64) (rows : S → List Row)
+    (before after : S) (target : Usize) (row : Row) (outcome : core.result.Result Unit Error) : Prop :=
+  OwnedFields service first rows before after target ∧
+  ∃ native, producer.start_publication storage.fifo target row (storage.cell before target)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+      .ok (native, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after) ∧
+    WhenOk outcome (fun _ => native = .Ok ())
+
+def ReduceAt (storage : StorageAt service pending) (first allocated : S → U64) (rows : S → List Row)
+    (before after : S) (target : Usize) (state : State) (outcome : core.result.Result Unit Error) : Prop :=
+  OwnedFields service first rows before after target ∧
+  ∃ native, producer.start_reduction storage.fifo target state (storage.cell before target)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+      .ok (native, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after) ∧
+    WhenOk outcome (fun _ => native = .Ok ())
+
+theorem KernelAt.frame {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {job : Job} {enforce : Bool} {outcome : core.result.Result Unit Error}
+    (receipt : KernelAt storage first allocated rows before after target job enforce outcome) :
+    AdmittedFrame storage first allocated rows before after := by
+  obtain ⟨fields, native, called, _⟩ := receipt
+  refine ⟨storage.started_kernel fields called, ?_⟩
+  have debt := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job enforce (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at debt
+  cases native with
+  | Err _ => rw [show Activations storage after = Activations storage before by exact congrArg (fun x : Outstanding => x.activations.val) debt.2.1]
+  | Ok done =>
+    cases done
+    rw [show Activations storage after = Activations storage before by
+      have read := congrArg (fun x : Outstanding => x.activations.val) debt.1
+      exact read]
+
+theorem PublishAt.frame {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {row : Row} {outcome : core.result.Result Unit Error}
+    (receipt : PublishAt storage first allocated rows before after target row outcome) :
+    AdmittedFrame storage first allocated rows before after := by
+  obtain ⟨fields, native, called, _⟩ := receipt
+  refine ⟨storage.started_publication fields called, ?_⟩
+  have debt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+    target row (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at debt
+  cases native with
+  | Err _ => rw [show Activations storage after = Activations storage before by exact congrArg (fun x : Outstanding => x.activations.val) debt.2.1]
+  | Ok done =>
+    cases done
+    rw [show Activations storage after = Activations storage before by
+      have read := congrArg (fun x : Outstanding => x.activations.val) debt.1
+      exact read]
+
+theorem ReduceAt.frame {storage : StorageAt service pending} {before after : S} {target : Usize}
+    {state : State} {outcome : core.result.Result Unit Error}
+    (receipt : ReduceAt storage first allocated rows before after target state outcome) :
+    AdmittedFrame storage first allocated rows before after := by
+  obtain ⟨fields, native, called, _⟩ := receipt
+  refine ⟨storage.started_reduction fields called, ?_⟩
+  have debt := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+    target state (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [called, WP.spec_ok] at debt
+  cases native with
+  | Err _ => rw [show Activations storage after = Activations storage before by exact congrArg (fun x : Outstanding => x.activations.val) debt.2.1]
+  | Ok done =>
+    cases done
+    rw [show Activations storage after = Activations storage before by
+      have read := congrArg (fun x : Outstanding => x.activations.val) debt.1
+      exact read]
+
+/-- The subscription ports expose the checked registration receipts,
+including the durable changes if a later native call fails. -/
+structure RegistryPort (service : ServiceView S (Task Job Row State Head) Effect Error)
+    (pending : S → List (Ticketed (Task Job Row State Head))) (first allocated : S → U64)
+    (rows : S → List Row) (storage : StorageAt service pending) where
+  subscribed : S → S → activation.Demand → Consumer → core.result.Result Registration Error → Prop
+  probed : S → S → activation.Demand → Usize → core.result.Result Registration Error → Prop
+  subscribe_steps : ∀ {before after source consumer outcome}, subscribed before after source consumer outcome →
+    AdmittedFrame storage first allocated rows before after ∧
+    Activations storage after ≤ Activations storage before + 1 ∧
+    WhenOk outcome (fun registration => registration.consumer = consumer)
+  probe_steps : ∀ {before after source target outcome}, probed before after source target outcome →
+    AdmittedFrame storage first allocated rows before after ∧
+    Activations storage after ≤ Activations storage before + 1 ∧
+    WhenOk outcome (fun registration => registration.consumer = .Probe target)
+
+/-- The live host validates the requested instruction before calling the
+registry. After successful validation, the error mapping and physical
+field writes identify the exact native registry transition. -/
+structure RegistryCall {storage : StorageAt service pending}
+    (native : RuntimeSubscription.Readout service pending first allocated rows storage activation.Demand)
+    (before after : S) : Prop where
+  known : RuntimeRegistry.At (native.mapping (native.ids before)) ((native.tables before).val.map native.demandOf)
+  first : first after = first before
+  rows : rows after = rows before
+
+def RegistryPort.ofNative {storage : StorageAt service pending}
+    (native : RuntimeSubscription.Readout service pending first allocated rows storage activation.Demand)
+    (mapError : delivery.DeliveryError → Error) : RegistryPort service pending first allocated rows storage where
+  subscribed before after demand consumer outcome :=
+    (after = before ∧ ∃ error, outcome = .Err error) ∨
+    RegistryCall native before after ∧ ∃ result, native.SubscribeAt before after demand consumer result ∧
+      outcome = (match result with | .Err error => .Err (mapError error) | .Ok registration => .Ok registration)
+  probed before after demand target outcome :=
+    (after = before ∧ ∃ error, outcome = .Err error) ∨
+    RegistryCall native before after ∧ ∃ result, native.ProbeAt before after demand target result ∧
+      outcome = (match result with | .Err error => .Err (mapError error) | .Ok registration => .Ok registration)
+  subscribe_steps := by
+    intro before after source consumer outcome received
+    rcases received with ⟨rfl, _, rfl⟩ | ⟨fields, result, called, rfl⟩
+    · exact ⟨⟨⟨.refl, rfl⟩, le_rfl⟩, Nat.le_succ _, trivial⟩
+    · obtain ⟨frame, changed, attached⟩ := native.subscribe_steps fields.known fields.first fields.rows called
+      obtain ⟨lower, upper⟩ := RuntimeSubscription.Readout.ActivationDelta.bounds native changed
+      refine ⟨⟨frame, lower⟩, upper, ?_⟩
+      cases result with
+      | Err _ => trivial
+      | Ok _ => exact attached.route
+  probe_steps := by
+    intro before after source target outcome received
+    rcases received with ⟨rfl, _, rfl⟩ | ⟨fields, result, called, rfl⟩
+    · exact ⟨⟨⟨.refl, rfl⟩, le_rfl⟩, Nat.le_succ _, trivial⟩
+    · obtain ⟨frame, changed, attached⟩ := native.probe_steps fields.known fields.first fields.rows called
+      obtain ⟨lower, upper⟩ := RuntimeSubscription.Readout.ActivationDelta.bounds native changed
+      refine ⟨⟨frame, lower⟩, upper, ?_⟩
+      cases result with
+      | Err _ => trivial
+      | Ok _ => exact attached.1.route
+
+/-- Field, native call, and result readouts at the live activation host. -/
+structure Readout (service : ServiceView S (Task Job Row State Head) Effect Error)
+    (pending : S → List (Ticketed (Task Job Row State Head))) (first allocated : S → U64)
+    (rows : S → List Row) (storage : StorageAt service pending)
+    (registryPort : RegistryPort service pending first allocated rows storage) where
+  host : activation.ActivationHost S Registration Error
+  demandOf : S → Usize → Option activation.Demand
+  inputs : S → Usize → Inputs
+  selected : S → activation.Demand → Option Usize → activation.Prepared → Prop
+  activated : Usize → Registrations → Effect
+  unitRow : S → demand.GroundKey → Row → Prop
+  reductionState : Row → Option State
+  equationJob : Usize → Usize → Job
+  domainJob : Usize → Job
+  enforce : S → Usize → Bool
+  prepare : ∀ before target resolved, host.prepare_activation before target resolved ⦃ outcome =>
+    WhenOk outcome fun (demand, prepared) => demandOf before target = some demand ∧
+      selected before demand resolved prepared ∧ (∀ probe, prepared = .Probe probe → resolved = none) ⦄
+  unit : ∀ before target key, host.ActivationSinkInst.unit before target key ⦃ (outcome, after) =>
+    (after = before ∧ ∃ error, outcome = .Err error) ∨
+    ∃ row, unitRow before key row ∧ match reductionState row with
+      | none => PublishAt storage first allocated rows before after target row outcome
+      | some state => ReduceAt storage first allocated rows before after target state outcome ⦄
+  equation : ∀ before target left right, host.ActivationSinkInst.equation before target left right ⦃ (outcome, after) =>
+    KernelAt storage first allocated rows before after target (equationJob left right) (enforce before target) outcome ⦄
+  domain : ∀ before target term, host.ActivationSinkInst.domain before target term ⦃ (outcome, after) =>
+    KernelAt storage first allocated rows before after target (domainJob term) (enforce before target) outcome ⦄
+  subscribe : ∀ before target (edge : activation.Subscription), host.ActivationSinkInst.subscribe before target edge ⦃ (outcome, after) =>
+    registryPort.subscribed before after edge.demand (consumerFor target edge.route) outcome ⦄
+  joinInput : ∀ before target source left, host.ActivationSinkInst.join_input before target source left ⦃ (outcome, after) =>
+    registryPort.subscribed before after source (joinConsumer target left) outcome ⦄
+  probe : ∀ before target key selected, host.install_probe before target key selected ⦃ (outcome, after) =>
+    registryPort.probed before after ⟨selected.with_call, key⟩ target outcome ∧
+    WhenOk outcome (fun registration => inputs after target = .probe (inputOf registration) selected.without_calls) ⦄
+  record : ∀ before target installed, host.record_inputs before target installed ⦃ after =>
+    StableFields service pending first allocated rows before after ∧
+    Activations storage after = Activations storage before ∧
+    inputs after target = installedInputs (inputs before target) installed ⦄
+  retire : ∀ before, host.retire_activation before ⦃ (outcome, after) =>
+    StableFields service pending first allocated rows before after ∧ inputs after = inputs before ∧
+    ∃ native, producer.retire (storage.debt before).activations = .ok (native, (storage.debt after).activations) ∧
+      WhenOk outcome (fun _ => native = .Ok ()) ⦄
+  dispatched : ∀ before target resolved result after,
+    service.dispatched before (match resolved with | none => .Activate target | some instruction => .ResumeActivation target instruction) result after →
+    ∃ observed, activation.service_activation host before target resolved = .ok (observed, after) ∧
+      result = match observed with | .Ok registrations => .Ok (activated target registrations) | .Err error => .Err error
+
+
+variable {storage : StorageAt service pending}
+  {registryPort : RegistryPort service pending first allocated rows storage}
+
+def Readout.UnitAt (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (key : demand.GroundKey) (after : S) (outcome : core.result.Result Unit Error) : Prop :=
+  ∃ row, readout.unitRow before key row ∧ match readout.reductionState row with
+    | none => PublishAt storage first allocated rows before after target row outcome
+    | some state => ReduceAt storage first allocated rows before after target state outcome
+
+def Readout.effects (readout : Readout service pending first allocated rows storage registryPort) : Effects S Registration where
+  unit before target key after := readout.UnitAt before target key after (.Ok ())
+  equation before target left right after :=
+    KernelAt storage first allocated rows before after target (readout.equationJob left right)
+      (readout.enforce before target) (.Ok ())
+  domain before target term after :=
+    KernelAt storage first allocated rows before after target (readout.domainJob term)
+      (readout.enforce before target) (.Ok ())
+  subscribe before target edge registration after :=
+    registryPort.subscribed before after edge.demand (consumerFor target edge.route) (.Ok registration)
+  joinInput before target source left registration after :=
+    registryPort.subscribed before after source (joinConsumer target left) (.Ok registration)
+
+private theorem admitted_refl (state : S) : AdmittedFrame storage first allocated rows state state :=
+  ⟨⟨.refl, rfl⟩, le_rfl⟩
+
+private theorem admitted_trans {a b c : S} (early : AdmittedFrame storage first allocated rows a b)
+    (late : AdmittedFrame storage first allocated rows b c) : AdmittedFrame storage first allocated rows a c :=
+  ⟨frame_trans early.1 late.1, early.2.trans late.2⟩
+
+theorem Readout.install_laws (readout : Readout service pending first allocated rows storage registryPort) :
+    FramedSinkAt readout.host.ActivationSinkInst readout.effects (AdmittedFrame storage first allocated rows) := by
+  constructor
+  · intro before target key
+    refine WP.spec_mono (readout.unit before target key) ?_
+    rintro ⟨outcome, after⟩ (⟨rfl, error, rfl⟩ | good)
+    · exact ⟨admitted_refl _, trivial⟩
+    · have receipt : readout.UnitAt before target key after outcome := good
+      obtain ⟨row, _, submitted⟩ := good
+      have framed : AdmittedFrame storage first allocated rows before after := by
+        cases selected : readout.reductionState row with
+        | none => exact PublishAt.frame (by simpa only [selected] using submitted)
+        | some state => exact ReduceAt.frame (state := state) (by simpa only [selected] using submitted)
+      refine ⟨framed, ?_⟩
+      cases outcome with
+      | Err _ => trivial
+      | Ok done => cases done; exact receipt
+  · intro before target left right
+    apply WP.spec_mono (readout.equation before target left right)
+    rintro ⟨outcome, after⟩ receipt
+    refine ⟨KernelAt.frame receipt, ?_⟩
+    cases outcome with
+    | Err _ => trivial
+    | Ok done => cases done; exact receipt
+  · intro before target term
+    apply WP.spec_mono (readout.domain before target term)
+    rintro ⟨outcome, after⟩ receipt
+    refine ⟨KernelAt.frame receipt, ?_⟩
+    cases outcome with
+    | Err _ => trivial
+    | Ok done => cases done; exact receipt
+  · intro before target edge
+    apply WP.spec_mono (readout.subscribe before target edge)
+    rintro ⟨outcome, after⟩ receipt
+    refine ⟨(registryPort.subscribe_steps receipt).1, ?_⟩
+    cases outcome with
+    | Err _ => trivial
+    | Ok _ => exact receipt
+  · intro before target source left
+    apply WP.spec_mono (readout.joinInput before target source left)
+    rintro ⟨outcome, after⟩ receipt
+    refine ⟨(registryPort.subscribe_steps receipt).1, ?_⟩
+    cases outcome with
+    | Err _ => trivial
+    | Ok _ => exact receipt
+
+/-- Successful effects include the selected demand and exact registration
+layout. Ordinary installations pay one activation at retirement. Opening
+a probe leaves that activation's charge in place. -/
+def Readout.ServiceAt (readout : Readout service pending first allocated rows storage registryPort)
+    (before after : S) (target : Usize) (resolved : Option Usize) (registrations : Registrations) : Prop :=
+  ∃ demand prepared, readout.demandOf before target = some demand ∧ readout.selected before demand resolved prepared ∧
+    match prepared with
+    | .Probe probe => resolved = none ∧ Activations storage before ≤ Activations storage after ∧
+      Activations storage after ≤ Activations storage before + 1 ∧ ∃ registration, registrations = (some registration, none) ∧
+        registryPort.probed before after ⟨probe.with_call, demand.key⟩ target (.Ok registration) ∧
+        readout.inputs after target = .probe (inputOf registration) probe.without_calls
+    | .Install event => ∃ installed issued recorded,
+      registrations = installedReaders installed ∧
+      InstalledAt readout.effects before target demand.key event installed issued ∧
+      Activations storage before ≤ Activations storage issued ∧
+      Activations storage recorded = Activations storage issued ∧
+      Activations storage after + 1 = Activations storage recorded ∧
+      readout.inputs after target = installedInputs (readout.inputs issued target) installed
+
+theorem Readout.service_spec (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (resolved : Option Usize) :
+    activation.service_activation readout.host before target resolved ⦃ (outcome, after) =>
+      Frame service pending first allocated rows before after ∧
+        WhenOk outcome (readout.ServiceAt before after target resolved) ⦄ := by
+  unfold activation.service_activation
+  step with readout.prepare before target resolved as ⟨prepared, selected⟩
+  cases prepared with
+  | Err _ =>
+    simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk]
+      using (admitted_refl (storage := storage) (first := first) (allocated := allocated) (rows := rows) before).1.1
+  | Ok selection =>
+    obtain ⟨demand, prepared⟩ := selection
+    obtain ⟨readDemand, exactSelection, freshOnly⟩ := selected
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    cases prepared with
+    | Probe selected =>
+      step with readout.probe before target demand.key selected as ⟨outcome, after, receipt, layout⟩
+      obtain ⟨framed, newDebt, _⟩ := registryPort.probe_steps receipt
+      cases outcome with
+      | Err _ =>
+        simpa [core.convert.FromSame.from,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using framed.1
+      | Ok registration =>
+        simp only [Std.bind_ok, WP.spec_ok, WhenOk]
+        refine ⟨framed.1.1, framed.1.2, ?_⟩
+        exact ⟨demand, .Probe selected, readDemand, exactSelection, freshOnly selected rfl,
+          framed.2, newDebt, registration, rfl, receipt, layout⟩
+    | Install event =>
+      step with RuntimeActivation.install_framed_spec readout.host.ActivationSinkInst readout.effects
+        (AdmittedFrame storage first allocated rows) admitted_refl admitted_trans readout.install_laws
+        before target demand.key event as ⟨outcome, issued, framed, exactInstall⟩
+      cases outcome with
+      | Err _ =>
+        simpa [core.convert.FromSame.from,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using framed.1
+      | Ok installed =>
+        simp only [Std.bind_ok]
+        step with readout.record issued target installed as ⟨recorded, sameFields, sameDebt, layout⟩
+        step with readout.retire recorded as ⟨outcome, after, stable, stableInputs, native, retired, sameResult⟩
+        have carried := frame_trans (frame_trans framed.1 sameFields.frame) stable.frame
+        cases outcome with
+        | Err _ =>
+          simpa [core.convert.FromSame.from,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using carried
+        | Ok done =>
+          cases done
+          have paid := RuntimeProducer.retire_spec (storage.debt recorded).activations
+          have ok : native = .Ok () := sameResult
+          rw [retired, ok, WP.spec_ok] at paid
+          have correct : readout.ServiceAt before after target resolved (installedReaders installed) :=
+            ⟨demand, .Install event, readDemand, exactSelection, installed, issued, recorded,
+              rfl, exactInstall, framed.2, sameDebt, paid, by rw [stableInputs, layout]⟩
+          cases installed <;> simpa [Std.bind_ok, WP.spec_ok, WhenOk, installedReaders] using And.intro carried correct
+
+/-- The two activation tickets use the same native controller. Its actual
+dispatcher result retains the registration list for the selected table. -/
+theorem Readout.dispatch_spec (readout : Readout service pending first allocated rows storage registryPort)
+    {before after : S} {target : Usize} (resolved : Option Usize) {result : core.result.Result Effect Error}
+    (ran : service.dispatched before (match resolved with
+      | none => .Activate target
+      | some instruction => .ResumeActivation target instruction) result after) :
+    Frame service pending first allocated rows before after ∧
+    WhenOk result (fun effect => ∃ registrations, effect = readout.activated target registrations ∧
+      readout.ServiceAt before after target resolved registrations) := by
+  obtain ⟨observed, called, reported⟩ := readout.dispatched before target resolved result after ran
+  have receipt := readout.service_spec before target resolved
+  rw [called, WP.spec_ok] at receipt
+  refine ⟨receipt.1, ?_⟩
+  cases observed with
+  | Err error => rw [reported]; trivial
+  | Ok registrations =>
+    rw [reported]
+    exact ⟨registrations, rfl, receipt.2⟩
+
+theorem Readout.activation_steps (readout : Readout service pending first allocated rows storage registryPort)
+    {before after : S} {target : Usize} (resolved : Option Usize) {result : core.result.Result Effect Error}
+    (ran : service.dispatched before (match resolved with
+      | none => .Activate target
+      | some instruction => .ResumeActivation target instruction) result after) :
+    Frame service pending first allocated rows before after :=
+  (readout.dispatch_spec resolved ran).1
+
+end Storage
+
+end RwLogVerified.RuntimeActivationDispatch

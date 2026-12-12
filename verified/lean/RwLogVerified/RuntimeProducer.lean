@@ -226,6 +226,92 @@ def ProbeSubscribedAt {Job Publish Reduce Key Demand Table Row Queue : Type}
         (.Ok ()) (view finalQueue) probe finalTicket none
       else finalQueue = queued ∧ finalTicket = issued
 
+/-- A probe notification either leaves the registry agenda intact or
+appends the exact unowned close check after the subscription. -/
+def ProbeAgendaAt {Job Publish Reduce Key Queue : Type}
+    (view : Queue → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (target : Usize) (probe : Option completion.ComponentProbe) (queued : Queue) (issued : U64)
+    (after : Queue) (next : U64) : Prop :=
+  (view after = view queued ∧ next = issued) ∨
+    AdmissionAt (view queued) issued (.CheckClose target) none probe (.Ok ()) (view after) probe next none
+
+/-- Success preserves the selected keyed reader and connects the closed
+bit of that exact table to the notification on the same agenda. -/
+theorem subscribe_probe_with_agenda_spec {Job Publish Reduce Key Demand Table Row Index Queue : Type}
+    (copy : core.marker.Copy Demand) (entry : registry.TableEntry Table Demand)
+    (ports : registry.TableReaders Table) (directory : registry.DemandMap Index Demand)
+    (native : queue.Fifo Queue (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (demandOf : Table → Demand) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → alloc.vec.Vec (delivery.Reader delivery.Consumer))
+    (view : Queue → List (queue.Ticketed (producer.Work Job Publish Reduce Key)))
+    (fifoLaw : RuntimeQueue.FifoAt native view)
+    (mapping : Index → Demand → Option Usize)
+    (demand : Demand) (target : Usize) (tables : alloc.vec.Vec Table) (ids : Index)
+    (outstanding : Outstanding) (pending : Queue) (probe : Option completion.ComponentProbe) (ticket : U64)
+    (closedRead : ∀ table, ports.closed table ⦃ flag => flag = closedOf table ⦄)
+    (frame : alloc.vec.Vec Table → Index → Outstanding → Queue → U64 → Prop)
+    (subscription : registry.subscribe copy entry ports directory
+      (producer.Work.Insts.Rwlog_agendaRegistryActivateWork Job Publish Reduce Key)
+      (producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork Job Publish Reduce Key)
+      native demand (.Probe target) tables ids outstanding pending ticket
+      ⦃ (result, finalTables, finalIds, finalDebt, queued, issued) =>
+        (RuntimeRegistry.At (mapping finalIds) (finalTables.val.map demandOf) ∧
+        (match result with
+        | .Err _ => True
+        | .Ok receipt => RuntimeRegistry.SubscribedAt demandOf rowsOf closedOf readersOf
+            tables.val finalTables.val demand (.Probe target) receipt)) ∧
+        frame finalTables finalIds finalDebt queued issued ⦄) :
+    producer.subscribe_probe copy entry ports directory native demand target tables ids outstanding pending probe ticket
+      ⦃ (result, finalTables, finalIds, finalDebt, finalQueue, finalProbe, finalTicket) =>
+        (RuntimeRegistry.At (mapping finalIds) (finalTables.val.map demandOf) ∧ finalProbe = probe ∧
+        (match result with
+        | .Err _ => True
+        | .Ok receipt =>
+          ProbeSubscribedAt demandOf rowsOf closedOf readersOf view tables.val finalTables.val demand target
+            receipt probe finalQueue finalTicket)) ∧
+        ∃ queued issued, frame finalTables finalIds finalDebt queued issued ∧
+          ProbeAgendaAt view target probe queued issued finalQueue finalTicket ⦄ := by
+  unfold producer.subscribe_probe
+  step with subscription as ⟨result, finalTables, finalIds, debt, queued, issued, valid, registered, savedAgenda⟩
+  cases result with
+  | Err err =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
+    exact ⟨valid, rfl, trivial, queued, issued, savedAgenda, .inl ⟨rfl, rfl⟩⟩
+  | Ok receipt =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    obtain ⟨selected, exactSlot, _, _, _⟩ := registered.selected
+    have within := (List.getElem?_eq_some_iff.mp exactSlot).1
+    step with alloc.vec.Vec.index_usize_spec finalTables receipt.source within as ⟨table, atSlot⟩
+    have exactRead : finalTables.val[receipt.source.val] = selected := (List.getElem?_eq_some_iff.mp exactSlot).2
+    rw [atSlot, exactRead]
+    step with closedRead selected as ⟨closed, exactClosed⟩
+    subst closed
+    step with notify_closed_source_spec native view fifoLaw (closedOf selected) target queued probe issued as
+      ⟨notified, finalQueue, finalProbe, finalTicket, sameProbe, notice⟩
+    cases notified with
+    | Err err =>
+      have kept : ProbeAgendaAt view target probe queued issued finalQueue finalTicket := by
+        cases closed : closedOf selected
+        · simp only [closed, Bool.false_eq_true, ite_false] at notice
+          cases notice.1
+        · simp only [closed, ite_true] at notice
+          cases err <;> exact .inl ⟨notice.1, notice.2.2.1⟩
+      cases err <;> exact (WP.spec_ok _).mpr ⟨valid, sameProbe, trivial, queued, issued, savedAgenda, kept⟩
+    | Ok value =>
+      cases value
+      have kept : ProbeAgendaAt view target probe queued issued finalQueue finalTicket := by
+        cases closed : closedOf selected
+        · simp only [closed, Bool.false_eq_true, ite_false] at notice
+          exact .inl ⟨congrArg view notice.2.1, notice.2.2⟩
+        · exact .inr (by simpa only [closed, ite_true] using notice)
+      exact (WP.spec_ok _).mpr ⟨valid, sameProbe, ⟨registered, selected, queued, issued, exactSlot, by
+        cases closed : closedOf selected
+        · simp only [closed, Bool.false_eq_true, ite_false] at notice ⊢
+          exact notice.2
+        · simpa only [closed, ite_true] using notice⟩, queued, issued, savedAgenda, kept⟩
+
 /-- Success preserves the selected keyed reader and connects the closed
 bit of that exact table to the notification on the same agenda. -/
 theorem subscribe_probe_spec {Job Publish Reduce Key Demand Table Row Index Queue : Type}
@@ -257,36 +343,12 @@ theorem subscribe_probe_spec {Job Publish Reduce Key Demand Table Row Index Queu
         | .Err _ => True
         | .Ok receipt =>
           ProbeSubscribedAt demandOf rowsOf closedOf readersOf view tables.val finalTables.val demand target
-            receipt probe finalQueue finalTicket ⦄ := by
-  unfold producer.subscribe_probe
-  step with subscription as ⟨result, finalTables, finalIds, debt, queued, issued, valid, registered⟩
-  cases result with
-  | Err err =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from, bind_tc_ok, WP.spec_ok]
-    exact ⟨valid, rfl, trivial⟩
-  | Ok receipt =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨selected, exactSlot, _, _, _⟩ := registered.selected
-    have within := (List.getElem?_eq_some_iff.mp exactSlot).1
-    step with alloc.vec.Vec.index_usize_spec finalTables receipt.source within as ⟨table, atSlot⟩
-    have exactRead : finalTables.val[receipt.source.val] = selected := (List.getElem?_eq_some_iff.mp exactSlot).2
-    rw [atSlot, exactRead]
-    step with closedRead selected as ⟨closed, exactClosed⟩
-    subst closed
-    step with notify_closed_source_spec native view fifoLaw (closedOf selected) target queued probe issued as
-      ⟨notified, finalQueue, finalProbe, finalTicket, sameProbe, notice⟩
-    cases notified with
-    | Err err =>
-      cases err <;> exact (WP.spec_ok _).mpr ⟨valid, sameProbe, trivial⟩
-    | Ok value =>
-      cases value
-      exact (WP.spec_ok _).mpr ⟨valid, sameProbe, registered, selected, queued, issued, exactSlot, by
-        cases closed : closedOf selected
-        · simp only [closed, Bool.false_eq_true, ite_false] at notice ⊢
-          exact notice.2
-        · simpa only [closed, ite_true] using notice⟩
+            receipt probe finalQueue finalTicket ⦄ :=
+  WP.spec_mono
+    (subscribe_probe_with_agenda_spec copy entry ports directory native demandOf rowsOf closedOf readersOf
+      view fifoLaw mapping demand target tables ids outstanding pending probe ticket closedRead
+      (fun _ _ _ _ _ => True) (WP.spec_mono subscription (fun _ receipt => ⟨receipt, trivial⟩)))
+    (fun _ receipt => receipt.1)
 
 theorem retire_spec (outstanding : Usize) :
     producer.retire outstanding ⦃ (result, remaining) =>

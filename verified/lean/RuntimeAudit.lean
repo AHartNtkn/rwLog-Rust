@@ -321,6 +321,33 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeAdvance.PumpReadout.laws' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeAdvance.PumpReadout.laws
 
+/-- info: 'RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.RegistryPort.ofNative
+
+/-- info: 'RwLogVerified.RuntimeActivationDispatch.Readout.activation_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.Readout.activation_steps
+
+/-- info: 'RwLogVerified.RuntimeSubscription.Readout.subscribe_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSubscription.Readout.subscribe_steps
+
+/-- info: 'RwLogVerified.RuntimeSubscription.Readout.probe_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSubscription.Readout.probe_steps
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.build_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.build_steps
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.copy_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.copy_steps
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.observe_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.observe_steps
+
+/-- info: 'RwLogVerified.RuntimeComponentDispatch.Readout.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentDispatch.Readout.service_spec
+
+/-- info: 'RwLogVerified.RuntimeComponentDispatch.Readout.closure_steps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponentDispatch.Readout.closure_steps
+
 /-- info: 'RwLogVerified.RuntimeRelay.closure_preserves_accounting' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRelay.closure_preserves_accounting
 
