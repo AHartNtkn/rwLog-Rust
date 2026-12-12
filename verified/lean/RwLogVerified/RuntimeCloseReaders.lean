@@ -36,7 +36,7 @@ variable {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
   {pending : S → List (Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64} {rows : S → List Row}
   {storage : StorageAt service pending} {closing : completion.TableClosure S Error} {invalid : Error} {valid : S → Prop}
 
-private theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
     (frame : S → S → Prop) (reflexive : ∀ state, frame state state)
     (transitive : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)

@@ -156,4 +156,37 @@ theorem offer_aligned {Storage T : Type} (native : queue.Fifo Storage (queue.Tic
       rw [named] at aligned
       simpa [advanced, rest, named] using aligned.head_tail.2
 
+
+/-- Every ticket after a queue write was already present or satisfies the
+condition for tickets introduced by that write. -/
+def NewTickets {Work : Type} (before after : List (queue.Ticketed Work))
+    (accepted : queue.Ticketed Work → Prop) : Prop :=
+  ∀ ticket ∈ after, ticket ∈ before ∨ accepted ticket
+
+namespace NewTickets
+
+variable {Work : Type} {before middle after : List (queue.Ticketed Work)}
+  {accepted permitted : queue.Ticketed Work → Prop}
+
+theorem stable (same : after = before) : NewTickets before after accepted :=
+  fun _ present => .inl (same ▸ present)
+
+theorem trans (early : NewTickets before middle accepted) (late : NewTickets middle after accepted) :
+    NewTickets before after accepted :=
+  fun ticket present => (late ticket present).elim (early ticket) Or.inr
+
+theorem mono (earlier : NewTickets before after accepted) (implies : ∀ ticket, accepted ticket → permitted ticket) :
+    NewTickets before after permitted :=
+  fun ticket present => (earlier ticket present).imp id (implies ticket)
+
+theorem append {ticket : queue.Ticketed Work} (written : after = before ++ [ticket])
+    (allowed : accepted ticket) : NewTickets before after accepted := by
+  rw [written]
+  intro candidate present
+  rcases List.mem_append.mp present with old | fresh
+  · exact .inl old
+  · exact .inr ((List.mem_singleton.mp fresh).symm ▸ allowed)
+
+end NewTickets
+
 end RwLogVerified.RuntimeQueue

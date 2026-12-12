@@ -72,23 +72,27 @@ theorem resolve_probe_spec (closed empty : Bool) (demand : rwlog_graph.activatio
 
 open ScopedEngineCorrect (BackingAt Demand)
 
-/-- A resume ticket retains the local probe decision that issued it.
-The selected fallback belongs to the original instruction's recorded
-split, even after compilation appends more instructions. -/
-structure ResumeAt (plan : DecodedPlan) (M : Interp) (original instruction : Usize) where
+/-- The compiler's recorded local split has a meaning in the current
+append-only tape and is indexed by its original instruction. -/
+structure ProbeContext (plan : DecodedPlan) (M : Interp) (original : Usize) where
   term : Usize → Pat
   source : List GraphOpenCalls.Instruction
   graphs : Nat → Graph
   builder : GraphOpenCalls.Builder
   nodes : List GraphOpenCalls.Instruction
   env : Name → PRel
-  gate : completion.LocalProbe
   probe : rwlog_graph.open_calls.CompletionProbe
   named : builder.cut.probes.val[original.val]? = some (some probe)
   probes : GraphOpenCalls.ProbesAt term M source graphs builder
   keeps : GraphOpenCalls.tape source builder <+: nodes
   reads : GraphLowering.DecodesTape plan term nodes
   originalAt : ∀ σ, (graphs original.val).holds M env σ → ∃ depth, plan.DerivesWithin M depth original.val σ
+
+/-- A resume ticket retains the native local probe decision and the
+recorded split of the original instruction. -/
+structure ResumeAt (plan : DecodedPlan) (M : Interp) (original instruction : Usize)
+    extends ProbeContext plan M original where
+  gate : completion.LocalProbe
   fromDemand : gate.original = original
   fromSplit : gate.retained = probe.without_calls
   selected : RuntimeCompletion.ProbeSelection gate (some instruction)
@@ -114,9 +118,9 @@ theorem ResumeAt.backing {plan : DecodedPlan} {M : Interp} {original instruction
 
 /-- Appending instructions preserves the decoding of the stored
 call-free split and the original demand it backs. -/
-def ResumeAt.extend {before after : DecodedPlan} {M : Interp} {original instruction : Usize}
-    (resume : ResumeAt before M original instruction) (kept : before.nodes.toList <+: after.nodes.toList) :
-    ResumeAt after M original instruction :=
+def ProbeContext.extend {before after : DecodedPlan} {M : Interp} {original : Usize}
+    (resume : ProbeContext before M original) (kept : before.nodes.toList <+: after.nodes.toList) :
+    ProbeContext after M original :=
   { resume with
     reads := by
       intro pc code stored
@@ -130,6 +134,11 @@ def ResumeAt.extend {before after : DecodedPlan} {M : Interp} {original instruct
       intro σ held
       obtain ⟨depth, derived⟩ := resume.originalAt σ held
       exact ⟨depth, DecodedPlan.DerivesWithin.extend _ derived kept⟩ }
+
+def ResumeAt.extend {before after : DecodedPlan} {M : Interp} {original instruction : Usize}
+    (resume : ResumeAt before M original instruction) (kept : before.nodes.toList <+: after.nodes.toList) :
+    ResumeAt after M original instruction :=
+  { resume with toProbeContext := resume.toProbeContext.extend kept }
 
 open RuntimeRootCompletion
 open RuntimeRelay (OnSuccess)

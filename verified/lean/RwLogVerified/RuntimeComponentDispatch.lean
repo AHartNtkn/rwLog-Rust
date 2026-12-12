@@ -74,7 +74,7 @@ variable {storage : StorageAt service pending} {closing : completion.TableClosur
 
 /-- Effects of the component controller's mutating callbacks, projected
 into the relation carried through its native service. -/
-private structure Frames (readout : Readout service pending first allocated rows storage closing invalid valid)
+structure Frames (readout : Readout service pending first allocated rows storage closing invalid valid)
     (frame : S → S → Prop) : Prop where
   stable : ∀ before after, StableFields service pending first allocated rows before after → frame before after
   schedule : ∀ before, valid before → readout.native.schedule_component_visit before ⦃ out => frame before out.2 ⦄
@@ -134,7 +134,7 @@ private theorem Readout.advance_frame_spec (readout : Readout service pending fi
         obtain ⟨released, freed, sealed⟩ := effect
         exact compose (frames.stable _ _ (readout.release stamped root released freed)) (frames.sealTable _ _ _ _ sealed)
 
-private theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
     {frame : S → S → Prop}
     (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)

@@ -510,36 +510,38 @@ theorem ForwardedAt.retained {S Row Error : Type} {native : delivery.RegisteredR
 
 /-- A join arrival only indexes rows, writes its pair count and
 possibly appends its exact Join cursor. -/
-private theorem Readout.join_publications (readout : Readout service pending first allocated rows)
-    (permits : Usize → Row → Prop) (before : S) (target source index : Usize) (left : Bool) (row : Row) :
+theorem Readout.join_tickets (readout : Readout service pending first allocated rows)
+    (permits : Ticketed (Work Job Row Reduce Key) → Prop)
+    (allowsJoin : ∀ ticket pair, permits ⟨ticket, .Join pair⟩)
+    (before : S) (target source index : Usize) (left : Bool) (row : Row) :
     readout.hooks.join before target source index left row ⦃ out =>
-      PublishDelta (pending before) (pending out.2) permits ⦄ := by
+      RuntimeQueue.NewTickets (pending before) (pending out.2) permits ⦄ := by
   let _ : DecidableEq Key := readout.joinEq
   have frames : RuntimeJoinIndex.ArrivalStepsAt readout.nativeJoin
-      (fun before after => PublishDelta (pending before) (pending after) permits) := by
+      (fun before after => RuntimeQueue.NewTickets (pending before) (pending after) permits) := by
     refine ⟨?_, ?_, ?_⟩
     · intro state arrival key
       apply WP.spec_mono (readout.joinAgenda.index state arrival key)
       rintro ⟨_, after⟩ ⟨⟨_, _, queue, _⟩, _⟩
-      exact PublishDelta.stable queue
+      exact RuntimeQueue.NewTickets.stable queue
     · intro state target update due
       apply WP.spec_mono (readout.joinAgenda.record state target update due)
       rintro after ⟨⟨_, _, queue, _⟩, _⟩
-      exact PublishDelta.stable queue
+      exact RuntimeQueue.NewTickets.stable queue
     · intro state work
       apply WP.spec_mono (readout.joinAgenda.enqueue state work)
       rintro ⟨_, after⟩ ⟨effect, _⟩
       rcases effect with ⟨_, rfl⟩ | ⟨_, _, _, _, result, _, admitted, _⟩
-      · exact PublishDelta.stable rfl
+      · exact RuntimeQueue.NewTickets.stable rfl
       cases result with
-      | Err error => cases error <;> exact PublishDelta.stable admitted.1
+      | Err error => cases error <;> exact RuntimeQueue.NewTickets.stable admitted.1
       | Ok done =>
         cases done
-        exact PublishDelta.append admitted.2.1 (fun _ _ opposite => by cases opposite)
+        exact RuntimeQueue.NewTickets.append admitted.2.1 (allowsJoin _ _)
   apply WP.spec_mono (RuntimeJoinIndex.arrive_steps_spec readout.copyKey readout.compareKey readout.nativeJoin before
     target ⟨source, index⟩ left (readout.joinInputs before target) (readout.joinKey before target row)
     readout.openKey readout.invalid readout.capacity _ (readout.join before target source index left row)
-    (step := fun before after => PublishDelta (pending before) (pending after) permits) (by
+    (step := fun before after => RuntimeQueue.NewTickets (pending before) (pending after) permits) (by
       intro inputs stored
       dsimp only
       intro valid
@@ -550,10 +552,10 @@ private theorem Readout.join_publications (readout : Readout service pending fir
         readout.keyEquality (readout.oppositeKeys before target left) readout.decodeKey readout.decodeOpen
         readout.decodeRigid size buckets) (fun _ receipt => receipt.1)))
   rintro ⟨_, after⟩ trace
-  change Relation.ReflTransGen (fun before after => PublishDelta (pending before) (pending after) permits)
+  change Relation.ReflTransGen (fun before after => RuntimeQueue.NewTickets (pending before) (pending after) permits)
     before after at trace
   induction trace with
-  | refl => exact PublishDelta.stable rfl
+  | refl => exact RuntimeQueue.NewTickets.stable rfl
   | tail _ next prior => exact prior.trans next
 
 private theorem Readout.relay_publications (readout : Readout service pending first allocated rows)
@@ -582,7 +584,13 @@ private theorem Readout.relay_publications (readout : Readout service pending fi
     apply WP.spec_mono (readout.hide prior target count row)
     rintro ⟨_, after⟩ ⟨_, _, native⟩
     exact readout.storage.kernel_publish_delta native
-  · exact fun prior target source' index left row => readout.join_publications _ prior target source' index left row
+  · intro prior target source' index left row
+    let accepts (ticket : Ticketed (Work Job Row Reduce Key)) :=
+      match ticket.work with
+      | .Publish table held => ForwardedAt readout.native readout.read before source reader table held.row
+      | _ => True
+    exact WP.spec_mono (readout.join_tickets accepts (fun _ _ => trivial) prior target source' index left row)
+      (fun _ wrote ticket table held present => wrote ⟨ticket, .Publish table held⟩ present)
   · intro prior source' reader'
     apply WP.spec_mono (readout.resume prior source' reader')
     rintro ⟨_, after⟩ ⟨_, _, _, _, native⟩

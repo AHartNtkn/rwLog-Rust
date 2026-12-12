@@ -1074,6 +1074,27 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve
 
+/-- info: 'RwLogVerified.RuntimeResumeActivation.Readout.closure_resume_origin' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeResumeActivation.Readout.closure_resume_origin
+
+/-- info: 'RwLogVerified.RuntimeResumeTrace.step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeResumeTrace.step
+
+/-- info: 'RwLogVerified.RuntimeResumeTrace.offered_resume' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeResumeTrace.offered_resume
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.observe_no_resumes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.observe_no_resumes
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.seal_no_resumes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.seal_no_resumes
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.build_no_resumes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.build_no_resumes
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.copy_no_resumes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.copy_no_resumes
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 

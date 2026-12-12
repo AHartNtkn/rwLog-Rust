@@ -14,6 +14,36 @@ open RuntimeQueue (Contiguous)
 open RwLog.Runtime.DeliveryInvariant (Task)
 open queue (Ticketed)
 
+/-- Every resume-activation ticket in the resulting queue already had
+the same number and payload in the prior queue. -/
+def NoResume {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
+  ∀ (ticket : U64) (target instruction : Usize),
+    (⟨ticket, .ResumeActivation target instruction⟩ : Ticketed _) ∈ after →
+      (⟨ticket, .ResumeActivation target instruction⟩ : Ticketed _) ∈ before
+
+theorem NoResume.stable {Job Publish Reduce Key : Type}
+    {before after : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    (same : after = before) : NoResume before after := by
+  subst after
+  exact fun _ _ _ present => present
+
+theorem NoResume.trans {Job Publish Reduce Key : Type}
+    {before middle after : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    (early : NoResume before middle) (late : NoResume middle after) : NoResume before after :=
+  fun ticket target instruction found => early ticket target instruction (late ticket target instruction found)
+
+theorem NoResume.append {Job Publish Reduce Key : Type}
+    {before after : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    {ticket : U64} {work : producer.Work Job Publish Reduce Key}
+    (queue : after = before ++ [⟨ticket, work⟩])
+    (other : ∀ target instruction, work ≠ .ResumeActivation target instruction) : NoResume before after := by
+  intro issued target instruction present
+  rw [queue] at present
+  rcases List.mem_append.mp present with old | added
+  · exact old
+  · exact (other _ _ (congrArg Ticketed.work (List.mem_singleton.mp added)).symm).elim
+
 private def activationTarget {Job Publish Reduce Key : Type} : producer.Work Job Publish Reduce Key → Option Usize
   | .Activate table => some table
   | _ => none
@@ -85,27 +115,32 @@ private theorem registration_suffix {Job Publish Reduce Key Queue : Type}
     {result : core.result.Result delivery.Registered delivery.DeliveryError}
     (receipt : RegistrationAgendaAt observe readerWork source queued issued result after next) :
     ∃ suffix, AppendedAt (observe queued) (observe after) issued next suffix ∧
-      ∀ target, queuedFor workOwner target suffix = 0 := by
+      (∀ target, queuedFor workOwner target suffix = 0) ∧ NoResume (observe queued) (observe after) := by
   cases result with
-  | Err _ => exact ⟨[], .nil_at receipt.1 receipt.2, fun _ => rfl⟩
+  | Err _ => exact ⟨[], .nil_at receipt.1 receipt.2, fun _ => rfl, .stable receipt.1⟩
   | Ok reader =>
     by_cases armed : reader.queued = true
     · simp only [RegistrationAgendaAt, ite_eq_left armed] at receipt
       obtain ⟨work, projected, queue, nextTicket⟩ := receipt
-      exact ⟨[⟨issued, work⟩], .one_at queue nextTicket, fun target => by
-        simp [queuedFor, consume_unowned projected]⟩
+      refine ⟨[⟨issued, work⟩], .one_at queue nextTicket, ?_, .append queue ?_⟩
+      · intro target
+        simp [queuedFor, consume_unowned projected]
+      · intro target instruction same
+        subst work
+        simp [readerWork] at projected
     · simp only [RegistrationAgendaAt, ite_eq_right armed] at receipt
-      exact ⟨[], .nil_at receipt.1 receipt.2, fun _ => rfl⟩
+      exact ⟨[], .nil_at receipt.1 receipt.2, fun _ => rfl, .stable receipt.1⟩
 
 private theorem notice_suffix {Job Publish Reduce Key Queue : Type}
     {observe : Queue → List (Ticketed (producer.Work Job Publish Reduce Key))}
     {target : Usize} {probe : Option completion.ComponentProbe} {queued after : Queue} {issued next : U64}
     (receipt : ProbeAgendaAt observe target probe queued issued after next) :
     ∃ suffix, AppendedAt (observe queued) (observe after) issued next suffix ∧
-      ∀ table, queuedFor workOwner table suffix = 0 := by
+      (∀ table, queuedFor workOwner table suffix = 0) ∧ NoResume (observe queued) (observe after) := by
   rcases receipt with ⟨same, ticket⟩ | appended
-  · exact ⟨[], .nil_at same ticket, fun _ => rfl⟩
-  · exact ⟨[⟨issued, .CheckClose target⟩], .one_at appended.2.1 appended.1, fun _ => rfl⟩
+  · exact ⟨[], .nil_at same ticket, fun _ => rfl, .stable same⟩
+  · exact ⟨[⟨issued, .CheckClose target⟩], .one_at appended.2.1 appended.1, fun _ => rfl,
+      .append appended.2.1 (by nofun)⟩
 
 private theorem unowned_no_publications {Job Row Reduce Key : Type}
     {suffix : List (Ticketed (Work Job Row Reduce Key))}
@@ -130,25 +165,25 @@ private theorem activation_accounts {Job Publish Reduce Key Table Demand Index Q
       (∀ target, charge (resolved.val.map cell) target = charge (tables.val.map cell) target +
         queuedFor workOwner target suffix) ∧
       (activated.val = owed.val + if tables.val.length < resolved.val.length then 1 else 0) ∧
-      ∀ (ticket : U64) (target : Usize) (held : Publish),
-        (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix := by
+      (∀ (ticket : U64) (target : Usize) (held : Publish),
+        (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix) ∧ NoResume (observe pending) (observe queued) := by
   cases found : view ids key with
   | some prior =>
     simp only [ActivationAt, found] at receipt
     obtain ⟨_, _, same, _, count, queue, frontier⟩ := receipt
-    exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp⟩
+    exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp, .stable queue⟩
   | none =>
     cases selected with
     | none =>
       simp only [ActivationAt, found] at receipt
       obtain ⟨_, same, _, count, queue, frontier⟩ := receipt
-      exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp⟩
+      exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp, .stable queue⟩
     | some source =>
       simp only [ActivationAt, found] at receipt
       obtain ⟨_, _, atEnd, ⟨table, _, ready, written⟩, count, frontier, scheduled, projected, queue⟩ := receipt
       have exactWork := activation_exact projected
       subst scheduled
-      refine ⟨[⟨ticket, .Activate source⟩], .one_at queue frontier, ?_, ?_, ?_⟩
+      refine ⟨[⟨ticket, .Activate source⟩], .one_at queue frontier, ?_, ?_, ?_, .append queue (by nofun)⟩
       · intro target
         rw [written, List.map_append, List.map_singleton]
         exact fresh_charge _ _ source target ticket (by simpa only [List.length_map] using atEnd) (initial table ready)
@@ -231,20 +266,23 @@ private theorem Readout.effects (readout : Readout service pending first allocat
       (storage.storage before) (allocated before) (readout.tables after) (readout.ids after) (storage.debt after)
       queuedAfter issuedAfter)
     (tail : ∃ suffix, AppendedAt (storage.entries queuedAfter) (storage.entries (storage.storage after)) issuedAfter
-      (allocated after) suffix ∧ ∀ target, queuedFor workOwner target suffix = 0) :
+      (allocated after) suffix ∧ (∀ target, queuedFor workOwner target suffix = 0) ∧
+      NoResume (storage.entries queuedAfter) (storage.entries (storage.storage after))) :
     (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after) ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
+      NoResume (pending before) (pending after) := by
   obtain ⟨selected, resolved, count, queued, issued, activated, cellFrames, debt, registered⟩ := receipt
-  obtain ⟨start, activation, charged, exactCount, unpublishing⟩ := activation_accounts readout.cellOf readout.initialCell activated
+  obtain ⟨start, activation, charged, exactCount, unpublishing, localActivations⟩ := activation_accounts readout.cellOf readout.initialCell activated
   have registration : ∃ suffix, AppendedAt (storage.entries queued) (storage.entries queuedAfter) issued
-      issuedAfter suffix ∧ ∀ target, queuedFor workOwner target suffix = 0 := by
+      issuedAfter suffix ∧ (∀ target, queuedFor workOwner target suffix = 0) ∧
+      NoResume (storage.entries queued) (storage.entries queuedAfter) := by
     cases selected with
-    | none => exact ⟨[], .nil_at registered.1 registered.2, fun _ => rfl⟩
+    | none => exact ⟨[], .nil_at registered.1 registered.2, fun _ => rfl, .stable registered.1⟩
     | some source =>
       obtain ⟨_, receipt⟩ := registered
       exact registration_suffix receipt
-  obtain ⟨middle, consume, unownedConsume⟩ := registration
-  obtain ⟨finish, notice, unownedNotice⟩ := tail
+  obtain ⟨middle, consume, unownedConsume, localConsumes⟩ := registration
+  obtain ⟨finish, notice, unownedNotice, localNotices⟩ := tail
   have appended := (activation.concat consume).concat notice
   have queue : pending after = pending before ++ ((start ++ middle) ++ finish) := by
     simpa only [storage.aligned before, storage.aligned after] using appended.queue
@@ -266,7 +304,10 @@ private theorem Readout.effects (readout : Readout service pending first allocat
         · exact unpublishing ticket table held activation
         · exact unowned_no_publications unownedConsume ticket table held consumed
       · exact unowned_no_publications unownedNotice ticket table held notified
-  refine ⟨⟨⟨.single (.batch _ sameFirst appended.frontier queue writes), sameRows⟩, ?_⟩, noPublications⟩
+  have noResumes : NoResume (pending before) (pending after) := by
+    simpa only [storage.aligned before, storage.aligned after] using
+      localActivations.trans (localConsumes.trans localNotices)
+  refine ⟨⟨⟨.single (.batch _ sameFirst appended.frontier queue writes), sameRows⟩, ?_⟩, noPublications, noResumes⟩
   have length : (readout.tables after).val.length = resolved.val.length := by
     simpa only [List.length_map] using congrArg List.length cellFrames
   exact (congrArg (fun out : Outstanding => out.activations.val) debt).trans
@@ -395,8 +436,8 @@ theorem Readout.subscribe_with_publications (readout : Readout service pending f
   have receipt := readout.registry_call before demand consumer known
   unfold SubscribeAt at called
   rw [called, WP.spec_ok] at receipt
-  have ⟨⟨trace, charge⟩, publications⟩ := readout.effects sameFirst sameRows receipt.2
-    ⟨[], .nil_at rfl rfl, fun _ => rfl⟩
+  have ⟨⟨trace, charge⟩, publications, _⟩ := readout.effects sameFirst sameRows receipt.2
+    ⟨[], .nil_at rfl rfl, fun _ => rfl, .stable rfl⟩
   exact ⟨⟨trace, charge, receipt.1.2⟩, publications⟩
 
 /-- Native active subscriptions preserve the exact agenda and row-work
@@ -414,10 +455,7 @@ theorem Readout.subscribe_steps (readout : Readout service pending first allocat
   (readout.subscribe_with_publications known sameFirst sameRows called).1
 
 set_option maxHeartbeats 600000 in
-/-- Probe subscriptions retain the native activation and catch-up
-receipts even if the close notice fails. Every added ticket is an
-activation, catch-up, or close notice. -/
-theorem Readout.probe_with_publications (readout : Readout service pending first allocated rows storage Demand)
+private theorem Readout.probe_effects (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {target : Usize}
     {outcome : core.result.Result registry.Registration delivery.DeliveryError}
     (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
@@ -428,7 +466,8 @@ theorem Readout.probe_with_publications (readout : Readout service pending first
         ProbeSubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
           (readout.tables before).val (readout.tables after).val demand target receipt (storage.probe before)
           (storage.storage after) (allocated after))) ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
+      NoResume (pending before) (pending after) := by
   have registered := readout.registry_call before demand (.Probe target) known
   let agenda := SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.cellOf demand
     (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
@@ -444,8 +483,38 @@ theorem Readout.probe_with_publications (readout : Readout service pending first
   unfold ProbeAt at called
   rw [called, WP.spec_ok] at receipt
   obtain ⟨⟨_, _, observed⟩, _, _, registry, notice⟩ := receipt
-  have ⟨⟨trace, charge⟩, publications⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
-  exact ⟨⟨trace, charge, by cases outcome <;> exact observed⟩, publications⟩
+  have ⟨⟨trace, charge⟩, publications, resumes⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
+  exact ⟨⟨trace, charge, by cases outcome <;> exact observed⟩, publications, resumes⟩
+
+/-- Probe subscriptions retain the native activation and catch-up
+receipts even if the close notice fails. Every added ticket is an
+activation, catch-up, or close notice. -/
+theorem Readout.probe_with_publications (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.ProbeAt before after demand target outcome) :
+    (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
+      RuntimeRelay.OnSuccess outcome (fun receipt =>
+        ProbeSubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
+          (readout.tables before).val (readout.tables after).val demand target receipt (storage.probe before)
+          (storage.storage after) (allocated after))) ∧
+      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+  obtain ⟨changed, publications, _⟩ := readout.probe_effects known sameFirst sameRows called
+  exact ⟨changed, publications⟩
+
+/-- Probe notification can fail after the ordinary registration. Its
+possible appended tickets are the activation, the catch-up and a close
+notice, so every queued resume retains its previous exact receipt. -/
+theorem Readout.probe_no_resumes (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.ProbeAt before after demand target outcome) :
+    NoResume (pending before) (pending after) :=
+  (readout.probe_effects known sameFirst sameRows called).2.2
 
 theorem Readout.probe_steps (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {target : Usize}

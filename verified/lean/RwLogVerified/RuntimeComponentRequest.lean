@@ -139,17 +139,17 @@ structure Readout (service : ServiceView S (Work Job Row Reduce Key) Effect Erro
 
 /-- A successful request can append one unowned visit. A duplicate,
 an already scheduled visit, or any error preserves the agenda. -/
-theorem Readout.component_with_publications {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
+theorem Readout.component_with_tickets {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
     {pending : S → List (Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64}
     {rows : S → List Row} {storage : StorageAt service pending}
     (readout : Readout service pending first allocated rows storage)
     {before after : S} {root : Usize} {result : core.result.Result Unit Error}
     (requested : service.closure.component before root result after) :
     Frame service pending first allocated rows before after ∧
-    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+    (pending after = pending before ∨ pending after = pending before ++ [⟨allocated before, .Closure⟩]) := by
   rcases readout.called before root result after requested with
     ⟨_, _, _, _, rfl⟩ | ⟨quiet, nativeResult, _, _, sameFirst, sameRows, sameCounts, ran⟩
-  · exact ⟨⟨.refl, rfl⟩, .stable rfl⟩
+  · exact ⟨⟨.refl, rfl⟩, .inl rfl⟩
   have checked := request_spec readout.native readout.roots readout.waitingLaw
     storage.fifo storage.entries storage.fifoLaw root quiet (readout.requested before root)
     (readout.scheduled before) (readout.waiting before) (storage.storage before) (allocated before)
@@ -160,9 +160,21 @@ theorem Readout.component_with_publications {service : ServiceView S (Work Job R
     (readout.roots (readout.waiting after)) (storage.entries (storage.storage after)) (allocated after) at checked
   rw [storage.aligned before, storage.aligned after] at checked
   rcases checked.agenda with ⟨sameQueue, sameAllocated⟩ | ⟨notice, advanced⟩
-  · exact ⟨⟨.single (.stable sameFirst sameAllocated sameQueue sameCounts), sameRows⟩, .stable sameQueue⟩
+  · exact ⟨⟨.single (.stable sameFirst sameAllocated sameQueue sameCounts), sameRows⟩, .inl sameQueue⟩
   · exact ⟨⟨.single (.enqueue .Closure sameFirst advanced notice (by simpa [workOwner] using sameCounts)), sameRows⟩,
-      .append notice (by nofun)⟩
+      .inr notice⟩
+
+theorem Readout.component_with_publications {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64}
+    {rows : S → List Row} {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    {before after : S} {root : Usize} {result : core.result.Result Unit Error}
+    (requested : service.closure.component before root result after) :
+    Frame service pending first allocated rows before after ∧
+    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+  obtain ⟨frame, unchanged | appended⟩ := readout.component_with_tickets requested
+  · exact ⟨frame, .stable unchanged⟩
+  · exact ⟨frame, .append appended (by nofun)⟩
 
 theorem Readout.component_frame {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
     {pending : S → List (queue.Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64}

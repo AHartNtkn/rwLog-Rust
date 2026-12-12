@@ -398,7 +398,12 @@ and constructs its ground restriction. A resumed instruction either
 reuses the original address or comes from the local probe's compiled
 call-free split. In the latter case, monotonicity in the call environment
 transports its derivation to the original demand. The report proof
-carries Forward reader origins through each credit. Native choice
+carries resume tickets from the native closure call that allocated them
+to the exact queue offer that services them. This includes checks
+inside consume, close-reader, and component work. The native decision
+supplies the selected probe and the ticket's original allocation
+frontier. A subsequent offer uses the same ticket's compiler split.
+The report proof also carries Forward reader origins through each credit. Native choice
 subscriptions establish the origins from the actual preparation and
 registration results, including a registration that survives failure
 of a later callback. An ordinary subscription appends exactly the
@@ -413,7 +418,8 @@ The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
 
 The report theorem still requires physical host projections, including
-reader frames outside native registration and origins for any readers
-already present on entry. It also takes retained watches, resume tickets,
-queued solver inputs, captured reduction invariants, and source coverage
-at root seal as premises.
+reader frames outside native registration and queue frames for handlers
+that do not check closure. The local probe readout must identify the
+compiler's recorded split. The theorem takes provenance for readers
+and resumes present on entry, retained watches, queued solver inputs,
+captured reduction invariants, and source coverage at root seal.
