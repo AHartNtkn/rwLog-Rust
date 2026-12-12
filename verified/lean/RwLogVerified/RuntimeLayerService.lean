@@ -1,6 +1,7 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeRootCompletion
+import RwLogVerified.RuntimeControllerFrame
 
 /-! A finite source layer completes on the shared FIFO when service continues.
 The proof uses the extracted controller's reschedule and watch effects and
@@ -12,7 +13,7 @@ open Aeneas Aeneas.Std
 open RwLog RwLog.Optimized RwLog.Runtime SchedulerInvariant
 open rwlog_graph GraphOpenCalls GraphCompletionLayers RuntimeRootCompletion
 open rwlog_agenda.completion (RootPhase)
-open RuntimeLayerFinite (RegistrationReadout RegisteredAt)
+open RuntimeLayerFinite (RegistrationReadout RegisteredAt RegistrationTableReadout registration_of_subscribed_at)
 
 /-- A controller watch installs one reader on the keyed producer and its
 table and cursor still identify that registration after the phase write
@@ -62,13 +63,126 @@ private theorem common_ready_split {term : Usize → Pat} {graphs : Nat → Grap
   obtain rfl := Option.some.inj (stored.symm.trans read)
   exact split
 
+open rwlog_agenda.delivery (Consumer)
+open rwlog_agenda.queue (Ticketed)
+open RuntimeDelivery (Reader)
+open RuntimeProducer (ProbeSubscribedAt)
+open RuntimeRelay (SealAt)
+open RuntimeLocalDrain (NoticeRun retained_route)
+
+/-- Queue and dispatch projections for both native ways a watched source
+notifies the root. Each callback receipt uses its actual dispatch snapshots. -/
+structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
+    (readout : RegistrationReadout State Registration) (state : Nat → State) (root : Usize)
+    (waiting : Nat → List Work) (offered : Nat → Option Work) (checked : Nat → Prop) where
+  Error : Type
+  Job : Type
+  Publish : Type
+  Reduce : Type
+  Key : Type
+  Queue : Type
+  entries : Queue → List (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
+  nativeQueue : State → Queue
+  probe : State → Option rwlog_agenda.completion.ComponentProbe
+  allocated : State → U64
+  work : rwlog_agenda.producer.Work Job Publish Reduce Key → Work
+  Table : Type
+  Row : Type
+  tables : State → List Table
+  demandOf : Table → activation.Demand
+  rowsOf : Table → List Row
+  closedOf : Table → Bool
+  readersOf : Table → alloc.vec.Vec (Reader Consumer)
+  tableReadout : RegistrationTableReadout readout tables demandOf readersOf
+  closedRead : ∀ snapshot source entry, (tables snapshot)[source.val]? = some entry →
+    view.closed snapshot source = closedOf entry
+  pending : State → List (Ticketed Work)
+  nativeRead : ∀ snapshot, pending snapshot =
+    (entries (nativeQueue snapshot)).map (fun entry => ⟨entry.ticket, work entry.work⟩)
+  closeReaders : Usize → Usize → Usize → Work
+  readers : State → Usize → Slice (Reader Consumer)
+  closure : RuntimeCompletion.ClosureView State Error
+  checkIn : Nat → Usize → State
+  checkOut : Nat → Usize → State
+  queueRead : ∀ tick, (pending (state tick)).map (·.work) = waiting tick
+  readback : ∀ snapshot source, readout.readers snapshot source = (readers snapshot source).val
+  sourceSealed : ∀ tick source,
+    view.closed (state tick) source = false → view.closed (state (tick + 1)) source = true →
+    ∃ sealIn sealOut count allocated next,
+      view.closed sealIn source = false ∧
+      count.val = (readers sealIn source).val.length ∧
+      ((readers (state tick) source).val.map (·.route)) <+: ((readers sealIn source).val.map (·.route)) ∧
+      ((readers sealIn source).val.map (·.route)) <+: ((readers (state (tick + 1)) source).val.map (·.route)) ∧
+      SealAt closeReaders source count (view.rowWork sealIn source) (view.closed sealIn source)
+        (pending sealIn) (pending sealOut) allocated next (.Ok ()) (view.closed sealOut source) ∧
+      (pending sealOut) <+: pending (state (tick + 1))
+  checkCloseOffered : ∀ tick, offered tick = some (work (.CheckClose root)) →
+    RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root)
+  closeReadersRun : ∀ source,
+    NoticeRun (fun tick => readers (state tick) source) (fun tick => view.closed (state tick) source)
+      waiting offered (closeReaders source)
+      (fun tick target => RuntimeCompletion.ClosureStep closure (checkIn tick target) target (.Ok ()) (checkOut tick target))
+  rootChecked : ∀ tick, RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root) →
+    checked tick
+
+/-- One native probe registration and the physical frame of the rest of its
+dispatch. When the root stays open, the epilogue cannot seal the watched
+source. The selected demand and reader array survive either way. -/
+def WatchNoticeRun.WatchAt {State Work Registration : Type}
+    {view : Effects State} {readout : RegistrationReadout State Registration}
+    {state : Nat → State} {root : Usize} {waiting : Nat → List Work}
+    {offered : Nat → Option Work} {checked : Nat → Prop}
+    (run : WatchNoticeRun view readout state root waiting offered checked)
+    (before dispatched after : State) (instruction source : Usize) : Prop :=
+  ∃ token receipt rootDemand, readout.demand before root = some rootDemand ∧
+    readout.source token = receipt.source ∧ readout.index token = receipt.reader ∧ receipt.source = source ∧
+    ProbeSubscribedAt run.demandOf run.rowsOf run.closedOf run.readersOf run.entries
+      (run.tables before) (run.tables dispatched) ⟨instruction, rootDemand.key⟩ root receipt
+      (run.probe before) (run.nativeQueue dispatched) (run.allocated dispatched) ∧
+    (∀ old, (run.tables dispatched)[source.val]? = some old →
+      ∃ retained, (run.tables after)[source.val]? = some retained ∧
+        run.demandOf retained = run.demandOf old ∧ run.readersOf retained = run.readersOf old ∧
+        (view.closed after root = false → run.closedOf retained = run.closedOf old)) ∧
+    run.pending dispatched <+: run.pending after
+
+/-- The native success chooses the producer with the root's key and puts
+the exact probe cursor in its reader array. The enclosing phase write and
+closure epilogue retain those two slots. -/
+theorem WatchNoticeRun.WatchAt.installed {State Work Registration : Type}
+    {view : Effects State} {readout : RegistrationReadout State Registration}
+    {state : Nat → State} {root : Usize} {waiting : Nat → List Work}
+    {offered : Nat → Option Work} {checked : Nat → Prop}
+    {run : WatchNoticeRun view readout state root waiting offered checked}
+    {before dispatched after : State} {instruction source : Usize}
+    (watch : run.WatchAt before dispatched after instruction source) :
+    InstalledWatch readout before dispatched after root instruction source := by
+  obtain ⟨token, receipt, rootDemand, rootRead, tokenSource, tokenReader, sourceAt, subscribed, frame, _⟩ := watch
+  let requested : activation.Demand := ⟨instruction, rootDemand.key⟩
+  have registered : RegisteredAt readout dispatched token requested (.Probe root) :=
+    (registration_of_subscribed_at run.tableReadout (before := before) (after := dispatched)
+      tokenSource tokenReader subscribed.1).1
+  obtain ⟨old, oldAt, _, _, _⟩ := subscribed.1.selected
+  rw [sourceAt] at oldAt
+  obtain ⟨current, currentAt, sameDemand, sameReaders, _⟩ := frame old oldAt
+  have keptDemand : readout.demand after source = readout.demand dispatched source := by
+    rw [run.tableReadout.demand after source, run.tableReadout.demand dispatched source,
+      currentAt, oldAt, Option.map_some, Option.map_some, sameDemand]
+  have keptReaders : readout.readers after source = readout.readers dispatched source := by
+    rw [run.tableReadout.readers after source current currentAt,
+      run.tableReadout.readers dispatched source old oldAt, sameReaders]
+  have labelled := tokenSource.trans sourceAt
+  refine ⟨token, requested, rootDemand, labelled, rootRead, rfl, rfl, registered, ?_⟩
+  exact ⟨by rw [labelled, keptDemand, ← labelled]; exact registered.1,
+    by rw [labelled, keptReaders, ← labelled]; exact registered.2⟩
+
 structure BuildRun {State Work Registration : Type} (view : Effects State)
     (readout : RegistrationReadout State Registration)
     (state running : Nat → State) (phase : State → RootPhase)
     (layers : State → open_calls.CompletionLayers) (tape : State → List Instruction)
     (rootTable rootInstruction : Usize) (original : List Instruction) (order : GraphLowering.Postorder original)
     (term : Usize → Pat) (raw : Nat → Graph)
-    (waiting : Nat → List Work) (offered : Nat → Option Work) (build : Work) : Prop where
+    (waiting : Nat → List Work) (offered : Nat → Option Work) (build : Work)
+    {checked : Nat → Prop} (notifications : WatchNoticeRun view readout state rootTable waiting offered checked) : Prop where
   fifo : Continues waiting offered
   frame : ∀ tick, phase (state tick) = .Build → offered tick ≠ some build →
     phase (state (tick + 1)) = .Build ∧ layers (state (tick + 1)) = layers (state tick) ∧
@@ -80,7 +194,7 @@ structure BuildRun {State Work Registration : Type} (view : Effects State)
       tape (state (tick + 1)) = tape dispatched ∧ layers (state (tick + 1)) = layers dispatched ∧
       (∀ extended, view.scheduleBuild extended dispatched → build ∈ waiting (tick + 1)) ∧
       (∀ extended instruction source, view.watch extended rootTable instruction source dispatched →
-        InstalledWatch readout extended dispatched (state (tick + 1)) rootTable instruction source)
+        notifications.WatchAt extended dispatched (state (tick + 1)) instruction source)
   extend : ∀ depth before ready after,
     (∀ M, DescribedStateAt original order term raw M depth (tape before) (layers before)) →
     view.extend before ready after →
@@ -115,9 +229,10 @@ private theorem first_service {Job : Type} {waiting : Nat → List Job} {offered
     ⟨offset, services_position fifo start offset atPosition⟩
   exact ⟨Nat.find finite, Nat.find_spec finite, fun earlier before => Nat.find_min finite before⟩
 
-private theorem BuildRun.next_build
+private theorem BuildRun.next_build {checked : Nat → Prop}
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
     (run : BuildRun view readout state running phase layers tape rootTable rootInstruction
-      original order term raw waiting offered build)
+      original order term raw waiting offered build notifications)
     {start : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start) :
     ∃ tick, start ≤ tick ∧ offered tick = some build ∧
       phase (state tick) = .Build ∧ layers (state tick) = layers (state start) ∧
@@ -140,15 +255,16 @@ private theorem BuildRun.next_build
 
 /-- Servicing a queued build finishes this layer in a finite number of
 dispatches, regardless of other packets appended behind its build tickets. -/
-theorem BuildRun.pending_layer_reaches_test
+theorem BuildRun.pending_layer_reaches_test {checked : Nat → Prop}
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
     (run : BuildRun view readout state running phase layers tape rootTable rootInstruction
-      original order term raw waiting offered build)
+      original order term raw waiting offered build notifications)
     {start depth : Nat} (building : phase (state start) = .Build) (queued : build ∈ waiting start)
     (described : ∀ M, DescribedStateAt original order term raw M depth (tape (state start)) (layers (state start))) :
     ∃ tick, start ≤ tick ∧ ∃ extended dispatched probe source,
       phase (state (tick + 1)) = .Test source probe.without_calls ∧
       view.watch extended rootTable probe.with_call source dispatched ∧
-      InstalledWatch readout extended dispatched (state (tick + 1)) rootTable probe.with_call source ∧
+      notifications.WatchAt extended dispatched (state (tick + 1)) probe.with_call source ∧
       tape (state (tick + 1)) = tape extended ∧
       ∀ M, RecordedLayer term M (describedLayers original order term raw depth) (tape extended)
         (layers (running tick)).current.len rootInstruction original.length (layers (running tick))
@@ -161,7 +277,7 @@ theorem BuildRun.pending_layer_reaches_test
       ∃ tick, atTick ≤ tick ∧ ∃ extended dispatched probe source,
         phase (state (tick + 1)) = .Test source probe.without_calls ∧
         view.watch extended rootTable probe.with_call source dispatched ∧
-        InstalledWatch readout extended dispatched (state (tick + 1)) rootTable probe.with_call source ∧
+        notifications.WatchAt extended dispatched (state (tick + 1)) probe.with_call source ∧
         tape (state (tick + 1)) = tape extended ∧
         ∀ M, RecordedLayer term M (describedLayers original order term raw depth) (tape extended)
           (layers (running tick)).current.len rootInstruction original.length (layers (running tick))
@@ -394,76 +510,6 @@ theorem retained_seal_starts_copy
 def WaitsOn (current : RootPhase) (source : Usize) : Prop :=
   (∃ retained, current = .Test source retained) ∨ current = .Read source
 
-open rwlog_agenda.delivery (Consumer)
-open rwlog_agenda.queue (Ticketed)
-open RuntimeDelivery (Reader)
-open RuntimeProducer (ProbeSubscribedAt)
-open RuntimeRelay (SealAt)
-open RuntimeLocalDrain (NoticeRun retained_route)
-
-/-- Queue and dispatch projections for both native ways a watched source
-notifies the root. Each callback receipt uses its actual dispatch snapshots. -/
-structure WatchNoticeRun {State Work Registration : Type} (view : Effects State)
-    (readout : RegistrationReadout State Registration) (state : Nat → State) (root : Usize)
-    (waiting : Nat → List Work) (offered : Nat → Option Work) (checked : Nat → Prop) where
-  Error : Type
-  Job : Type
-  Publish : Type
-  Reduce : Type
-  Key : Type
-  Queue : Type
-  entries : Queue → List (Ticketed (rwlog_agenda.producer.Work Job Publish Reduce Key))
-  nativeQueue : State → Queue
-  probe : State → Option rwlog_agenda.completion.ComponentProbe
-  allocated : State → U64
-  work : rwlog_agenda.producer.Work Job Publish Reduce Key → Work
-  Table : Type
-  Row : Type
-  tables : State → List Table
-  demandOf : Table → activation.Demand
-  rowsOf : Table → List Row
-  closedOf : Table → Bool
-  readersOf : Table → alloc.vec.Vec (Reader Consumer)
-  closedRead : ∀ snapshot source entry, (tables snapshot)[source.val]? = some entry →
-    view.closed snapshot source = closedOf entry
-  pending : State → List (Ticketed Work)
-  nativeRead : ∀ snapshot, pending snapshot =
-    (entries (nativeQueue snapshot)).map (fun entry => ⟨entry.ticket, work entry.work⟩)
-  closeReaders : Usize → Usize → Usize → Work
-  readers : State → Usize → Slice (Reader Consumer)
-  closure : RuntimeCompletion.ClosureView State Error
-  checkIn : Nat → Usize → State
-  checkOut : Nat → Usize → State
-  queueRead : ∀ tick, (pending (state tick)).map (·.work) = waiting tick
-  readback : ∀ snapshot source, readout.readers snapshot source = (readers snapshot source).val
-  registrationClosed : ∀ registered before dispatched instruction source rootDemand,
-    view.watch before root instruction source dispatched →
-    InstalledWatch readout before dispatched (state registered) root instruction source →
-    readout.demand before root = some rootDemand → view.closed (state registered) root = false →
-    ∃ receipt, receipt.source = source ∧
-      ProbeSubscribedAt demandOf rowsOf closedOf readersOf entries (tables before) (tables dispatched)
-        ⟨instruction, rootDemand.key⟩ root receipt (probe before) (nativeQueue dispatched) (allocated dispatched) ∧
-      view.closed (state registered) source = view.closed dispatched source ∧
-      (pending dispatched) <+: pending (state registered)
-  sourceSealed : ∀ tick source,
-    view.closed (state tick) source = false → view.closed (state (tick + 1)) source = true →
-    ∃ sealIn sealOut count allocated next,
-      view.closed sealIn source = false ∧
-      count.val = (readers sealIn source).val.length ∧
-      ((readers (state tick) source).val.map (·.route)) <+: ((readers sealIn source).val.map (·.route)) ∧
-      ((readers sealIn source).val.map (·.route)) <+: ((readers (state (tick + 1)) source).val.map (·.route)) ∧
-      SealAt closeReaders source count (view.rowWork sealIn source) (view.closed sealIn source)
-        (pending sealIn) (pending sealOut) allocated next (.Ok ()) (view.closed sealOut source) ∧
-      (pending sealOut) <+: pending (state (tick + 1))
-  checkCloseOffered : ∀ tick, offered tick = some (work (.CheckClose root)) →
-    RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root)
-  closeReadersRun : ∀ source,
-    NoticeRun (fun tick => readers (state tick) source) (fun tick => view.closed (state tick) source)
-      waiting offered (closeReaders source)
-      (fun tick target => RuntimeCompletion.ClosureStep closure (checkIn tick target) target (.Ok ()) (checkOut tick target))
-  rootChecked : ∀ tick, RuntimeCompletion.ClosureStep closure (checkIn tick root) root (.Ok ()) (checkOut tick root) →
-    checked tick
-
 /-- The first sealed boundary after the native watch is enough to find
 a later successful root callback on the shared FIFO. An already closed
 source admits a direct check; an open one captures the retained reader
@@ -474,8 +520,7 @@ theorem WatchNoticeRun.first_seal_checks_root {State Work Registration : Type}
     {offered : Nat → Option Work} {checked : Nat → Prop}
     (run : WatchNoticeRun view readout state root waiting offered checked)
     {registered sealed : Nat} {before dispatched : State} {instruction source : Usize}
-    (watch : view.watch before root instruction source dispatched)
-    (installed : InstalledWatch readout before dispatched (state registered) root instruction source)
+    (watch : run.WatchAt before dispatched (state registered) instruction source)
     (since : registered ≤ sealed)
     (earlierOpen : ∀ earlier, registered ≤ earlier → earlier < sealed → view.closed (state earlier) source = false)
     (closed : view.closed (state sealed) source = true)
@@ -484,13 +529,12 @@ theorem WatchNoticeRun.first_seal_checks_root {State Work Registration : Type}
   have notices := run.closeReadersRun source
   by_cases same : registered = sealed
   · subst sealed
-    have ⟨_, _, rootDemand, _, rootRead, _, _, _, _⟩ := installed
-    obtain ⟨receipt, sourceAt, subscribed, closedFrame, kept⟩ :=
-      run.registrationClosed registered before dispatched instruction source rootDemand watch installed rootRead rootOpen
+    obtain ⟨_, receipt, _, _, _, _, sourceAt, subscribed, frame, kept⟩ := watch
     obtain ⟨selected, queued, issued, selectedAt, notice⟩ := subscribed.2
     have selectedClosed : run.closedOf selected = true := by
       rw [sourceAt] at selectedAt
-      exact (run.closedRead dispatched source selected selectedAt).symm.trans (closedFrame.symm.trans closed)
+      obtain ⟨current, currentAt, _, _, closedAt⟩ := frame selected selectedAt
+      exact (closedAt rootOpen).symm.trans ((run.closedRead _ _ _ currentAt).symm.trans closed)
     have appended := (ite_eq_left selectedClosed ▸ notice).2.1
     have ticketed : (⟨issued, run.work (.CheckClose root)⟩ : Ticketed Work) ∈
         run.pending dispatched := by
@@ -512,7 +556,7 @@ theorem WatchNoticeRun.first_seal_checks_root {State Work Registration : Type}
       | @step tick _ previous => exact previous.trans (notices.routes tick)
     obtain ⟨sealIn, sealOut, count, allocated, next, sealOpened, exactCount, atSeal, toBoundary, nativeSeal, kept⟩ :=
       run.sourceSealed (sealed - 1) source (earlierOpen _ past (by omega)) (after.symm ▸ closed)
-    obtain ⟨receipt, demand, rootDemand, src, initial, instructionAt, keyAt, during, registeredRead⟩ := installed
+    obtain ⟨receipt, demand, rootDemand, src, initial, instructionAt, keyAt, during, registeredRead⟩ := watch.installed
     have route : ((run.readers (state registered) source).val.map (·.route))[(readout.index receipt).val]? =
         some (.Probe root) := by
       rw [← run.readback, ← src]
@@ -538,27 +582,23 @@ structure WatchRun {State Work Registration : Type} (view : Effects State)
     (readout : RegistrationReadout State Registration) (state controllerIn controllerOut : Nat → State)
     (phase : State → RootPhase) (layers : State → open_calls.CompletionLayers)
     (tape : State → List Instruction) (root : Usize) (checked : Nat → Prop)
-    (waiting : Nat → List Work) (offered : Nat → Option Work) (build copy : Work) : Prop where
+    (waiting : Nat → List Work) (offered : Nat → Option Work) (build copy : Work)
+    (notifications : WatchNoticeRun view readout state root waiting offered checked) : Prop where
   finite : ∀ start before dispatched instruction source,
     view.watch before root instruction source dispatched →
     InstalledWatch readout before dispatched (state start) root instruction source →
     FiniteAt (tape before) instruction.val →
     Nonempty (RuntimeLayerFinite.FiniteRun readout state (fun tick => view.closed (state tick))
       (tape before) waiting offered)
-  frontier : ∀ start tick source, start ≤ tick → view.closed (state start) source = true →
-    view.closed (state tick) source = true ∧ view.count (state tick) source = view.count (state start) source
-  notifications : Nonempty (WatchNoticeRun view readout state root waiting offered checked)
   observe : ∀ tick current, phase (state tick) = current → checked tick →
     phase (controllerIn tick) = current ∧
     ObservedAt view (controllerIn tick) root current (phase (state (tick + 1))) (controllerOut tick)
-  readsFrontier : ∀ tick current source, WaitsOn current source → phase (state tick) = current → checked tick →
-    view.closed (controllerIn tick) source = view.closed (state tick) source ∧
-    (view.closed (state tick) source = true →
-      view.count (controllerIn tick) source = view.count (state tick) source)
+  controllerReads : Nonempty (RuntimeControllerFrame.FrontierReadout (Work := Work)
+    state controllerIn view.closed view.count root checked)
   readTape : ∀ tick, checked tick → tape (controllerIn tick) = tape (state tick)
   watched : ∀ tick instruction source, checked tick →
     view.watch (controllerIn tick) root instruction source (controllerOut tick) →
-    InstalledWatch readout (controllerIn tick) (controllerOut tick) (state (tick + 1)) root instruction source
+    notifications.WatchAt (controllerIn tick) (controllerOut tick) (state (tick + 1)) instruction source
   schedulesBuild : ∀ tick, checked tick → view.scheduleBuild (controllerIn tick) (controllerOut tick) →
     build ∈ waiting (tick + 1)
   schedulesCopy : ∀ tick, checked tick → view.scheduleCopy (controllerIn tick) root (controllerOut tick) →
@@ -568,26 +608,40 @@ structure WatchRun {State Work Registration : Type} (view : Effects State)
   storage : ∀ tick, phase (state tick) ≠ .Build →
     tape (state (tick + 1)) = tape (state tick) ∧ layers (state (tick + 1)) = layers (state tick)
 
+theorem WatchRun.readsFrontier {checked : Nat → Prop}
+    {controllerIn controllerOut : Nat → State} {copy : Work}
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
+    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered
+      build copy notifications) (tick : Nat) (source : Usize) (due : checked tick) :
+    view.closed (controllerIn tick) source = view.closed (state tick) source ∧
+      (view.closed (state tick) source = true →
+        view.count (controllerIn tick) source = view.count (state tick) source) := by
+  obtain ⟨readout⟩ := run.controllerReads
+  exact readout.reads tick source due
+
 private theorem WaitsOn.not_build {current : RootPhase} {source : Usize} (waiting : WaitsOn current source) :
     current ≠ .Build := by
   rcases waiting with ⟨_, rfl⟩ | rfl <;> simp
 
 private theorem WatchRun.sealed_read_frontier {checked : Nat → Prop}
     {controllerIn controllerOut : Nat → State} {copy : Work}
-    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy)
-    {start tick : Nat} {source : Usize} {current : RootPhase}
-    (since : start ≤ tick) (waitingOn : WaitsOn current source)
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
+    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy notifications)
+    {start tick : Nat} {source : Usize}
+    (since : start ≤ tick)
     (sealed : view.closed (state start) source = true)
-    (active : phase (state tick) = current) (due : checked tick) :
+    (due : checked tick) :
     view.closed (controllerIn tick) source = true ∧
       view.count (controllerIn tick) source = view.count (state start) source := by
-  obtain ⟨closed, count⟩ := run.frontier start tick source since sealed
-  obtain ⟨sameClosed, sameCount⟩ := run.readsFrontier tick current source waitingOn active due
+  obtain ⟨readout⟩ := run.controllerReads
+  obtain ⟨closed, count⟩ := readout.sealed_through since sealed
+  obtain ⟨sameClosed, sameCount⟩ := readout.reads tick source due
   exact ⟨sameClosed.trans closed, (sameCount closed).trans count⟩
 
 private theorem WatchRun.storage_through {checked : Nat → Prop}
     {controllerIn controllerOut : Nat → State} {copy : Work}
-    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy)
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
+    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy notifications)
     {start finish : Nat} {current : RootPhase} {source : Usize}
     (waiting : WaitsOn current source) (later : start ≤ finish)
     (stayed : ∀ tick, start ≤ tick → tick ≤ finish → phase (state tick) = current) :
@@ -610,7 +664,8 @@ private theorem WatchRun.storage_through {checked : Nat → Prop}
 
 private theorem WatchRun.reaches_sealed {checked : Nat → Prop}
     {controllerIn controllerOut : Nat → State} {copy : Work}
-    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy)
+    {notifications : WatchNoticeRun view readout state rootTable waiting offered checked}
+    (run : WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy notifications)
     {start : Nat} {before dispatched : State} {instruction source : Usize} {current : RootPhase}
     (watch : view.watch before rootTable instruction source dispatched)
     (watched : InstalledWatch readout before dispatched (state start) rootTable instruction source)
@@ -640,7 +695,7 @@ private theorem WatchRun.reaches_sealed {checked : Nat → Prop}
         by_cases due : checked (start + offset)
         · have serviced := (run.observe _ _ still due).2
           have readOpen : view.closed (controllerIn (start + offset)) source ≠ true :=
-            fun closed => openTable ((run.readsFrontier _ _ _ waiting still due).1.symm.trans closed)
+            fun closed => openTable ((run.readsFrontier _ _ due).1.symm.trans closed)
           rcases waiting with ⟨_, rfl⟩ | rfl
           · exact (show _ ∧ _ from by simpa only [ObservedAt, readOpen, Bool.false_eq_true, ite_false] using serviced).1
           · exact (show _ ∧ _ from by simpa only [ObservedAt, readOpen, Bool.false_eq_true, ite_false] using serviced).1
@@ -704,11 +759,12 @@ theorem bounded_layers_reach_copy
     (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) finalDepth = true)
     (start : Nat) (building : phase (state start) = .Build) (queued : build ∈ waiting start)
     (initial : ∀ M, DescribedStateAt source.val order term raw M 0 (tape (state start)) (layers (state start)))
-    (runBuild : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
-      BuildRun view readout state running phase layers tape rootTable rootInstruction
-        source.val order term raw waiting offered build)
-    (runWatch : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
-      WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy)
+    (runs : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      ∃ notifications : WatchNoticeRun view readout state rootTable waiting offered checked,
+        BuildRun view readout state running phase layers tape rootTable rootInstruction
+          source.val order term raw waiting offered build notifications ∧
+        WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy
+          notifications)
     (live : State → DecodedPlan) (arena : State → Slice Node) (tables : State → List TableRead)
     (names : Nat → Sym) (identify : Usize → GTerm)
     (sealedSnapshot : ∀ stage sealed extended dispatched instruction table, stage ≤ sealed →
@@ -728,9 +784,7 @@ theorem bounded_layers_reach_copy
   · exact .inl closed
   have keepsRunning : ∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true :=
     fun tick since done => closed ⟨tick, since, done⟩
-  let builds := runBuild keepsRunning
-  let watches := runWatch keepsRunning
-  obtain ⟨notifications⟩ := watches.notifications
+  obtain ⟨notifications, builds, watches⟩ := runs keepsRunning
   apply Or.inr
   let distance (depth : Nat) := finalDepth - depth
   have finish (remaining : Nat) : ∀ depth began, distance depth = remaining → depth ≤ finalDepth →
@@ -741,18 +795,19 @@ theorem bounded_layers_reach_copy
     induction remaining using Nat.strong_induction_on with
     | h remaining smaller =>
       intro depth began measure bounded since current pending described
-      obtain ⟨built, afterBegin, extended, dispatched, probe, upper, testing, upperWatch, registration,
+      obtain ⟨built, afterBegin, extended, dispatched, probe, upper, testing, upperWatch, upperReceipt,
         beforeTape, allRecorded⟩ := builds.pending_layer_reaches_test current pending described
+      have registration := upperReceipt.installed
       have recorded := (allRecorded ⊤).1
       have ranked := recorded.ready_producers
       have waits : WaitsOn (.Test upper probe.without_calls) upper := .inl ⟨_, rfl⟩
       obtain ⟨sealed, afterWatch, upperClosed, upperOpen, waiting⟩ :=
         watches.reaches_sealed upperWatch registration ranked.1 waits testing
       have testAt := waiting sealed afterWatch le_rfl
-      have readyCheck := notifications.first_seal_checks_root upperWatch registration afterWatch upperOpen upperClosed
+      have readyCheck := notifications.first_seal_checks_root upperReceipt afterWatch upperOpen upperClosed
         (Bool.eq_false_of_not_eq_true (keepsRunning _ (by omega)))
       obtain ⟨checkedAt, afterSeal, checkServed, untilCheck, next⟩ := upper_seal_advances_root testAt readyCheck
-        (fun _ later active due => watches.sealed_read_frontier later waits upperClosed active due)
+        (fun _ later _ due => watches.sealed_read_frontier later upperClosed due)
         (fun tick active overdue => watches.frame tick _ upper waits active overdue)
         (fun tick active due => (watches.observe tick _ active due).2)
       have storage := watches.storage_through waits (afterWatch.trans afterSeal) (fun time registered served => by
@@ -760,7 +815,7 @@ theorem bounded_layers_reach_copy
         · exact waiting time registered early
         · exact untilCheck time (by omega) served)
       have atCheck := untilCheck checkedAt afterSeal le_rfl
-      have frontier := watches.sealed_read_frontier afterSeal waits upperClosed atCheck checkServed
+      have frontier := watches.sealed_read_frontier afterSeal upperClosed checkServed
       have finalEmpty (atFinal : depth = finalDepth) : view.count (state sealed) upper = 0#usize := by
         obtain ⟨rowTable, reads, registered, addr, count, ordered, support⟩ :=
           sealedSnapshot _ _ _ _ _ _ afterWatch registration upperClosed
@@ -771,18 +826,19 @@ theorem bounded_layers_reach_copy
       by_cases empty : view.count (state sealed) upper = 0#usize
       · rw [ite_eq_left empty] at next
         obtain ⟨retained, reading, retainedWatch⟩ := next
-        have retainedRegistration := watches.watched checkedAt _ _ checkServed retainedWatch
+        have retainedReceipt := watches.watched checkedAt _ _ checkServed retainedWatch
+        have retainedRegistration := retainedReceipt.installed
         have retainedFinite : FiniteAt (tape (controllerIn checkedAt)) probe.without_calls.val := by
           simpa only [watches.readTape checkedAt checkServed, storage.1, beforeTape] using ranked.2
         have waitingForRead : WaitsOn (.Read retained) retained := .inr rfl
         obtain ⟨retainedSeal, retainedAfter, retainedClosed, retainedOpen, phaseAt⟩ :=
           watches.reaches_sealed retainedWatch retainedRegistration retainedFinite waitingForRead reading
         have readingOnSeal := phaseAt retainedSeal retainedAfter le_rfl
-        have notify := notifications.first_seal_checks_root retainedWatch retainedRegistration
+        have notify := notifications.first_seal_checks_root retainedReceipt
           retainedAfter retainedOpen retainedClosed (Bool.eq_false_of_not_eq_true (keepsRunning _ (by omega)))
         obtain ⟨copyAt, copiedAfter, copyChecked, untilCopy, copying, scheduled⟩ :=
           retained_seal_starts_copy readingOnSeal notify
-          (fun _ later active due => watches.sealed_read_frontier later waitingForRead retainedClosed active due)
+          (fun _ later _ due => watches.sealed_read_frontier later retainedClosed due)
           (fun tick active overdue => watches.frame tick _ retained waitingForRead active overdue)
           (fun tick active due => (watches.observe tick _ active due).2)
         have retainedStorage := watches.storage_through waitingForRead (retainedAfter.trans copiedAfter)
@@ -792,7 +848,7 @@ theorem bounded_layers_reach_copy
             · exact untilCopy time (by omega) seen)
         have beforeCopy := untilCopy copyAt copiedAfter le_rfl
         have copyFrontier :=
-          watches.sealed_read_frontier copiedAfter waitingForRead retainedClosed beforeCopy copyChecked
+          watches.sealed_read_frontier copiedAfter retainedClosed copyChecked
         have acceptedTape := ((watches.readTape checkedAt checkServed).trans storage.1).trans beforeTape
         have enteringRead := (watches.storage checkedAt (atCheck ▸ waits.not_build)).1
         have enteringCopy := (watches.storage copyAt (beforeCopy ▸ waitingForRead.not_build)).1
@@ -841,11 +897,12 @@ theorem reference_termination_reaches_copy
     (terminates : Epoch1.Reference.Terminates (Epoch1.ofProgram P) (Epoch1.ofRel q))
     (start : Nat) (building : phase (state start) = .Build) (queued : build ∈ waiting start)
     (initial : ∀ M, DescribedStateAt source.val order term raw M 0 (tape (state start)) (layers (state start)))
-    (runBuild : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
-      BuildRun view readout state running phase layers tape rootTable rootInstruction
-        source.val order term raw waiting offered build)
-    (runWatch : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
-      WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy)
+    (runs : (∀ tick, start ≤ tick → view.closed (state tick) rootTable ≠ true) →
+      ∃ notifications : WatchNoticeRun view readout state rootTable waiting offered checked,
+        BuildRun view readout state running phase layers tape rootTable rootInstruction
+          source.val order term raw waiting offered build notifications ∧
+        WatchRun view readout state controllerIn controllerOut phase layers tape rootTable checked waiting offered build copy
+          notifications)
     (live : State → DecodedPlan) (arena : State → Slice Node) (tables : State → List TableRead)
     (names : Nat → Sym) (identify : Usize → GTerm)
     (sealedRead : ∀ stage sealed extended dispatched instruction table demand, stage ≤ sealed →
@@ -873,7 +930,7 @@ theorem reference_termination_reaches_copy
   · rw [EpochTrace.roundFinal_eq]
     simpa using Nat.find_min finalExists prior
   · apply bounded_layers_reach_copy source order roots P q compiled sourceAt finalDepth final start building
-      queued initial runBuild runWatch live arena tables names identify
+      queued initial runs live arena tables names identify
     intro stage sealed extended dispatched instruction table since installed closed
     have watch := installed
     obtain ⟨reader, demand, _, atSource, _, atInstruction, _, _, readAfter⟩ := installed

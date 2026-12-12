@@ -257,6 +257,7 @@ structure RetainedRun {S Work Effect Error Queue : Type}
       (tables after)[target.val]? = (tables before)[target.val]?
   occupied : ∀ tick (target : Usize), closed (state tick) target = true →
     ∃ table, (tables (state tick))[target.val]? = some table
+  closedPersists : ∀ tick id, closed (state tick) id = true → closed (state (tick + 1)) id = true
   boundary : ∀ tick, tables (state (tick + 1)) = tables (state tick) ∨
     ∃ running work invalid result, tables running = tables (state tick) ∧ closed running = closed (state tick) ∧
       ServiceStep service running work invalid result (state (tick + 1))
@@ -295,6 +296,20 @@ theorem RetainedRun.frozen {S Work Effect Error Queue : Type}
         rw [run.retired sent owner remaining retired installed, kept]
       have present : ((tables retired)[target.val]?).isSome := by rw [stillStored]; rfl
       exact (run.checked retired owner checked _ checkedAt target present).trans stillStored
+
+/-- One physical sealed buffer stays available throughout later service. -/
+theorem RetainedRun.retained_through {S Work Effect Error Queue : Type}
+    {service : ServiceView S Work Effect Error} {construct : rwlog_agenda.delivery.DeliveryWork Work}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {state : Nat → S} {tables : S → List TableRead} {closed : S → Usize → Bool}
+    (run : RetainedRun service construct fifo state tables closed)
+    {first last : Nat} {id : Usize} {table : TableRead} (since : first ≤ last)
+    (sealed : closed (state first) id = true) (stored : (tables (state first))[id.val]? = some table) :
+    closed (state last) id = true ∧ (tables (state last))[id.val]? = some table := by
+  induction since with
+  | refl => exact ⟨sealed, stored⟩
+  | @step tick _ earlier =>
+    exact ⟨run.closedPersists tick id earlier.1, (run.frozen tick id earlier.1).trans earlier.2⟩
 
 /-- The saved relation uses the native retention trace, the stable arena,
 and the first sealing callback for each physical producer. -/

@@ -125,8 +125,10 @@ and routes even when two inputs subscribe to the same physical table.
 The finite producer proof derives its installed reader layout from those
 receipts. Local probes and root watches share the same native driver,
 which reads the selected table's closed bit and uses the existing notice
-admission kernel. The root watch proof uses that receipt while the root
-remains open.
+admission kernel. Root and local probe checks use the same indexed
+progress read for the closed bit and row count. The build and read
+callbacks carry one native watch receipt through phase writes and
+notification, identifying the selected demand and exact reader cursor.
 
 `RuntimeRelay.seal_active_spec` checks the native zero-work guard and
 queue append together. A newly sealed table with readers queues one
@@ -160,7 +162,10 @@ snapshots. The retained-table frame follows from the native publication
 guard and the dispatch readouts. A closed target rejects the leaf commit
 before writing its row, index leaf, counters, or agenda.
 The copy proof derives the watched table's saved relation from the sealed
-boundary and the controller's exact slot and arena readout.
+boundary and the controller's exact slot and arena readout. The native
+closure receipts align that read with the dispatch boundary for both
+owned retirement and unowned notification. During copy, each offered
+publication reads the same retained buffer through the ordinary FIFO.
 `TakeoverPrefix.native_component_declines` shows that the ordinary walk
 declines an open root when copying owns its publication. A queued copy
 accounts for producing work during Copy, and the final retirement checks

@@ -2084,7 +2084,7 @@ def registry.demand
   | some table => ok (some (registry.Resolved.Known table), tables, ids)
 
 /-- [rwlog_agenda::registry::demand_active]:
-    Source: 'agenda/src/registry.rs', lines 151:0-182:1
+    Source: 'agenda/src/registry.rs', lines 163:0-194:1
     Visibility: public -/
 def registry.demand_active
   {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
@@ -2115,7 +2115,7 @@ def registry.demand_active
       | some next => ok (some table, tables1, ids1, owed, pending1, next)
 
 /-- [rwlog_agenda::registry::subscribe]:
-    Source: 'agenda/src/registry.rs', lines 102:0-147:1
+    Source: 'agenda/src/registry.rs', lines 114:0-159:1
     Visibility: public -/
 def registry.subscribe
   {Key : Type _} {Table : Type _} {Index : Type _} {Work : Type _} {Queue :
@@ -2596,5 +2596,22 @@ def queue.pulse
   if b
   then ok (some (), state1)
   else ok (none, state1)
+
+/-- [rwlog_agenda::registry::source_progress]:
+    Source: 'agenda/src/registry.rs', lines 101:0-110:1
+    Visibility: public -/
+def registry.source_progress
+  {Table : Type _} (TableReadersInst : registry.TableReaders Table)
+  (tables : Slice Table) (source : Std.Usize) :
+  Result (core.result.Result (Bool × Std.Usize) delivery.DeliveryError)
+  := do
+  let i := Slice.len tables
+  if source >= i
+  then ok (core.result.Result.Err delivery.DeliveryError.Invalid)
+  else
+    let table ← Slice.index_usize tables source
+    let b ← TableReadersInst.closed table
+    let i1 ← TableReadersInst.retained table
+    ok (core.result.Result.Ok (b, i1))
 
 end rwlog_agenda

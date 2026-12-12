@@ -1,5 +1,6 @@
 import RwLogVerified.RuntimeAgenda
 import RwLogVerified.RuntimeRelay
+import RwLogVerified.RuntimeRegistry
 
 /-! The extracted root completion controller reads the shared table frontiers
 and calls the same scheduler, publication, and closure operations as evaluation. -/
@@ -21,11 +22,29 @@ structure Effects (S : Type) where
   publish : S → Usize → Usize → Usize → S → Prop
   sealRoot : S → Usize → S → Prop
 
+/-- Associate a watched slot with the Engine's closed and retained-row views. -/
+structure ProgressReadout {S : Type} (view : Effects S) where
+  Table : Type
+  Row : Type
+  ports : registry.TableReaders Table
+  tables : S → Slice Table
+  rowsOf : Table → List Row
+  closedOf : Table → Bool
+  port : RuntimeRegistry.ProgressPortAt ports rowsOf closedOf
+  closed : ∀ state (source : Usize) table, (tables state).val[source.val]? = some table →
+    view.closed state source = closedOf table
+  count : ∀ state (source : Usize) table, (tables state).val[source.val]? = some table →
+    (view.count state source).val = (rowsOf table).length
+
 /-- Effects on successful execution of graph, table, and agenda operations. -/
 structure Realizes {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) : Prop where
-  progress : ∀ state source, host.source_progress state source ⦃ out =>
-    OnSuccess out (· = (view.closed state source, view.count state source)) ⦄
+  progressCall : ∃ (readout : ProgressReadout view) (errorOf : delivery.DeliveryError → Error),
+    ∀ state source, host.source_progress state source = (do
+      let observed ← registry.source_progress readout.ports (readout.tables state) source
+      match observed with
+      | .Ok value => ok (.Ok value)
+      | .Err error => ok (.Err (errorOf error)))
   rows : ∀ state root, host.rows_pending state root ⦃ out =>
     out = view.rowWork state root ⦄
   extend : ∀ state, host.extend_layer state ⦃ out =>
@@ -40,6 +59,23 @@ structure Realizes {S Error : Type} (host : RootCompletion S Error)
     OnSuccess out.1 fun _ => view.publish state root source row out.2 ⦄
   sealRoot : ∀ state root, host.«seal» state root ⦃ out =>
     OnSuccess out.1 fun _ => view.sealRoot state root out.2 ⦄
+
+theorem Realizes.progress {S Error : Type} {host : RootCompletion S Error}
+    {view : Effects S} (laws : Realizes host view) (state : S) (source : Usize) :
+    host.source_progress state source ⦃ out =>
+      OnSuccess out (· = (view.closed state source, view.count state source)) ⦄ := by
+  obtain ⟨readout, errorOf, actual⟩ := laws.progressCall
+  rw [actual]
+  apply WP.spec_bind (RuntimeRegistry.source_progress_spec readout.ports readout.rowsOf
+    readout.closedOf readout.port (readout.tables state) source)
+  intro result received
+  cases result with
+  | Err => exact (WP.spec_ok _).mpr trivial
+  | Ok observed =>
+    obtain ⟨closed, count⟩ := observed
+    obtain ⟨table, stored, closedAt, counted⟩ := received
+    exact (WP.spec_ok _).mpr (Prod.ext (closedAt.trans (readout.closed state source table stored).symm)
+      (UScalar.eq_of_val_eq (counted.trans (readout.count state source table stored).symm)))
 
 private theorem branch_ok {Value Error : Type} (value : Value) :
     core.result.Result.Insts.CoreOpsTry.branch (.Ok (E := Error) value) =

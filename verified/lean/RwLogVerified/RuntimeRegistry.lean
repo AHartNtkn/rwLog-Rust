@@ -275,15 +275,37 @@ open RuntimeDeliveryInvariant (RegistrationServiceAt WakeWorkAt)
 open RwLog.Runtime.DeliveryInvariant (Task)
 open delivery (Consumer Reader)
 
-structure ReaderPortAt {Table Key Row : Type} (ports : registry.TableReaders Table)
-    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
-    (readersOf : Table → Vec (Reader Consumer)) : Prop where
+structure ProgressPortAt {Table Row : Type} (ports : registry.TableReaders Table)
+    (rowsOf : Table → List Row) (closedOf : Table → Bool) : Prop where
   retained : ∀ table, ports.retained table ⦃ count => count.val = (rowsOf table).length ⦄
   closed : ∀ table, ports.closed table ⦃ flag => flag = closedOf table ⦄
+
+structure ReaderPortAt {Table Key Row : Type} (ports : registry.TableReaders Table)
+    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → Vec (Reader Consumer)) : Prop extends ProgressPortAt ports rowsOf closedOf where
   readers : ∀ table, ports.readers_mut table ⦃ (readers, write) =>
     readers = readersOf table ∧ ∀ incoming,
       demandOf (write incoming) = demandOf table ∧ rowsOf (write incoming) = rowsOf table ∧
       closedOf (write incoming) = closedOf table ∧ readersOf (write incoming) = incoming ⦄
+
+/-- Root watches and local probes read both values from the selected entry. -/
+theorem source_progress_spec {Table Row : Type} (ports : registry.TableReaders Table)
+    (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (port : ProgressPortAt ports rowsOf closedOf) (tables : Slice Table) (source : Usize) :
+    registry.source_progress ports tables source ⦃ out =>
+      match out with
+      | .Err error => error = .Invalid ∧ tables.val[source.val]? = none
+      | .Ok (closed, count) => ∃ table, tables.val[source.val]? = some table ∧
+          closed = closedOf table ∧ count.val = (rowsOf table).length ⦄ := by
+  unfold registry.source_progress
+  dsimp only
+  split
+  · exact (WP.spec_ok _).mpr ⟨rfl, List.getElem?_eq_none_iff.mpr (by scalar_tac)⟩
+  · have inside : source.val < tables.val.length := by scalar_tac
+    step with Slice.index_usize_spec tables source inside as ⟨table, read⟩
+    step with port.closed table as ⟨flag, closed⟩
+    step with port.retained table as ⟨count, retained⟩
+    exact ⟨table, List.getElem?_eq_some_iff.mpr ⟨inside, read.symm⟩, closed, retained⟩
 
 /-- The receipt names the keyed producer and the newly appended cursor.
 Other subscriptions retain their exact readers and producer identity. -/

@@ -1,6 +1,7 @@
 import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeLayerService
 import RwLogVerified.RuntimeRootDrain
+import RwLogVerified.RuntimeControllerFrame
 
 /-! The guard reducer preserves the columns on every surviving row.
 Under the universal guard interpretation this gives the same source
@@ -382,10 +383,8 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
         RuntimeSnapshot.Owns identify (tables (controllerIn tick)) id.val (demandOf identify table))
     (sealedRun : RuntimeSnapshot.SealedRun (plan := live) (M := P.sorts.interp)
       service construct fifo state names identify arena tables view.closed)
-    (controllerFrame : ∀ tick (id : Usize) table, view.closed (controllerIn tick) id = true →
-      (tables (controllerIn tick))[id.val]? = some table →
-      view.closed (state tick) id = true ∧ (tables (state tick))[id.val]? = some table ∧
-        RwLogAnswers.PrefixAt (arena (state tick)) (arena (controllerIn tick)))
+    (controllerEntries : ∀ tick, RuntimeControllerFrame.Entry service arena tables view.closed root
+      (state tick) (controllerIn tick) (state (tick + 1)))
     (soundRead : ∀ tick id, view.closed (controllerIn tick) id = true →
       SnapshotSupported (plan := live) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
@@ -398,13 +397,16 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
     (ownedCopy : service.owner copy = some root)
     (sound : Supported live live.sorts.interp
       (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))))
+    (offerTables : ∀ tick, tables (running tick) = tables (state tick))
     (grows : ∀ tick σ, Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))
         ⟨live.root, []⟩ σ →
       Observes P.sorts.interp names identify (arena (state (tick + 1))) (tables (state (tick + 1))) ⟨live.root, []⟩ σ)
     (publicationRuns : ∀ copied producer limit retained, phase (state (copied + 1)) = .Copy producer 0#usize limit →
       view.closed (controllerIn copied) producer = true →
       (tables (controllerIn copied))[producer.val]? = some retained →
-      ∀ tick index row published, copied + 1 ≤ tick → retained.rows[index.val]? = some row →
+      ∀ tick index row published, copied + 1 ≤ tick →
+      (tables (running tick))[producer.val]? = some retained →
+      retained.rows[index.val]? = some row →
       view.publish (running tick) root producer index published →
       ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
         (∀ path stage, service.owner (ticket path stage) = some root) ∧
@@ -436,6 +438,7 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
   obtain ⟨retainedBuffer, retainedStored, retainedKeyed, count, retainedOwns⟩ :=
     readSealed (tested + 1) copied (controllerIn tested) (controllerOut tested) probe.without_calls producer
       retainedDemand (by omega) retainedRegistered exactRetained retainedClosed
+  have controllerFrame := RuntimeControllerFrame.controller_frame sealedRun.retained controllerEntries
   obtain ⟨upperWasClosed, upperAtBoundary, upperArena⟩ := controllerFrame tested upper upperBuffer upperClosed upperStored
   obtain ⟨retainedWasClosed, retainedAtBoundary, retainedArena⟩ :=
     controllerFrame copied producer retainedBuffer retainedClosed retainedStored
@@ -466,7 +469,12 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
       upperComplete empty (soundRead _ _ retainedClosed) retainedComplete σ requested).mpr holds
   obtain ⟨final, afterCopy, sealed, report⟩ := copied_root_seals_exact copyRun (drain _ _ _ copying queued)
     closing ownedCopy copying queued liveSource _ sound grows (arena (controllerIn copied)) names retainedBuffer.rows
-    captured exactSource (publicationRuns copied producer limit retainedBuffer copying retainedClosed retainedStored)
+    captured exactSource (by
+      intro tick index row published since selected sent
+      have stored := (sealedRun.retained.retained_through (last := tick) (by omega) retainedWasClosed retainedAtBoundary).2
+      rw [← offerTables tick] at stored
+      exact publicationRuns copied producer limit retainedBuffer copying retainedClosed retainedStored
+        tick index row published since stored selected sent)
   exact ⟨final, by omega, sealed, report⟩
 
 end RwLogVerified.RuntimeLayerSupport

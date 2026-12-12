@@ -746,13 +746,10 @@ impl TableClosure<EngineError> for Engine {
         else {
             return Ok(None);
         };
-        let source = self
-            .tables
-            .get(input.source)
-            .ok_or(EngineError::InvalidTask)?;
+        let (closed, retained) = registry::source_progress(&self.tables, input.source)?;
         Ok(Some(LocalProbe {
-            closed: source.producer.closed,
-            empty: source.rows.is_empty(),
+            closed,
+            empty: retained == 0,
             original: table.demand.instruction,
             retained: without_calls,
         }))
@@ -798,8 +795,7 @@ impl TableClosure<EngineError> for Engine {
 
 impl RootCompletion<EngineError> for Engine {
     fn source_progress(&self, source: usize) -> Result<(bool, usize), EngineError> {
-        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        Ok((table.producer.closed, table.rows.len()))
+        registry::source_progress(&self.tables, source).map_err(EngineError::from)
     }
 
     fn rows_pending(&self, root: usize) -> usize {

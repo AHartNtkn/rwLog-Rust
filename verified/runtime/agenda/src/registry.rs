@@ -97,6 +97,18 @@ pub trait TableReaders {
     fn readers_mut(&mut self) -> &mut Vec<Reader<Consumer>>;
 }
 
+/// Read both frontiers from the same physical producer slot.
+pub fn source_progress<Table: TableReaders>(
+    tables: &[Table],
+    source: usize,
+) -> Result<(bool, usize), DeliveryError> {
+    if source >= tables.len() {
+        return Err(DeliveryError::Invalid);
+    }
+    let table = &tables[source];
+    Ok((table.closed(), table.retained()))
+}
+
 /// Find or allocate the keyed producer and register the reader on that table.
 /// Both the first activation and any catch-up use the shared FIFO.
 pub fn subscribe<

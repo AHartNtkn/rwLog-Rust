@@ -60,8 +60,20 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeProducer.subscribe_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.subscribe_probe_spec
 
+/-- info: 'RwLogVerified.RuntimeRootCompletion.Realizes.progress' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootCompletion.Realizes.progress
+
+/-- info: 'RwLogVerified.RuntimeLayerService.WatchNoticeRun.WatchAt.installed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.WatchNoticeRun.WatchAt.installed
+
 /-- info: 'RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.WatchNoticeRun.first_seal_checks_root
+
+/-- info: 'RwLogVerified.RuntimeControllerFrame.controller_frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeControllerFrame.controller_frame
+
+/-- info: 'RwLogVerified.RuntimeControllerFrame.reads_frontier' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeControllerFrame.reads_frontier
 
 /-- info: 'RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.reference_termination_reaches_copy
@@ -657,6 +669,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeActivation.activation_at_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivation.activation_at_spec
 
+/-- info: 'RwLogVerified.RuntimeRegistry.source_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.source_progress_spec
+
 /-- info: 'RwLogVerified.RuntimeRegistry.subscribe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.subscribe_spec
 
@@ -884,6 +899,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.sealed_tables_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.sealed_tables_saved
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.RetainedRun.retained_through' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RetainedRun.retained_through
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.SealedRun.saved_at_read
