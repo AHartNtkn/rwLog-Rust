@@ -504,6 +504,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_payload_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_payload_is_serviced
 
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.payload_consumed_before_cursor' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.payload_consumed_before_cursor
+
+/-- info: 'RwLogVerified.RuntimePublication.forwarded_payload_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.forwarded_payload_at_drain
+
 /-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.retained_prefix_is_serviced
 

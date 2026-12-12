@@ -3,6 +3,8 @@ import RwLogAnswers.ScopeAssembly
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeFairDelivery
 import RwLogVerified.RuntimePublicationKey
+import RwLogVerified.RuntimeProducer
+import RwLogVerified.RuntimeRelay
 
 namespace RwLogVerified.RuntimePublication
 
@@ -393,5 +395,39 @@ theorem publication_retained_at_drain {Work : Type} {key : RowKey}
   rcases atEnd with retained | ⟨path, phase, left⟩
   · exact retained
   · exact (drained path phase left).elim
+
+/-- An ordinary Forward reader submits the same retained payload to the
+target's publication index. At a boundary with zero owned work, each such
+submission has already committed, including duplicate submissions. -/
+theorem forwarded_payload_at_drain {State Row Work : Type}
+    {effects : RuntimeRelay.Effects State Row} {state afterRead : State}
+    {source reader target : Usize} {delivered : delivery.Delivered delivery.Consumer Row}
+    {arrival : Option delivery.Arrival}
+    (relayed : RuntimeRelay.RelayedAt effects state source reader delivered arrival afterRead)
+    (forwarded : delivered.route = .Forward target) (openTarget : effects.closed state target = false)
+    {key : RowKey} {ticket : Usize → PublishPhase → Work}
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {event final : Nat} (beforeSeal : event < final)
+    (queued : ∀ submitted, effects.forward state target delivered.row submitted →
+      ∃ path phase, ticket path phase ∈ (waiting (event + 1)).map (·.work))
+    (fifo : ∀ tick, tick < final → ∀ head rest, (waiting tick).map (·.work) = head :: rest →
+      offered tick = some head ∧ SchedulerInvariant.FifoStep ((waiting tick).map (·.work)) head
+        ((waiting (tick + 1)).map (·.work)))
+    {decode : Row → Set Assignment} {observed : Nat → Set Assignment}
+    (publication : ∀ tick path phase, tick < final → offered tick = some (ticket path phase) →
+      PublicationServiceAt key ticket (fun tick => (waiting tick).map (·.work))
+        (decode delivered.row) observed tick path phase)
+    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
+    (owner : Work → Option Usize) (owns : ∀ path phase, owner (ticket path phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
+    decode delivered.row ⊆ observed final := by
+  obtain ⟨submitted, routed, _⟩ := relayed
+  rw [forwarded] at routed
+  simp only [RuntimeRelay.SubmittedAt, RuntimeRelay.target, openTarget, Bool.false_eq_true, ite_false] at routed
+  obtain ⟨path, phase, submittedAt⟩ := queued submitted routed.2
+  apply publication_retained_at_drain (show event + 1 ≤ final by omega) submittedAt fifo publication grows
+  intro cursor phase present
+  obtain ⟨job, member, actual⟩ := List.mem_map.mp present
+  exact (RuntimeProducer.zero_owed owner target (waiting final)).mp idle job member (actual ▸ owns cursor phase)
 
 end RwLogVerified.RuntimePublication

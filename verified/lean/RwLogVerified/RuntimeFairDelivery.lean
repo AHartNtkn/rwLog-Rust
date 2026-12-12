@@ -587,6 +587,83 @@ theorem NativeReaderRun.retained_payload_is_serviced
   have kept : delivered.route = initial.route := (Option.some.inj routeRead).symm.trans originalRoute
   exact ⟨event, delivered, after, consumes, indexEq, samePayload, kept, debt, native⟩
 
+/-- Every position below a reader's final cursor has a matching native
+consume since registration. The finite prefix suffices even when the
+query stops immediately after the final boundary. -/
+theorem payload_consumed_before_cursor
+    {start final slot : Nat} {initial current : Reader Route} {payload : Row}
+    (within : start ≤ final)
+    (registered : (readers start).val[index.val]? = some initial) (initialCursor : initial.next.val = 0)
+    (atEnd : (readers final).val[index.val]? = some current) (passed : slot < current.next.val)
+    (stored : (rows final).val[slot]? = some payload)
+    (consume : ∀ tick, start ≤ tick → tick < final → offered tick = some (some (source, .consume index.val)) →
+      ∃ debt delivered, PayloadAt (readers tick) (rows tick).slice index debt
+        (.Ok delivered, readers (tick + 1)))
+    (frame : ∀ tick, start ≤ tick → tick < final → offered tick ≠ some (some (source, .consume index.val)) →
+      ∀ old, (readers tick).val[index.val]? = some old →
+        ∃ next, (readers (tick + 1)).val[index.val]? = some next ∧ next.next = old.next ∧ next.route = old.route)
+    (retains : ∀ tick, start ≤ tick → tick ≤ final → (rows tick).val <+: (rows final).val) :
+    ∃ (event : Nat) (delivered : delivery.Delivered Route Row) (debt : Usize), start ≤ event ∧ event < final ∧
+      offered event = some (some (source, .consume index.val)) ∧ delivered.route = initial.route ∧
+      delivered.consumed.position.row.val = slot ∧ delivered.row = payload ∧
+      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1)) := by
+  let ReadBy (endAt pos : Nat) :=
+    ∃ (event : Nat) (delivered : delivery.Delivered Route Row) (debt : Usize), start ≤ event ∧ event < endAt ∧
+      offered event = some (some (source, .consume index.val)) ∧ delivered.route = initial.route ∧
+      delivered.consumed.position.row.val = pos ∧
+      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1))
+  have history (elapsed : Nat) : start + elapsed ≤ final →
+      ∃ seen, (readers (start + elapsed)).val[index.val]? = some seen ∧
+        seen.route = initial.route ∧ ∀ pos, pos < seen.next.val → ReadBy (start + elapsed) pos := by
+    induction elapsed with
+    | zero => exact fun _ => ⟨initial, registered, rfl, fun pos passed => (by omega)⟩
+    | succ elapsed ih =>
+      intro bounded
+      have beforeFinal : start + elapsed < final := by omega
+      have afterStart : start ≤ start + elapsed := by omega
+      obtain ⟨old, oldAt, originalRoute, covered⟩ := ih (by omega)
+      rw [Nat.add_succ]
+      by_cases reads : offered (start + elapsed) = some (some (source, .consume index.val))
+      · obtain ⟨debt, delivered, receipt⟩ := consume _ afterStart beforeFinal reads
+        obtain ⟨_, atRead, readAt, _, _, rowIndex, moved, _, written⟩ := receipt.1
+        have sameReader := Option.some.inj (readAt.symm.trans oldAt)
+        subst atRead
+        let after := { old with next := delivered.consumed.position.next, queued := delivered.consumed.position.more }
+        have afterAt : (readers (start + elapsed + 1)).val[index.val]? = some after := by
+          rw [written, List.getElem?_set_self (List.getElem?_eq_some_iff.mp oldAt).1]
+        refine ⟨after, afterAt, originalRoute, fun pos reached => ?_⟩
+        change pos < delivered.consumed.position.next.val at reached
+        by_cases wasRead : pos < old.next.val
+        · obtain ⟨tick, emitted, pay, since, earlier, offer, route, indexEq, consumed⟩ := covered pos wasRead
+          exact ⟨tick, emitted, pay, since, by omega, offer, route, indexEq, consumed⟩
+        · have samePosition : delivered.consumed.position.row.val = pos := by
+            rw [rowIndex]
+            omega
+          have routeRead := receipt.2.2.1
+          rw [oldAt] at routeRead
+          have sameRoute : old.route = delivered.route := Option.some.inj routeRead
+          exact ⟨start + elapsed, delivered, debt, afterStart, by omega, reads,
+            sameRoute.symm.trans originalRoute, samePosition, receipt⟩
+      · obtain ⟨after, afterAt, sameCursor, sameRoute⟩ := frame _ afterStart beforeFinal reads old oldAt
+        refine ⟨after, afterAt, sameRoute.trans originalRoute, fun pos reached => ?_⟩
+        rw [sameCursor] at reached
+        obtain ⟨tick, emitted, debt, since, earlier, offer, route, indexEq, consumed⟩ := covered pos reached
+        exact ⟨tick, emitted, debt, since, by omega, offer, route, indexEq, consumed⟩
+  have elapsed := history (final - start) (by omega)
+  rw [Nat.add_sub_of_le within] at elapsed
+  obtain ⟨seen, seenAt, _, readBy⟩ := elapsed
+  obtain rfl := Option.some.inj (seenAt.symm.trans atEnd)
+  obtain ⟨event, delivered, debt, since, earlier, offer, route, indexEq, receipt⟩ := readBy slot passed
+  have original : (rows event).val[slot]? = some delivered.row := by
+    have found := receipt.2.1
+    rw [indexEq] at found
+    exact found
+  obtain ⟨extra, extended⟩ := retains event since earlier.le
+  have exactRow : (rows final).val[slot]? = some delivered.row := by
+    rw [← extended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp original).1, original]
+  exact ⟨event, delivered, debt, since, earlier, offer, route, indexEq,
+    Option.some.inj (exactRow.symm.trans stored), receipt⟩
+
 /-- A whole prefix has a common service horizon, even if the producer
 publishes more rows during that interval. -/
 theorem NativeReaderRun.retained_prefix_is_serviced

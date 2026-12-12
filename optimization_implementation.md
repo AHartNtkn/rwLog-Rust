@@ -38,6 +38,10 @@ including the dependency reads and exact stack transition.
 from its fresh stamp to exhaustion of the stack. Under the host stability
 contracts, every checked table still open at that point has current input
 cursors and every one of its open inputs belongs to the checked set.
+`payload_consumed_before_cursor` identifies the native delivery of each
+row below a checked cursor, using only the trace up to that boundary.
+`forwarded_payload_at_drain` connects the installed Forward route to its
+retained answers once the receiving table has no owned work.
 `RuntimeComponent.sealed_walk_dispatch` follows its final visit into the
 same scheduler call that clears the request and invokes the physical seal.
 `ComponentSeal.root_exact` proves exactness for the starting demand under
