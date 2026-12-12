@@ -414,6 +414,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted
 
+/-- info: 'RwLogVerified.RuntimeJoinService.JoinRunBefore.admitted_pair_is_submitted_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRunBefore.admitted_pair_is_submitted_at_idle
+
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 

@@ -168,6 +168,9 @@ contract.
 FIFO offer for each admitted pair and the match ticket carrying both
 retained operands. The proof follows the original opposite-prefix
 cursor as the index grows.
+`JoinRunBefore.admitted_pair_is_submitted_at_idle` follows that cursor
+through the finite trace up to a destination with zero owned work.
+Every admitted pair reaches the matcher before that boundary.
 The retained operands feed the same native assembly job. Its FIFO
 proof establishes the completed draft from the successive column and
 constraint reads, and the register allocation proof delivers the full
