@@ -12,6 +12,7 @@ import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeCompletion
 import RwLogVerified.RuntimeComponent
 import RwLogVerified.RuntimeControllerFrame
+import RwLogVerified.RuntimeCopyPublication
 import RwLogVerified.RuntimeConstructorIndex
 import RwLogVerified.RuntimeConstructors
 import RwLogVerified.RuntimeDeliveryInvariant

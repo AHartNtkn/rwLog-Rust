@@ -288,6 +288,31 @@ structure ReaderPortAt {Table Key Row : Type} (ports : registry.TableReaders Tab
       demandOf (write incoming) = demandOf table ∧ rowsOf (write incoming) = rowsOf table ∧
       closedOf (write incoming) = closedOf table ∧ readersOf (write incoming) = incoming ⦄
 
+/-- The native payload read selects the row of one physical table. A
+missing table or row returns none. -/
+theorem retained_row_spec {Table Row : Type} (native : registry.TableRows Table Row)
+    (rowsOf : Table → List Row)
+    (read : ∀ table, native.rows table ⦃ rows => rows.val = rowsOf table ⦄)
+    (tables : Slice Table) (source index : Usize) :
+    registry.retained_row native tables source index ⦃ selected =>
+      selected = (tables.val[source.val]?).bind (fun table => (rowsOf table)[index.val]?) ⦄ := by
+  unfold registry.retained_row
+  dsimp only
+  split
+  · have missing : tables.val[source.val]? = none := List.getElem?_eq_none_iff.mpr (by scalar_tac)
+    simp [WP.spec_ok, missing]
+  · have present : source.val < tables.val.length := by scalar_tac
+    step with Slice.index_usize_spec tables source present as ⟨table, stored⟩
+    have selected := List.getElem?_eq_some_iff.mpr ⟨present, stored.symm⟩
+    step with read table as ⟨rows, physical⟩
+    split
+    · have missing : rows.val[index.val]? = none := List.getElem?_eq_none_iff.mpr (by scalar_tac)
+      simp [WP.spec_ok, selected, ← physical, missing]
+    · have inside : index.val < rows.val.length := by scalar_tac
+      step with Slice.index_usize_spec rows index inside as ⟨row, saved⟩
+      rw [selected, Option.bind_some, ← physical]
+      exact (List.getElem?_eq_some_iff.mpr ⟨inside, saved.symm⟩).symm
+
 /-- Root watches and local probes read both values from the selected entry. -/
 theorem source_progress_spec {Table Row : Type} (ports : registry.TableReaders Table)
     (rowsOf : Table → List Row) (closedOf : Table → Bool)

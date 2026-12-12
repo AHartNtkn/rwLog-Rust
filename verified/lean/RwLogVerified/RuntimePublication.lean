@@ -132,6 +132,32 @@ theorem commit_covers {Row : Type} (decode : Row → Assignment → Prop)
   subst outcome
   exact committed_denotation decode keyOf sameDenotation checked.2 σ
 
+/-- The guarded leaf publication has the same indexed row effect as its
+commit. A duplicate keeps an existing row with the complete held key. -/
+theorem publish_leaf_rows_spec {Row Work Queue : Type}
+    (construct : delivery.DeliveryWork Work)
+    (project : Work → RwLog.Runtime.DeliveryInvariant.GlobalJob)
+    (constructs : RuntimeDeliveryInvariant.WakeWorkAt construct project)
+    (fifo : queue.Fifo Queue (queue.Ticketed Work))
+    (view : Queue → List (queue.Ticketed Work)) (law : RuntimeQueue.FifoAt fifo view)
+    (closed : Bool) (leaves : Vec (Option Usize)) (path : Usize) (rows : Vec Row)
+    (readers : Usize) (row : Row) (debt : Outstanding) (target : Usize) (storage : Queue) (issued : U64)
+    (edges : Edge → Option Usize) (keyOf : Row → List publication.KeyCell)
+    (ordered : Ordered edges leaves.val.length) (root : 0 < leaves.val.length)
+    (indexed : RowsIndexed edges keyOf leaves.val rows.val)
+    (walk : Walk edges 0#usize (keyOf row) path) :
+    publication.publish_leaf construct fifo closed leaves path rows readers row debt target storage issued
+      ⦃ out => ∀ event, out.1 = .Ok event →
+        ∃ record : delivery.Committed, record.publication = event ∧
+          CommitRows keyOf rows.val out.2.2.1.val row (.Ok record) ⦄ := by
+  have inside : path.val < leaves.val.length := walk.in_bounds ordered (by simpa using root)
+  apply WP.spec_mono (RuntimeDeliveryInvariant.publish_leaf_service_spec construct project constructs
+    fifo view law closed leaves path rows readers row debt target storage issued inside)
+  intro out receipt event returned
+  obtain ⟨before, after, record, read, written, committed, same, _, _⟩ := receipt.2.2 event returned
+  exact ⟨record, same, (indexed_write edges keyOf leaves out.2.1 path rows out.2.2.1 readers row debt
+    ordered indexed walk (.Ok record) before after read written committed).2⟩
+
 /-- The projected row describes exactly the same extension as the graph's
 finite local environment. -/
 private theorem enter_of_agrees (outer inner : Assignment) (count : Nat)
@@ -298,6 +324,86 @@ theorem publish_row_operation {Route Row Work Queue : Type}
     refine ⟨trie, debtExact, readersHealthy, fun σ => ?_⟩
     rw [committed_denotation decode keyOf sameDenotation changed σ, retained, reduced]
 
+/-- Read and write effects of one native publication dispatch. -/
+structure PublicationEffects (State Row Error : Type) where
+  advance : State → Usize → Usize → PublishPhase → Row →
+    core.result.Result (Option (Usize × PublishPhase)) Error → State → Prop
+  resume : State → Usize → publication.RowPublication Row → core.result.Result Unit Error → State → Prop
+  commit : State → Usize → Usize → Row → core.result.Result delivery.Publication Error → State → Prop
+
+structure PublicationHostAt {State Row Error : Type}
+    (native : publication.PublicationHost State Row Error) (view : PublicationEffects State Row Error) : Prop where
+  advance : ∀ state target path phase row, native.advance_publication_key state target path phase row
+    ⦃ (result, after) => view.advance state target path phase row result after ⦄
+  resume : ∀ state target next, native.resume_publication state target next
+    ⦃ (result, after) => view.resume state target next result after ⦄
+  commit : ∀ state target path row, native.commit_publication_leaf state target path row
+    ⦃ (result, after) => view.commit state target path row result after ⦄
+
+def PublicationDispatchAt {State Row Error : Type} (view : PublicationEffects State Row Error)
+    (before : State) (target : Usize) (state : publication.RowPublication Row)
+    (result : core.result.Result publication.PublicationProgress Error) (after : State) : Prop :=
+  ∃ advanced stepped, view.advance before target state.path state.phase state.row advanced stepped ∧
+    match advanced with
+    | .Err error => result = .Err error ∧ after = stepped
+    | .Ok (some (path, next)) =>
+      ∃ resumed, view.resume stepped target {state with path, phase := next} resumed after ∧
+        result = match resumed with
+          | .Err error => .Err error
+          | .Ok _ => .Ok (.Indexed next)
+    | .Ok none =>
+      ∃ committed, view.commit stepped target state.path state.row committed after ∧
+        result = match committed with
+          | .Err error => .Err error
+          | .Ok .Duplicate => .Ok .Duplicate
+          | .Ok (.Appended index _) => .Ok (.Published index)
+
+/-- The extracted handler resumes the exact row and publication ID with
+only the path and phase updated. A completed key instead commits the
+held row at the same table and path. -/
+theorem service_publication_spec {State Row Error : Type} (native : publication.PublicationHost State Row Error)
+    (view : PublicationEffects State Row Error) (laws : PublicationHostAt native view)
+    (before : State) (target : Usize) (state : publication.RowPublication Row) :
+    publication.service_publication native before target state
+      ⦃ (result, after) => PublicationDispatchAt view before target state result after ⦄ := by
+  unfold publication.service_publication
+  step with laws.advance before target state.path state.phase state.row as ⟨advance, stepped, walked⟩
+  cases advance with
+  | Err error =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+      Std.bind_ok, bind_tc_ok, WP.spec_ok]
+    exact ⟨.Err error, stepped, walked, rfl, rfl⟩
+  | Ok progress =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
+    cases progress with
+    | some cursor =>
+      obtain ⟨path, phase⟩ := cursor
+      step with laws.resume stepped target {state with path, phase} as ⟨resumed, after, queued⟩
+      cases resumed with
+      | Err error =>
+        simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+          Std.bind_ok, bind_tc_ok, WP.spec_ok]
+        exact ⟨.Ok (some (path, phase)), stepped, walked, .Err error, queued, rfl⟩
+      | Ok done =>
+        simp only [Std.bind_ok, WP.spec_ok]
+        exact ⟨.Ok (some (path, phase)), stepped, walked, .Ok done, queued, rfl⟩
+    | none =>
+      step with laws.commit stepped target state.path state.row as ⟨committed, after, published⟩
+      cases committed with
+      | Err error =>
+        simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from,
+          Std.bind_ok, bind_tc_ok, WP.spec_ok]
+        exact ⟨.Ok none, stepped, walked, .Err error, published, rfl⟩
+      | Ok leaf =>
+        cases leaf with
+        | Duplicate =>
+          simp only [Std.bind_ok, WP.spec_ok]
+          exact ⟨.Ok none, stepped, walked, .Ok .Duplicate, published, rfl⟩
+        | Appended row readers =>
+          simp only [Std.bind_ok, WP.spec_ok]
+          exact ⟨.Ok none, stepped, walked, .Ok (.Appended row readers), published, rfl⟩
+
 def PublicationServiceAt {Work : Type} (key : RowKey)
     (ticket : Usize → PublishPhase → Work) (pending : Nat → List Work)
     (candidate : Set Assignment) (observed : Nat → Set Assignment)
@@ -307,6 +413,192 @@ def PublicationServiceAt {Work : Type} (key : RowKey)
     | .Cell _ next => ∃ child, ticket child next ∈ pending (tick + 1)
     | .Skip next => ticket path next ∈ pending (tick + 1)
     | .Finish => candidate ⊆ observed (tick + 1)
+
+/-- Interpret a successful handler dispatch as the existing FIFO
+publication receipt. The scheduler uses the exact resumed payload;
+the final leaf commit has the complete held key. -/
+theorem PublicationDispatchAt.service_at {State Row Error Index Work : Type}
+    {view : PublicationEffects State Row Error} {before after : State}
+    {target : Usize} {state : publication.RowPublication Row} {result : publication.PublicationProgress}
+    (dispatched : PublicationDispatchAt view before target state (.Ok result) after)
+    (key : RowKey) (visited : List publication.KeyCell)
+    (edges : Index → Edge → Option Usize) (keyOf : Row → List publication.KeyCell)
+    (rows : List Row) (leaves : State → Vec (Option Usize)) (index : State → Index)
+    (ticket : Usize → publication.RowPublication Row → Work) (pending : Nat → List Work)
+    (candidate : Set Assignment) (observed : Nat → Set Assignment) (tick : Nat)
+    (advanced : ∀ continuation stepped,
+      view.advance before target state.path state.phase state.row (.Ok continuation) stepped →
+      KeyAdvanceAt edges keyOf rows (leaves before) (index before) state.path key state.phase visited
+        (.Ok continuation, leaves stepped, index stepped))
+    (queued : ∀ stepped next, view.resume stepped target next (.Ok ()) after → ticket target next ∈ pending (tick + 1))
+    (covered : ∀ stepped published, Walk (edges (index stepped)) 0#usize (remaining key .Width) state.path →
+      view.commit stepped target state.path state.row (.Ok published) after → candidate ⊆ observed (tick + 1)) :
+    PublicationServiceAt key (fun path phase => ticket target {state with path, phase})
+      pending candidate observed tick state.path state.phase := by
+  obtain ⟨outcome, stepped, walked, routed⟩ := dispatched
+  cases outcome with
+  | Err error => cases routed.1
+  | Ok continuation =>
+    have cursor := advanced continuation stepped walked
+    cases continuation with
+    | none =>
+      obtain ⟨leaf, committed, returned⟩ := routed
+      cases leaf with
+      | Err error => cases returned
+      | Ok published =>
+        obtain ⟨_, _, _, _, rank, complete, _, _⟩ := cursor
+        have terminal : Receipt key state.phase .Finish := by
+          cases phase : state.phase <;>
+            simp [phase, Receipt, remaining, work, separators] at rank ⊢
+        exact ⟨.Finish, terminal, covered stepped published complete committed⟩
+    | some next =>
+      obtain ⟨path, phase⟩ := next
+      obtain ⟨result, resumed, returned⟩ := routed
+      cases result with
+      | Err error => cases returned
+      | Ok done =>
+        cases done
+        have waiting := queued stepped _ resumed
+        obtain ⟨_, _, _, _, consumed, _, _, _, read⟩ := cursor
+        cases consumed with
+        | none =>
+          obtain ⟨skipped, same, _, _⟩ := read
+          exact ⟨.Skip phase, skipped, same ▸ waiting⟩
+        | some cell => exact ⟨.Cell cell phase, read, path, waiting⟩
+
+/-- Projections of the publication handler and the scheduler's subsequent
+retirement and closure check. The key and commit receipts concern only
+the target table in the callback. -/
+structure PublicationReadout {State Job Reduce Key Effect Error Queue : Type}
+    (service : RuntimeProducer.ServiceView State
+      (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key) Effect Error)
+    (pending : State → List (queue.Ticketed (producer.Work Job
+      (publication.RowPublication rwlog_answers.Answer) Reduce Key)))
+    (construct : delivery.DeliveryWork (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key))
+    (fifo : queue.Fifo Queue (queue.Ticketed (producer.Work Job
+      (publication.RowPublication rwlog_answers.Answer) Reduce Key))) where
+  Index : Type
+  events : PublicationEffects State rwlog_answers.Answer Error
+  host : publication.PublicationHost State rwlog_answers.Answer Error
+  hostLaws : PublicationHostAt host events
+  operations : publication.EdgeIndex Index
+  edges : Index → Edge → Option Usize
+  edgeLaws : IndexAt operations edges
+  index : State → Usize → Index
+  leaves : State → Usize → Vec (Option Usize)
+  rows : State → Usize → Vec rwlog_answers.Answer
+  visited : State → Usize → publication.RowPublication rwlog_answers.Answer → List publication.KeyCell
+  project : producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key →
+    RwLog.Runtime.DeliveryInvariant.GlobalJob
+  constructLaws : RuntimeDeliveryInvariant.WakeWorkAt construct project
+  queueView : Queue → List (queue.Ticketed (producer.Work Job
+    (publication.RowPublication rwlog_answers.Answer) Reduce Key))
+  fifoLaw : RuntimeQueue.FifoAt fifo queueView
+  dispatch : ∀ before target held effect after,
+    service.dispatched before (.Publish target held) (.Ok effect) after →
+    ∃ result, publication.service_publication host before target held = .ok (.Ok result, after)
+  advance : ∀ before target held continuation stepped,
+    events.advance before target held.path held.phase held.row (.Ok continuation) stepped →
+    Ordered (edges (index before target)) (leaves before target).val.length ∧
+    RowsIndexed (edges (index before target)) nativeRowKey (leaves before target).val (rows before target).val ∧
+    Traversed ⟨held.row.width, held.row.columns.val, held.row.constraints.val⟩ held.phase (visited before target held) ∧
+    Walk (edges (index before target)) 0#usize (visited before target held) held.path ∧
+    publication.advance_key operations (leaves before target) (index before target) held.path
+      held.row.width held.row.columns.deref held.row.constraints.deref held.phase =
+      .ok (.Ok continuation, leaves stepped target, index stepped target)
+  resume : ∀ before target held after,
+    events.resume before target held (.Ok ()) after →
+    ∃ issued next owner afterOwner probe afterProbe,
+      RuntimeProducer.AdmissionAt (pending before) issued (.Publish target held) owner probe (.Ok ())
+        (pending after) afterProbe next afterOwner
+  commit : ∀ before target path row event after,
+    events.commit before target path row (.Ok event) after →
+    Ordered (edges (index before target)) (leaves before target).val.length ∧
+    0 < (leaves before target).val.length ∧
+    RowsIndexed (edges (index before target)) nativeRowKey (leaves before target).val (rows before target).val ∧
+    ∃ closed readers debt waiting issued nextLeaves nextDebt nextWaiting nextIssued,
+      publication.publish_leaf construct fifo closed (leaves before target) path (rows before target)
+        readers row debt target waiting issued =
+        .ok (.Ok event, nextLeaves, rows after target, nextDebt, nextWaiting, nextIssued)
+  retireQueue : ∀ before target remaining after, service.installed before target remaining after →
+    pending after = pending before
+  closeQueue : RuntimeRelay.ClosureQueueAt service.closure pending
+  retireRows : ∀ before target remaining after, service.installed before target remaining after →
+    (rows after target).val = (rows before target).val
+  closeRows : ∀ before target after, service.checked before target (.Ok ()) after →
+    (rows before target).val <+: (rows after target).val
+
+/-- A successful native service yields the next queued cursor or a row
+whose structural key covers the submitted candidate at the tick boundary. -/
+theorem PublicationReadout.serviced {State Job Reduce Key Effect Error Queue : Type}
+    {service : RuntimeProducer.ServiceView State
+      (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key) Effect Error}
+    {pending : State → List (queue.Ticketed (producer.Work Job
+      (publication.RowPublication rwlog_answers.Answer) Reduce Key))}
+    {construct : delivery.DeliveryWork (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key)}
+    {fifo : queue.Fifo Queue (queue.Ticketed (producer.Work Job
+      (publication.RowPublication rwlog_answers.Answer) Reduce Key))}
+    (readout : PublicationReadout service pending construct fifo)
+    {before : State} {state : Nat → State} {tick : Nat}
+    {target : Usize} {held : publication.RowPublication rwlog_answers.Answer}
+    {invalid : Error} {effect : Effect}
+    (owns : service.owner (.Publish target held) = some target)
+    (ran : RuntimeProducer.ServiceStep service before (.Publish target held) invalid (.Ok effect) (state (tick + 1)))
+    (decode : rwlog_answers.Answer → Assignment → Prop) (candidate : Set Assignment) (observed : Nat → Set Assignment)
+    (valid : candidate ⊆ decode held.row)
+    (sameKey : ∀ first second, nativeRowKey first = nativeRowKey second →
+      ∀ σ, decode first σ ↔ decode second σ)
+    (retained : ∀ σ, ObservesRows decode (readout.rows (state (tick + 1)) target).val σ → observed (tick + 1) σ) :
+    PublicationServiceAt ⟨held.row.width, held.row.columns.val, held.row.constraints.val⟩
+      (fun path phase => producer.Work.Publish target {held with path, phase})
+      (fun time => (pending (state time)).map (·.work)) candidate observed tick held.path held.phase := by
+  generalize resultEq : (core.result.Result.Ok effect : core.result.Result Effect Error) = result at ran
+  cases ran with
+  | dispatchFailed | missingOwner | underflow => cases resultEq
+  | unowned without _ => rw [owns] at without; cases without
+  | @retired event dispatched owner _ remaining retired checked after owned sent _ _ installed _ closed =>
+    have same := Option.some.inj (owned.symm.trans owns)
+    subst owner
+    cases checked with
+    | Err => simp [RuntimeProducer.afterCheck] at resultEq
+    | Ok done =>
+      cases done
+      obtain ⟨result, called⟩ := readout.dispatch _ _ _ _ _ sent
+      have handled := service_publication_spec readout.host readout.events readout.hostLaws before target held
+      rw [called, WP.spec_ok] at handled
+      refine handled.service_at _ (readout.visited before target held) readout.edges nativeRowKey (readout.rows before target).val
+        (fun atState => readout.leaves atState target) (fun atState => readout.index atState target)
+        (producer.Work.Publish (Job := Job) (Reduce := Reduce) (Key := Key))
+        _ _ _ tick ?_ ?_ ?_
+      · intro continuation stepped walked
+        obtain ⟨ordered, indexed, traversed, path, ranKey⟩ := readout.advance _ _ _ _ _ walked
+        have advanced := advance_key_spec readout.operations readout.edges readout.edgeLaws
+          (readout.leaves before target) (readout.index before target) held.path held.row.width
+          held.row.columns.deref held.row.constraints.deref held.phase nativeRowKey
+          (readout.rows before target).val ordered indexed (by simpa [Vec.deref] using traversed) path
+        rw [ranKey, WP.spec_ok] at advanced
+        simpa [Vec.deref] using advanced
+      · intro stepped next resumed
+        obtain ⟨issued, _, _, _, _, _, admitted⟩ := readout.resume _ _ _ _ resumed
+        have queued : (⟨issued, producer.Work.Publish target next⟩ : queue.Ticketed _) ∈ pending dispatched := by
+          rw [admitted.2.1]
+          simp
+        have framed := RuntimeRelay.closure_queue_prefix readout.closeQueue closed
+        have carried := framed.subset ((readout.retireQueue _ _ _ _ installed).symm ▸ queued)
+        exact List.mem_map.mpr ⟨_, carried, rfl⟩
+      · intro stepped published path committed σ accepted
+        obtain ⟨ordered, root, indexed, sealed, readers, debt, waiting, issued, _, _, _, _, ranLeaf⟩ :=
+          readout.commit _ _ _ _ _ _ committed
+        have covered := publish_leaf_rows_spec construct readout.project readout.constructLaws fifo
+          readout.queueView readout.fifoLaw sealed (readout.leaves stepped target) held.path (readout.rows stepped target)
+          readers held.row debt target waiting issued (readout.edges (readout.index stepped target))
+          nativeRowKey ordered root indexed path
+        rw [ranLeaf, WP.spec_ok] at covered
+        obtain ⟨record, _, changed⟩ := covered published rfl
+        have covers := (committed_denotation decode nativeRowKey sameKey changed σ).mpr (.inr (valid accepted))
+        obtain ⟨row, member, holds⟩ := covers
+        have framed := readout.closeRows _ _ _ closed
+        exact retained σ ⟨row, framed.subset ((readout.retireRows _ _ _ _ installed).symm ▸ member), holds⟩
 
 /-- The live publication ticket carries a fixed candidate and a mutable
 trie cursor. Each nonterminal dispatch queues that candidate again. -/

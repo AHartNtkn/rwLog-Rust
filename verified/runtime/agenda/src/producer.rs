@@ -3,6 +3,7 @@
 use crate::candidates::JoinWork;
 use crate::completion::{check_table, note_row_work, ComponentProbe, TableClosure};
 use crate::delivery::{Consumer, DeliveryError, DeliveryWork};
+use crate::publication::{PublishPhase, RowPublication};
 use crate::queue::{schedule, Fifo, Ticketed};
 use crate::registry::{self, ActivateWork, DemandMap, Registration, TableEntry, TableReaders};
 use crate::Outstanding;
@@ -146,6 +147,43 @@ pub fn admit<Work, Queue: Fifo<Ticketed<Work>>>(
             note_row_work(active, owner.mark);
         }
     }
+    Ok(())
+}
+
+/// Start publication at the first key cell. Charge the publication only
+/// after its first ticket has entered the shared agenda.
+pub fn start_publication<Job, Row, Reduce, Key, Queue>(
+    node: usize,
+    row: Row,
+    owner: Option<&mut Producer>,
+    outstanding: &mut Outstanding,
+    storage: &mut Queue,
+    probe: &mut Option<ComponentProbe>,
+    ticket: &mut u64,
+) -> Result<(), ProducerError>
+where
+    Queue: Fifo<Ticketed<Work<Job, RowPublication<Row>, Reduce, Key>>>,
+{
+    let Some(count) = outstanding.publications.checked_add(1) else {
+        return Err(ProducerError::Capacity);
+    };
+    let Some(owner) = owner else {
+        return Err(ProducerError::Invalid);
+    };
+    let state = RowPublication {
+        id: *ticket,
+        row,
+        path: 0,
+        phase: PublishPhase::Width,
+    };
+    admit(
+        storage,
+        probe,
+        ticket,
+        Work::Publish { node, state },
+        Some(owner),
+    )?;
+    outstanding.publications = count;
     Ok(())
 }
 

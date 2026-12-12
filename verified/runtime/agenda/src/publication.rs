@@ -20,6 +20,63 @@ pub enum PublishPhase {
     Finish,
 }
 
+/// The same row and initial ticket identify a publication across resumes.
+pub struct RowPublication<Row> {
+    pub id: u64,
+    pub row: Row,
+    pub path: usize,
+    pub phase: PublishPhase,
+}
+
+pub enum PublicationProgress {
+    Indexed { next_phase: PublishPhase },
+    Duplicate,
+    Published { row: usize },
+}
+
+pub trait PublicationHost<Row, Error> {
+    fn advance_publication_key(
+        &mut self,
+        target: usize,
+        path: usize,
+        phase: PublishPhase,
+        row: &Row,
+    ) -> Result<Option<(usize, PublishPhase)>, Error>;
+    fn resume_publication(
+        &mut self,
+        target: usize,
+        state: RowPublication<Row>,
+    ) -> Result<(), Error>;
+    fn commit_publication_leaf(
+        &mut self,
+        target: usize,
+        path: usize,
+        row: Row,
+    ) -> Result<Publication, Error>;
+}
+
+/// Service one key step or commit the completed path on the same table.
+pub fn service_publication<Host: PublicationHost<Row, Error>, Row, Error>(
+    host: &mut Host,
+    target: usize,
+    mut state: RowPublication<Row>,
+) -> Result<PublicationProgress, Error> {
+    if let Some((path, next_phase)) =
+        host.advance_publication_key(target, state.path, state.phase, &state.row)?
+    {
+        state.path = path;
+        state.phase = next_phase;
+        host.resume_publication(target, state)?;
+        return Ok(PublicationProgress::Indexed { next_phase });
+    }
+    Ok(
+        match host.commit_publication_leaf(target, state.path, state.row)? {
+            Publication::Duplicate => PublicationProgress::Duplicate,
+            Publication::Appended { row, .. } => PublicationProgress::Published { row },
+        },
+    )
+}
+
 pub enum KeyStep {
     Cell(KeyCell, PublishPhase),
     Skip(PublishPhase),

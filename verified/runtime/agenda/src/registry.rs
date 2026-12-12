@@ -97,6 +97,26 @@ pub trait TableReaders {
     fn readers_mut(&mut self) -> &mut Vec<Reader<Consumer>>;
 }
 
+pub trait TableRows<Row> {
+    fn rows(&self) -> &[Row];
+}
+
+/// Read a retained payload by its physical table and row addresses.
+pub fn retained_row<Row, Table: TableRows<Row>>(
+    tables: &[Table],
+    source: usize,
+    index: usize,
+) -> Option<&Row> {
+    if source >= tables.len() {
+        return None;
+    }
+    let rows = tables[source].rows();
+    if index >= rows.len() {
+        return None;
+    }
+    Some(&rows[index])
+}
+
 /// Read both frontiers from the same physical producer slot.
 pub fn source_progress<Table: TableReaders>(
     tables: &[Table],

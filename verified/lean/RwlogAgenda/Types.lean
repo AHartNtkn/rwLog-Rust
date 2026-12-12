@@ -453,7 +453,7 @@ structure delivery.Committed where
   publication : delivery.Publication
 
 /-- [rwlog_agenda::producer::Work]
-    Source: 'agenda/src/producer.rs', lines 11:0-56:1
+    Source: 'agenda/src/producer.rs', lines 12:0-57:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.Work (Job : Type _) (Publish : Type _) (Reduce : Type _)
@@ -495,7 +495,7 @@ structure registry.ActivateWork (Self : Type _) where
   activate : Std.Usize → Result Self
 
 /-- [rwlog_agenda::producer::Producer]
-    Source: 'agenda/src/producer.rs', lines 106:0-110:1
+    Source: 'agenda/src/producer.rs', lines 107:0-111:1
     Visibility: public -/
 structure producer.Producer where
   closed : Bool
@@ -503,12 +503,31 @@ structure producer.Producer where
   mark : Std.U64
 
 /-- [rwlog_agenda::producer::ProducerError]
-    Source: 'agenda/src/producer.rs', lines 113:0-116:1
+    Source: 'agenda/src/producer.rs', lines 114:0-117:1
     Visibility: public -/
 @[discriminant isize]
 inductive producer.ProducerError where
 | Invalid : producer.ProducerError
 | Capacity : producer.ProducerError
+
+/-- [rwlog_agenda::publication::PublishPhase]
+    Source: 'agenda/src/publication.rs', lines 16:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.PublishPhase where
+| Width : publication.PublishPhase
+| Column : Std.Usize → publication.PublishPhase
+| Constraint : Std.Usize → publication.PublishPhase
+| Finish : publication.PublishPhase
+
+/-- [rwlog_agenda::publication::RowPublication]
+    Source: 'agenda/src/publication.rs', lines 24:0-29:1
+    Visibility: public -/
+structure publication.RowPublication (Row : Type _) where
+  id : Std.U64
+  row : Row
+  path : Std.Usize
+  phase : publication.PublishPhase
 
 /-- [rwlog_agenda::registry::Resolved]
     Source: 'agenda/src/registry.rs', lines 35:0-38:1
@@ -553,7 +572,7 @@ structure registry.Registration where
   retained : Std.Usize
 
 /-- Trait declaration: [rwlog_agenda::producer::Service]
-    Source: 'agenda/src/producer.rs', lines 219:0-238:1
+    Source: 'agenda/src/producer.rs', lines 257:0-276:1
     Visibility: public -/
 structure producer.Service (Self : Type _) (Job : Type _) (Publish : Type _)
   (Reduce : Type _) (Key : Type _) (Effect : Type _) (Error : Type _) where
@@ -590,18 +609,30 @@ inductive publication.KeyCell where
 | Column : Std.Usize → Std.Usize → publication.KeyCell
 | Constraint : Std.Usize → publication.KeyCell
 
-/-- [rwlog_agenda::publication::PublishPhase]
-    Source: 'agenda/src/publication.rs', lines 16:0-21:1
+/-- [rwlog_agenda::publication::PublicationProgress]
+    Source: 'agenda/src/publication.rs', lines 31:0-35:1
     Visibility: public -/
 @[discriminant isize]
-inductive publication.PublishPhase where
-| Width : publication.PublishPhase
-| Column : Std.Usize → publication.PublishPhase
-| Constraint : Std.Usize → publication.PublishPhase
-| Finish : publication.PublishPhase
+inductive publication.PublicationProgress where
+| Indexed : publication.PublishPhase → publication.PublicationProgress
+| Duplicate : publication.PublicationProgress
+| Published : Std.Usize → publication.PublicationProgress
+
+/-- Trait declaration: [rwlog_agenda::publication::PublicationHost]
+    Source: 'agenda/src/publication.rs', lines 37:0-56:1
+    Visibility: public -/
+structure publication.PublicationHost (Self : Type _) (Row : Type _) (Error :
+  Type _) where
+  advance_publication_key : Self → Std.Usize → Std.Usize →
+    publication.PublishPhase → Row → Result ((core.result.Result (Option
+    (Std.Usize × publication.PublishPhase)) Error) × Self)
+  resume_publication : Self → Std.Usize → publication.RowPublication Row
+    → Result ((core.result.Result Unit Error) × Self)
+  commit_publication_leaf : Self → Std.Usize → Std.Usize → Row → Result
+    ((core.result.Result delivery.Publication Error) × Self)
 
 /-- [rwlog_agenda::publication::KeyStep]
-    Source: 'agenda/src/publication.rs', lines 23:0-27:1
+    Source: 'agenda/src/publication.rs', lines 80:0-84:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.KeyStep where
@@ -613,7 +644,7 @@ inductive publication.KeyStep where
 | Finish : publication.KeyStep
 
 /-- Trait declaration: [rwlog_agenda::publication::EdgeIndex]
-    Source: 'agenda/src/publication.rs', lines 31:0-34:1
+    Source: 'agenda/src/publication.rs', lines 88:0-91:1
     Visibility: public -/
 structure publication.EdgeIndex (Self : Type _) where
   find : Self → (Std.Usize × publication.KeyCell) → Result (Option
@@ -639,5 +670,11 @@ structure queue.Pump (Self : Type _) (Work : Type _) (Effect : Type _) (Error :
   offer : Self → Result ((queue.Offer Work) × Self)
   run : Self → Work → Result ((core.result.Result Effect Error) × Self)
   fail : Self → Error → Result (Effect × Self)
+
+/-- Trait declaration: [rwlog_agenda::registry::TableRows]
+    Source: 'agenda/src/registry.rs', lines 100:0-102:1
+    Visibility: public -/
+structure registry.TableRows (Self : Type _) (Row : Type _) where
+  rows : Self → Result (Slice Row)
 
 end rwlog_agenda

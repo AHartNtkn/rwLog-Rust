@@ -164,8 +164,9 @@ before writing its row, index leaf, counters, or agenda.
 The copy proof derives the watched table's saved relation from the sealed
 boundary and the controller's exact slot and arena readout. The native
 closure receipts align that read with the dispatch boundary for both
-owned retirement and unowned notification. During copy, each offered
-publication reads the same retained buffer through the ordinary FIFO.
+owned retirement and unowned notification. Each copy dispatch looks up
+its row by index in that sealed buffer. The shared publication admission
+charges the root and appends a ticket carrying the exact row.
 `TakeoverPrefix.native_component_declines` shows that the ordinary walk
 declines an open root when copying owns its publication. A queued copy
 accounts for producing work during Copy, and the final retirement checks
@@ -201,12 +202,12 @@ the retained copy starts. `accepted_copy_seals_exact` follows those exact
 registrations through root publication and seal. Guard filtering preserves
 surviving observations when the guard interpretation is enlarged.
 
-The extracted publication cursor decreases its remaining key work on
-each requeue and preserves existing trie paths. A queued publication
-therefore reaches its leaf under continued FIFO service. For a finite
-execution, the publication receipt shows that a drained producer retains
-the meaning of each submitted candidate. That result applies to the
-root's copied members even when its final report leaves other work queued.
+The extracted publication handler preserves the row and its initial
+ticket ID while advancing the trie cursor. At the leaf, a successful
+commit retains the candidate or finds an existing row with the same key.
+`accepted_copy_seals_exact` derives those steps from the publication
+dispatch and its callback readouts. The proof uses the native retirement
+and closure receipts, so the final report can leave unrelated work queued.
 
 `RuntimeCompletion.check_table_spec` verifies the native closure check
 from the first read of the table through the root observation, local

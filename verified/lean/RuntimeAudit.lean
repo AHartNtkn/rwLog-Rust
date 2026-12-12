@@ -54,6 +54,21 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.accepted_copy_seals_exact
 
+/-- info: 'RwLogVerified.RuntimeCopyPublication.CopyReadout.queued_when_serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCopyPublication.CopyReadout.queued_when_serviced
+
+/-- info: 'RwLogVerified.RuntimeProducer.start_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.start_publication_spec
+
+/-- info: 'RwLogVerified.RuntimeRegistry.retained_row_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRegistry.retained_row_spec
+
+/-- info: 'RwLogVerified.RuntimePublication.service_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.service_publication_spec
+
+/-- info: 'RwLogVerified.RuntimePublication.PublicationReadout.serviced' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationReadout.serviced
+
 /-- info: 'RwLogVerified.RuntimeProducer.notify_closed_source_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.notify_closed_source_spec
 

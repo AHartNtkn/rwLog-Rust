@@ -18,10 +18,13 @@ use rwlog_agenda::delivery::{
     Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
-use rwlog_agenda::publication::{PublishPhase, RowIndex};
+use rwlog_agenda::publication::{
+    service_publication, PublicationHost, PublicationProgress, PublishPhase, RowIndex,
+    RowPublication,
+};
 use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
 pub use rwlog_agenda::registry::Registration;
-use rwlog_agenda::registry::{self, demand_active, TableEntry, TableReaders};
+use rwlog_agenda::registry::{self, demand_active, TableEntry, TableReaders, TableRows};
 use rwlog_agenda::{JoinStep, Lifecycle, Outstanding};
 use rwlog_answers::{
     service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
@@ -242,6 +245,12 @@ impl TableReaders for Table {
     }
 }
 
+impl TableRows<Arc<Answer>> for Table {
+    fn rows(&self) -> &[Arc<Answer>] {
+        &self.rows
+    }
+}
+
 impl TableEntry<Demand> for Table {
     fn reserve_one(tables: &mut Vec<Self>) -> bool {
         tables.try_reserve(1).is_ok()
@@ -269,13 +278,7 @@ impl TableEntry<Demand> for Table {
     }
 }
 
-struct Publication {
-    #[cfg(test)]
-    id: u64,
-    row: Arc<Answer>,
-    path: usize,
-    phase: PublishPhase,
-}
+type Publication = RowPublication<Arc<Answer>>;
 
 struct Reduction {
     #[cfg(test)]
@@ -901,7 +904,7 @@ impl Engine {
     }
 
     pub fn answer(&self, id: RowId) -> Option<&Arc<Answer>> {
-        self.rows(id.node).get(id.index)
+        registry::retained_row(&self.tables, id.node, id.index)
     }
 
     #[cfg(test)]
@@ -1132,23 +1135,17 @@ impl Engine {
     }
 
     fn start_publication(&mut self, node: usize, row: Arc<Answer>) -> Result<(), EngineError> {
-        let outstanding = self
-            .outstanding
-            .publications
-            .checked_add(1)
-            .ok_or(EngineError::Capacity)?;
-        self.push(Work::Publish {
+        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        producer::start_publication(
             node,
-            state: Publication {
-                #[cfg(test)]
-                id: self.next_ticket,
-                row,
-                path: 0,
-                phase: PublishPhase::Width,
-            },
-        })?;
-        self.outstanding.publications = outstanding;
-        Ok(())
+            row,
+            owner,
+            &mut self.outstanding,
+            &mut self.pending,
+            &mut self.closure_probe,
+            &mut self.next_ticket,
+        )
+        .map_err(producer_error)
     }
 
     fn start_reduction(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
@@ -1226,6 +1223,58 @@ impl Engine {
     }
 }
 
+impl PublicationHost<Arc<Answer>, EngineError> for Engine {
+    fn advance_publication_key(
+        &mut self,
+        target: usize,
+        path: usize,
+        phase: PublishPhase,
+        row: &Arc<Answer>,
+    ) -> Result<Option<(usize, PublishPhase)>, EngineError> {
+        let table = self
+            .tables
+            .get_mut(target)
+            .ok_or(EngineError::InvalidTask)?;
+        table
+            .index
+            .advance_key(path, row.width, &row.columns, &row.constraints, phase)
+            .map_err(EngineError::from)
+    }
+
+    fn resume_publication(&mut self, target: usize, state: Publication) -> Result<(), EngineError> {
+        self.push(Work::Publish {
+            node: target,
+            state,
+        })
+    }
+
+    fn commit_publication_leaf(
+        &mut self,
+        target: usize,
+        path: usize,
+        row: Arc<Answer>,
+    ) -> Result<Published, EngineError> {
+        let table = self
+            .tables
+            .get_mut(target)
+            .ok_or(EngineError::InvalidTask)?;
+        table
+            .index
+            .publish(
+                table.producer.closed,
+                path,
+                &mut table.rows,
+                table.readers.len(),
+                row,
+                &mut self.outstanding,
+                target,
+                &mut self.pending,
+                &mut self.next_ticket,
+            )
+            .map_err(EngineError::from)
+    }
+}
+
 impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, EngineError>
     for Engine
 {
@@ -1292,37 +1341,14 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         }
     }
 
-    /// Walk one structural key cell or commit a completed key. Cells compare
-    /// by value even when their hashes collide.
-    fn publish(&mut self, node: usize, mut work: Publication) -> Result<StepEffect, EngineError> {
-        let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
-        if let Some((path, next_phase)) = table.index.advance_key(
-            work.path,
-            work.row.width,
-            &work.row.columns,
-            &work.row.constraints,
-            work.phase,
-        )? {
-            work.path = path;
-            work.phase = next_phase;
-            self.push(Work::Publish { node, state: work })?;
-            return Ok(StepEffect::Indexed { next_phase });
-        }
-        let publication = table.index.publish(
-            table.producer.closed,
-            work.path,
-            &mut table.rows,
-            table.readers.len(),
-            work.row,
-            &mut self.outstanding,
-            node,
-            &mut self.pending,
-            &mut self.next_ticket,
-        )?;
-        let Published::Appended { row, .. } = publication else {
-            return Ok(StepEffect::Duplicate);
-        };
-        Ok(StepEffect::Published(RowId { node, index: row }))
+    fn publish(&mut self, node: usize, work: Publication) -> Result<StepEffect, EngineError> {
+        Ok(match service_publication(self, node, work)? {
+            PublicationProgress::Indexed { next_phase } => StepEffect::Indexed { next_phase },
+            PublicationProgress::Duplicate => StepEffect::Duplicate,
+            PublicationProgress::Published { row } => {
+                StepEffect::Published(RowId { node, index: row })
+            }
+        })
     }
 
     fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {

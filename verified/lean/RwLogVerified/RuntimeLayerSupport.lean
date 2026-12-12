@@ -2,6 +2,7 @@ import RwLogVerified.RuntimeLayerFinite
 import RwLogVerified.RuntimeLayerService
 import RwLogVerified.RuntimeRootDrain
 import RwLogVerified.RuntimeControllerFrame
+import RwLogVerified.RuntimeCopyPublication
 
 /-! The guard reducer preserves the columns on every surviving row.
 Under the universal guard interpretation this gives the same source
@@ -20,6 +21,7 @@ open RuntimeSnapshot (TableRead demandOf Observes)
 open RuntimeRowArena (meaning)
 open RuntimeRowArena (Captured decode)
 open RuntimePublication (ProductionAt ObservesRows)
+open RuntimeCopyPublication (PublishWork CopyReadout CopyQueueFrames CopyHandlerAt publication_work)
 
 theorem row_top_iff_columns (arena : Slice Node) (names : Nat → Sym)
     (row : NativeAnswer) (σ : Assignment) :
@@ -258,17 +260,19 @@ theorem copy_observed_at_drain {State Work : Type} {view : RuntimeRootCompletion
 
 /-- Submitting the whole captured prefix and settling its publications
 supplies the exact retained root observation used by the status check. -/
-theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects State}
-    {state : Nat → State} {start drained : Nat} {root source limit : Usize}
+theorem copied_layer_saved {State Work : Type} {view : RuntimeRootCompletion.Effects State}
+    {state running : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
+    {offered : Nat → Option Work} {copy : Work} {start drained : Nat} {root source limit : Usize}
     {plan : DecodedPlan} {P : Program} {query : Rel}
     (compiled : plan.SourceAt P query) (observed : Demand → Assignment → Prop)
     (arena : Slice Node) (names : Nat → Sym) (retained : List NativeAnswer)
     (captured : retained.length = limit.val)
     (exactSource : ∀ σ, (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ →
       RuntimePublication.ObservesRows (meaning P.sorts.interp arena names) retained σ)
-    (submitted : RuntimeLayerService.PrefixSubmitted view state root source 0#usize limit start drained)
-    (settled : ∀ tick published index row, start ≤ tick → tick < drained →
-      view.publish (state tick) root source index published → retained[index.val]? = some row →
+    (submitted : RuntimeLayerService.PrefixServiced view state running phase offered copy
+      root source 0#usize limit start drained)
+    (settled : ∀ tick index row, start ≤ tick → tick < drained → offered tick = some copy →
+      phase (state tick) = .Copy source index limit → retained[index.val]? = some row →
       ∀ σ, meaning P.sorts.interp arena names row σ → observed ⟨plan.root, []⟩ σ) :
     Saved (plan := plan) (M := plan.sorts.interp) ⟨plan.root, []⟩ (fun _ => observed) := by
   refine ⟨0, fun depth σ needed => ?_⟩
@@ -289,60 +293,81 @@ theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects 
     exact bound.trans capacity
   let index := Usize.ofNatCore offset fits
   have located : index.val = offset := Usize.ofNatCore_val_eq _
-  obtain ⟨tick, since, beforeDrain, published, wrote⟩ :=
+  obtain ⟨tick, since, beforeDrain, served, atCopy, _⟩ :=
     submitted index (by scalar_tac) (by simpa only [located, ← captured] using bound)
-  exact settled tick published index row since beforeDrain wrote (located.symm ▸ read) σ valid
+  exact settled tick index row since beforeDrain served atCopy (located.symm ▸ read) σ valid
 
 /-- From the first copy ticket, the retained layer's exact rows are
 submitted, published, and observed at the root's native seal. -/
-theorem copied_root_seals_exact {State Work Effect Error Rank : Type} [Preorder Rank] [WellFoundedLT Rank]
-    {view : RuntimeRootCompletion.Effects State} {service : RuntimeProducer.ServiceView State Work Effect Error}
+theorem copied_root_seals_exact {State Job Reduce Key Effect Error Rank Queue : Type}
+    [Preorder Rank] [WellFoundedLT Rank]
+    {view : RuntimeRootCompletion.Effects State}
+    {service : RuntimeProducer.ServiceView State (PublishWork Job Reduce Key) Effect Error}
+    {construct : rwlog_agenda.delivery.DeliveryWork (PublishWork Job Reduce Key)}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
     {state running : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
-    {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
-    {offered : Nat → Option (rwlog_agenda.queue.Ticketed Work)}
-    {rank : Work → Rank} {copy : Work} {start : Nat} {root source limit : Usize}
+    {agenda : State → List (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {offered : Nat → Option (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {rank : PublishWork Job Reduce Key → Rank} {first start : Nat} {root source limit : Usize}
     (copyRun : RuntimeLayerService.CopyRun view state running phase root
-      (fun tick => (pending tick).map (·.work)) (fun tick => (offered tick).map (·.work)) copy)
-    (run : RuntimeRootDrain.DrainService view service state running phase root pending offered rank start)
+      (fun tick => (agenda (state tick)).map (·.work)) (fun tick => (offered tick).map (·.work)) (.CopyCompletion root))
+    (run : RuntimeRootDrain.DrainService view service state running phase root
+      (fun tick => agenda (state tick)) offered rank start)
     (closing : RuntimeRootDrain.DrainClosure view service phase root)
-    (ownedCopy : service.owner copy = some root) (copying : phase (state start) = .Copy source 0#usize limit)
-    (queued : copy ∈ (pending start).map (·.work))
+    (owner : ∀ work, service.owner work = RuntimeProducer.workOwner work)
+    (copying : phase (state start) = .Copy source 0#usize limit)
+    (queued : rwlog_agenda.producer.Work.CopyCompletion root ∈ (agenda (state start)).map (·.work))
     {plan : DecodedPlan} {P : Program} {query : Rel} (compiled : plan.SourceAt P query)
     (observed : Observed) (sound : Supported plan plan.sorts.interp observed)
     (grows : ∀ tick σ, observed tick ⟨plan.root, []⟩ σ → observed (tick + 1) ⟨plan.root, []⟩ σ)
-    (arena : Slice Node) (names : Nat → Sym) (retained : List NativeAnswer)
-    (captured : retained.length = limit.val)
+    {tables : State → List TableRead} {writePhase : State → rwlog_agenda.completion.RootPhase → State → Prop}
+    (retainedRun : RuntimeSnapshot.RetainedRun service construct fifo state tables view.closed)
+    (copyReadout : CopyReadout (Queue := Queue) view tables agenda)
+    (copyQueue : CopyQueueFrames view service agenda writePhase)
+    (copyHandler : CopyHandlerAt view service phase writePhase)
+    (offerTables : ∀ tick, tables (running tick) = tables (state tick))
+    (offerPhase : ∀ tick, phase (running tick) = phase (state tick))
+    (arena : Slice Node) (names : Nat → Sym) (retained : TableRead)
+    (retainedSince : first ≤ start) (retainedClosed : view.closed (state first) source = true)
+    (retainedAt : (tables (state first))[source.val]? = some retained)
+    (captured : retained.rows.length = limit.val)
     (exactSource : ∀ σ, (compileGraph query).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ →
-      ObservesRows (meaning P.sorts.interp arena names) retained σ)
-    (publicationRuns : ∀ tick index row published, start ≤ tick → retained[index.val]? = some row →
-      view.publish (running tick) root source index published →
-      ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
-        (∀ path stage, service.owner (ticket path stage) = some root) ∧
-        ticket 0#usize .Width ∈ (pending (tick + 1)).map (·.work) ∧
-        ∀ time path stage, (offered time).map (·.work) = some (ticket path stage) →
-          RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
-            ticket (fun time => (pending time).map (·.work))
-            {σ | meaning P.sorts.interp arena names row σ} (fun time => {σ | observed time ⟨plan.root, []⟩ σ})
-            time path stage) :
+      ObservesRows (meaning P.sorts.interp arena names) retained.rows σ)
+    (publicationService : ∀ copied (index : Usize) row, start ≤ copied → retained.rows[index.val]? = some row →
+      ∀ tick path stage, copied < tick →
+        let work := publication_work (Job := Job) (Reduce := Reduce) (Key := Key) root (copyReadout.issued (running copied)) row
+        (offered tick).map (·.work) = some (work path stage) →
+        RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
+          work (fun time => (agenda (state time)).map (·.work))
+          {σ | meaning P.sorts.interp arena names row σ} (fun time => {σ | observed time ⟨plan.root, []⟩ σ})
+          tick path stage) :
     ∃ final, start < final ∧ view.closed (state final) root = true ∧ rootReport plan observed final = P.pairs query := by
+  have ownedCopy : service.owner (.CopyCompletion root) = some root := (owner _).trans rfl
   obtain ⟨drained, tick, _, _, started, finished, _, _, _, _, _, _, _, _, sealed, idle, beforeSeal, submitted⟩ :=
     RuntimeRootDrain.copy_drains_to_seal copyRun run closing ownedCopy copying queued
   let final := tick + 1
-  have noOwned : ∀ job ∈ pending final, service.owner job.work ≠ some root := by
-    apply (RuntimeProducer.zero_owed service.owner root (pending final)).mp
+  have noOwned : ∀ job ∈ agenda (state final), service.owner job.work ≠ some root := by
+    apply (RuntimeProducer.zero_owed service.owner root (agenda (state final))).mp
     rw [← run.accounted final (by omega), idle]
     rfl
-  have complete := copied_layer_saved compiled (observed final) arena names retained captured exactSource submitted (by
-    intro when published index row since beforeDrain copied stored σ valid
-    obtain ⟨ticket, owned, queued, receipts⟩ := publicationRuns when index row published since stored copied
-    have retain := RuntimePublication.publication_retained_at_drain (final := final)
-      (by omega) queued (fun atTime prior => run.work_fifo atTime (beforeSeal atTime prior))
-      (fun atTime path stage _ _ => receipts atTime path stage)
+  have complete := copied_layer_saved compiled (observed final) arena names retained.rows captured exactSource submitted (by
+    intro when index row since beforeDrain served atCopy stored σ valid
+    obtain ⟨job, offeredAt, actual⟩ := Option.map_eq_some_iff.mp served
+    obtain ⟨invalid, event, serviced⟩ := run.dispatched when job since offeredAt
+    rw [actual] at serviced
+    have inside := (List.getElem?_eq_some_iff.mp stored).1
+    rw [captured] at inside
+    obtain ⟨_, _, _, initial, owned⟩ := copyReadout.queued_when_serviced retainedRun copyQueue copyHandler
+      (retainedSince.trans since) retainedClosed retainedAt stored (offerTables when) ownedCopy serviced
+      ((offerPhase when).trans atCopy) inside
+    have covered := RuntimePublication.publication_retained_at_drain (final := final)
+      (by omega) initial (fun atTime prior => run.work_fifo atTime (beforeSeal atTime prior))
+      (fun atTime path stage later _ => publicationService when index row since stored atTime path stage (by omega))
       (fun atTime _ _ holds => grows atTime _ holds) (by
         intro path stage pendingAt
         obtain ⟨job, present, work⟩ := List.mem_map.mp pendingAt
-        exact noOwned job present (work.symm ▸ owned path stage))
-    exact retain valid)
+        exact noOwned job present ((owner job.work).trans (work.symm ▸ owned path stage)))
+    exact covered valid)
   refine ⟨final, by omega, sealed, ?_⟩
   exact RuntimeCompletion.saved_report_exact compiled (observed final) (fun _ => sound final) complete
 
@@ -352,23 +377,24 @@ open RuntimeLayerService (InstalledWatch)
 /-- An accepted native layer supplies the exact retained buffer which
 its copy tickets publish. The two reads use the recorded table IDs from
 the same layer, at the upper test and retained copy handoffs. -/
-theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Queue : Type}
+theorem accepted_copy_seals_exact {State Job Reduce Key Registration Effect Error Rank Queue : Type}
     [Preorder Rank] [WellFoundedLT Rank]
     {view : RuntimeRootCompletion.Effects State} {readout : RegistrationReadout State Registration}
-    {service : RuntimeProducer.ServiceView State Work Effect Error}
-    {construct : rwlog_agenda.delivery.DeliveryWork Work}
-    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed Work)}
+    {service : RuntimeProducer.ServiceView State (PublishWork Job Reduce Key) Effect Error}
+    {construct : rwlog_agenda.delivery.DeliveryWork (PublishWork Job Reduce Key)}
+    {fifo : rwlog_agenda.queue.Fifo Queue (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
     {state running controllerIn controllerOut : Nat → State} {phase : State → rwlog_agenda.completion.RootPhase}
     {tape : State → List GraphOpenCalls.Instruction}
-    {pending : Nat → List (rwlog_agenda.queue.Ticketed Work)}
-    {offered : Nat → Option (rwlog_agenda.queue.Ticketed Work)} {rank : Work → Rank}
-    {copy : Work} {start finalDepth : Nat} {root rootInstruction : Usize}
+    {agenda : State → List (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {offered : Nat → Option (rwlog_agenda.queue.Ticketed (PublishWork Job Reduce Key))}
+    {rank : PublishWork Job Reduce Key → Rank} {start finalDepth : Nat} {root rootInstruction : Usize}
+    {writePhase : State → rwlog_agenda.completion.RootPhase → State → Prop}
     (source : alloc.vec.Vec GraphOpenCalls.Instruction) (roots : GraphSpanDriver.Roots)
     (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
     (compiled : (GraphProgramDriver.decodePlan source rootInstruction roots term P.sorts).SourceAt P q)
     (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
     (accepted : RuntimeLayerService.CopyStartsBy view readout state controllerIn controllerOut phase tape
-      root rootInstruction source.val order term raw (fun tick => (pending tick).map (·.work)) copy start finalDepth)
+      root rootInstruction source.val order term raw (fun tick => (agenda (state tick)).map (·.work)) (.CopyCompletion root) start finalDepth)
     (live : DecodedPlan) (liveSource : live.SourceAt P q)
     (reads : ∀ tick producer limit, phase (state tick) = .Copy producer 0#usize limit →
       GraphLowering.DecodesTape live term (tape (state tick)))
@@ -389,34 +415,26 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
       SnapshotSupported (plan := live) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena (controllerIn tick)) (tables (controllerIn tick))))
     (copyRun : RuntimeLayerService.CopyRun view state running phase root
-      (fun tick => (pending tick).map (·.work)) (fun tick => (offered tick).map (·.work)) copy)
+      (fun tick => (agenda (state tick)).map (·.work)) (fun tick => (offered tick).map (·.work)) (.CopyCompletion root))
     (drain : ∀ first producer limit, phase (state first) = .Copy producer 0#usize limit →
-      copy ∈ (pending first).map (·.work) →
-      RuntimeRootDrain.DrainService view service state running phase root pending offered rank first)
+      rwlog_agenda.producer.Work.CopyCompletion root ∈ (agenda (state first)).map (·.work) →
+      RuntimeRootDrain.DrainService view service state running phase root
+        (fun tick => agenda (state tick)) offered rank first)
     (closing : RuntimeRootDrain.DrainClosure view service phase root)
-    (ownedCopy : service.owner copy = some root)
+    (owner : ∀ work, service.owner work = RuntimeProducer.workOwner work)
+    (copyReadout : CopyReadout (Queue := Queue) view tables agenda)
+    (copyQueue : CopyQueueFrames view service agenda writePhase)
+    (copyHandler : CopyHandlerAt view service phase writePhase)
+    (publicationReadout : RuntimePublication.PublicationReadout service agenda construct fifo)
+    (rootRows : ∀ tick, ∃ table, (tables (state tick))[root.val]? = some table ∧
+      demandOf identify table = ⟨live.root, []⟩ ∧ table.rows = (publicationReadout.rows (state tick) root).val)
     (sound : Supported live live.sorts.interp
       (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))))
     (offerTables : ∀ tick, tables (running tick) = tables (state tick))
+    (offerPhase : ∀ tick, phase (running tick) = phase (state tick))
     (grows : ∀ tick σ, Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick))
         ⟨live.root, []⟩ σ →
-      Observes P.sorts.interp names identify (arena (state (tick + 1))) (tables (state (tick + 1))) ⟨live.root, []⟩ σ)
-    (publicationRuns : ∀ copied producer limit retained, phase (state (copied + 1)) = .Copy producer 0#usize limit →
-      view.closed (controllerIn copied) producer = true →
-      (tables (controllerIn copied))[producer.val]? = some retained →
-      ∀ tick index row published, copied + 1 ≤ tick →
-      (tables (running tick))[producer.val]? = some retained →
-      retained.rows[index.val]? = some row →
-      view.publish (running tick) root producer index published →
-      ∃ ticket : Usize → rwlog_agenda.publication.PublishPhase → Work,
-        (∀ path stage, service.owner (ticket path stage) = some root) ∧
-        ticket 0#usize .Width ∈ (pending (tick + 1)).map (·.work) ∧
-        ∀ time path stage, (offered time).map (·.work) = some (ticket path stage) →
-          RuntimePublication.PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
-            ticket (fun time => (pending time).map (·.work))
-            {σ | meaning P.sorts.interp (arena (controllerIn copied)) names row σ}
-            (fun time => {σ | Observes P.sorts.interp names identify (arena (state time)) (tables (state time))
-              ⟨live.root, []⟩ σ}) time path stage) :
+      Observes P.sorts.interp names identify (arena (state (tick + 1))) (tables (state (tick + 1))) ⟨live.root, []⟩ σ) :
     ∃ final, start < final ∧ view.closed (state final) root = true ∧
       rootReport live (fun tick => Observes P.sorts.interp names identify (arena (state tick)) (tables (state tick)))
         final = P.pairs q := by
@@ -458,23 +476,43 @@ theorem accepted_copy_seals_exact {State Work Registration Effect Error Rank Que
   have captured : retainedBuffer.rows.length = limit.val :=
     count.symm.trans (congrArg UScalar.val retainedCount)
   have exactSource σ (holds : (compileGraph q).holds P.sorts.interp (P.meaningAt P.sorts.interp) σ) :
-      ObservesRows (meaning P.sorts.interp (arena (controllerIn copied)) names) retainedBuffer.rows σ := by
+      ObservesRows (meaning P.sorts.interp (arena (state copied)) names) retainedBuffer.rows σ := by
     have together : (demandOf identify upperBuffer).key = (demandOf identify retainedBuffer).key := by
       simp [demandOf, upperKey, retainedKey]
     have requested : DemandSemantics.Holds (demandOf identify retainedBuffer).key σ := by
       simp [demandOf, retainedKey, DemandSemantics.Holds, RuntimeDemand.decodeBindings,
         RuntimeDemand.cells, rwlog_graph.demand.GroundKey.EMPTY]
-    exact (retained_buffer_exact source rootInstruction roots term raw P q compiled order sourceAt depth
+    obtain ⟨row, stored, valid⟩ := (retained_buffer_exact source rootInstruction roots term raw P q compiled order sourceAt depth
       (reads _ _ _ copying) upperAt retainedAt upperStored retainedStored upperOwns retainedOwns together
       upperComplete empty (soundRead _ _ retainedClosed) retainedComplete σ requested).mpr holds
-  obtain ⟨final, afterCopy, sealed, report⟩ := copied_root_seals_exact copyRun (drain _ _ _ copying queued)
-    closing ownedCopy copying queued liveSource _ sound grows (arena (controllerIn copied)) names retainedBuffer.rows
-    captured exactSource (by
-      intro tick index row published since selected sent
-      have stored := (sealedRun.retained.retained_through (last := tick) (by omega) retainedWasClosed retainedAtBoundary).2
-      rw [← offerTables tick] at stored
-      exact publicationRuns copied producer limit retainedBuffer copying retainedClosed retainedStored
-        tick index row published since stored selected sent)
+    have saved := sealedRun.captured copied producer retainedBuffer retainedAtBoundary retainedWasClosed row stored
+    exact ⟨row, stored, (RuntimeSnapshot.meaning_stable retainedArena saved σ).mpr valid⟩
+  have arenaPrefix (later : Nat) (since : copied ≤ later) :
+      RwLogAnswers.PrefixAt (arena (state copied)) (arena (state later)) := by
+    induction since with
+    | refl => exact RwLogAnswers.PrefixAt.refl _
+    | step _ prior => exact prior.trans (sealedRun.arenaAppends _)
+  let layerDrain := drain _ _ _ copying queued
+  obtain ⟨final, afterCopy, sealed, report⟩ := copied_root_seals_exact copyRun layerDrain
+    closing owner copying queued liveSource _ sound grows sealedRun.retained copyReadout copyQueue copyHandler
+    offerTables offerPhase (arena (state copied)) names retainedBuffer (by omega) retainedWasClosed
+    retainedAtBoundary captured exactSource (by
+      intro submitted index row since stored tick path stage later work served
+      obtain ⟨job, offeredAt, same⟩ := Option.map_eq_some_iff.mp served
+      obtain ⟨invalid, event, serviced⟩ := layerDrain.dispatched tick job (by omega) offeredAt
+      rw [same] at serviced
+      let held : rwlog_agenda.publication.RowPublication NativeAnswer :=
+        ⟨copyReadout.issued (running submitted), row, path, stage⟩
+      have owns : service.owner (.Publish root held) = some root := (owner _).trans rfl
+      have saved := sealedRun.captured copied producer retainedBuffer retainedAtBoundary retainedWasClosed
+        row (List.mem_of_getElem? stored)
+      let latest := arena (state (tick + 1))
+      have valid : meaning P.sorts.interp (arena (state copied)) names row ⊆ meaning P.sorts.interp latest names row :=
+        fun {_} accepted => (RuntimeSnapshot.meaning_stable (arenaPrefix _ (by omega)) saved _).mp accepted
+      obtain ⟨table, selected, rootDemand, storedRows⟩ := rootRows (tick + 1)
+      exact publicationReadout.serviced (held := held) owns serviced (meaning P.sorts.interp latest names) _ _ valid
+        (fun _ _ => RuntimePublication.native_key_denotation P.sorts.interp (fun width => decode latest names width.val))
+        (fun σ seen => ⟨root.val, table, selected, rootDemand, storedRows.symm ▸ seen⟩))
   exact ⟨final, by omega, sealed, report⟩
 
 end RwLogVerified.RuntimeLayerSupport

@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std rwlog_agenda
 open RwLog.Runtime.SchedulerInvariant
 open completion (RootPhase)
 open RuntimeRootCompletion (Effects ObservedAt)
-open RuntimeLayerService (CopyRun PrefixSubmitted)
+open RuntimeLayerService (CopyRun PrefixServiced)
 open RuntimeProducer (ServiceView ServiceStep Owed)
 open RuntimeCompletion (ClosureStep)
 
@@ -124,8 +124,9 @@ theorem copy_drains_to_seal {State Work Effect Error Rank : Type} [Preorder Rank
       view.sealRoot retired root (state (tick + 1)) ∧ view.closed (state (tick + 1)) root = true ∧
       view.rowWork (state (tick + 1)) root = 0#usize ∧
       (∀ earlier, earlier < tick + 1 → view.closed (state earlier) root = false) ∧
-      PrefixSubmitted view running root source first limit start (tick + 1) := by
-  obtain ⟨drained, afterStart, drainPhase, lastCopy, copied⟩ := copyRun.submits_prefix copying queued
+      PrefixServiced view state running phase (fun tick => (offered tick).map (·.work))
+        copy root source first limit start (tick + 1) := by
+  obtain ⟨drained, afterStart, drainPhase, lastCopy, copied⟩ := copyRun.services_prefix copying queued
   have stays (tick : Nat) (later : drained ≤ tick) : phase (state tick) = .Drain := by
     induction tick, later using Nat.le_induction with
     | base => exact drainPhase
