@@ -246,6 +246,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeComponent.sealed_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.sealed_component_spec
 
+/-- info: 'RwLogVerified.RuntimeCompletion.advance_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.advance_component_spec
+
+/-- info: 'RwLogVerified.RuntimeComponent.sealed_walk_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.sealed_walk_dispatch
+
 /-- info: 'RwLogVerified.RuntimeComponent.ComponentSeal.root_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.ComponentSeal.root_exact
 

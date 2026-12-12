@@ -5,10 +5,10 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
-    begin_component, build_root, check_table, component_dependencies, copy_root, input_progress,
-    observe_root, query_lifecycle, quiet_inputs, service_component, ComponentError, ComponentGraph,
-    ComponentProbe, Input, InputProgress, LocalProbe, ProbeResult, ReaderFrontier, ReaderFrontiers,
-    RootCompletion, RootPhase, TableClosure,
+    advance_component, begin_component, build_root, check_table, component_dependencies, copy_root,
+    input_progress, observe_root, query_lifecycle, quiet_inputs, ComponentError, ComponentGraph,
+    ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe, ReaderFrontier,
+    ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
     close_notice, consume_payload, register_active, relay, seal_active, service_wake, Arrival,
@@ -529,6 +529,16 @@ impl ComponentGraph for Engine {
     }
 }
 
+impl ComponentRequests for Engine {
+    fn retain_component(&mut self, probe: ComponentProbe) {
+        self.closure_probe = Some(probe);
+    }
+
+    fn release_component(&mut self, root: usize) {
+        self.tables[root].closure_requested = false;
+    }
+}
+
 impl ActivationSink<Registration, EngineError> for Engine {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
         let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
@@ -998,7 +1008,7 @@ impl Engine {
     }
 
     fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
-        let mut probe = match self.closure_probe.take() {
+        let probe = match self.closure_probe.take() {
             Some(probe) => probe,
             None => {
                 let node = self
@@ -1014,18 +1024,7 @@ impl Engine {
                 begin_component(self, node, self.first_ticket)?
             }
         };
-        match service_component(self, &mut probe)? {
-            ProbeResult::Pending => self.closure_probe = Some(probe),
-            ProbeResult::Retry(root) => {
-                self.tables[root].closure_requested = false;
-                self.try_close(root)?;
-            }
-            ProbeResult::Busy(root) => self.tables[root].closure_requested = false,
-            ProbeResult::Sealed(root) => {
-                self.tables[root].closure_requested = false;
-                self.seal_table(root)?;
-            }
-        }
+        advance_component(self, probe)?;
         self.finish_closure_step()
     }
 

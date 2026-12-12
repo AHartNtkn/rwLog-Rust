@@ -437,3 +437,32 @@ pub fn service_component<Graph: ComponentGraph>(
         Ok(ProbeResult::Pending)
     }
 }
+
+pub trait ComponentRequests {
+    fn retain_component(&mut self, probe: ComponentProbe);
+    fn release_component(&mut self, root: usize);
+}
+
+/// Service one visit and apply its result to the starting table.
+pub fn advance_component<Host, Error>(
+    host: &mut Host,
+    mut probe: ComponentProbe,
+) -> Result<(), Error>
+where
+    Host: ComponentGraph + TableClosure<Error> + ComponentRequests,
+    Error: From<ComponentError>,
+{
+    match service_component(host, &mut probe)? {
+        ProbeResult::Pending => host.retain_component(probe),
+        ProbeResult::Retry(root) => {
+            host.release_component(root);
+            check_table(host, root)?;
+        }
+        ProbeResult::Busy(root) => host.release_component(root),
+        ProbeResult::Sealed(root) => {
+            host.release_component(root);
+            host.seal(root)?;
+        }
+    }
+    Ok(())
+}

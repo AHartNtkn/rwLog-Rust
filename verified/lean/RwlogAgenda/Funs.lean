@@ -962,6 +962,60 @@ def completion.service_component
       | core.result.Result.Err error =>
         ok (core.result.Result.Err error, graph, { probe with next := v })
 
+/-- [rwlog_agenda::completion::advance_component]:
+    Source: 'agenda/src/completion.rs', lines 447:0-468:1
+    Visibility: public -/
+def completion.advance_component
+  {Host : Type _} {Error : Type _} (ComponentGraphInst :
+  completion.ComponentGraph Host) (TableClosureInst : completion.TableClosure
+  Host Error) (ComponentRequestsInst : completion.ComponentRequests Host)
+  (coreconvertFromErrorComponentErrorInst : core.convert.From Error
+  completion.ComponentError) (host : Host) (probe : completion.ComponentProbe)
+  :
+  Result ((core.result.Result Unit Error) × Host)
+  := do
+  let (r, host1, probe1) ←
+    completion.service_component ComponentGraphInst host probe
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | completion.ProbeResult.Pending =>
+      let host2 ← ComponentRequestsInst.retain_component host1 probe1
+      ok (core.result.Result.Ok (), host2)
+    | completion.ProbeResult.Retry root =>
+      let host2 ← ComponentRequestsInst.release_component host1 root
+      let (r1, host3) ← completion.check_table TableClosureInst host2 root
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (), host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        ok (r2, host3)
+    | completion.ProbeResult.Busy root =>
+      let host2 ← ComponentRequestsInst.release_component host1 root
+      ok (core.result.Result.Ok (), host2)
+    | completion.ProbeResult.Sealed root =>
+      let host2 ← ComponentRequestsInst.release_component host1 root
+      let (r1, host3) ← TableClosureInst.«seal» host2 root
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (), host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame Error) residual
+        ok (r2, host3)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit coreconvertFromErrorComponentErrorInst residual
+    ok (r1, host1)
+
 /-- [rwlog_agenda::queue::schedule]:
     Source: 'agenda/src/queue.rs', lines 28:0-41:1
     Visibility: public -/

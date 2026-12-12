@@ -122,7 +122,7 @@ for kernel in "${kernels[@]}"; do
       completion::quiet_inputs completion::component_dependencies \
       completion::check_table \
       completion::build_root completion::observe_root completion::copy_root completion::RootPhase::owns_publication \
-      completion::begin_component completion::service_component completion::note_row_work \
+      completion::begin_component completion::advance_component completion::note_row_work \
       consume_cursor join_prefix resume_prefix dispatch_ticket classify \
       advance::advance publication::next_cell publication::descend publication::advance_key publication::publish_leaf \
       registry::demand_active producer::admit producer::retire producer::service \

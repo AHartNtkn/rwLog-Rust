@@ -252,6 +252,13 @@ inductive completion.ProbeResult where
 | Busy : Std.Usize → completion.ProbeResult
 | Sealed : Std.Usize → completion.ProbeResult
 
+/-- Trait declaration: [rwlog_agenda::completion::ComponentRequests]
+    Source: 'agenda/src/completion.rs', lines 441:0-444:1
+    Visibility: public -/
+structure completion.ComponentRequests (Self : Type _) where
+  retain_component : Self → completion.ComponentProbe → Result Self
+  release_component : Self → Std.Usize → Result Self
+
 /-- [rwlog_agenda::delivery::DeliveryError]
     Source: 'agenda/src/delivery.rs', lines 7:0-10:1
     Visibility: public -/

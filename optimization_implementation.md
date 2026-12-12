@@ -38,6 +38,8 @@ including the dependency reads and exact stack transition.
 from its fresh stamp to exhaustion of the stack. Under the host stability
 contracts, every checked table still open at that point has current input
 cursors and every one of its open inputs belongs to the checked set.
+`RuntimeComponent.sealed_walk_dispatch` follows its final visit into the
+same scheduler call that clears the request and invokes the physical seal.
 `ComponentSeal.root_exact` proves exactness for the starting demand under
 source support, operator progress within the checked set, and exact retained
 answers at previously sealed inputs. The engine-to-contract refinement for

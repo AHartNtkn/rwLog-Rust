@@ -361,6 +361,80 @@ theorem check_table_spec {S Error : Type} {host : completion.TableClosure S Erro
                     exact ⟨afterValid, .localCheck readPrior.symm rootObserved
                       (.component idle readProbe.symm readInputs.symm unready requested)⟩
 
+structure ComponentRequestView (State : Type) where
+  retained : State → completion.ComponentProbe → State → Prop
+  released : State → Usize → State → Prop
+
+structure ComponentRequestLaws {State : Type} (native : completion.ComponentRequests State)
+    (view : ComponentRequestView State) (valid : State → Prop) : Prop where
+  retain : ∀ state probe, valid state → native.retain_component state probe ⦃ after =>
+    valid after ∧ view.retained state probe after ⦄
+  release : ∀ state root, valid state → native.release_component state root ⦃ after =>
+    valid after ∧ view.released state root after ⦄
+
+def ComponentEffect {State Error : Type} (requests : ComponentRequestView State)
+    (closure : ClosureView State Error) (convert : completion.ComponentError → Error)
+    (stamped : State) (probe : completion.ComponentProbe)
+    (visit : core.result.Result completion.ProbeResult completion.ComponentError)
+    (result : core.result.Result Unit Error) (after : State) : Prop :=
+  match visit with
+  | .Err error => result = .Err (convert error) ∧ after = stamped
+  | .Ok .Pending => result = .Ok () ∧ requests.retained stamped probe after
+  | .Ok (.Busy root) => result = .Ok () ∧ requests.released stamped root after
+  | .Ok (.Retry root) => ∃ released, requests.released stamped root released ∧
+      ClosureStep closure released root result after
+  | .Ok (.Sealed root) => ∃ released, requests.released stamped root released ∧
+      closure.sealTable released root result after
+
+/-- The scheduler applies the result of the same native visit. A completed
+walk releases its request and invokes the ordinary table seal on its root. -/
+theorem advance_component_spec {State Error : Type}
+    (graph : completion.ComponentGraph State)
+    {closure : completion.TableClosure State Error} {requests : completion.ComponentRequests State}
+    (conversion : core.convert.From Error completion.ComponentError)
+    {closureView : ClosureView State Error} {requestView : ComponentRequestView State}
+    {valid : State → Prop} (closureLaw : ClosureLaws closure closureView valid)
+    (requestLaw : ComponentRequestLaws requests requestView valid)
+    (convert : completion.ComponentError → Error)
+    (convertLaw : ∀ error, conversion.from error ⦃ out => out = convert error ⦄)
+    {before stamped : State} {probe next : completion.ComponentProbe}
+    {visit : core.result.Result completion.ProbeResult completion.ComponentError}
+    (served : completion.service_component graph before probe = .ok (visit, stamped, next))
+    (ready : valid stamped) :
+    completion.advance_component graph closure requests conversion before probe ⦃ (result, after) =>
+      valid after ∧ ComponentEffect requestView closureView convert stamped next visit result after ⦄ := by
+  unfold completion.advance_component
+  rw [served, bind_ok]
+  cases visit with
+  | Err error =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+    have mapped : (do
+        let value ← conversion.from error
+        ok (core.result.Result.Err value : core.result.Result Unit Error)) ⦃
+      out => out = .Err (convert error) ⦄ := by
+      step with convertLaw error as ⟨value, mapped⟩
+      simp [mapped]
+    step with mapped as ⟨reported, exactError⟩
+    simp [ComponentEffect, ready, exactError]
+  | Ok outcome =>
+    simp only [core.result.Result.Insts.CoreOpsTry.branch]
+    cases outcome with
+    | Pending =>
+      step with requestLaw.retain stamped next ready as ⟨after, validAfter, retained⟩
+      simp [ComponentEffect, validAfter, retained]
+    | Busy root =>
+      step with requestLaw.release stamped root ready as ⟨after, validAfter, released⟩
+      simp [ComponentEffect, validAfter, released]
+    | Retry root =>
+      step with requestLaw.release stamped root ready as ⟨state, stateValid, released⟩
+      step with check_table_spec closureLaw state root stateValid as ⟨result, after, afterValid, decided⟩
+      exact closure_effect_spec result after _ ⟨afterValid, state, released, decided⟩
+    | Sealed root =>
+      step with requestLaw.release stamped root ready as ⟨state, stateValid, released⟩
+      step with closureLaw.sealTable state root stateValid as ⟨result, after, afterValid, sealed⟩
+      exact closure_effect_spec result after _ ⟨afterValid, state, released, sealed⟩
+
 /-- For an open ordinary table whose root observer leaves a Ready local
 frontier, the native check invokes the table's seal callback. -/
 theorem ClosureStep.seals_ready {S Error : Type} {view : ClosureView S Error}

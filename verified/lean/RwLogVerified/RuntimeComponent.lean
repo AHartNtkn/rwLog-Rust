@@ -597,6 +597,51 @@ theorem sealed_component_spec {G : Type} {native : completion.ComponentGraph G}
     · exact .inr ((exactMarks input.source).mpr (((current input registered).2 openInput).trans stampEq))
     · exact .inl rfl
 
+private theorem SuccessfulWalk.final_visit {G : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {view : G → TableSnapshot}
+    {graph stamped : G} {probe finished : ComponentProbe} {root : Usize}
+    (walk : SuccessfulWalk native marks view graph probe root stamped finished) :
+    ∃ last active, completion.service_component native last active = .ok (.Ok (.Sealed root), stamped, finished) := by
+  induction walk with
+  | @sealed last stamped active finished root ran => exact ⟨last, active, ran⟩
+  | visit _ _ _ ih => exact ih
+
+/-- Applying the successful transcript's last visit to the live scheduler
+uses the checked frontiers when invoking its physical table seal. -/
+theorem sealed_walk_dispatch {G Error : Type} {native : completion.ComponentGraph G}
+    {marks : G → Usize → U64} {observed : G → Usize → Option Dependencies} {view : G → TableSnapshot}
+    (law : GraphAt native marks observed) (host : QuietHost native observed view)
+    {closure : completion.TableClosure G Error} {requests : completion.ComponentRequests G}
+    (conversion : core.convert.From Error completion.ComponentError)
+    {closureView : RuntimeCompletion.ClosureView G Error}
+    {requestView : RuntimeCompletion.ComponentRequestView G} {valid : G → Prop}
+    (closureLaw : RuntimeCompletion.ClosureLaws closure closureView valid)
+    (requestLaw : RuntimeCompletion.ComponentRequestLaws requests requestView valid)
+    (convert : completion.ComponentError → Error)
+    (convertLaw : ∀ error, conversion.from error ⦃ out => out = convert error ⦄)
+    {initial graph stamped : G} {probe finished : ComponentProbe} {root reported : Usize} {stamp : U64}
+    (fresh : ∀ node, marks initial node ≠ stamp)
+    (began : completion.begin_component native initial root stamp = .ok (.Ok probe, graph))
+    (walk : SuccessfulWalk native marks view graph probe reported stamped finished)
+    (validStamped : valid stamped)
+    (releaseFrame : ∀ after, requestView.released stamped root after →
+      view after = view stamped ∧ marks after = marks stamped) :
+    ∃ last active,
+      completion.service_component native last active = .ok (.Ok (.Sealed root), stamped, finished) ∧
+      completion.advance_component native closure requests conversion last active ⦃ (result, after) =>
+        valid after ∧ ∃ released checked, requestView.released stamped root released ∧
+          ComponentSeal (view released) (marks released) root stamp checked ∧
+          closureView.sealTable released root result after ⦄ := by
+  obtain ⟨rfl, checked, sealed⟩ := sealed_component_spec law host fresh began walk
+  obtain ⟨last, active, visited⟩ := walk.final_visit
+  refine ⟨last, active, visited, ?_⟩
+  apply WP.spec_mono (RuntimeCompletion.advance_component_spec native conversion closureLaw requestLaw
+    convert convertLaw visited validStamped)
+  rintro ⟨result, after⟩ ⟨validAfter, released, cleared, stood⟩
+  obtain ⟨sameTables, sameMarks⟩ := releaseFrame released cleared
+  refine ⟨validAfter, released, checked, cleared, ?_, stood⟩
+  rwa [sameTables, sameMarks]
+
 open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
 /-- Give the component's registered producers their denotations. Active
 members use local operator progress with the checked cursors. Previously
