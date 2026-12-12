@@ -285,10 +285,13 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeComponent.sealed_walk_dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.sealed_walk_dispatch
 
+/-- info: 'RwLogVerified.RuntimeComponent.ComponentSeal.completed_report_matches_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.ComponentSeal.completed_report_matches_reference
+
 /-- info: 'RwLogVerified.RuntimeComponent.ComponentSeal.root_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.ComponentSeal.root_exact
 
-/-- info: 'RwLog.Runtime.ScopedEngineCorrect.component_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'RwLog.Runtime.ScopedEngineCorrect.component_exact' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLog.Runtime.ScopedEngineCorrect.component_exact
 
 /-- info: 'RwLogVerified.RuntimeCompletion.input_progress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -441,6 +444,15 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeJoinService.PairServiced.accounts_admissions' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.PairServiced.accounts_admissions
 
+/-- info: 'RwLogVerified.RuntimeJoinService.joined_prefixes_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.joined_prefixes_at_drain
+
+/-- info: 'RwLogVerified.RuntimeJoinService.both_progress_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.both_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeJoinService.joined_empty_input' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.joined_empty_input
+
 /-- info: 'RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeJoinService.JoinRun.admitted_pair_is_submitted
 
@@ -584,6 +596,9 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.restriction_seeds_at_drain
+
+/-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.captured_join_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.captured_join_seeds_at_drain
 
 /-- info: 'RwLogVerified.RuntimePublication.ScopedPublicationRun.join_seeds_at_drain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.ScopedPublicationRun.join_seeds_at_drain
@@ -809,6 +824,15 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.choice_progress_at_component' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.choice_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.unit_progress_at_component' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.unit_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.equation_progress_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.equation_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.domain_progress_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.domain_progress_at_component
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report

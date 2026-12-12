@@ -6,6 +6,7 @@ import RwLogVerified.RuntimeKeyRestriction
 import RwLogVerified.RuntimePublicationKey
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimeRelay
+import RwLogVerified.RuntimeRowArena
 
 namespace RwLogVerified.RuntimePublication
 
@@ -921,5 +922,65 @@ theorem scoped_payload_at_drain {S Reg Matching Read Work : Type}
   | some candidate =>
     obtain ⟨_, _, byFinal, queued⟩ := continues tick after candidate since before delivered observedCandidate keyed
     exact run.covers_at_drain byFinal queued fifo grows idle
+
+/-- Rebase the retained operands into the actual joined draft's shared
+arena scope before following its native solver and reduction handoff. -/
+theorem ScopedPublicationRun.captured_join_seeds_at_drain {Space S Reg Matching Read Work : Type}
+    {storage : Reserve Space} (reserves : Reserves storage)
+    {left right : Answer}
+    {initial : NativeDraft}
+    (empty : initial.terms.columns.val = [] ∧ initial.equations.val = [] ∧
+      initial.terms.constraints.val = [])
+    {nodes : Slice rwlog_term.view.Node} {names : Nat → Sym}
+    (leftCaptured : RuntimeRowArena.Captured nodes names left) (rightCaptured : RuntimeRowArena.Captured nodes names right)
+    (widthFits : left.width.val + right.width.val ≤ 2 ^ UScalarTy.Usize.numBits)
+    (native : DraftSolver S Reg Matching Read Answer)
+    (model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer)
+    (interp : Interp) (law : RwLogAnswers.SolveFlow.SolverAtInterp native model interp)
+    {state : Nat → S} {joinTicket : RwLogAnswers.JoinSelect.Position → NativeDraft → Work}
+    {solveTicket : NativeDraft → SolvePhase Reg Matching Read → Work}
+    (beginSolve : NativeDraft → SolvePhase Reg Matching Read)
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {ready : Nat → S → Option Answer → Prop} {event final : Nat} (beforeSeal : event < final)
+    (queued : joinTicket RwLogAnswers.JoinAssembly.firstPosition initial ∈ (waiting (event + 1)).map (·.work))
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (joins : ∀ tick position draft, event < tick → tick < final →
+      offered tick = some (joinTicket position draft) →
+      AssemblyServiceAt (rwlog_answers.assemble.join storage left right) joinTicket
+        (fun draft => solveTicket draft (beginSolve draft))
+        (fun tick => (waiting tick).map (·.work)) tick position draft)
+    (solves : ∀ tick draft phase, event < tick → tick < final →
+      RwLogAnswers.JoinAssembly.Compiled storage left right RwLogAnswers.JoinAssembly.firstPosition initial draft →
+      offered tick = some (solveTicket draft phase) →
+      SolveServiceAt native (state tick) (solveTicket draft) (fun tick => (waiting tick).map (·.work)) ready tick phase ∧
+      RwLogAnswers.SolveFlow.PhaseAt model (decodedDraft (RuntimeRowArena.decode nodes names (left.width.val + right.width.val)) draft) (state tick) phase)
+    {owner : Work → Option Usize} {target : Usize} {external : Assignment}
+    {observed : Nat → Set Assignment}
+    (leftValid : external ∈ RuntimeRowArena.meaning interp nodes names left)
+    (rightValid : external ∈ RuntimeRowArena.meaning interp nodes names right)
+    (run : ScopedPublicationRun waiting offered owner target final external observed)
+    (reduces : ∀ tick after row, event < tick → tick < final → ready tick after (some row) →
+      (model.decode after row).ValidInterp interp external →
+      ScopedPublicationQueued run.ticket ((waiting (tick + 1)).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting (tick + 1)).map (·.work), run.tracked job)
+    (ownsJoin : ∀ position draft, owner (joinTicket position draft) = some target)
+    (ownsSolve : ∀ draft phase, owner (solveTicket draft phase) = some target)
+    (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
+    ∃ tick, event < tick ∧ tick ≤ final ∧
+      (ScopedPublicationQueued run.ticket ((waiting tick).map (·.work)) run.decode external ∨
+        ∃ job ∈ (waiting tick).map (·.work), run.tracked job) := by
+  let term := RuntimeRowArena.decode nodes names (left.width.val + right.width.val)
+  have leftFrame := leftCaptured.decode_stable (RwLogAnswers.PrefixAt.refl nodes)
+    left.width.val (left.width.val + right.width.val) (by omega) (by omega) (by omega) widthFits
+  have rightFrame := rightCaptured.decode_stable (RwLogAnswers.PrefixAt.refl nodes)
+    right.width.val (left.width.val + right.width.val) (by omega) (by omega) (by omega) widthFits
+  have validL : (inputRow left term).ValidInterp interp external :=
+    leftFrame ▸ leftValid
+  have validR : (inputRow right term).ValidInterp interp external :=
+    rightFrame ▸ rightValid
+  exact run.join_seeds_at_drain reserves empty (inputRow left term) (inputRow right term) term
+    (RuntimeRowArena.join_inputs leftCaptured rightCaptured widthFits)
+    native model interp law beginSolve beforeSeal queued fifo joins solves
+    validL validR reduces ownsJoin ownsSolve idle
 
 end RwLogVerified.RuntimePublication

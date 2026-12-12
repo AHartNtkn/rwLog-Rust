@@ -111,17 +111,21 @@ def ProjectsCall (caller callee : Bindings) (left right : Nat) : Prop :=
   ∀ slot term, (slot, term) ∈ callee ↔
     (slot = 0 ∧ (left, term) ∈ caller) ∨ (slot = 1 ∧ (right, term) ∈ caller)
 
+theorem projects_holds {caller callee : Bindings} {left right : Nat} {σ τ : Assignment}
+    (projects : ProjectsCall caller callee left right) (demand : Holds caller σ)
+    (portL : τ 0 = σ left) (portR : τ 1 = σ right) : Holds callee τ := by
+  rintro ⟨slot, term⟩ present
+  rcases (projects slot term).mp present with ⟨rfl, fromLeft⟩ | ⟨rfl, fromRight⟩
+  · exact portL.trans (demand (left, term) fromLeft)
+  · exact portR.trans (demand (right, term) fromRight)
+
 theorem call_restricted {caller callee : Bindings} {left right : Nat} (projects : ProjectsCall caller callee left right)
     (body : Assignment → Prop) (σ : Assignment) :
     (Holds caller σ ∧ ∃ τ, τ 0 = σ left ∧ τ 1 = σ right ∧ body τ) ↔
       ∃ τ, τ 0 = σ left ∧ τ 1 = σ right ∧ Holds callee τ ∧ body τ ∧ Holds caller σ := by
   constructor
   · rintro ⟨demand, τ, portL, portR, valid⟩
-    refine ⟨τ, portL, portR, ?_, valid, demand⟩
-    rintro ⟨slot, term⟩ present
-    rcases (projects slot term).mp present with ⟨rfl, fromLeft⟩ | ⟨rfl, fromRight⟩
-    · exact portL.trans (demand (left, term) fromLeft)
-    · exact portR.trans (demand (right, term) fromRight)
+    exact ⟨τ, portL, portR, projects_holds projects demand portL portR, valid, demand⟩
   · rintro ⟨τ, portL, portR, _, valid, demand⟩
     exact ⟨demand, τ, portL, portR, valid⟩
 

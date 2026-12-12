@@ -351,7 +351,7 @@ open RwLogAnswers.ScopeAssembly (inputRow)
 open Runtime.Term (Node)
 open RuntimeRowArena (decode functional_columns)
 open RuntimePublication (ObservesRows)
-open RuntimeSnapshot (meaning)
+open RuntimeRowArena (meaning)
 
 /-- Each native row with ordered columns has a ground witness in the
 universal interpretation, even if its actual guard conjunction is empty. -/

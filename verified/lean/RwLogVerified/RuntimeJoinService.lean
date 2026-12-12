@@ -1,6 +1,7 @@
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeJoinIndex
 import RwLogVerified.RuntimeProducer
+import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimeRelay
 import RwLog.Runtime.SchedulerInvariant
 
@@ -1009,5 +1010,235 @@ theorem JoinHistory.compatible_pair_is_submitted_at_idle
     addressR ▸ readR, job, enqueued⟩
 
 end History
+
+
+section Progress
+
+open RwLog RwLog.Runtime RwLog.Runtime.ScopedEngineCorrect
+open RwLog.Optimized (Assignment)
+open rwlog_answers (Answer)
+open RwLogAnswers.ScopeAssembly (inputRow)
+open RuntimeDemand (Key decodeBindings)
+open RuntimeRowArena (Captured decode decode_eq meaning)
+open RuntimeJoinIndex (NativeHead decodeHead Fits)
+open RuntimePublication (FifoBefore ObservesRows ScopedPublicationRun ScopedPublicationQueued)
+
+private theorem checked_row_head_fits {nodes : Slice rwlog_term.view.Node} {names : Nat → Sym}
+    {M : Interp} {row : Answer} {slot : Usize} {candidate : Option Usize} {head : NativeHead}
+    (captured : Captured nodes names row) (σ : Assignment) (holds : σ ∈ meaning M nodes names row)
+    (checked : rwlog_term.view.checked_join_head nodes row.columns.deref slot candidate = .ok head) :
+    Fits names head (σ slot.val) := by
+  obtain ⟨witness, columns, _⟩ := holds
+  have read (index handle : Usize) (stored : row.columns.deref.val[index.val]? = some (slot, handle)) :
+      ∃ pat, Runtime.Term.TermAt nodes names row.width.val ⟨handle, 0#usize⟩ pat ∧
+        pat.bind witness = σ slot.val := by
+    have member : (slot, handle) ∈ row.columns.val := by
+      simpa only [Vec.deref, Slice.from_val] using List.mem_of_getElem? stored
+    obtain ⟨pat, term⟩ := captured handle (.inl ⟨slot, member⟩)
+    refine ⟨pat, term, ?_⟩
+    have atColumn := columns (slot.val, decode nodes names row.width.val (RwLogAnswers.ScopeAssembly.localView handle))
+      (List.mem_map.mpr ⟨(slot, handle), member, rfl⟩)
+    simpa only [decode_eq (view := RwLogAnswers.ScopeAssembly.localView handle) term] using atColumn
+  have result := RuntimeJoinIndex.checked_head_fits_spec nodes row.columns.deref names row.width.val slot
+    candidate witness (σ slot.val) read
+  rw [checked, WP.spec_ok] at result
+  exact result
+
+/-- Every common assignment in the two consumed prefixes reaches the
+conjunction's retained rows by a finite target-owned drain. The seed
+contract is the join kernel's native assembly, solve and reduction handoff. -/
+theorem joined_prefixes_at_drain {State Work : Type}
+    {inputs : JoinReaders} {read : RuntimeRelay.ReadView State Answer}
+    {relay : RuntimeRelay.Effects State Answer} {state : Nat → State}
+    {cursor seen : Nat → Bool → Usize} {heads : Bool → Nat → HeadKey}
+    {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
+    {consume : Work → Option RowAddress}
+    {ticket : Work → Option (JoinOrigin × RuntimeJoinCursor.Cursor × Usize)}
+    {start final : Nat} {readRow : Nat → RowAddress → Option Answer}
+    {kernel : Work → Usize → Answer → Answer → Prop}
+    (trace : JoinHistory inputs read relay state cursor seen heads
+      (fun tick => (waiting tick).map (·.work)) offered consume ticket start final)
+    (sameBuckets : Bool → HeadKey → Nat → Slice Usize) (openBuckets : Bool → Nat → Slice Usize)
+    (runs : ∀ event left row keys key sameRows openRows report admitted, start ≤ event → event < final →
+      ArrivalAdmitted inputs left row (seen event) (seen (event + 1)) heads report
+        ((waiting (event + 1)).map (·.work)) ticket keys key sameRows openRows admitted →
+      JoinRunBefore (inputs.cursorOrigin left row admitted.update.opposite_limit) sameRows openRows
+        event final (sameBuckets left key) (openBuckets left) waiting offered ticket readRow kernel)
+    (owner : Work → Option Usize)
+    (owns : ∀ work captured cursor amount, ticket work = some (captured, cursor, amount) →
+      owner work = some captured.target)
+    (idle : RuntimeProducer.Owed owner inputs.target (waiting final) none = 0)
+    (within : start ≤ final)
+    (initial : readerCounts (seen start) = readerCounts (cursor start))
+    (zeros : readerCounts (cursor start) = (0, 0))
+    (retained : Usize → List Answer) (nodes : Slice rwlog_term.view.Node) (names : Nat → Sym) (M : Interp)
+    (capture : ∀ side row, row ∈ retained (inputs.source side) → Captured nodes names row)
+    (kept : ∀ tick side index row, start ≤ tick → tick < final →
+      readRow tick (inputs.source side, index) = some row →
+      (retained (inputs.source side))[index.val]? = some row)
+    (slot : Option Usize)
+    (headsAt : ∀ side index row, (retained (inputs.source side))[index]? = some row →
+      match slot with
+      | none => heads side index = .openSlot
+      | some slot => ∃ candidate head, heads side index = decodeHead names head ∧
+        rwlog_term.view.checked_join_head nodes row.columns.deref slot candidate = .ok head)
+    (observed : Nat → Set Assignment)
+    (seed : ∀ tick lhs rhs job σ, start < tick → tick < final → kernel job inputs.target lhs rhs →
+      job ∈ (waiting (tick + 1)).map (·.work) →
+      σ ∈ meaning M nodes names lhs → σ ∈ meaning M nodes names rhs →
+      ∃ run : ScopedPublicationRun waiting offered owner inputs.target final σ observed, ∃ atTick,
+        tick < atTick ∧ atTick ≤ final ∧
+        (ScopedPublicationQueued run.ticket ((waiting atTick).map (·.work)) run.decode σ ∨
+          ∃ next ∈ (waiting atTick).map (·.work), run.tracked next))
+    (fifo : FifoBefore (fun tick => (waiting tick).map (·.work)) offered final)
+    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
+    (σ : Assignment)
+    (left : ObservesRows (meaning M nodes names) ((retained (inputs.source true)).take (cursor final true).val) σ)
+    (right : ObservesRows (meaning M nodes names) ((retained (inputs.source false)).take (cursor final false).val) σ) :
+    σ ∈ observed final := by
+  have position side (holds : ObservesRows (meaning M nodes names)
+      ((retained (inputs.source side)).take (cursor final side).val) σ) :
+      ∃ index row, index < (cursor final side).val ∧
+        (retained (inputs.source side))[index]? = some row ∧ σ ∈ meaning M nodes names row := by
+    obtain ⟨row, member, valid⟩ := holds
+    obtain ⟨index, inside, atRow⟩ := List.getElem_of_mem member
+    have indexed : ((retained (inputs.source side)).take (cursor final side).val)[index]? = some row :=
+      List.getElem?_eq_some_iff.mpr ⟨inside, atRow⟩
+    have bounded : index < (cursor final side).val := by
+      simp only [List.length_take] at inside
+      omega
+    refine ⟨index, row, bounded, ?_, valid⟩
+    simpa only [List.getElem?_take, ite_eq_left bounded] using indexed
+  obtain ⟨i, lhs, beforeL, storedL, validL⟩ := position true left
+  obtain ⟨j, rhs, beforeR, storedR, validR⟩ := position false right
+  have compatible : (heads true i).Compatible (heads false j) := by
+    have leftHead := headsAt true i lhs storedL
+    have rightHead := headsAt false j rhs storedR
+    cases slot with
+    | none => exact Or.inl leftHead
+    | some slot =>
+      obtain ⟨_, _, headL, checkedL⟩ := leftHead
+      obtain ⟨_, _, headR, checkedR⟩ := rightHead
+      rw [headL, headR]
+      exact RuntimeJoinIndex.fits_common_compatible
+        (checked_row_head_fits (capture true lhs (List.mem_of_getElem? storedL)) σ validL checkedL)
+        (checked_row_head_fits (capture false rhs (List.mem_of_getElem? storedR)) σ validR checkedR)
+  obtain ⟨tick, indexL, indexR, sentL, sentR, job, since, before, leftIndex, rightIndex,
+    readL, readR, matched, queued⟩ :=
+    trace.compatible_pair_is_submitted_at_idle sameBuckets openBuckets runs owner owns idle within initial zeros
+      ⟨beforeL, beforeR⟩ compatible
+  have sameL := kept tick true indexL sentL (by omega) before readL
+  have sameR := kept tick false indexR sentR (by omega) before readR
+  rw [leftIndex, storedL] at sameL
+  rw [rightIndex, storedR] at sameR
+  obtain rfl := Option.some.inj sameL
+  obtain rfl := Option.some.inj sameR
+  obtain ⟨run, atTick, _, byFinal, started⟩ := seed tick lhs rhs job σ since before matched queued validL validR
+  exact run.covers_at_drain byFinal started fifo grows idle
+
+open RuntimeComponent (ComponentSeal TableSnapshot registered)
+open RuntimeActivation (ActivationAt InstalledAt)
+open DemandSemantics (Bindings Narrowed Holds)
+
+private def componentAvailable (tables : TableSnapshot) (checked : Set Usize)
+    (demandOf : Usize → Demand) (demand : Demand) : Prop :=
+  ∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demandOf id = demand
+
+/-- A checked component supplies exactly the two inputs installed by the
+native keyed join. The finite join coverage on those read prefixes yields
+the conjunction field of the constant-observation component progress. -/
+theorem both_progress_at_component {State Reader : Type}
+    {effects : RuntimeActivation.Effects State Reader} {before after : State}
+    {tables : TableSnapshot} {marked : Usize → U64} {root target : Usize}
+    {stamp : U64} {checked : Set Usize} (sealed : ComponentSeal tables marked root stamp checked)
+    (member : target ∈ checked) (openTarget : tables.closed target = false)
+    {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {ground : Usize → Prop} {pc : Usize} {incoming : Key}
+    {event : rwlog_graph.activation.Activation} {issued : rwlog_graph.activation.Installed Reader}
+    (activated : ActivationAt plan M pattern identify ground pc incoming (.Ok event))
+    (installed : InstalledAt effects before target incoming event issued after)
+    {lhs rhs : Nat} (instruction : plan.nodes[pc.val]? = some (.both lhs rhs))
+    (readerInput : Reader → completion.Input) (demandOf : Usize → Demand)
+    (rows : Demand → Assignment → Prop) (retained : Usize → List Answer)
+    (nodes : Slice rwlog_term.view.Node) (names : Nat → Sym)
+    (lengths : ∀ source, (tables.rows source).val = (retained source).length)
+    (denotes : ∀ source σ, rows (demandOf source) σ ↔ ObservesRows (meaning M nodes names) (retained source) σ)
+    (project : ∀ left right leftReader rightReader between,
+      effects.joinInput before target left true leftReader between →
+      effects.joinInput between target right false rightReader after →
+      tables.inputs target = (some (readerInput leftReader), some (readerInput rightReader)) ∧
+      demandOf (readerInput leftReader).source = ⟨left.instruction.val, decodeBindings identify left.key⟩ ∧
+      demandOf (readerInput rightReader).source = ⟨right.instruction.val, decodeBindings identify right.key⟩ ∧
+      (tables.rowWork target = 0#usize → ∀ σ,
+        ObservesRows (meaning M nodes names) ((retained (readerInput leftReader).source).take
+          (tables.cursor (readerInput leftReader)).val) σ →
+        ObservesRows (meaning M nodes names) ((retained (readerInput rightReader).source).take
+          (tables.cursor (readerInput rightReader)).val) σ →
+        rows ⟨pc.val, decodeBindings identify incoming⟩ σ)) :
+    EmptyDemand plan M ⟨pc.val, decodeBindings identify incoming⟩ ∨
+      ∃ leftFacts rightFacts leftKey rightKey : Bindings,
+        Narrowed (decodeBindings identify incoming) rightFacts leftKey ∧
+        Narrowed (decodeBindings identify incoming) leftFacts rightKey ∧
+        (∀ depth σ, plan.DerivesWithin M depth lhs σ → Holds leftFacts σ) ∧
+        (∀ depth σ, plan.DerivesWithin M depth rhs σ → Holds rightFacts σ) ∧
+        componentAvailable tables checked demandOf ⟨lhs, leftKey⟩ ∧
+        componentAvailable tables checked demandOf ⟨rhs, rightKey⟩ ∧
+        ∀ _earlier : Nat, ∃ _later : Nat, ∀ σ, rows ⟨lhs, leftKey⟩ σ →
+          rows ⟨rhs, rightKey⟩ σ → rows ⟨pc.val, decodeBindings identify incoming⟩ σ := by
+  cases event with
+  | Empty => exact Or.inl activated
+  | Unit | Equation _ _ | Domain _ => simp [ActivationAt, instruction] at activated
+  | Subscribe first second =>
+    cases second with
+    | none => cases route : first.route <;> simp [ActivationAt, instruction, route] at activated
+    | some second => simp [ActivationAt, instruction] at activated
+  | Join left right =>
+    have same := Option.some.inj (activated.1.symm.trans instruction)
+    injection same with leftPc rightPc
+    subst lhs
+    subst rhs
+    cases issued with
+    | Independent | Forward _ _ => exact installed.elim
+    | Join leftReader rightReader =>
+      obtain ⟨between, installedL, installedR⟩ := installed
+      obtain ⟨layout, keyL, keyR, covered⟩ := project left right leftReader rightReader between installedL installedR
+      obtain ⟨finishedL, borderL⟩ := (sealed.readers target member openTarget).2 (readerInput leftReader)
+        (by simp [registered, layout])
+      obtain ⟨finishedR, borderR⟩ := (sealed.readers target member openTarget).2 (readerInput rightReader)
+        (by simp [registered, layout])
+      refine RuntimeRoutes.pair_progress_of_service plan M identify ground (componentAvailable tables checked demandOf)
+        (fun _ => rows) pc.val left.instruction.val right.instruction.val incoming
+        (some (left.key, right.key)) activated.2 ?_
+      intro l r equal
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj equal).symm
+      refine ⟨⟨_, borderL.symm, keyL⟩, ⟨_, borderR.symm, keyR⟩, fun _ => ⟨0, ?_⟩⟩
+      intro σ holdsL holdsR
+      have receivedL := (denotes (readerInput leftReader).source σ).mp (keyL.symm ▸ holdsL)
+      have receivedR := (denotes (readerInput rightReader).source σ).mp (keyR.symm ▸ holdsR)
+      exact covered (sealed.idle target member) σ
+        (by simpa only [finishedL.1, lengths, List.take_length] using receivedL)
+        (by simpa only [finishedR.1, lengths, List.take_length] using receivedR)
+
+/-- A local early seal with an empty exact input makes the keyed
+conjunction empty, without using a frontier for the other operand. -/
+theorem joined_empty_input {plan : DecodedPlan} {M : Interp} {identify : Usize → GTerm}
+    {valid : Usize → Prop} {pc left right : Nat} {incoming leftKey rightKey : Key}
+    (routed : RuntimeRoutes.PairAt plan M identify valid pc left right incoming (some (leftKey, rightKey)))
+    (rows : Demand → Assignment → Prop)
+    (empty :
+      (∃ delivered, RuntimeCompletion.InputAt (rows ⟨left, decodeBindings identify leftKey⟩) delivered
+          .Empty ∧ Saved (plan := plan) (M := M) ⟨left, decodeBindings identify leftKey⟩ (fun _ => rows)) ∨
+      (∃ delivered, RuntimeCompletion.InputAt (rows ⟨right, decodeBindings identify rightKey⟩) delivered
+          .Empty ∧ Saved (plan := plan) (M := M) ⟨right, decodeBindings identify rightKey⟩ (fun _ => rows))) :
+    EmptyDemand plan M ⟨pc, decodeBindings identify incoming⟩ := by
+  intro depth σ allowed
+  obtain ⟨lhs, rhs⟩ := (routed.2.2.2.2.2 depth σ).mp allowed
+  rcases empty with ⟨_, input, _, exactRows⟩ | ⟨_, input, _, exactRows⟩
+  · have impossible := exactRows depth σ lhs
+    exact (input.empty rfl ▸ impossible : σ ∈ (∅ : Set Assignment))
+  · have impossible := exactRows depth σ rhs
+    exact (input.empty rfl ▸ impossible : σ ∈ (∅ : Set Assignment))
+
+end Progress
 
 end RwLogVerified.RuntimeJoinService

@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimePublication
+import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeRowArena
@@ -10,7 +11,7 @@ namespace RwLogVerified.RuntimeSnapshot
 
 open Aeneas Aeneas.Std RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect
 open RuntimePublication (ObservesRows Updated)
-open RuntimeRowArena (Captured decode)
+open RuntimeRowArena (Captured decode meaning)
 open RwLogAnswers.JoinAssembly (NativeAnswer)
 open RwLogAnswers.ScopeAssembly (inputRow)
 open Runtime.Term (Node)
@@ -23,10 +24,6 @@ structure TableRead where
 
 def demandOf (identify : Usize → GTerm) (table : TableRead) : Demand :=
   ⟨table.demand.instruction.val, decodeBindings identify table.demand.key⟩
-
-def meaning (M : Interp) (arena : Slice Node) (names : Nat → Sym)
-    (row : NativeAnswer) (σ : Assignment) : Prop :=
-  (inputRow row (decode arena names row.width.val)).ValidInterp M σ
 
 def Observes (M : Interp) (names : Nat → Sym) (identify : Usize → GTerm)
     (arena : Slice Node) (tables : List TableRead) (target : Demand) (σ : Assignment) : Prop :=
@@ -885,5 +882,114 @@ theorem scoped_rows_cover_production {edge : rwlog_graph.activation.Subscription
     exact projected ⟨inner, holds, portLeft, portRight⟩ keyed
 
 end ScopedProgress
+
+section PrimitiveProgress
+
+open RuntimeActivation (ActivationAt Effects InstalledAt)
+open RuntimeDemand (Key)
+open DemandSemantics (Holds)
+open RuntimePrimitiveService (PrimitiveOp)
+open RwLogAnswers.JoinAssembly (NativeView)
+
+variable {State Token : Type} {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+variable {identify : Usize → GTerm} {valid : Usize → Prop} {target pc : Usize} {key : Key}
+variable {effects : Effects State Token} {before after : State}
+variable {event : rwlog_graph.activation.Activation} {issued : rwlog_graph.activation.Installed Token}
+
+/-- Read the completed Unit publication at the selected seal. Checked
+pruning rules out every keyed Unit witness at the same instruction. -/
+theorem unit_progress_at_component
+    (activated : ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : InstalledAt effects before target key event issued after)
+    (instruction : plan.nodes[pc.val]? = some .unit)
+    (rows : Demand → Assignment → Prop)
+    (published : effects.unit before target key after →
+      ∀ σ, Allowed plan M ⟨pc.val, decodeBindings identify key⟩ 0 σ →
+        rows ⟨pc.val, decodeBindings identify key⟩ σ) :
+    ∃ _later : Nat, ∀ σ, Holds (decodeBindings identify key) σ →
+      rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  refine ⟨0, fun σ keyed => ?_⟩
+  have source : Allowed plan M ⟨pc.val, decodeBindings identify key⟩ 0 σ :=
+    ⟨keyed, .unit instruction⟩
+  cases event with
+  | Empty => exact (activated 0 σ source).elim
+  | Unit =>
+    cases issued with
+    | Independent => exact published installed σ source
+    | Forward _ _ | Join _ _ => exact installed.elim
+  | Equation _ _ | Domain _ | Join _ _ =>
+    simp [ActivationAt, instruction] at activated
+  | Subscribe edge optional =>
+    cases optional with
+    | some => simp [ActivationAt, instruction] at activated
+    | none => cases route : edge.route <;> simp [ActivationAt, route, instruction] at activated
+
+/-- The exact two installed equation handles are decoded by the shared
+solver. Its keyed publication supplies the equation clause at the seal. -/
+theorem equation_progress_at_component
+    (activated : ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : InstalledAt effects before target key event issued after)
+    {lhs rhs : Pat} (instruction : plan.nodes[pc.val]? = some (.equation lhs rhs))
+    (rows : Demand → Assignment → Prop)
+    (published : ∀ left right, effects.equation before target left right after →
+      ∃ term : NativeView → Pat, term ⟨left, 0#usize⟩ = pattern left.val ∧
+        term ⟨right, 0#usize⟩ = pattern right.val ∧
+        ∀ σ, Holds (decodeBindings identify key) σ → (PrimitiveOp.equation left right).Holds term M σ →
+          rows ⟨pc.val, decodeBindings identify key⟩ σ) :
+    ∃ _later : Nat, ∀ σ, Holds (decodeBindings identify key) σ → lhs.bind σ = rhs.bind σ →
+      rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  refine ⟨0, fun σ keyed equality => ?_⟩
+  cases event with
+  | Empty => exact (activated 0 σ ⟨keyed, .equation instruction equality⟩).elim
+  | Equation left right =>
+    have exactInstruction : plan.nodes[pc.val]? = some (.equation (pattern left.val) (pattern right.val)) :=
+      activated
+    have source := Option.some.inj (exactInstruction.symm.trans instruction)
+    injection source with leftAt rightAt
+    cases issued with
+    | Independent =>
+      obtain ⟨term, leftRead, rightRead, covered⟩ := published left right installed
+      exact covered σ keyed (by simpa [PrimitiveOp.Holds, leftRead, rightRead, leftAt, rightAt] using equality)
+    | Forward _ _ | Join _ _ => exact installed.elim
+  | Unit | Domain _ | Join _ _ =>
+    simp [ActivationAt, instruction] at activated
+  | Subscribe edge optional =>
+    cases optional with
+    | some => simp [ActivationAt, instruction] at activated
+    | none => cases route : edge.route <;> simp [ActivationAt, route, instruction] at activated
+
+/-- The installed Domain preserves its original guard under the shared
+solver's source interpretation and the actual destination key. -/
+theorem domain_progress_at_component
+    (activated : ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : InstalledAt effects before target key event issued after)
+    {constraint : Pat} (instruction : plan.nodes[pc.val]? = some (.domain constraint))
+    (rows : Demand → Assignment → Prop)
+    (published : ∀ guard, effects.domain before target guard after →
+      ∃ term : NativeView → Pat, term ⟨guard, 0#usize⟩ = pattern guard.val ∧
+        ∀ σ, Holds (decodeBindings identify key) σ → (PrimitiveOp.domain guard).Holds term M σ →
+          rows ⟨pc.val, decodeBindings identify key⟩ σ) :
+    ∃ _later : Nat, ∀ σ, Holds (decodeBindings identify key) σ → constraint.bind σ ∈ M →
+      rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  refine ⟨0, fun σ keyed accepted => ?_⟩
+  cases event with
+  | Empty => exact (activated 0 σ ⟨keyed, .domain instruction accepted⟩).elim
+  | Domain guard =>
+    have exactInstruction : plan.nodes[pc.val]? = some (.domain (pattern guard.val)) := activated
+    have source := Option.some.inj (exactInstruction.symm.trans instruction)
+    injection source with guardAt
+    cases issued with
+    | Independent =>
+      obtain ⟨term, guardRead, covered⟩ := published guard installed
+      exact covered σ keyed (by simpa [PrimitiveOp.Holds, guardRead, guardAt] using accepted)
+    | Forward _ _ | Join _ _ => exact installed.elim
+  | Unit | Equation _ _ | Join _ _ =>
+    simp [ActivationAt, instruction] at activated
+  | Subscribe edge optional =>
+    cases optional with
+    | some => simp [ActivationAt, instruction] at activated
+    | none => cases route : edge.route <;> simp [ActivationAt, route, instruction] at activated
+
+end PrimitiveProgress
 
 end RwLogVerified.RuntimeSnapshot

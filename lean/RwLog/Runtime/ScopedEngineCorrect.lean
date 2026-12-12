@@ -220,21 +220,79 @@ theorem encoded_stage_covered (progress : Progress plan M active obs)
     ∃ fuel, ∀ σ, Holds key σ → g.holds M (Inference.callStage P M depth) σ → obs fuel ⟨pc, key⟩ σ :=
   encoded_stage_covered_of_ready progress (fun _ h => .inl h) bodies depth encoded key needed
 
-/-- A quiescent dependency component covers all source stages when its
-boundary producers supply exact retained families. Cyclic edges inside the
-component are handled by induction on the finite source proof stage. -/
+/-- At a settled snapshot, follow the given finite derivation at its
+actual plan addresses. Previously sealed inputs supply their saved rows.
+A cyclic dependency uses a strictly smaller derivation at each call. -/
 theorem component_exact {rows : Demand → Assignment → Prop} (progress : Progress plan M active (fun _ => rows) available)
     (routes : ReadyProducers (plan := plan) (M := M) active available (fun _ => rows))
-    (bodies : ∀ name, plan.Encoded (plan.body name) (compileGraph (P.body name)))
     (sound : Supported plan M (fun _ => rows))
-    {pc : Nat} {g : Graph} (encoded : plan.Encoded pc g) (key : Bindings) (needed : available ⟨pc, key⟩)
-    (σ : Assignment) :
-    rows ⟨pc, key⟩ σ ↔ ∃ depth, Allowed plan M ⟨pc, key⟩ depth σ := by
+    {demand : Demand} (needed : available demand) (σ : Assignment) :
+    rows demand σ ↔ ∃ depth, Allowed plan M demand depth σ := by
   constructor
-  · exact sound 0 ⟨pc, key⟩ σ
-  · rintro ⟨depth, holds, derives⟩
-    obtain ⟨_, result⟩ := encoded_stage_covered_of_ready progress routes bodies depth encoded key needed
-    exact result σ holds ((plan.derives_exact bodies M depth encoded σ).mp derives)
+  · exact sound 0 demand σ
+  · rintro ⟨depth, pins, derived⟩
+    have ready {depth pc σ key} (proof : plan.DerivesWithin M depth pc σ) (pins : Holds key σ)
+        (needed : available ⟨pc, key⟩) (localCover : active ⟨pc, key⟩ → rows ⟨pc, key⟩ σ) :
+        rows ⟨pc, key⟩ σ := by
+      rcases routes _ needed with activeDemand | ⟨_, saved⟩
+      · exact localCover activeDemand
+      · exact saved depth σ ⟨pins, proof⟩
+    rcases demand with ⟨pc, key⟩
+    change plan.DerivesWithin M depth pc σ at derived
+    change Holds key σ at pins
+    induction derived generalizing key with
+    | unit read =>
+      apply ready (depth := 0) (.unit read) pins needed
+      intro active
+      obtain ⟨_, covered⟩ := progress.unit _ active read
+      exact covered _ pins
+    | equation read same =>
+      apply ready (depth := 0) (.equation read same) pins needed
+      intro active
+      obtain ⟨_, covered⟩ := progress.equation _ _ _ active read
+      exact covered _ pins same
+    | domain read holds =>
+      apply ready (depth := 0) (.domain read holds) pins needed
+      intro active
+      obtain ⟨_, covered⟩ := progress.domain _ _ active read
+      exact covered _ pins holds
+    | choiceLeft read held ih =>
+      apply ready (.choiceLeft read held) pins needed
+      intro active
+      rcases progress.choice _ _ _ active read with pruned | ⟨left, _, service⟩
+      · exact (pruned _ _ ⟨pins, .choiceLeft read held⟩).elim
+      · obtain ⟨_, covered⟩ := service 0
+        exact covered _ (.inl (ih key left pins))
+    | choiceRight read held ih =>
+      apply ready (.choiceRight read held) pins needed
+      intro active
+      rcases progress.choice _ _ _ active read with pruned | ⟨_, right, service⟩
+      · exact (pruned _ _ ⟨pins, .choiceRight read held⟩).elim
+      · obtain ⟨_, covered⟩ := service 0
+        exact covered _ (.inr (ih key right pins))
+    | both read heldLeft heldRight ihLeft ihRight =>
+      apply ready (.both read heldLeft heldRight) pins needed
+      intro active
+      rcases progress.both _ _ _ active read with pruned |
+        ⟨_, _, _, _, narrowLeft, narrowRight, factsLeft, factsRight, left, right, service⟩
+      · exact (pruned _ _ ⟨pins, .both read heldLeft heldRight⟩).elim
+      · obtain ⟨_, covered⟩ := service 0
+        exact covered _ (ihLeft _ left (narrowed_holds narrowLeft pins (factsRight _ _ heldRight)))
+          (ihRight _ right (narrowed_holds narrowRight pins (factsLeft _ _ heldLeft)))
+    | @hide _ _ _ _ σ locals read held ih =>
+      apply ready (.hide read held) pins needed
+      intro active
+      rcases progress.hide _ _ _ active read with pruned | ⟨_, shift, body, service⟩
+      · exact (pruned _ _ ⟨pins, .hide read held⟩).elim
+      · obtain ⟨_, covered⟩ := service 0
+        exact covered σ locals (ih _ body ((shifted_holds shift σ locals).mpr pins))
+    | call read left right held ih =>
+      apply ready (.call read left right held) pins needed
+      intro active
+      rcases progress.call _ _ _ _ active read with pruned | ⟨_, projects, body, service⟩
+      · exact (pruned _ _ ⟨pins, .call read left right held⟩).elim
+      · obtain ⟨_, covered⟩ := service 0
+        exact covered _ _ pins left right (ih _ body (projects_holds projects pins left right))
 
 /-- Public observation reads the root with the initial empty key. Other
 tables, including other restrictions of the root PC, remain internal. -/

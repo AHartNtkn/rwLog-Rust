@@ -649,24 +649,51 @@ sealed inputs use their retained exact answers. -/
 theorem ComponentSeal.root_exact
     {tables : TableSnapshot} {marked : Usize → U64} {root : Usize} {stamp : U64} {checked : Set Usize}
     (sealed : ComponentSeal tables marked root stamp checked)
-    {plan : DecodedPlan} {M : Interp} {P : Program} {rows : Demand → Assignment → Prop}
+    {plan : DecodedPlan} {M : Interp} {rows : Demand → Assignment → Prop}
     (demandOf : Usize → Demand)
     (saved : ∀ id, tables.closed id = true → Saved (plan := plan) (M := M) (demandOf id) (fun _ => rows))
     (localProgress : Progress plan M
       (fun demand => ∃ id ∈ checked, tables.closed id = false ∧ demandOf id = demand)
       (fun _ => rows)
       (fun demand => ∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demandOf id = demand))
-    (bodies : ∀ relation, plan.Encoded (plan.body relation) (compileGraph (P.body relation)))
     (sound : Supported plan M (fun _ => rows))
-    {pc : Nat} {graph : Graph} (encoded : plan.Encoded pc graph) (key : DemandSemantics.Bindings)
-    (address : demandOf root = ⟨pc, key⟩) (σ : Assignment) :
-    rows ⟨pc, key⟩ σ ↔ ∃ depth, Allowed plan M ⟨pc, key⟩ depth σ := by
-  apply component_exact localProgress ?_ bodies sound encoded key ⟨root, .inl sealed.root, address⟩ σ
+    (σ : Assignment) :
+    rows (demandOf root) σ ↔ ∃ depth, Allowed plan M (demandOf root) depth σ := by
+  apply component_exact localProgress ?_ sound ⟨root, .inl sealed.root, rfl⟩ σ
   rintro demand ⟨id, member, rfl⟩
   cases live : tables.closed id with
   | true => exact .inr (saved id live)
   | false =>
     have active : id ∈ checked := member.resolve_right (by simp [live])
     exact .inl ⟨id, active, live, rfl⟩
+
+open RwLog RwLog.Optimized RwLog.Runtime ScopedEngineCorrect in
+/-- Once the native component seal supplies the exact root observation,
+the public lifecycle check reports that observation with the same pairs
+as the pinned evaluator. -/
+theorem ComponentSeal.completed_report_matches_reference
+    {tables : TableSnapshot} {marked : Usize → U64} {root : Usize} {stamp : U64} {checked : Set Usize}
+    (sealed : ComponentSeal tables marked root stamp checked)
+    {plan : DecodedPlan} {P : Program} {query : Rel} {rows : Demand → Assignment → Prop}
+    (compiled : plan.SourceAt P query) (wellFormed : P.WellFormed query)
+    (demandOf : Usize → Demand) (address : demandOf root = ⟨plan.root, []⟩)
+    (saved : ∀ id, tables.closed id = true →
+      Saved (plan := plan) (M := plan.sorts.interp) (demandOf id) (fun _ => rows))
+    (localProgress : Progress plan plan.sorts.interp
+      (fun demand => ∃ id ∈ checked, tables.closed id = false ∧ demandOf id = demand)
+      (fun _ => rows)
+      (fun demand => ∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demandOf id = demand))
+    (sound : Supported plan plan.sorts.interp (fun _ => rows))
+    (queued : Bool) (count : Outstanding) (failed : Bool) (first next : U64) (closedRoot : Bool) :
+    completion.query_lifecycle queued count failed first next closedRoot ⦃ status =>
+      status = .Complete → rootReport plan (fun _ => rows) 0 = EpochTrace.runtime.allEmittedPairs P query ⦄ := by
+  have settled : Saved (plan := plan) (M := plan.sorts.interp) ⟨plan.root, []⟩ (fun _ => rows) := by
+    refine ⟨0, fun depth σ allowed => ?_⟩
+    rw [← address] at allowed ⊢
+    exact (sealed.root_exact demandOf saved localProgress sound σ).mpr ⟨depth, allowed⟩
+  refine WP.spec_mono (RuntimeCompletion.query_completion_exact compiled rows sound
+    queued count failed first next closedRoot (fun _ => settled)) ?_
+  intro status correct complete
+  exact (correct complete).trans (EpochTrace.allEmittedPairs_eq_pairs wellFormed).symm
 
 end RwLogVerified.RuntimeComponent

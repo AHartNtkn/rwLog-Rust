@@ -51,10 +51,13 @@ through the queued join and solve. The surviving row preserves every
 assignment satisfying both the original row and the installed key.
 `RuntimeComponent.sealed_walk_dispatch` follows its final visit into the
 same scheduler call that clears the request and invokes the physical seal.
-`ComponentSeal.root_exact` proves exactness for the starting demand under
-source support, operator progress within the checked set, and exact retained
-answers at previously sealed inputs. The engine-to-contract refinement for
-the whole trace remains open.
+`ComponentSeal.root_exact` follows the finite source derivation at its
+actual plan addresses. It uses local operator progress within the checked
+set and exact retained answers at previously sealed inputs.
+`completed_report_matches_reference` combines that exact root relation
+with the native completion status and the pinned evaluator's answer
+semantics. The engine-to-contract refinement for the whole trace remains
+open.
 
 `RuntimeProducer.work_owner_spec` reads the owner from the actual shared
 ticket type. `RuntimeProducer.dispatch_spec` checks that the live dispatcher
@@ -73,6 +76,10 @@ charge of an independent Empty table to its native seal. Under the
 publication and snapshot contracts, `unit_complete_at_seal` follows the
 guard-free ground restriction for Unit through the shared FIFO and proves
 the idle, sealed table has exactly the demand's allowed assignments.
+`unit_progress_at_component`, `equation_progress_at_component`, and
+`domain_progress_at_component` use the exact activation and its installed
+publication receipt. A checked empty activation refutes the corresponding
+depth-zero witness.
 `RelayHistory.retained_row_relayed` uses the checked input cursor to find
 the native relay of each retained row, with its original installed route.
 `forward_at_component` uses that relay for a Forward input. It follows the receiving table's
@@ -224,6 +231,12 @@ the registered tables and preserve the enqueue through relay completion.
 `join_seeds_at_drain` follows the queued kernel through assembly and
 solving for an assignment satisfying both retained rows. The resulting
 row starts reduction or publication before the destination is idle.
+`joined_prefixes_at_drain` derives head compatibility for two retained
+rows satisfying the same assignment, then follows the actual historical
+matcher and its publication continuation. `both_progress_at_component`
+uses the keyed reader registrations and drain check to give the conjunction
+progress clause, including a pruned activation. `joined_empty_input`
+covers a local early seal with an exact empty operand.
 The retained operands feed the same native assembly job. Its FIFO
 proof establishes the completed draft from the successive column and
 constraint reads, and the register allocation proof delivers the full

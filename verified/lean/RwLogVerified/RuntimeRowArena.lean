@@ -29,6 +29,10 @@ noncomputable def decode (nodes : Slice Node) (names : Nat → Sym) (width : Nat
   then Classical.choose h
   else .sym ""
 
+def meaning (M : Interp) (nodes : Slice Node) (names : Nat → Sym) (row : NativeAnswer) :
+    Set RwLogAnswers.Assignment :=
+  (inputRow row (decode nodes names row.width.val)).ValidInterp M
+
 theorem decode_eq {nodes : Slice Node} {names : Nat → Sym} {width : Nat} {view : NativeView} {pattern : Pat}
     (stored : TermAt nodes names width (viewOf view) pattern) :
     decode nodes names width view = pattern := by
