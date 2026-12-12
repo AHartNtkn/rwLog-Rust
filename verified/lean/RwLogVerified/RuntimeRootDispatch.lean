@@ -10,7 +10,8 @@ namespace RwLogVerified.RuntimeRootDispatch
 open Aeneas Aeneas.Std Result rwlog_agenda
 open RuntimeConsume (Work StorageAt StableFields Frame OwnedFields PublishDelta)
 open RuntimeRootCompletion (Effects Realizes ControllerFrames)
-open RuntimeConsume (NoKernel IsKernelTicket)
+open RuntimeConsume (NoKernel NoReduction IsKernelTicket IsReductionTicket)
+open RuntimeSubscription (NoKernelOrReduction)
 open completion (RootCompletion RootPhase)
 open alloc.vec (Vec)
 
@@ -42,32 +43,52 @@ theorem admit_no_kernels (storage : StorageAt service pending)
       task owner = .ok (result, storage.storage after, storage.probe after, allocated after, nextOwner))
     (other : ∀ target jobId job enforce, task ≠ .Kernel target jobId job enforce) :
     NoKernel (pending before) (pending after) := by
-  have receipt := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
-    (storage.storage before) (storage.probe before) (allocated before) task owner
-  rw [called, WP.spec_ok] at receipt
-  cases result with
-  | Err error =>
-    cases error <;> exact .stable (by simpa only [storage.aligned] using receipt.1)
-  | Ok done =>
-    cases done
-    exact append_no_kernels (by simpa only [storage.aligned] using receipt.2.1) other
+  refine (storage.admit_tickets called).mono ?_
+  rintro _ rfl ⟨target, jobId, job, enforce, equal⟩
+  exact other target jobId job enforce equal
 
-private theorem resumed_no_kernels (storage : StorageAt service pending)
-    {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
+private theorem excludes_jobs {ticket : queue.Ticketed (Work Job Row Reduce Key)}
+    (notKernel : ∀ target id job enforce, ticket.work ≠ .Kernel target id job enforce)
+    (notReduction : ∀ target job, ticket.work ≠ .Reduce target job) :
+    ¬ (IsKernelTicket ticket ∨ IsReductionTicket ticket) := by
+  rintro (⟨target, id, job, enforce, kernel⟩ | ⟨target, job, reduction⟩)
+  · exact notKernel target id job enforce kernel
+  · exact notReduction target job reduction
+
+theorem append_no_kernel_or_reduction {before after : List (queue.Ticketed (Work Job Row Reduce Key))}
+    {ticket : U64} {task : Work Job Row Reduce Key}
+    (appended : after = before ++ [⟨ticket, task⟩])
+    (notKernel : ∀ target id job enforce, task ≠ .Kernel target id job enforce)
+    (notReduction : ∀ target job, task ≠ .Reduce target job) :
+    NoKernelOrReduction before after :=
+  .append appended (excludes_jobs notKernel notReduction)
+
+theorem admit_no_kernel_or_reduction (storage : StorageAt service pending)
+    {before after : S} {task : Work Job Row Reduce Key} {owner nextOwner : Option producer.Producer}
+    {result : core.result.Result Unit producer.ProducerError}
+    (called : producer.admit storage.fifo (storage.storage before) (storage.probe before) (allocated before)
+      task owner = .ok (result, storage.storage after, storage.probe after, allocated after, nextOwner))
+    (notKernel : ∀ target id job enforce, task ≠ .Kernel target id job enforce)
+    (notReduction : ∀ target job, task ≠ .Reduce target job) :
+    NoKernelOrReduction (pending before) (pending after) := by
+  refine (storage.admit_tickets called).mono ?_
+  rintro _ rfl
+  exact excludes_jobs notKernel notReduction
+
+private theorem resumed_no_kernel_or_reduction {before after : S} {target : Usize} {task : Work Job Row Reduce Key}
     (resumed : storage.ResumeAt first allocated rows before after target task)
-    (other : ∀ target jobId job enforce, task ≠ .Kernel target jobId job enforce) :
-    NoKernel (pending before) (pending after) := by
-  rcases resumed with ⟨_, rfl⟩ | ⟨_, _, _, called⟩
-  · exact .stable rfl
-  · exact admit_no_kernels storage called other
+    (notKernel : ∀ target id job enforce, task ≠ .Kernel target id job enforce)
+    (notReduction : ∀ target job, task ≠ .Reduce target job) :
+    NoKernelOrReduction (pending before) (pending after) :=
+  resumed.newTickets (excludes_jobs notKernel notReduction)
 
-private theorem started_publication_no_kernels (storage : StorageAt service pending)
+private theorem started_publication_no_kernel_or_reduction (storage : StorageAt service pending)
     {before after : S} {target : Usize} {row : Row}
     {result : core.result.Result Unit producer.ProducerError}
     (called : producer.start_publication storage.fifo target row (storage.cell before target)
       (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
         .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
-    NoKernel (pending before) (pending after) := by
+    NoKernelOrReduction (pending before) (pending after) := by
   have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
     target row (storage.cell before target) (storage.debt before) (storage.storage before)
     (storage.probe before) (allocated before)
@@ -76,7 +97,7 @@ private theorem started_publication_no_kernels (storage : StorageAt service pend
   | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
   | Ok done =>
     cases done
-    exact append_no_kernels (by simpa only [storage.aligned] using receipt.2.2.1.2.1) (by nofun)
+    exact append_no_kernel_or_reduction (by simpa only [storage.aligned] using receipt.2.2.1.2.1) (by nofun) (by nofun)
 
 private abbrev deliveryWork (Job Row Reduce Key : Type) :=
   producer.Work.Insts.Rwlog_agendaDeliveryDeliveryWork Job (publication.RowPublication Row) Reduce Key
@@ -240,7 +261,7 @@ private abbrev Readout.TapeFrame (readout : Readout storage first allocated rows
 private abbrev Readout.PublicationFrame (readout : Readout storage first allocated rows)
     (permits : Usize → Row → Prop) (before after : S) : Prop :=
   readout.TapeFrame before after ∧ PublishDelta (pending before) (pending after) permits ∧
-    NoKernel (pending before) (pending after)
+    NoKernelOrReduction (pending before) (pending after)
 
 private theorem Readout.publication_refl (readout : Readout storage first allocated rows)
     {permits : Usize → Row → Prop} (state : S) : readout.PublicationFrame permits state state :=
@@ -274,7 +295,7 @@ private theorem Readout.publish_frame (readout : Readout storage first allocated
     exact ⟨⟨storage.started_publication fields called, tape_of_eq same⟩,
       storage.publication_delta called ⟨rfl, by
         simpa only [Readout.retainedRow, Vec.deref, Slice.from_val] using actual.symm⟩,
-      started_publication_no_kernels storage called⟩
+      started_publication_no_kernel_or_reduction storage called⟩
 
 private theorem Readout.schedule_copy_frame (readout : Readout storage first allocated rows)
     {permits : Usize → Row → Prop} (before : S) (root : Usize) :
@@ -283,7 +304,7 @@ private theorem Readout.schedule_copy_frame (readout : Readout storage first all
   apply WP.spec_mono (readout.scheduleCopy before root)
   rintro out ⟨same, resumed⟩
   exact ⟨⟨storage.resumed rfl resumed, tape_of_eq same⟩,
-    storage.resumed_publish_delta resumed (by nofun), resumed_no_kernels storage resumed (by nofun)⟩
+    storage.resumed_publish_delta resumed (by nofun), resumed_no_kernel_or_reduction resumed (by nofun) (by nofun)⟩
 
 private theorem Readout.seal_publication_frame (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) :
@@ -318,7 +339,7 @@ private theorem Readout.seal_publication_frame (readout : Readout storage first 
       simp only [RuntimeRelay.SealAt, idle, ne_self_iff_false, ite_false] at receipt
       split at receipt
       · exact ⟨.stable receipt.2.2.1, .stable receipt.2.2.1⟩
-      · exact ⟨.append receipt.2.1 (by nofun), append_no_kernels receipt.2.1 (by nofun)⟩
+      · exact ⟨.append receipt.2.1 (by nofun), append_no_kernel_or_reduction receipt.2.1 (by nofun) (by nofun)⟩
 
 theorem Readout.seal_frame (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) : readout.host.«seal» before root ⦃ out => Frame service pending first allocated rows before out.2 ⦄ :=
@@ -336,10 +357,20 @@ theorem Readout.seal_no_publications (readout : Readout storage first allocated 
     readout.host.«seal» before root ⦃ out => PublishDelta (pending before) (pending out.2) (fun _ _ => False) ⦄ :=
   WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.2.1)
 
+theorem Readout.seal_no_kernel_or_reduction (readout : Readout storage first allocated rows)
+    (before : S) (root : Usize) :
+    readout.host.«seal» before root ⦃ out => NoKernelOrReduction (pending before) (pending out.2) ⦄ :=
+  WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.2.2)
+
 theorem Readout.seal_no_kernels (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) :
     readout.host.«seal» before root ⦃ out => NoKernel (pending before) (pending out.2) ⦄ :=
-  WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.2.2)
+  WP.spec_mono (readout.seal_no_kernel_or_reduction before root) (fun _ progress => progress.noKernel)
+
+theorem Readout.seal_no_reductions (readout : Readout storage first allocated rows)
+    (before : S) (root : Usize) :
+    readout.host.«seal» before root ⦃ out => NoReduction (pending before) (pending out.2) ⦄ :=
+  WP.spec_mono (readout.seal_no_kernel_or_reduction before root) (fun _ progress => progress.noReduction)
 
 private theorem Readout.watch_frame (readout : Readout storage first allocated rows)
     (before : S) (root instruction : Usize) :
@@ -350,7 +381,7 @@ private theorem Readout.watch_frame (readout : Readout storage first allocated r
   · exact beforeCall.symm ▸ readout.publication_refl before
   · have effect := readout.subscription.probe_with_publications directory head kept called
     exact ⟨⟨effect.1.1, tape_of_eq same⟩, effect.2,
-      readout.subscription.probe_no_kernels directory head kept called⟩
+      readout.subscription.probe_no_kernel_or_reduction directory head kept called⟩
 
 private theorem Readout.controller_frames (readout : Readout storage first allocated rows) :
     ControllerFrames readout.host (readout.PublicationFrame (fun _ _ => False)) where
@@ -368,7 +399,7 @@ private theorem Readout.controller_frames (readout : Readout storage first alloc
     apply WP.spec_mono (readout.scheduleBuild before)
     rintro out ⟨same, head, kept, charges, _, called⟩
     exact ⟨⟨storage.unowned rfl head kept charges called, tape_of_eq same⟩,
-      storage.admit_publish_delta called (by nofun), admit_no_kernels storage called (by nofun)⟩
+      storage.admit_publish_delta called (by nofun), admit_no_kernel_or_reduction storage called (by nofun) (by nofun)⟩
   copy := readout.schedule_copy_frame
   sealRoot := readout.seal_publication_frame
 
@@ -440,11 +471,23 @@ theorem Readout.build_no_publications (readout : Readout storage first allocated
   (readout.build_framed_steps dispatched).2.1
 
 /-- Layer extension, builds and watches preserve the origin of every kernel ticket. -/
+theorem Readout.build_no_kernel_or_reduction (readout : Readout storage first allocated rows)
+    {before after : S} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before .BuildCompletion result after) :
+    NoKernelOrReduction (pending before) (pending after) :=
+  (readout.build_framed_steps dispatched).2.2
+
 theorem Readout.build_no_kernels (readout : Readout storage first allocated rows)
     {before after : S} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before .BuildCompletion result after) :
     NoKernel (pending before) (pending after) :=
-  (readout.build_framed_steps dispatched).2.2
+  (readout.build_no_kernel_or_reduction dispatched).noKernel
+
+theorem Readout.build_no_reductions (readout : Readout storage first allocated rows)
+    {before after : S} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before .BuildCompletion result after) :
+    NoReduction (pending before) (pending after) :=
+  (readout.build_no_kernel_or_reduction dispatched).noReduction
 
 private def Readout.copyPermit (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) (phase : Option RootPhase) (target : Usize) (row : Row) : Prop :=
@@ -552,11 +595,23 @@ theorem Readout.copy_publications (readout : Readout storage first allocated row
   (readout.copy_framed_steps dispatched retained).2.1
 
 /-- A copy publishes a retained row and may schedule another copy. -/
+theorem Readout.copy_no_kernel_or_reduction (readout : Readout storage first allocated rows)
+    {before after : S} {root : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.CopyCompletion root) result after) :
+    NoKernelOrReduction (pending before) (pending after) :=
+  (readout.copy_framed_steps (permits := fun _ _ => True) dispatched (by intros; trivial)).2.2
+
 theorem Readout.copy_no_kernels (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     NoKernel (pending before) (pending after) :=
-  (readout.copy_framed_steps (permits := fun _ _ => True) dispatched (by intros; trivial)).2.2
+  (readout.copy_no_kernel_or_reduction dispatched).noKernel
+
+theorem Readout.copy_no_reductions (readout : Readout storage first allocated rows)
+    {before after : S} {root : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.CopyCompletion root) result after) :
+    NoReduction (pending before) (pending after) :=
+  (readout.copy_no_kernel_or_reduction dispatched).noReduction
 
 private theorem Readout.observe_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}
@@ -601,10 +656,22 @@ theorem Readout.observe_no_publications (readout : Readout storage first allocat
 
 /-- The native observer can schedule controller tasks and watches but
 preserves the origin of every kernel ticket, even on refusal. -/
+theorem Readout.observe_no_kernel_or_reduction (readout : Readout storage first allocated rows)
+    {before after : S} {table : Usize} {result : core.result.Result Bool Error}
+    (observed : service.closure.observeRoot before table result after) :
+    NoKernelOrReduction (pending before) (pending after) :=
+  (readout.observe_framed_steps observed).2.2
+
 theorem Readout.observe_no_kernels (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}
     (observed : service.closure.observeRoot before table result after) :
     NoKernel (pending before) (pending after) :=
-  (readout.observe_framed_steps observed).2.2
+  (readout.observe_no_kernel_or_reduction observed).noKernel
+
+theorem Readout.observe_no_reductions (readout : Readout storage first allocated rows)
+    {before after : S} {table : Usize} {result : core.result.Result Bool Error}
+    (observed : service.closure.observeRoot before table result after) :
+    NoReduction (pending before) (pending after) :=
+  (readout.observe_no_kernel_or_reduction observed).noReduction
 
 end RwLogVerified.RuntimeRootDispatch

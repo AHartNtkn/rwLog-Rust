@@ -522,6 +522,37 @@ private theorem closeRows
     | sealedReady _ _ _ sealed => exact (readout.sealFrame sealed).2
     | component _ _ _ _ requested => exact (readout.componentRequest.component_frame requested).2
 
+/-- Classify new tickets after the pump removes its head. Retirement
+and the failure latch preserve the queue. The final closure check
+supplies its own queue receipt. -/
+theorem queue_delta (readout : PumpReadout pump service pending first allocated rows wellFormed failed closed invalid)
+    {before after : S} {permits : queue.Ticketed Work → Prop}
+    (ready : BoundaryAt service pending first allocated wellFormed failed before)
+    (step : NativeStep pump service invalid (fun state => failed state ∨ closed state) pending rows before after)
+    (dispatch : ∀ head running result sent, head ∈ pending before →
+      pump.offer before = .ok (.Ready head.work, running) → wellFormed running →
+      service.dispatched running head.work result sent →
+      RuntimeQueue.NewTickets (pending running) (pending sent) permits)
+    (close : ∀ prior target result next, service.checked prior target result next →
+      RuntimeQueue.NewTickets (pending prior) (pending next) permits) :
+    RuntimeQueue.NewTickets (pending before) (pending after) permits := by
+  obtain ⟨live, head, running, result, serviced, front, popped, _, served, returned, _, _⟩ := step
+  have offer := readout.offer.offers before ready.1 (ready.2.resolve_left fun fault => live (.inl fault))
+  rw [popped, WP.spec_ok] at offer
+  have taken : RuntimeQueue.NewTickets (pending before) (pending running) permits :=
+    fun _ queued => .inl (front.symm ▸ List.mem_cons_of_mem head queued)
+  have headAt : head ∈ pending before := by rw [front]; exact List.mem_cons_self
+  have issued : RuntimeQueue.NewTickets (pending running) (pending serviced) permits := by
+    cases served with
+    | dispatchFailed actual | unowned _ actual | missingOwner _ actual | underflow _ actual _ _ =>
+      exact dispatch head running _ _ headAt popped offer.1.1 actual
+    | retired _ actual _ _ installed _ checked =>
+      exact ((dispatch head running _ _ headAt popped offer.1.1 actual).trans
+        (.stable (readout.retireFrame _ _ _ _ installed).1)).trans (close _ _ _ _ checked)
+  cases result with
+  | Ok _ => exact returned.symm ▸ taken.trans issued
+  | Err _ => exact (taken.trans issued).trans (.stable returned.2.2.1)
+
 end PumpReadout
 
 private theorem PumpReadout.dispatch_steps {pump : queue.Pump S Work Effect Error}

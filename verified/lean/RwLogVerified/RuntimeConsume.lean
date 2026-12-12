@@ -65,6 +65,29 @@ abbrev NoKernel {Job Publish Reduce Key : Type}
     (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
   KernelDelta before after (fun _ => False)
 
+/-- Observe a typed reduction ticket independently of the queue frontier. -/
+def IsReductionTicket {Job Publish Reduce Key : Type}
+    (ticket : Ticketed (producer.Work Job Publish Reduce Key)) : Prop :=
+  ∃ target job, ticket.work = .Reduce target job
+
+abbrev ReductionDelta {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key)))
+    (permits : Ticketed (producer.Work Job Publish Reduce Key) → Prop) : Prop :=
+  RuntimeQueue.NewTickets before after (fun ticket => IsReductionTicket ticket → permits ticket)
+
+abbrev NoReduction {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
+  ReductionDelta before after (fun _ => False)
+
+/-- An exact admission introduces no reduction when its selected item has a
+different constructor. -/
+theorem NoReduction.of_exact {Job Publish Reduce Key : Type}
+    {before after : List (Ticketed (producer.Work Job Publish Reduce Key))}
+    {selected : Ticketed (producer.Work Job Publish Reduce Key)}
+    (queued : RuntimeQueue.NewTickets before after (· = selected)) (different : ¬ IsReductionTicket selected) :
+    NoReduction before after :=
+  queued.mono (by rintro _ rfl; exact different)
+
 abbrev rowWork {S Work Effect Error : Type} (service : ServiceView S Work Effect Error)
     (state : S) (table : Usize) : Nat :=
   ((service.outstanding state table).map UScalar.val).getD 0
@@ -368,23 +391,30 @@ theorem StorageAt.admit_tickets (storage : StorageAt service pending)
   | Err error => cases error <;> exact .stable (by simpa only [storage.aligned] using receipt.1)
   | Ok done => cases done; exact .append (by simpa only [storage.aligned] using receipt.2.1) rfl
 
-theorem StorageAt.publication_no_kernels (storage : StorageAt service pending)
+theorem StorageAt.publication_tickets (storage : StorageAt service pending)
     {before after : S} {target : Usize} {row : Row} {result : core.result.Result Unit producer.ProducerError}
     (call : producer.start_publication storage.fifo target row (storage.cell before target)
       (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
         .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
-    KernelDelta (pending before) (pending after) (fun _ => False) := by
+    RuntimeQueue.NewTickets (pending before) (pending after)
+      (· = ⟨allocated before, .Publish target ⟨allocated before, row, 0#usize, .Width⟩⟩) := by
   have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
     target row (storage.cell before target) (storage.debt before) (storage.storage before)
     (storage.probe before) (allocated before)
   rw [call, WP.spec_ok] at receipt
   cases result with
   | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
-  | Ok done =>
-    cases done
-    refine .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) ?_
-    rintro ⟨_, _, _, _, impossible⟩
-    cases impossible
+  | Ok done => cases done; exact .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) rfl
+
+theorem StorageAt.publication_no_kernels (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {row : Row} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_publication storage.fifo target row (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    KernelDelta (pending before) (pending after) (fun _ => False) := by
+  refine (storage.publication_tickets call).mono ?_
+  rintro _ rfl ⟨_, _, _, _, impossible⟩
+  cases impossible
 
 theorem StorageAt.kernel_tickets (storage : StorageAt service pending)
     {before after : S} {target : Usize} {job : Job} {enforce : Bool}
@@ -798,6 +828,49 @@ theorem Readout.consume_kernel_tickets (readout : Readout service pending first 
     ⟨fun prior source _ _ readers _ => RuntimeQueue.NewTickets.stable (readout.install prior source readers).pending,
       fun prior remaining => RuntimeQueue.NewTickets.stable (readout.record prior remaining).pending⟩
     before source reader (fun _ _ called read => readout.relay_kernels checkNoKernels called read)
+  rw [executed, WP.spec_ok] at regulated
+  exact regulated.1
+
+/-- Consume can admit a publication, a matcher, or another reader or join
+cursor. The final closure check preserves the reduction-ticket frame. -/
+theorem Readout.consume_no_reductions (readout : Readout service pending first allocated rows)
+    (checkNoReduction : ∀ before target result after, service.checked before target result after →
+      NoReduction (pending before) (pending after))
+    {before after : S} {source reader : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Consume source reader) result after) :
+    NoReduction (pending before) (pending after) := by
+  obtain ⟨_, executed⟩ := readout.dispatched before source reader result after dispatched
+  let frame := fun prior after => NoReduction (pending prior) (pending after)
+  have frames : RuntimeRelay.RelayFrames readout.hooks frame := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro prior target row
+      apply WP.spec_mono (readout.forward prior target row)
+      rintro ⟨_, after⟩ ⟨_, _, native⟩
+      exact NoReduction.of_exact (readout.storage.publication_tickets native) (by nofun)
+    · intro prior target left right row
+      apply WP.spec_mono (readout.transport prior target left right row)
+      rintro ⟨_, after⟩ ⟨_, _, native⟩
+      exact NoReduction.of_exact (readout.storage.kernel_tickets native) (by nofun)
+    · intro prior target count row
+      apply WP.spec_mono (readout.hide prior target count row)
+      rintro ⟨_, after⟩ ⟨_, _, native⟩
+      exact NoReduction.of_exact (readout.storage.kernel_tickets native) (by nofun)
+    · intro prior target source index left row
+      exact readout.join_tickets (fun ticket => ¬ IsReductionTicket ticket) (by nofun) prior target source index left row
+    · intro prior source reader
+      apply WP.spec_mono (readout.resume prior source reader)
+      rintro ⟨_, after⟩ ⟨_, _, _, _, native⟩
+      exact NoReduction.of_exact (readout.storage.admit_tickets native) (by nofun)
+    · intro prior target
+      apply WP.spec_mono (readout.check prior target)
+      rintro ⟨result, after⟩ checked
+      exact checkNoReduction prior target result after checked
+  have regulated := RuntimeRelay.consume_relay_with_frame_spec readout.native readout.hooks readout.read
+    readout.view readout.readerLaws readout.routeLaws frame
+    (fun _ => RuntimeQueue.NewTickets.stable rfl) (fun _ _ _ early late => early.trans late)
+    ⟨fun prior source _ _ readers _ => RuntimeQueue.NewTickets.stable (readout.install prior source readers).pending,
+      fun prior remaining => RuntimeQueue.NewTickets.stable (readout.record prior remaining).pending⟩
+    frames before source reader
   rw [executed, WP.spec_ok] at regulated
   exact regulated.1
 

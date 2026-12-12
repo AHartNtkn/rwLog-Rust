@@ -221,4 +221,308 @@ theorem Readout.ready_some_exact (readout : Readout host ports) {sorts : Sorts} 
       · intro σ
         exact (observed.2 σ).trans (compact.2 σ)
 
+section Continuation
+
+open Runtime.Sorts.Filter (Probe ProbeAt ScanAt CheckedRowAt)
+open Runtime.Sorts.Projection (CheckHandoff projectionHandoff)
+open RwLogAnswers (PrefixAt)
+
+variable (readout : Readout host ports)
+
+noncomputable def Readout.termAt (names : Nat → Sym) (state : S) (row : NativeAnswer) (guard : Usize) : Pat :=
+  decode (readout.arena state) names row.width.val (localView guard)
+
+noncomputable def Readout.columnAt (names : Nat → Sym) (state : S) (row : NativeAnswer) : List Column :=
+  (inputRow row (decode (readout.arena state) names row.width.val)).columns
+
+/-- Field readbacks from the Engine wrapper around the shared native reducer.
+The poll port includes both the reducer's stored constraint job and the host's
+mutable ground-state cache. -/
+structure Readout.NativeTransfer (initial : NativeAnswer → Job) : Prop where
+  initialRaw : ∀ row, readout.raw (initial row) = row
+  initialPhase : ∀ row, readout.phase (initial row) = .Check ⟨0#usize, 0#usize⟩
+  pending : ∀ before job next stepped,
+    host.step_reduction before job = .ok (.Ok (.Pending next), stepped) →
+    ∃ retained nextPoll,
+      reduction.step ports.buffer ports.convert ports.poller ports.storage ports.initial ports.decoder
+        (readout.phase job) (readout.raw job).constraints (readout.poll before job) (readout.decoder before)
+        ((readout.raw job).width, (readout.raw job).visible_width) (readout.members before, readout.states before) =
+        .ok (.Ok (.Pending (readout.phase next)), retained, nextPoll) ∧
+      readout.raw next = {readout.raw job with constraints := retained} ∧ readout.poll stepped next = nextPoll
+  arenaStep : ∀ before job outcome after, host.step_reduction before job = .ok (outcome, after) →
+    PrefixAt (readout.arena before) (readout.arena after)
+
+/-- Per-phase callbacks of the guard and hidden-sort model. These describe
+its local cursor operations, independently of the source table or assignment. -/
+structure Readout.CursorPorts (initial : NativeAnswer → Job) (sorts : Sorts) (names : Nat → Sym) where
+  probe : ∀ state original, Probe ports.poller sorts (readout.termAt names state original)
+  initialIdle : ∀ state original, (probe state original).idle (readout.poll state (initial original))
+  Frame : S → S → Prop
+  stepFrame : ∀ before job outcome after, host.step_reduction before job = .ok (outcome, after) → Frame before after
+  pollCarry : ∀ {before after job original cursor guards},
+    Frame before after → ProbeAt (probe before original) (readout.poll before job) cursor guards →
+    ProbeAt (probe after original) (readout.poll after job) cursor guards
+  pollReturned : ∀ {before after job original cursor guards returned},
+    Frame before after → readout.poll after job = returned →
+    ProbeAt (probe before original) returned cursor guards →
+    ProbeAt (probe after original) (readout.poll after job) cursor guards
+  projecting : S → NativeAnswer → Vec Usize → projection.Projection Index → Prop
+  openProject : ∀ {state original guards index project}, ports.empty index →
+    projection.begin index = .ok project → projecting state original guards project
+  projectCarry : ∀ {before after original guards cursor},
+    Frame before after → (∀ id ∈ guards.val, readout.termAt names before original id = readout.termAt names after original id) →
+    projecting before original guards cursor → projecting after original guards cursor
+  projectStep : ∀ {state original guards cursor}, projecting state original guards cursor →
+    projection.step ports.storage ports.decoder cursor (readout.decoder state) guards.deref
+      original.width original.visible_width (readout.members state) (readout.states state) ⦃ out =>
+      ProjectReadyAt sorts (readout.termAt names state original) (readout.columnAt names state original)
+        guards.val original.visible_width.val out ∧
+      (out.1 = .Ok .Pending → projecting state original guards out.2) ⦄
+
+variable {readout} {initial : NativeAnswer → Job} {sorts : Sorts} {names : Nat → Sym}
+
+/-- The original candidate is retained while the live reducer advances its
+scan or projection cursor. The header is unchanged until a ready row. -/
+structure Readout.CandidateAt (logic : readout.CursorPorts (initial := initial) sorts names)
+    (state : S) (job : Job) (original : NativeAnswer) : Prop where
+  header : readout.raw job = {original with constraints := (readout.raw job).constraints}
+  captured : Captured (readout.arena state) names original
+  columns : ColumnsScoped (readout.arena state) names (nativeRecorded original)
+  fits : original.visible_width.val ≤ original.width.val
+  check : ∀ cursor, readout.phase job = .Check cursor →
+    ScanAt sorts (readout.termAt names state original) original.constraints.val cursor (readout.raw job).constraints.val ∧
+    ProbeAt (logic.probe state original) (readout.poll state job) cursor (readout.raw job).constraints.val
+  compacted : ∀ cursor, readout.phase job = .Project cursor →
+    CompactedAt sorts (readout.termAt names state original) (readout.columnAt names state original)
+      original.constraints.val (readout.raw job).constraints.val
+  project : ∀ cursor, readout.phase job = .Project cursor →
+    logic.projecting state original (readout.raw job).constraints cursor
+
+variable {logic : readout.CursorPorts (initial := initial) sorts names}
+
+private theorem termAt_carry {before after : S} {row : NativeAnswer}
+    (captured : Captured (readout.arena before) names row)
+    (arena : PrefixAt (readout.arena before) (readout.arena after)) {guard : Usize}
+    (seen : RuntimeRowArena.InRow row guard) :
+    readout.termAt names before row guard = readout.termAt names after row guard := by
+  obtain ⟨_, stored⟩ := captured guard seen
+  exact (RuntimeRowArena.decode_eq stored).trans
+    (RuntimeRowArena.decode_eq (RwLogAnswers.TermAt.stable arena stored)).symm
+
+private theorem columns_carry {before after : S} {row : NativeAnswer}
+    (captured : Captured (readout.arena before) names row)
+    (arena : PrefixAt (readout.arena before) (readout.arena after)) :
+    readout.columnAt names before row = readout.columnAt names after row := by
+  exact congrArg Row.columns (captured.decode_stable arena _ _ le_rfl le_rfl
+    (UScalar.hBounds row.width).le (UScalar.hBounds row.width).le)
+
+private theorem compacted_carry {before after : S} {row : NativeAnswer} {guards : List Usize}
+    (captured : Captured (readout.arena before) names row)
+    (arena : PrefixAt (readout.arena before) (readout.arena after))
+    (compact : CompactedAt sorts (readout.termAt names before row) (readout.columnAt names before row)
+      row.constraints.val guards) :
+    CompactedAt sorts (readout.termAt names after row) (readout.columnAt names after row) row.constraints.val guards := by
+  have terms : ∀ id ∈ row.constraints.val,
+      readout.termAt names before row id = readout.termAt names after row id := fun id hit =>
+    termAt_carry captured arena (.inr hit)
+  have left := List.map_congr_left (fun id hit => terms id (compact.1.subset hit) :
+    ∀ id ∈ guards, readout.termAt names before row id = readout.termAt names after row id)
+  have right := List.map_congr_left terms
+  refine ⟨compact.1, ?_⟩
+  rw [← columns_carry captured arena, ← left, ← right]
+  exact compact.2
+
+private theorem scan_carry {before after : S} {row : NativeAnswer} {guards : List Usize} {cursor : filter.Cursor}
+    (captured : Captured (readout.arena before) names row)
+    (arena : PrefixAt (readout.arena before) (readout.arena after))
+    (scan : ScanAt sorts (readout.termAt names before row) row.constraints.val cursor guards) :
+    ScanAt sorts (readout.termAt names after row) row.constraints.val cursor guards := by
+  have same (id : Usize) (member : id ∈ row.constraints.val) := termAt_carry captured arena (.inr member)
+  have holds (selected : List Usize) (subset : selected ⊆ row.constraints.val) (subst) :
+      Runtime.Sorts.Filter.Holds sorts (readout.termAt names before row) subst selected ↔
+        Runtime.Sorts.Filter.Holds sorts (readout.termAt names after row) subst selected := by
+    unfold Runtime.Sorts.Filter.Holds
+    exact forall_congr' fun id => forall_congr' fun hit => by rw [same id (subset hit)]
+  have originalSubset : row.constraints.val.take cursor.next.val ⊆ row.constraints.val := List.take_subset _ _
+  refine ⟨scan.kept_le, scan.read_le, scan.length_eq, scan.unread, ?_, scan.retained_order⟩
+  intro subst
+  exact (holds _ (fun _ hit => originalSubset (scan.retained_order.subset hit)) subst).symm.trans
+    ((scan.prefix_exact subst).trans (holds _ originalSubset subst))
+
+theorem Readout.CandidateAt.initialize (logic : readout.CursorPorts (initial := initial) sorts names)
+    (native : readout.NativeTransfer initial) {state : S} {row : NativeAnswer}
+    (captured : Captured (readout.arena state) names row)
+    (columns : ColumnsScoped (readout.arena state) names (nativeRecorded row))
+    (fits : row.visible_width.val ≤ row.width.val) :
+    readout.CandidateAt logic state (initial row) row := by
+  have raw := native.initialRaw row
+  have phase := native.initialPhase row
+  refine ⟨by rw [raw], captured, columns, fits, ?_, ?_, ?_⟩
+  · intro cursor selected
+    rw [phase] at selected
+    obtain rfl := reduction.ReductionPhase.Check.inj selected
+    rw [raw]
+    exact ⟨Runtime.Sorts.Filter.begin_exact sorts _ _, .inl (logic.initialIdle state row)⟩
+  · intro cursor selected
+    rw [phase] at selected
+    contradiction
+  · intro cursor selected
+    rw [phase] at selected
+    contradiction
+
+theorem Readout.CandidateAt.carry {before after : S} {job : Job} {row : NativeAnswer}
+    (candidate : readout.CandidateAt logic before job row)
+    (arena : PrefixAt (readout.arena before) (readout.arena after)) (frame : logic.Frame before after) :
+    readout.CandidateAt logic after job row := by
+  refine ⟨candidate.header, candidate.captured.retained arena, ?_, candidate.fits, ?_, ?_, ?_⟩
+  · intro slot id member
+    obtain ⟨term, read⟩ := candidate.columns slot id member
+    exact ⟨term, RwLogAnswers.TermAt.stable arena read⟩
+  · intro cursor selected
+    obtain ⟨scan, active⟩ := candidate.check cursor selected
+    exact ⟨scan_carry candidate.captured arena scan, logic.pollCarry frame active⟩
+  · intro cursor selected
+    exact compacted_carry candidate.captured arena (candidate.compacted cursor selected)
+  · intro cursor selected
+    have compact := candidate.compacted cursor selected
+    exact logic.projectCarry frame (fun id hit => termAt_carry candidate.captured arena (.inr (compact.1.subset hit)))
+      (candidate.project cursor selected)
+
+theorem Readout.CandidateAt.represented {state : S} {job : Job} {row : NativeAnswer}
+    (candidate : readout.CandidateAt logic state job row) : readout.Represented sorts names state job row := by
+  refine ⟨candidate.header, candidate.captured, candidate.columns, candidate.fits, ?_, candidate.compacted, ?_⟩
+  · intro cursor selected
+    exact ⟨logic.probe state row, candidate.check cursor selected⟩
+  · intro cursor selected
+    exact WP.spec_mono (logic.projectStep (candidate.project cursor selected)) (fun _ => And.left)
+
+theorem Readout.CandidateAt.ready_some_exact {before after : S} {job : Job} {row result : NativeAnswer}
+    (candidate : readout.CandidateAt logic before job row)
+    (actual : host.step_reduction before job = .ok (.Ok (.Ready (some result)), after)) :
+    Captured (readout.arena before) names result ∧ ∀ σ,
+      meaning sorts.interp (readout.arena before) names result σ ↔
+        meaning sorts.interp (readout.arena before) names row σ :=
+  readout.ready_some_exact candidate.represented actual
+
+/-- A published reduction can be read after the host and its caller append
+new terms. Neither the ready row nor its original candidate changes meaning. -/
+theorem Readout.CandidateAt.ready_retained_exact {before stepped after : S}
+    {job : Job} {row result : NativeAnswer}
+    (candidate : readout.CandidateAt logic before job row) (native : readout.NativeTransfer initial)
+    (actual : host.step_reduction before job = .ok (.Ok (.Ready (some result)), stepped))
+    (frame : PrefixAt (readout.arena stepped) (readout.arena after)) :
+    Captured (readout.arena after) names result ∧ ∀ σ,
+      meaning sorts.interp (readout.arena after) names result σ ↔
+        meaning sorts.interp (readout.arena after) names row σ := by
+  obtain ⟨captured, correct⟩ := candidate.ready_some_exact actual
+  have kept := (native.arenaStep before job _ stepped actual).trans frame
+  have originalAt := candidate.captured.decode_stable kept _ _ le_rfl le_rfl
+    (UScalar.hBounds row.width).le (UScalar.hBounds row.width).le
+  have outputAt := captured.decode_stable kept _ _ le_rfl le_rfl
+    (UScalar.hBounds result.width).le (UScalar.hBounds result.width).le
+  refine ⟨captured.retained kept, fun σ => ?_⟩
+  unfold meaning
+  rw [← originalAt, ← outputAt]
+  exact correct σ
+
+/-- The actual pending branch returns a new local cursor and its guard
+buffer. The original candidate travels with that native return. -/
+theorem Readout.CandidateAt.pending {before stepped : S} {job next : Job} {row : NativeAnswer}
+    (candidate : readout.CandidateAt logic before job row) (native : readout.NativeTransfer initial)
+    (actual : host.step_reduction before job = .ok (.Ok (.Pending next), stepped)) :
+    readout.CandidateAt logic stepped next row := by
+  let term := readout.termAt names before row
+  let columns := readout.columnAt names before row
+  let checkModel := fun out => ∃ cursor, readout.phase job = .Check cursor ∧
+    CheckedRowAt (logic.probe before row) row.constraints.val cursor (readout.poll before job)
+      columns row.width row.visible_width out
+  let projectModel := fun out => ProjectReadyAt sorts term columns
+      (readout.raw job).constraints.val row.visible_width.val out ∧
+    (out.1 = .Ok .Pending → logic.projecting before row (readout.raw job).constraints out.2)
+  have check (cursor : filter.Cursor) (phase : readout.phase job = .Check cursor) :
+      filter.check_row ports.buffer ports.poller cursor (readout.raw job).constraints (readout.poll before job)
+        row.width row.visible_width ⦃ checkModel ⦄ := by
+    obtain ⟨scan, active⟩ := candidate.check cursor phase
+    exact WP.spec_mono (Runtime.Sorts.Filter.check_row_spec ports.buffer ports.trim ports.poller sorts term
+      (logic.probe before row) row.constraints.val cursor (readout.raw job).constraints (readout.poll before job)
+      columns row.width row.visible_width scan active) (fun _ receipt => ⟨cursor, phase, receipt⟩)
+  have project (cursor : projection.Projection Index) (phase : readout.phase job = .Project cursor) :
+      projection.step ports.storage ports.decoder cursor (readout.decoder before) (readout.raw job).constraints.deref
+        row.width row.visible_width (readout.members before) (readout.states before) ⦃ projectModel ⦄ :=
+    logic.projectStep (candidate.project cursor phase)
+  obtain ⟨retained, nextPoll, called, nextRow, storedPoll⟩ := native.pending before job next stepped actual
+  have width : (readout.raw job).width = row.width := by rw [candidate.header]
+  have visible : (readout.raw job).visible_width = row.visible_width := by rw [candidate.header]
+  rw [width, visible] at called
+  have keptArena := native.arenaStep before job _ stepped actual
+  have steppedFrame := logic.stepFrame before job _ stepped actual
+  have stored : (readout.raw next).constraints = retained := by rw [nextRow]
+  have header : readout.raw next = {row with constraints := (readout.raw next).constraints} := by
+    rw [stored, nextRow, candidate.header]
+  have run (selected : reduction.ReductionPhase Index) (phase : readout.phase job = selected) :=
+    Runtime.Sorts.Projection.reduction_step_spec ports.buffer ports.convert ports.poller ports.storage
+      ports.initial ports.decoder selected (readout.raw job).constraints (readout.poll before job)
+      (readout.decoder before) row.width row.visible_width (readout.members before) (readout.states before)
+      checkModel projectModel ports.empty (fun cursor same => check cursor (phase.trans same))
+      (fun cursor same => project cursor (phase.trans same)) ports.fresh ports.convertError
+  have compactProject {guards : Vec Usize} {cursor}
+      (compact : CompactedAt sorts term columns row.constraints.val guards.val)
+      (active : logic.projecting before row guards cursor) :
+      CompactedAt sorts (readout.termAt names stepped row) (readout.columnAt names stepped row)
+        row.constraints.val guards.val ∧ logic.projecting stepped row guards cursor :=
+    ⟨compacted_carry candidate.captured keptArena compact,
+      logic.projectCarry steppedFrame (fun id hit => termAt_carry candidate.captured keptArena (.inr (compact.1.subset hit))) active⟩
+  have phaseFacts :
+      (match readout.phase next with
+      | .Check cursor =>
+        ScanAt sorts (readout.termAt names stepped row) row.constraints.val cursor retained.val ∧
+          ProbeAt (logic.probe stepped row) (readout.poll stepped next) cursor retained.val
+      | .Project cursor =>
+        CompactedAt sorts (readout.termAt names stepped row) (readout.columnAt names stepped row)
+          row.constraints.val retained.val ∧ logic.projecting stepped row retained cursor) := by
+    cases phase : readout.phase job with
+    | Check cursor =>
+      have proof := run (.Check cursor) phase
+      rw [phase] at called
+      rw [called, WP.spec_ok] at proof
+      obtain ⟨status, checkedCursor, ⟨initialCursor, originalPhase, checked⟩, handoff⟩ :=
+        proof (.Pending (readout.phase next)) rfl
+      cases status with
+      | Pending =>
+        have nextPhase := reduction.ReductionProgress.Pending.inj handoff
+        rw [nextPhase]
+        exact ⟨scan_carry candidate.captured keptArena checked.1, logic.pollReturned steppedFrame storedPoll checked.2.1⟩
+      | Project =>
+        obtain ⟨index, project, empty, began, backed⟩ := handoff
+        have nextPhase := reduction.ReductionProgress.Pending.inj backed
+        rw [nextPhase]
+        exact compactProject checked.2.2 (logic.openProject empty began)
+      | Refuted | Retain | Visible => cases handoff
+    | Project cursor =>
+      have proof := run (.Project cursor) phase
+      rw [phase] at called
+      rw [called, WP.spec_ok] at proof
+      obtain ⟨status, projected, observed, unchanged, _, handoff⟩ := proof (.Pending (readout.phase next)) rfl
+      cases status with
+      | Pending =>
+        have nextPhase := reduction.ReductionProgress.Pending.inj handoff
+        rw [nextPhase, unchanged]
+        exact compactProject (candidate.compacted cursor phase) (observed.2 rfl)
+      | Empty | KeepOriginal | Projected => cases handoff
+  refine ⟨header, candidate.captured.retained keptArena, ?_, candidate.fits, ?_, ?_, ?_⟩
+  · intro slot id member
+    obtain ⟨value, read⟩ := candidate.columns slot id member
+    exact ⟨value, RwLogAnswers.TermAt.stable keptArena read⟩
+  · intro cursor selected
+    rw [selected] at phaseFacts
+    simpa only [stored] using phaseFacts
+  · intro cursor selected
+    rw [selected] at phaseFacts
+    simpa only [stored] using phaseFacts.1
+  · intro cursor selected
+    rw [selected] at phaseFacts
+    simpa only [stored] using phaseFacts.2
+
+end Continuation
+
 end RwLogVerified.RuntimeReductionMeaning

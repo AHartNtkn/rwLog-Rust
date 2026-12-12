@@ -442,6 +442,12 @@ resumed at a compiled instruction. Hide inherits the shifted source key.
 A call derives its source result before the destination key check, so
 restriction can use that derivation even when the candidate needs a new
 key match.
+The reduction queue carries the exact candidate admitted after a native
+key check or Unit installation. A pending step preserves the candidate
+and advances its guard or projection cursor under the same reduction ID.
+At publication, the native ready row has the original candidate's
+denotation in the final arena. The report uses the source support carried
+with that candidate.
 Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
@@ -454,7 +460,8 @@ cursor proof uses the physical tape and cursor frames, the compiler's
 original source and port descriptions, and the native capacity
 bound. The report also takes provenance for installed inputs and resumes
 present on entry. It reads the native job's captured draft and operand
-handles and uses physical row ordering and key-policy readouts. The proof
-still needs to derive assembly readouts through preparation and
-selection, carry the accepted candidate's support through reduction, and
-derive source coverage at root seal.
+handles and uses physical row ordering and key-policy readouts. The
+reducer proof uses the native field readbacks and the guard-poll and
+projection cursor contracts. Assembly readouts through preparation and
+selection, concrete Engine projections, and source coverage at root
+seal remain open.

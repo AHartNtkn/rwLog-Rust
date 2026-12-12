@@ -651,6 +651,114 @@ theorem Readout.kernel_tickets (readout : Readout service pending first allocate
   rw [called, WP.spec_ok] at tickets
   exact tickets
 
+open RuntimeConsume (IsReductionTicket NoReduction ReductionDelta)
+
+/-- The raw admission for a fresh reduction borrows the destination's
+producer and submits the initial state for this candidate. -/
+def Readout.ReductionAdmission (readout : Readout service pending first allocated rows storage)
+    (before after : S) (target : Usize) (row : Row) : Prop :=
+  producer.start_reduction storage.fifo target (readout.reductionState row) (storage.cell before target)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+      .ok (.Ok (), storage.cell after target, storage.debt after, storage.storage after,
+        storage.probe after, allocated after)
+
+private def Readout.FreshReduction (readout : Readout service pending first allocated rows storage)
+    (before : S) (target : Usize) (row : Row) (after : S)
+    (ticket : Ticketed (Work Job Row Reduce Key)) : Prop :=
+  readout.requiresReduction row = true ∧ readout.ReductionAdmission before after target row ∧
+    ticket = ⟨allocated before, .Reduce target ⟨allocated before, readout.reductionState row⟩⟩ ∧
+    pending after = pending before ++ [ticket]
+
+private theorem Readout.reduction_frames (readout : Readout service pending first allocated rows storage) :
+    KernelFrames readout.host (fun before after => NoReduction (pending before) (pending after))
+      (fun before target row after =>
+        ReductionDelta (pending before) (pending after) (readout.FreshReduction before target row after)) := by
+  constructor
+  · intro before job
+    exact WP.spec_mono (readout.step before job) (fun _ stable => NewTickets.stable stable.pending)
+  · intro before target id job enforce
+    exact WP.spec_mono (readout.resume before target id job enforce)
+      (fun _ receipt => receipt.1.newTickets (by simp [IsReductionTicket]))
+  · intro before
+    exact WP.spec_mono (readout.retire before) (fun _ stable => NewTickets.stable stable.pending)
+  · intro before target row
+    apply WP.spec_mono (readout.restrict before target row)
+    rintro ⟨_, _⟩ (⟨rfl, _, _⟩ | ⟨_, _, called⟩)
+    · exact NewTickets.stable rfl
+    · exact (storage.kernel_tickets called).mono (by rintro _ rfl; simp [IsReductionTicket])
+  · intro before target row
+    apply WP.spec_mono (readout.reduce before target row)
+    rintro ⟨_, after⟩ ⟨_, routed⟩
+    split at routed
+    · rename_i requires
+      obtain ⟨result, called⟩ := routed
+      have receipt := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+        target (readout.reductionState row) (storage.cell before target) (storage.debt before)
+        (storage.storage before) (storage.probe before) (allocated before)
+      rw [called, WP.spec_ok] at receipt
+      cases result with
+      | Err _ => exact NewTickets.stable (by simpa only [storage.aligned] using receipt.2.2.1)
+      | Ok done =>
+        cases done
+        have written := storage.aligned before ▸ storage.aligned after ▸ receipt.2.2.1.2.1
+        exact NewTickets.append written (fun _ => ⟨requires, called, rfl, written⟩)
+    · obtain ⟨result, called⟩ := routed
+      have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+        target row (storage.cell before target) (storage.debt before)
+        (storage.storage before) (storage.probe before) (allocated before)
+      rw [called, WP.spec_ok] at receipt
+      cases result with
+      | Err _ => exact NewTickets.stable (by simpa only [storage.aligned] using receipt.2.2.1)
+      | Ok done =>
+        cases done
+        exact NewTickets.append (by simpa only [storage.aligned] using receipt.2.2.1.2.1)
+          (by simp [IsReductionTicket])
+
+/-- The row sent to the fresh reduction is the exact native Ready row
+after successful retirement and the destination's key gate. -/
+def Readout.ReductionOrigin (readout : Readout service pending first allocated rows storage)
+    (before after : S) (target : Usize) (job : Job) (enforce : Bool)
+    (ticket : Ticketed (Work Job Row Reduce Key)) : Prop :=
+  ∃ stepped retired row,
+    readout.host.step_job before job = .ok (.Ok (.Ready (some row)), stepped) ∧
+    readout.host.retire_kernel stepped = .ok (.Ok (), retired) ∧
+    (!enforce || readout.view.keyed retired target row) = true ∧
+    readout.requiresReduction row = true ∧
+    readout.ReductionAdmission retired after target row ∧
+    ticket = ⟨allocated retired, .Reduce target ⟨allocated retired, readout.reductionState row⟩⟩ ∧
+    pending after = pending before ++ [ticket]
+
+theorem Readout.service_reductions (readout : Readout service pending first allocated rows storage)
+    (before : S) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
+    rwlog_answers.solve.service_job readout.host before target id job enforce ⦃ out =>
+      ReductionDelta (pending before) (pending out.2) (readout.ReductionOrigin before out.2 target job enforce) ⦄ := by
+  apply WP.spec_mono (service_job_with_route_spec readout.host readout.view readout.law
+    (fun before after => NoReduction (pending before) (pending after))
+    (by intro _ _ _ early late; exact early.trans late) _ readout.reduction_frames before target id job enforce)
+  rintro ⟨_, _⟩ ⟨unchanged | ⟨stepped, retired, row, ready, paid, accepted, early, routed⟩, _⟩
+  · exact unchanged.mono (by intro _ none reduced; exact (none reduced).elim)
+  · have step := readout.step before job
+    rw [ready, WP.spec_ok] at step
+    have retire := readout.retire stepped
+    rw [paid, WP.spec_ok] at retire
+    refine (early.mono (by intro _ none reduced; exact (none reduced).elim)).trans (routed.mono ?_)
+    intro ticket candidate reduction
+    obtain ⟨requires, admitted, named, written⟩ := candidate reduction
+    exact ⟨stepped, retired, row, ready, paid, accepted, requires, admitted, named,
+      written.trans (congrArg (· ++ [ticket]) (retire.pending.trans step.pending))⟩
+
+/-- Native dispatch can introduce a fresh reduction even on an error
+return. Its admission still identifies the exact accepted candidate. -/
+theorem Readout.kernel_reductions (readout : Readout service pending first allocated rows storage)
+    {before after : S} {target : Usize} {id : U64} {job : Job} {enforce : Bool}
+    {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Kernel target id job enforce) result after) :
+    ReductionDelta (pending before) (pending after) (readout.ReductionOrigin before after target job enforce) := by
+  obtain ⟨_, called, _⟩ := readout.dispatched _ _ _ _ _ _ _ dispatched
+  have reductions := readout.service_reductions before target id job enforce
+  rw [called, WP.spec_ok] at reductions
+  exact reductions
+
 /-- The exact host step produces the successor stored in the appended
 ticket. Stepping the job itself preserves the queue and its frontier. -/
 theorem Readout.pending_ticket (readout : Readout service pending first allocated rows storage)

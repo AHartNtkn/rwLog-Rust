@@ -6,7 +6,7 @@ The exact native queue deltas retain that activation on later errors. -/
 namespace RwLogVerified.RuntimeSubscription
 
 open Aeneas Aeneas.Std rwlog_agenda alloc.vec
-open RuntimeConsume (Frame IsKernelTicket NoKernel PublishDelta StorageAt Work rowWork)
+open RuntimeConsume (Frame IsKernelTicket IsReductionTicket NoKernel NoReduction PublishDelta StorageAt Work rowWork)
 open RuntimeDeliveryInvariant (RegistrationAgendaAt WakeWorkAt)
 open RuntimeProducer (ProbeAgendaAt ProbeSubscribedAt ServiceView queuedFor workOwner)
 open RuntimeRegistry (ActivationAt At EntryLaws MapLaws ReaderPortAt SubscribedAt SubscriptionAgendaAt)
@@ -44,13 +44,31 @@ theorem NoResume.append {Job Publish Reduce Key : Type}
   · exact old
   · exact (other _ _ (congrArg Ticketed.work (List.mem_singleton.mp added)).symm).elim
 
-private theorem unowned_no_kernel {Job Publish Reduce Key : Type}
+/-- Every newly appended ticket is neither a kernel nor a reduction. -/
+abbrev NoKernelOrReduction {Job Publish Reduce Key : Type}
+    (before after : List (Ticketed (producer.Work Job Publish Reduce Key))) : Prop :=
+  RuntimeQueue.NewTickets before after (fun ticket => ¬ (IsKernelTicket ticket ∨ IsReductionTicket ticket))
+
+namespace NoKernelOrReduction
+
+variable {Job Publish Reduce Key : Type}
+  {before after : List (Ticketed (producer.Work Job Publish Reduce Key))}
+
+theorem noKernel (progress : NoKernelOrReduction before after) : NoKernel before after :=
+  progress.mono (fun _ excluded kernel => excluded (.inl kernel))
+
+theorem noReduction (progress : NoKernelOrReduction before after) : NoReduction before after :=
+  progress.mono (fun _ excluded reduction => excluded (.inr reduction))
+
+end NoKernelOrReduction
+
+private theorem unowned_no_kernel_or_reduction {Job Publish Reduce Key : Type}
     {suffix : List (Ticketed (producer.Work Job Publish Reduce Key))}
     (unowned : ∀ target, queuedFor workOwner target suffix = 0)
     {ticket : Ticketed (producer.Work Job Publish Reduce Key)} (present : ticket ∈ suffix) :
-    ¬ IsKernelTicket ticket := by
-  rintro ⟨target, _, _, _, work⟩
-  exact List.countP_eq_zero.mp (unowned target) _ present (by simp [work, workOwner])
+    ¬ (IsKernelTicket ticket ∨ IsReductionTicket ticket) := by
+  rintro (⟨target, _, _, _, work⟩ | ⟨target, _, work⟩)
+  all_goals exact List.countP_eq_zero.mp (unowned target) _ present (by simp [work, workOwner])
 
 private def activationTarget {Job Publish Reduce Key : Type} : producer.Work Job Publish Reduce Key → Option Usize
   | .Activate table => some table
@@ -174,7 +192,7 @@ private theorem activation_accounts {Job Publish Reduce Key Table Demand Index Q
         queuedFor workOwner target suffix) ∧
       (activated.val = owed.val + if tables.val.length < resolved.val.length then 1 else 0) ∧
       (∀ (ticket : U64) (target : Usize) (held : Publish),
-        (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix) ∧ NoResume (observe pending) (observe queued) ∧ NoKernel (observe pending) (observe queued) := by
+        (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix) ∧ NoResume (observe pending) (observe queued) ∧ NoKernelOrReduction (observe pending) (observe queued) := by
   cases found : view ids key with
   | some prior =>
     simp only [ActivationAt, found] at receipt
@@ -199,8 +217,7 @@ private theorem activation_accounts {Job Publish Reduce Key Table Demand Index Q
       · intro number target held present
         have same := congrArg Ticketed.work (List.mem_singleton.mp present)
         cases same
-      · rintro ⟨target, jobId, job, enforce, impossible⟩
-        cases impossible
+      · rintro (⟨_, _, _, _, impossible⟩ | ⟨_, _, impossible⟩) <;> cases impossible
 
 variable {S Job Row Reduce Key Effect Error : Type}
 variable {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
@@ -280,9 +297,9 @@ private theorem Readout.effects (readout : Readout service pending first allocat
       NoResume (storage.entries queuedAfter) (storage.entries (storage.storage after))) :
     (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after) ∧
       PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-      NoResume (pending before) (pending after) ∧ NoKernel (pending before) (pending after) := by
+      NoResume (pending before) (pending after) ∧ NoKernelOrReduction (pending before) (pending after) := by
   obtain ⟨selected, resolved, count, queued, issued, activated, cellFrames, debt, registered⟩ := receipt
-  obtain ⟨start, activation, charged, exactCount, unpublishing, localActivations, kernels⟩ := activation_accounts readout.cellOf readout.initialCell activated
+  obtain ⟨start, activation, charged, exactCount, unpublishing, localActivations, jobs⟩ := activation_accounts readout.cellOf readout.initialCell activated
   have registration : ∃ suffix, AppendedAt (storage.entries queued) (storage.entries queuedAfter) issued
       issuedAfter suffix ∧ (∀ target, queuedFor workOwner target suffix = 0) ∧
       NoResume (storage.entries queued) (storage.entries queuedAfter) := by
@@ -317,18 +334,18 @@ private theorem Readout.effects (readout : Readout service pending first allocat
   have noResumes : NoResume (pending before) (pending after) := by
     simpa only [storage.aligned before, storage.aligned after] using
       localActivations.trans (localConsumes.trans localNotices)
-  have noFurtherKernels : NoKernel (storage.entries queued) (storage.entries (storage.storage after)) := by
+  have noFurtherJobs : NoKernelOrReduction (storage.entries queued) (storage.entries (storage.storage after)) := by
     intro entry present
     rw [(consume.concat notice).queue] at present
     rcases List.mem_append.mp present with old | added
     · exact .inl old
     · rcases List.mem_append.mp added with reading | notifying
-      · exact .inr (unowned_no_kernel unownedConsume reading)
-      · exact .inr (unowned_no_kernel unownedNotice notifying)
-  have noKernels : NoKernel (pending before) (pending after) := by
-    simpa only [storage.aligned before, storage.aligned after] using kernels.trans noFurtherKernels
+      · exact .inr (unowned_no_kernel_or_reduction unownedConsume reading)
+      · exact .inr (unowned_no_kernel_or_reduction unownedNotice notifying)
+  have noJobs : NoKernelOrReduction (pending before) (pending after) := by
+    simpa only [storage.aligned before, storage.aligned after] using jobs.trans noFurtherJobs
   refine ⟨⟨⟨.single (.batch _ sameFirst appended.frontier queue writes), sameRows⟩, ?_⟩,
-    noPublications, noResumes, noKernels⟩
+    noPublications, noResumes, noJobs⟩
   have length : (readout.tables after).val.length = resolved.val.length := by
     simpa only [List.length_map] using congrArg List.length cellFrames
   exact (congrArg (fun out : Outstanding => out.activations.val) debt).trans
@@ -471,13 +488,13 @@ private theorem Readout.subscribe_effects (readout : Readout service pending fir
       RuntimeRelay.OnSuccess outcome (fun receipt =>
         SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
           (readout.tables before).val (readout.tables after).val demand consumer receipt)) ∧
-      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoKernel (pending before) (pending after) := by
+      PublishDelta (pending before) (pending after) (fun _ _ => False) ∧ NoKernelOrReduction (pending before) (pending after) := by
   have receipt := readout.registry_call before demand consumer known
   unfold SubscribeAt at called
   rw [called, WP.spec_ok] at receipt
-  have ⟨⟨trace, charge⟩, publications, _, kernels⟩ := readout.effects sameFirst sameRows receipt.2
+  have ⟨⟨trace, charge⟩, publications, _, jobs⟩ := readout.effects sameFirst sameRows receipt.2
     ⟨[], .nil_at rfl rfl, fun _ => rfl, .stable rfl⟩
-  exact ⟨⟨trace, charge, receipt.1.2⟩, publications, kernels⟩
+  exact ⟨⟨trace, charge, receipt.1.2⟩, publications, jobs⟩
 
 /-- Native active subscriptions preserve the agenda and row-work
 invariant on both success and refusal, without queuing publications. -/
@@ -496,13 +513,29 @@ theorem Readout.subscribe_with_publications (readout : Readout service pending f
   exact ⟨framed, publications⟩
 
 /-- Subscriptions add activation and catch-up tickets without starting kernel work. -/
+theorem Readout.subscribe_no_kernel_or_reduction (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {consumer : delivery.Consumer}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.SubscribeAt before after demand consumer outcome) :
+    NoKernelOrReduction (pending before) (pending after) := (readout.subscribe_effects known sameFirst sameRows called).2.2
+
 theorem Readout.subscribe_no_kernels (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {consumer : delivery.Consumer}
     {outcome : core.result.Result registry.Registration delivery.DeliveryError}
     (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
     (sameFirst : first after = first before) (sameRows : rows after = rows before)
     (called : readout.SubscribeAt before after demand consumer outcome) :
-    NoKernel (pending before) (pending after) := (readout.subscribe_effects known sameFirst sameRows called).2.2
+    NoKernel (pending before) (pending after) := NoKernelOrReduction.noKernel (readout.subscribe_no_kernel_or_reduction known sameFirst sameRows called)
+
+theorem Readout.subscribe_no_reductions (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {consumer : delivery.Consumer}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.SubscribeAt before after demand consumer outcome) :
+    NoReduction (pending before) (pending after) := NoKernelOrReduction.noReduction (readout.subscribe_no_kernel_or_reduction known sameFirst sameRows called)
 
 /-- Native active subscriptions preserve the exact agenda and row-work
 invariant on both success and refusal. -/
@@ -531,7 +564,7 @@ private theorem Readout.probe_effects (readout : Readout service pending first a
           (readout.tables before).val (readout.tables after).val demand target receipt (storage.probe before)
           (storage.storage after) (allocated after))) ∧
       PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-      NoResume (pending before) (pending after) ∧ NoKernel (pending before) (pending after) := by
+      NoResume (pending before) (pending after) ∧ NoKernelOrReduction (pending before) (pending after) := by
   have registered := readout.registry_call before demand (.Probe target) known
   let agenda := SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.cellOf demand
     (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
@@ -547,8 +580,8 @@ private theorem Readout.probe_effects (readout : Readout service pending first a
   unfold ProbeAt at called
   rw [called, WP.spec_ok] at receipt
   obtain ⟨⟨_, _, observed⟩, _, _, registry, notice⟩ := receipt
-  have ⟨⟨trace, charge⟩, publications, resumes, kernels⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
-  exact ⟨⟨trace, charge, by cases outcome <;> exact observed⟩, publications, resumes, kernels⟩
+  have ⟨⟨trace, charge⟩, publications, resumes, jobs⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
+  exact ⟨⟨trace, charge, by cases outcome <;> exact observed⟩, publications, resumes, jobs⟩
 
 /-- Probe subscriptions retain the native activation and catch-up
 receipts even if the close notice fails. Every added ticket is an
@@ -581,13 +614,29 @@ theorem Readout.probe_no_resumes (readout : Readout service pending first alloca
   (readout.probe_effects known sameFirst sameRows called).2.2.1
 
 /-- A probe may also queue a close notice. None of those writes starts kernel work. -/
+theorem Readout.probe_no_kernel_or_reduction (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.ProbeAt before after demand target outcome) :
+    NoKernelOrReduction (pending before) (pending after) := (readout.probe_effects known sameFirst sameRows called).2.2.2
+
 theorem Readout.probe_no_kernels (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {target : Usize}
     {outcome : core.result.Result registry.Registration delivery.DeliveryError}
     (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
     (sameFirst : first after = first before) (sameRows : rows after = rows before)
     (called : readout.ProbeAt before after demand target outcome) :
-    NoKernel (pending before) (pending after) := (readout.probe_effects known sameFirst sameRows called).2.2.2
+    NoKernel (pending before) (pending after) := NoKernelOrReduction.noKernel (readout.probe_no_kernel_or_reduction known sameFirst sameRows called)
+
+theorem Readout.probe_no_reductions (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.ProbeAt before after demand target outcome) :
+    NoReduction (pending before) (pending after) := NoKernelOrReduction.noReduction (readout.probe_no_kernel_or_reduction known sameFirst sameRows called)
 
 theorem Readout.probe_steps (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {target : Usize}

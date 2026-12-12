@@ -83,14 +83,11 @@ theorem step
     (ready : RuntimeAdvance.BoundaryAt service pending first allocated wellFormed failed before)
     (ran : NativeStep pump service invalid (fun state => failed state ∨ closed state) pending rows before after) :
     NewTickets (pending before) (pending after) (fun ticket => IsKernelTicket ticket → Born readout before ticket) := by
-  obtain ⟨live, head, running, result, serviced, front, popped, _, served, returned, _, _⟩ := ran
-  have offer := readout.offer.offers before ready.1 (ready.2.resolve_left fun fault => live (.inl fault))
-  rw [popped, WP.spec_ok] at offer
   let born := Born readout before
+  refine readout.queue_delta ready ran ?_ (fun _ _ _ _ checked =>
+    noNew (RuntimeClosureKernels.checked_no_kernels readout _ _ _ _ checked) born)
+  intro head running reply sent headAt popped valid actual
   let permits := fun ticket => IsKernelTicket ticket → born ticket
-  have taken : NewTickets (pending before) (pending running) permits :=
-    fun _ queued => .inl (front.symm ▸ List.mem_cons_of_mem head queued)
-  have headAt : head ∈ pending before := by rw [front]; exact List.mem_cons_self
   have derived {work : Work} (named : head.work = work) {ticket : queue.Ticketed Work}
       (origin : Derived readout running work ticket) : born ticket := by
     have exactHead : head = (⟨head.ticket, work⟩ : queue.Ticketed Work) :=
@@ -107,49 +104,36 @@ theorem step
       (RuntimeActivationDispatch.RegistryPort.ofNative_probe_no_kernels native mapError)
       (target := target) resolved actual
     exact issued.mono (fun _ fresh isKernel => .activation ⟨running, resolved, named ▸ popped, fresh isKernel⟩)
-  have dispatch {reply : core.result.Result Effect Error} {sent : S}
-      (actual : service.dispatched running head.work reply sent) :
-      NewTickets (pending running) (pending sent) permits := by
-    cases work : head.work with
-    | Activate target => exact activation target none work (work ▸ actual)
-    | ResumeActivation target instruction => exact activation target (some instruction) work (work ▸ actual)
-    | Kernel target id job flag =>
-      have named : head = (⟨head.ticket, .Kernel target id job flag⟩ : queue.Ticketed Work) :=
-        congrArg (fun task => (⟨head.ticket, task⟩ : queue.Ticketed Work)) work
-      refine (readout.kernel.kernel_tickets (work ▸ actual)).mono ?_
-      intro ticket issued isKernel
-      cases issued isKernel with
-      | resume advanced _ _ queued => exact .continued (named ▸ headAt) advanced queued
-      | restrict stepped retired enforcing keyed _ admitted _ =>
-        exact derived (work.trans (congrArg (producer.Work.Kernel target id job) enforcing))
-          (.restricted stepped retired keyed admitted)
-    | CheckClose table =>
-      obtain ⟨_, checked, _⟩ := (readout.handler.notice running table reply sent).mp (work ▸ actual)
-      exact noNew (RuntimeClosureKernels.checked_no_kernels readout _ _ _ _ checked) born
-    | Consume _ _ =>
-      exact (readout.consume.consume_kernel_tickets (RuntimeClosureKernels.checked_no_kernels readout)
-        (work ▸ actual)).mono (fun _ produced isKernel => derived work (.delivered (produced isKernel)))
-    | Join _ =>
-      exact (readout.pair.join_kernel_tickets (work ▸ actual)).mono
-        (fun _ produced isKernel => derived work (.joined (produced isKernel)))
-    | CloseReaders _ _ _ =>
-      exact noNew (RuntimeClosureKernels.close_readers_no_kernels readout offer.1.1 (work ▸ actual)) born
-    | Closure =>
-      exact noNew (RuntimeClosureKernels.component_no_kernels readout offer.1.1 (work ▸ actual)) born
-    | BuildCompletion => exact noNew (readout.rootDispatch.build_no_kernels (work ▸ actual)) born
-    | CopyCompletion _ => exact noNew (readout.rootDispatch.copy_no_kernels (work ▸ actual)) born
-    | Reduce _ _ => exact noNew (readout.reduction.reduce_no_kernels (work ▸ actual)) born
-    | Wake _ _ _ => exact noNew (readout.wake.wake_no_kernels (work ▸ actual)) born
-    | Publish _ _ => exact noNew (readout.publicationAgenda.dispatch_no_kernels (work ▸ actual)) born
-  have issued : NewTickets (pending running) (pending serviced) permits := by
-    cases served with
-    | dispatchFailed actual | unowned _ actual | missingOwner _ actual _ | underflow _ actual _ _ =>
-      exact dispatch actual
-    | retired _ actual _ _ installed _ checked =>
-      exact ((dispatch actual).trans (NewTickets.stable (readout.retireFrame _ _ _ _ installed).1)).trans
-        (noNew (RuntimeClosureKernels.checked_no_kernels readout _ _ _ _ checked) born)
-  cases result with
-  | Ok _ => exact returned.symm ▸ taken.trans issued
-  | Err _ => exact (taken.trans issued).trans (NewTickets.stable returned.2.2.1)
+  cases work : head.work with
+  | Activate target => exact activation target none work (work ▸ actual)
+  | ResumeActivation target instruction => exact activation target (some instruction) work (work ▸ actual)
+  | Kernel target id job flag =>
+    have named : head = (⟨head.ticket, .Kernel target id job flag⟩ : queue.Ticketed Work) :=
+      congrArg (fun task => (⟨head.ticket, task⟩ : queue.Ticketed Work)) work
+    refine (readout.kernel.kernel_tickets (work ▸ actual)).mono ?_
+    intro ticket issued isKernel
+    cases issued isKernel with
+    | resume advanced _ _ queued => exact .continued (named ▸ headAt) advanced queued
+    | restrict stepped retired enforcing keyed _ admitted _ =>
+      exact derived (work.trans (congrArg (producer.Work.Kernel target id job) enforcing))
+        (.restricted stepped retired keyed admitted)
+  | CheckClose table =>
+    obtain ⟨_, checked, _⟩ := (readout.handler.notice running table reply sent).mp (work ▸ actual)
+    exact noNew (RuntimeClosureKernels.checked_no_kernels readout _ _ _ _ checked) born
+  | Consume _ _ =>
+    exact (readout.consume.consume_kernel_tickets (RuntimeClosureKernels.checked_no_kernels readout)
+      (work ▸ actual)).mono (fun _ produced isKernel => derived work (.delivered (produced isKernel)))
+  | Join _ =>
+    exact (readout.pair.join_kernel_tickets (work ▸ actual)).mono
+      (fun _ produced isKernel => derived work (.joined (produced isKernel)))
+  | CloseReaders _ _ _ =>
+    exact noNew (RuntimeClosureKernels.close_readers_no_kernels readout valid (work ▸ actual)) born
+  | Closure =>
+    exact noNew (RuntimeClosureKernels.component_no_kernels readout valid (work ▸ actual)) born
+  | BuildCompletion => exact noNew (readout.rootDispatch.build_no_kernels (work ▸ actual)) born
+  | CopyCompletion _ => exact noNew (readout.rootDispatch.copy_no_kernels (work ▸ actual)) born
+  | Reduce _ _ => exact noNew (readout.reduction.reduce_no_kernels (work ▸ actual)) born
+  | Wake _ _ _ => exact noNew (readout.wake.wake_no_kernels (work ▸ actual)) born
+  | Publish _ _ => exact noNew (readout.publicationAgenda.dispatch_no_kernels (work ▸ actual)) born
 
 end RwLogVerified.RuntimeKernelTrace

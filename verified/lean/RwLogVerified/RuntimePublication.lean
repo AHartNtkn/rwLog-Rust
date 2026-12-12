@@ -604,7 +604,7 @@ section PublicationAgenda
 open RuntimeRelay (AgendaStep)
 open RuntimeProducer (workOwner)
 open RuntimeConsume (PublishDelta StorageAt rowWork)
-open RuntimeConsume (NoKernel IsKernelTicket)
+open RuntimeConsume (NoKernel IsKernelTicket NoReduction IsReductionTicket)
 
 variable {S Job Reduce Key Effect Error : Type}
 variable {service : RuntimeProducer.ServiceView S (producer.Work Job (publication.RowPublication rwlog_answers.Answer) Reduce Key) Effect Error}
@@ -649,7 +649,8 @@ private theorem PublicationAgendaReadout.commit_agenda
       ((readout.rows after table).val = (readout.rows before table).val ∨
         (readout.rows after table).val = (readout.rows before table).val ++ [row])) ∧
     PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-    NoKernel (pending before) (pending after) := by
+    RuntimeQueue.NewTickets (pending before) (pending after)
+      (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
   obtain ⟨sameFirst, sameCounts, otherRows, failedLookup | ⟨closed, readers, outcome, leaves, called⟩⟩ :=
     agenda.commit _ _ _ _ _ _ committed
   · cases result with
@@ -663,11 +664,13 @@ private theorem PublicationAgendaReadout.commit_agenda
   rw [called, WP.spec_ok] at leaf
   have queueFrames : AgendaStep pending first allocated (rowWork service) before after ∧
       PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-      NoKernel (pending before) (pending after) := by
+      RuntimeQueue.NewTickets (pending before) (pending after)
+        (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
     have unchanged : ∀ (keep : storage.entries (storage.storage after) = storage.entries (storage.storage before) ∧
           allocated after = allocated before), AgendaStep pending first allocated (rowWork service) before after ∧
             PublishDelta (pending before) (pending after) (fun _ _ => False) ∧
-            NoKernel (pending before) (pending after) := by
+            RuntimeQueue.NewTickets (pending before) (pending after)
+              (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
       intro keep
       have same : pending after = pending before := by simpa only [storage.aligned] using keep.1
       exact ⟨.stable sameFirst keep.2 same sameCounts, .stable same, RuntimeQueue.NewTickets.stable same⟩
@@ -692,7 +695,7 @@ private theorem PublicationAgendaReadout.commit_agenda
             simpa only [storage.aligned] using pendingEq
           exact ⟨.enqueue (.Wake table 0#usize limit) sameFirst next appended
             (fun target => by simp [workOwner, sameCounts target]), .append appended (by nofun),
-            RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket])⟩
+            RuntimeQueue.NewTickets.append appended (by simp [IsKernelTicket, IsReductionTicket])⟩
         · exact unchanged (by simpa only [RuntimeDeliveryInvariant.LeafAgendaAt, ite_eq_right readers] using queue)
   refine ⟨⟨queueFrames.1, ?_, leaf.1.1⟩, queueFrames.2⟩
   by_cases target : agenda.root = table
@@ -728,7 +731,8 @@ private theorem PublicationAgendaReadout.dispatch_effects
     (Relation.ReflTransGen (AgendaStep pending first allocated (rowWork service)) before after ∧
       rootRows before <+: rootRows after) ∧
     PublishDelta (pending before) (pending after) (fun target row => target = table ∧ row = held.row) ∧
-    NoKernel (pending before) (pending after) := by
+    RuntimeQueue.NewTickets (pending before) (pending after)
+      (fun ticket => ¬ IsKernelTicket ticket ∧ ¬ IsReductionTicket ticket) := by
   obtain ⟨_, advance, stepped, read, routed⟩ := agenda.handled dispatched
   obtain ⟨sameFirst, sameAllocated, sameQueue, sameRows, sameCounts⟩ := agenda.advance _ _ _ _ _ _ _ read
   have keyFrame : AgendaStep pending first allocated (rowWork service) before stepped :=
@@ -749,13 +753,14 @@ private theorem PublicationAgendaReadout.dispatch_effects
         (permits := fun target row => target = table ∧ row = held.row) (by rintro _ _ ⟨⟩; exact ⟨rfl, rfl⟩)
       exact ⟨⟨(Relation.ReflTransGen.single keyFrame).trans trace, by rw [retained, sameRows]⟩,
         (PublishDelta.stable sameQueue).trans delta,
-        (RuntimeQueue.NewTickets.stable sameQueue).trans (resumed.newTickets (by simp [IsKernelTicket]))⟩
+        (RuntimeQueue.NewTickets.stable sameQueue).trans
+          (resumed.newTickets (by simp [IsKernelTicket, IsReductionTicket]))⟩
     | none =>
       obtain ⟨result, committed, _⟩ := routed
-      obtain ⟨⟨frame, retained, _⟩, delta, kernels⟩ := agenda.commit_agenda committed
+      obtain ⟨⟨frame, retained, _⟩, delta, tickets⟩ := agenda.commit_agenda committed
       exact ⟨⟨(Relation.ReflTransGen.single keyFrame).tail frame, sameRows ▸ retained⟩,
         (PublishDelta.stable sameQueue).trans (delta.mono (by nofun)),
-        (RuntimeQueue.NewTickets.stable sameQueue).trans kernels⟩
+        (RuntimeQueue.NewTickets.stable sameQueue).trans tickets⟩
 
 theorem PublicationAgendaReadout.dispatch_with_publications
     (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
@@ -772,7 +777,14 @@ theorem PublicationAgendaReadout.dispatch_no_kernels
     {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
     {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
     NoKernel (pending before) (pending after) :=
-  (agenda.dispatch_effects dispatched).2.2
+  (agenda.dispatch_effects dispatched).2.2.mono (fun _ kinds => kinds.1)
+
+theorem PublicationAgendaReadout.dispatch_no_reductions
+    (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
+    {before after : S} {table : Usize} {held : publication.RowPublication rwlog_answers.Answer}
+    {result : core.result.Result Effect Error} (dispatched : service.dispatched before (.Publish table held) result after) :
+    NoReduction (pending before) (pending after) :=
+  (agenda.dispatch_effects dispatched).2.2.mono (fun _ kinds => kinds.2)
 
 theorem PublicationAgendaReadout.dispatch_agenda
     (agenda : PublicationAgendaReadout storage readout first allocated rootRows)
