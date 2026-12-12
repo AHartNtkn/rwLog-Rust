@@ -37,6 +37,33 @@ theorem Postorder.snoc {nodes next : List Instruction} {instruction : Instructio
     obtain rfl := Option.some.inj read
     exact operands
 
+/-- Every call in the extended tape was already present at that address. -/
+def CallsBefore (before after : List Instruction) : Prop :=
+  ∀ (pc : Nat) (target left right : Usize), after[pc]? = some (.Call target left right) →
+    before[pc]? = some (.Call target left right)
+
+def CallTargetsAt (nodes : List Instruction) : Prop :=
+  ∀ (pc : Nat) (target left right : Usize), nodes[pc]? = some (.Call target left right) → target.val < nodes.length
+
+theorem CallsBefore.refl (nodes : List Instruction) : CallsBefore nodes nodes := fun _ _ _ _ read => read
+
+theorem CallsBefore.trans {a b c : List Instruction} (first : CallsBefore a b) (second : CallsBefore b c) :
+    CallsBefore a c := fun p t l r read => first p t l r (second p t l r read)
+
+theorem CallsBefore.snoc {before nodes next : List Instruction} {instruction : Instruction}
+    (kept : CallsBefore before nodes) (stored : next = nodes ++ [instruction])
+    (ordinary : ∀ target left right, instruction ≠ .Call target left right) : CallsBefore before next := by
+  intro pc target left right read
+  rw [stored] at read
+  by_cases earlier : pc < nodes.length
+  · exact kept pc target left right ((List.getElem?_append_left earlier).symm.trans read)
+  · have inside := (List.getElem?_eq_some_iff.mp read).1
+    simp at inside
+    have last : pc = nodes.length := by omega
+    subst pc
+    rw [List.getElem?_concat_length] at read
+    exact (ordinary _ _ _ (Option.some.inj read)).elim
+
 /-- Emission extends the tape by exactly one instruction and returns its address. -/
 theorem emit_spec {T : Type} (nodes : Vec T) (instruction : T)
     (room : nodes.val.length < Usize.max) :
@@ -197,14 +224,16 @@ private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Sli
     lowering.emit_span_loop nodes constraints tail remaining ⦃ out =>
       nodes.val <+: out.1.val ∧ out.1.val.length = nodes.val.length + 2 * remaining.val ∧
       (Postorder nodes.val → Postorder out.1.val) ∧
+      CallsBefore nodes.val out.1.val ∧
       ConstraintsAt out.1.val out.2 constraints.val ⦄ := by
   unfold lowering.emit_span_loop
   apply loop.spec_decr_nat (fun state : Vec Instruction × Usize × Usize => state.2.2.val)
     (fun state => state.2.2.val ≤ constraints.val.length ∧ nodes.val <+: state.1.val ∧
       state.1.val.length + 2 * state.2.2.val = nodes.val.length + 2 * remaining.val ∧
       (Postorder nodes.val → Postorder state.1.val) ∧
+      CallsBefore nodes.val state.1.val ∧
       ConstraintsAt state.1.val state.2.1 (constraints.val.drop state.2.2.val))
-  · rintro ⟨tape, cursor, pending⟩ ⟨hbound, hprefix, hlen, ordered, hlayout⟩
+  · rintro ⟨tape, cursor, pending⟩ ⟨hbound, hprefix, hlen, ordered, calls, hlayout⟩
     unfold lowering.emit_span_loop.body
     dsimp only at hbound hprefix hlen hlayout ⊢
     split
@@ -223,7 +252,8 @@ private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Sli
       have nextOrder (prior : Postorder nodes.val) : Postorder afterBoth.val :=
         ((ordered prior).snoc domainTape trivial).snoc rootTape
           (show domain.val < afterDomain.val.length ∧ cursor.val < afterDomain.val.length from ⟨by omega, by omega⟩)
-      refine ⟨hi.le, hprefix.trans (domainPrefix.trans rootPrefix), by omega, nextOrder, ?_, by omega⟩
+      have oldCalls := (calls.snoc domainTape (by simp)).snoc rootTape (by simp)
+      refine ⟨hi.le, hprefix.trans (domainPrefix.trans rootPrefix), by omega, nextOrder, oldCalls, ?_, by omega⟩
       have drop : constraints.val.drop after.val = term :: constraints.val.drop pending.val := by
         rw [hterm, ← List.getElem_cons_drop hi, show after.val + 1 = pending.val by omega]
       rw [drop]
@@ -231,8 +261,8 @@ private theorem emit_span_loop_spec (nodes : Vec Instruction) (constraints : Sli
         (prefix_read rootPrefix (read_appended _ domainTape domainId))
         (hlayout.extend (domainPrefix.trans rootPrefix))
     · have zero : pending.val = 0 := by scalar_tac
-      exact (WP.spec_ok _).mpr ⟨hprefix, by change tape.val.length = _; omega, ordered, by simpa [zero] using hlayout⟩
-  · exact ⟨bound, ⟨[], by simp⟩, rfl, id, layout⟩
+      exact (WP.spec_ok _).mpr ⟨hprefix, by change tape.val.length = _; omega, ordered, calls, by simpa [zero] using hlayout⟩
+  · exact ⟨bound, ⟨[], by simp⟩, rfl, id, CallsBefore.refl _, layout⟩
 
 /-- A complete span points to its private scope, endpoint equations and ordered constraints. -/
 inductive SpanAt (nodes : List Instruction) (left right : Usize × Usize)
@@ -258,6 +288,7 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
     lowering.emit_span nodes left right constraints locals ⦃ out =>
       nodes.val <+: out.2.val ∧ out.2.val.length = nodes.val.length + 6 + 2 * constraints.val.length ∧
       (Postorder nodes.val → Postorder out.2.val) ∧
+      CallsBefore nodes.val out.2.val ∧
       SpanAt out.2.val left right constraints.val locals out.1 ⦄ := by
   obtain ⟨leftSlot, leftPat⟩ := left
   obtain ⟨rightSlot, rightPat⟩ := right
@@ -274,7 +305,7 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
     rw [allRemaining, List.drop_length]
     exact .unit (read_appended _ hu iu)
   step with emit_span_loop_spec three constraints unit (Slice.len constraints)
-    (by rw [allRemaining]) (by rw [allRemaining]; omega) initial as ⟨closed, tail, spanExt, spanLen, spanOrder, spine⟩
+    (by rw [allRemaining]) (by rw [allRemaining]; omega) initial as ⟨closed, tail, spanExt, spanLen, spanOrder, spanCalls, spine⟩
   rw [allRemaining] at spanLen
   step with emit_spec closed (.Both rightEq tail) (by omega) as ⟨rest, four, irest, hrest⟩
   have l4 : four.val.length = closed.val.length + 1 := by simp [hrest]
@@ -291,7 +322,7 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
   have h56 : five.val <+: six.val := ⟨_, hroot.symm⟩
   have tailExt := h34.trans (h45.trans h56)
   have eqExt := h23.trans (spanExt.trans tailExt)
-  refine ⟨h01.trans (h12.trans eqExt), by change six.val.length = _; omega, ?_, ?_⟩
+  refine ⟨h01.trans (h12.trans eqExt), by change six.val.length = _; omega, ?_, ?_, ?_⟩
   · intro prior
     have closedOrder := spanOrder (((prior.snoc hl trivial).snoc hr trivial).snoc hu trivial)
     have tailInside := spine.inBounds
@@ -300,6 +331,8 @@ theorem emit_span_spec (nodes : Vec Instruction) (left right : Usize × Usize)
     have bodyOrder := restOrder.snoc hbody
       (show leftEq.val < four.val.length ∧ rest.val < four.val.length from ⟨by omega, by omega⟩)
     exact bodyOrder.snoc hroot (show body.val < five.val.length from by omega)
+  · have initialCalls := (((CallsBefore.refl nodes.val).snoc hl (by simp)).snoc hr (by simp)).snoc hu (by simp)
+    exact ((((initialCalls.trans spanCalls).snoc hrest (by simp)).snoc hbody (by simp)).snoc hroot (by simp))
   · exact .span (read_appended _ hroot iroot)
       (prefix_read h56 (read_appended _ hbody ibody))
       (prefix_read (h45.trans h56) (read_appended _ hrest irest))

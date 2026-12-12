@@ -204,7 +204,7 @@ theorem compile_with_storage_spec {S : Type} (ops : adapter.Storage S) (m : Stor
     adapter.compile_with_storage ops state definitions query ⦃ out =>
       ∃ roots, m.WrappedValid roots out.2.1 ∧ Preserves m.WrappedRep state out.2.1 ∧
         m.wrappedFootprint out.2.1 ≤ m.wrappedFootprint state + arenaOf defs + arenaNeeded query ∧
-        GraphLowering.Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧
+        GraphLowering.Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧ GraphLowering.CallTargetsAt out.1.1.val ∧
         ∀ term, DecodesTerms m.WrappedRep out.2.1 term → ∀ sorts,
           (decodePlan out.1.1 out.1.2 roots term sorts).SourceAt ⟨decodeDefs defs, sorts⟩ (decodeExpr query) ⦄ := by
   exact compile_program_spec (native ops) m.WrappedValid m.WrappedRep m.WrappedScope m.wrappedFootprint
@@ -219,12 +219,12 @@ theorem compile_with_storage_decoded_spec {S : Type} (ops : adapter.Storage S) (
     (arenaRoom : m.wrappedFootprint state + arenaOf defs + arenaNeeded query ≤ Usize.max) :
     adapter.compile_with_storage ops state definitions query ⦃ out =>
       ∃ roots term, m.WrappedValid roots out.2.1 ∧ DecodesTerms m.WrappedRep out.2.1 term ∧
-        GraphLowering.Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧
+        GraphLowering.Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧ GraphLowering.CallTargetsAt out.1.1.val ∧
         ∀ sorts, (decodePlan out.1.1 out.1.2 roots term sorts).SourceAt ⟨decodeDefs defs, sorts⟩ (decodeExpr query) ⦄ := by
   apply WP.spec_mono (compile_with_storage_spec ops m exactOps state definitions defs query read valid definitionFits
     queryFits room arenaRoom)
-  rintro out ⟨roots, stateValid, _, _, ordered, empty, correctness⟩
+  rintro out ⟨roots, stateValid, _, _, ordered, empty, inBounds, correctness⟩
   obtain ⟨term, decoded⟩ := m.decoder_exists out.2.1.store
-  exact ⟨roots, term, stateValid, decoded, ordered, empty, correctness term decoded⟩
+  exact ⟨roots, term, stateValid, decoded, ordered, empty, inBounds, correctness term decoded⟩
 
 end RwLogVerified.GraphNativeAdapter

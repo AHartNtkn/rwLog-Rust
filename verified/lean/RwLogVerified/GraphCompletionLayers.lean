@@ -7,6 +7,7 @@ namespace RwLogVerified.GraphCompletionLayers
 
 open RwLog RwLog.Optimized RwLog.Runtime GraphOpenCalls EpochNormalize
 open OpenCalls (Possible possible_choice possible_both possible_hide)
+open GraphLowering (CallTargetsAt)
 open Aeneas Aeneas.Std Result rwlog_graph
 
 structure SameCut (M : Interp) (first second : Graph) : Prop where
@@ -376,13 +377,118 @@ structure LayerLayout (term : Usize → Pat) (original : List Instruction)
   call : ∀ pc target left right, original[pc]? = some (.Call target left right) → initial = false →
     current pc = callScope left.val right.val (older target.val)
 
+/-- Mathematical labels for a finite layer of a postorder source tape. -/
+noncomputable def describeLayer (original : List Instruction) (ordered : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw older : Nat → Graph) (initial : Bool) (pc : Nat) : Graph :=
+  match read : original[pc]? with
+  | none | some .Empty => .empty
+  | some .Unit => .unit
+  | some (.Equation left right) => .equation (term left) (term right)
+  | some (.Domain guard) => .domain (term guard)
+  | some (.Call target left right) => if initial then raw pc else callScope left.val right.val (older target.val)
+  | some (.Choice left right) =>
+    have _bounds := ordered pc _ read
+    .choice (describeLayer original ordered term raw older initial left.val)
+      (describeLayer original ordered term raw older initial right.val)
+  | some (.Both left right) =>
+    have _bounds := ordered pc _ read
+    .both (describeLayer original ordered term raw older initial left.val)
+      (describeLayer original ordered term raw older initial right.val)
+  | some (.Hide count body) =>
+    have _bound := ordered pc _ read
+    .hide count.val (describeLayer original ordered term raw older initial body.val)
+termination_by pc
+decreasing_by
+  · exact _bounds.1
+  · exact _bounds.2
+  · exact _bounds.1
+  · exact _bounds.2
+  · exact _bound
+
+private theorem describeLayer_at (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw older : Nat → Graph) (initial : Bool) (pc : Nat) (code : Instruction)
+    (read : original[pc]? = some code) :
+    describeLayer original order term raw older initial pc =
+      match code with
+      | .Empty => .empty
+      | .Unit => .unit
+      | .Equation left right => .equation (term left) (term right)
+      | .Domain guard => .domain (term guard)
+      | .Call target left right => if initial then raw pc else callScope left.val right.val (older target.val)
+      | .Choice left right => .choice (describeLayer original order term raw older initial left.val)
+          (describeLayer original order term raw older initial right.val)
+      | .Both left right => .both (describeLayer original order term raw older initial left.val)
+          (describeLayer original order term raw older initial right.val)
+      | .Hide count body => .hide count.val (describeLayer original order term raw older initial body.val) := by
+  conv_lhs => rw [describeLayer]
+  split <;> simp_all
+  all_goals first
+  | subst code; rfl
+  | rename_i hit
+    cases Option.some.inj (read.symm.trans hit)
+    rfl
+
+theorem describe_layer_layout (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw older : Nat → Graph) (initial : Bool) (source : SourceTape term raw original) :
+    LayerLayout term original older (describeLayer original order term raw older initial) initial := by
+  constructor
+  · intro pc code read unchanged
+    have shape := source pc code read
+    have label := describeLayer_at original order term raw older initial pc code read
+    cases code with
+    | Empty =>
+      apply SourceCell.terminal
+      rw [label]
+      exact .empty
+    | Unit =>
+      apply SourceCell.terminal
+      rw [label]
+      exact .unit
+    | Equation left right =>
+      apply SourceCell.terminal
+      rw [label]
+      exact .equation _ _
+    | Domain guard =>
+      apply SourceCell.terminal
+      rw [label]
+      exact .domain _
+    | Call target left right =>
+      have opaqueCall : initial = true := by cases initial <;> simp_all [targetAt]
+      cases shape with
+      | terminal impossible => cases impossible
+      | call rawCall =>
+        rename_i declaration
+        refine .call (callee := declaration) ?_
+        rw [label, opaqueCall]
+        exact rawCall
+    | Choice left right =>
+      have bounds : left.val < pc ∧ right.val < pc := order pc _ read
+      exact .choice bounds.1 bounds.2 label
+    | Both left right =>
+      have bounds : left.val < pc ∧ right.val < pc := order pc _ read
+      exact .both bounds.1 bounds.2 label
+    | Hide count body =>
+      have bound : body.val < pc := order pc _ read
+      exact .hide bound label
+  · intro pc target left right read opened
+    simpa [opened] using describeLayer_at original order term raw older initial pc (.Call target left right) read
+
+noncomputable def describedLayers (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw : Nat → Graph) : Nat → Nat → Graph
+  | 0 => describeLayer original order term raw raw true
+  | depth + 1 => describeLayer original order term raw (describedLayers original order term raw depth) false
+
+theorem described_layers_layout (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw : Nat → Graph) (source : SourceTape term raw original) (depth : Nat) :
+    LayerLayout term original (if depth = 0 then raw else describedLayers original order term raw (depth - 1))
+      (describedLayers original order term raw depth) (decide (depth = 0)) := by
+  cases depth with
+  | zero => exact describe_layer_layout original order term raw raw true source
+  | succ depth => exact describe_layer_layout original order term raw (describedLayers original order term raw depth) false source
+
 def CallPortsAt (term : Usize → Pat) (original : List Instruction) (ports : List (Option cut_scope.Ports)) : Prop :=
   ∀ (pc : Nat) (target left right : Usize), original[pc]? = some (plan.Instruction.Call target left right) →
     ∃ prepared, ports[pc]? = some (some prepared) ∧ PortTerms term prepared left.val right.val
-
-def CallTargetsAt (original : List Instruction) : Prop :=
-  ∀ (pc : Nat) (target left right : Usize), original[pc]? = some (plan.Instruction.Call target left right) →
-    target.val < original.length
 
 private theorem terminal_same {term : Usize → Pat} {code : Instruction} {a b : Graph}
     (first : Terminal term code a) (second : Terminal term code b) : a = b := by

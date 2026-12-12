@@ -20,6 +20,10 @@ structure FixupsAt (calls : List Fixup) (nodes : List Instruction) : Prop where
 def Written (calls : List Fixup) (position address : Nat) : Prop :=
   ∃ (i : Nat) (hi : i < calls.length), i < position ∧ calls[i].index.val = address
 
+def CallSitesAt (calls : List Fixup) (nodes : List Instruction) : Prop :=
+  ∀ (pc : Nat) (target left right : Usize), nodes[pc]? = some (.Call target left right) →
+    Written calls calls.length pc
+
 def Target := Name → Option Usize
 
 /-- All visited addresses carry their first-match target; every other address is unchanged. -/
@@ -60,6 +64,21 @@ theorem ResolvedPrefix.preserves_empty {target : Target} {calls : List Fixup} {b
     rw [empty] at stored
     cases Option.some.inj stored
   exact (resolved.unchanged 0 untouched).trans empty
+
+theorem ResolvedPrefix.targets_in_bounds {target : Target} {calls : List Fixup} {before after : List Instruction}
+    (resolved : ResolvedPrefix target calls before after calls.length) (records : FixupsAt calls before)
+    (allCalls : CallSitesAt calls before) (directory : ∀ decl, ((target decl).getD 0#usize).val < before.length) :
+    CallTargetsAt after := by
+  intro pc entry l r read
+  have written : Written calls calls.length pc := by
+    by_contra untouched
+    exact untouched (allCalls pc entry l r ((resolved.unchanged pc untouched).symm.trans read))
+  obtain ⟨i, inside, visited, rfl⟩ := written
+  obtain ⟨old, left, right, stored⟩ := records.read i inside
+  have patched := resolved.patched i inside visited old left right stored
+  have same := plan.Instruction.Call.inj (Option.some.inj (read.symm.trans patched))
+  rw [resolved.length_eq, same.1]
+  exact directory _
 
 private theorem ResolvedPrefix.start (target : Target) (calls : List Fixup) (nodes : List Instruction) :
     ResolvedPrefix target calls nodes nodes 0 :=

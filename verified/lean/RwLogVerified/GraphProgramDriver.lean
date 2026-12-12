@@ -51,6 +51,19 @@ theorem DefinitionRoots.decode {S : Type} {rep : S → Usize → Pat → Prop} {
   | nil => exact .nil
   | cons first _ ih => exact .cons (first.encoded term decode) ih
 
+private theorem DefinitionRoots.lookup_within {S : Type} {rep : S → Usize → Pat → Prop} {state : S}
+    {tape : Tape} {defs : RawDefs} {roots : Roots} (known : DefinitionRoots rep state tape defs roots) :
+    ∀ decl address, roots.lookup decl = some address → address.val < tape.nodes.val.length := by
+  induction known with
+  | nil => simp
+  | @cons decl _ address _ roots first _ ih =>
+    intro request found lookup
+    cases selected : request == decl with
+    | false => exact ih request found (by simpa [List.lookup_cons, selected] using lookup)
+    | true =>
+      have same : address = found := by simpa [List.lookup_cons, selected] using lookup
+      exact same ▸ first.inBounds
+
 private theorem lookup_decoded_roots (roots : Roots) (decl : Name) :
     (decodeRoots roots).lookup decl = (roots.lookup decl).map (fun pc => pc.val) := by
   induction roots with
@@ -188,7 +201,7 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
     driver.compile_program adapter state definitions query ⦃ out =>
       ∃ roots, valid roots out.2.1 ∧ Preserves rep state out.2.1 ∧
         footprint out.2.1 ≤ footprint state + arenaOf defs + arenaNeeded query ∧
-        Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧
+        Postorder out.1.1.val ∧ out.1.1.val[0]? = some .Empty ∧ CallTargetsAt out.1.1.val ∧
         ∀ term, DecodesTerms rep out.2.1 term → ∀ sorts,
           (decodePlan out.1.1 out.1.2 roots term sorts).SourceAt ⟨decodeDefs defs, sorts⟩ (decodeExpr query) ⦄ := by
   obtain ⟨terms, slots, workQuery⟩ := queryFits
@@ -200,7 +213,7 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
   let tape : Tape := ⟨nodes, Vec.new Fixup⟩
   have initialCount : tape.nodes.val.length = 1 := by simp [tape, initial, Vec.new]
   have initialAt : TapeAt tape := by
-    refine ⟨?_, ?_, by simp [tape, Vec.new], ?_⟩
+    refine ⟨?_, ?_, by simp [tape, Vec.new], ?_, ?_⟩
     · simp [tape, initial, Vec.new]
     · constructor
       · intro i inside
@@ -209,6 +222,8 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
         simp [tape, Vec.new] at inside
     · have start : Postorder [] := by simp [Postorder]
       exact start.snoc (instruction := .Empty) (by simpa [tape, Vec.new] using initial) trivial
+    · intro pc target left right stored
+      cases pc <;> simp [tape, Vec.new, initial] at stored
   step with compile_program_loop_spec adapter valid rep scope footprint correct state definitions defs tape
     read validState initialAt definitionFits (by rw [initialCount]; omega) (by omega)
     as ⟨added, _, bodiesTape, roots, knownDirectory, afterDefs, defsSize, bodiesTapeAt, _, rootsOpen, count⟩
@@ -223,9 +238,16 @@ theorem compile_program_spec {S : Type} (adapter : driver.PlanAdapter S) (valid 
     as ⟨finished, patched, succeeds, patchedAt⟩
   rw [frame] at patchedAt
   step with massert_spec (finished = true) succeeds
+  have directoryInBounds (decl : Name) : ((roots.lookup decl).getD 0#usize).val < complete.nodes.val.length := by
+    cases exactLookup : roots.lookup decl with
+    | none =>
+      have emptyInBounds := (List.getElem?_eq_some_iff.mp completeAt.empty).1
+      simpa [exactLookup] using emptyInBounds
+    | some target => simpa [exactLookup] using bodyOpen.lookup_within decl target exactLookup
   refine ⟨roots, validFinal, afterDefs.trans afterQuery, by omega,
     patchedAt.preserves_postorder completeAt.fixups completeAt.ordered,
-    patchedAt.preserves_empty completeAt.fixups completeAt.empty, ?_⟩
+    patchedAt.preserves_empty completeAt.fixups completeAt.empty,
+    patchedAt.targets_in_bounds completeAt.fixups completeAt.call_sites directoryInBounds, ?_⟩
   intro term known sorts
   have resolvedDirectory (decl : Name) :
       ((roots.lookup decl).getD 0#usize).val = ((decodeRoots roots).lookup decl).getD 0 := by
