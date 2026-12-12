@@ -115,7 +115,7 @@ empty buckets for absent keys. Rows occur in strictly increasing index order. -/
 def BucketsAt (lookup : HeadKey → List Usize) (keys : List HeadKey) : Prop :=
   ∀ key, (lookup key).map UScalar.val = bucketFor keys key
 
-private theorem bucketFor_append (keys : List HeadKey) (key arrival : HeadKey) :
+theorem bucketFor_append (keys : List HeadKey) (key arrival : HeadKey) :
     bucketFor (keys ++ [arrival]) key =
       bucketFor keys key ++ (if key = arrival then [keys.length] else []) := by
   have preserve : (List.range keys.length).filter

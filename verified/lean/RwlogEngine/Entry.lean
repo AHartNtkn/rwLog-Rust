@@ -93,4 +93,61 @@ theorem Query.advance_complete_root_closed {query next : Query} {work : Usize}
   rw [← complete]
   exact (Query.advance_readout returned).2.2
 
+/-- Advancing a completed query again preserves the state and emits no rows. -/
+theorem Query.advance_after_complete {query next : Query} {work : Usize}
+    {report : engine.Advance} (returned : query.advance work = .ok (report, next))
+    (complete : report.status = .Complete) (more : Usize) :
+    next.advance more = .ok ({
+      status := .Complete
+      spent := 0#usize
+      emitted := { start := report.emitted.«end», «end» := report.emitted.«end» }
+    }, next) := by
+  have root := Query.advance_complete_root_closed returned complete
+  obtain ⟨_, rows, status⟩ := Query.advance_readout returned
+  have stopped : engine.Engine.pump nativeStorage next.engine = .ok (none, next.engine) := by
+    cases failure : next.engine.failure <;> simp [engine.Engine.pump, failure, root]
+  have paused : engine.Engine.advance_loop nativeStorage next.engine more 0#usize =
+      .ok (next.engine, 0#usize) := by
+    unfold engine.Engine.advance_loop
+    rw [loop]
+    simp [engine.Engine.advance_loop.body, stopped]
+  simp [Query.advance, engine.Engine.advance, rows, status, complete, paused]
+
+/-- The public family is the retained buffer of the query's root table. -/
+def Query.rootRows (query : Query) : List rwlog_native_answers.Answer :=
+  ((query.engine.root.bind fun root => query.engine.tables.val[root.val]?).map
+    fun table => table.rows.val).getD []
+
+private theorem root_rows_count {query : Query} {count : Usize}
+    (returned : engine.Engine.root_rows nativeStorage query.engine = .ok count) :
+    count.val = query.rootRows.length := by
+  unfold engine.Engine.root_rows at returned
+  cases root : query.engine.root with
+  | none =>
+    simp only [root] at returned
+    cases Result.ok_injective returned
+    simp [Query.rootRows, root]
+  | some slot =>
+    have read :
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice engine.Table)
+          (alloc.vec.Vec.deref query.engine.tables) slot =
+          .ok query.engine.tables.val[slot.val]? := by
+      change Result.ok (alloc.vec.Vec.deref query.engine.tables).val[slot.val]? =
+        Result.ok query.engine.tables.val[slot.val]?
+      simp only [alloc.vec.Vec.deref, Slice.from_val]
+    simp only [root] at returned
+    rw [read, Std.bind_ok] at returned
+    cases found : query.engine.tables.val[slot.val]? <;>
+      simp only [found] at returned <;>
+      cases Result.ok_injective returned <;>
+      simp [Query.rootRows, root, found]
+
+/-- The emitted interval is measured in the actual retained root families. -/
+theorem Query.advance_row_interval {query next : Query} {work : Usize} {report : engine.Advance}
+    (returned : query.advance work = .ok (report, next)) :
+    report.emitted.start.val = query.rootRows.length ∧
+      report.emitted.«end».val = next.rootRows.length := by
+  obtain ⟨first, last, _⟩ := Query.advance_readout returned
+  exact ⟨root_rows_count first, root_rows_count last⟩
+
 end rwlog_engine

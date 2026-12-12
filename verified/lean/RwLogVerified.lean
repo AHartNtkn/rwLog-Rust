@@ -6,6 +6,8 @@ import RwLogVerified.GraphNativeAdapter
 import RwLogVerified.GraphOpenCalls
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.GraphCompletionPorts
+import RwLogVerified.NativeHeadIndex
+import RwLogVerified.NativeObservation
 import RwLogVerified.PlanSortInput
 import RwLogVerified.RuntimeActivation
 import RwLogVerified.RuntimeActivationDispatch

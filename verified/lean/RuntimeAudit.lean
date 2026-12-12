@@ -1,5 +1,6 @@
 import RwLogVerified
 import RwlogEngine.Entry
+import RwlogEngine.Start
 import RwlogNativeAnswers.JobStart
 import RwlogNativeAnswers.JobStep
 import RwlogNativeAnswers.Readback
@@ -16,6 +17,18 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog_engine.Query.advance' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance
 
+/-- info: 'rwlog_engine.engine.Engine.new_spec' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.new_spec
+
+/-- info: 'rwlog_engine.start_new_spec' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.start_new_spec
+
+/-- info: 'rwlog_engine.Query.advance_after_complete' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog_engine.Query.advance_after_complete
+
+/-- info: 'RwLogVerified.NativeObservation.advance_root_denotation' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeObservation.advance_root_denotation
+
 /-- info: 'rwlog_engine.engine.Engine.pump' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.engine.Engine.pump
 
@@ -25,8 +38,17 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog_engine.join_index.HeadIndex.insert' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_engine.join_index.HeadIndex.insert
 
+/-- info: 'RwLogVerified.NativeHeadIndex.insert_exact_spec' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeHeadIndex.insert_exact_spec
+
+/-- info: 'RwLogVerified.NativeHeadIndex.capture_rigid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeHeadIndex.capture_rigid
+
 /-- info: 'RwLogVerified.NativeValidationEntry.validate_structure_rejects_duplicate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeValidationEntry.validate_structure_rejects_duplicate
+
+/-- info: 'RwLogVerified.NativeValidationEntry.validate_structure_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeValidationEntry.validate_structure_spec
 
 /-- info: 'rwlog_native_answers.AnswerJob.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_native_answers.AnswerJob.step
@@ -793,8 +815,8 @@ import RwlogValidationSource.Funs
 /-- info: 'RwLogVerified.RuntimeRootCompletion.owns_publication_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootCompletion.owns_publication_spec
 
-/-- info: 'RwLogVerified.SourceStructure.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SourceStructure.check_with_sorts_spec
+/-- info: 'RwLogVerified.NativeValidationEntry.check_with_sorts_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.NativeValidationEntry.check_with_sorts_spec
 
 /-- info: 'RwLogVerified.PlanSortInput.lower_and_prepare_input_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.PlanSortInput.lower_and_prepare_input_spec

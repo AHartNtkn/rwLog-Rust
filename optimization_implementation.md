@@ -45,12 +45,25 @@ The axiom audit checks the actual public entries, pump, join index, and row
 reducer. `StdStorage.allocationAllowed` is their explicit allocator assumption.
 
 `rwlog_engine.start_source_error` verifies error propagation through the
-public `start`, and `Query.advance_zero` verifies the unchanged query and
-empty emission range for zero credits. `Query.advance_readout` identifies
-the exact root-row interval, and `Query.advance_complete_root_closed`
-requires a closed root for a completed report. The concrete source validator's
-duplicate-definition proof preserves the original spelling within native
-UTF-8 capacity.
+public `start`. `start_new_spec` connects the checked source, compiled plan,
+and prepared sorts to the concrete startup state. Startup opens one root table
+with an activation ticket and, when the compiled plan requires it, a completion
+build ticket. `NativeValidationEntry.validate_structure_spec` connects the
+concrete source scanner to structural well-formedness within native encoding
+and frontier capacity.
+
+`Query.advance_zero` verifies the empty emission range for zero credits.
+`Query.advance_readout` identifies the root-row interval, and
+`Query.advance_complete_root_closed` requires a closed root for a completed
+report. `Query.advance_after_complete` proves that a completed query returns
+an empty interval and retains its state under further advances.
+`NativeObservation.advance_root_denotation` relates the actual emitted
+interval to root denotation assuming the publication steps preserve captured
+rows and extend the arena and row buffer by prefix.
+`NativeHeadIndex.insert_exact_spec` proves that the concrete index records
+each arriving row in its corresponding constructor bucket. `capture_rigid`
+proves that freezing the actual bucket slices retains exactly the compatible
+row IDs, with each candidate present once.
 
 | Runtime boundary | Current evidence |
 | --- | --- |

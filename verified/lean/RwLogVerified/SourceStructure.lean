@@ -1,20 +1,89 @@
+import RwLogVerified.NativeValidationEntry
 import RwLogVerified.GraphStack
-import RwLogVerified.GraphTermLowering
-import RwLog.Optimized.Validation
 
-/-! Correctness of the Rust source scan before lowering a public query. -/
+/-! The semantics of the concrete source scanner used at the public start boundary. -/
 
-open Aeneas Aeneas.Std Result ControlFlow alloc.vec rwlog_graph RwLog
+open Aeneas Aeneas.Std Result
 
-namespace RwLogVerified.SourceStructure
+namespace RwLogVerified.NativeSourceStack
 
-open GraphStack (Stack StackAt stack_push_spec stack_pop_spec)
+/-- The validation extraction emits its own nominal type for the shared Rust stack.
+    Its operation equations let the existing lowering-stack proofs apply. -/
+abbrev Stack := rwlog_validation_source.rwlog_graph.lowering.Stack
+
+private abbrev toLegacy {T : Type} (stack : Stack T) : GraphStack.Stack T :=
+  ⟨stack.slots, stack.used⟩
+
+private abbrev fromLegacy {T : Type} (stack : GraphStack.Stack T) : Stack T :=
+  ⟨stack.slots, stack.used⟩
+
+abbrev StackAt {T : Type} (stack : Stack T) (items : List T) : Prop :=
+  GraphStack.StackAt (toLegacy stack) items
+
+private theorem push_eq {T : Type} (stack : Stack T) (item : T) :
+    rwlog_validation_source.rwlog_graph.lowering.stack_push stack item = (do
+      let out ← rwlog_graph.lowering.stack_push (toLegacy stack) item
+      ok (fromLegacy out)) := by
+  unfold rwlog_validation_source.rwlog_graph.lowering.stack_push rwlog_graph.lowering.stack_push
+  simp only [Aeneas.Std.bind_assoc, bind_ok]
+
+private theorem pop_eq {T : Type} (stack : Stack T) :
+    rwlog_validation_source.rwlog_graph.lowering.stack_pop stack = (do
+      let (item, out) ← rwlog_graph.lowering.stack_pop (toLegacy stack)
+      ok (item, fromLegacy out)) := by
+  unfold rwlog_validation_source.rwlog_graph.lowering.stack_pop rwlog_graph.lowering.stack_pop
+  by_cases empty : stack.used = 0#usize
+  · simp only [empty, ite_true, bind_ok]
+    cases stack
+    rfl
+  · simp only [empty, ite_false, Aeneas.Std.bind_assoc]
+    congr 1
+    funext count
+    congr 1
+    funext cell
+    rcases cell with ⟨item, write⟩
+    change ok ((item, ⟨write none, count⟩) : Option T × Stack T) =
+      Aeneas.Std.bind (ok ((item, ⟨write none, count⟩) : Option T × GraphStack.Stack T))
+        (fun pair => ok (pair.1, fromLegacy pair.2))
+    rw [bind_ok]
+
+theorem stack_push_spec {T : Type} (stack : Stack T) (item : T) (items : List T)
+    (known : StackAt stack items) (room : items.length < Usize.max) :
+    rwlog_validation_source.rwlog_graph.lowering.stack_push stack item ⦃ next => StackAt next (item :: items) ⦄ := by
+  rw [push_eq]
+  refine WP.spec_bind (GraphStack.stack_push_spec (toLegacy stack) item items known room) ?_
+  intro next h
+  cases next
+  exact (WP.spec_ok _).mpr h
+
+theorem stack_pop_spec {T : Type} (stack : Stack T) (items : List T) (known : StackAt stack items) :
+    rwlog_validation_source.rwlog_graph.lowering.stack_pop stack ⦃ out =>
+      match items with
+      | [] => out.1 = none ∧ StackAt out.2 []
+      | top :: tail => out.1 = some top ∧ StackAt out.2 tail ⦄ := by
+  rw [pop_eq]
+  refine WP.spec_bind (GraphStack.stack_pop_spec (toLegacy stack) items known) ?_
+  rintro ⟨item, ⟨slots, used⟩⟩ h
+  cases items <;> exact (WP.spec_ok _).mpr h
+
+end RwLogVerified.NativeSourceStack
+
+open Aeneas Aeneas.Std Result ControlFlow alloc.vec RwLog
+open rwlog_validation_source
+open rwlog_validation_source.rwlog_graph
+
+namespace RwLogVerified.NativeValidationEntry
+
+open NativeSourceStack (Stack StackAt stack_push_spec stack_pop_spec)
+open rwlog_native_graph
 
 abbrev RawTerm := source.SourceTerm
-abbrev RawExpr := source.Expr
 
 def term (raw : RawTerm) : Pat :=
-  GraphTermLowering.sourcePattern (fun index => index.val) raw
+  match raw with
+  | .Var index => .var index.val
+  | .Sym spelling => .sym spelling
+  | .App f argument => .app (term f) (term argument)
 
 def termCost : RawTerm → Nat
   | .Var _ | .Sym _ => 1
@@ -88,7 +157,7 @@ private theorem first_order_loop_spec (initial : Stack RawTerm) (items : List Ra
           simp only [bind_ok, ite_true]
           apply (WP.spec_ok _).mpr
           change false = expected
-          simpa only [List.all_cons, firstOrder, term, GraphTermLowering.sourcePattern, Term.firstOrder,
+          simpa only [List.all_cons, firstOrder, term, Term.firstOrder,
             Bool.false_and] using previous
         | Sym symbol =>
           simp only [bind_ok, Bool.false_eq_true, ite_false]
@@ -280,31 +349,22 @@ private theorem goodExpr_join (names : List Name) (a b : RawExpr) :
     goodExpr names (.Seq a b) = (goodExpr names a && goodExpr names b) := by
   simp [goodExpr, decodeExpr, RelOf.calls, RelOf.spans, Bool.and_assoc, Bool.and_left_comm]
 
-/-- Interface of the name index used by the Rust structural scan. The live
-adapter stores borrowed names in a hash set. The model tracks exact membership
-and distinguishes an existing name from a fresh insertion. -/
-structure NameIndex {I : Type} (ops : source_structure.DefinitionNames I)
-    (model : I → List Name → Prop) : Prop where
-  insert (state : I) (known : List Name) (function : Name) (represented : model state known) :
-    ops.insert state function ⦃ out =>
-      (out.1 = true ↔ function ∉ known) ∧
-      (out.1 = true → model out.2 (known ++ [function])) ⦄
-  contains (state : I) (known : List Name) (function : Name) (represented : model state known) :
-    ops.contains state function ⦃ out => out = known.contains function ⦄
+/-- Every call spelling can be read by Rust's borrowed-string operation. -/
+def CallsFit (raw : RawExpr) : Prop :=
+  ∀ spelling ∈ (decodeExpr raw).calls, (nameBytes spelling).length ≤ Usize.max
 
-abbrev Verdict := core.result.Result Unit source_structure.StructureError
-
-private theorem check_expr_loop_spec {I : Type} {ops : source_structure.DefinitionNames I}
-    {model : I → List Name → Prop} (index : NameIndex ops model)
-    (names : I) (known : List Name) (faithful : model names known) (initial : Stack RawExpr)
-    (items : List RawExpr) (pending : StackAt initial items) (room : work exprCost items ≤ Usize.max) :
-    source_structure.check_expr_loop ops names initial ⦃ result =>
+private theorem check_expr_loop_spec (names : Names) (known : List Name)
+    (faithful : Represents names known) (initial : Stack RawExpr)
+    (items : List RawExpr) (pending : StackAt initial items) (room : work exprCost items ≤ Usize.max)
+    (spellingRoom : ∀ raw ∈ items, CallsFit raw) :
+    source_structure.check_expr_loop index names initial ⦃ result =>
       result = .Ok () ↔ items.all (goodExpr known) = true ⦄ := by
   let expected := items.all (goodExpr known)
+  let At (stack : Stack RawExpr) := ∃ todo, StackAt stack todo ∧ work exprCost todo ≤ Usize.max ∧
+    todo.all (goodExpr known) = expected ∧ ∀ raw ∈ todo, CallsFit raw
   unfold source_structure.check_expr_loop
-  apply loop.spec_decr_nat (stackWork exprCost)
-    (fun stack => ∃ todo, StackAt stack todo ∧ work exprCost todo ≤ Usize.max ∧ todo.all (goodExpr known) = expected)
-  · intro stack ⟨todo, atStack, capacity, previous⟩
+  apply loop.spec_decr_nat (stackWork exprCost) At
+  · intro stack ⟨todo, atStack, capacity, previous, fitsNames⟩
     unfold source_structure.check_expr_loop.body
     cases todo with
     | nil =>
@@ -317,28 +377,28 @@ private theorem check_expr_loop_spec {I : Type} {ops : source_structure.Definiti
       have before := stack_work_eq exprCost atStack
       have after := stack_work_eq exprCost matched.2
       have remaining : exprCost raw + work exprCost tail ≤ Usize.max := capacity
+      have tailFits (item : RawExpr) (member : item ∈ tail) : CallsFit item :=
+        fitsNames item (List.mem_cons_of_mem _ member)
+      have rawFits : CallsFit raw := fitsNames raw (by simp)
       have leaf (valid : goodExpr known raw = true) :
-          (∃ todo, StackAt popped todo ∧ work exprCost todo ≤ Usize.max ∧
-            todo.all (goodExpr known) = expected) ∧
-              stackWork exprCost popped < stackWork exprCost stack := by
+          At popped ∧ stackWork exprCost popped < stackWork exprCost stack := by
         have positive := exprCost_pos raw
         change stackWork exprCost stack = exprCost raw + work exprCost tail at before
-        exact ⟨⟨tail, matched.2, by omega, by simpa only [List.all_cons, valid, Bool.true_and] using previous⟩,
-          by omega⟩
+        exact ⟨⟨tail, matched.2, by omega,
+          by simpa only [List.all_cons, valid, Bool.true_and] using previous, tailFits⟩, by omega⟩
       have reject (bad : goodExpr known raw = false) (error : source_structure.StructureError) :
-          (core.result.Result.Err error : Verdict) = .Ok () ↔ expected = true := by
+          (core.result.Result.Err error : RawVerdict) = .Ok () ↔ expected = true := by
         have negative : false = expected := by simpa only [List.all_cons, bad, Bool.false_and] using previous
         simp [← negative]
       have push_one (child : RawExpr) (smaller : exprCost child < exprCost raw)
-          (same : goodExpr known child = goodExpr known raw) :
+          (same : goodExpr known child = goodExpr known raw) (childFits : CallsFit child) :
           (do
-            let next ← lowering.stack_push popped child
+            let next ← rwlog_validation_source.rwlog_graph.lowering.stack_push popped child
             ok (cont next)) ⦃ out =>
               match out with
-              | .done (result : Verdict) => result = .Ok () ↔ items.all (goodExpr known) = true
+              | .done (result : RawVerdict) => result = .Ok () ↔ items.all (goodExpr known) = true
               | .cont next =>
-                (∃ todo, StackAt next todo ∧ work exprCost todo ≤ Usize.max ∧ todo.all (goodExpr known) = expected) ∧
-                  stackWork exprCost next < stackWork exprCost stack ⦄ := by
+                At next ∧ stackWork exprCost next < stackWork exprCost stack ⦄ := by
         have count := length_le_work exprCost_pos (child :: tail)
         change tail.length + 1 ≤ exprCost child + work exprCost tail at count
         step with stack_push_spec popped child tail matched.2 (by omega) as ⟨next, queued⟩
@@ -346,18 +406,22 @@ private theorem check_expr_loop_spec {I : Type} {ops : source_structure.Definiti
         change stackWork exprCost next = exprCost child + work exprCost tail at afterPush
         change stackWork exprCost stack = exprCost raw + work exprCost tail at before
         refine ⟨⟨child :: tail, queued, by change exprCost child + work exprCost tail ≤ _; omega,
-          by simpa only [List.all_cons, same] using previous⟩, by omega⟩
+          by simpa only [List.all_cons, same] using previous, ?_⟩, by omega⟩
+        intro item member
+        rcases List.mem_cons.mp member with rfl | later
+        · exact childFits
+        · exact tailFits item later
       have push_both (a b : RawExpr) (smaller : exprCost a + exprCost b < exprCost raw)
-          (same : (goodExpr known a && goodExpr known b) = goodExpr known raw) :
+          (same : (goodExpr known a && goodExpr known b) = goodExpr known raw)
+          (leftFits : CallsFit a) (rightFits : CallsFit b) :
           (do
-            let next ← lowering.stack_push popped b
-            let next2 ← lowering.stack_push next a
+            let next ← rwlog_validation_source.rwlog_graph.lowering.stack_push popped b
+            let next2 ← rwlog_validation_source.rwlog_graph.lowering.stack_push next a
             ok (cont next2)) ⦃ out =>
               match out with
-              | .done (result : Verdict) => result = .Ok () ↔ items.all (goodExpr known) = true
+              | .done (result : RawVerdict) => result = .Ok () ↔ items.all (goodExpr known) = true
               | .cont next =>
-                (∃ todo, StackAt next todo ∧ work exprCost todo ≤ Usize.max ∧ todo.all (goodExpr known) = expected) ∧
-                  stackWork exprCost next < stackWork exprCost stack ⦄ := by
+                At next ∧ stackWork exprCost next < stackWork exprCost stack ⦄ := by
         have count := length_le_work exprCost_pos (a :: b :: tail)
         change tail.length + 2 ≤ exprCost a + (exprCost b + work exprCost tail) at count
         step with stack_push_spec popped b tail matched.2 (by omega) as ⟨next, queued⟩
@@ -367,10 +431,16 @@ private theorem check_expr_loop_spec {I : Type} {ops : source_structure.Definiti
         change stackWork exprCost next2 = exprCost a + (exprCost b + work exprCost tail) at afterPush
         change stackWork exprCost stack = exprCost raw + work exprCost tail at before
         refine ⟨⟨a :: b :: tail, both,
-          by change exprCost a + (exprCost b + work exprCost tail) ≤ _; omega, ?_⟩, by omega⟩
-        simp only [List.all_cons] at previous ⊢
-        rw [← Bool.and_assoc, same]
-        exact previous
+          by change exprCost a + (exprCost b + work exprCost tail) ≤ _; omega, ?_, ?_⟩, by omega⟩
+        · simp only [List.all_cons] at previous ⊢
+          rw [← Bool.and_assoc, same]
+          exact previous
+        · intro item member
+          rcases List.mem_cons.mp member with rfl | remaining
+          · exact leftFits
+          · rcases List.mem_cons.mp remaining with rfl | later
+            · exact rightFits
+            · exact tailFits item later
       cases raw with
       | Zero => exact (WP.spec_ok _).mpr (leaf rfl)
       | Span rawSpan =>
@@ -391,27 +461,34 @@ private theorem check_expr_loop_spec {I : Type} {ops : source_structure.Definiti
       | Or left right =>
         refine WP.spec_mono (push_both left right
           (by change exprCost left + exprCost right < exprCost left + exprCost right + 1; omega)
-          (goodExpr_join known left right).1.symm) ?_
+          (goodExpr_join known left right).1.symm
+          (fun spelling seen => rawFits spelling (List.mem_append_left _ seen))
+          (fun spelling seen => rawFits spelling (List.mem_append_right _ seen))) ?_
         intro out h
         cases out <;> exact h
       | And left right =>
         refine WP.spec_mono (push_both left right
           (by change exprCost left + exprCost right < exprCost left + exprCost right + 1; omega)
-          (goodExpr_join known left right).2.1.symm) ?_
+          (goodExpr_join known left right).2.1.symm
+          (fun spelling seen => rawFits spelling (List.mem_append_left _ seen))
+          (fun spelling seen => rawFits spelling (List.mem_append_right _ seen))) ?_
         intro out h
         cases out <;> exact h
       | Seq left right =>
         refine WP.spec_mono (push_both left right
           (by change exprCost left + exprCost right < exprCost left + exprCost right + 1; omega)
-          (goodExpr_join known left right).2.2.symm) ?_
+          (goodExpr_join known left right).2.2.symm
+          (fun spelling seen => rawFits spelling (List.mem_append_left _ seen))
+          (fun spelling seen => rawFits spelling (List.mem_append_right _ seen))) ?_
         intro out h
         cases out <;> exact h
       | Conv child =>
-        refine WP.spec_mono (push_one child (Nat.lt_succ_self _) rfl) ?_
+        refine WP.spec_mono (push_one child (Nat.lt_succ_self _) rfl rawFits) ?_
         intro out h
         cases out <;> exact h
       | Call function =>
-        step with index.contains names known function faithful as ⟨present, read⟩
+        have functionFits : (nameBytes function).length ≤ Usize.max := rawFits function (by simp [decodeExpr, RelOf.calls])
+        step with names_contains_spec names known function faithful functionFits as ⟨present, read⟩
         split
         · rename_i valid
           exact (WP.spec_ok _).mpr (leaf (by simpa only [goodExpr, decodeExpr, RelOf.calls, RelOf.spans,
@@ -420,13 +497,11 @@ private theorem check_expr_loop_spec {I : Type} {ops : source_structure.Definiti
           exact (WP.spec_ok _).mpr (reject (by
             simpa only [goodExpr, decodeExpr, RelOf.calls, RelOf.spans, List.all_cons, List.all_nil,
               Bool.and_true, Bool.true_and, ← read] using Bool.eq_false_iff.mpr invalid) _)
-  · exact ⟨items, pending, room, rfl⟩
+  · exact ⟨items, pending, room, rfl, spellingRoom⟩
 
-private theorem check_expr_spec {I : Type} {ops : source_structure.DefinitionNames I}
-    {model : I → List Name → Prop} (index : NameIndex ops model)
-    (names : I) (known : List Name) (faithful : model names known) (raw : RawExpr)
-    (room : exprCost raw ≤ Usize.max) :
-    source_structure.check_expr ops raw names ⦃ result => result = .Ok () ↔ goodExpr known raw = true ⦄ := by
+theorem check_expr_spec (names : Names) (known : List Name) (faithful : Represents names known)
+    (raw : RawExpr) (room : exprCost raw ≤ Usize.max) (spellingRoom : CallsFit raw) :
+    source_structure.check_expr index raw names ⦃ result => result = .Ok () ↔ goodExpr known raw = true ⦄ := by
   unfold source_structure.check_expr
   have empty : StackAt { slots := Vec.new (Option RawExpr), used := 0#usize } [] := ⟨rfl, 0, rfl⟩
   have nonzero : 0 < Usize.max := (exprCost_pos raw).trans_le room
@@ -434,60 +509,16 @@ private theorem check_expr_spec {I : Type} {ops : source_structure.DefinitionNam
   have cost : work exprCost [raw] ≤ Usize.max := by
     change exprCost raw + 0 ≤ Usize.max
     omega
-  refine WP.spec_mono (check_expr_loop_spec index names known faithful todo [raw] queued cost) ?_
+  refine WP.spec_mono (check_expr_loop_spec names known faithful todo [raw] queued cost
+    (by simpa using spellingRoom)) ?_
   intro result exact
   simpa only [List.all_cons, List.all_nil, Bool.and_true] using exact
 
-private theorem check_names_spec {I : Type} {ops : source_structure.DefinitionNames I}
-    {model : I → List Name → Prop} (index : NameIndex ops model)
-    (defs : Slice (Name × RawExpr)) (names : I) (empty : model names []) :
-    source_structure.check_names ops defs names ⦃ result =>
-      (result.1 = .Ok () ↔ (defs.val.map Prod.fst).Nodup) ∧
-      (result.1 = .Ok () → model result.2 (defs.val.map Prod.fst)) ⦄ := by
-  unfold source_structure.check_names source_structure.check_names_loop
-  apply loop.spec_decr_nat (fun p : I × Usize => defs.val.length - p.2.val)
-    (fun p => p.2.val ≤ defs.val.length ∧ ((defs.val.take p.2.val).map Prod.fst).Nodup ∧
-      model p.1 ((defs.val.take p.2.val).map Prod.fst))
-  · rintro ⟨namesHere, cursor⟩ ⟨range, noDuplicate, represented⟩
-    unfold source_structure.check_names_loop.body
-    dsimp only
-    split
-    · have last : cursor.val = defs.val.length := by scalar_tac
-      have whole : (defs.val.take cursor.val).map Prod.fst = defs.val.map Prod.fst := by simp [last]
-      exact (WP.spec_ok _).mpr ⟨⟨fun _ => whole ▸ noDuplicate, fun _ => rfl⟩, fun _ => whole ▸ represented⟩
-    · have inside : cursor.val < defs.val.length := by scalar_tac
-      step with Slice.index_usize_spec defs cursor inside as ⟨key, body, read⟩
-      have nextNames : (defs.val.take (cursor.val + 1)).map Prod.fst =
-          (defs.val.take cursor.val).map Prod.fst ++ [key] := by
-        rw [List.take_succ_eq_append_getElem inside, ← read, List.map_append]
-        rfl
-      step with index.insert namesHere ((defs.val.take cursor.val).map Prod.fst) key represented
-        as ⟨inserted, namesNext, fresh, updated⟩
-      split
-      · rename_i success
-        step with Usize.add_spec (x := cursor) (y := 1#usize) (by scalar_tac) as ⟨next, added⟩
-        have increment : next.val = cursor.val + 1 := added
-        have nextDistinct : ((defs.val.take next.val).map Prod.fst).Nodup := by
-          rw [increment, nextNames, ← List.concat_eq_append]
-          exact (List.nodup_concat _ _).mpr ⟨fresh.mp success, noDuplicate⟩
-        refine ⟨by omega, nextDistinct, ?_, ?_⟩
-        · rw [increment, nextNames]
-          exact updated success
-        · omega
-      · rename_i failure
-        have duplicate : ¬ (defs.val.map Prod.fst).Nodup := by
-          intro distinct
-          have prefixDistinct := ((List.take_sublist (cursor.val + 1) defs.val).map Prod.fst).nodup distinct
-          rw [nextNames, ← List.concat_eq_append, List.nodup_concat] at prefixDistinct
-          exact failure (fresh.mpr prefixDistinct.1)
-        exact (WP.spec_ok _).mpr (by simp [duplicate])
-  · exact ⟨by simp, by simp, empty⟩
-
-private theorem check_bodies_spec {I : Type} {ops : source_structure.DefinitionNames I}
-    {model : I → List Name → Prop} (index : NameIndex ops model)
-    (defs : Slice (Name × RawExpr)) (names : I) (known : List Name) (represented : model names known)
-    (fits : ∀ row ∈ defs.val, exprCost row.2 ≤ Usize.max) :
-    source_structure.check_bodies ops defs names ⦃ result =>
+theorem check_bodies_spec (defs : Slice (Name × RawExpr)) (names : Names) (known : List Name)
+    (represented : Represents names known)
+    (fits : ∀ row ∈ defs.val, exprCost row.2 ≤ Usize.max)
+    (spellingRoom : ∀ row ∈ defs.val, CallsFit row.2) :
+    source_structure.check_bodies index defs names ⦃ result =>
       result = .Ok () ↔ defs.val.all (fun row => goodExpr known row.2) = true ⦄ := by
   unfold source_structure.check_bodies source_structure.check_bodies_loop
   apply loop.spec_decr_nat (fun cursor : Usize => defs.val.length - cursor.val)
@@ -502,7 +533,8 @@ private theorem check_bodies_spec {I : Type} {ops : source_structure.DefinitionN
     · have inside : cursor.val < defs.val.length := by scalar_tac
       step with Slice.index_usize_spec defs cursor inside as ⟨key, body, read⟩
       have member : (key, body) ∈ defs.val := read ▸ List.getElem_mem inside
-      step with check_expr_spec index names known represented body (fits (key, body) member) as ⟨result, accepts⟩
+      step with check_expr_spec names known represented body (fits (key, body) member)
+        (spellingRoom (key, body) member) as ⟨result, accepts⟩
       cases result with
       | Ok finished =>
         cases finished
@@ -533,49 +565,65 @@ private theorem structural_iff (defs : List (Name × RawExpr)) (sorts : Sorts) (
   simp only [forall_and]
   tauto
 
-/-- The executed Rust structural checker accepts exactly the name and first-order
-portion of source well-formedness, given the name index interface and enough
-addressable capacity for the syntax traversal. Sort evidence is separate. -/
-theorem check_spec {I : Type} {ops : source_structure.DefinitionNames I}
-    {model : I → List Name → Prop} (index : NameIndex ops model)
-    (defs : Slice (Name × RawExpr)) (query : RawExpr) (names : I) (empty : model names [])
-    (sorts : Sorts) (queryFits : exprCost query ≤ Usize.max)
-    (defsFit : ∀ row ∈ defs.val, exprCost row.2 ≤ Usize.max) :
-    source_structure.check ops defs query names ⦃ result =>
-      result.1 = .Ok () ↔
-        Optimized.Validation.structural (decodeProgram defs.val sorts) (decodeExpr query) = true ⦄ := by
+
+/-- The emitted concrete scanner decides the structural component of the same
+    ordered source definitions and query. Its capacity premises describe the
+    traversal stack and the borrowed spellings. -/
+theorem check_spec (defs : Slice (Name × RawExpr)) (query : RawExpr) (sorts : Sorts)
+    (queryRoom : exprCost query ≤ Usize.max) (queryNames : CallsFit query)
+    (bodyRoom : ∀ row ∈ defs.val, exprCost row.2 ≤ Usize.max)
+    (bodyNames : ∀ row ∈ defs.val, CallsFit row.2)
+    (defNames : ∀ row ∈ defs.val, (nameBytes row.1).length ≤ Usize.max) :
+    source_structure.check index defs query [] ⦃ (result, _) =>
+      result = .Ok () ↔ Optimized.Validation.structural
+        (decodeProgram defs.val sorts) (decodeExpr query) = true ⦄ := by
   simp only [structural_iff]
   unfold source_structure.check
-  step with check_names_spec index defs names empty as ⟨nameVerdict, namesHere, distinct, modelHere⟩
+  step with check_names_spec defs defNames as ⟨nameVerdict, names⟩
+  rename_i namesChecked
   cases nameVerdict with
-  | Err error =>
-    have invalid : ¬ (defs.val.map Prod.fst).Nodup := fun h => by cases distinct.mpr h
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from, bind_ok, bind_tc_ok]
-    refine (WP.spec_ok _).mpr ?_
-    constructor
-    · intro impossible
-      cases impossible
-    · exact fun h => (invalid h.1).elim
-  | Ok finished =>
-    cases finished
+  | Err reason =>
+    obtain ⟨spelling, rfl, _, duplicate⟩ := namesChecked
+    dsimp only [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    simp [duplicate]
+  | Ok done =>
+    cases done
+    obtain ⟨distinct, represented⟩ := namesChecked
     dsimp only [core.result.Result.Insts.CoreOpsTry.branch]
     simp only [bind_ok]
-    have known := modelHere rfl
-    step with check_expr_spec index namesHere (defs.val.map Prod.fst) known query queryFits as ⟨queryVerdict, queryOk⟩
+    step with check_expr_spec names (defs.val.map Prod.fst) represented query queryRoom queryNames
+      as ⟨queryVerdict, queryOk⟩
     cases queryVerdict with
-    | Err error =>
-      have invalid : goodExpr (defs.val.map Prod.fst) query ≠ true := fun h => by cases queryOk.mpr h
-      simp only [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from, bind_ok, bind_tc_ok]
-      refine (WP.spec_ok _).mpr ?_
-      constructor
-      · intro impossible
-        cases impossible
-      · exact fun h => (invalid h.2.1).elim
-    | Ok finished =>
-      cases finished
+    | Err reason =>
+      have invalid : goodExpr (defs.val.map Prod.fst) query ≠ true :=
+        fun seen => by cases queryOk.mpr seen
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, invalid]
+    | Ok done =>
+      cases done
       dsimp only [core.result.Result.Insts.CoreOpsTry.branch]
       simp only [bind_ok]
-      step with check_bodies_spec index defs namesHere (defs.val.map Prod.fst) known defsFit as ⟨bodyVerdict, bodiesOk⟩
-      simpa [distinct.mp rfl, queryOk.mp rfl] using bodiesOk
+      step with check_bodies_spec defs names (defs.val.map Prod.fst) represented bodyRoom bodyNames
+        as ⟨bodyVerdict, bodiesOk⟩
+      simpa [distinct, queryOk.mp rfl] using bodiesOk
 
-end RwLogVerified.SourceStructure
+/-- The concrete validation function used by `start` accepts exactly the
+    structural part of source well-formedness under native input capacity. -/
+theorem validate_structure_spec (program : RawProgram) (query : RawExpr) (sorts : Sorts)
+    (queryRoom : exprCost query ≤ Usize.max) (queryNames : CallsFit query)
+    (bodyRoom : ∀ row ∈ program.defs.val, exprCost row.2 ≤ Usize.max)
+    (bodyNames : ∀ row ∈ program.defs.val, CallsFit row.2)
+    (defNames : ∀ row ∈ program.defs.val, (nameBytes row.1).length ≤ Usize.max) :
+    validation.validate_structure program query ⦃ result =>
+      result = .Ok () ↔ Optimized.Validation.structural
+        (decodeProgram program.defs.val sorts) (decodeExpr query) = true ⦄ := by
+  apply validate_structure_spec_of_scan
+  have contents : (Vec.deref program.defs).val = program.defs.val := Slice.from_val ..
+  have scan := check_spec (Vec.deref program.defs) query sorts queryRoom queryNames
+    (by simpa only [contents] using bodyRoom) (by simpa only [contents] using bodyNames)
+    (by simpa only [contents] using defNames)
+  simpa only [contents] using scan
+
+end RwLogVerified.NativeValidationEntry
