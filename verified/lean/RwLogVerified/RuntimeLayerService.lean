@@ -286,4 +286,73 @@ theorem CopyRun.submits_prefix {State Work : Type} {view : Effects State}
         exact ⟨tick + 1, by omega, service.1, fun row needed atLimit => by omega⟩
   exact finish (remaining index) start index rfl copying queued
 
+private theorem first_check_preserves_phase {State : Type} {state : Nat → State}
+    {phase : State → RootPhase} {checked : Nat → Prop} {start : Nat} {current : RootPhase}
+    (began : phase (state start) = current)
+    (eventual : ∃ tick, start ≤ tick ∧ checked tick)
+    (frame : ∀ tick, phase (state tick) = current → ¬ checked tick →
+      phase (state (tick + 1)) = current) :
+    ∃ tick, start ≤ tick ∧ phase (state tick) = current ∧ checked tick := by
+  classical
+  obtain ⟨time, reached, noticeAt⟩ := eventual
+  have notified : ∃ offset, checked (start + offset) := by
+    refine ⟨time - start, ?_⟩
+    rw [Nat.add_sub_cancel' reached]
+    exact noticeAt
+  let first := Nat.find notified
+  have unchanged : ∀ offset ≤ first, phase (state (start + offset)) = current := by
+    intro offset before
+    induction offset with
+    | zero => simpa using began
+    | succ offset ih =>
+      have idle : ¬ checked (start + offset) := Nat.find_min notified (by omega)
+      simpa only [Nat.add_assoc] using frame (start + offset) (ih (by omega)) idle
+  exact ⟨start + first, by omega, unchanged first (Nat.le_refl _), Nat.find_spec notified⟩
+
+/-- When the root receives a closure check for its sealed upper producer,
+the final count selects a deeper build or the retained producer. -/
+theorem upper_seal_advances_root
+    {State : Type} {view : Effects State} {state : Nat → State} {phase : State → RootPhase}
+    {checked : Nat → Prop} {start : Nat} {root upper retained : Usize}
+    (testing : phase (state start) = .Test upper retained)
+    (eventual : ∃ tick, start ≤ tick ∧ checked tick)
+    (frontier : ∀ tick, start ≤ tick →
+      view.closed (state tick) upper = true ∧
+      view.count (state tick) upper = view.count (state start) upper)
+    (frame : ∀ tick, phase (state tick) = .Test upper retained → ¬ checked tick →
+      phase (state (tick + 1)) = .Test upper retained)
+    (observed : ∀ tick, phase (state tick) = .Test upper retained → checked tick →
+      ObservedAt view (state tick) root (.Test upper retained)
+        (phase (state (tick + 1))) (state (tick + 1))) :
+    ∃ tick, start ≤ tick ∧
+      if view.count (state start) upper = 0#usize then
+        ∃ source, phase (state (tick + 1)) = .Read source ∧
+          view.watch (state tick) root retained source (state (tick + 1))
+      else phase (state (tick + 1)) = .Build ∧ view.scheduleBuild (state tick) (state (tick + 1)) := by
+  obtain ⟨tick, since, stillTesting, serviced⟩ := first_check_preserves_phase testing eventual frame
+  obtain ⟨closedAt, countAt⟩ := frontier tick since
+  refine ⟨tick, since, ?_⟩
+  simpa only [ObservedAt, closedAt, ↓reduceIte, countAt] using observed tick stillTesting serviced
+
+/-- The root's closure check of the sealed retained producer starts
+copying the complete captured frontier. -/
+theorem retained_seal_starts_copy
+    {State : Type} {view : Effects State} {state : Nat → State} {phase : State → RootPhase}
+    {checked : Nat → Prop} {start : Nat} {root source : Usize}
+    (reading : phase (state start) = .Read source)
+    (eventual : ∃ tick, start ≤ tick ∧ checked tick)
+    (frontier : ∀ tick, start ≤ tick →
+      view.closed (state tick) source = true ∧
+      view.count (state tick) source = view.count (state start) source)
+    (frame : ∀ tick, phase (state tick) = .Read source → ¬ checked tick →
+      phase (state (tick + 1)) = .Read source)
+    (observed : ∀ tick, phase (state tick) = .Read source → checked tick →
+      ObservedAt view (state tick) root (.Read source)
+        (phase (state (tick + 1))) (state (tick + 1))) :
+    ∃ tick, start ≤ tick ∧ phase (state (tick + 1)) = .Copy source 0#usize (view.count (state start) source) ∧
+      view.scheduleCopy (state tick) root (state (tick + 1)) := by
+  obtain ⟨tick, since, stillReading, serviced⟩ := first_check_preserves_phase reading eventual frame
+  obtain ⟨closedAt, countAt⟩ := frontier tick since
+  exact ⟨tick, since, by simpa [ObservedAt, closedAt, countAt] using observed tick stillReading serviced⟩
+
 end RwLogVerified.RuntimeLayerService

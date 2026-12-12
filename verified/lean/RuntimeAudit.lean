@@ -279,11 +279,11 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphCompletionLayers.step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.step_spec
 
+/-- info: 'RwLogVerified.GraphCompletionLayers.step_described_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.step_described_spec
+
 /-- info: 'RwLogVerified.GraphCompletionLayers.described_layers_layout' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.described_layers_layout
-
-/-- info: 'RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.UniformGraft.reference_final
 
 /-- info: 'RwLogVerified.GraphCompletionLayers.compiled_layer_final' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.compiled_layer_final
@@ -300,6 +300,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerFinite.activation_within' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.activation_within
 
+/-- info: 'RwLogVerified.RuntimeLayerFinite.installed_readers_within' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.installed_readers_within
+
+/-- info: 'RwLogVerified.RuntimeLayerFinite.finite_producer_seals' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.finite_producer_seals
+
 /-- info: 'RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerFinite.reference_final_upper_empty
 
@@ -311,6 +317,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.NoticeRun.checks_retained_reader
+
+/-- info: 'RwLogVerified.RuntimeLayerService.upper_seal_advances_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.upper_seal_advances_root
+
+/-- info: 'RwLogVerified.RuntimeLayerService.retained_seal_starts_copy' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.retained_seal_starts_copy
 
 /-- info: 'RwLogVerified.RuntimeLayerService.CopyRun.submits_prefix' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerService.CopyRun.submits_prefix
@@ -329,6 +341,12 @@ import RwLogVerified
 
 /-- info: 'RwLogVerified.RuntimeLayerSupport.copied_layer_saved' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copied_layer_saved
+
+/-- info: 'RwLogVerified.RuntimeLayerSupport.final_upper_buffer_empty' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.final_upper_buffer_empty
+
+/-- info: 'RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeDeliveryInvariant.NativeReaderRun.sealed_prefix_drains
 
 /-- info: 'RwLogVerified.RuntimeProducer.service_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeProducer.service_spec

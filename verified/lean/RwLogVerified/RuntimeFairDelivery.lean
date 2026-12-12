@@ -609,4 +609,33 @@ theorem NativeReaderRun.retained_prefix_is_serviced
   rw [← decoded] at drained
   exact ⟨later, current, after, readCurrent, sameRoute, drained⟩
 
+/-- A sealed producer's fixed prefix is eventually drained at its
+registered cursor and remains drained through later scheduler work. -/
+theorem NativeReaderRun.sealed_prefix_drains
+    (run : NativeReaderRun source index readers rows pending offered)
+    {clock : Nat} {initial : Reader Route}
+    (registered : (readers clock).val[index.val]? = some initial)
+    (sealed : ∀ later, clock ≤ later → (rows later).val.length = (rows clock).val.length) :
+    ∃ horizon, clock ≤ horizon ∧ ∀ later, horizon ≤ later →
+      ∃ current, (readers later).val[index.val]? = some current ∧ current.route = initial.route ∧
+        current.next.val = (rows later).val.length := by
+  obtain ⟨horizon, drained, after, read, _, consumed⟩ :=
+    run.retained_prefix_is_serviced registered (Nat.le_refl (rows clock).val.length)
+  refine ⟨horizon, after, fun later further => ?_⟩
+  have exactRead := snapshot_cursor (rows horizon).val.length source (readers horizon)
+    (pending horizon) index.val drained read
+  obtain ⟨cursor, framed, didNotRewind⟩ :=
+    run.toReaderTrace.retains_registered (budget := later - horizon) exactRead
+  rw [Nat.add_sub_of_le further] at framed
+  have bound := (run.healthy later _ _ framed).1
+  obtain ⟨current, atLater, nextAt⟩ := raw_cursor (rows later).val.length source
+    (readers later) (pending later) index.val cursor framed
+  have since := after.trans further
+  obtain ⟨kept, keptAt, routeAt⟩ := preserves_route run (delta := later - clock) registered
+  rw [Nat.add_sub_of_le since] at keptAt
+  have same : kept = current := Option.some.inj (keptAt.symm.trans atLater)
+  rw [← nextAt] at didNotRewind bound
+  exact ⟨current, atLater, same ▸ routeAt, Nat.le_antisymm bound
+    ((sealed later since).le.trans (consumed.trans didNotRewind))⟩
+
 end RwLogVerified.RuntimeDeliveryInvariant

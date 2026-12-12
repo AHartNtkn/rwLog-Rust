@@ -85,7 +85,6 @@ impl RootPhase {
 /// Operations on the same graph, demand tables and agenda as the root query.
 pub trait RootCompletion<Error> {
     fn source_progress(&self, source: usize) -> Result<(bool, usize), Error>;
-    fn ordinary_gate_pending(&self, root: usize) -> bool;
     fn rows_pending(&self, root: usize) -> usize;
     fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, Error>;
     fn watch(&mut self, root: usize, instruction: usize) -> Result<usize, Error>;
@@ -139,7 +138,7 @@ pub fn observe_root<C: RootCompletion<Error>, Error>(
         }
         RootPhase::Read { source } => {
             let (closed, limit) = host.source_progress(source)?;
-            if !closed || host.ordinary_gate_pending(root) {
+            if !closed {
                 Ok(phase)
             } else {
                 host.schedule_copy(root)?;

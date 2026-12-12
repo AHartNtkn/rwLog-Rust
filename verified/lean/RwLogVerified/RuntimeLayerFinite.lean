@@ -1,5 +1,7 @@
 import RwLogVerified.GraphCompletionLayers
 import RwLogVerified.RuntimeActivation
+import RwLogVerified.RuntimeCompletion
+import RwLogVerified.RuntimeRelay
 import RwLogVerified.RuntimeSnapshot
 
 /-! A completion layer's producers use the ordinary activation path. After
@@ -73,6 +75,195 @@ theorem activation_within {nodes : List Instruction} {pc : Usize} {term : Usize 
         exact decoded_operands finite reads active.1
     | some second => exact decoded_operands finite reads active.2.2.2.2
   | Join left right => exact decoded_operands finite reads active.1
+
+open rwlog_agenda.delivery (Consumer)
+open RuntimeActivation (Effects InstalledAt)
+open RuntimeDelivery (RegisterAt)
+
+/-- Read the physical table and cursor selected by a returned registration. -/
+structure RegistrationReadout (State Registration : Type) where
+  source : Registration → Usize
+  index : Registration → Usize
+  demand : State → Usize → Option activation.Demand
+  readers : State → Usize → List (RuntimeDelivery.Reader Consumer)
+
+def RegisteredAt {S Registration : Type} (readout : RegistrationReadout S Registration)
+    (state : S) (registration : Registration) (demand : activation.Demand) (route : Consumer) : Prop :=
+  readout.demand state (readout.source registration) = some demand ∧
+    ((readout.readers state (readout.source registration)).map (·.route))[(
+      readout.index registration).val]? = some route
+
+/-- The actual registration append assigns the returned cursor its
+consumer route and preserves all earlier routes. -/
+theorem registered_route {Route : Type} (before after : alloc.vec.Vec (RuntimeDelivery.Reader Route))
+    (retained debt : Usize) (route : Route) (record : rwlog_agenda.delivery.Registered)
+    (registered : RegisterAt before retained route debt (.Ok record, after)) :
+    (after.val.map (·.route))[record.reader.val]? = some route ∧
+      before.val.map (·.route) <+: after.val.map (·.route) := by
+  obtain ⟨position, _, _, appended⟩ := registered
+  rw [appended, List.map_append, List.map_singleton]
+  refine ⟨?_, ⟨[route], rfl⟩⟩
+  rw [position, ← List.length_map (f := fun r : RuntimeDelivery.Reader Route => r.route),
+    List.getElem?_concat_length]
+
+def subscribeRoute (target : Usize) : activation.Route → Consumer
+  | .Forward => .Forward target
+  | .Transport left right => .Transport target left right
+  | .Hide count => .Hide target count
+
+def joinRoute (target : Usize) (left : Bool) : Consumer :=
+  if left then .JoinLeft target else .JoinRight target
+
+def PreservesRegistrations {S Registration : Type} (readout : RegistrationReadout S Registration)
+    (before after : S) : Prop :=
+  ∀ receipt demand route, RegisteredAt readout before receipt demand route →
+    RegisteredAt readout after receipt demand route
+
+/-- A successful native callback records the source selected by the keyed
+registry and the reader index returned by registration. A second
+registration keeps those entries, even when it uses the same table. -/
+structure RegistrationLaws {S Registration : Type} (effects : Effects S Registration)
+    (readout : RegistrationReadout S Registration) : Prop where
+  subscribe : ∀ before target edge receipt after, effects.subscribe before target edge receipt after →
+    RegisteredAt readout after receipt edge.demand (subscribeRoute target edge.route) ∧
+      PreservesRegistrations readout before after
+  joinInput : ∀ before target demand left receipt after, effects.joinInput before target demand left receipt after →
+    RegisteredAt readout after receipt demand (joinRoute target left) ∧
+      PreservesRegistrations readout before after
+
+def installedReaders {Registration : Type} : activation.Installed Registration → List Registration
+  | .Independent => []
+  | .Forward first second => first :: second.toList
+  | .Join left right => [left, right]
+
+/-- Read each installed dependency at its source table and reader index.
+The source key is the one routed by activation, and the consumer
+belongs to the parent table that requested it. -/
+theorem installed_readers_within {S Registration : Type} {effects : Effects S Registration}
+    {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
+    {nodes : List Instruction} {target pc : Usize} {key : RuntimeDemand.Key}
+    {event : activation.Activation} {issued : activation.Installed Registration} {before after : S}
+    {term : Usize → Pat} {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat}
+    {identify : Usize → GTerm} {valid : Usize → Prop}
+    (finite : FiniteAt nodes pc.val) (reads : DecodesTape plan term nodes)
+    (active : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : InstalledAt effects before target key event issued after) :
+    ∀ reader ∈ installedReaders issued, ∃ demand route,
+      RegisteredAt readout after reader demand route ∧ RuntimeRelay.target route = target ∧
+        Earlier nodes pc.val demand.instruction.val := by
+  have within := activation_within finite reads active
+  have subscribed (edge : activation.Subscription) (receipt : Registration) (start finish : S)
+      (registered : effects.subscribe start target edge receipt finish) :
+      RegisteredAt readout finish receipt edge.demand (subscribeRoute target edge.route) ∧
+        RuntimeRelay.target (subscribeRoute target edge.route) = target :=
+    ⟨(laws.subscribe _ _ _ _ _ registered).1, by cases edge.route <;> rfl⟩
+  cases event <;> cases issued <;> simp only [InstalledAt, installedReaders] at installed ⊢
+  all_goals try simp only [List.not_mem_nil, false_implies, implies_true]
+  case Subscribe.Forward first second firstReceipt secondReceipt =>
+    cases second <;> cases secondReceipt <;> try contradiction
+    · intro reader member
+      have same : reader = firstReceipt := by simpa using member
+      subst reader
+      obtain ⟨owns, receiver⟩ := subscribed first firstReceipt before after installed
+      exact ⟨_, _, owns, receiver, within⟩
+    · rename_i second secondReceipt
+      obtain ⟨between, firstDone, secondDone⟩ := installed
+      obtain ⟨firstOwns, firstTarget⟩ := subscribed first firstReceipt before between firstDone
+      obtain ⟨secondOwns, secondTarget⟩ := subscribed second secondReceipt between after secondDone
+      have preserved := (laws.subscribe _ _ _ _ _ secondDone).2 _ _ _ firstOwns
+      intro reader member
+      rcases (show reader = firstReceipt ∨ reader = secondReceipt from by simpa using member) with rfl | rfl
+      · exact ⟨_, _, preserved, firstTarget, within.1⟩
+      · exact ⟨_, _, secondOwns, secondTarget, within.2⟩
+  case Join.Join left right leftReceipt rightReceipt =>
+    obtain ⟨between, leftDone, rightDone⟩ := installed
+    obtain ⟨rightOwns, preserves⟩ := laws.joinInput _ _ _ _ _ _ rightDone
+    have leftOwns := preserves _ _ _ (laws.joinInput _ _ _ _ _ _ leftDone).1
+    intro reader member
+    rcases (show reader = leftReceipt ∨ reader = rightReceipt from by simpa using member) with rfl | rfl
+    · exact ⟨_, _, leftOwns, rfl, within.1⟩
+    · exact ⟨_, _, rightOwns, rfl, within.2⟩
+
+open rwlog_agenda.completion (InputProgress can_close)
+
+/-- Finite tape rank reduces sealing to the local scheduler obligations.
+Once the installed inputs seal, the trace either has sealed the table or
+reaches a local check with settled readers and row work. -/
+theorem finite_producer_seals {S Registration : Type} {effects : Effects S Registration}
+    {readout : RegistrationReadout S Registration} (laws : RegistrationLaws effects readout)
+    {nodes : List Instruction} {term : Usize → Pat} {plan : DecodedPlan} {M : Interp}
+    {pattern : Nat → Pat} {identify : Usize → GTerm} {valid : Usize → Prop}
+    (reads : DecodesTape plan term nodes) (state : Nat → S) (sealed : Nat → Usize → Prop)
+    (inputs : S → Usize → List (Usize × Usize))
+    (checking : Nat → Usize → Usize → Bool → InputProgress → InputProgress → Prop)
+    (monotone : ∀ table first last, first ≤ last → sealed first table → sealed last table)
+    (activates : ∀ clock table demand,
+      readout.demand (state clock) table = some demand → FiniteAt nodes demand.instruction.val →
+      ∃ tick, clock ≤ tick ∧ (sealed tick table ∨
+        ∃ event issued,
+          RuntimeActivation.ActivationAt plan M pattern identify valid demand.instruction demand.key (.Ok event) ∧
+          InstalledAt effects (state tick) table demand.key event issued (state (tick + 1)) ∧
+          inputs (state (tick + 1)) table =
+            (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader))))
+    (locallyDrains : ∀ installed settled table issued, installed ≤ settled →
+      inputs (state installed) table =
+        (installedReaders issued).map (fun reader => (readout.source reader, readout.index reader)) →
+      (∀ reader ∈ installedReaders issued, sealed settled (readout.source reader)) →
+      ∃ tick, settled ≤ tick ∧ (sealed tick table ∨
+        ∃ pending join left right, checking tick table pending join left right ∧
+          RuntimeCompletion.Ready pending.val join left right))
+    (serviceClose : ∀ tick table pending join left right, checking tick table pending join left right →
+      can_close pending join left right = .ok true → sealed (tick + 1) table)
+    {clock : Nat} {table : Usize} {demand : activation.Demand}
+    (stored : readout.demand (state clock) table = some demand)
+    (finite : FiniteAt nodes demand.instruction.val) :
+    ∃ later, clock ≤ later ∧ sealed later table := by
+  have together (start : Nat) (readers : List Registration)
+      (eventually : ∀ reader ∈ readers, ∃ tick, start ≤ tick ∧ sealed tick (readout.source reader)) :
+      ∃ tick, start ≤ tick ∧ ∀ reader ∈ readers, sealed tick (readout.source reader) := by
+    induction readers with
+    | nil => exact ⟨start, le_rfl, by simp⟩
+    | cons head rest ih =>
+      obtain ⟨first, afterStart, firstSealed⟩ := eventually head List.mem_cons_self
+      obtain ⟨last, _, restSealed⟩ := ih (fun reader member => eventually reader (List.mem_cons_of_mem _ member))
+      refine ⟨max first last, afterStart.trans (Nat.le_max_left _ _), fun reader member => ?_⟩
+      rcases List.mem_cons.mp member with rfl | other
+      · exact monotone _ _ _ (Nat.le_max_left _ _) firstSealed
+      · exact monotone _ _ _ (Nat.le_max_right _ _) (restSealed reader other)
+  have finish (pc : Nat) : ∀ clock table demand, demand.instruction.val = pc →
+      readout.demand (state clock) table = some demand → FiniteAt nodes pc →
+      ∃ later, clock ≤ later ∧ sealed later table := by
+    induction pc using Nat.strong_induction_on with
+    | h pc smaller =>
+      intro clock table demand rank stored finite
+      have actual : FiniteAt nodes demand.instruction.val := rank.symm ▸ finite
+      obtain ⟨tick, clockLe, already | ⟨event, issued, active, installed, saved⟩⟩ :=
+        activates clock table demand stored actual
+      · exact ⟨tick, clockLe, already⟩
+      have dependencies := installed_readers_within laws actual reads active installed
+      have eventual : ∀ reader ∈ installedReaders issued,
+          ∃ later, tick + 1 ≤ later ∧ sealed later (readout.source reader) := by
+        intro reader member
+        obtain ⟨child, _, registered, _, earlier, childFinite⟩ := dependencies reader member
+        exact smaller _ (earlier.trans_le rank.le) _ _ child rfl registered.1 childFinite
+      obtain ⟨settled, installedLe, allSealed⟩ := together (tick + 1) (installedReaders issued) eventual
+      obtain ⟨later, settledLe, already | ⟨pending, join, left, right, seen, ready⟩⟩ :=
+        locallyDrains (tick + 1) settled table issued installedLe saved allSealed
+      · exact ⟨later, by omega, already⟩
+      have computed : can_close pending join left right = .ok true := by
+        have checked := RuntimeCompletion.can_close_spec pending join left right
+        cases tested : can_close pending join left right using Result.cases with
+        | ret answer =>
+          rw [tested, WP.spec_ok] at checked
+          exact congrArg Result.ok (checked.mpr ready)
+        | vis effect next =>
+          rw [tested, WP.spec_vis] at checked
+          exact checked.elim
+        | div =>
+          rw [tested, WP.spec_div] at checked
+          exact checked.elim
+      exact ⟨later + 1, by omega, serviceClose later table pending join left right seen computed⟩
+  exact finish demand.instruction.val clock table demand rfl stored finite
 
 open RwLogAnswers (ColumnsAt ColumnFunctional)
 open RwLogAnswers.JoinAssembly (NativeAnswer)

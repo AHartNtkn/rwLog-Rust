@@ -13,7 +13,6 @@ open RuntimeRelay (OnSuccess)
 structure Effects (S : Type) where
   closed : S → Usize → Bool
   count : S → Usize → Usize
-  gatePending : S → Usize → Bool
   rowWork : S → Usize → Usize
   extend : S → Option (Usize × Usize) → S → Prop
   watch : S → Usize → Usize → Usize → S → Prop
@@ -27,8 +26,6 @@ structure Realizes {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) : Prop where
   progress : ∀ state source, host.source_progress state source ⦃ out =>
     OnSuccess out (· = (view.closed state source, view.count state source)) ⦄
-  gate : ∀ state root, host.ordinary_gate_pending state root ⦃ out =>
-    out = view.gatePending state root ⦄
   rows : ∀ state root, host.rows_pending state root ⦃ out =>
     out = view.rowWork state root ⦄
   extend : ∀ state, host.extend_layer state ⦃ out =>
@@ -108,7 +105,7 @@ def ObservedAt {S : Type} (view : Effects S) (state : S) (root : Usize)
       else after = .Build ∧ view.scheduleBuild state next
     else after = before ∧ next = state
   | .Read source =>
-    if view.closed state source && !view.gatePending state root then
+    if view.closed state source then
       after = .Copy source 0#usize (view.count state source) ∧ view.scheduleCopy state root next
     else after = before ∧ next = state
   | .Drain =>
@@ -181,23 +178,16 @@ theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     by_cases closed : view.closed state source = true
     · change (if _ then _ else _) ⦃ _ => _ ⦄
       rw [ite_eq_left closed]
-      apply WP.spec_bind (laws.gate state root)
-      intro pending exactPending
-      subst pending
-      by_cases gate : view.gatePending state root = true
-      · simp [gate, closed, WP.spec_ok, OnSuccess, ObservedAt]
-      · change (if _ then _ else _) ⦃ _ => _ ⦄
-        rw [ite_eq_right gate]
-        refine WP.spec_bind (laws.scheduleCopy state root) ?_
-        rintro ⟨result, next⟩ queued
-        cases result
-        case Err =>
-          simp [core.result.Result.Insts.CoreOpsTry.branch,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
-        simp only [OnSuccess] at queued
-        change Std.bind _ _ ⦃ _ => _ ⦄
-        rw [branch_ok, Std.bind_ok]
-        exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, closed, gate, queued])
+      refine WP.spec_bind (laws.scheduleCopy state root) ?_
+      rintro ⟨result, next⟩ queued
+      cases result
+      case Err =>
+        simp [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+      simp only [OnSuccess] at queued
+      change Std.bind _ _ ⦃ _ => _ ⦄
+      rw [branch_ok, Std.bind_ok]
+      exact (WP.spec_ok _).mpr (by simp [OnSuccess, ObservedAt, closed, queued])
     · simp [closed, WP.spec_ok, OnSuccess, ObservedAt]
   | Drain =>
     unfold completion.observe_root

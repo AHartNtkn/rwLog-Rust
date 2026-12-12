@@ -170,4 +170,31 @@ theorem copied_layer_saved {State : Type} {view : RuntimeRootCompletion.Effects 
     submitted index (by scalar_tac) (by simpa only [located, ← captured] using bound)
   exact settled tick published index row since beforeDrain wrote (located.symm ▸ read) σ valid
 
+/-- A source-final layer has an empty physical upper table in a snapshot
+supported by the same native publication trace under universal guards. -/
+theorem final_upper_buffer_empty
+    (source : alloc.vec.Vec GraphOpenCalls.Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph)
+    (P : Program) (q : Rel) (compiled : (GraphProgramDriver.decodePlan source root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder source.val) (sourceAt : GraphOpenCalls.SourceTape term raw source.val)
+    (depth : Nat)
+    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true)
+    {nodes : List GraphOpenCalls.Instruction} {index : Usize} {count : Nat}
+    {before after : rwlog_graph.open_calls.CompletionLayers} {probe : rwlog_graph.open_calls.CompletionProbe}
+    (ready : GraphCompletionLayers.RecordedLayer term ⊤
+      (GraphCompletionLayers.describedLayers source.val order term raw depth) nodes index root count
+      before after (.Ready probe))
+    {live : DecodedPlan} (reads : GraphLowering.DecodesTape live term nodes)
+    (arena : Slice Node) (names : Nat → Sym) (identify : Usize → GTerm)
+    {tables : List TableRead} {upper : TableRead} {id : Nat} (registered : tables[id]? = some upper)
+    (address : upper.demand.instruction = probe.with_call)
+    (ordered : ∀ row ∈ upper.rows, row.columns.val.Pairwise (fun a b => a.1.val < b.1.val))
+    (supported : SnapshotSupported (plan := live) (M := ⊤) (Observes ⊤ names identify arena tables)) :
+    upper.rows = [] := by
+  apply RuntimeLayerFinite.reference_final_upper_empty source root roots term raw P q compiled order sourceAt
+    depth final ready live reads arena names upper.rows ordered
+  intro σ member
+  obtain ⟨stage, _, derived⟩ := supported (demandOf identify upper) σ ⟨id, upper, registered, rfl, member⟩
+  exact ⟨stage, by simpa [demandOf, address] using derived⟩
+
 end RwLogVerified.RuntimeLayerSupport

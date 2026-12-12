@@ -617,10 +617,6 @@ impl RootCompletion<EngineError> for Engine {
         Ok((table.closed, table.rows.len()))
     }
 
-    fn ordinary_gate_pending(&self, root: usize) -> bool {
-        matches!(self.tables[root].inputs, Inputs::Probe { .. })
-    }
-
     fn rows_pending(&self, root: usize) -> usize {
         self.tables[root].row_work
     }

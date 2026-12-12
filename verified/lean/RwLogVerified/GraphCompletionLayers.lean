@@ -67,51 +67,6 @@ private theorem scoped_call_compile (M : Interp) (q : Rel) (left right : Nat) :
       Graph.holds, Term.bind, Assignment.enter_outer, compileGraph, OpenCalls.possible_compile_pairs]
     exact (exists_congr fun _ => and_assoc).trans (GraphOpenCalls.linked_ports_exact _ left right σ)
 
-/-- Each structural edge stays at the same unfold depth. Only a named call
-passes to the preceding layer and introduces the two-port scope link. -/
-inductive UniformGraft (P : Program) : Nat → Nat → Nat → Rel → Graph → Prop where
-  | zero {depth l r : Nat} : UniformGraft P depth l r .zero .empty
-  | span {depth l r : Nat} (s : Span) : UniformGraft P depth l r (.span s) (compileWith l r (.span s))
-  | choice {depth l r : Nat} {a b : Rel} {ga gb : Graph} :
-      UniformGraft P depth l r a ga → UniformGraft P depth l r b gb →
-      UniformGraft P depth l r (.or a b) (.choice ga gb)
-  | both {depth l r : Nat} {a b : Rel} {ga gb : Graph} :
-      UniformGraft P depth l r a ga → UniformGraft P depth l r b gb →
-      UniformGraft P depth l r (.and a b) (.both ga gb)
-  | seq {depth l r : Nat} {a b : Rel} {ga gb : Graph} :
-      UniformGraft P depth (l + 1) 0 a ga → UniformGraft P depth 0 (r + 1) b gb →
-      UniformGraft P depth l r (.seq a b) (.hide 1 (.both ga gb))
-  | conv {depth l r : Nat} {q : Rel} {g : Graph} :
-      UniformGraft P depth r l q g → UniformGraft P depth l r (.conv q) g
-  | openCall (l r : Nat) (decl : Name) : UniformGraft P 0 l r (.call decl) (.call decl l r)
-  | enteredCall (l r : Nat) (decl : Name) {depth : Nat} {g : Graph} :
-      UniformGraft P depth 0 1 (P.body decl) g →
-      UniformGraft P (depth + 1) l r (.call decl) (callScope l r g)
-
-theorem UniformGraft.same_cut {P : Program} {depth l r : Nat} {q : Rel} {g : Graph}
-    (graft : UniformGraft P depth l r q g) (M : Interp) :
-    SameCut M g (compileWith l r (unfoldN P depth q)) := by
-  induction graft with
-  | zero => simpa only [unfoldN_zero, compileWith] using SameCut.refl M .empty
-  | span s => simp only [unfoldN_span]; exact .refl _ _
-  | choice _ _ left right => simpa only [unfoldN_or, compileWith] using left.choice right
-  | both _ _ left right => simpa only [unfoldN_and, compileWith] using left.both right
-  | seq _ _ left right => simpa only [unfoldN_seq, compileWith] using (left.both right).hide 1
-  | conv _ body => simpa only [unfoldN_conv, compileWith] using body
-  | openCall l r decl => exact .refl M (.call decl l r)
-  | enteredCall l r decl _ body =>
-    rw [unfoldN_call]
-    exact (body.call_scope l r).trans (scoped_call_compile M _ l r)
-
-/-- The layers built at a final reference round have no remaining branch to
-observe and their finite retained producer denotes the original query. -/
-theorem UniformGraft.reference_final {P : Program} {depth l r : Nat} {q : Rel} {g : Graph}
-    (graft : UniformGraft P depth l r q g) (M : Interp)
-    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true) (σ : Assignment) :
-    (¬ Possible M g σ) ∧ (g.holds M ⊥ σ ↔ (compileWith l r q).holds M (P.meaningAt M) σ) :=
-  ⟨fun marked => OpenCalls.reference_final_refutes P q depth M l r σ final (((graft.same_cut M).marked σ).mp marked),
-    ((graft.same_cut M).ordinary ⊥ σ).trans (OpenCalls.reference_final_exact P q depth M l r σ final)⟩
-
 /-- Rotate a finished layer without changing its retained split addresses. -/
 theorem finish_layer_spec (current previous : alloc.vec.Vec open_calls.Split) (root : Usize)
     (inside : root.val < current.val.length) :
@@ -862,6 +817,7 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
     open_calls.CompletionLayers.step state nodes ports root ⦃ (result, next, after) =>
       ∃ done, result = some done ∧ nodes.val <+: after.val ∧ FlagsAt raw next.source_has_call.val ∧
         next.source_has_call.val.length ≤ ports.val.length ∧
+        next.current.val.length ≤ next.source_has_call.val.length ∧
         ∃ hole, next.hole = some hole ∧ At term M after.val hole (fun _ => True) ∧
           RecordedLayer term M graphs after.val state.current.len root ports.val.length state next done.progress ⦄ := by
   have openHole : (match state.hole with
@@ -912,12 +868,89 @@ theorem step_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec I
       (by simpa only [alloc.vec.Vec.len_val] using meaning)
   split
   · have still : current.val.length < ports.val.length := by scalar_tac
-    exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, hole, rfl,
+    have position : current.val.length ≤ nextFlags.val.length := by
+      rw [nowLen]
+      exact flagInside
+    exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
       unrestricted.extend more, rfl, nowLen, still, allKnown⟩
   · have endOfLayer : current.val.length = ports.val.length := by scalar_tac
     apply WP.spec_bind (finish_layer_spec current state.previous root (by omega))
     rintro ⟨probe, next, retained⟩ ⟨newEmpty, rfl, partition, found, exactFinite, exactMarked⟩
-    exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, hole, rfl,
+    have position : next.val.length ≤ nextFlags.val.length := by simp [newEmpty]
+    exact (WP.spec_ok _).mpr ⟨_, rfl, extended.trans more, flagsExact, flagsBound, position, hole, rfl,
       unrestricted.extend more, newEmpty, endOfLayer, allKnown, partition, found, exactFinite, exactMarked, allKnown _ _ found⟩
+
+/-- The resumable builder retains the preceding layer and the processed
+prefix of the current one. The depth labels proofs of the native state. -/
+structure DescribedStateAt (original : List Instruction) (order : GraphLowering.Postorder original)
+    (term : Usize → Pat) (raw : Nat → Graph) (M : Interp) (depth : Nat)
+    (nodes : List Instruction) (state : open_calls.CompletionLayers) : Prop where
+  tape : original <+: nodes
+  position : state.current.val.length < original.length
+  flagCursor : state.current.val.length ≤ state.source_has_call.val.length
+  flagBound : state.source_has_call.val.length ≤ original.length
+  flags : FlagsAt raw state.source_has_call.val
+  olderSize : state.previous.val.length = if depth = 0 then 0 else original.length
+  previous : KnownSplits term M nodes
+    (if depth = 0 then raw else describedLayers original order term raw (depth - 1)) state.previous.val
+  current : KnownSplits term M nodes (describedLayers original order term raw depth) state.current.val
+  empty : At term M nodes open_calls.EMPTY (fun _ => False)
+  hole : ∀ handle, state.hole = some handle → At term M nodes handle (fun _ => True)
+
+/-- The actual step preserves the described layer invariant and, on a
+completed probe, leaves the builder ready for the next depth. -/
+theorem step_described_spec (state : open_calls.CompletionLayers) (nodes : alloc.vec.Vec Instruction)
+    (original : List Instruction) (order : GraphLowering.Postorder original)
+    (ports : Slice (Option cut_scope.Ports)) (root : Usize) (term : Usize → Pat) (raw : Nat → Graph)
+    (M : Interp) (depth : Nat) (source : SourceTape term raw original)
+    (callPorts : CallPortsAt term original ports.val) (targets : CallTargetsAt original)
+    (count : ports.val.length = original.length) (rootInside : root.val < ports.val.length)
+    (known : DescribedStateAt original order term raw M depth nodes.val state)
+    (room : nodes.val.length + 16 ≤ Usize.max) :
+    open_calls.CompletionLayers.step state nodes ports root ⦃ (result, next, after) =>
+      ∃ done, result = some done ∧ nodes.val <+: after.val ∧
+        RecordedLayer term M (describedLayers original order term raw depth)
+          after.val state.current.len root ports.val.length state next done.progress ∧
+        DescribedStateAt original order term raw M
+          (match done.progress with | .Working => depth | .Ready _ => depth + 1) after.val next ⦄ := by
+  have nonempty : original.length ≠ 0 := by omega
+  have initial : (state.previous.val.length = 0) = (depth = 0) := by
+    by_cases first : depth = 0 <;> simp [known.olderSize, first, nonempty]
+  have previousSize : state.previous.val.length = 0 ∨ state.previous.val.length = original.length := by
+    by_cases first : depth = 0 <;> simp [known.olderSize, first]
+  have sameFlag : decide (state.previous.val.length = 0) = decide (depth = 0) := by simp [initial]
+  have layout : LayerLayout term original
+      (if depth = 0 then raw else describedLayers original order term raw (depth - 1))
+      (describedLayers original order term raw depth) (decide (state.previous.val.length = 0)) := by
+    rw [sameFlag]
+    exact described_layers_layout original order term raw source depth
+  refine WP.spec_mono (step_spec state nodes original ports root term M raw _ _ source known.tape layout
+    callPorts targets count rootInside (by simpa only [count] using known.position)
+    known.flagCursor (by simpa only [count] using known.flagBound)
+    known.flags previousSize known.previous known.current known.empty known.hole room) ?_
+  rintro ⟨result, next, after⟩
+    ⟨done, exactResult, extension, flags, flagBound, flagCursor, hole, saved, unit, recorded⟩
+  have holeAt : ∀ handle, next.hole = some handle → At term M after.val handle (fun _ => True) := by
+    intro handle same
+    obtain rfl := Option.some.inj (saved.symm.trans same)
+    exact unit
+  have kept := known.tape.trans extension
+  refine ⟨done, exactResult, extension, recorded, ?_⟩
+  cases progress : done.progress with
+  | Working =>
+    simp only [RecordedLayer, progress] at recorded
+    obtain ⟨samePrior, _, position, allCurrent⟩ := recorded
+    refine ⟨kept, count ▸ position, flagCursor, count ▸ flagBound, flags,
+      by rw [samePrior]; exact known.olderSize, ?_, allCurrent, known.empty.extend extension, holeAt⟩
+    rw [samePrior]
+    exact fun pc partition read => (known.previous pc partition read).extend extension
+  | Ready probe =>
+    simp only [RecordedLayer, progress] at recorded
+    obtain ⟨vacant, priorLength, allPrevious, _⟩ := recorded
+    refine ⟨kept, by rw [vacant]; simp; omega, flagCursor, count ▸ flagBound, flags, ?_, ?_, ?_,
+      known.empty.extend extension, holeAt⟩
+    · simpa using priorLength.trans count
+    · simpa using allPrevious
+    · simp [vacant, KnownSplits]
 
 end RwLogVerified.GraphCompletionLayers

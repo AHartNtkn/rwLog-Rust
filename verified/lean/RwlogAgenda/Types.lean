@@ -113,12 +113,11 @@ inductive completion.RootPhase where
 | Drain : completion.RootPhase
 
 /-- Trait declaration: [rwlog_agenda::completion::RootCompletion]
-    Source: 'agenda/src/completion.rs', lines 86:0-96:1
+    Source: 'agenda/src/completion.rs', lines 86:0-95:1
     Visibility: public -/
 structure completion.RootCompletion (Self : Type _) (Error : Type _) where
   source_progress : Self → Std.Usize → Result (core.result.Result (Bool ×
     Std.Usize) Error)
-  ordinary_gate_pending : Self → Std.Usize → Result Bool
   rows_pending : Self → Std.Usize → Result Std.Usize
   extend_layer : Self → Result ((core.result.Result (Option (Std.Usize ×
     Std.Usize)) Error) × Self)
@@ -162,7 +161,7 @@ structure Outstanding where
   publications : Std.Usize
 
 /-- [rwlog_agenda::completion::ComponentError]
-    Source: 'agenda/src/completion.rs', lines 210:0-213:1
+    Source: 'agenda/src/completion.rs', lines 209:0-212:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ComponentError where
@@ -170,7 +169,7 @@ inductive completion.ComponentError where
 | Capacity : completion.ComponentError
 
 /-- Trait declaration: [rwlog_agenda::completion::ComponentGraph]
-    Source: 'agenda/src/completion.rs', lines 217:0-225:1
+    Source: 'agenda/src/completion.rs', lines 216:0-224:1
     Visibility: public -/
 structure completion.ComponentGraph (Self : Type _) where
   quiet_dependencies : Self → Std.Usize → Result (core.result.Result
@@ -184,7 +183,7 @@ structure completion.ComponentGraph (Self : Type _) where
     (alloc.vec.Vec Std.Usize))
 
 /-- [rwlog_agenda::completion::ComponentProbe]
-    Source: 'agenda/src/completion.rs', lines 227:0-232:1
+    Source: 'agenda/src/completion.rs', lines 226:0-231:1
     Visibility: public -/
 structure completion.ComponentProbe where
   root : Std.Usize
@@ -193,7 +192,7 @@ structure completion.ComponentProbe where
   dirty : Bool
 
 /-- [rwlog_agenda::completion::ProbeResult]
-    Source: 'agenda/src/completion.rs', lines 234:0-239:1
+    Source: 'agenda/src/completion.rs', lines 233:0-238:1
     Visibility: public -/
 @[discriminant isize]
 inductive completion.ProbeResult where
