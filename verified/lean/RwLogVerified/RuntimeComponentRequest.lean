@@ -6,7 +6,7 @@ serves the waiting roots until that agenda entry finishes. -/
 namespace RwLogVerified.RuntimeComponentRequest
 
 open Aeneas Aeneas.Std Result rwlog_agenda
-open RuntimeConsume (Frame StorageAt Work rowWork)
+open RuntimeConsume (PublishDelta Frame StorageAt Work rowWork)
 open RuntimeProducer (ServiceView workOwner)
 open RuntimeRelay (AgendaStep)
 open queue (Ticketed)
@@ -139,16 +139,17 @@ structure Readout (service : ServiceView S (Work Job Row Reduce Key) Effect Erro
 
 /-- A successful request can append one unowned visit. A duplicate,
 an already scheduled visit, or any error preserves the agenda. -/
-theorem Readout.component_frame {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
+theorem Readout.component_with_publications {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
     {pending : S → List (Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64}
     {rows : S → List Row} {storage : StorageAt service pending}
     (readout : Readout service pending first allocated rows storage)
     {before after : S} {root : Usize} {result : core.result.Result Unit Error}
     (requested : service.closure.component before root result after) :
-    Frame service pending first allocated rows before after := by
+    Frame service pending first allocated rows before after ∧
+    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
   rcases readout.called before root result after requested with
     ⟨_, _, _, _, rfl⟩ | ⟨quiet, nativeResult, _, _, sameFirst, sameRows, sameCounts, ran⟩
-  · exact ⟨.refl, rfl⟩
+  · exact ⟨⟨.refl, rfl⟩, .stable rfl⟩
   have checked := request_spec readout.native readout.roots readout.waitingLaw
     storage.fifo storage.entries storage.fifoLaw root quiet (readout.requested before root)
     (readout.scheduled before) (readout.waiting before) (storage.storage before) (allocated before)
@@ -158,9 +159,18 @@ theorem Readout.component_frame {service : ServiceView S (Work Job Row Reduce Ke
     nativeResult (readout.requested after root) (readout.scheduled after)
     (readout.roots (readout.waiting after)) (storage.entries (storage.storage after)) (allocated after) at checked
   rw [storage.aligned before, storage.aligned after] at checked
-  refine ⟨.single ?_, sameRows⟩
   rcases checked.agenda with ⟨sameQueue, sameAllocated⟩ | ⟨notice, advanced⟩
-  · exact .stable sameFirst sameAllocated sameQueue sameCounts
-  · exact .enqueue .Closure sameFirst advanced notice (by simpa [workOwner] using sameCounts)
+  · exact ⟨⟨.single (.stable sameFirst sameAllocated sameQueue sameCounts), sameRows⟩, .stable sameQueue⟩
+  · exact ⟨⟨.single (.enqueue .Closure sameFirst advanced notice (by simpa [workOwner] using sameCounts)), sameRows⟩,
+      .append notice (by nofun)⟩
+
+theorem Readout.component_frame {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
+    {pending : S → List (queue.Ticketed (Work Job Row Reduce Key))} {first allocated : S → U64}
+    {rows : S → List Row} {storage : StorageAt service pending}
+    (readout : Readout service pending first allocated rows storage)
+    {before after : S} {root : Usize} {result : core.result.Result Unit Error}
+    (requested : service.closure.component before root result after) :
+    Frame service pending first allocated rows before after :=
+  (readout.component_with_publications requested).1
 
 end RwLogVerified.RuntimeComponentRequest

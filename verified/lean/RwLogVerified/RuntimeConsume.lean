@@ -10,6 +10,46 @@ open queue (Ticketed)
 abbrev Work (Job Row Reduce Key : Type) :=
   producer.Work Job (publication.RowPublication Row) Reduce Key
 
+/-- A newly queued publication must satisfy the selected row predicate.
+Tickets already present keep their exact payload. -/
+def PublishDelta {Job Row Reduce Key : Type} (before after : List (Ticketed (Work Job Row Reduce Key)))
+    (permits : Usize → Row → Prop) : Prop :=
+  ∀ ticket table held, (⟨ticket, .Publish table held⟩ : Ticketed _) ∈ after →
+    (⟨ticket, .Publish table held⟩ : Ticketed _) ∈ before ∨ permits table held.row
+
+namespace PublishDelta
+
+variable {Job Row Reduce Key : Type} {before middle after : List (Ticketed (Work Job Row Reduce Key))}
+  {permits permits' : Usize → Row → Prop}
+
+theorem stable (same : after = before) : PublishDelta before after permits := by
+  subst after
+  exact fun _ _ _ queued => Or.inl queued
+
+theorem trans (first : PublishDelta before middle permits) (last : PublishDelta middle after permits) :
+    PublishDelta before after permits := by
+  intro ticket table held queued
+  exact (last ticket table held queued).elim (first ticket table held) Or.inr
+
+theorem mono (earlier : PublishDelta before after permits)
+    (accepted : ∀ table row, permits table row → permits' table row) :
+    PublishDelta before after permits' := by
+  intro ticket table held queued
+  exact (earlier ticket table held queued).imp id (accepted table held.row)
+
+theorem append {ticket : U64} {task : Work Job Row Reduce Key}
+    (queued : after = before ++ [⟨ticket, task⟩])
+    (accepted : ∀ table held, task = .Publish table held → permits table held.row) :
+    PublishDelta before after permits := by
+  rw [queued]
+  intro id table held found
+  rcases List.mem_append.mp found with existing | added
+  · exact Or.inl existing
+  · have same := List.mem_singleton.mp added
+    exact Or.inr (accepted table held (congrArg Ticketed.work same).symm)
+
+end PublishDelta
+
 abbrev rowWork {S Work Effect Error : Type} (service : ServiceView S Work Effect Error)
     (state : S) (table : Usize) : Nat :=
   ((service.outstanding state table).map UScalar.val).getD 0
@@ -228,6 +268,87 @@ theorem StorageAt.resumed (storage : StorageAt service pending)
     | Err error =>
       cases error <;> exact ⟨receipt.2.2.2.1, receipt.1, receipt.2.2.1⟩
 
+theorem StorageAt.admit_publish_delta (storage : StorageAt service pending)
+    {before after : S} {task : Work Job Row Reduce Key} {owner nextOwner : Option producer.Producer}
+    {permits : Usize → Row → Prop} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.admit storage.fifo (storage.storage before) (storage.probe before) (allocated before)
+      task owner = .ok (result, storage.storage after, storage.probe after, allocated after, nextOwner))
+    (accepted : ∀ table held, task = .Publish table held → permits table held.row) :
+    PublishDelta (pending before) (pending after) permits := by
+  have receipt := RuntimeProducer.admit_spec storage.fifo storage.entries storage.fifoLaw
+    (storage.storage before) (storage.probe before) (allocated before) task owner
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err error =>
+    cases error <;> exact .stable (by simpa only [storage.aligned] using receipt.1)
+  | Ok done =>
+    cases done
+    exact .append (by simpa only [storage.aligned] using receipt.2.1) accepted
+
+theorem StorageAt.publication_delta (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {row : Row}
+    {permits : Usize → Row → Prop} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_publication storage.fifo target row (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after))
+    (accepted : permits target row) : PublishDelta (pending before) (pending after) permits := by
+  have receipt := RuntimeProducer.start_publication_spec storage.fifo storage.entries storage.fifoLaw
+    target row (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
+  | Ok done =>
+    cases done
+    refine .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) ?_
+    rintro _ _ ⟨⟩
+    exact accepted
+
+theorem StorageAt.kernel_publish_delta (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {job : Job} {enforce : Bool}
+    {permits : Usize → Row → Prop} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_kernel storage.fifo target job enforce (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    PublishDelta (pending before) (pending after) permits := by
+  have receipt := RuntimeProducer.start_kernel_spec storage.fifo storage.entries storage.fifoLaw
+    target job enforce (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
+  | Ok done =>
+    cases done
+    exact .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) (by nofun)
+
+theorem StorageAt.reduction_publish_delta {State : Type}
+    {service : ServiceView S (Work Job Row (reduction.ReductionJob State) Key) Effect Error}
+    {pending : S → List (Ticketed (Work Job Row (reduction.ReductionJob State) Key))}
+    (storage : StorageAt service pending) {before after : S} {target : Usize} {state : State}
+    {permits : Usize → Row → Prop} {result : core.result.Result Unit producer.ProducerError}
+    (call : producer.start_reduction storage.fifo target state (storage.cell before target)
+      (storage.debt before) (storage.storage before) (storage.probe before) (allocated before) =
+        .ok (result, storage.cell after target, storage.debt after, storage.storage after, storage.probe after, allocated after)) :
+    PublishDelta (pending before) (pending after) permits := by
+  have receipt := RuntimeProducer.start_reduction_spec storage.fifo storage.entries storage.fifoLaw
+    target state (storage.cell before target) (storage.debt before) (storage.storage before)
+    (storage.probe before) (allocated before)
+  rw [call, WP.spec_ok] at receipt
+  cases result with
+  | Err _ => exact .stable (by simpa only [storage.aligned] using receipt.2.2.1)
+  | Ok done =>
+    cases done
+    exact .append (by simpa only [storage.aligned] using receipt.2.2.1.2.1) (by nofun)
+
+theorem StorageAt.resumed_publish_delta (storage : StorageAt service pending)
+    {before after : S} {target : Usize} {task : Work Job Row Reduce Key} {permits : Usize → Row → Prop}
+    (resume : storage.ResumeAt first allocated rows before after target task)
+    (accepted : ∀ table held, task = .Publish table held → permits table held.row) :
+    PublishDelta (pending before) (pending after) permits := by
+  rcases resume with ⟨_, rfl⟩ | ⟨_, _, _, call⟩
+  · exact .stable rfl
+  · exact storage.admit_publish_delta call accepted
+
 /-- Physical callback readouts used by the production Consume handler.
 The native call results below identify the storage and producer cell
 installed by the host, including when an admission is rejected. -/
@@ -366,6 +487,131 @@ theorem Readout.consume_steps (readout : Readout service pending first allocated
       fun before remaining => (readout.record before remaining).frame⟩
     (readout.frames checks closeRows) before source reader
   rw [called, WP.spec_ok] at regulated
+  exact regulated.1
+
+
+/-- A queued publication uses the exact payload returned by the native
+reader, with the Forward route installed at that reader before service. -/
+def ForwardedAt {S Row Error : Type} (native : delivery.RegisteredRead S Row Error)
+    (read : ReadView S Row) (before : S) (source reader target : Usize) (row : Row) : Prop :=
+  ∃ (delivered : delivery.Delivered delivery.Consumer Row)
+      (updated : alloc.vec.Vec (RuntimeDelivery.Reader delivery.Consumer)),
+    native.take_payload before source reader = .ok (.Ok delivered, read.install before source updated) ∧
+    RuntimeDelivery.PayloadAt (read.readers before source) (read.rows before source) reader (read.debt before)
+      (.Ok delivered, updated) ∧ delivered.route = .Forward target ∧ delivered.row = row
+
+theorem ForwardedAt.retained {S Row Error : Type} {native : delivery.RegisteredRead S Row Error}
+    {read : ReadView S Row} {before : S} {source reader target : Usize} {row : Row}
+    (receipt : ForwardedAt native read before source reader target row) :
+    ∃ index : Usize, (read.rows before source).val[index.val]? = some row ∧
+      (read.readers before source).val[reader.val]?.map delivery.Reader.route = some (.Forward target) := by
+  obtain ⟨delivered, _, _, payload, route, body⟩ := receipt
+  exact ⟨delivered.consumed.position.row, body ▸ payload.2.1, route ▸ payload.2.2.1⟩
+
+/-- A join arrival only indexes rows, writes its pair count and
+possibly appends its exact Join cursor. -/
+private theorem Readout.join_publications (readout : Readout service pending first allocated rows)
+    (permits : Usize → Row → Prop) (before : S) (target source index : Usize) (left : Bool) (row : Row) :
+    readout.hooks.join before target source index left row ⦃ out =>
+      PublishDelta (pending before) (pending out.2) permits ⦄ := by
+  let _ : DecidableEq Key := readout.joinEq
+  have frames : RuntimeJoinIndex.ArrivalStepsAt readout.nativeJoin
+      (fun before after => PublishDelta (pending before) (pending after) permits) := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro state arrival key
+      apply WP.spec_mono (readout.joinAgenda.index state arrival key)
+      rintro ⟨_, after⟩ ⟨⟨_, _, queue, _⟩, _⟩
+      exact PublishDelta.stable queue
+    · intro state target update due
+      apply WP.spec_mono (readout.joinAgenda.record state target update due)
+      rintro after ⟨⟨_, _, queue, _⟩, _⟩
+      exact PublishDelta.stable queue
+    · intro state work
+      apply WP.spec_mono (readout.joinAgenda.enqueue state work)
+      rintro ⟨_, after⟩ ⟨effect, _⟩
+      rcases effect with ⟨_, rfl⟩ | ⟨_, _, _, _, result, _, admitted, _⟩
+      · exact PublishDelta.stable rfl
+      cases result with
+      | Err error => cases error <;> exact PublishDelta.stable admitted.1
+      | Ok done =>
+        cases done
+        exact PublishDelta.append admitted.2.1 (fun _ _ opposite => by cases opposite)
+  apply WP.spec_mono (RuntimeJoinIndex.arrive_steps_spec readout.copyKey readout.compareKey readout.nativeJoin before
+    target ⟨source, index⟩ left (readout.joinInputs before target) (readout.joinKey before target row)
+    readout.openKey readout.invalid readout.capacity _ (readout.join before target source index left row)
+    (step := fun before after => PublishDelta (pending before) (pending after) permits) (by
+      intro inputs stored
+      dsimp only
+      intro valid
+      obtain ⟨size, buckets⟩ := readout.joinObservations before target source left inputs stored valid
+      exact WP.spec_mono (RuntimeJoinIndex.admit_delivery_spec readout.copyKey readout.compareKey readout.nativeJoin
+        readout.joinView readout.joinLaw frames before ⟨target, source, (if left then inputs.2 else inputs.1).source,
+          index, left⟩ (readout.joinKey before target row) readout.openKey readout.invalid readout.capacity
+        readout.keyEquality (readout.oppositeKeys before target left) readout.decodeKey readout.decodeOpen
+        readout.decodeRigid size buckets) (fun _ receipt => receipt.1)))
+  rintro ⟨_, after⟩ trace
+  change Relation.ReflTransGen (fun before after => PublishDelta (pending before) (pending after) permits)
+    before after at trace
+  induction trace with
+  | refl => exact PublishDelta.stable rfl
+  | tail _ next prior => exact prior.trans next
+
+private theorem Readout.relay_publications (readout : Readout service pending first allocated rows)
+    (checkPublications : ∀ before target result after, service.checked before target result after →
+      PublishDelta (pending before) (pending after) (fun _ _ => False))
+    {before : S} {source reader : Usize}
+    {delivered : delivery.Delivered delivery.Consumer Row}
+    {updated : alloc.vec.Vec (RuntimeDelivery.Reader delivery.Consumer)}
+    (called : readout.native.take_payload before source reader =
+      .ok (.Ok delivered, readout.read.install before source updated))
+    (read : RuntimeDelivery.PayloadAt (readout.read.readers before source) (readout.read.rows before source)
+      reader (readout.read.debt before) (.Ok delivered, updated)) :
+    RuntimeRelay.RelayFramesFor readout.hooks (fun prior after =>
+      PublishDelta (pending prior) (pending after) (ForwardedAt readout.native readout.read before source reader))
+      delivered.route delivered.row := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro prior target routed
+    apply WP.spec_mono (readout.forward prior target delivered.row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    exact readout.storage.publication_delta native ⟨delivered, updated, called, read, routed, rfl⟩
+  · intro prior target left right row
+    apply WP.spec_mono (readout.transport prior target left right row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    exact readout.storage.kernel_publish_delta native
+  · intro prior target count row
+    apply WP.spec_mono (readout.hide prior target count row)
+    rintro ⟨_, after⟩ ⟨_, _, native⟩
+    exact readout.storage.kernel_publish_delta native
+  · exact fun prior target source' index left row => readout.join_publications _ prior target source' index left row
+  · intro prior source' reader'
+    apply WP.spec_mono (readout.resume prior source' reader')
+    rintro ⟨_, after⟩ ⟨_, _, _, _, native⟩
+    exact readout.storage.admit_publish_delta native (by nofun)
+  · intro prior target
+    apply WP.spec_mono (readout.check prior target)
+    rintro ⟨result, after⟩ checked
+    exact (checkPublications prior target result after checked).mono (fun _ _ forbidden => forbidden.elim)
+
+/-- Every new Publish ticket from a consume holds the same payload the
+native reader returned for its installed Forward route. The provenance
+also holds if a continuation fails after the publication was admitted. -/
+theorem Readout.consume_publications (readout : Readout service pending first allocated rows)
+    (checkPublications : ∀ before target result after, service.checked before target result after →
+      PublishDelta (pending before) (pending after) (fun _ _ => False))
+    {before after : S} {source reader : Usize} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Consume source reader) result after) :
+    PublishDelta (pending before) (pending after) (ForwardedAt readout.native readout.read before source reader) := by
+  obtain ⟨_, executed⟩ := readout.dispatched before source reader result after dispatched
+  have regulated := RuntimeRelay.consume_relay_with_payload_frame_spec readout.native readout.hooks readout.read
+    readout.view readout.readerLaws readout.routeLaws
+    (fun prior after => PublishDelta (pending prior) (pending after) (ForwardedAt readout.native readout.read before source reader))
+    (fun _ => PublishDelta.stable rfl) (by
+      intro _ _ _ first last
+      exact first.trans last)
+    ⟨fun prior source _ _ readers _ => PublishDelta.stable (readout.install prior source readers).pending,
+      fun prior remaining => PublishDelta.stable (readout.record prior remaining).pending⟩
+    before source reader (fun _ _ called read => readout.relay_publications checkPublications called read)
+  rw [executed, WP.spec_ok] at regulated
   exact regulated.1
 
 end Consume

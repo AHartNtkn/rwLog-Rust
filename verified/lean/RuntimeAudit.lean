@@ -1041,6 +1041,27 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.advance_root_report' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.advance_root_report
 
+/-- info: 'RwLogVerified.RuntimePublicationTrace.step_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublicationTrace.step_publications
+
+/-- info: 'RwLogVerified.RuntimeActivationDispatch.Readout.activation_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeActivationDispatch.Readout.activation_publications
+
+/-- info: 'RwLogVerified.RuntimeKernel.Readout.kernel_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeKernel.Readout.kernel_publications
+
+/-- info: 'RwLogVerified.RuntimeReduction.Readout.reduce_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeReduction.Readout.reduce_publications
+
+/-- info: 'RwLogVerified.RuntimeConsume.Readout.consume_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeConsume.Readout.consume_publications
+
+/-- info: 'RwLogVerified.RuntimeRootDispatch.Readout.copy_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRootDispatch.Readout.copy_publications
+
+/-- info: 'RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_with_publications' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_with_publications
+
 /-- info: 'RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_rows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimePublication.PublicationAgendaReadout.dispatch_rows
 

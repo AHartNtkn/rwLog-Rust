@@ -8,8 +8,8 @@ producer cells, retained rows, and closure operations as ordinary work. -/
 namespace RwLogVerified.RuntimeRootDispatch
 
 open Aeneas Aeneas.Std Result rwlog_agenda
-open RuntimeConsume (Work StorageAt StableFields Frame OwnedFields)
-open RuntimeRootCompletion (Effects Realizes Frames)
+open RuntimeConsume (Work StorageAt StableFields Frame OwnedFields PublishDelta)
+open RuntimeRootCompletion (Effects Realizes ControllerFrames)
 open completion (RootCompletion RootPhase)
 open alloc.vec (Vec)
 
@@ -153,23 +153,55 @@ private theorem frame_trans {tape : S → Tape} {before mid after : S}
 private abbrev Readout.TapeFrame (readout : Readout storage first allocated rows) : S → S → Prop :=
   AgendaAndTape (service := service) (pending := pending) (first := first) (allocated := allocated) (rows := rows) readout.tape
 
+private abbrev Readout.PublicationFrame (readout : Readout storage first allocated rows)
+    (permits : Usize → Row → Prop) (before after : S) : Prop :=
+  readout.TapeFrame before after ∧ PublishDelta (pending before) (pending after) permits
+
+private theorem Readout.publication_refl (readout : Readout storage first allocated rows)
+    {permits : Usize → Row → Prop} (state : S) : readout.PublicationFrame permits state state :=
+  ⟨frame_refl readout.tape state, .stable rfl⟩
+
+private theorem Readout.publication_trans (readout : Readout storage first allocated rows)
+    {permits : Usize → Row → Prop} {before mid after : S}
+    (early : readout.PublicationFrame permits before mid)
+    (late : readout.PublicationFrame permits mid after) :
+    readout.PublicationFrame permits before after :=
+  ⟨frame_trans early.1 late.1, early.2.trans late.2⟩
+
+private def Readout.retainedRow (readout : Readout storage first allocated rows) (state : S)
+    (source index : Usize) : Option Row :=
+  ((readout.subscription.tables state).val[source.val]?).bind fun table =>
+    (readout.subscription.rowsOf table)[index.val]?
+
 private theorem Readout.publish_frame (readout : Readout storage first allocated rows)
     (before : S) (root source index : Usize) : readout.host.publish_from before root source index ⦃ out =>
-      readout.TapeFrame before out.2 ⦄ := by
+      readout.PublicationFrame
+        (fun target row => target = root ∧ readout.retainedRow before source index = some row) before out.2 ⦄ := by
   rw [readout.publishFrom]
   apply WP.spec_bind (RuntimeRegistry.retained_row_spec readout.rowPorts readout.subscription.rowsOf readout.rowPort
     (readout.subscription.tables before).deref source index)
-  intro selected _
+  intro selected actual
   cases selected with
-  | none => exact (WP.spec_ok _).mpr (frame_refl readout.tape before)
+  | none => exact (WP.spec_ok _).mpr (readout.publication_refl before)
   | some row =>
     apply WP.spec_mono (readout.publish before root row)
     rintro out ⟨same, fields, _, called⟩
-    exact ⟨storage.started_publication fields called, tape_of_eq same⟩
+    exact ⟨⟨storage.started_publication fields called, tape_of_eq same⟩,
+      storage.publication_delta called ⟨rfl, by
+        simpa only [Readout.retainedRow, Vec.deref, Slice.from_val] using actual.symm⟩⟩
 
-private theorem Readout.seal_tape_frame (readout : Readout storage first allocated rows)
+private theorem Readout.schedule_copy_frame (readout : Readout storage first allocated rows)
+    {permits : Usize → Row → Prop} (before : S) (root : Usize) :
+    readout.host.schedule_copy before root ⦃ out =>
+      readout.PublicationFrame permits before out.2 ⦄ := by
+  apply WP.spec_mono (readout.scheduleCopy before root)
+  rintro out ⟨same, resumed⟩
+  exact ⟨⟨storage.resumed rfl resumed, tape_of_eq same⟩,
+    storage.resumed_publish_delta resumed (by nofun)⟩
+
+private theorem Readout.seal_publication_frame (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) :
-    readout.host.«seal» before root ⦃ out => readout.TapeFrame before out.2 ⦄ := by
+    readout.host.«seal» before root ⦃ out => readout.PublicationFrame (fun _ _ => False) before out.2 ⦄ := by
   apply WP.spec_mono (readout.sealRoot before root)
   rintro ⟨outcome, after⟩ ⟨same, head, kept, charges, table, sealed, native, _, _, called⟩
   let readers := (readout.subscription.readersOf table).len
@@ -184,40 +216,56 @@ private theorem Readout.seal_tape_frame (readout : Readout storage first allocat
     (storage.entries (storage.storage before)) (storage.entries (storage.storage after))
     (allocated before) (allocated after) native (readout.subscription.closedOf sealed) at receipt
   rw [storage.aligned, storage.aligned] at receipt
-  refine ⟨⟨Relation.ReflTransGen.single ?_, kept⟩, tape_of_eq same⟩
-  cases native with
-  | Err error =>
-    obtain ⟨queue, allocated⟩ := receipt.failed_unchanged
-    exact .stable head allocated queue charges
-  | Ok done =>
-    cases done
-    exact .sealTable receipt head charges
+  refine ⟨⟨⟨Relation.ReflTransGen.single ?_, kept⟩, tape_of_eq same⟩, ?_⟩
+  · cases native with
+    | Err error =>
+      obtain ⟨queue, allocated⟩ := receipt.failed_unchanged
+      exact .stable head allocated queue charges
+    | Ok done =>
+      cases done
+      exact .sealTable receipt head charges
+  · cases native with
+    | Err error => exact .stable receipt.failed_unchanged.1
+    | Ok done =>
+      cases done
+      have idle := receipt.idle
+      simp only [RuntimeRelay.SealAt, idle, ne_self_iff_false, ite_false] at receipt
+      split at receipt
+      · exact .stable receipt.2.2.1
+      · exact .append receipt.2.1 (by nofun)
 
 theorem Readout.seal_frame (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) : readout.host.«seal» before root ⦃ out => Frame service pending first allocated rows before out.2 ⦄ :=
-  WP.spec_mono (readout.seal_tape_frame before root) (fun _ framed => framed.1)
+  WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.1.1)
 
 theorem Readout.seal_tape_prefix (readout : Readout storage first allocated rows)
     (before : S) (root : Usize) :
     readout.host.«seal» before root ⦃ out => (readout.tape before).val <+: (readout.tape out.2).val ⦄ :=
-  WP.spec_mono (readout.seal_tape_frame before root) (fun _ framed => framed.2)
+  WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.1.2)
+
+/-- Native root sealing can append a reader notice. Every pending
+publication was already queued before the seal. -/
+theorem Readout.seal_no_publications (readout : Readout storage first allocated rows)
+    (before : S) (root : Usize) :
+    readout.host.«seal» before root ⦃ out => PublishDelta (pending before) (pending out.2) (fun _ _ => False) ⦄ :=
+  WP.spec_mono (readout.seal_publication_frame before root) (fun _ framed => framed.2)
 
 private theorem Readout.watch_frame (readout : Readout storage first allocated rows)
     (before : S) (root instruction : Usize) :
-    readout.host.watch before root instruction ⦃ out => readout.TapeFrame before out.2 ⦄ := by
+    readout.host.watch before root instruction ⦃ out => readout.PublicationFrame (fun _ _ => False) before out.2 ⦄ := by
   apply WP.spec_mono (readout.watch before root instruction)
   rintro ⟨_, after⟩ ⟨same, received⟩
-  refine ⟨?_, tape_of_eq same⟩
   rcases received with ⟨_, beforeCall⟩ | ⟨_, _, _, directory, head, kept, called, _⟩
-  · exact beforeCall.symm ▸ ⟨.refl, rfl⟩
-  · exact (readout.subscription.probe_steps directory head kept called).1
+  · exact beforeCall.symm ▸ readout.publication_refl before
+  · have effect := readout.subscription.probe_with_publications directory head kept called
+    exact ⟨⟨effect.1.1, tape_of_eq same⟩, effect.2⟩
 
-private theorem Readout.frames (readout : Readout storage first allocated rows) :
-    Frames readout.host readout.TapeFrame where
+private theorem Readout.controller_frames (readout : Readout storage first allocated rows) :
+    ControllerFrames readout.host (readout.PublicationFrame (fun _ _ => False)) where
   extend before := by
     apply WP.spec_mono (readout.extend before)
     rintro out ⟨stable, actual⟩
-    refine ⟨stable.frame, ?_⟩
+    refine ⟨⟨stable.frame, ?_⟩, .stable stable.pending⟩
     cases known : readout.layerInput before with
     | none => exact tape_of_eq ((known ▸ actual).2)
     | some selected =>
@@ -227,53 +275,52 @@ private theorem Readout.frames (readout : Readout storage first allocated rows) 
   build before := by
     apply WP.spec_mono (readout.scheduleBuild before)
     rintro out ⟨same, head, kept, charges, _, called⟩
-    exact ⟨storage.unowned rfl head kept charges called, tape_of_eq same⟩
-  copy before root := WP.spec_mono (readout.scheduleCopy before root) fun _ resumed =>
-    ⟨storage.resumed rfl resumed.2, tape_of_eq resumed.1⟩
-  publish := readout.publish_frame
-  sealRoot := readout.seal_tape_frame
+    exact ⟨⟨storage.unowned rfl head kept charges called, tape_of_eq same⟩,
+      storage.admit_publish_delta called (by nofun)⟩
+  copy := readout.schedule_copy_frame
+  sealRoot := readout.seal_publication_frame
 
-private theorem returned_frame {Value : Type} {phase : S → Option RootPhase} {invalid : Error} {tape : S → Tape}
-    {ret : RootPhase → Result Value} {native : Result (core.result.Result RootPhase Error × S)}
-    {result : core.result.Result Value Error} {before after : S}
-    (framed : native ⦃ out => AgendaAndTape (service := service) (pending := pending) (first := first)
-      (allocated := allocated) (rows := rows) tape before out.2 ⦄)
-    (returned : ReturnedAt phase invalid ret
-      (fun stepped after => StableFields service pending first allocated rows stepped after ∧ tape after = tape stepped)
-      native result after) :
-    AgendaAndTape (service := service) (pending := pending) (first := first) (allocated := allocated) (rows := rows) tape before after := by
+private theorem Readout.returned_publication_frame (readout : Readout storage first allocated rows)
+    {Value : Type} {ret : RootPhase → Result Value} {native : Result (core.result.Result RootPhase Error × S)}
+    {result : core.result.Result Value Error} {before after : S} {permits : Usize → Row → Prop}
+    (framed : native ⦃ out => readout.PublicationFrame permits before out.2 ⦄)
+    (returned : ReturnedAt readout.phase readout.invalid ret
+      (fun stepped after => StableFields service pending first allocated rows stepped after ∧
+        readout.tape after = readout.tape stepped) native result after) :
+    readout.PublicationFrame permits before after := by
   obtain ⟨outcome, stepped, called, installed⟩ := returned
   rw [called, WP.spec_ok] at framed
   cases outcome with
   | Err error => exact installed.2.symm ▸ framed
   | Ok next =>
-    cases h : phase stepped with
+    cases current : readout.phase stepped with
     | none =>
-      rw [h] at installed
+      rw [current] at installed
       exact installed.2.symm ▸ framed
     | some old =>
-      rw [h] at installed
+      rw [current] at installed
       obtain ⟨_, _, _, _, fields, same⟩ := installed
-      exact frame_trans framed ⟨fields.frame, tape_of_eq same⟩
+      exact readout.publication_trans framed ⟨⟨fields.frame, tape_of_eq same⟩, .stable fields.pending⟩
 
 private theorem Readout.build_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {result : core.result.Result Effect Error}
-    (dispatched : service.dispatched before .BuildCompletion result after) : readout.TapeFrame before after := by
+    (dispatched : service.dispatched before .BuildCompletion result after) :
+    readout.PublicationFrame (fun _ _ => False) before after := by
   have ran := readout.build _ _ _ dispatched
   cases current : readout.phase before with
   | none =>
     cases root : readout.root before <;> rw [current, root] at ran <;>
-      exact ran.2.symm ▸ frame_refl readout.tape before
+      exact ran.2.symm ▸ readout.publication_refl before
   | some phase =>
     cases root : readout.root before with
     | none =>
       rw [current, root] at ran
-      exact ran.2.symm ▸ frame_refl readout.tape before
+      exact ran.2.symm ▸ readout.publication_refl before
     | some target =>
       rw [current, root] at ran
-      have spec := RuntimeRootCompletion.build_root_framed_spec readout.host readout.view readout.laws
-        readout.frames (frame_refl readout.tape) frame_trans before target phase readout.invalid
-      exact returned_frame (WP.spec_mono spec fun _ out => out.2) ran
+      have spec := RuntimeRootCompletion.build_root_controller_spec readout.host readout.view readout.laws
+        readout.controller_frames readout.publication_refl readout.publication_trans before target phase readout.invalid
+      exact readout.returned_publication_frame (WP.spec_mono spec fun _ out => out.2) ran
 
 /-- Building a layer only changes graph state, schedules the next build,
 or installs the keyed root watch. All agenda effects are preserved on error. -/
@@ -281,7 +328,7 @@ theorem Readout.build_steps (readout : Readout storage first allocated rows)
     {before after : S} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before .BuildCompletion result after) :
     Frame service pending first allocated rows before after :=
-  (readout.build_framed_steps dispatched).1
+  (readout.build_framed_steps dispatched).1.1
 
 /-- Completion can append a new cut before a watch or reschedule refuses.
 The installed tape preserves every earlier instruction on either outcome. -/
@@ -289,22 +336,80 @@ theorem Readout.build_tape_prefix (readout : Readout storage first allocated row
     {before after : S} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before .BuildCompletion result after) :
     (readout.tape before).val <+: (readout.tape after).val :=
+  (readout.build_framed_steps dispatched).1.2
+
+/-- Extending the layer, scheduling the next build, and installing the
+root watch do not append publication work. -/
+theorem Readout.build_no_publications (readout : Readout storage first allocated rows)
+    {before after : S} {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before .BuildCompletion result after) :
+    PublishDelta (pending before) (pending after) (fun _ _ => False) :=
   (readout.build_framed_steps dispatched).2
+
+private def Readout.copyPermit (readout : Readout storage first allocated rows)
+    (before : S) (root : Usize) (phase : Option RootPhase) (target : Usize) (row : Row) : Prop :=
+  match phase with
+  | some (.Copy source index limit) =>
+    target = root ∧ index.val < limit.val ∧ readout.retainedRow before source index = some row
+  | _ => False
+
+private theorem Readout.copy_frame_spec (readout : Readout storage first allocated rows)
+    (before : S) (root : Usize) (phase : RootPhase) :
+    completion.copy_root readout.host before root phase readout.invalid ⦃ out =>
+      readout.PublicationFrame (readout.copyPermit before root (some phase)) before out.2 ⦄ := by
+  cases phase <;> try exact (WP.spec_ok _).mpr (readout.publication_refl before)
+  rename_i source index limit
+  unfold completion.copy_root
+  apply WP.spec_bind (RuntimeAgenda.consume_cursor_spec index limit)
+  intro cursor exactCursor
+  cases cursor with
+  | none => exact (WP.spec_ok _).mpr (readout.publication_refl before)
+  | some cursor =>
+    obtain ⟨inside, sameRow, _, _⟩ := exactCursor
+    simp only [sameRow]
+    refine WP.spec_bind (readout.publish_frame before root source index) ?_
+    rintro ⟨result, published⟩ ⟨framed, publications⟩
+    have kept : readout.PublicationFrame
+        (readout.copyPermit before root (some (.Copy source index limit))) before published :=
+      ⟨framed, publications.mono (fun _ _ ⟨target, exactRow⟩ => ⟨target, inside, exactRow⟩)⟩
+    cases result
+    case Err =>
+      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using kept
+    change Std.bind _ _ ⦃ _ => _ ⦄
+    rw [show core.result.Result.Insts.CoreOpsTry.branch (.Ok (E := Error) _) = ok (.Continue _) from rfl,
+      Std.bind_ok]
+    by_cases more : cursor.more = true
+    · change (if _ then _ else _) ⦃ _ => _ ⦄
+      rw [ite_eq_left more]
+      refine WP.spec_bind (readout.schedule_copy_frame
+        (permits := readout.copyPermit before root (some (.Copy source index limit))) published root) ?_
+      rintro ⟨result, next⟩ continued
+      have all := readout.publication_trans kept continued
+      cases result
+      case Err =>
+        simpa [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using all
+      change Std.bind _ _ ⦃ _ => _ ⦄
+      rw [show core.result.Result.Insts.CoreOpsTry.branch (.Ok (E := Error) _) = ok (.Continue _) from rfl,
+        Std.bind_ok]
+      exact (WP.spec_ok _).mpr all
+    · change (if _ then _ else _) ⦃ _ => _ ⦄
+      rw [ite_eq_right more]
+      exact (WP.spec_ok _).mpr kept
 
 private theorem Readout.copy_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
-    readout.TapeFrame before after := by
+    readout.PublicationFrame (readout.copyPermit before root (readout.phase before)) before after := by
   have ran := readout.copy _ _ _ _ dispatched
   cases current : readout.phase before with
   | none =>
     rw [current] at ran
-    exact ran.2.symm ▸ frame_refl readout.tape before
+    exact ran.2.symm ▸ readout.publication_refl before
   | some phase =>
     rw [current] at ran
-    have spec := RuntimeRootCompletion.copy_root_framed_spec readout.host readout.view readout.laws
-      readout.frames (frame_refl readout.tape) frame_trans before root phase readout.invalid
-    exact returned_frame (WP.spec_mono spec fun _ out => out.2) ran
+    exact readout.returned_publication_frame (readout.copy_frame_spec before root phase) ran
 
 /-- Copy dispatch publishes the selected retained row and may enqueue the
 next copy. A failed resume keeps the publication ticket already admitted. -/
@@ -312,32 +417,54 @@ theorem Readout.copy_steps (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     Frame service pending first allocated rows before after :=
-  (readout.copy_framed_steps dispatched).1
+  (readout.copy_framed_steps dispatched).1.1
 
 theorem Readout.copy_tape_prefix (readout : Readout storage first allocated rows)
     {before after : S} {root : Usize} {result : core.result.Result Effect Error}
     (dispatched : service.dispatched before (.CopyCompletion root) result after) :
     (readout.tape before).val <+: (readout.tape after).val :=
-  (readout.copy_framed_steps dispatched).2
+  (readout.copy_framed_steps dispatched).1.2
+
+/-- Every Publish appended by this dispatch comes from its installed Copy
+source and row index, even if scheduling the continuation fails. -/
+theorem Readout.copy_publications (readout : Readout storage first allocated rows)
+    {before after : S} {root : Usize} {result : core.result.Result Effect Error}
+    {permits : Usize → Row → Prop}
+    (dispatched : service.dispatched before (.CopyCompletion root) result after)
+    (retained : ∀ source index limit table row,
+      readout.phase before = some (.Copy source index limit) → index.val < limit.val →
+      (readout.subscription.tables before).val[source.val]? = some table →
+      (readout.subscription.rowsOf table)[index.val]? = some row → permits root row) :
+    PublishDelta (pending before) (pending after) permits := by
+  apply (readout.copy_framed_steps dispatched).2.mono
+  intro target row allowed
+  cases current : readout.phase before with
+  | none => simp [Readout.copyPermit, current] at allowed
+  | some phase =>
+    cases phase <;> simp only [Readout.copyPermit, current] at allowed
+    case Copy source index limit =>
+      obtain ⟨rfl, inside, exactRow⟩ := allowed
+      obtain ⟨table, stored, selected⟩ := Option.bind_eq_some_iff.mp exactRow
+      exact retained source index limit table row current inside stored selected
 
 private theorem Readout.observe_framed_steps (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}
     (observed : service.closure.observeRoot before table result after) :
-    readout.TapeFrame before after := by
+    readout.PublicationFrame (fun _ _ => False) before after := by
   have ran := readout.observe _ _ _ _ observed
   by_cases root : readout.root before = some table
   · rw [ite_eq_left root] at ran
     cases current : readout.phase before with
     | none =>
       rw [current] at ran
-      exact ran.2.symm ▸ frame_refl readout.tape before
+      exact ran.2.symm ▸ readout.publication_refl before
     | some phase =>
       rw [current] at ran
-      have spec := RuntimeRootCompletion.observe_root_framed_spec readout.host readout.view readout.laws
-        readout.frames (frame_refl readout.tape) before table phase
-      exact returned_frame (WP.spec_mono spec fun _ out => out.2) ran
+      have spec := RuntimeRootCompletion.observe_root_controller_spec readout.host readout.view readout.laws
+        readout.controller_frames readout.publication_refl before table phase
+      exact readout.returned_publication_frame (WP.spec_mono spec fun _ out => out.2) ran
   · rw [ite_eq_right root] at ran
-    exact ran.2.symm ▸ frame_refl readout.tape before
+    exact ran.2.symm ▸ readout.publication_refl before
 
 /-- The root check returns the native observer's agenda effects, including
 any work admitted during watched-frontier transitions. -/
@@ -345,12 +472,20 @@ theorem Readout.observe_steps (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}
     (observed : service.closure.observeRoot before table result after) :
     Frame service pending first allocated rows before after :=
-  (readout.observe_framed_steps observed).1
+  (readout.observe_framed_steps observed).1.1
 
 theorem Readout.observe_tape_prefix (readout : Readout storage first allocated rows)
     {before after : S} {table : Usize} {result : core.result.Result Bool Error}
     (observed : service.closure.observeRoot before table result after) :
     (readout.tape before).val <+: (readout.tape after).val :=
+  (readout.observe_framed_steps observed).1.2
+
+/-- Observing a watched source can install another watch, schedule
+controller work, or seal the root without appending publication work. -/
+theorem Readout.observe_no_publications (readout : Readout storage first allocated rows)
+    {before after : S} {table : Usize} {result : core.result.Result Bool Error}
+    (observed : service.closure.observeRoot before table result after) :
+    PublishDelta (pending before) (pending after) (fun _ _ => False) :=
   (readout.observe_framed_steps observed).2
 
 end RwLogVerified.RuntimeRootDispatch

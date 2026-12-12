@@ -1,4 +1,5 @@
 import RwLogVerified.RuntimePublication
+import RwLogVerified.RuntimePublicationTrace
 import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeAdvance
 import RwLogVerified.RuntimeQuery
@@ -560,6 +561,22 @@ theorem PublicationWrites.row_source {pump : queue.Pump S Work Effect Error}
     have afterDispatch := (writes.retire _ _ _ _ installed).kept afterRetire member
     exact dispatchedFrom actual afterDispatch
 
+/-- The queued row already has a captured meaning for its physical demand,
+and every assignment it represents has a source derivation. -/
+def PublicationSupported (plan : DecodedPlan) (M : Interp) (arena : Slice Node)
+    (names : Nat → Sym) (identify : Usize → GTerm) (tables : List TableRead)
+    (target : Usize) (row : NativeAnswer) : Prop :=
+  ∃ entry, tables[target.val]? = some entry ∧ Captured arena names row ∧
+    ∀ σ, meaning M arena names row σ → ∃ depth, Allowed plan M (demandOf identify entry) depth σ
+
+def QueuedPublicationsSupported {Job ReductionState Key : Type} (plan : DecodedPlan) (M : Interp)
+    (arena : Slice Node) (names : Nat → Sym) (identify : Usize → GTerm)
+    (tables : List TableRead)
+    (queued : List (queue.Ticketed (RuntimeConsume.Work Job NativeAnswer (reduction.ReductionJob ReductionState) Key))) : Prop :=
+  ∀ (ticket : U64) (target : Usize) (held : publication.RowPublication NativeAnswer),
+    (⟨ticket, .Publish target held⟩ : queue.Ticketed _) ∈ queued →
+      PublicationSupported plan M arena names identify tables target held.row
+
 end PublicationDispatch
 
 def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer) : RwLog.PRel :=
@@ -598,14 +615,17 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     (captured : ∀ state, wellFormed state → ∀ (place : Nat) (entry : TableRead),
       (registryTables readout.rootDispatch state)[place]? = some entry →
       ∀ row ∈ entry.rows, Captured (arena state) names row)
-    (candidate : ∀ state, wellFormed state → ∀ (target : Usize) held ticket,
-      (⟨ticket, .Publish target held⟩ : queue.Ticketed _) ∈ pending state →
-      ∀ entry, (registryTables readout.rootDispatch state)[target.val]? = some entry →
-        Captured (arena state) names held.row ∧
-        ∀ σ, meaning P.sorts.interp (arena state) names held.row σ →
-          Publication (plan state) P.sorts.interp
-            (Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state))
-            (demandOf identify entry) σ)
+    (preservesDemands : ∀ before after,
+      RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
+      ∀ (target : Usize) (old : TableRead), (registryTables readout.rootDispatch before)[target.val]? = some old →
+        ∃ current, (registryTables readout.rootDispatch after)[target.val]? = some current ∧ current.demand = old.demand)
+    (produced : ∀ before after table row, wellFormed before →
+      RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
+      SnapshotSupported (plan := plan before) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena before) (registryTables readout.rootDispatch before)) →
+      RuntimePublicationTrace.Born readout before table row →
+      PublicationSupported (plan after) P.sorts.interp (arena after) names identify
+        (registryTables readout.rootDispatch after) table row)
     (settleAtSeal : ∀ before after,
       RuntimeAdvance.NativeStep pump physical invalid (fun state => failed state ∨ closed state) pending rows before after →
       ¬ closed before → closed after → ¬ failed after →
@@ -617,12 +637,16 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       Saved (plan := plan state) (M := P.sorts.interp) ⟨(plan state).root, []⟩
         (fun _ => Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state)))
     (initialSupport : SnapshotSupported (plan := plan state) (M := P.sorts.interp)
-      (Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state))) :
+      (Observes P.sorts.interp names identify (arena state) (registryTables readout.rootDispatch state)))
+    (initialQueued : QueuedPublicationsSupported (plan state) P.sorts.interp (arena state) names identify
+      (registryTables readout.rootDispatch state) (pending state)) :
     rwlog_agenda.advance.advance service state work ⦃ (report, final) =>
       let emitted := ((rows final).take report.end.val).drop report.first.val
       RuntimeAdvance.BoundaryAt physical pending first allocated wellFormed failed final ∧
       (plan final).SourceAt P query ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
         (Observes P.sorts.interp names identify (arena final) (registryTables readout.rootDispatch final)) ∧
+      QueuedPublicationsSupported (plan final) P.sorts.interp (arena final) names identify
+        (registryTables readout.rootDispatch final) (pending final) ∧
       (closed final → ¬ failed final →
         Saved (plan := plan final) (M := P.sorts.interp) ⟨(plan final).root, []⟩
           (fun _ => Observes P.sorts.interp names identify (arena final) (registryTables readout.rootDispatch final))) ∧
@@ -683,29 +707,55 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
   have emitted : ((rows final).take report.end.val).drop report.first.val = added := by
     rw [finish, List.take_of_length_le (Nat.le_refl _), start, append, List.drop_append_length]
   have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
-      (sound : SnapshotSupported (plan := plan prior) (M := P.sorts.interp)
-        (Observes P.sorts.interp names identify (arena prior) (tables prior))) :
+      (supported : SnapshotSupported (plan := plan prior) (M := P.sorts.interp)
+        (Observes P.sorts.interp names identify (arena prior) (tables prior)))
+      (queued : QueuedPublicationsSupported (plan prior) P.sorts.interp (arena prior) names identify
+        (tables prior) (pending prior)) :
       SnapshotSupported (plan := plan later) (M := P.sorts.interp)
-        (Observes P.sorts.interp names identify (arena later) (tables later)) := by
+        (Observes P.sorts.interp names identify (arena later) (tables later)) ∧
+      QueuedPublicationsSupported (plan later) P.sorts.interp (arena later) names identify
+        (tables later) (pending later) := by
     induction path with
-    | zero => exact sound
+    | zero => exact ⟨supported, queued⟩
     | @snoc _ _ before after _ pulse previous =>
-      have priorSound := previous sound
-      rintro demand σ ⟨place, entry, stored, named, row, member, meaningAt⟩
-      obtain ⟨prior, priorAt, key, origin⟩ := publicationWrites.row_source pulse.2 stored member
-      have priorName : demandOf identify prior = demand := by simpa [demandOf, key] using named
-      have extension := grows before after pulse.2
-      have produced : ∃ depth, Allowed (plan before) P.sorts.interp demand depth σ := by
-        rcases origin with retained | ⟨target, held, ticket, address, same, queued⟩
-        · have rowAt := captured before pulse.1.1 place prior priorAt row retained
-          exact priorSound demand σ ⟨place, prior, priorAt, priorName, row, retained,
-            (meaning_stable extension rowAt σ).mpr meaningAt⟩
-        · subst place row
-          obtain ⟨rowAt, supported⟩ := candidate before pulse.1.1 target held ticket queued prior priorAt
-          have inferred := supported σ ((meaning_stable extension rowAt σ).mpr meaningAt)
-          exact publication_supported priorSound (priorName ▸ inferred)
-      obtain ⟨depth, keyHolds, derivation⟩ := produced
-      exact ⟨depth, keyHolds, DecodedPlan.DerivesWithin.extend _ derivation (extendsTape pulse)⟩
+      obtain ⟨priorSound, priorQueue⟩ := previous supported queued
+      have arenaGrew := grows before after pulse.2
+      have tapeGrew := extendsTape pulse
+      constructor
+      · rintro demand σ ⟨place, entry, stored, named, row, member, meaningAt⟩
+        obtain ⟨prior, priorAt, key, origin⟩ := publicationWrites.row_source pulse.2 stored member
+        have priorName : demandOf identify prior = demand := by simpa [demandOf, key] using named
+        have fromSource : ∃ depth, Allowed (plan before) P.sorts.interp demand depth σ := by
+          rcases origin with retained | ⟨target, held, ticket, address, same, queued⟩
+          · have rowAt := captured before pulse.1.1 place prior priorAt row retained
+            exact priorSound demand σ ⟨place, prior, priorAt, priorName, row, retained,
+              (meaning_stable arenaGrew rowAt σ).mpr meaningAt⟩
+          · subst place row
+            obtain ⟨source, sourceAt, rowAt, sound⟩ := priorQueue ticket target held queued
+            have sameSource := Option.some.inj (sourceAt.symm.trans priorAt)
+            subst source
+            exact priorName ▸ sound σ ((meaning_stable arenaGrew rowAt σ).mpr meaningAt)
+        obtain ⟨depth, keyHolds, derivation⟩ := fromSource
+        exact ⟨depth, keyHolds, DecodedPlan.DerivesWithin.extend _ derivation tapeGrew⟩
+      · intro ticket target held enqueued
+        have origin := RuntimePublicationTrace.step_publications (readout := readout) pulse.1 pulse.2 ticket target held enqueued
+        have carry :
+            PublicationSupported (plan before) P.sorts.interp (arena before) names identify
+              (tables before) target held.row →
+            PublicationSupported (plan after) P.sorts.interp (arena after) names identify
+              (tables after) target held.row := by
+          rintro ⟨old, stored, rowAt, sound⟩
+          obtain ⟨current, kept, key⟩ := preservesDemands before after pulse.2 target old stored
+          refine ⟨current, kept, rowAt.retained arenaGrew, ?_⟩
+          intro σ meaningAt
+          obtain ⟨depth, keyHolds, derivation⟩ := sound σ ((meaning_stable arenaGrew rowAt σ).mpr meaningAt)
+          have oldDemand : demandOf identify current = demandOf identify old := by simp [demandOf, key]
+          rw [oldDemand]
+          exact ⟨depth, keyHolds, DecodedPlan.DerivesWithin.extend _ derivation tapeGrew⟩
+        rcases origin with old | ⟨olderTicket, olderRow, sameRow, reused⟩ | born
+        · exact carry (priorQueue ticket target held old)
+        · exact carry (sameRow ▸ priorQueue olderTicket target olderRow reused)
+        · exact produced before after target held.row pulse.1.1 pulse.2 priorSound born
   have sourceAfterRun {n : Nat} {entry tail : State} (path : RuntimeAdvance.Runs offered n entry tail)
       (compiled : (plan entry).SourceAt P query) : (plan tail).SourceAt P query := by
     induction path with
@@ -714,7 +764,7 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
       rw [decoded after]
       exact GraphProgramDriver.decodePlan_extend_readout _ _ instruction roots (terms before) (terms after) P.sorts
         (tapeWrites.step_prefix pulse.2) (stableOperands before after pulse.2) (decoded before ▸ previous compiled)
-  have finalSupport := after_run run initialSupport
+  obtain ⟨finalSupport, finalQueued⟩ := after_run run initialSupport initialQueued
   have finalSource := sourceAfterRun run initialCompiled
   have sound : Supported (plan final) (plan final).sorts.interp
       (fun _ => Observes P.sorts.interp names identify (arena final) (tables final)) := by
@@ -722,12 +772,14 @@ theorem advance_root_report {State Job ReductionState Key Effect Error Status : 
     exact fun _ => finalSupport
   change valid final ∧ (plan final).SourceAt P query ∧ SnapshotSupported (plan := plan final) (M := P.sorts.interp)
     (Observes P.sorts.interp names identify (arena final) (tables final)) ∧
+    QueuedPublicationsSupported (plan final) P.sorts.interp (arena final) names identify
+      (tables final) (pending final) ∧
     (closed final → ¬ failed final →
       Saved (plan := plan final) (M := P.sorts.interp) ⟨(plan final).root, []⟩
         (fun _ => Observes P.sorts.interp names identify (arena final) (tables final))) ∧
     rows final = rows state ++ ((rows final).take report.end.val).drop report.first.val ∧ _
   rw [emitted]
-  refine ⟨healthy, finalSource, finalSupport, savedByRun run, append, ?_, ?_, ?_⟩
+  refine ⟨healthy, finalSource, finalSupport, finalQueued, savedByRun run, append, ?_, ?_, ?_⟩
   · apply Set.ext
     intro pair
     rw [append]

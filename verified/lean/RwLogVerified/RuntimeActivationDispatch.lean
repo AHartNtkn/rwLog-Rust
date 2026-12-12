@@ -5,8 +5,8 @@ import RwLogVerified.RuntimeSubscription
 namespace RwLogVerified.RuntimeActivationDispatch
 
 open Aeneas Aeneas.Std Result rwlog_graph rwlog_agenda
-open RuntimeActivation (Effects FramedSinkAt InstalledAt WhenOk)
-open RuntimeConsume (Frame OwnedFields StableFields StorageAt Work)
+open RuntimeActivation (Effects FramedSinkAt FramedSinkFor InstalledAt WhenOk)
+open RuntimeConsume (Frame OwnedFields PublishDelta StableFields StorageAt Work)
 open RuntimeProducer (ServiceView)
 open queue (Ticketed)
 open registry (Registration)
@@ -319,6 +319,61 @@ theorem Readout.install_laws (readout : Readout service pending first allocated 
     | Err _ => trivial
     | Ok _ => exact receipt
 
+private theorem Readout.install_publications_spec (readout : Readout service pending first allocated rows storage registryPort)
+    (subscribePublications : ∀ {before after source consumer outcome},
+      registryPort.subscribed before after source consumer outcome →
+        PublishDelta (pending before) (pending after) (fun _ _ => False))
+    (before : S) (target : Usize) (key : demand.GroundKey) (event : activation.Activation)
+    (permits : Usize → Row → Prop)
+    (unitPermits : ∀ row, event = .Unit → readout.unitRow before key row →
+      readout.reductionState row = none → permits target row) :
+    activation.install readout.host.ActivationSinkInst before target key event ⦃ (outcome, after) =>
+      AdmittedFrame storage first allocated rows before after ∧
+      WhenOk outcome (fun installed => InstalledAt readout.effects before target key event installed after) ∧
+      PublishDelta (pending before) (pending after) permits ⦄ := by
+  let frame := fun a b => AdmittedFrame storage first allocated rows a b ∧ PublishDelta (pending a) (pending b) permits
+  have old := readout.install_laws
+  have laws : FramedSinkFor readout.host.ActivationSinkInst readout.effects frame before target key event := by
+    constructor
+    · intro unit
+      refine WP.spec_mono (WP.spec_and (old.unit before target key) (readout.unit before target key)) ?_
+      rintro ⟨outcome, after⟩ ⟨⟨framed, installed⟩, failure | sent⟩
+      · exact ⟨⟨framed, .stable (congrArg pending failure.1)⟩, installed⟩
+      · obtain ⟨row, made, submitted⟩ := sent
+        refine ⟨⟨framed, ?_⟩, installed⟩
+        cases chosen : readout.reductionState row with
+        | none =>
+          simp only [chosen] at submitted
+          obtain ⟨_, _, called, _⟩ := submitted
+          exact storage.publication_delta called (unitPermits row unit made chosen)
+        | some state =>
+          simp only [chosen] at submitted
+          obtain ⟨_, _, called, _⟩ := submitted
+          exact storage.reduction_publish_delta called
+    · intro left right
+      refine WP.spec_mono (WP.spec_and (old.equation before target left right) (readout.equation before target left right)) ?_
+      rintro _ ⟨⟨framed, installed⟩, _, _, called, _⟩
+      exact ⟨⟨framed, storage.kernel_publish_delta called⟩, installed⟩
+    · intro term
+      refine WP.spec_mono (WP.spec_and (old.domain before target term) (readout.domain before target term)) ?_
+      rintro _ ⟨⟨framed, installed⟩, _, _, called, _⟩
+      exact ⟨⟨framed, storage.kernel_publish_delta called⟩, installed⟩
+    · intro state edge
+      refine WP.spec_mono (WP.spec_and (old.subscribe state target edge) (readout.subscribe state target edge)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      exact ⟨⟨framed, (subscribePublications sent).mono (fun _ _ impossible => False.elim impossible)⟩, installed⟩
+    · intro state source left
+      refine WP.spec_mono (WP.spec_and (old.joinInput state target source left)
+        (readout.joinInput state target source left)) ?_
+      rintro _ ⟨⟨framed, installed⟩, sent⟩
+      exact ⟨⟨framed, (subscribePublications sent).mono (fun _ _ impossible => False.elim impossible)⟩, installed⟩
+  refine WP.spec_mono (RuntimeActivation.install_framed_for_spec readout.host.ActivationSinkInst readout.effects frame
+    (fun state => ⟨admitted_refl state, .stable rfl⟩)
+    (fun first last => ⟨admitted_trans first.1 last.1, first.2.trans last.2⟩)
+    before target key event laws) ?_
+  rintro _ ⟨⟨framed, queued⟩, installed⟩
+  exact ⟨framed, installed, queued⟩
+
 /-- Successful effects include the selected demand and exact registration
 layout. Ordinary installations pay one activation at retirement. Opening
 a probe leaves that activation's charge in place. -/
@@ -338,18 +393,31 @@ def Readout.ServiceAt (readout : Readout service pending first allocated rows st
       Activations storage after + 1 = Activations storage recorded ∧
       readout.inputs after target = installedInputs (readout.inputs issued target) installed
 
-theorem Readout.service_spec (readout : Readout service pending first allocated rows storage registryPort)
-    (before : S) (target : Usize) (resolved : Option Usize) :
+private theorem Readout.service_framed_spec (readout : Readout service pending first allocated rows storage registryPort)
+    (extra : S → S → Prop)
+    (stable : ∀ {a b}, pending b = pending a → extra a b)
+    (trans : ∀ {a b c}, extra a b → extra b c → extra a c)
+    (before : S) (target : Usize) (resolved : Option Usize)
+    (installFrame : ∀ demand event,
+      readout.demandOf before target = some demand →
+      readout.selected before demand resolved (.Install event) →
+      activation.install readout.host.ActivationSinkInst before target demand.key event ⦃ (outcome, after) =>
+        AdmittedFrame storage first allocated rows before after ∧
+        WhenOk outcome (fun installed => InstalledAt readout.effects before target demand.key event installed after) ∧
+        extra before after ⦄)
+    (probeFrame : ∀ {after} {demand : activation.Demand} {probe : open_calls.CompletionProbe} {outcome},
+      registryPort.probed before after ⟨probe.with_call, demand.key⟩ target outcome → extra before after) :
     activation.service_activation readout.host before target resolved ⦃ (outcome, after) =>
       Frame service pending first allocated rows before after ∧
-        WhenOk outcome (readout.ServiceAt before after target resolved) ⦄ := by
+        WhenOk outcome (readout.ServiceAt before after target resolved) ∧ extra before after ⦄ := by
   unfold activation.service_activation
   step with readout.prepare before target resolved as ⟨prepared, selected⟩
   cases prepared with
   | Err _ =>
     simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk]
-      using (admitted_refl (storage := storage) (first := first) (allocated := allocated) (rows := rows) before).1.1
+      using And.intro (admitted_refl (storage := storage) (first := first) (allocated := allocated) (rows := rows) before).1.1
+        (stable (a := before) (b := before) rfl)
   | Ok selection =>
     obtain ⟨demand, prepared⟩ := selection
     obtain ⟨readDemand, exactSelection, freshOnly⟩ := selected
@@ -361,29 +429,29 @@ theorem Readout.service_spec (readout : Readout service pending first allocated 
       cases outcome with
       | Err _ =>
         simpa [core.convert.FromSame.from,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using framed.1
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using And.intro framed.1 (probeFrame (demand := demand) receipt)
       | Ok registration =>
         simp only [Std.bind_ok, WP.spec_ok, WhenOk]
-        refine ⟨framed.1.1, framed.1.2, ?_⟩
-        exact ⟨demand, .Probe selected, readDemand, exactSelection, freshOnly selected rfl,
-          framed.2, newDebt, registration, rfl, receipt, layout⟩
+        have correct : readout.ServiceAt before after target resolved (some registration, none) :=
+          ⟨demand, .Probe selected, readDemand, exactSelection, freshOnly selected rfl,
+            framed.2, newDebt, registration, rfl, receipt, layout⟩
+        exact ⟨framed.1.1, framed.1.2, correct, probeFrame (demand := demand) receipt⟩
     | Install event =>
-      step with RuntimeActivation.install_framed_spec readout.host.ActivationSinkInst readout.effects
-        (AdmittedFrame storage first allocated rows) admitted_refl admitted_trans readout.install_laws
-        before target demand.key event as ⟨outcome, issued, framed, exactInstall⟩
+      step with installFrame demand event readDemand exactSelection as ⟨outcome, issued, framed, exactInstall, queued⟩
       cases outcome with
       | Err _ =>
         simpa [core.convert.FromSame.from,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using framed.1
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using And.intro framed.1 queued
       | Ok installed =>
         simp only [Std.bind_ok]
         step with readout.record issued target installed as ⟨recorded, sameFields, sameDebt, layout⟩
-        step with readout.retire recorded as ⟨outcome, after, stable, stableInputs, native, retired, sameResult⟩
-        have carried := frame_trans (frame_trans framed.1 sameFields.frame) stable.frame
+        step with readout.retire recorded as ⟨outcome, after, retiredFields, stableInputs, native, retired, sameResult⟩
+        have carried := frame_trans (frame_trans framed.1 sameFields.frame) retiredFields.frame
+        have queuedAfter := trans (trans queued (stable sameFields.pending)) (stable retiredFields.pending)
         cases outcome with
         | Err _ =>
           simpa [core.convert.FromSame.from,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using carried
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, WhenOk] using And.intro carried queuedAfter
         | Ok done =>
           cases done
           have paid := RuntimeProducer.retire_spec (storage.debt recorded).activations
@@ -392,7 +460,20 @@ theorem Readout.service_spec (readout : Readout service pending first allocated 
           have correct : readout.ServiceAt before after target resolved (installedReaders installed) :=
             ⟨demand, .Install event, readDemand, exactSelection, installed, issued, recorded,
               rfl, exactInstall, framed.2, sameDebt, paid, by rw [stableInputs, layout]⟩
-          cases installed <;> simpa [Std.bind_ok, WP.spec_ok, WhenOk, installedReaders] using And.intro carried correct
+          cases installed <;> simpa [Std.bind_ok, WP.spec_ok, WhenOk, installedReaders] using And.intro carried (And.intro correct queuedAfter)
+
+theorem Readout.service_spec (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (resolved : Option Usize) :
+    activation.service_activation readout.host before target resolved ⦃ (outcome, after) =>
+      Frame service pending first allocated rows before after ∧
+      WhenOk outcome (readout.ServiceAt before after target resolved) ⦄ := by
+  refine WP.spec_mono (readout.service_framed_spec (fun _ _ => True) (fun _ => trivial) (fun _ _ => trivial)
+    before target resolved ?_ (fun _ => trivial)) ?_
+  · intro demand event _ _
+    exact WP.spec_mono (RuntimeActivation.install_framed_spec readout.host.ActivationSinkInst readout.effects
+      (AdmittedFrame storage first allocated rows) admitted_refl admitted_trans readout.install_laws
+      before target demand.key event) (fun _ receipt => ⟨receipt.1, receipt.2, trivial⟩)
+  · exact fun _ receipt => ⟨receipt.1, receipt.2.1⟩
 
 /-- The two activation tickets use the same native controller. Its actual
 dispatcher result retains the registration list for the selected table. -/
@@ -421,6 +502,39 @@ theorem Readout.activation_steps (readout : Readout service pending first alloca
       | some instruction => .ResumeActivation target instruction) result after) :
     Frame service pending first allocated rows before after :=
   (readout.dispatch_spec resolved ran).1
+
+
+/-- A new publication from activation comes from the selected unit and
+uses the row constructed for the current demand's key. -/
+def Readout.PublicationOrigin (readout : Readout service pending first allocated rows storage registryPort)
+    (before : S) (target : Usize) (resolved : Option Usize) (table : Usize) (row : Row) : Prop :=
+  table = target ∧ ∃ demand, readout.demandOf before target = some demand ∧
+    readout.selected before demand resolved (.Install .Unit) ∧ readout.unitRow before demand.key row ∧
+    readout.reductionState row = none
+
+/-- The publication stays queued even if a later step of activation fails. -/
+theorem Readout.activation_publications (readout : Readout service pending first allocated rows storage registryPort)
+    (subscribePublications : ∀ {before after source consumer outcome},
+      registryPort.subscribed before after source consumer outcome →
+        PublishDelta (pending before) (pending after) (fun _ _ => False))
+    (probePublications : ∀ {before after source target outcome},
+      registryPort.probed before after source target outcome →
+        PublishDelta (pending before) (pending after) (fun _ _ => False))
+    {before after : S} {target : Usize} (resolved : Option Usize) {result : core.result.Result Effect Error}
+    (ran : service.dispatched before (match resolved with
+      | none => .Activate target | some instruction => .ResumeActivation target instruction) result after) :
+    PublishDelta (pending before) (pending after) (readout.PublicationOrigin before target resolved) := by
+  obtain ⟨_, called, _⟩ := readout.dispatched before target resolved result after ran
+  have exactOutcome := readout.service_framed_spec
+    (fun a b => PublishDelta (pending a) (pending b) (readout.PublicationOrigin before target resolved))
+    PublishDelta.stable PublishDelta.trans before target resolved
+    (fun demand event found chosen =>
+      readout.install_publications_spec subscribePublications before target demand.key event
+        (readout.PublicationOrigin before target resolved) (fun row unit made direct =>
+          ⟨rfl, demand, found, unit ▸ chosen, made, direct⟩))
+    (fun receipt => (probePublications receipt).mono (fun _ _ impossible => False.elim impossible))
+  rw [called, WP.spec_ok] at exactOutcome
+  exact exactOutcome.2.2
 
 end Storage
 

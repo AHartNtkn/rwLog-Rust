@@ -70,6 +70,19 @@ structure Frames {S Error : Type} (host : RootCompletion S Error) (frame : S →
   publish : ∀ state root source row, host.publish_from state root source row ⦃ out => frame state out.2 ⦄
   sealRoot : ∀ state root, host.«seal» state root ⦃ out => frame state out.2 ⦄
 
+/-- Build and observer transitions can change the controller and agenda
+without calling the retained-row publication callback. -/
+structure ControllerFrames {S Error : Type} (host : RootCompletion S Error) (frame : S → S → Prop) : Prop where
+  extend : ∀ state, host.extend_layer state ⦃ out => frame state out.2 ⦄
+  watch : ∀ state root instruction, host.watch state root instruction ⦃ out => frame state out.2 ⦄
+  build : ∀ state, host.schedule_build state ⦃ out => frame state out.2 ⦄
+  copy : ∀ state root, host.schedule_copy state root ⦃ out => frame state out.2 ⦄
+  sealRoot : ∀ state root, host.«seal» state root ⦃ out => frame state out.2 ⦄
+
+private theorem Frames.controller {S Error : Type} {host : RootCompletion S Error}
+    {frame : S → S → Prop} (frames : Frames host frame) : ControllerFrames host frame :=
+  ⟨frames.extend, frames.watch, frames.build, frames.copy, frames.sealRoot⟩
+
 private theorem Realizes.trivialFrames {S Error : Type} {host : RootCompletion S Error}
     {view : Effects S} (laws : Realizes host view) : Frames host (fun _ _ => True) where
   extend state := WP.spec_mono (laws.extend state) (fun _ _ => trivial)
@@ -108,9 +121,9 @@ def BuiltAt {S : Type} (view : Effects S) (state : S) (root : Usize)
     | some (upper, retained) => ∃ source, phase = .Test source retained ∧
       view.watch extended root upper source next
 
-theorem build_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+theorem build_root_controller_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
-    (frames : Frames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
+    (frames : ControllerFrames host frame) (refl : ∀ state, frame state state) (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after) (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
     completion.build_root host state root phase invalid ⦃ out =>
       (OnSuccess out.1 fun phase => BuiltAt view state root phase out.2) ∧ frame state out.2 ⦄ := by
   cases phase <;> try exact (WP.spec_ok _).mpr ⟨trivial, refl state⟩
@@ -152,6 +165,15 @@ theorem build_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
     exact (WP.spec_ok _).mpr ⟨⟨extended, some (upper, retained), stepped, source, rfl, watched⟩,
       trans buildFrame watchFrame⟩
 
+theorem build_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state)
+    (trans : ∀ {before mid after}, frame before mid → frame mid after → frame before after)
+    (state : S) (root : Usize) (phase : RootPhase) (invalid : Error) :
+    completion.build_root host state root phase invalid ⦃ out =>
+      (OnSuccess out.1 fun phase => BuiltAt view state root phase out.2) ∧ frame state out.2 ⦄ :=
+  build_root_controller_spec host view laws frames.controller refl trans state root phase invalid
+
 theorem build_root_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (invalid : Error) :
     completion.build_root host state root .Build invalid ⦃ out =>
@@ -177,9 +199,9 @@ def ObservedAt {S : Type} (view : Effects S) (state : S) (root : Usize)
   | .Drain =>
     after = .Drain ∧ if view.rowWork state root = 0#usize then view.sealRoot state root next else next = state
 
-theorem observe_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+theorem observe_root_controller_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
-    (frames : Frames host frame) (refl : ∀ state, frame state state) (state : S) (root : Usize) (phase : RootPhase) :
+    (frames : ControllerFrames host frame) (refl : ∀ state, frame state state) (state : S) (root : Usize) (phase : RootPhase) :
     completion.observe_root host state root phase ⦃ out =>
       (OnSuccess out.1 fun after => ObservedAt view state root phase after out.2) ∧ frame state out.2 ⦄ := by
   cases phase with
@@ -275,6 +297,14 @@ theorem observe_root_framed_spec {S Error : Type} (host : RootCompletion S Error
       rw [branch_ok, Std.bind_ok]
       exact (WP.spec_ok _).mpr ⟨by simp [OnSuccess, ObservedAt, drained, sealed], moved⟩
     · simp [drained, WP.spec_ok, OnSuccess, ObservedAt, refl state]
+
+theorem observe_root_framed_spec {S Error : Type} (host : RootCompletion S Error)
+    (view : Effects S) (laws : Realizes host view) {frame : S → S → Prop}
+    (frames : Frames host frame) (refl : ∀ state, frame state state)
+    (state : S) (root : Usize) (phase : RootPhase) :
+    completion.observe_root host state root phase ⦃ out =>
+      (OnSuccess out.1 fun after => ObservedAt view state root phase after out.2) ∧ frame state out.2 ⦄ :=
+  observe_root_controller_spec host view laws frames.controller refl state root phase
 
 theorem observe_root_spec {S Error : Type} (host : RootCompletion S Error)
     (view : Effects S) (laws : Realizes host view) (state : S) (root : Usize) (phase : RootPhase) :

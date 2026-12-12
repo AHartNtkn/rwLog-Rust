@@ -39,6 +39,7 @@ import RwLogVerified.RuntimePrimitiveService
 import RwLogVerified.RuntimeProducer
 import RwLogVerified.RuntimePublication
 import RwLogVerified.RuntimePublicationKey
+import RwLogVerified.RuntimePublicationTrace
 import RwLogVerified.RuntimeRegistry
 import RwLogVerified.RuntimeReduction
 import RwLogVerified.RuntimeReadStore

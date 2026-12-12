@@ -6,7 +6,7 @@ The exact native queue deltas retain that activation on later errors. -/
 namespace RwLogVerified.RuntimeSubscription
 
 open Aeneas Aeneas.Std rwlog_agenda alloc.vec
-open RuntimeConsume (Frame StorageAt Work rowWork)
+open RuntimeConsume (Frame PublishDelta StorageAt Work rowWork)
 open RuntimeDeliveryInvariant (RegistrationAgendaAt WakeWorkAt)
 open RuntimeProducer (ProbeAgendaAt ProbeSubscribedAt ServiceView queuedFor workOwner)
 open RuntimeRegistry (ActivationAt At EntryLaws MapLaws ReaderPortAt SubscribedAt SubscriptionAgendaAt)
@@ -107,6 +107,14 @@ private theorem notice_suffix {Job Publish Reduce Key Queue : Type}
   · exact ⟨[], .nil_at same ticket, fun _ => rfl⟩
   · exact ⟨[⟨issued, .CheckClose target⟩], .one_at appended.2.1 appended.1, fun _ => rfl⟩
 
+private theorem unowned_no_publications {Job Row Reduce Key : Type}
+    {suffix : List (Ticketed (Work Job Row Reduce Key))}
+    (unowned : ∀ target, queuedFor workOwner target suffix = 0)
+    (ticket : U64) (target : Usize) (held : publication.RowPublication Row) :
+    (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix := by
+  intro present
+  exact List.countP_eq_zero.mp (unowned target) _ present (by simp [workOwner])
+
 /-- The registry appends at most one owned activation. Its count is the
 new table's initialized charge, including when its reader is rejected. -/
 private theorem activation_accounts {Job Publish Reduce Key Table Demand Index Queue : Type}
@@ -121,28 +129,33 @@ private theorem activation_accounts {Job Publish Reduce Key Table Demand Index Q
     ∃ suffix, AppendedAt (observe pending) (observe queued) ticket issued suffix ∧
       (∀ target, charge (resolved.val.map cell) target = charge (tables.val.map cell) target +
         queuedFor workOwner target suffix) ∧
-      activated.val = owed.val + if tables.val.length < resolved.val.length then 1 else 0 := by
+      (activated.val = owed.val + if tables.val.length < resolved.val.length then 1 else 0) ∧
+      ∀ (ticket : U64) (target : Usize) (held : Publish),
+        (⟨ticket, .Publish target held⟩ : Ticketed _) ∉ suffix := by
   cases found : view ids key with
   | some prior =>
     simp only [ActivationAt, found] at receipt
     obtain ⟨_, _, same, _, count, queue, frontier⟩ := receipt
-    exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count]⟩
+    exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp⟩
   | none =>
     cases selected with
     | none =>
       simp only [ActivationAt, found] at receipt
       obtain ⟨_, same, _, count, queue, frontier⟩ := receipt
-      exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count]⟩
+      exact ⟨[], .nil_at queue frontier, by simp [same, queuedFor], by simp [same, count], by simp⟩
     | some source =>
       simp only [ActivationAt, found] at receipt
       obtain ⟨_, _, atEnd, ⟨table, _, ready, written⟩, count, frontier, scheduled, projected, queue⟩ := receipt
       have exactWork := activation_exact projected
       subst scheduled
-      refine ⟨[⟨ticket, .Activate source⟩], .one_at queue frontier, ?_, ?_⟩
+      refine ⟨[⟨ticket, .Activate source⟩], .one_at queue frontier, ?_, ?_, ?_⟩
       · intro target
         rw [written, List.map_append, List.map_singleton]
         exact fresh_charge _ _ source target ticket (by simpa only [List.length_map] using atEnd) (initial table ready)
       · simp [written, count]
+      · intro number target held present
+        have same := congrArg Ticketed.work (List.mem_singleton.mp present)
+        cases same
 
 variable {S Job Row Reduce Key Effect Error : Type}
 variable {service : ServiceView S (Work Job Row Reduce Key) Effect Error}
@@ -219,9 +232,10 @@ private theorem Readout.effects (readout : Readout service pending first allocat
       queuedAfter issuedAfter)
     (tail : ∃ suffix, AppendedAt (storage.entries queuedAfter) (storage.entries (storage.storage after)) issuedAfter
       (allocated after) suffix ∧ ∀ target, queuedFor workOwner target suffix = 0) :
-    Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after := by
+    (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after) ∧
+      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
   obtain ⟨selected, resolved, count, queued, issued, activated, cellFrames, debt, registered⟩ := receipt
-  obtain ⟨start, activation, charged, exactCount⟩ := activation_accounts readout.cellOf readout.initialCell activated
+  obtain ⟨start, activation, charged, exactCount, unpublishing⟩ := activation_accounts readout.cellOf readout.initialCell activated
   have registration : ∃ suffix, AppendedAt (storage.entries queued) (storage.entries queuedAfter) issued
       issuedAfter suffix ∧ ∀ target, queuedFor workOwner target suffix = 0 := by
     cases selected with
@@ -241,7 +255,18 @@ private theorem Readout.effects (readout : Readout service pending first allocat
       workOwner ticket.work == some target) = 0 from unownedConsume target,
       show finish.countP (fun ticket => workOwner ticket.work == some target) = 0 from unownedNotice target,
       Nat.add_zero]
-  refine ⟨⟨.single (.batch _ sameFirst appended.frontier queue writes), sameRows⟩, ?_⟩
+  have noPublications : PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+    intro ticket table held present
+    rw [queue] at present
+    rcases List.mem_append.mp present with old | added
+    · exact .inl old
+    · apply Or.inr
+      rcases List.mem_append.mp added with left | notified
+      · rcases List.mem_append.mp left with activation | consumed
+        · exact unpublishing ticket table held activation
+        · exact unowned_no_publications unownedConsume ticket table held consumed
+      · exact unowned_no_publications unownedNotice ticket table held notified
+  refine ⟨⟨⟨.single (.batch _ sameFirst appended.frontier queue writes), sameRows⟩, ?_⟩, noPublications⟩
   have length : (readout.tables after).val.length = resolved.val.length := by
     simpa only [List.length_map] using congrArg List.length cellFrames
   exact (congrArg (fun out : Outstanding => out.activations.val) debt).trans
@@ -274,6 +299,26 @@ private theorem Readout.registry_call (readout : Readout service pending first a
   rintro ⟨result, _, _, _, _, _⟩ ⟨⟨valid, selected⟩, agenda⟩
   exact ⟨⟨valid, by cases result with | Err _ => trivial | Ok receipt => exact selected.1⟩, agenda⟩
 
+/-- Native active subscriptions preserve the agenda and row-work
+invariant on both success and refusal, without queuing publications. -/
+theorem Readout.subscribe_with_publications (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {consumer : delivery.Consumer}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.SubscribeAt before after demand consumer outcome) :
+    (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
+      RuntimeRelay.OnSuccess outcome (fun receipt =>
+        SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
+          (readout.tables before).val (readout.tables after).val demand consumer receipt)) ∧
+      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+  have receipt := readout.registry_call before demand consumer known
+  unfold SubscribeAt at called
+  rw [called, WP.spec_ok] at receipt
+  have ⟨⟨trace, charge⟩, publications⟩ := readout.effects sameFirst sameRows receipt.2
+    ⟨[], .nil_at rfl rfl, fun _ => rfl⟩
+  exact ⟨⟨trace, charge, receipt.1.2⟩, publications⟩
+
 /-- Native active subscriptions preserve the exact agenda and row-work
 invariant on both success and refusal. -/
 theorem Readout.subscribe_steps (readout : Readout service pending first allocated rows storage Demand)
@@ -285,28 +330,25 @@ theorem Readout.subscribe_steps (readout : Readout service pending first allocat
     Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
       RuntimeRelay.OnSuccess outcome (fun receipt =>
         SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
-          (readout.tables before).val (readout.tables after).val demand consumer receipt) := by
-  have receipt := readout.registry_call before demand consumer known
-  unfold SubscribeAt at called
-  rw [called, WP.spec_ok] at receipt
-  have ⟨trace, charge⟩ := readout.effects sameFirst sameRows receipt.2
-    ⟨[], .nil_at rfl rfl, fun _ => rfl⟩
-  exact ⟨trace, charge, receipt.1.2⟩
+          (readout.tables before).val (readout.tables after).val demand consumer receipt) :=
+  (readout.subscribe_with_publications known sameFirst sameRows called).1
 
 set_option maxHeartbeats 600000 in
 /-- Probe subscriptions retain the native activation and catch-up
-receipts even if capacity prevents the final closed-source notification. -/
-theorem Readout.probe_steps (readout : Readout service pending first allocated rows storage Demand)
+receipts even if the close notice fails. Every added ticket is an
+activation, catch-up, or close notice. -/
+theorem Readout.probe_with_publications (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} {demand : Demand} {target : Usize}
     {outcome : core.result.Result registry.Registration delivery.DeliveryError}
     (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
     (sameFirst : first after = first before) (sameRows : rows after = rows before)
     (called : readout.ProbeAt before after demand target outcome) :
-    Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
+    (Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
       RuntimeRelay.OnSuccess outcome (fun receipt =>
         ProbeSubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
           (readout.tables before).val (readout.tables after).val demand target receipt (storage.probe before)
-          (storage.storage after) (allocated after)) := by
+          (storage.storage after) (allocated after))) ∧
+      PublishDelta (pending before) (pending after) (fun _ _ => False) := by
   have registered := readout.registry_call before demand (.Probe target) known
   let agenda := SubscriptionAgendaAt readout.mapping readout.demandOf readout.initialized readout.cellOf demand
     (readout.tables before) (readout.ids before) (storage.debt before) storage.entries activationTarget readerWork
@@ -322,8 +364,21 @@ theorem Readout.probe_steps (readout : Readout service pending first allocated r
   unfold ProbeAt at called
   rw [called, WP.spec_ok] at receipt
   obtain ⟨⟨_, _, observed⟩, _, _, registry, notice⟩ := receipt
-  have ⟨trace, charge⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
-  exact ⟨trace, charge, by cases outcome <;> exact observed⟩
+  have ⟨⟨trace, charge⟩, publications⟩ := readout.effects sameFirst sameRows registry (notice_suffix notice)
+  exact ⟨⟨trace, charge, by cases outcome <;> exact observed⟩, publications⟩
+
+theorem Readout.probe_steps (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (sameFirst : first after = first before) (sameRows : rows after = rows before)
+    (called : readout.ProbeAt before after demand target outcome) :
+    Frame service pending first allocated rows before after ∧ readout.ActivationDelta before after ∧
+      RuntimeRelay.OnSuccess outcome (fun receipt =>
+        ProbeSubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
+          (readout.tables before).val (readout.tables after).val demand target receipt (storage.probe before)
+          (storage.storage after) (allocated after)) :=
+  (readout.probe_with_publications known sameFirst sameRows called).1
 
 theorem Readout.ActivationDelta.bounds (readout : Readout service pending first allocated rows storage Demand)
     {before after : S} (changed : readout.ActivationDelta before after) :

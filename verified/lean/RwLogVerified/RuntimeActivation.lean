@@ -265,32 +265,47 @@ structure FramedSinkAt {S Reader Error : Type} (native : activation.ActivationSi
   joinInput : ∀ before target source left, native.join_input before target source left ⦃ (outcome, after) =>
     frame before after ∧ WhenOk outcome (fun reader => effects.joinInput before target source left reader after) ⦄
 
+-- Only registration can invoke another callback from an intermediate state.
+structure FramedSinkFor {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (frame : S → S → Prop) (before : S) (target : Usize)
+    (key : Key) (event : activation.Activation) : Prop where
+  unit : event = .Unit → native.unit before target key ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.unit before target key after) ⦄
+  equation : ∀ left right, native.equation before target left right ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.equation before target left right after) ⦄
+  domain : ∀ term, native.domain before target term ⦃ (outcome, after) =>
+    frame before after ∧ WhenOk outcome (fun _ => effects.domain before target term after) ⦄
+  subscribe : ∀ state edge, native.subscribe state target edge ⦃ (outcome, after) =>
+    frame state after ∧ WhenOk outcome (fun reader => effects.subscribe state target edge reader after) ⦄
+  joinInput : ∀ state source left, native.join_input state target source left ⦃ (outcome, after) =>
+    frame state after ∧ WhenOk outcome (fun reader => effects.joinInput state target source left reader after) ⦄
+
 /-- An installation that stops after an error still preserves the effects
 already made by the callbacks it ran, including a first registration. -/
-theorem install_framed_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+theorem install_framed_for_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
     (effects : Effects S Reader) (frame : S → S → Prop)
     (refl : ∀ state, frame state state) (trans : ∀ {a b c}, frame a b → frame b c → frame a c)
-    (laws : FramedSinkAt native effects frame)
-    (before : S) (target : Usize) (key : Key) (event : activation.Activation) :
+    (before : S) (target : Usize) (key : Key) (event : activation.Activation)
+    (laws : FramedSinkFor native effects frame before target key event) :
     activation.install native before target key event ⦃ (outcome, after) =>
       frame before after ∧ WhenOk outcome (fun issued => InstalledAt effects before target key event issued after) ⦄ := by
   unfold activation.install
   cases event with
   | Empty => exact (WP.spec_ok _).mpr ⟨refl _, rfl⟩
   | Unit =>
-    step with laws.unit before target key as ⟨outcome, after, framed, done⟩
+    step with laws.unit rfl as ⟨outcome, after, framed, done⟩
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Equation left right =>
-    step with laws.equation before target left right as ⟨outcome, after, framed, done⟩
+    step with laws.equation left right as ⟨outcome, after, framed, done⟩
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Domain term =>
-    step with laws.domain before target term as ⟨outcome, after, framed, done⟩
+    step with laws.domain term as ⟨outcome, after, framed, done⟩
     cases outcome <;> simp_all [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, InstalledAt, WP.spec_ok]
   | Subscribe first second =>
-    step with laws.subscribe before target first as ⟨outcome, between, early, installedFirst⟩
+    step with laws.subscribe before first as ⟨outcome, between, early, installedFirst⟩
     cases outcome with
     | Err =>
       simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
@@ -300,7 +315,7 @@ theorem install_framed_spec {S Reader Error : Type} (native : activation.Activat
       cases second with
       | none => exact (WP.spec_ok _).mpr ⟨early, installedFirst⟩
       | some dependency =>
-        step with laws.subscribe between target dependency as ⟨secondResult, after, late, installedSecond⟩
+        step with laws.subscribe between dependency as ⟨secondResult, after, late, installedSecond⟩
         cases secondResult with
         | Err =>
           simpa [core.convert.FromSame.from,
@@ -310,14 +325,14 @@ theorem install_framed_spec {S Reader Error : Type} (native : activation.Activat
           simp only [Std.bind_ok, WP.spec_ok, WhenOk, InstalledAt]
           exact ⟨trans early late, between, installedFirst, installedSecond⟩
   | Join left right =>
-    step with laws.joinInput before target left true as ⟨outcome, between, early, installedLeft⟩
+    step with laws.joinInput before left true as ⟨outcome, between, early, installedLeft⟩
     cases outcome with
     | Err =>
       simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WhenOk, WP.spec_ok] using early
     | Ok lhs =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      step with laws.joinInput between target right false as ⟨secondResult, after, late, installedRight⟩
+      step with laws.joinInput between right false as ⟨secondResult, after, late, installedRight⟩
       cases secondResult with
       | Err =>
         simpa [core.convert.FromSame.from,
@@ -326,6 +341,17 @@ theorem install_framed_spec {S Reader Error : Type} (native : activation.Activat
       | Ok rhs =>
         simp only [Std.bind_ok, WP.spec_ok, WhenOk, InstalledAt]
         exact ⟨trans early late, between, installedLeft, installedRight⟩
+
+theorem install_framed_spec {S Reader Error : Type} (native : activation.ActivationSink S Reader Error)
+    (effects : Effects S Reader) (frame : S → S → Prop)
+    (refl : ∀ state, frame state state) (trans : ∀ {a b c}, frame a b → frame b c → frame a c)
+    (laws : FramedSinkAt native effects frame)
+    (before : S) (target : Usize) (key : Key) (event : activation.Activation) :
+    activation.install native before target key event ⦃ (outcome, after) =>
+      frame before after ∧ WhenOk outcome (fun issued => InstalledAt effects before target key event issued after) ⦄ :=
+  install_framed_for_spec native effects frame refl trans before target key event
+    ⟨fun _ => laws.unit before target key, laws.equation before target, laws.domain before target,
+      fun state => laws.subscribe state target, fun state => laws.joinInput state target⟩
 
 /-- Successful native installation starts exactly the selected primitive
 or registers the advertised readers in order. An empty activation has

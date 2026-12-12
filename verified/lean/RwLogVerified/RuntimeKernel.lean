@@ -46,12 +46,13 @@ def KernelDispatchAt {State Job Row : Type} (view : KernelEffects State Job Row)
 /-- The mutating native kernel callbacks preserve the supplied relation
 on both successful and error returns. The key check only reads the host. -/
 structure KernelFrames {State Job Row Error : Type} (host : KernelHost State Job Row Error)
-    (frame : State → State → Prop) : Prop where
+    (frame : State → State → Prop)
+    (route : State → Usize → Row → State → Prop := fun before _ _ after => frame before after) : Prop where
   step : ∀ state job, host.step_job state job ⦃ out => frame state out.2 ⦄
   resume : ∀ state target id job enforce, host.resume_job state target id job enforce ⦃ out => frame state out.2 ⦄
   retire : ∀ state, host.retire_kernel state ⦃ out => frame state out.2 ⦄
   restrict : ∀ state target row, host.restrict_row state target row ⦃ out => frame state out.2 ⦄
-  reduce : ∀ state target row, host.reduce_row state target row ⦃ out => frame state out.2 ⦄
+  reduce : ∀ state target row, host.reduce_row state target row ⦃ out => route state target row out.2 ⦄
 
 private theorem trivial_kernel_frames {State Job Row Error : Type} {host : KernelHost State Job Row Error}
     {view : KernelEffects State Job Row} (law : KernelHostAt host view) :
@@ -62,22 +63,48 @@ private theorem trivial_kernel_frames {State Job Row Error : Type} {host : Kerne
   restrict := fun state target row => WP.spec_mono (law.restrict state target row) (fun _ _ => trivial)
   reduce := fun state target row => WP.spec_mono (law.reduce state target row) (fun _ _ => trivial)
 
+private theorem with_return {T : Type} {call : Result T} {P : T → Prop}
+    (checked : call ⦃ value => P value ⦄) :
+    call ⦃ value => P value ∧ call = .ok value ⦄ := by
+  cases returned : call using Result.cases with
+  | ret value =>
+    rw [returned, WP.spec_ok] at checked
+    exact (WP.spec_ok _).mpr ⟨checked, rfl⟩
+  | vis effect resume => exact ((WP.spec_vis _ _).mp (returned ▸ checked)).elim
+  | div => exact (WP.spec_div.mp (returned ▸ checked)).elim
+
+/-- When the key gate lets a candidate through, preserve the exact
+step and retirement even if submission later returns an error. -/
+def RoutedAt {State Job Row Error : Type} (host : KernelHost State Job Row Error)
+    (view : KernelEffects State Job Row) (frame : State → State → Prop)
+    (route : State → Usize → Row → State → Prop) (before : State) (target : Usize)
+    (job : Job) (enforce : Bool) (after : State) : Prop :=
+  frame before after ∨
+  ∃ stepped retired row,
+    host.step_job before job = .ok (.Ok (.Ready (some row)), stepped) ∧
+    host.retire_kernel stepped = .ok (.Ok (), retired) ∧
+    (!enforce || view.keyed retired target row) = true ∧
+    frame before retired ∧ route retired target row after
+
 /-- Compose the actual stepped, resumed, retired, and routed states,
 including when a callback has already mutated the host before an error. -/
-theorem service_job_with_frame_spec {State Job Row Error : Type} (host : KernelHost State Job Row Error)
+theorem service_job_with_route_spec {State Job Row Error : Type} (host : KernelHost State Job Row Error)
     (view : KernelEffects State Job Row) (law : KernelHostAt host view)
     (frame : State → State → Prop)
     (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
-    (frames : KernelFrames host frame)
+    (route : State → Usize → Row → State → Prop) (frames : KernelFrames host frame route)
     (state : State) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
     rwlog_answers.solve.service_job host state target id job enforce ⦃ (result, after) =>
-      frame state after ∧ OnSuccess result (KernelDispatchAt view state target id job enforce after) ⦄ := by
+      RoutedAt host view frame route state target job enforce after ∧
+        OnSuccess result (KernelDispatchAt view state target id job enforce after) ⦄ := by
   unfold rwlog_answers.solve.service_job
-  step with WP.spec_and (frames.step state job) (law.step state job) as ⟨result, stepped, first, service⟩
+  step with with_return (WP.spec_and (frames.step state job) (law.step state job)) as
+    ⟨result, stepped, first, service, stepCalled⟩
   cases result with
   | Err error =>
     simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, first]
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+    exact Or.inl first
   | Ok progress =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
     cases progress with
@@ -87,22 +114,26 @@ theorem service_job_with_frame_spec {State Job Row Error : Type} (host : KernelH
       have continued := frameTrans first appended
       cases queued with
       | Err error =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, continued]
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        exact Or.inl continued
       | Ok done =>
         simp only [Std.bind_ok, WP.spec_ok, OnSuccess, KernelDispatchAt]
-        exact ⟨continued, stepped, next, service, resumed⟩
+        exact ⟨.inl continued, stepped, next, service, resumed⟩
     | Ready candidate =>
-      step with WP.spec_and (frames.retire stepped) (law.retire stepped) as ⟨retiredResult, retired, removed, paid⟩
+      step with with_return (WP.spec_and (frames.retire stepped) (law.retire stepped)) as
+        ⟨retiredResult, retired, removed, paid, retireCalled⟩
       have finished := frameTrans first removed
       cases retiredResult with
       | Err error =>
-        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, finished]
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess]
+        exact Or.inl finished
       | Ok done =>
+        cases done
         simp only [Std.bind_ok]
         cases candidate with
         | none =>
           rw [WP.spec_ok]
-          exact ⟨finished, stepped, service, paid⟩
+          exact ⟨.inl finished, stepped, service, paid⟩
         | some row =>
           have accepted : (if enforce then host.satisfies_key retired target row else ok true) ⦃ result =>
               result = (!enforce || view.keyed retired target row) ⦄ := by
@@ -115,20 +146,23 @@ theorem service_job_with_frame_spec {State Job Row Error : Type} (host : KernelH
             step with WP.spec_and (frames.reduce retired target row) (law.reduce retired target row) as
               ⟨routed, changed, reduced⟩
             rcases routed with ⟨submitted, after⟩
-            have composed := frameTrans finished changed
+            have acceptedKey := agrees.symm.trans reduces
+            have composed : RoutedAt host view frame route state target job enforce after :=
+              .inr ⟨stepped, retired, row, stepCalled, retireCalled, acceptedKey, finished, changed⟩
             cases submitted with
             | Err error =>
               simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
             | Ok done =>
               simp [OnSuccess, KernelDispatchAt]
-              have acceptedKey : enforce = false ∨ view.keyed retired target row = true := by
-                simpa using agrees.symm.trans reduces
-              exact ⟨composed, stepped, retired, row, service, paid, by simpa [acceptedKey, OnSuccess] using reduced⟩
+              have acceptedRoute : enforce = false ∨ view.keyed retired target row = true := by
+                simpa using acceptedKey
+              exact ⟨composed, stepped, retired, row, service, paid, by simpa [acceptedRoute, OnSuccess] using reduced⟩
           · rename_i restricts
             step with WP.spec_and (frames.restrict retired target row) (law.restrict retired target row) as
               ⟨routed, changed, restricted⟩
             rcases routed with ⟨submitted, after⟩
-            have composed := frameTrans finished changed
+            have composed : RoutedAt host view frame route state target job enforce after :=
+              .inl (frameTrans finished changed)
             cases submitted with
             | Err error =>
               simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok, OnSuccess, composed]
@@ -139,6 +173,19 @@ theorem service_job_with_frame_spec {State Job Row Error : Type} (host : KernelH
                   fun accepted => restricts (agrees.trans accepted)
                 simpa using rejected
               exact ⟨composed, stepped, retired, row, service, paid, by simpa [rejectedKey, OnSuccess] using restricted⟩
+
+theorem service_job_with_frame_spec {State Job Row Error : Type} (host : KernelHost State Job Row Error)
+    (view : KernelEffects State Job Row) (law : KernelHostAt host view)
+    (frame : State → State → Prop)
+    (frameTrans : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : KernelFrames host frame)
+    (state : State) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
+    rwlog_answers.solve.service_job host state target id job enforce ⦃ (result, after) =>
+      frame state after ∧ OnSuccess result (KernelDispatchAt view state target id job enforce after) ⦄ := by
+  apply WP.spec_mono (service_job_with_route_spec host view law frame frameTrans _ frames state target id job enforce)
+  rintro ⟨_, _⟩ ⟨ordinary | ⟨_, _, _, _, _, _, early, late⟩, result⟩
+  · exact ⟨ordinary, result⟩
+  · exact ⟨frameTrans early late, result⟩
 
 /-- The live service retains the job identity while it pauses. A ready
 row goes to restriction or reduction after the completed kernel retires. -/
@@ -158,8 +205,8 @@ namespace RwLogVerified.RuntimeKernel
 
 open Aeneas Aeneas.Std rwlog_agenda
 open rwlog_answers.solve (KernelHost KernelStep)
-open RuntimeConsume (Frame OwnedFields StableFields StorageAt)
-open RuntimeMatchService (KernelEffects KernelHostAt KernelFrames KernelDispatchAt service_job_with_frame_spec)
+open RuntimeConsume (Frame OwnedFields StableFields StorageAt PublishDelta)
+open RuntimeMatchService (KernelEffects KernelHostAt KernelFrames KernelDispatchAt service_job_with_frame_spec service_job_with_route_spec)
 open RuntimeProducer (ServiceView)
 open RuntimeRelay (OnSuccess)
 open queue (Ticketed)
@@ -305,6 +352,74 @@ theorem Readout.kernel_steps (readout : Readout service pending first allocated 
   have stepped := readout.service_spec before target id job enforce
   rw [called, WP.spec_ok] at stepped
   exact stepped.1
+
+private abbrev NoPublications (before after : S) : Prop :=
+  PublishDelta (pending before) (pending after) (fun _ _ => False)
+
+private def DirectPublication (readout : Readout service pending first allocated rows storage)
+    (target : Usize) (row : Row) (destination : Usize) (published : Row) : Prop :=
+  destination = target ∧ published = row ∧ readout.requiresReduction row = false
+
+private theorem Readout.publication_frames (readout : Readout service pending first allocated rows storage) :
+    KernelFrames readout.host (NoPublications (pending := pending))
+      (fun before target row after => PublishDelta (pending before) (pending after)
+        (DirectPublication readout target row)) := by
+  constructor
+  · intro before job
+    exact WP.spec_mono (readout.step before job) (fun _ stable => .stable stable.pending)
+  · intro before target id job enforce
+    exact WP.spec_mono (readout.resume before target id job enforce)
+      (fun _ receipt => storage.resumed_publish_delta receipt.1 (by nofun))
+  · intro before
+    exact WP.spec_mono (readout.retire before) (fun _ stable => .stable stable.pending)
+  · intro before target row
+    apply WP.spec_mono (readout.restrict before target row)
+    rintro ⟨_, after⟩ (⟨rfl, _, _⟩ | ⟨_, _, called⟩)
+    · exact .stable rfl
+    · exact storage.kernel_publish_delta called
+  · intro before target row
+    apply WP.spec_mono (readout.reduce before target row)
+    rintro ⟨_, after⟩ ⟨_, routed⟩
+    by_cases reducing : readout.requiresReduction row = true
+    · simp only [reducing, ite_true] at routed
+      obtain ⟨_, called⟩ := routed
+      exact storage.reduction_publish_delta called
+    · obtain ⟨_, called⟩ := ite_eq_right reducing ▸ routed
+      exact storage.publication_delta called ⟨rfl, rfl, Bool.eq_false_of_not_eq_true reducing⟩
+
+/-- A new kernel publication uses the row returned by this job's native
+step, after the job retires and the row passes the demand's key gate. -/
+def Readout.PublicationOrigin (readout : Readout service pending first allocated rows storage)
+    (before : S) (target : Usize) (job : Job) (enforce : Bool) (destination : Usize) (row : Row) : Prop :=
+  destination = target ∧ readout.requiresReduction row = false ∧
+  ∃ stepped retired,
+    readout.host.step_job before job = .ok (.Ok (.Ready (some row)), stepped) ∧
+    readout.host.retire_kernel stepped = .ok (.Ok (), retired) ∧
+    (!enforce || readout.view.keyed retired target row) = true
+
+theorem Readout.service_publications (readout : Readout service pending first allocated rows storage)
+    (before : S) (target : Usize) (id : U64) (job : Job) (enforce : Bool) :
+    rwlog_answers.solve.service_job readout.host before target id job enforce ⦃ out =>
+      PublishDelta (pending before) (pending out.2) (readout.PublicationOrigin before target job enforce) ⦄ := by
+  apply WP.spec_mono (service_job_with_route_spec readout.host readout.view readout.law
+    (NoPublications (pending := pending)) (by intro _ _ _ a b; exact a.trans b) _ readout.publication_frames before target id job enforce)
+  rintro ⟨_, after⟩ ⟨ordinary | ⟨stepped, retired, row, step, paid, keyed, early, routed⟩, _⟩
+  · exact ordinary.mono (by nofun)
+  · refine (early.mono (by nofun)).trans (routed.mono ?_)
+    rintro destination published ⟨owner, rfl, direct⟩
+    exact ⟨owner, direct, stepped, retired, step, paid, keyed⟩
+
+/-- The native dispatcher propagates the queue written by the kernel,
+including an admission performed before a later error return. -/
+theorem Readout.kernel_publications (readout : Readout service pending first allocated rows storage)
+    {before after : S} {target : Usize} {id : U64} {job : Job} {enforce : Bool}
+    {result : core.result.Result Effect Error}
+    (dispatched : service.dispatched before (.Kernel target id job enforce) result after) :
+    PublishDelta (pending before) (pending after) (readout.PublicationOrigin before target job enforce) := by
+  obtain ⟨_, called, _⟩ := readout.dispatched _ _ _ _ _ _ _ dispatched
+  have publications := readout.service_publications before target id job enforce
+  rw [called, WP.spec_ok] at publications
+  exact publications
 
 /-- A native Pending result has appended exactly the resumed payload
 to the agenda at the frontier read by the callback. -/

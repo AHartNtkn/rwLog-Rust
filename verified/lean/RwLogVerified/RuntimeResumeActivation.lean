@@ -6,7 +6,7 @@ native callback clears the probe inputs only after admission succeeds. -/
 namespace RwLogVerified.RuntimeResumeActivation
 
 open Aeneas Aeneas.Std Result rwlog_agenda
-open RuntimeConsume (Frame OwnedFields StorageAt Work)
+open RuntimeConsume (Frame OwnedFields PublishDelta StorageAt Work)
 open RuntimeProducer (AdmissionAt ServiceView UpdatedAt)
 
 theorem resume_activation_spec {Inputs Job Publish Reduce Key Queue : Type}
@@ -67,20 +67,21 @@ structure Readout (storage : StorageAt service pending) (first allocated : S →
 
 /-- Resume keeps the published prefix and accounts for its exact ticket
 and table charge. On refusal it keeps the local probe inputs. -/
-theorem Readout.resume_steps (readout : Readout storage first allocated rows)
+theorem Readout.resume_with_publications (readout : Readout storage first allocated rows)
     {before after : S} {table instruction : Usize} {result : core.result.Result Unit Error}
     (resumed : service.closure.resume before table instruction result after) :
-    Frame service pending first allocated rows before after ∧
-      readout.inputs after table = (match result with | .Ok _ => readout.independent | .Err _ => readout.inputs before table) := by
+    (Frame service pending first allocated rows before after ∧
+      readout.inputs after table = (match result with | .Ok _ => readout.independent | .Err _ => readout.inputs before table)) ∧
+    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
   obtain ⟨_, rfl, rfl⟩ | ⟨fields, owner, nextOwner, native, previous, installed, returned, called⟩ :=
     readout.called _ _ _ _ _ resumed
-  · exact ⟨⟨.refl, rfl⟩, rfl⟩
+  · exact ⟨⟨⟨.refl, rfl⟩, rfl⟩, .stable rfl⟩
   have receipt := resume_activation_spec storage.fifo storage.entries storage.fifoLaw table instruction
     (readout.inputs before table) readout.independent owner (storage.storage before) (storage.probe before) (allocated before)
   rw [called, WP.spec_ok] at receipt
   obtain ⟨admitted, inputs⟩ := receipt
   rw [← previous, ← installed] at admitted
-  refine ⟨storage.owned (task := .ResumeActivation table instruction) rfl fields (result := native) ?_, ?_⟩
+  refine ⟨⟨storage.owned (task := .ResumeActivation table instruction) rfl fields (result := native) ?_, ?_⟩, ?_⟩
   · cases native with
     | Err error =>
       cases error <;> exact ⟨admitted.2.2.2.1, admitted.1, admitted.2.2.1⟩
@@ -88,5 +89,16 @@ theorem Readout.resume_steps (readout : Readout storage first allocated rows)
       cases done
       exact ⟨by simp [previous], admitted⟩
   · cases native <;> subst result <;> exact inputs
+  · rw [storage.aligned before, storage.aligned after] at admitted
+    cases native with
+    | Err error => cases error <;> exact .stable admitted.1
+    | Ok done => cases done; exact .append admitted.2.1 (by nofun)
+
+theorem Readout.resume_steps (readout : Readout storage first allocated rows)
+    {before after : S} {table instruction : Usize} {result : core.result.Result Unit Error}
+    (resumed : service.closure.resume before table instruction result after) :
+    Frame service pending first allocated rows before after ∧
+      readout.inputs after table = (match result with | .Ok _ => readout.independent | .Err _ => readout.inputs before table) :=
+  (readout.resume_with_publications resumed).1
 
 end RwLogVerified.RuntimeResumeActivation

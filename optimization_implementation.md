@@ -104,8 +104,12 @@ preserved by other operations, and the interpretation of existing operands.
 The public report carries the initial source encoding forward across that
 prefix. For each retained row, it follows the physical dispatch back to
 the old table or to the exact payload of the publication ticket at the
-front of the FIFO. The latter case uses the pending ticket's semantic
-provenance and the interpretation of its captured terms.
+front of the FIFO. Publication tickets may carry forward an existing
+payload or come from a native Unit activation, an answer job, a
+constraint reduction, a forwarded retained row, or a completion copy.
+The advance proof preserves soundness for queued publications through
+suspension and resumption. Its semantic premises for new tickets refer to
+that particular producer receipt and the row it queues.
 
 `RuntimeSnapshot.empty_activation_seals` follows the sole activation
 charge of an independent Empty table to its native seal. Under the

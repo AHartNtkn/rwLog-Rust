@@ -4,7 +4,7 @@ import RwLogVerified.RuntimeConsume
 namespace RwLogVerified.RuntimeComponentDispatch
 
 open Aeneas Aeneas.Std Result rwlog_agenda
-open RuntimeConsume (Frame StableFields StorageAt Work rowWork)
+open RuntimeConsume (Frame PublishDelta StableFields StorageAt Work rowWork)
 open RuntimeProducer (ServiceView)
 open RuntimeRelay (ClosureAgendaAt)
 open queue (Ticketed)
@@ -22,19 +22,13 @@ def stateFields (service : ServiceView S (Work Job Row Reduce Key) Effect Error)
     (rows : S → List Row) (valid : S → Prop) (state : S) :=
   (first state, allocated state, pending state, rowWork service state, rows state, valid state)
 
-private theorem stable_at {before after : S}
+private theorem stable_fields_at {before after : S}
     (same : stateFields service pending first allocated rows valid after =
       stateFields service pending first allocated rows valid before)
-    (ready : valid before) : valid after ∧ Frame service pending first allocated rows before after := by
+    (ready : valid before) : valid after ∧ StableFields service pending first allocated rows before after := by
   simp only [stateFields, Prod.mk.injEq] at same
   obtain ⟨sameFirst, sameEnd, sameQueue, sameCharge, sameRows, sameValid⟩ := same
-  exact ⟨sameValid.symm ▸ ready,
-    ⟨Relation.ReflTransGen.single (.stable sameFirst sameEnd sameQueue (congrFun sameCharge)), sameRows⟩⟩
-
-private theorem frame_trans {a b c : S} (early : Frame service pending first allocated rows a b)
-    (late : Frame service pending first allocated rows b c) :
-    Frame service pending first allocated rows a c :=
-  ⟨early.1.trans late.1, late.2.trans early.2⟩
+  exact ⟨sameValid.symm ▸ ready, sameFirst, sameEnd, sameQueue, congrFun sameCharge, sameRows⟩
 
 /-- Physical fields of the active component walk and its waiting list.
 The only new agenda ticket issued here is the unowned follow-up visit. -/
@@ -78,32 +72,39 @@ structure Readout (service : ServiceView S (Work Job Row Reduce Key) Effect Erro
 
 variable {storage : StorageAt service pending} {closing : completion.TableClosure S Error} {invalid : Error}
 
-private theorem Readout.finish_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
-    (before : S) (ready : valid before) :
-    completion.finish_component_ticket readout.native before ⦃ out =>
-      Frame service pending first allocated rows before out.2 ⦄ := by
+/-- Effects of the component controller's mutating callbacks, projected
+into the relation carried through its native service. -/
+private structure Frames (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (frame : S → S → Prop) : Prop where
+  stable : ∀ before after, StableFields service pending first allocated rows before after → frame before after
+  schedule : ∀ before, valid before → readout.native.schedule_component_visit before ⦃ out => frame before out.2 ⦄
+  check : ∀ before target result after, service.checked before target result after → frame before after
+  sealTable : ∀ before target result after, service.closure.sealTable before target result after → frame before after
+
+private theorem Readout.finish_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+    {frame : S → S → Prop} (frames : Frames readout frame) (before : S) (ready : valid before) :
+    completion.finish_component_ticket readout.native before ⦃ out => frame before out.2 ⦄ := by
   unfold completion.finish_component_ticket
   step with readout.more before ready as ⟨waiting⟩
   cases waiting with
   | false =>
     simp only [Bool.false_eq_true, ite_false]
     step with readout.clear before ready as ⟨after, kept⟩
-    exact kept.frame
+    exact frames.stable _ _ kept
   | true =>
     simp only [ite_true]
-    step with readout.schedule before ready as ⟨result, after, start, kept, counts, _, called⟩
-    have admitted := storage.unowned (task := .Closure) rfl start kept counts called
+    step with frames.schedule before ready as ⟨result, after, admitted⟩
     cases result <;> simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using admitted
 
-private theorem Readout.advance_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+private theorem Readout.advance_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
-    (checks : ClosureAgendaAt service.closure pending first allocated (rowWork service))
-    (closeRows : ∀ before target result after, service.checked before target result after → rows after = rows before)
-    (sealRows : ∀ before target result after, service.closure.sealTable before target result after → rows after = rows before)
+    {frame : S → S → Prop}
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : Frames readout frame)
     (before : S) (probe : completion.ComponentProbe) (ready : valid before) :
     completion.advance_component readout.graph closing readout.requests readout.conversion before probe ⦃ out =>
-      valid out.2 ∧ Frame service pending first allocated rows before out.2 ⦄ := by
+      valid out.2 ∧ frame before out.2 ⦄ := by
   have visit := RuntimeComponent.service_component_with_frame_spec readout.graph readout.marks readout.dependencies
     readout.graphLaw _ readout.stampFrame before probe
   cases ran : completion.service_component readout.graph before probe using Result.cases with
@@ -112,70 +113,66 @@ private theorem Readout.advance_spec (readout : Readout service pending first al
   | ret output =>
     obtain ⟨event, stamped, next⟩ := output
     rw [ran, WP.spec_ok] at visit
-    obtain ⟨visited, markFrame⟩ := stable_at visit.2 ready
+    obtain ⟨visited, markFrame⟩ := stable_fields_at visit.2 ready
     apply WP.spec_mono (RuntimeCompletion.advance_component_spec readout.graph readout.conversion
       closureLaw readout.requestLaw readout.convert readout.convertLaw ran visited)
     rintro ⟨result, after⟩ ⟨healthy, effect⟩
-    refine ⟨healthy, frame_trans markFrame ?_⟩
+    refine ⟨healthy, compose (frames.stable _ _ markFrame) ?_⟩
     cases event with
     | Err error =>
       have same : after = stamped := effect.2
       subst after
-      exact ⟨.refl, rfl⟩
+      exact frames.stable _ _ ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
     | Ok step =>
       cases step with
-      | Pending => exact (readout.retain stamped next after effect.2).frame
-      | Busy root => exact (readout.release stamped root after effect.2).frame
+      | Pending => exact frames.stable _ _ (readout.retain stamped next after effect.2)
+      | Busy root => exact frames.stable _ _ (readout.release stamped root after effect.2)
       | Retry root =>
         obtain ⟨released, freed, checked⟩ := effect
-        exact frame_trans (readout.release stamped root released freed).frame
-          ⟨RuntimeRelay.closure_agenda_steps checks checked, closeRows released root result after checked⟩
+        exact compose (frames.stable _ _ (readout.release stamped root released freed)) (frames.check _ _ _ _ checked)
       | Sealed root =>
         obtain ⟨released, freed, sealed⟩ := effect
-        exact frame_trans (readout.release stamped root released freed).frame
-          ⟨checks.sealTable _ _ _ _ sealed, sealRows released root result after sealed⟩
+        exact compose (frames.stable _ _ (readout.release stamped root released freed)) (frames.sealTable _ _ _ _ sealed)
 
-/-- A closure ticket accounts for its visit, table check or seal, and its
-optional successor. Errors keep the native steps already performed. -/
-theorem Readout.service_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+private theorem Readout.service_frame_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
-    (checks : ClosureAgendaAt service.closure pending first allocated (rowWork service))
-    (closeRows : ∀ before target result after, service.checked before target result after → rows after = rows before)
-    (sealRows : ∀ before target result after, service.closure.sealTable before target result after → rows after = rows before)
+    {frame : S → S → Prop}
+    (compose : ∀ ⦃before between after⦄, frame before between → frame between after → frame before after)
+    (frames : Frames readout frame)
     (before : S) (ready : valid before) :
     completion.service_component_ticket readout.graph closing readout.requests readout.native readout.conversion
-      before invalid ⦃ out => Frame service pending first allocated rows before out.2 ⦄ := by
+      before invalid ⦃ out => frame before out.2 ⦄ := by
   have advance (state : S) (probe : completion.ComponentProbe) (healthy : valid state)
-      (prior : Frame service pending first allocated rows before state) :
+      (prior : frame before state) :
       completion.visit_component_ticket readout.graph closing readout.requests readout.native readout.conversion
-        state probe ⦃ out => Frame service pending first allocated rows before out.2 ⦄ := by
+        state probe ⦃ out => frame before out.2 ⦄ := by
     unfold completion.visit_component_ticket
-    step with readout.advance_spec closureLaw checks closeRows sealRows state probe healthy as
-      ⟨result, after, healthyAfter, advanced, kept⟩
-    have preceding := frame_trans prior ⟨advanced, kept⟩
+    step with readout.advance_frame_spec closureLaw compose frames state probe healthy as
+      ⟨result, after, healthyAfter, advanced⟩
+    have preceding := compose prior advanced
     cases result with
     | Err error =>
       simpa [core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok] using preceding
     | Ok _ =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, Std.bind_ok]
-      exact WP.spec_mono (readout.finish_spec after healthyAfter) fun _ finished => frame_trans preceding finished
+      exact WP.spec_mono (readout.finish_frame_spec frames after healthyAfter) fun _ finished => compose preceding finished
   have release (state : S) (root : Usize) (healthy : valid state)
-      (prior : Frame service pending first allocated rows before state) :
+      (prior : frame before state) :
       (do
         let after ← readout.requests.release_component state root
         completion.finish_component_ticket readout.native after) ⦃
-        out => Frame service pending first allocated rows before out.2 ⦄ := by
+        out => frame before out.2 ⦄ := by
     step with readout.requestLaw.release state root healthy as ⟨released, validReleased, freed⟩
-    exact WP.spec_mono (readout.finish_spec released validReleased) fun _ finished =>
-      frame_trans (frame_trans prior (readout.release state root released freed).frame) finished
+    exact WP.spec_mono (readout.finish_frame_spec frames released validReleased) fun _ finished =>
+      compose (compose prior (frames.stable _ _ (readout.release state root released freed))) finished
   unfold completion.service_component_ticket
   step with readout.takeActive before ready as ⟨active, afterActive, activeValid, tookActive⟩
   cases active with
-  | some probe => exact advance afterActive probe activeValid tookActive.frame
+  | some probe => exact advance afterActive probe activeValid (frames.stable _ _ tookActive)
   | none =>
     step with readout.takeWaiting afterActive activeValid as ⟨waiting, afterWaiting, waitingValid, tookWaiting⟩
-    have removed := frame_trans tookActive.frame tookWaiting.frame
+    have removed := compose (frames.stable _ _ tookActive) (frames.stable _ _ tookWaiting)
     cases waiting with
     | none =>
       simpa [core.option.Option.ok_or, core.result.Result.Insts.CoreOpsTry.branch, core.convert.FromSame.from,
@@ -200,8 +197,8 @@ theorem Readout.service_spec (readout : Readout service pending first allocated 
             step with RuntimeComponent.begin_component_with_frame_spec readout.graph readout.marks
               readout.dependencies readout.graphLaw _ readout.stampFrame afterWaiting root stamp as
               ⟨began, started, same, _⟩
-            obtain ⟨startedValid, marked⟩ := stable_at same waitingValid
-            have preceding := frame_trans removed marked
+            obtain ⟨startedValid, marked⟩ := stable_fields_at same waitingValid
+            have preceding := compose removed (frames.stable _ _ marked)
             cases began with
             | Ok probe =>
               simpa only [Std.bind_ok] using advance started probe startedValid preceding
@@ -213,6 +210,31 @@ theorem Readout.service_spec (readout : Readout service pending first allocated 
                 step with readout.convertLaw error
               exact WP.spec_bind mapped fun _ _ => (WP.spec_ok _).mpr preceding
 
+/-- A closure ticket accounts for its visit, table check or seal, and its
+optional successor. Errors keep the native steps already performed. -/
+theorem Readout.service_spec (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
+    (checks : ClosureAgendaAt service.closure pending first allocated (rowWork service))
+    (closeRows : ∀ before target result after, service.checked before target result after → rows after = rows before)
+    (sealRows : ∀ before target result after, service.closure.sealTable before target result after → rows after = rows before)
+    (before : S) (ready : valid before) :
+    completion.service_component_ticket readout.graph closing readout.requests readout.native readout.conversion
+      before invalid ⦃ out => Frame service pending first allocated rows before out.2 ⦄ :=
+  readout.service_frame_spec closureLaw (frame := Frame service pending first allocated rows)
+    (by
+      intro _ _ _ early late
+      exact ⟨early.1.trans late.1, late.2.trans early.2⟩)
+    ⟨fun _ _ stable => stable.frame,
+      fun before ready => by
+        apply WP.spec_mono (readout.schedule before ready)
+        rintro ⟨_, after⟩ ⟨front, retained, counts, _, admitted⟩
+        exact storage.unowned (task := .Closure) rfl front retained counts admitted,
+      fun before target result after checked =>
+        ⟨RuntimeRelay.closure_agenda_steps checks checked, closeRows before target result after checked⟩,
+      fun before target result after sealed =>
+        ⟨checks.sealTable _ _ _ _ sealed, sealRows before target result after sealed⟩⟩
+    before ready
+
 theorem Readout.closure_steps (readout : Readout service pending first allocated rows storage closing invalid valid)
     (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
     (checks : ClosureAgendaAt service.closure pending first allocated (rowWork service))
@@ -223,6 +245,32 @@ theorem Readout.closure_steps (readout : Readout service pending first allocated
     Frame service pending first allocated rows before after := by
   obtain ⟨_, called⟩ := readout.dispatched before result after dispatched
   have native := readout.service_spec closureLaw checks closeRows sealRows before ready
+  rw [called, WP.spec_ok] at native
+  exact native
+
+/-- Stamping, releasing or retaining the component, and scheduling its
+next visit add no publications. The actual retry or seal keeps its
+separate callback frame on success and error. -/
+theorem Readout.closure_no_publications (readout : Readout service pending first allocated rows storage closing invalid valid)
+    (closureLaw : RuntimeCompletion.ClosureLaws closing service.closure valid)
+    (checkedDelta : ∀ before target result after, service.checked before target result after →
+      PublishDelta (pending before) (pending after) (fun _ _ => False))
+    (sealDelta : ∀ before target result after, service.closure.sealTable before target result after →
+      PublishDelta (pending before) (pending after) (fun _ _ => False))
+    {before after : S} {result : core.result.Result Effect Error}
+    (ready : valid before) (dispatched : service.dispatched before .Closure result after) :
+    PublishDelta (pending before) (pending after) (fun _ _ => False) := by
+  obtain ⟨_, called⟩ := readout.dispatched before result after dispatched
+  let frame := fun before after => PublishDelta (pending before) (pending after) (fun _ _ => False)
+  have native := readout.service_frame_spec closureLaw (frame := frame) (by
+      intro _ _ _ early late
+      exact early.trans late)
+    ⟨fun _ _ stable => .stable stable.pending,
+      fun before ready => by
+        apply WP.spec_mono (readout.schedule before ready)
+        rintro ⟨_, after⟩ ⟨_, _, _, _, admitted⟩
+        exact storage.admit_publish_delta admitted (by nofun),
+      checkedDelta, sealDelta⟩ before ready
   rw [called, WP.spec_ok] at native
   exact native
 
