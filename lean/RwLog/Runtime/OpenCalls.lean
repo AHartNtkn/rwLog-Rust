@@ -285,20 +285,28 @@ theorem reference_final_refutes (P : Program) (q : Rel) (depth : Nat) (M : Inter
   rw [EpochTrace.roundFinal_eq] at final
   exact mark rfl (EpochNormalize.roundFinal_iff.mp final p member)
 
-/-- The retained part of a final cut denotes the original query in every sort interpretation. -/
-theorem reference_final_exact (P : Program) (q : Rel) (depth : Nat) (M : Interp) (l r : Nat) (σ : Assignment)
-    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true) :
+/-- Refuting the open part of a finite unfolding certifies the retained part of the original demand. -/
+theorem unfolded_exact_of_empty (P : Program) (q : Rel) (depth : Nat) (M : Interp) (l r : Nat)
+    (key : DemandSemantics.Bindings)
+    (refuted : ∀ σ, DemandSemantics.Holds key σ → ¬ Possible M (compileWith l r (EpochNormalize.unfoldN P depth q)) σ)
+    (σ : Assignment) (requested : DemandSemantics.Holds key σ) :
     (compileWith l r (EpochNormalize.unfoldN P depth q)).holds M ⊥ σ ↔
       (compileWith l r q).holds M (P.meaningAt M) σ := by
   have unrolled : P.semAt M (EpochNormalize.unfoldN P depth q) = P.semAt M q := by
     rw [P.semAt_eq, P.semAt_eq, EpochNormalize.sem_unfoldN]
-  have same := exact_of_empty (P.meaningAt M) (compileWith l r (EpochNormalize.unfoldN P depth q)) []
-    (fun values _ => reference_final_refutes P q depth M l r values final) σ
-  have ignored : DemandSemantics.Holds [] σ := by simp [DemandSemantics.Holds]
+  have same := exact_of_empty (P.meaningAt M) (compileWith l r (EpochNormalize.unfoldN P depth q)) key refuted σ requested
   calc
-    _ ↔ (compileWith l r (EpochNormalize.unfoldN P depth q)).holds M (P.meaningAt M) σ := (same ignored).symm
+    _ ↔ (compileWith l r (EpochNormalize.unfoldN P depth q)).holds M (P.meaningAt M) σ := same.symm
     _ ↔ (σ l, σ r) ∈ P.semAt M (EpochNormalize.unfoldN P depth q) := compileWith_holds ..
     _ ↔ (σ l, σ r) ∈ P.semAt M q := by rw [unrolled]
     _ ↔ _ := (compileWith_holds M (P.meaningAt M) q l r σ).symm
+
+/-- The retained part of a final cut denotes the original query in every sort interpretation. -/
+theorem reference_final_exact (P : Program) (q : Rel) (depth : Nat) (M : Interp) (l r : Nat) (σ : Assignment)
+    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true) :
+    (compileWith l r (EpochNormalize.unfoldN P depth q)).holds M ⊥ σ ↔
+      (compileWith l r q).holds M (P.meaningAt M) σ :=
+  unfolded_exact_of_empty P q depth M l r []
+    (fun values _ => reference_final_refutes P q depth M l r values final) σ (by simp [DemandSemantics.Holds])
 
 end RwLog.Runtime.OpenCalls

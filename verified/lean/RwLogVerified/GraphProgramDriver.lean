@@ -183,6 +183,11 @@ def decodePlan (nodes : Vec Instruction) (root : Usize) (roots : Roots) (term : 
   body := fun decl => ((decodeRoots roots).lookup decl).getD 0
   sorts := sorts
 
+theorem decodePlan_read (nodes : Vec Instruction) (root : Usize) (roots : Roots) (term : Usize → Pat)
+    (sorts : Sorts) (pc : Nat) :
+    (decodePlan nodes root roots term sorts).nodes[pc]? = (nodes.val[pc]?).map (decodeInstruction term) := by
+  simp [decodePlan, List.getElem?_map]
+
 private theorem decodes_tape (nodes : Vec Instruction) (root : Usize) (roots : Roots) (term : Usize → Pat)
     (sorts : Sorts) : DecodesTape (decodePlan nodes root roots term sorts) term nodes.val := by
   intro pc instruction read

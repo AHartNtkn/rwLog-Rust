@@ -1,4 +1,5 @@
 import RwLogVerified.GraphOpenCalls
+import RwLogVerified.GraphProgramDriver
 
 /-! Scoped finite unfold layers retain both their ordinary relation and the
 branches that can use a call left open at the edge of the layer. -/
@@ -11,7 +12,7 @@ open GraphLowering (CallTargetsAt)
 open Aeneas Aeneas.Std Result rwlog_graph
 
 structure SameCut (M : Interp) (first second : Graph) : Prop where
-  ordinary : ∀ env σ, first.holds M env σ ↔ second.holds M env σ
+  ordinary : ∀ (calls : PRel) σ, first.holds M (fun _ => calls) σ ↔ second.holds M (fun _ => calls) σ
   marked : ∀ σ, Possible M first σ ↔ Possible M second σ
 
 namespace SameCut
@@ -30,7 +31,10 @@ theorem choice {M : Interp} {a b c d : Graph} (L : SameCut M a c) (R : SameCut M
 theorem both {M : Interp} {a b c d : Graph} (L : SameCut M a c) (R : SameCut M b d) :
     SameCut M (.both a b) (.both c d) :=
   ⟨fun env σ => by simp only [Graph.holds, L.ordinary env σ, R.ordinary env σ],
-    fun σ => by simp only [possible_both, L.marked σ, R.marked σ, L.ordinary ⊤ σ, R.ordinary ⊤ σ]⟩
+    fun σ => by
+      have left : a.holds M ⊤ σ ↔ c.holds M ⊤ σ := L.ordinary ⊤ σ
+      have right : b.holds M ⊤ σ ↔ d.holds M ⊤ σ := R.ordinary ⊤ σ
+      simp only [possible_both, L.marked σ, R.marked σ, left, right]⟩
 
 theorem hide {M : Interp} {a b : Graph} (count : Nat) (body : SameCut M a b) :
     SameCut M (.hide count a) (.hide count b) :=
@@ -40,6 +44,10 @@ theorem hide {M : Interp} {a b : Graph} (count : Nat) (body : SameCut M a b) :
 theorem call_scope {M : Interp} {a b : Graph} (left right : Nat) (body : SameCut M a b) :
     SameCut M (callScope left right a) (callScope left right b) :=
   .hide 2 (.both (.refl _ _) body)
+
+theorem open_call (M : Interp) (left right : Nat) (first second : Name) :
+    SameCut M (.call first left right) (.call second left right) :=
+  ⟨fun _ _ => Iff.rfl, fun _ => ⟨fun _ => .call, fun _ => .call⟩⟩
 
 end SameCut
 
@@ -576,6 +584,224 @@ theorem CutAt.of_layout (state : open_calls.CompletionLayers) (original nodes : 
       refine ⟨boundary, older target.val, partition, left.val, right.val, portRead, recorded, decodes, ?_,
         previous target.val partition recorded⟩
       exact layout.call index.val target left right read (by simp [earlier])
+
+private def ReadsTape (plan : DecodedPlan) (term : Usize → Pat) (nodes : List Instruction) : Prop :=
+  ∀ (pc : Nat), plan.nodes[pc]? = (nodes[pc]?).map (GraphLowering.decodeInstruction term)
+
+private theorem native_cell {plan : DecodedPlan} {term : Usize → Pat} {nodes : List Instruction}
+    (reads : ReadsTape plan term nodes) {pc : Nat} {code : DecodedInstruction}
+    (read : plan.nodes[pc]? = some code) : ∃ raw, nodes[pc]? = some raw ∧ GraphLowering.decodeInstruction term raw = code := by
+  rw [reads pc] at read
+  exact Option.map_eq_some_iff.mp read
+
+private theorem call_free_label {plan : DecodedPlan} {term : Usize → Pat} {nodes : List Instruction} {raw : Nat → Graph}
+    (reads : ReadsTape plan term nodes) (source : SourceTape term raw nodes) {pc : Nat} {g : Graph}
+    (compiled : plan.Encoded pc g) (free : CallFree g) : pc < nodes.length ∧ raw pc = g := by
+  induction compiled with
+  | empty read =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    exact terminal_same (terminal_of .empty (source _ _ stored)) .empty
+  | unit read =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    exact terminal_same (terminal_of .unit (source _ _ stored)) .unit
+  | equation read =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    exact terminal_same (terminal_of (.equation _ _) (source _ _ stored)) (.equation _ _)
+  | domain read =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    exact terminal_same (terminal_of (.domain _) (source _ _ stored)) (.domain _)
+  | call => exact False.elim free
+  | choice read _ _ left right =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    have shape := source _ _ stored
+    cases shape with
+    | terminal leaf => cases leaf
+    | choice _ _ label => exact label.trans (congrArg₂ Graph.choice (left free.1).2 (right free.2).2)
+  | both read _ _ left right =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    have shape := source _ _ stored
+    cases shape with
+    | terminal leaf => cases leaf
+    | both _ _ label => exact label.trans (congrArg₂ Graph.both (left free.1).2 (right free.2).2)
+  | hide read _ body =>
+    obtain ⟨code, stored, same⟩ := native_cell reads read
+    refine ⟨(List.getElem?_eq_some_iff.mp stored).1, ?_⟩
+    cases code <;> cases same
+    have shape := source _ _ stored
+    cases shape with
+    | terminal leaf => cases leaf
+    | hide _ label => exact label.trans (congrArg (Graph.hide _) (body free).2)
+
+private theorem span_call_free (left right : Nat) (span : Span) : CallFree (compileWith left right (.span span)) := by
+  rw [compileWith_span_eq]
+  simp only [CallFree, true_and]
+  generalize slots : (span.l.vars ++ span.r.vars ++ span.c.flatMap Term.vars).eraseDups = locals
+  induction span.c with
+  | nil => trivial
+  | cons c cs ih => exact ⟨trivial, ih⟩
+
+private theorem call_free_layer {plan : DecodedPlan} {term : Usize → Pat} {nodes : List Instruction}
+    {raw older layer : Nat → Graph} {initial : Bool} {pc : Nat} {g : Graph}
+    (reads : ReadsTape plan term nodes) (source : SourceTape term raw nodes)
+    (layout : LayerLayout term nodes older layer initial) (encoded : plan.Encoded pc g) (free : CallFree g)
+    (M : Interp) : SameCut M (layer pc) g := by
+  obtain ⟨inside, label⟩ := call_free_label reads source encoded free
+  have sourceFree : CallFree (raw pc) := label.symm ▸ free
+  rw [layout.keeps_call_free source pc inside sourceFree, label]
+  exact .refl _ _
+
+/-- The labels of the indexed source compiler's tape give the pinned uniform
+unfolding for both finite variants and for its remaining call-dependent branches. -/
+private theorem source_layer_at (plan : DecodedPlan) (term : Usize → Pat) (nodes : List Instruction)
+    (order : GraphLowering.Postorder nodes) (raw : Nat → Graph) (reads : ReadsTape plan term nodes)
+    (source : SourceTape term raw nodes) (P : Program)
+    (bodies : ∀ decl, plan.Encoded (plan.body decl) (compileGraph (P.body decl)))
+    (M : Interp) (depth : Nat)
+    (preceding : ∀ earlier, depth = earlier + 1 → ∀ q left right pc, plan.Encoded pc (compileWith left right q) →
+      SameCut M (describedLayers nodes order term raw earlier pc) (compileWith left right (unfoldN P earlier q)))
+    (q : Rel) (left right pc : Nat) (encoded : plan.Encoded pc (compileWith left right q)) :
+    SameCut M (describedLayers nodes order term raw depth pc) (compileWith left right (unfoldN P depth q)) := by
+  have layout := described_layers_layout nodes order term raw source depth
+  induction q generalizing left right pc with
+  | zero =>
+    rw [unfoldN_zero]
+    exact call_free_layer reads source layout encoded trivial M
+  | span s =>
+    rw [unfoldN_span]
+    exact call_free_layer reads source layout encoded (span_call_free left right s) M
+  | conv q ih =>
+    rw [unfoldN_conv]
+    exact ih right left pc encoded
+  | or lhs rhs lhsInd rhsInd =>
+    cases encoded with
+    | choice atChoice lhsAt rhsAt =>
+      obtain ⟨code, stored, same⟩ := native_cell reads atChoice
+      cases code <;> cases same
+      have atLayer := layout.structural pc _ stored (by cases depth <;> rfl)
+      cases atLayer with
+      | terminal impossible => cases impossible
+      | choice _ _ label =>
+        rw [label, unfoldN_or]
+        exact (lhsInd left right _ lhsAt).choice (rhsInd left right _ rhsAt)
+  | and lhs rhs lhsInd rhsInd =>
+    cases encoded with
+    | both atBoth lhsAt rhsAt =>
+      obtain ⟨code, stored, same⟩ := native_cell reads atBoth
+      cases code <;> cases same
+      have atLayer := layout.structural pc _ stored (by cases depth <;> rfl)
+      cases atLayer with
+      | terminal impossible => cases impossible
+      | both _ _ label =>
+        rw [label, unfoldN_and]
+        exact (lhsInd left right _ lhsAt).both (rhsInd left right _ rhsAt)
+  | seq lhs rhs lhsInd rhsInd =>
+    cases encoded with
+    | hide atHide inside =>
+      obtain ⟨code, hid, same⟩ := native_cell reads atHide
+      cases code
+      case' Hide count node =>
+        obtain ⟨countEq, nodeEq⟩ := DecodedInstruction.hide.inj same
+        have atLayer := layout.structural pc _ hid (by cases depth <;> rfl)
+        cases atLayer with
+        | terminal impossible => cases impossible
+        | hide _ header =>
+          rw [header, countEq, nodeEq, unfoldN_seq]
+          apply SameCut.hide
+          cases inside with
+          | both atBoth lhsAt rhsAt =>
+            obtain ⟨code, stored, same⟩ := native_cell reads atBoth
+            cases code <;> cases same
+            have atLayer := layout.structural _ _ stored (by cases depth <;> rfl)
+            cases atLayer with
+            | terminal impossible => cases impossible
+            | both _ _ label =>
+              rw [label]
+              exact (lhsInd (left + 1) 0 _ lhsAt).both (rhsInd 0 (right + 1) _ rhsAt)
+      all_goals cases same
+  | call decl =>
+    cases encoded with
+    | call atCall =>
+      obtain ⟨code, stored, same⟩ := native_cell reads atCall
+      cases code
+      case' Call target lhs rhs =>
+        obtain ⟨atTarget, atLeft, atRight⟩ := DecodedInstruction.call.inj same
+        cases depth with
+        | zero =>
+          have atLayer := layout.structural pc _ stored rfl
+          cases atLayer with
+          | terminal impossible => cases impossible
+          | call label =>
+            rw [label, atLeft, atRight]
+            exact SameCut.open_call M _ _ _ _
+        | succ depth =>
+          have atLayer := layout.call pc target lhs rhs stored (by simp)
+          rw [atLayer, atTarget, atLeft, atRight, unfoldN_call]
+          have previous := preceding depth rfl (P.body decl) 0 1 (plan.body decl) (bodies decl)
+          exact (previous.call_scope left right).trans (scoped_call_compile M _ left right)
+      all_goals cases same
+
+private theorem source_layer_matches (plan : DecodedPlan) (term : Usize → Pat) (nodes : List Instruction)
+    (order : GraphLowering.Postorder nodes) (raw : Nat → Graph) (reads : ReadsTape plan term nodes)
+    (source : SourceTape term raw nodes) (P : Program)
+    (bodies : ∀ decl, plan.Encoded (plan.body decl) (compileGraph (P.body decl))) (M : Interp) (depth : Nat) :
+    ∀ q left right pc, plan.Encoded pc (compileWith left right q) →
+      SameCut M (describedLayers nodes order term raw depth pc) (compileWith left right (unfoldN P depth q)) := by
+  induction depth with
+  | zero =>
+    exact source_layer_at plan term nodes order raw reads source P bodies M 0 (fun _ impossible => by omega)
+  | succ depth ih =>
+    exact source_layer_at plan term nodes order raw reads source P bodies M (depth + 1)
+      (fun earlier last => by
+        have same : earlier = depth := by omega
+        subst earlier
+        exact ih)
+
+/-- Read the mathematical label of the compiler's actual query address. -/
+theorem compiled_layer_matches (nodes : alloc.vec.Vec Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan nodes root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder nodes.val) (source : SourceTape term raw nodes.val) (M : Interp) (depth : Nat) :
+    SameCut M (describedLayers nodes.val order term raw depth root.val) (compileGraph (unfoldN P depth q)) :=
+  source_layer_matches _ term nodes.val order raw (GraphProgramDriver.decodePlan_read nodes root roots term P.sorts)
+    source P compiled.bodies M depth q 0 1 root.val compiled.root
+
+theorem compiled_layer_final (nodes : alloc.vec.Vec Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan nodes root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder nodes.val) (source : SourceTape term raw nodes.val) (M : Interp) (depth : Nat)
+    (final : Epoch1.Reference.roundFinal (Epoch1.ofProgram P) (Epoch1.ofRel q) depth = true) (σ : Assignment) :
+    (¬ Possible M (describedLayers nodes.val order term raw depth root.val) σ) ∧
+      ((describedLayers nodes.val order term raw depth root.val).holds M ⊥ σ ↔
+        (compileGraph q).holds M (P.meaningAt M) σ) := by
+  have aligned := compiled_layer_matches nodes root roots term raw P q compiled order source M depth
+  exact ⟨fun marked => OpenCalls.reference_final_refutes P q depth M 0 1 σ final ((aligned.marked σ).mp marked),
+    (aligned.ordinary ⊥ σ).trans (OpenCalls.reference_final_exact P q depth M 0 1 σ final)⟩
+
+/-- Any empty upper certificate selects an exact retained layer for the compiled root. -/
+theorem compiled_layer_refutation (nodes : alloc.vec.Vec Instruction) (root : Usize)
+    (roots : GraphSpanDriver.Roots) (term : Usize → Pat) (raw : Nat → Graph) (P : Program) (q : Rel)
+    (compiled : (GraphProgramDriver.decodePlan nodes root roots term P.sorts).SourceAt P q)
+    (order : GraphLowering.Postorder nodes.val) (source : SourceTape term raw nodes.val) (M : Interp) (depth : Nat)
+    (key : DemandSemantics.Bindings) (empty : ∀ σ, DemandSemantics.Holds key σ →
+      ¬ Possible M (describedLayers nodes.val order term raw depth root.val) σ)
+    (σ : Assignment) (requested : DemandSemantics.Holds key σ) :
+    (describedLayers nodes.val order term raw depth root.val).holds M ⊥ σ ↔
+      (compileGraph q).holds M (P.meaningAt M) σ := by
+  have aligned := compiled_layer_matches nodes root roots term raw P q compiled order source M depth
+  exact (aligned.ordinary ⊥ σ).trans (OpenCalls.unfolded_exact_of_empty P q depth M 0 1 key
+    (fun values holds used => empty values holds ((aligned.marked values).mpr used)) σ requested)
 
 def RecordedLayer (term : Usize → Pat) (M : Interp) (graphs : Nat → Graph) (nodes : List Instruction)
     (index root : Usize) (count : Nat) (before after : open_calls.CompletionLayers)
