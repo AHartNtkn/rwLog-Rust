@@ -464,7 +464,7 @@ theorem unit_complete_at_seal {State Work Reader Error Space : Type}
 
 end Independent
 
-section Forward
+section Relay
 
 open rwlog_agenda
 open RuntimeComponent (ComponentSeal TableSnapshot InputRegistration InputCurrent registered)
@@ -475,33 +475,29 @@ open RwLog.Runtime.DeliveryInvariant (GlobalJob)
 private def consumeOffer (input : InputRegistration) : GlobalJob :=
   some (input.source.val, .consume input.reader.val)
 
-private def relayState {State : Type} (read : RuntimeRelay.ReadView State NativeAnswer)
-    (running : State) (source : Usize) (updated : alloc.vec.Vec (Reader delivery.Consumer))
+def beforeRelay {State : Type} (input : InputRegistration)
+    (read : RuntimeRelay.ReadView State NativeAnswer) (state running : Nat → State) (tick : Nat)
     (delivered : delivery.Delivered delivery.Consumer NativeAnswer) : State :=
-  read.recordDebt (read.install running source updated) delivered.consumed.debt
+  read.recordDebt
+    (read.install (running tick) input.source (read.readers (state (tick + 1)) input.source))
+    delivered.consumed.debt
 
-/-- The trace starts with the freshly registered Forward reader. The
-dispatch receipt refers to the post-pop native read, and its contiguous
-history records the reader and retained row frames across that dispatch. -/
-structure ForwardHistory {State Work : Type} (input : InputRegistration) (target : Usize)
+/-- Each step records the native read and its relay against the same
+post-pop state and next snapshot. -/
+structure RelayHistory {State Work : Type} (input : InputRegistration) (route : delivery.Consumer)
     (read : RuntimeRelay.ReadView State NativeAnswer) (relay : RuntimeRelay.Effects State NativeAnswer)
-    (state running : Nat → State) (agenda : Nat → List (queue.Ticketed Work))
-    (offered : Nat → Option Work) (project : Work → GlobalJob)
-    (ticket : NativeAnswer → Usize → rwlog_agenda.publication.PublishPhase → Work) (start final : Nat) : Prop where
+    (state running : Nat → State) (offered : Nat → Option Work) (project : Work → GlobalJob)
+    (start final : Nat) : Prop where
   registered : ∃ armed, (read.readers (state start) input.source).val[input.reader.val]? =
-    some ⟨.Forward target, 0#usize, armed⟩
+    some ⟨route, 0#usize, armed⟩
   dispatch : ∀ tick, start ≤ tick → tick < final → (offered tick).map project = some (consumeOffer input) →
-    ∃ delivered updated arrival,
+    ∃ delivered arrival,
       read.readers (running tick) input.source = read.readers (state tick) input.source ∧
       read.rows (running tick) input.source = read.rows (state tick) input.source ∧
       PayloadAt (read.readers (running tick) input.source) (read.rows (running tick) input.source)
-        input.reader (read.debt (running tick)) (.Ok delivered, updated) ∧
-      updated = read.readers (state (tick + 1)) input.source ∧
-      let beforeRelay := relayState read (running tick) input.source updated delivered
-      RuntimeRelay.RelayedAt relay beforeRelay input.source input.reader delivered arrival (state (tick + 1)) ∧
-      relay.closed beforeRelay target = false ∧
-      (∀ submitted, relay.forward beforeRelay target delivered.row submitted →
-        ticket delivered.row 0#usize .Width ∈ (agenda (tick + 1)).map (·.work))
+        input.reader (read.debt (running tick)) (.Ok delivered, read.readers (state (tick + 1)) input.source) ∧
+      RuntimeRelay.RelayedAt relay (beforeRelay input read state running tick delivered)
+        input.source input.reader delivered arrival (state (tick + 1))
   frame : ∀ tick, start ≤ tick → tick < final → (offered tick).map project ≠ some (consumeOffer input) →
     ∀ old, (read.readers (state tick) input.source).val[input.reader.val]? = some old →
       ∃ next, (read.readers (state (tick + 1)) input.source).val[input.reader.val]? = some next ∧
@@ -509,75 +505,43 @@ structure ForwardHistory {State Work : Type} (input : InputRegistration) (target
   retains : ∀ tick, start ≤ tick → tick ≤ final →
     (read.rows (state tick) input.source).val <+: (read.rows (state final) input.source).val
 
-private theorem payload_identity {readers : alloc.vec.Vec (Reader delivery.Consumer)}
-    {rows : Slice NativeAnswer} {reader firstDebt secondDebt : Usize}
-    {first second : delivery.Delivered delivery.Consumer NativeAnswer}
-    {after : alloc.vec.Vec (Reader delivery.Consumer)}
-    (firstRead : PayloadAt readers rows reader firstDebt (.Ok first, after))
-    (secondRead : PayloadAt readers rows reader secondDebt (.Ok second, after)) :
-    first.row = second.row ∧ first.route = second.route := by
-  obtain ⟨_, a, aAt, _, _, aIndex, _, _, _⟩ := firstRead.1
-  obtain ⟨_, b, bAt, _, _, bIndex, _, _, _⟩ := secondRead.1
-  obtain rfl := Option.some.inj (aAt.symm.trans bAt)
-  have sameIndex := aIndex.trans bIndex.symm
-  have aRow := firstRead.2.1
-  rw [sameIndex] at aRow
-  exact ⟨Option.some.inj (aRow.symm.trans secondRead.2.1),
-    Option.some.inj (firstRead.2.2.1.symm.trans secondRead.2.2.1)⟩
-
-/-- The component's actual cursor covers every retained row of this input.
-The historical handoff and the target's zero owned work give that entire
-row's denotation in the target snapshot. -/
-theorem ForwardHistory.retained_rows_at_idle {State Work : Type}
-    {input : InputRegistration} {target : Usize}
+/-- Each retained row below the checked cursor has its historical native
+relay with the route installed at registration. -/
+theorem RelayHistory.retained_row_relayed {State Work : Type}
+    {input : InputRegistration} {route : delivery.Consumer}
     {read : RuntimeRelay.ReadView State NativeAnswer} {relay : RuntimeRelay.Effects State NativeAnswer}
-    {state running : Nat → State} {agenda : Nat → List (queue.Ticketed Work)}
-    {offered : Nat → Option Work} {project : Work → GlobalJob}
-    {ticket : NativeAnswer → Usize → rwlog_agenda.publication.PublishPhase → Work} {start final : Nat}
-    (history : ForwardHistory input target read relay state running agenda offered project ticket start final)
-    (within : start ≤ final)
-    {tables : TableSnapshot} (current : InputCurrent tables input)
+    {state running : Nat → State} {offered : Nat → Option Work} {project : Work → GlobalJob} {start final : Nat}
+    (history : RelayHistory input route read relay state running offered project start final)
+    (within : start ≤ final) {tables : TableSnapshot} (current : InputCurrent tables input)
     (cursor : ∃ reader, (read.readers (state final) input.source).val[input.reader.val]? = some reader ∧
       reader.next = tables.cursor input)
     (rowCount : (read.rows (state final) input.source).val.length = (tables.rows input.source).val)
-    (decode : NativeAnswer → Set Assignment) (observed : Nat → Set Assignment)
-    (fifo : FifoBefore (fun tick => (agenda tick).map (·.work)) offered final)
-    (publication : ∀ tick row path phase, tick < final → offered tick = some (ticket row path phase) →
-      PublicationServiceAt ⟨row.width, row.columns.val, row.constraints.val⟩
-        (ticket row) (fun tick => (agenda tick).map (·.work)) (decode row) observed tick path phase)
-    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
-    (owner : Work → Option Usize) (owns : ∀ row path phase, owner (ticket row path phase) = some target)
-    (idle : RuntimeProducer.Owed owner target (agenda final) none = 0)
     {row : NativeAnswer} (retained : row ∈ (read.rows (state final) input.source).val) :
-    decode row ⊆ observed final := by
+    ∃ tick delivered arrival, start ≤ tick ∧ tick < final ∧
+      (offered tick).map project = some (consumeOffer input) ∧ delivered.route = route ∧ delivered.row = row ∧
+      RuntimeRelay.RelayedAt relay (beforeRelay input read state running tick delivered)
+        input.source input.reader delivered arrival (state (tick + 1)) := by
   obtain ⟨armed, registered⟩ := history.registered
   obtain ⟨reader, readerAt, cursorAt⟩ := cursor
   obtain ⟨index, rowAt⟩ := List.getElem?_of_mem retained
   have passed : index < reader.next.val := by
     rw [cursorAt, current.1, ← rowCount]
     exact (List.getElem?_eq_some_iff.mp rowAt).1
-  obtain ⟨event, delivered, debt, since, before, offer, route, _, payload, consumed⟩ :=
+  obtain ⟨tick, delivered, _, since, before, offer, exactRoute, _, exactRow, _, arrival, relayed⟩ :=
     RuntimeDeliveryInvariant.payload_consumed_before_cursor
       (source := input.source.val) (index := input.reader)
       (readers := fun tick => read.readers (state tick) input.source)
       (rows := fun tick => ⟨read.rows (state tick) input.source⟩)
       (offered := fun tick => (offered tick).map project) within registered (by simp) readerAt passed rowAt
+      (fun tick delivered => ∃ arrival,
+        RuntimeRelay.RelayedAt relay (beforeRelay input read state running tick delivered)
+          input.source input.reader delivered arrival (state (tick + 1)))
       (fun tick since before offer => by
-        obtain ⟨readout, updated, _, readerFrame, rowFrame, actual, written, _⟩ :=
+        obtain ⟨delivered, arrival, readerFrame, rowFrame, consumed, relayed⟩ :=
           history.dispatch tick since before offer
-        exact ⟨_, readout, by simpa [readerFrame, rowFrame, written] using actual⟩)
+        exact ⟨_, delivered, by simpa [readerFrame, rowFrame] using consumed, arrival, relayed⟩)
       history.frame history.retains
-  obtain ⟨actual, updated, arrival, readerFrame, rowFrame, readAt, written, relayed, openTarget, queued⟩ :=
-    history.dispatch event since before offer
-  have exactRead : PayloadAt (read.readers (state event) input.source) (read.rows (state event) input.source)
-      input.reader (read.debt (running event)) (.Ok actual, read.readers (state (event + 1)) input.source) := by
-    simpa [readerFrame, rowFrame, written] using readAt
-  obtain ⟨sameRow, sameRoute⟩ := payload_identity exactRead consumed
-  have forwarded : actual.route = .Forward target := sameRoute.trans route
-  have committed := RuntimePublication.forwarded_payload_at_drain relayed forwarded openTarget before
-    (fun submitted forwarded => ⟨0#usize, .Width, queued submitted forwarded⟩) fifo
-    (decode := decode) (observed := observed) (publication · actual.row) grows owner (owns actual.row) idle
-  simpa [sameRow, payload] using committed
+  exact ⟨tick, delivered, arrival, since, before, offer, exactRoute, exactRow, relayed⟩
 
 /-- The checked component supplies both input availability and the exact
 historical buffer from which the physical reader forwarded its rows. -/
@@ -591,7 +555,7 @@ theorem forward_at_component {State Work : Type}
     {state running : Nat → State} {agenda : Nat → List (queue.Ticketed Work)}
     {offered : Nat → Option Work} {project : Work → GlobalJob}
     {ticket : NativeAnswer → Usize → rwlog_agenda.publication.PublishPhase → Work} {start final : Nat}
-    (history : ForwardHistory input target read relay state running agenda offered project ticket start final)
+    (history : RelayHistory input (.Forward target) read relay state running offered project start final)
     (within : start ≤ final)
     (cursor : ∃ reader, (read.readers (state final) input.source).val[input.reader.val]? = some reader ∧
       reader.next = tables.cursor input)
@@ -602,6 +566,12 @@ theorem forward_at_component {State Work : Type}
     (unique : Owns identify (snapshot final) input.source.val (demandOf identify sourceTable))
     (buffer : sourceTable.rows = (read.rows (state final) input.source).val)
     (destination : Demand)
+    (forwarded : ∀ tick delivered arrival, start ≤ tick → tick < final → delivered.route = .Forward target →
+      let before := beforeRelay input read state running tick delivered
+      RuntimeRelay.RelayedAt relay before input.source input.reader delivered arrival (state (tick + 1)) →
+      relay.closed before target = false ∧
+      ∀ submitted, relay.forward before target delivered.row submitted →
+        ticket delivered.row 0#usize .Width ∈ (agenda (tick + 1)).map (·.work))
     (arenaPrefix : ∀ tick, tick < final → RwLogAnswers.PrefixAt (arena tick) (arena final))
     (captured : ∀ tick row path phase, tick < final → offered tick = some (ticket row path phase) →
       RuntimeRowArena.Captured (arena tick) names row)
@@ -624,19 +594,79 @@ theorem forward_at_component {State Work : Type}
     simpa [component.idle target active] using accounted.symm
   refine ⟨available.elim Or.inr Or.inl, fun σ observed => ?_⟩
   obtain ⟨row, retained, denotation⟩ := (RuntimeSnapshot.observe_selected stored unique σ).mpr observed
-  refine history.retained_rows_at_idle within current cursor rowCount
-    (meaning M (arena final) names)
-    (fun tick => Observes M names identify (arena tick) (snapshot tick) destination) fifo ?_
-    (fun tick bounded σ found => grows tick bounded σ found) owner owns idle (buffer ▸ retained) denotation
-  intro tick candidate path phase bounded offeredPublication
-  obtain ⟨step, receipt, serviced⟩ := publication tick candidate path phase bounded offeredPublication
-  refine ⟨step, receipt, ?_⟩
-  cases step with
-  | Cell _ _ | Skip _ => exact serviced
-  | Finish =>
-    intro σ covered
-    exact serviced ((RuntimeSnapshot.meaning_stable (arenaPrefix tick bounded)
-      (captured tick candidate path phase bounded offeredPublication) σ).mpr covered)
+  obtain ⟨tick, delivered, arrival, since, before, _, route, same, relayed⟩ :=
+    history.retained_row_relayed within current cursor rowCount (buffer ▸ retained)
+  obtain ⟨openAtRead, queued⟩ := forwarded tick delivered arrival since before route relayed
+  have covers := RuntimePublication.forwarded_payload_at_drain relayed route openAtRead before
+    (fun submitted sent => ⟨0#usize, .Width, queued submitted sent⟩) fifo
+    (decode := meaning M (arena final) names)
+    (observed := fun tick => Observes M names identify (arena tick) (snapshot tick) destination)
+    (by
+      intro atTick path phase bounded offeredPublication
+      obtain ⟨step, receipt, serviced⟩ :=
+        publication atTick delivered.row path phase bounded offeredPublication
+      refine ⟨step, receipt, ?_⟩
+      cases step with
+      | Cell _ _ | Skip _ => exact serviced
+      | Finish =>
+        intro σ covered
+        exact serviced ((meaning_stable (arenaPrefix atTick bounded)
+          (captured atTick delivered.row path phase bounded offeredPublication) σ).mpr covered))
+    (fun atTick bounded σ found => grows atTick bounded σ found) owner (owns delivered.row) idle
+  exact covers (same.symm ▸ denotation)
+
+open RuntimePublication (ScopedReady ScopeKeyAt ScopedPublicationRun ScopedPublicationQueued scopedConsumer)
+open RwLogAnswers.JoinAssembly (NativeView)
+open RwLogAnswers.ScopeAssembly (TransferMeaningInterp)
+
+/-- Reuse the exact historical consume for either scoped route. Its
+ready solver callback and owned continuations publish the same assignment
+at the component's idle boundary. -/
+theorem scoped_row_at_component {State S Reg Matching Read Work : Type}
+    {input : InputRegistration} {target root : Usize} {tables : TableSnapshot}
+    {marked : Usize → U64} {stamp : U64} {checked : Set Usize}
+    (component : ComponentSeal tables marked root stamp checked)
+    (active : target ∈ checked) (openTarget : tables.closed target = false)
+    (registration : input ∈ registered tables target)
+    {read : RuntimeRelay.ReadView State NativeAnswer} {relay : RuntimeRelay.Effects State NativeAnswer}
+    {state running : Nat → State} {agenda : Nat → List (queue.Ticketed Work)}
+    {offered : Nat → Option Work} {project : Work → GlobalJob} {start final : Nat}
+    {route : rwlog_answers.assemble.PortMap}
+    (history : RelayHistory input (scopedConsumer target route) read relay state running offered project start final)
+    (within : start ≤ final)
+    (cursor : ∃ reader, (read.readers (state final) input.source).val[input.reader.val]? = some reader ∧
+      reader.next = tables.cursor input)
+    (rowCount : (read.rows (state final) input.source).val.length = (tables.rows input.source).val)
+    {model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read NativeAnswer}
+    {M : Interp} {term : NativeAnswer → NativeView → Pat} {ready : Nat → S → Option NativeAnswer → Prop}
+    (handoff : ∀ tick delivered arrival, start ≤ tick → tick < final →
+      delivered.route = scopedConsumer target route →
+      RuntimeRelay.RelayedAt relay (beforeRelay input read state running tick delivered)
+        input.source input.reader delivered arrival (state (tick + 1)) →
+      ScopedReady model M delivered.row route (term delivered.row) ready tick final)
+    {owner : Work → Option Usize} {key : DemandSemantics.Bindings} {observed : Nat → Set Assignment}
+    {external : Assignment}
+    (run : ScopedPublicationRun agenda offered owner target final external observed)
+    (continues : ∀ tick after candidate, tick < final → ready tick after (some candidate) →
+      (model.decode after candidate).ValidInterp M external → ScopeKeyAt route key external →
+      ∃ queuedAt, tick < queuedAt ∧ queuedAt ≤ final ∧
+        (ScopedPublicationQueued run.ticket ((agenda queuedAt).map (·.work)) run.decode external ∨
+          ∃ job ∈ (agenda queuedAt).map (·.work), run.tracked job))
+    (fifo : FifoBefore (fun tick => (agenda tick).map (·.work)) offered final)
+    (grows : ∀ tick, tick < final → observed tick ⊆ observed (tick + 1))
+    (accounted : (tables.rowWork target).val = RuntimeProducer.Owed owner target (agenda final) none)
+    {row : NativeAnswer} (retained : row ∈ (read.rows (state final) input.source).val)
+    (meaning : TransferMeaningInterp M route (inputRow row (term row)) external)
+    (keyed : ScopeKeyAt route key external) :
+    external ∈ observed final := by
+  obtain ⟨current, _⟩ := (component.readers target active openTarget).2 input registration
+  have idle : RuntimeProducer.Owed owner target (agenda final) none = 0 := by
+    simpa [component.idle target active] using accounted.symm
+  obtain ⟨tick, delivered, arrival, since, before, _, routeAt, exactRow, relayed⟩ :=
+    history.retained_row_relayed within current cursor rowCount retained
+  subst row
+  exact RuntimePublication.scoped_payload_at_drain (handoff tick delivered arrival since before routeAt relayed)
+    meaning keyed run (fun atTick after candidate _ => continues atTick after candidate) fifo grows idle
 
 /-- This is the choice field of component progress. The two successful
 subscribe callbacks may name the same source producer, but each supplies
@@ -696,6 +726,164 @@ theorem choice_progress_at_component {State Token : Type}
           exact premise.elim (fun found => deliversL σ (first.symm ▸ found))
             (fun found => deliversR σ (second.symm ▸ found))
 
-end Forward
+end Relay
+
+section ScopedProgress
+
+open RuntimeComponent (TableSnapshot InputRegistration)
+open RuntimePublication (ProductionAt ScopeKeyAt)
+open RuntimeDemand (Key)
+open RwLogAnswers.ScopeAssembly (TransferMeaningInterp)
+open RwLogAnswers.JoinAssembly (NativeView)
+
+variable {State Token : Type} {tables : TableSnapshot} {checked : Set Usize}
+variable {plan : DecodedPlan} {M : Interp} {pattern : Nat → Pat} {identify : Usize → GTerm}
+variable {valid : Usize → Prop} {target pc : Usize} {key : Key}
+variable {effects : RuntimeActivation.Effects State Token} {before after : State}
+variable {event : rwlog_graph.activation.Activation} {issued : rwlog_graph.activation.Installed Token}
+
+/-- Match the actual checked activation and installed token of a scoped
+instruction, including the case where checked activation refutes its key. -/
+private theorem scoped_subscription
+    {op : DecodedInstruction} (instruction : plan.nodes[pc.val]? = some op)
+    (kind : match op with | .hide _ _ | .call _ _ _ => True | _ => False)
+    (activated : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : RuntimeActivation.InstalledAt effects before target key event issued after) :
+    EmptyDemand plan M ⟨pc.val, decodeBindings identify key⟩ ∨
+      ∃ edge token, effects.subscribe before target edge token after ∧
+        RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok (.Subscribe edge none)) := by
+  cases event with
+  | Empty => exact .inl activated
+  | Unit | Equation _ _ | Domain _ | Join _ _ =>
+    cases op <;> simp_all [RuntimeActivation.ActivationAt]
+  | Subscribe edge optional =>
+    cases optional with
+    | some second => cases op <;> simp_all [RuntimeActivation.ActivationAt]
+    | none =>
+      cases issued with
+      | Independent | Join _ _ => exact installed.elim
+      | Forward token optional =>
+        cases optional with
+        | none => exact .inr ⟨edge, token, installed, activated⟩
+        | some => exact installed.elim
+
+/-- The exact registered physical source is available to the component.
+Every witness of the native route in the selected source snapshot has
+reached the receiving table by its idle boundary. -/
+def ScopedReadAtComponent (tables : TableSnapshot) (checked : Set Usize)
+    (M : Interp) (pattern : Nat → Pat) (identify : Usize → GTerm) (pc : Usize) (key : Key)
+    (demand : Usize → Demand) (rows : Demand → Assignment → Prop)
+    (edge : rwlog_graph.activation.Subscription) (input : InputRegistration) : Prop :=
+  (input.source ∈ checked ∨ tables.closed input.source = true) ∧
+  demand input.source = ⟨edge.demand.instruction.val, decodeBindings identify edge.demand.key⟩ ∧
+  ∀ σ, ProductionAt M pattern identify rows key (.Subscribe edge none) σ →
+    rows ⟨pc.val, decodeBindings identify key⟩ σ
+
+/-- The Hide clause of component progress follows the retained source
+row at an extension of the same outer assignment. -/
+theorem hide_progress_at_component
+    (activated : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : RuntimeActivation.InstalledAt effects before target key event issued after)
+    {count body : Nat} (instruction : plan.nodes[pc.val]? = some (.hide count body))
+    (demand : Usize → Demand) (rows : Demand → Assignment → Prop) (inputOf : Token → InputRegistration)
+    (reads : ∀ edge token, effects.subscribe before target edge token after →
+      ScopedReadAtComponent tables checked M pattern identify pc key demand rows edge (inputOf token)) :
+    EmptyDemand plan M ⟨pc.val, decodeBindings identify key⟩ ∨
+      ∃ bodyKey, DemandSemantics.Shifted count (decodeBindings identify key) bodyKey ∧
+        (∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demand id = ⟨body, bodyKey⟩) ∧
+        ∀ _earlier : Nat, ∃ _later : Nat, ∀ σ (locals : Fin count → GTerm),
+          rows ⟨body, bodyKey⟩ (σ.enter locals) → rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  rcases scoped_subscription instruction trivial activated installed with
+    pruned | ⟨edge, token, registered, active⟩
+  · exact .inl pruned
+  cases route : edge.route with
+  | Forward | Transport _ _ =>
+    simp [RuntimeActivation.ActivationAt, route, instruction] at active
+  | Hide width =>
+    simp only [RuntimeActivation.ActivationAt, route] at active
+    obtain ⟨lookup, _, shifted⟩ := active
+    have same := Option.some.inj (lookup.symm.trans instruction)
+    injection same with widthAt bodyAt
+    subst count
+    subst body
+    obtain ⟨available, demandAt, delivered⟩ := reads edge token registered
+    exact .inr ⟨_, shifted, ⟨(inputOf token).source, available, demandAt⟩,
+      fun earlier => ⟨earlier, fun σ locals observed =>
+        delivered σ (by simpa only [ProductionAt, route] using Exists.intro locals observed)⟩⟩
+
+/-- The Call clause uses the exact installed restriction of the caller
+key to the callee ports. The resumed answer still needs the full outer
+key, including pins unrelated to either port. -/
+theorem call_progress_at_component
+    (activated : RuntimeActivation.ActivationAt plan M pattern identify valid pc key (.Ok event))
+    (installed : RuntimeActivation.InstalledAt effects before target key event issued after)
+    {callee left right : Nat} (instruction : plan.nodes[pc.val]? = some (.call callee left right))
+    (demand : Usize → Demand) (rows : Demand → Assignment → Prop) (inputOf : Token → InputRegistration)
+    (reads : ∀ edge token, effects.subscribe before target edge token after →
+      ScopedReadAtComponent tables checked M pattern identify pc key demand rows edge (inputOf token)) :
+    EmptyDemand plan M ⟨pc.val, decodeBindings identify key⟩ ∨
+      ∃ bodyKey, DemandSemantics.ProjectsCall (decodeBindings identify key) bodyKey left right ∧
+        (∃ id, (id ∈ checked ∨ tables.closed id = true) ∧ demand id = ⟨callee, bodyKey⟩) ∧
+        ∀ _earlier : Nat, ∃ _later : Nat, ∀ σ τ, DemandSemantics.Holds (decodeBindings identify key) σ →
+          τ 0 = σ left → τ 1 = σ right →
+          rows ⟨callee, bodyKey⟩ τ → rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  rcases scoped_subscription instruction trivial activated installed with
+    pruned | ⟨edge, token, registered, active⟩
+  · exact .inl pruned
+  cases route : edge.route with
+  | Forward | Hide _ =>
+    simp [RuntimeActivation.ActivationAt, route, instruction] at active
+  | Transport lhs rhs =>
+    simp only [RuntimeActivation.ActivationAt, route] at active
+    obtain ⟨lookup, _, projects⟩ := active
+    have same := Option.some.inj (lookup.symm.trans instruction)
+    injection same with calleeAt leftAt rightAt
+    subst callee
+    subst left
+    subst right
+    obtain ⟨available, demandAt, delivered⟩ := reads edge token registered
+    refine .inr ⟨_, projects, ⟨(inputOf token).source, available, demandAt⟩,
+      fun earlier => ⟨earlier, fun σ τ pins fromLeft fromRight observed => delivered σ ?_⟩⟩
+    rw [ProductionAt, route]
+    exact ⟨pins, τ, observed, fromLeft, fromRight⟩
+
+/-- The per-row transfer receipt used by the shared scoped publication
+proof covers the entire required production once the physical buffer
+supplies a row for the source witness. -/
+theorem scoped_rows_cover_production {edge : rwlog_graph.activation.Subscription}
+    (rows : Demand → Assignment → Prop) (buffer : List NativeAnswer) (term : NativeAnswer → NativeView → Pat)
+    (source : ∀ σ, rows ⟨edge.demand.instruction.val, decodeBindings identify edge.demand.key⟩ σ →
+      ObservesRows (fun row => (inputRow row (term row)).ValidInterp M) buffer σ)
+    (published : ∀ row ∈ buffer, ∀ σ, match edge.route with
+      | .Forward => True
+      | .Hide count =>
+        TransferMeaningInterp M (.Hide count) (inputRow row (term row)) σ →
+        rows ⟨pc.val, decodeBindings identify key⟩ σ
+      | .Transport left right =>
+        TransferMeaningInterp M (.Transport left right) (inputRow row (term row)) σ →
+        ScopeKeyAt (.Transport left right) (decodeBindings identify key) σ →
+        rows ⟨pc.val, decodeBindings identify key⟩ σ) :
+    ∀ σ, ProductionAt M pattern identify rows key (.Subscribe edge none) σ →
+      rows ⟨pc.val, decodeBindings identify key⟩ σ := by
+  intro σ witnessed
+  cases route : edge.route with
+  | Forward =>
+    simp [ProductionAt, route] at witnessed
+  | Hide count =>
+    rw [ProductionAt, route] at witnessed
+    obtain ⟨locals, observed⟩ := witnessed
+    obtain ⟨row, member, holds⟩ := source _ observed
+    have projected := published row member σ
+    rw [route] at projected
+    exact projected ⟨σ.enter locals, holds, Optimized.Assignment.enter_outer σ locals⟩
+  | Transport left right =>
+    rw [ProductionAt, route] at witnessed
+    obtain ⟨keyed, inner, observed, portLeft, portRight⟩ := witnessed
+    obtain ⟨row, member, holds⟩ := source _ observed
+    have projected := published row member σ
+    rw [route] at projected
+    exact projected ⟨inner, holds, portLeft, portRight⟩ keyed
+
+end ScopedProgress
 
 end RwLogVerified.RuntimeSnapshot

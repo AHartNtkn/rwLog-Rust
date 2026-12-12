@@ -596,9 +596,10 @@ theorem payload_consumed_before_cursor
     (registered : (readers start).val[index.val]? = some initial) (initialCursor : initial.next.val = 0)
     (atEnd : (readers final).val[index.val]? = some current) (passed : slot < current.next.val)
     (stored : (rows final).val[slot]? = some payload)
+    (effect : Nat → delivery.Delivered Route Row → Prop)
     (consume : ∀ tick, start ≤ tick → tick < final → offered tick = some (some (source, .consume index.val)) →
       ∃ debt delivered, PayloadAt (readers tick) (rows tick).slice index debt
-        (.Ok delivered, readers (tick + 1)))
+        (.Ok delivered, readers (tick + 1)) ∧ effect tick delivered)
     (frame : ∀ tick, start ≤ tick → tick < final → offered tick ≠ some (some (source, .consume index.val)) →
       ∀ old, (readers tick).val[index.val]? = some old →
         ∃ next, (readers (tick + 1)).val[index.val]? = some next ∧ next.next = old.next ∧ next.route = old.route)
@@ -606,12 +607,12 @@ theorem payload_consumed_before_cursor
     ∃ (event : Nat) (delivered : delivery.Delivered Route Row) (debt : Usize), start ≤ event ∧ event < final ∧
       offered event = some (some (source, .consume index.val)) ∧ delivered.route = initial.route ∧
       delivered.consumed.position.row.val = slot ∧ delivered.row = payload ∧
-      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1)) := by
+      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1)) ∧ effect event delivered := by
   let ReadBy (endAt pos : Nat) :=
     ∃ (event : Nat) (delivered : delivery.Delivered Route Row) (debt : Usize), start ≤ event ∧ event < endAt ∧
       offered event = some (some (source, .consume index.val)) ∧ delivered.route = initial.route ∧
       delivered.consumed.position.row.val = pos ∧
-      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1))
+      PayloadAt (readers event) (rows event).slice index debt (.Ok delivered, readers (event + 1)) ∧ effect event delivered
   have history (elapsed : Nat) : start + elapsed ≤ final →
       ∃ seen, (readers (start + elapsed)).val[index.val]? = some seen ∧
         seen.route = initial.route ∧ ∀ pos, pos < seen.next.val → ReadBy (start + elapsed) pos := by
@@ -624,7 +625,7 @@ theorem payload_consumed_before_cursor
       obtain ⟨old, oldAt, originalRoute, covered⟩ := ih (by omega)
       rw [Nat.add_succ]
       by_cases reads : offered (start + elapsed) = some (some (source, .consume index.val))
-      · obtain ⟨debt, delivered, receipt⟩ := consume _ afterStart beforeFinal reads
+      · obtain ⟨debt, delivered, receipt, relayed⟩ := consume _ afterStart beforeFinal reads
         obtain ⟨_, atRead, readAt, _, _, rowIndex, moved, _, written⟩ := receipt.1
         have sameReader := Option.some.inj (readAt.symm.trans oldAt)
         subst atRead
@@ -643,7 +644,7 @@ theorem payload_consumed_before_cursor
           rw [oldAt] at routeRead
           have sameRoute : old.route = delivered.route := Option.some.inj routeRead
           exact ⟨start + elapsed, delivered, debt, afterStart, by omega, reads,
-            sameRoute.symm.trans originalRoute, samePosition, receipt⟩
+            sameRoute.symm.trans originalRoute, samePosition, receipt, relayed⟩
       · obtain ⟨after, afterAt, sameCursor, sameRoute⟩ := frame _ afterStart beforeFinal reads old oldAt
         refine ⟨after, afterAt, sameRoute.trans originalRoute, fun pos reached => ?_⟩
         rw [sameCursor] at reached
@@ -653,7 +654,7 @@ theorem payload_consumed_before_cursor
   rw [Nat.add_sub_of_le within] at elapsed
   obtain ⟨seen, seenAt, _, readBy⟩ := elapsed
   obtain rfl := Option.some.inj (seenAt.symm.trans atEnd)
-  obtain ⟨event, delivered, debt, since, earlier, offer, route, indexEq, receipt⟩ := readBy slot passed
+  obtain ⟨event, delivered, debt, since, earlier, offer, route, indexEq, receipt, relayed⟩ := readBy slot passed
   have original : (rows event).val[slot]? = some delivered.row := by
     have found := receipt.2.1
     rw [indexEq] at found
@@ -662,7 +663,7 @@ theorem payload_consumed_before_cursor
   have exactRow : (rows final).val[slot]? = some delivered.row := by
     rw [← extended, List.getElem?_append_left (List.getElem?_eq_some_iff.mp original).1, original]
   exact ⟨event, delivered, debt, since, earlier, offer, route, indexEq,
-    Option.some.inj (exactRow.symm.trans stored), receipt⟩
+    Option.some.inj (exactRow.symm.trans stored), receipt, relayed⟩
 
 /-- A whole prefix has a common service horizon, even if the producer
 publishes more rows during that interval. -/

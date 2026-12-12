@@ -789,11 +789,23 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeSnapshot.unit_complete_at_seal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.unit_complete_at_seal
 
-/-- info: 'RwLogVerified.RuntimeSnapshot.ForwardHistory.retained_rows_at_idle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.ForwardHistory.retained_rows_at_idle
+/-- info: 'RwLogVerified.RuntimeSnapshot.RelayHistory.retained_row_relayed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.RelayHistory.retained_row_relayed
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.forward_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.forward_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.scoped_row_at_component' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.scoped_row_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.hide_progress_at_component' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.hide_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.call_progress_at_component' depends on axioms: [propext] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.call_progress_at_component
+
+/-- info: 'RwLogVerified.RuntimeSnapshot.scoped_rows_cover_production' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.scoped_rows_cover_production
 
 /-- info: 'RwLogVerified.RuntimeSnapshot.choice_progress_at_component' depends on axioms: [propext] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.choice_progress_at_component

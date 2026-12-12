@@ -73,11 +73,18 @@ charge of an independent Empty table to its native seal. Under the
 publication and snapshot contracts, `unit_complete_at_seal` follows the
 guard-free ground restriction for Unit through the shared FIFO and proves
 the idle, sealed table has exactly the demand's allowed assignments.
-`forward_at_component` uses the checked input cursor to find every native
-relay of the source's retained prefix. It follows the receiving table's
+`RelayHistory.retained_row_relayed` uses the checked input cursor to find
+the native relay of each retained row, with its original installed route.
+`forward_at_component` uses that relay for a Forward input. It follows the receiving table's
 publication queue and transports row meanings across arena appends.
 `choice_progress_at_component` combines the receipts of the two installed
 readers, including when they share a source table.
+`scoped_row_at_component` uses the same historical relay for Hide and
+call transport. Given the exact ready solver callback, it follows the
+continuation to an idle receiving table. `hide_progress_at_component` and
+`call_progress_at_component` derive the scoped progress clauses from
+the checked activation and registered source. Call coverage carries
+the full caller key and both port equalities.
 
 The native answer-job and snapshot proofs share one interpretation parameter.
 The same results cover the program's actual sorts and the universal guard

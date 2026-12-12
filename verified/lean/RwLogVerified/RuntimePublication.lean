@@ -649,6 +649,17 @@ theorem scope_solver_handoff {Space S Reg Matching Read Work : Type}
   rw [stepped, WP.spec_ok] at meaning
   exact ⟨tick, since, before, after, value, delivered, meaning value rfl⟩
 
+/-- The ready callback returns the scoped relation of the retained row
+after its relay and before the destination drains. -/
+abbrev ScopedReady {S Reg Matching Read : Type}
+    (model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer)
+    (interp : Interp) (row : Answer) (route : PortMap) (term : NativeView → Pat)
+    (ready : Nat → S → Option Answer → Prop) (event final : Nat) : Prop :=
+  ∃ tick, event < tick ∧ tick < final ∧ ∃ after value,
+    ready tick after value ∧ ∀ external,
+      RwLogAnswers.SolveFlow.ObservesInterp model interp after value external ↔
+        TransferMeaningInterp interp route (inputRow row term) external
+
 /-- Following one open Hide or Transport relay reaches the actual ready
 callback of the answer solver. All obligations are owned by its target. -/
 theorem relayed_scope_solver_handoff {State Space S Reg Matching Read Work : Type}
@@ -686,10 +697,7 @@ theorem relayed_scope_solver_handoff {State Space S Reg Matching Read Work : Typ
     (ownsMap : ∀ position draft, owner (mapTicket position draft) = some target)
     (ownsSolve : ∀ draft phase, owner (solveTicket draft phase) = some target)
     (idle : RuntimeProducer.Owed owner target (waiting final) none = 0) :
-    ∃ tick, event < tick ∧ tick < final ∧ ∃ after value,
-      ready tick after value ∧ ∀ external,
-        RwLogAnswers.SolveFlow.ObservesInterp model interp after value external ↔
-          TransferMeaningInterp interp route (inputRow delivered.row term) external := by
+    ScopedReady model interp delivered.row route term ready event final := by
   obtain ⟨submitted, sent⟩ := relayed_scope_submitted relayed routed openTarget
   obtain ⟨assembledAt, afterDelivery, byFinal, draft, compiled, onQueue⟩ :=
     scope_assembly_at_drain (show event + 1 ≤ final by omega) (queued submitted sent) fifo
@@ -890,10 +898,7 @@ theorem scoped_payload_at_drain {S Reg Matching Read Work : Type}
     {model : RwLogAnswers.SolveFlow.DraftAt S Reg Matching Read Answer} {interp : Interp}
     {row : Answer} {route : PortMap} {term : NativeView → Pat}
     {ready : Nat → S → Option Answer → Prop} {event final : Nat}
-    (handoff : ∃ tick, event < tick ∧ tick < final ∧ ∃ after value,
-      ready tick after value ∧ ∀ external,
-        RwLogAnswers.SolveFlow.ObservesInterp model interp after value external ↔
-          TransferMeaningInterp interp route (inputRow row term) external)
+    (handoff : ScopedReady model interp row route term ready event final)
     {waiting : Nat → List (queue.Ticketed Work)} {offered : Nat → Option Work}
     {owner : Work → Option Usize} {target : Usize} {observed : Nat → Set Assignment}
     {key : DemandSemantics.Bindings} {external : Assignment}
