@@ -73,8 +73,9 @@ extract() {
   elif [[ "$namespace" == RwlogValidation ]]; then
     model="$scratch/rwlog_validation.llbc"
     generated_dir="$scratch/validation"
-    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head)
-    aeneas_flags+=(-abort-on-error)
+    charon_flags+=(--include rwlog_sorts --include rwlog_term::ground --include rwlog_term::guard_head
+      --opaque rwlog_graph::plan --opaque rwlog_graph::arena --opaque rwlog_graph::native_storage)
+    aeneas_flags+=(-abort-on-error -lean-models "$here/lean-models/validation-graph.json")
   elif [[ "$package" == graph ]]; then
     roots+=(--include rwlog_sorts::sort_input::SortDef)
     roots+=(--start-from '{core::default::Default for rwlog_graph::open_calls::CompletionLayers}::default'
@@ -155,11 +156,12 @@ for kernel in "${kernels[@]}"; do
       AnswerJob::start_join AnswerJob::start_hide_prefix AnswerJob::start_transport AnswerJob::step \
       Answer::column_index Answer::satisfies_ground_key Answer::ground_restriction Answer::project_visible ;;
     validation-source) extract engine RwlogValidationSource validation::validate_structure ;;
-    validation) extract engine RwlogValidation validation::prepare_sorts_on \
+    validation) extract engine RwlogValidation validation::prepare_sorts validation::prepare_sorts_on \
       '{core::default::Default for rwlog::validation::GroundStates}::default' \
       '{core::convert::From for rwlog::validation::ConstraintError}::from' \
       validation::PreparedSorts::start_constraint validation::PreparedSorts::membership_table \
-      validation::PreparedSorts::sort_column validation::ConstraintJob::advance_on ;;
+      validation::PreparedSorts::sort_column validation::ConstraintJob::advance \
+      validation::ConstraintJob::advance_on ;;
     sorts) extract sorts RwlogSorts reduction::step sort_input::encode grouping::record projection::begin projection::step projection::in_scope guard::step guard::classify guard::column_empty guard::ground_sort \
       guard::ground_different guard::ground_application guard::hidden_group_step sort_wellformed::check_prepared \
       tree_cardinality_synth::synthesize ;;

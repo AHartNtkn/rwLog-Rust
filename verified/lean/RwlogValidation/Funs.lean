@@ -2,7 +2,9 @@
 -- [rwlog]: function definitions
 module
 public import Aeneas
+public import RwlogNativeGraph.Funs
 public import RwlogValidation.Types
+public import RwlogValidation.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,7 +21,71 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
 namespace rwlog
+
+/-- Trait implementation: [core::hash::impls::{impl core::hash::Hash for u32}]
+    Source: '/rustc/library/core/src/hash/mod.rs', lines 811:12-811:29; this code is generated from a macro invocation at: '/rustc/library/core/src/hash/mod.rs', lines 831:4-844:5
+    Name pattern: [core::hash::Hash<u32>] -/
+@[reducible, rust_trait_impl "core::hash::Hash<u32>"]
+def U32.Insts.CoreHashHash : core.hash.Hash Std.U32 := {
+  hash := fun {H : Type} (HasherInst : core.hash.Hasher H) =>
+    U32.Insts.CoreHashHash.hash HasherInst
+}
+
+/-- Trait implementation: [core::hash::impls::{impl core::hash::Hash for usize}]
+    Source: '/rustc/library/core/src/hash/mod.rs', lines 811:12-811:29; this code is generated from a macro invocation at: '/rustc/library/core/src/hash/mod.rs', lines 831:4-844:5
+    Name pattern: [core::hash::Hash<usize>] -/
+@[reducible, rust_trait_impl "core::hash::Hash<usize>"]
+def Usize.Insts.CoreHashHash : core.hash.Hash Std.Usize := {
+  hash := fun {H : Type} (HasherInst : core.hash.Hasher H) =>
+    Usize.Insts.CoreHashHash.hash HasherInst
+}
+
+/-- Trait implementation: [core::hash::impls::{impl core::hash::Hash for bool}]
+    Source: '/rustc/library/core/src/hash/mod.rs', lines 847:4-847:22
+    Name pattern: [core::hash::Hash<bool>] -/
+@[reducible, rust_trait_impl "core::hash::Hash<bool>"]
+def Bool.Insts.CoreHashHash : core.hash.Hash Bool := {
+  hash := fun {H : Type} (HasherInst : core.hash.Hasher H) =>
+    Bool.Insts.CoreHashHash.hash HasherInst
+}
+
+/-- Trait implementation: [std::hash::random::{impl core::hash::Hasher for std::hash::random::DefaultHasher}]
+    Source: '/rustc/library/std/src/hash/random.rs', lines 125:0-125:29
+    Name pattern: [core::hash::Hasher<std::hash::random::DefaultHasher>] -/
+@[reducible, rust_trait_impl
+  "core::hash::Hasher<std::hash::random::DefaultHasher>"]
+def std.hash.random.DefaultHasher.Insts.CoreHashHasher : core.hash.Hasher
+  std.hash.random.DefaultHasher := {
+  finish := std.hash.random.DefaultHasher.Insts.CoreHashHasher.finish
+  write := std.hash.random.DefaultHasher.Insts.CoreHashHasher.write
+}
+
+/-- Trait implementation: [std::hash::random::{impl core::hash::BuildHasher<std::hash::random::DefaultHasher> for std::hash::random::RandomState}]
+    Source: '/rustc/library/std/src/hash/random.rs', lines 80:0-80:32
+    Name pattern: [core::hash::BuildHasher<std::hash::random::RandomState, std::hash::random::DefaultHasher>] -/
+@[reducible, rust_trait_impl
+  "core::hash::BuildHasher<std::hash::random::RandomState, std::hash::random::DefaultHasher>"]
+def std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher :
+  core.hash.BuildHasher std.hash.random.RandomState
+  std.hash.random.DefaultHasher := {
+  HasherInst := std.hash.random.DefaultHasher.Insts.CoreHashHasher
+  build_hasher :=
+    std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher.build_hasher
+}
+
+/-- Trait implementation: [alloc::alloc::{impl core::alloc::AllocatorClone for alloc::alloc::Global}]
+    Source: '/rustc/library/alloc/src/alloc.rs', lines 62:0-62:50
+    Name pattern: [core::alloc::AllocatorClone<alloc::alloc::Global>] -/
+@[reducible, rust_trait_impl
+  "core::alloc::AllocatorClone<alloc::alloc::Global>"]
+def alloc.alloc.Global.Insts.CoreAllocAllocatorClone :
+  core.alloc.AllocatorClone alloc.alloc.Global := {
+  cloneCloneInst := core.clone.CloneGlobal
+}
 
 /-- [rwlog_sorts::guard::classify]:
     Source: 'sorts/src/guard.rs', lines 23:0-23:65
@@ -799,7 +865,8 @@ def rwlog_sorts.sort_input.exclusions
 @[rust_fun "rwlog_sorts::sort_input::declaration"]
 def rwlog_sorts.sort_input.declaration
   {O : Type _} (InputObserverInst : rwlog_sorts.sort_input.InputObserver O)
-  (observer : O) («name» : Std.Usize) (body : rwlog_sorts.sort_input.SortDef)
+  (observer : O) («name» : Std.Usize)
+  (body : rwlog_native_graph.rwlog_sorts.sort_input.SortDef)
   (position : Std.Usize) (symbol_count : Std.Usize) (work : Std.Usize)
   (largest_arity : Std.Usize) :
   Result ((core.result.Result rwlog_sorts.sort_decision.Declaration
@@ -917,7 +984,8 @@ def rwlog_sorts.sort_input.exclusion_count
 @[rust_loop_body, rust_fun "rwlog_sorts::sort_input::declarations"]
 def rwlog_sorts.sort_input.declarations_loop.body
   {O : Type _} (InputObserverInst : rwlog_sorts.sort_input.InputObserver O)
-  (source : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (source : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (observer : O) (work : Std.Usize)
   (largest_arity : Std.Usize)
   (rows : alloc.vec.Vec rwlog_sorts.sort_decision.Declaration)
@@ -958,7 +1026,9 @@ def rwlog_sorts.sort_input.declarations_loop.body
 @[rust_loop, rust_fun "rwlog_sorts::sort_input::declarations"]
 def rwlog_sorts.sort_input.declarations_loop
   {O : Type _} (InputObserverInst : rwlog_sorts.sort_input.InputObserver O)
-  (observer : O) (source : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (observer : O)
+  (source : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (work : Std.Usize) (largest_arity : Std.Usize)
   (rows : alloc.vec.Vec rwlog_sorts.sort_decision.Declaration)
   (case_count : Std.Usize) (exclusion_count : Std.Usize) (cursor : Std.Usize) :
@@ -980,7 +1050,9 @@ def rwlog_sorts.sort_input.declarations_loop
 @[rust_fun "rwlog_sorts::sort_input::declarations"]
 def rwlog_sorts.sort_input.declarations
   {O : Type _} (InputObserverInst : rwlog_sorts.sort_input.InputObserver O)
-  (observer : O) (source : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (observer : O)
+  (source : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (work : Std.Usize) (largest_arity : Std.Usize) :
   Result ((core.result.Result ((alloc.vec.Vec
     rwlog_sorts.sort_decision.Declaration) × Std.Usize × Std.Usize)
@@ -1001,7 +1073,9 @@ def rwlog_sorts.sort_input.declarations
 @[rust_fun "rwlog_sorts::sort_input::encode"]
 def rwlog_sorts.sort_input.encode
   {O : Type _} (InputObserverInst : rwlog_sorts.sort_input.InputObserver O)
-  (observer : O) (source : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (observer : O)
+  (source : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (work : Std.Usize) :
   Result ((core.result.Result rwlog_sorts.sort_input.Input
     rwlog_sorts.sort_input.InputError) × O × Std.Usize)
@@ -3949,8 +4023,8 @@ def rwlog_sorts.tree_cardinality_synth.synthesize
 def rwlog_term.ground.step
   {M : Type _} {S : Type _} (TransitionsInst : rwlog_term.ground.Transitions M)
   (StorageInst : rwlog_term.ground.Storage S)
-  (nodes : Slice rwlog_term.view.Node) (machine : M) (storage : S)
-  (frames : alloc.vec.Vec rwlog_term.ground.GroundFrame) :
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (machine : M)
+  (storage : S) (frames : alloc.vec.Vec rwlog_term.ground.GroundFrame) :
   Result (rwlog_term.ground.GroundProgress × S × (alloc.vec.Vec
     rwlog_term.ground.GroundFrame))
   := do
@@ -3971,15 +4045,15 @@ def rwlog_term.ground.step
       | rwlog_term.ground.GroundFrame.Visit term1 =>
         let o2 ←
           core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-            rwlog_term.view.Node) nodes term1
+            rwlog_native_graph.rwlog_term.view.Node) nodes term1
         match o2 with
         | none =>
           ok (rwlog_term.ground.GroundProgress.Invalid, storage, frames1)
         | some n =>
           match n with
-          | rwlog_term.view.Node.Var _ =>
+          | rwlog_native_graph.rwlog_term.view.Node.Var _ =>
             ok (rwlog_term.ground.GroundProgress.Open, storage, frames1)
-          | rwlog_term.view.Node.Sym symbol =>
+          | rwlog_native_graph.rwlog_term.view.Node.Sym symbol =>
             let o3 ← TransitionsInst.atom machine symbol
             match o3 with
             | none =>
@@ -3993,7 +4067,7 @@ def rwlog_term.ground.step
               else
                 ok (rwlog_term.ground.GroundProgress.Capacity, storage1,
                   frames1)
-          | rwlog_term.view.Node.App left right =>
+          | rwlog_native_graph.rwlog_term.view.Node.App left right =>
             if left < term1
             then
               if right < term1
@@ -4076,7 +4150,7 @@ def rwlog_term.guard_head.GuardScan.Insts.CoreMarkerCopy : core.marker.Copy
     Visibility: public -/
 @[rust_fun "rwlog_term::guard_head::step"]
 def rwlog_term.guard_head.step
-  (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node) (symbols : Std.Usize)
   (scan : rwlog_term.guard_head.GuardScan) :
   Result rwlog_term.guard_head.GuardShape
   := do
@@ -4087,13 +4161,14 @@ def rwlog_term.guard_head.step
     | rwlog_term.guard_head.GuardScan.BinaryHead root _ _ => ok root
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      rwlog_term.view.Node) nodes id
+      rwlog_native_graph.rwlog_term.view.Node) nodes id
   match o with
   | none => ok rwlog_term.guard_head.GuardShape.Invalid
   | some n =>
     match n with
-    | rwlog_term.view.Node.Var _ => ok rwlog_term.guard_head.GuardShape.Open
-    | rwlog_term.view.Node.Sym symbol =>
+    | rwlog_native_graph.rwlog_term.view.Node.Var _ =>
+      ok rwlog_term.guard_head.GuardShape.Open
+    | rwlog_native_graph.rwlog_term.view.Node.Sym symbol =>
       if symbol < symbols
       then
         match scan with
@@ -4104,7 +4179,7 @@ def rwlog_term.guard_head.step
         | rwlog_term.guard_head.GuardScan.BinaryHead _ left right =>
           ok (rwlog_term.guard_head.GuardShape.Binary symbol left right)
       else ok rwlog_term.guard_head.GuardShape.Invalid
-    | rwlog_term.view.Node.App left right =>
+    | rwlog_native_graph.rwlog_term.view.Node.App left right =>
       if left < id
       then
         if right < id
@@ -4120,6 +4195,181 @@ def rwlog_term.guard_head.step
             ok rwlog_term.guard_head.GuardShape.OverApplied
         else ok rwlog_term.guard_head.GuardShape.Invalid
       else ok rwlog_term.guard_head.GuardShape.Invalid
+
+/-- [rwlog::validation::{impl rwlog::validation::ValidationMap<K> for std::collections::hash::map::HashMap<K, usize, std::hash::random::RandomState, alloc::alloc::Global>}::reserve_entry]:
+    Source: 'engine/src/validation.rs', lines 88:4-90:5 -/
+def
+  std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.reserve_entry
+  {K : Type _} (corecmpEqInst : core.cmp.Eq K) (corehashHashInst :
+  core.hash.Hash K)
+  (self : std.collections.hash.map.HashMap K Std.Usize
+  std.hash.random.RandomState alloc.alloc.Global) :
+  Result (Bool × (std.collections.hash.map.HashMap K Std.Usize
+    std.hash.random.RandomState alloc.alloc.Global))
+  := do
+  let (r, self1) ←
+    std.collections.hash.map.HashMap.try_reserve corecmpEqInst corehashHashInst
+      std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher self
+      1#usize
+  let b ← core.result.Result.is_ok r
+  ok (b, self1)
+
+/-- [rwlog::validation::{impl rwlog::validation::ValidationMap<K> for std::collections::hash::map::HashMap<K, usize, std::hash::random::RandomState, alloc::alloc::Global>}::write]:
+    Source: 'engine/src/validation.rs', lines 84:4-86:5 -/
+def
+  std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.write
+  {K : Type _} (corecmpEqInst : core.cmp.Eq K) (corehashHashInst :
+  core.hash.Hash K)
+  (self : std.collections.hash.map.HashMap K Std.Usize
+  std.hash.random.RandomState alloc.alloc.Global) (key : K) (value : Std.Usize)
+  :
+  Result (std.collections.hash.map.HashMap K Std.Usize
+    std.hash.random.RandomState alloc.alloc.Global)
+  := do
+  let (_, self1) ←
+    std.collections.hash.map.HashMap.insert corecmpEqInst corehashHashInst
+      std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher self
+      key value
+  ok self1
+
+/-- [rwlog::validation::{impl rwlog::validation::ValidationMap<K> for std::collections::hash::map::HashMap<K, usize, std::hash::random::RandomState, alloc::alloc::Global>}::lookup]:
+    Source: 'engine/src/validation.rs', lines 80:4-82:5 -/
+def
+  std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.lookup
+  {K : Type _} (corecmpEqInst : core.cmp.Eq K) (corehashHashInst :
+  core.hash.Hash K)
+  (self : std.collections.hash.map.HashMap K Std.Usize
+  std.hash.random.RandomState alloc.alloc.Global) (key : K) :
+  Result (Option Std.Usize)
+  := do
+  let o ←
+    std.collections.hash.map.HashMap.get corecmpEqInst corehashHashInst
+      std.hash.random.RandomState.Insts.CoreHashBuildHasherDefaultHasher
+      (core.borrow.Borrow.Blanket K) corehashHashInst corecmpEqInst self key
+  core.option.OptionShared0T.copied core.marker.CopyUsize o
+
+/-- [rwlog::validation::{impl rwlog::validation::ValidationMap<K> for std::collections::hash::map::HashMap<K, usize, std::hash::random::RandomState, alloc::alloc::Global>}::empty]:
+    Source: 'engine/src/validation.rs', lines 76:4-78:5 -/
+def
+  std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.empty
+  {K : Type _} (corecmpEqInst : core.cmp.Eq K) (corehashHashInst :
+  core.hash.Hash K) :
+  Result (std.collections.hash.map.HashMap K Std.Usize
+    std.hash.random.RandomState alloc.alloc.Global)
+  := do
+  std.collections.hash.map.HashMapKVRandomStateGlobal.new K Std.Usize
+
+/-- Trait implementation: [rwlog::validation::{impl rwlog::validation::ValidationMap<K> for std::collections::hash::map::HashMap<K, usize, std::hash::random::RandomState, alloc::alloc::Global>}]
+    Source: 'engine/src/validation.rs', lines 75:0-91:1 -/
+@[reducible]
+def
+  std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
+  {K : Type _} (corecmpEqInst : core.cmp.Eq K) (corehashHashInst :
+  core.hash.Hash K) : validation.ValidationMap
+  (std.collections.hash.map.HashMap K Std.Usize std.hash.random.RandomState
+  alloc.alloc.Global) K := {
+  empty :=
+    std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.empty
+    corecmpEqInst corehashHashInst
+  lookup :=
+    std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.lookup
+    corecmpEqInst corehashHashInst
+  write :=
+    std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.write
+    corecmpEqInst corehashHashInst
+  reserve_entry :=
+    std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap.reserve_entry
+    corecmpEqInst corehashHashInst
+}
+
+/-- [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}::into_ascending]: loop body 0:
+    Source: 'engine/src/validation.rs', lines 110:8-112:9 -/
+@[rust_loop_body]
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending_loop.body
+  (iter : alloc.collections.btree.set.IntoIter Std.U32 alloc.alloc.Global)
+  (ordered : alloc.vec.Vec Std.U32) :
+  Result (ControlFlow ((alloc.collections.btree.set.IntoIter Std.U32
+    alloc.alloc.Global) × (alloc.vec.Vec Std.U32)) (alloc.vec.Vec Std.U32))
+  := do
+  let (o, iter1) ←
+    alloc.collections.btree.set.IntoIter.Insts.CoreIterTraitsIteratorIterator.next
+      alloc.alloc.Global.Insts.CoreAllocAllocatorClone iter
+  match o with
+  | none => ok (done ordered)
+  | some symbol =>
+    let ordered1 ← alloc.vec.Vec.push ordered symbol
+    ok (cont (iter1, ordered1))
+
+/-- [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}::into_ascending]: loop 0:
+    Source: 'engine/src/validation.rs', lines 110:8-112:9 -/
+@[rust_loop]
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending_loop
+  (iter : alloc.collections.btree.set.IntoIter Std.U32 alloc.alloc.Global)
+  (ordered : alloc.vec.Vec Std.U32) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  loop
+    (fun (iter1, ordered1) =>
+      alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending_loop.body
+      iter1 ordered1)
+    (iter, ordered)
+
+/-- [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}::into_ascending]:
+    Source: 'engine/src/validation.rs', lines 108:4-114:5 -/
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending
+  (self : alloc.collections.btree.set.BTreeSet Std.U32 alloc.alloc.Global) :
+  Result (alloc.vec.Vec Std.U32)
+  := do
+  let i ←
+    alloc.collections.btree.set.BTreeSet.len
+      alloc.alloc.Global.Insts.CoreAllocAllocatorClone self
+  let ordered := alloc.vec.Vec.with_capacity Std.U32 i
+  let iter ←
+    alloc.collections.btree.set.BTreeSet.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter
+      alloc.alloc.Global.Insts.CoreAllocAllocatorClone self
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending_loop
+    iter ordered
+
+/-- [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}::include]:
+    Source: 'engine/src/validation.rs', lines 104:4-106:5 -/
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.include
+  (self : alloc.collections.btree.set.BTreeSet Std.U32 alloc.alloc.Global)
+  (symbol : Std.U32) :
+  Result (alloc.collections.btree.set.BTreeSet Std.U32 alloc.alloc.Global)
+  := do
+  let (_, self1) ←
+    alloc.collections.btree.set.BTreeSet.insert
+      alloc.alloc.Global.Insts.CoreAllocAllocatorClone core.cmp.OrdU32 self
+      symbol
+  ok self1
+
+/-- [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}::empty]:
+    Source: 'engine/src/validation.rs', lines 100:4-102:5 -/
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.empty
+  :
+  Result (alloc.collections.btree.set.BTreeSet Std.U32 alloc.alloc.Global)
+  := do
+  alloc.collections.btree.set.BTreeSetTGlobal.new Std.U32
+
+/-- Trait implementation: [rwlog::validation::{impl rwlog::validation::ConstructorSet for alloc::collections::btree::set::BTreeSet<u32, alloc::alloc::Global>}]
+    Source: 'engine/src/validation.rs', lines 99:0-115:1 -/
+@[reducible]
+def
+  alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet
+  : validation.ConstructorSet (alloc.collections.btree.set.BTreeSet Std.U32
+  alloc.alloc.Global) := {
+  empty :=
+    alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.empty
+  «include» :=
+    alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.include
+  into_ascending :=
+    alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet.into_ascending
+}
 
 /-- [rwlog::validation::{rwlog::validation::Work}::spend]:
     Source: 'engine/src/validation.rs', lines 120:4-126:5 -/
@@ -4244,7 +4494,8 @@ def validation.SourceIndex.Insts.Rwlog_sortsSort_inputInputObserver {M :
 def validation.SortSource.encode_with
   {M : Type _} {C : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
   Std.U32) (ConstructorSetInst : validation.ConstructorSet C)
-  (sorts : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (sorts : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (work : validation.Work) :
   Result ((core.result.Result (validation.SortSource M)
     validation.ValidationError) × validation.Work)
@@ -4710,6 +4961,80 @@ def validation.SortState.Insts.CoreCloneClone.clone
   let v ← alloc.vec.CloneVec.clone core.clone.CloneBool self.passed
   let v1 ← alloc.vec.CloneVec.clone core.clone.CloneBool self.uniform
   ok { root := i, arity := i1, passed := v, uniform := v1 }
+
+/-- [rwlog::validation::{impl core::cmp::PartialEq<rwlog::validation::SortState> for rwlog::validation::SortState}::eq]:
+    Source: 'engine/src/validation.rs', lines 330:16-330:25
+    Visibility: public -/
+def validation.SortState.Insts.CoreCmpPartialEqSortState.eq
+  (self : validation.SortState) (other : validation.SortState) :
+  Result Bool
+  := do
+  if self.root = other.root
+  then
+    if self.arity = other.arity
+    then
+      let b ←
+        alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqBool self.passed
+          other.passed
+      if b
+      then
+        alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqBool
+          self.uniform other.uniform
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [rwlog::validation::{impl core::cmp::PartialEq<rwlog::validation::SortState> for rwlog::validation::SortState}]
+    Source: 'engine/src/validation.rs', lines 330:16-330:25 -/
+@[reducible]
+def validation.SortState.Insts.CoreCmpPartialEqSortState : core.cmp.PartialEq
+  validation.SortState validation.SortState := {
+  eq := validation.SortState.Insts.CoreCmpPartialEqSortState.eq
+}
+
+/-- [rwlog::validation::{impl core::cmp::Eq for rwlog::validation::SortState}::assert_fields_are_eq]:
+    Source: 'engine/src/validation.rs', lines 330:27-330:29
+    Visibility: public -/
+def validation.SortState.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : validation.SortState) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [rwlog::validation::{impl core::cmp::Eq for rwlog::validation::SortState}]
+    Source: 'engine/src/validation.rs', lines 330:27-330:29 -/
+@[reducible]
+def validation.SortState.Insts.CoreCmpEq : core.cmp.Eq validation.SortState
+  := {
+  partialEqInst := validation.SortState.Insts.CoreCmpPartialEqSortState
+  assert_fields_are_eq :=
+    validation.SortState.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [rwlog::validation::{impl core::hash::Hash for rwlog::validation::SortState}::hash]:
+    Source: 'engine/src/validation.rs', lines 330:31-330:35
+    Visibility: public -/
+def validation.SortState.Insts.CoreHashHash.hash
+  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
+  (self : validation.SortState) (state : __H) :
+  Result __H
+  := do
+  let state1 ←
+    Usize.Insts.CoreHashHash.hash corehashHasherInst self.root state
+  let state2 ←
+    Usize.Insts.CoreHashHash.hash corehashHasherInst self.arity state1
+  let state3 ←
+    alloc.vec.Vec.Insts.CoreHashHash.hash alloc.alloc.Global
+      Bool.Insts.CoreHashHash corehashHasherInst self.passed state2
+  alloc.vec.Vec.Insts.CoreHashHash.hash alloc.alloc.Global
+    Bool.Insts.CoreHashHash corehashHasherInst self.uniform state3
+
+/-- Trait implementation: [rwlog::validation::{impl core::hash::Hash for rwlog::validation::SortState}]
+    Source: 'engine/src/validation.rs', lines 330:31-330:35 -/
+@[reducible]
+def validation.SortState.Insts.CoreHashHash : core.hash.Hash
+  validation.SortState := {
+  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
+    validation.SortState.Insts.CoreHashHash.hash corehashHasherInst
+}
 
 /-- [rwlog::validation::{rwlog::validation::ReachableTable<I>}::insert]:
     Source: 'engine/src/validation.rs', lines 347:4-371:5 -/
@@ -5708,6 +6033,45 @@ def validation.ConstraintError.Insts.CoreConvertFromGroupingError.from
   | rwlog_sorts.grouping.GroupingError.Capacity =>
     ok validation.ConstraintError.Capacity
 
+/-- [rwlog::validation::{impl rwlog::validation::GroundStorage for std::collections::hash::map::HashMap<usize, usize, std::hash::random::RandomState, alloc::alloc::Global>}::reserve_frames]:
+    Source: 'engine/src/validation.rs', lines 706:4-708:5 -/
+def
+  std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage.reserve_frames
+  (frames : alloc.vec.Vec rwlog_term.ground.GroundFrame)
+  (additional : Std.Usize) :
+  Result (Bool × (alloc.vec.Vec rwlog_term.ground.GroundFrame))
+  := do
+  let (r, frames1) ←
+    alloc.vec.Vec.try_reserve alloc.alloc.Global frames additional
+  let b ← core.result.Result.is_ok r
+  ok (b, frames1)
+
+/-- [rwlog::validation::{impl rwlog::validation::GroundStorage for std::collections::hash::map::HashMap<usize, usize, std::hash::random::RandomState, alloc::alloc::Global>}::pop_frame]:
+    Source: 'engine/src/validation.rs', lines 702:4-704:5 -/
+def
+  std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage.pop_frame
+  (frames : alloc.vec.Vec rwlog_term.ground.GroundFrame) :
+  Result ((Option rwlog_term.ground.GroundFrame) × (alloc.vec.Vec
+    rwlog_term.ground.GroundFrame))
+  := do
+  alloc.vec.Vec.pop alloc.alloc.Global frames
+
+/-- Trait implementation: [rwlog::validation::{impl rwlog::validation::GroundStorage for std::collections::hash::map::HashMap<usize, usize, std::hash::random::RandomState, alloc::alloc::Global>}]
+    Source: 'engine/src/validation.rs', lines 701:0-709:1 -/
+@[reducible]
+def
+  std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage
+  : validation.GroundStorage (std.collections.hash.map.HashMap Std.Usize
+  Std.Usize std.hash.random.RandomState alloc.alloc.Global) := {
+  ValidationMapSelfUsizeInst :=
+    std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
+    core.cmp.EqUsize Usize.Insts.CoreHashHash
+  pop_frame :=
+    std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage.pop_frame
+  reserve_frames :=
+    std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage.reserve_frames
+}
+
 /-- [rwlog::validation::{impl core::default::Default for rwlog::validation::GroundStates<G>}::default]:
     Source: 'engine/src/validation.rs', lines 716:4-718:5
     Visibility: public -/
@@ -5940,7 +6304,8 @@ def validation.unary_head
     Source: 'engine/src/validation.rs', lines 880:0-903:1 -/
 def validation.inspect_head
   {M : Type _} (ValidationMapMU32Inst : validation.ValidationMap M Std.U32)
-  (sorts : validation.PreparedSorts M) (nodes : Slice rwlog_term.view.Node)
+  (sorts : validation.PreparedSorts M)
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
   (symbol_count : Std.Usize) (scan : rwlog_term.guard_head.GuardScan) :
   Result (core.result.Result (rwlog_sorts.guard.HeadStep
     rwlog_term.guard_head.GuardScan) validation.ConstraintError)
@@ -6084,8 +6449,9 @@ def validation.ConstraintJob.advance_on
   {M : Type _} {G : Type _} (ValidationMapMU32Inst : validation.ValidationMap M
   Std.U32) (GroundStorageInst : validation.GroundStorage G)
   (self : validation.ConstraintJob) (sorts : validation.PreparedSorts M)
-  (nodes : Slice rwlog_term.view.Node) (symbol_count : Std.Usize)
-  (states : validation.GroundStates G) (work : Std.Usize) :
+  (nodes : Slice rwlog_native_graph.rwlog_term.view.Node)
+  (symbol_count : Std.Usize) (states : validation.GroundStates G)
+  (work : Std.Usize) :
   Result ((core.result.Result rwlog_sorts.filter.GuardStep
     validation.ConstraintError) × validation.ConstraintJob ×
     (validation.GroundStates G) × Std.Usize)
@@ -6106,6 +6472,29 @@ def validation.ConstraintJob.advance_on
     let t := observer.states
     ok (result, { phase := gp, frames := observer.frames }, some t, work1)
 
+/-- [rwlog::validation::{rwlog::validation::ConstraintJob}::advance]:
+    Source: 'engine/src/validation.rs', lines 773:4-781:5 -/
+def validation.ConstraintJob.advance
+  (self : validation.ConstraintJob)
+  (sorts : validation.PreparedSorts (std.collections.hash.map.HashMap Std.U32
+  Std.Usize std.hash.random.RandomState alloc.alloc.Global))
+  (arena : rwlog_native_graph.arena.Arena)
+  (states : validation.GroundStates (std.collections.hash.map.HashMap Std.Usize
+  Std.Usize std.hash.random.RandomState alloc.alloc.Global)) (work : Std.Usize)
+  :
+  Result ((core.result.Result rwlog_sorts.filter.GuardStep
+    validation.ConstraintError) × validation.ConstraintJob ×
+    (validation.GroundStates (std.collections.hash.map.HashMap Std.Usize
+    Std.Usize std.hash.random.RandomState alloc.alloc.Global)) × Std.Usize)
+  := do
+  let s ← rwlog_native_graph.arena.Arena.impl.nodes arena
+  let i ← rwlog_native_graph.arena.Arena.symbol_count arena
+  validation.ConstraintJob.advance_on
+    (std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
+    core.cmp.EqU32 U32.Insts.CoreHashHash)
+    std.collections.hash.map.HashMapUsizeUsizeRandomStateGlobal.Insts.RwlogValidationGroundStorage
+    self sorts s i states work
+
 /-- [rwlog::validation::prepare_sorts_on]:
     Source: 'engine/src/validation.rs', lines 932:0-1057:1 -/
 def validation.prepare_sorts_on
@@ -6113,7 +6502,8 @@ def validation.prepare_sorts_on
   validation.ValidationMap M Std.U32) (ConstructorSetInst :
   validation.ConstructorSet C) (ValidationMapISortStateInst :
   validation.ValidationMap I validation.SortState)
-  (sorts : Slice (Std.Usize × rwlog_sorts.sort_input.SortDef))
+  (sorts : Slice (Std.Usize ×
+  rwlog_native_graph.rwlog_sorts.sort_input.SortDef))
   (symbol_count : Std.Usize) (disequality : Option Std.Usize)
   (budget : validation.ValidationBudget) :
   Result (core.result.Result (validation.PreparedSorts M)
@@ -6442,5 +6832,27 @@ def validation.prepare_sorts_on
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         (validation.PreparedSorts M) (core.convert.FromSame
         validation.ValidationError) residual
+
+/-- [rwlog::validation::prepare_sorts]:
+    Source: 'engine/src/validation.rs', lines 920:0-930:1 -/
+def validation.prepare_sorts
+  (plan : rwlog_native_graph.plan.Plan) (budget : validation.ValidationBudget)
+  :
+  Result (core.result.Result (validation.PreparedSorts
+    (std.collections.hash.map.HashMap Std.U32 Std.Usize
+    std.hash.random.RandomState alloc.alloc.Global))
+    validation.ValidationError)
+  := do
+  let s ← rwlog_native_graph.plan.Plan.sort_declarations plan
+  let a ← rwlog_native_graph.plan.Plan.impl.arena plan
+  let i ← rwlog_native_graph.arena.Arena.symbol_count a
+  let o ← rwlog_native_graph.arena.Arena.symbol_id a (toStr "!=")
+  validation.prepare_sorts_on
+    (std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
+    core.cmp.EqU32 U32.Insts.CoreHashHash)
+    alloc.collections.btree.set.BTreeSetU32Global.Insts.RwlogValidationConstructorSet
+    (std.collections.hash.map.HashMapKUsizeRandomStateGlobal.Insts.RwlogValidationValidationMap
+    validation.SortState.Insts.CoreCmpEq
+    validation.SortState.Insts.CoreHashHash) s i o budget
 
 end rwlog

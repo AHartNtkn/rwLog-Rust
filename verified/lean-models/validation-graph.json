@@ -1,0 +1,73 @@
+{
+  "imports": [
+    "RwlogNativeGraph.Funs"
+  ],
+  "types": [
+    {
+      "rust": "rwlog_graph::arena::Arena",
+      "lean": "rwlog_native_graph.arena.Arena",
+      "fields": {
+        "nodes": "nodes",
+        "widths": "widths",
+        "ids": "ids",
+        "symbols": "symbols",
+        "symbol_ids": "symbol_ids"
+      }
+    },
+    {
+      "rust": "rwlog_graph::plan::Plan",
+      "lean": "rwlog_native_graph.plan.Plan",
+      "fields": {
+        "nodes": "nodes",
+        "root": "root",
+        "arena": "arena",
+        "sorts": "sorts",
+        "join_slots": "join_slots",
+        "mandatory": "mandatory",
+        "constructor_empty": "constructor_empty",
+        "slots": "slots",
+        "completion_probes": "completion_probes",
+        "completion_ports": "completion_ports"
+      }
+    },
+    {
+      "rust": "rwlog_sorts::sort_input::SortDef",
+      "lean": "rwlog_native_graph.rwlog_sorts.sort_input.SortDef",
+      "fields": {
+        "cases": "cases",
+        "rest": "rest"
+      }
+    },
+    {
+      "rust": "rwlog_term::view::Node",
+      "lean": "rwlog_native_graph.rwlog_term.view.Node",
+      "variants": {
+        "Var": "Var",
+        "Sym": "Sym",
+        "App": "App"
+      }
+    }
+  ],
+  "functions": [
+    {
+      "rust": "rwlog_graph::arena::{rwlog_graph::arena::Arena}::symbol_count",
+      "lean": "rwlog_native_graph.arena.Arena.symbol_count"
+    },
+    {
+      "rust": "rwlog_graph::arena::{rwlog_graph::arena::Arena}::symbol_id",
+      "lean": "rwlog_native_graph.arena.Arena.symbol_id"
+    },
+    {
+      "rust": "rwlog_graph::plan::{rwlog_graph::plan::Plan}::arena",
+      "lean": "rwlog_native_graph.plan.Plan.impl.arena"
+    },
+    {
+      "rust": "rwlog_graph::plan::{rwlog_graph::plan::Plan}::sort_declarations",
+      "lean": "rwlog_native_graph.plan.Plan.sort_declarations"
+    },
+    {
+      "rust": "rwlog_graph::arena::{rwlog_graph::arena::Arena}::nodes",
+      "lean": "rwlog_native_graph.arena.Arena.impl.nodes"
+    }
+  ]
+}

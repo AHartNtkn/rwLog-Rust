@@ -6,6 +6,7 @@ import RwlogNativeAnswers.StorageLaw
 import RwlogNativeGraph.Laws
 import RwlogNativeGraph.StorageLaw
 import RwlogValidation.Funs
+import RwlogValidation.SortStorageLaw
 import RwlogValidationSource.Funs
 
 /-- info: 'rwlog_native_answers.AnswerJob.step' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
@@ -29,8 +30,17 @@ import RwlogValidationSource.Funs
 /-- info: 'rwlog.validation.prepare_sorts_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog.validation.prepare_sorts_on
 
+/-- info: 'rwlog.validation.prepare_sorts' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.prepare_sorts
+
 /-- info: 'rwlog.validation.ConstraintJob.advance_on' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog.validation.ConstraintJob.advance_on
+
+/-- info: 'rwlog.validation.ConstraintJob.advance' depends on axioms: [propext, Classical.choice, Quot.sound, StdStorage.allocationAllowed] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.ConstraintJob.advance
+
+/-- info: 'rwlog.validation.SortStorageLaw.into_ascending_sorted' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms rwlog.validation.SortStorageLaw.into_ascending_sorted
 
 /-- info: 'rwlog_native_graph.plan.Plan.compile' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms rwlog_native_graph.plan.Plan.compile

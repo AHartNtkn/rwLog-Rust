@@ -2,6 +2,8 @@
 -- [rwlog]: type definitions
 module
 public import Aeneas
+public import RwlogNativeGraph.Funs
+public import RwlogValidation.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -19,6 +21,24 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 2048
 
 namespace rwlog
+
+/-- Trait declaration: [core::alloc::AllocatorClone]
+    Source: '/rustc/library/core/src/alloc/mod.rs', lines 541:0-541:50
+    Name pattern: [core::alloc::AllocatorClone]
+    Visibility: public -/
+@[rust_trait "core::alloc::AllocatorClone"
+  (parentClauses := ["cloneCloneInst"])]
+structure core.alloc.AllocatorClone (Self : Type _) where
+  cloneCloneInst : core.clone.Clone Self
+
+/-- Trait declaration: [core::hash::BuildHasher]
+    Source: '/rustc/library/core/src/hash/mod.rs', lines 637:0-637:21
+    Name pattern: [core::hash::BuildHasher]
+    Visibility: public -/
+@[rust_trait "core::hash::BuildHasher" (parentClauses := ["HasherInst"])]
+structure core.hash.BuildHasher (Self : Type _) (Self_Hasher : Type _) where
+  HasherInst : core.hash.Hasher Self_Hasher
+  build_hasher : Self → Result Self_Hasher
 
 /-- [rwlog_sorts::filter::GuardStep]
     Source: 'sorts/src/filter.rs', lines 4:0-4:18
@@ -169,16 +189,6 @@ structure rwlog_sorts.sort_decision.Declaration where
   «name» : Std.U32
   cases : alloc.vec.Vec rwlog_sorts.sort_decision.Case
   default : Option rwlog_sorts.sort_decision.DefaultCase
-
-/-- [rwlog_sorts::sort_input::SortDef]
-    Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
-    Name pattern: [rwlog_sorts::sort_input::SortDef]
-    Visibility: public -/
-@[rust_type "rwlog_sorts::sort_input::SortDef"]
-structure rwlog_sorts.sort_input.SortDef where
-  cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
-  rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
-    Std.Usize))
 
 /-- Trait declaration: [rwlog_sorts::sort_input::InputObserver]
     Source: 'sorts/src/sort_input.rs', lines 15:0-15:23
@@ -461,16 +471,6 @@ inductive rwlog_term.ground.GroundProgress where
 | Invalid : rwlog_term.ground.GroundProgress
 | Capacity : rwlog_term.ground.GroundProgress
 
-/-- [rwlog_term::view::Node]
-    Source: 'term/src/view.rs', lines 4:0-4:13
-    Name pattern: [rwlog_term::view::Node]
-    Visibility: public -/
-@[discriminant isize, rust_type "rwlog_term::view::Node"]
-inductive rwlog_term.view.Node where
-| Var : Std.Usize → rwlog_term.view.Node
-| Sym : Std.Usize → rwlog_term.view.Node
-| App : Std.Usize → Std.Usize → rwlog_term.view.Node
-
 /-- [rwlog_term::guard_head::GuardScan]
     Source: 'term/src/guard_head.rs', lines 6:0-6:18
     Name pattern: [rwlog_term::guard_head::GuardScan]
@@ -631,7 +631,7 @@ structure validation.SortMachine (M : Type _) where
     Source: 'engine/src/validation.rs', lines 821:0-827:1 -/
 structure validation.ConstraintObserver (M : Type _) (G : Type _) where
   sorts : validation.PreparedSorts M
-  nodes : Slice rwlog_term.view.Node
+  nodes : Slice rwlog_native_graph.rwlog_term.view.Node
   symbol_count : Std.Usize
   states : validation.GroundMemo G
   frames : alloc.vec.Vec rwlog_term.ground.GroundFrame

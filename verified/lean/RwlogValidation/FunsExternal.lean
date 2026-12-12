@@ -1,5 +1,5 @@
 module
-public import RwlogValidation.Types
+public import RwlogValidation.SortStd
 @[expose] public section
 
 open Aeneas Std
