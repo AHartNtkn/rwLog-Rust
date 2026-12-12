@@ -119,6 +119,7 @@ for kernel in "${kernels[@]}"; do
       delivery::register_active delivery::service_wake delivery::consume_payload delivery::relay delivery::wake_reader delivery::consume_reader delivery::close_notice delivery::seal_active \
       queue::schedule queue::offer queue::pulse checked_lifecycle \
       completion::input_progress completion::can_close completion::query_lifecycle completion::component_input_ready completion::resolve_probe \
+      completion::quiet_inputs completion::component_dependencies \
       completion::check_table \
       completion::build_root completion::observe_root completion::copy_root completion::RootPhase::owns_publication \
       completion::begin_component completion::service_component completion::note_row_work \

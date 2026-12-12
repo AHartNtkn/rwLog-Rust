@@ -5,10 +5,10 @@ use crate::row_constraints::{ReductionStep, RowReduction};
 use crate::validation::{GroundStates, PreparedSorts};
 use rwlog_agenda::advance::{advance, Service};
 use rwlog_agenda::completion::{
-    begin_component, build_root, check_table, component_input_ready, copy_root, input_progress,
-    observe_root, query_lifecycle, service_component, ComponentError, ComponentGraph,
-    ComponentProbe, InputProgress, LocalProbe, ProbeResult, RootCompletion, RootPhase,
-    TableClosure,
+    begin_component, build_root, check_table, component_dependencies, copy_root, input_progress,
+    observe_root, query_lifecycle, quiet_inputs, service_component, ComponentError, ComponentGraph,
+    ComponentProbe, Input, InputProgress, LocalProbe, ProbeResult, ReaderFrontier, ReaderFrontiers,
+    RootCompletion, RootPhase, TableClosure,
 };
 use rwlog_agenda::delivery::{
     close_notice, consume_payload, register_active, relay, seal_active, service_wake, Arrival,
@@ -88,12 +88,6 @@ pub struct Registration {
     pub retained: usize,
 }
 
-#[derive(Clone, Copy)]
-struct Input {
-    source: usize,
-    reader: usize,
-}
-
 impl From<Registration> for Input {
     fn from(registration: Registration) -> Self {
         Self {
@@ -120,13 +114,6 @@ impl Inputs {
             Self::Join([left, right]) => [Some(left), Some(right)],
         }
     }
-}
-
-struct ReaderFrontier {
-    closed: bool,
-    row_work: usize,
-    cursor: usize,
-    rows: usize,
 }
 
 struct CompletionSearch {
@@ -486,21 +473,41 @@ impl producer::Service<Work, StepEffect, EngineError> for Engine {
     }
 }
 
+impl ReaderFrontiers<EngineError> for Engine {
+    fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, EngineError> {
+        let table = self
+            .tables
+            .get(input.source)
+            .ok_or(EngineError::InvalidTask)?;
+        let reader = table
+            .readers
+            .get(input.reader)
+            .ok_or(EngineError::InvalidTask)?;
+        Ok(ReaderFrontier {
+            closed: table.closed,
+            row_work: table.row_work,
+            cursor: reader.next,
+            rows: table.rows.len(),
+        })
+    }
+}
+
 impl ComponentGraph for Engine {
     fn quiet_dependencies(
         &self,
         node: usize,
     ) -> Result<Option<(Option<usize>, Option<usize>)>, ComponentError> {
         let table = self.tables.get(node).ok_or(ComponentError::Invalid)?;
-        if table.closed {
-            Ok(Some((None, None)))
-        } else if table.row_work != 0 || matches!(table.inputs, Inputs::Probe { .. }) {
-            Ok(None)
-        } else {
-            self.quiet_sources(table.inputs)
-                .map(|sources| sources.map(|[first, second]| (first, second)))
-                .map_err(|_| ComponentError::Invalid)
-        }
+        let [left, right] = table.inputs.readers();
+        component_dependencies(
+            self,
+            table.closed,
+            table.row_work,
+            matches!(table.inputs, Inputs::Probe { .. }),
+            left,
+            right,
+        )
+        .map_err(|_| ComponentError::Invalid)
     }
 
     fn stamp(&mut self, node: usize, stamp: u64) -> Result<bool, ComponentError> {
@@ -684,7 +691,8 @@ impl TableClosure<EngineError> for Engine {
 
     fn request_component(&mut self, table: usize) -> Result<(), EngineError> {
         let source = &self.tables[table];
-        if !source.closure_requested && self.quiet_sources(source.inputs)?.is_some() {
+        let [left, right] = source.inputs.readers();
+        if !source.closure_requested && quiet_inputs(self, left, right)?.is_some() {
             self.closure_waiting
                 .try_reserve(1)
                 .map_err(|_| EngineError::Capacity)?;
@@ -911,23 +919,6 @@ impl Engine {
         Ok(())
     }
 
-    fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, EngineError> {
-        let table = self
-            .tables
-            .get(input.source)
-            .ok_or(EngineError::InvalidTask)?;
-        let reader = table
-            .readers
-            .get(input.reader)
-            .ok_or(EngineError::InvalidTask)?;
-        Ok(ReaderFrontier {
-            closed: table.closed,
-            row_work: table.row_work,
-            cursor: reader.next,
-            rows: table.rows.len(),
-        })
-    }
-
     fn read_progress(&self, input: Option<Input>) -> Result<InputProgress, EngineError> {
         let Some(input) = input else {
             return Ok(InputProgress::Drained);
@@ -938,27 +929,6 @@ impl Engine {
             frontier.cursor,
             frontier.rows,
         ))
-    }
-
-    fn quiet_sources(&self, inputs: Inputs) -> Result<Option<[Option<usize>; 2]>, EngineError> {
-        let mut open = [None; 2];
-        for (source, input) in open.iter_mut().zip(inputs.readers()) {
-            if let Some(input) = input {
-                let frontier = self.reader_frontier(input)?;
-                if !component_input_ready(
-                    frontier.closed,
-                    frontier.row_work,
-                    frontier.cursor,
-                    frontier.rows,
-                ) {
-                    return Ok(None);
-                }
-                if !frontier.closed {
-                    *source = Some(input.source);
-                }
-            }
-        }
-        Ok(Some(open))
     }
 
     fn seal_table(&mut self, node: usize) -> Result<(), EngineError> {

@@ -52,6 +52,106 @@ theorem can_close_spec (pending : Usize) (join : Bool) (left right : InputProgre
     have active : pending.val ≠ 0 := by scalar_tac
     simp [Ready, active, WP.spec_ok]
 
+open completion (Input ReaderFrontier ReaderFrontiers)
+
+private def AtFrontier (frontier : ReaderFrontier) : Prop :=
+  frontier.cursor = frontier.rows ∧ (frontier.closed = true ∨ frontier.row_work = 0#usize)
+
+/-- An inspected input has delivered its retained prefix. An open
+producer with no outstanding work is returned as a dependency. -/
+def QuietInput {Error : Type} (read : Input → core.result.Result ReaderFrontier Error)
+    (input : Option Input) (source : Option Usize) : Prop :=
+  match input with
+  | none => source = none
+  | some input => ∃ frontier, read input = .Ok frontier ∧ AtFrontier frontier ∧
+      source = (if frontier.closed then none else some input.source)
+
+private theorem component_input_ready_spec (frontier : ReaderFrontier) :
+    completion.component_input_ready frontier.closed frontier.row_work frontier.cursor frontier.rows
+      ⦃ ready => ready = true ↔ AtFrontier frontier ⦄ := by
+  unfold completion.component_input_ready
+  cases closed : frontier.closed <;> split <;> simp_all [AtFrontier, WP.spec_ok]
+
+private theorem quiet_input_spec {Host Error : Type} (native : ReaderFrontiers Host Error)
+    (host : Host) (read : Input → core.result.Result ReaderFrontier Error)
+    (law : ∀ input, native.reader_frontier host input ⦃ out => out = read input ⦄)
+    (input : Option Input) :
+    completion.quiet_input native host input ⦃ out =>
+      ∀ source, out = .Ok (some source) → QuietInput read input source ⦄ := by
+  unfold completion.quiet_input
+  cases input with
+  | none => simp [QuietInput, WP.spec_ok]
+  | some input =>
+    step with law input as ⟨out, equals⟩
+    cases out with
+    | Err error =>
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, bind_ok, WP.spec_ok]
+    | Ok frontier =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      step with component_input_ready_spec frontier as ⟨ready, iffReady⟩
+      split
+      · rename_i atFrontier
+        have settled := iffReady.mp atFrontier
+        cases closed : frontier.closed <;>
+          simp [closed, WP.spec_ok, QuietInput, ← equals, settled]
+      · simp [WP.spec_ok]
+
+theorem quiet_inputs_spec {Host Error : Type} (native : ReaderFrontiers Host Error)
+    (host : Host) (read : Input → core.result.Result ReaderFrontier Error)
+    (law : ∀ input, native.reader_frontier host input ⦃ out => out = read input ⦄)
+    (left right : Option Input) :
+    completion.quiet_inputs native host left right ⦃ out => ∀ a b, out = .Ok (some (a, b)) →
+      QuietInput read left a ∧ QuietInput read right b ⦄ := by
+  unfold completion.quiet_inputs
+  step with quiet_input_spec native host read law left as ⟨first, firstRead⟩
+  cases first with
+  | Err error =>
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, bind_ok, WP.spec_ok]
+  | Ok first =>
+    cases first with
+    | none => simp [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WP.spec_ok]
+    | some leftSource =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      step with quiet_input_spec native host read law right as ⟨second, secondRead⟩
+      cases second with
+      | Err error =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, bind_ok, WP.spec_ok]
+      | Ok second =>
+        cases second with
+        | none => simp [bind_ok, WP.spec_ok]
+        | some rightSource =>
+          simp only [bind_ok, WP.spec_ok, core.result.Result.Ok.injEq, Option.some.injEq, Prod.mk.injEq]
+          rintro _ _ ⟨rfl, rfl⟩
+          exact ⟨firstRead _ rfl, secondRead _ rfl⟩
+
+/-- The dependency traversal visits both physical registered inputs of an
+open table only when its own producing work and local probe are settled. -/
+theorem component_dependencies_spec {Host Error : Type} (native : ReaderFrontiers Host Error)
+    (host : Host) (read : Input → core.result.Result ReaderFrontier Error)
+    (law : ∀ input, native.reader_frontier host input ⦃ out => out = read input ⦄)
+    (closed : Bool) (work : Usize) (awaitingProbe : Bool) (left right : Option Input) :
+    completion.component_dependencies native host closed work awaitingProbe left right ⦃ out =>
+      ∀ a b, out = .Ok (some (a, b)) →
+        if closed then a = none ∧ b = none else work = 0#usize ∧ awaitingProbe = false ∧
+          QuietInput read left a ∧ QuietInput read right b ⦄ := by
+  unfold completion.component_dependencies
+  cases closed
+  · simp only [Bool.false_eq_true, ite_false]
+    split
+    · simp [WP.spec_ok]
+    · rename_i idle
+      have zeroVal : work.val = 0 := by simpa using idle
+      have zero : work = 0#usize := UScalar.val_eq_imp _ _ (by simpa using zeroVal)
+      cases awaitingProbe
+      · simp only [Bool.false_eq_true, ite_false]
+        apply WP.spec_mono (quiet_inputs_spec native host read law left right)
+        intro out verified a b returned
+        exact ⟨zero, trivial, verified a b returned⟩
+      · simp [WP.spec_ok]
+  · simp [WP.spec_ok]
+
 structure ClosureView (S Error : Type) where
   sealed : S → Usize → core.result.Result Bool Error
   observeRoot : S → Usize → core.result.Result Bool Error → S → Prop

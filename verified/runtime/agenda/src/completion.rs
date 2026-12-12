@@ -41,6 +41,77 @@ pub fn component_input_ready(closed: bool, row_work: usize, cursor: usize, rows:
     cursor == rows && (closed || row_work == 0)
 }
 
+#[derive(Clone, Copy)]
+pub struct Input {
+    pub source: usize,
+    pub reader: usize,
+}
+
+pub struct ReaderFrontier {
+    pub closed: bool,
+    pub row_work: usize,
+    pub cursor: usize,
+    pub rows: usize,
+}
+
+pub trait ReaderFrontiers<Error> {
+    fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, Error>;
+}
+
+fn quiet_input<Host: ReaderFrontiers<Error>, Error>(
+    host: &Host,
+    input: Option<Input>,
+) -> Result<Option<Option<usize>>, Error> {
+    let Some(input) = input else {
+        return Ok(Some(None));
+    };
+    let frontier = host.reader_frontier(input)?;
+    if !component_input_ready(
+        frontier.closed,
+        frontier.row_work,
+        frontier.cursor,
+        frontier.rows,
+    ) {
+        return Ok(None);
+    }
+    Ok(Some(if frontier.closed {
+        None
+    } else {
+        Some(input.source)
+    }))
+}
+
+pub fn quiet_inputs<Host: ReaderFrontiers<Error>, Error>(
+    host: &Host,
+    left: Option<Input>,
+    right: Option<Input>,
+) -> Result<Option<(Option<usize>, Option<usize>)>, Error> {
+    let Some(left) = quiet_input(host, left)? else {
+        return Ok(None);
+    };
+    let Some(right) = quiet_input(host, right)? else {
+        return Ok(None);
+    };
+    Ok(Some((left, right)))
+}
+
+pub fn component_dependencies<Host: ReaderFrontiers<Error>, Error>(
+    host: &Host,
+    closed: bool,
+    row_work: usize,
+    awaiting_probe: bool,
+    left: Option<Input>,
+    right: Option<Input>,
+) -> Result<Option<(Option<usize>, Option<usize>)>, Error> {
+    if closed {
+        Ok(Some((None, None)))
+    } else if row_work != 0 || awaiting_probe {
+        Ok(None)
+    } else {
+        quiet_inputs(host, left, right)
+    }
+}
+
 /// A sealed empty upper table selects the call-free producer. If the upper
 /// table has answers, resume the original demand.
 pub fn resolve_probe(

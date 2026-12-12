@@ -352,8 +352,90 @@ def completion.component_input_ready
        else ok (row_work = 0#usize)
   else ok false
 
+/-- [rwlog_agenda::completion::quiet_input]:
+    Source: 'agenda/src/completion.rs', lines 61:0-82:1 -/
+def completion.quiet_input
+  {Host : Type _} {Error : Type _} (ReaderFrontiersInst :
+  completion.ReaderFrontiers Host Error) (host : Host)
+  (input : Option completion.Input) :
+  Result (core.result.Result (Option (Option Std.Usize)) Error)
+  := do
+  match input with
+  | none => ok (core.result.Result.Ok (some none))
+  | some input1 =>
+    let r ← ReaderFrontiersInst.reader_frontier host input1
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let b ←
+        completion.component_input_ready val.closed val.row_work val.cursor
+          val.rows
+      if b
+      then
+        if val.closed
+        then ok (core.result.Result.Ok (some none))
+        else ok (core.result.Result.Ok (some (some input1.source)))
+      else ok (core.result.Result.Ok none)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (Option (Option Std.Usize)) (core.convert.FromSame Error) residual
+
+/-- [rwlog_agenda::completion::quiet_inputs]:
+    Source: 'agenda/src/completion.rs', lines 84:0-96:1
+    Visibility: public -/
+def completion.quiet_inputs
+  {Host : Type _} {Error : Type _} (ReaderFrontiersInst :
+  completion.ReaderFrontiers Host Error) (host : Host)
+  (left : Option completion.Input) (right : Option completion.Input) :
+  Result (core.result.Result (Option ((Option Std.Usize) × (Option
+    Std.Usize))) Error)
+  := do
+  let r ← completion.quiet_input ReaderFrontiersInst host left
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    match val with
+    | none => ok (core.result.Result.Ok none)
+    | some left1 =>
+      let r1 ← completion.quiet_input ReaderFrontiersInst host right
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        match val1 with
+        | none => ok (core.result.Result.Ok none)
+        | some right1 => ok (core.result.Result.Ok (some (left1, right1)))
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (Option ((Option Std.Usize) × (Option Std.Usize)))
+          (core.convert.FromSame Error) residual
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+      (Option ((Option Std.Usize) × (Option Std.Usize)))
+      (core.convert.FromSame Error) residual
+
+/-- [rwlog_agenda::completion::component_dependencies]:
+    Source: 'agenda/src/completion.rs', lines 98:0-113:1
+    Visibility: public -/
+def completion.component_dependencies
+  {Host : Type _} {Error : Type _} (ReaderFrontiersInst :
+  completion.ReaderFrontiers Host Error) (host : Host) (closed : Bool)
+  (row_work : Std.Usize) (awaiting_probe : Bool)
+  (left : Option completion.Input) (right : Option completion.Input) :
+  Result (core.result.Result (Option ((Option Std.Usize) × (Option
+    Std.Usize))) Error)
+  := do
+  if closed
+  then ok (core.result.Result.Ok (some (none, none)))
+  else
+    if row_work != 0#usize
+    then ok (core.result.Result.Ok none)
+    else
+      if awaiting_probe
+      then ok (core.result.Result.Ok none)
+      else completion.quiet_inputs ReaderFrontiersInst host left right
+
 /-- [rwlog_agenda::completion::resolve_probe]:
-    Source: 'agenda/src/completion.rs', lines 46:0-59:1
+    Source: 'agenda/src/completion.rs', lines 117:0-130:1
     Visibility: public -/
 def completion.resolve_probe
   (closed : Bool) (empty : Bool) (original : Std.Usize)
@@ -367,7 +449,7 @@ def completion.resolve_probe
   else ok none
 
 /-- [rwlog_agenda::completion::check_table]:
-    Source: 'agenda/src/completion.rs', lines 81:0-107:1
+    Source: 'agenda/src/completion.rs', lines 152:0-178:1
     Visibility: public -/
 def completion.check_table
   {Host : Type _} {Error : Type _} (TableClosureInst : completion.TableClosure
@@ -468,7 +550,7 @@ def completion.check_table
     ok (r1, host)
 
 /-- [rwlog_agenda::completion::{rwlog_agenda::completion::RootPhase}::owns_publication]:
-    Source: 'agenda/src/completion.rs', lines 128:4-130:5
+    Source: 'agenda/src/completion.rs', lines 199:4-201:5
     Visibility: public -/
 def completion.RootPhase.owns_publication
   (self : completion.RootPhase) : Result Bool := do
@@ -480,7 +562,7 @@ def completion.RootPhase.owns_publication
   | completion.RootPhase.Drain => ok true
 
 /-- [rwlog_agenda::completion::build_root]:
-    Source: 'agenda/src/completion.rs', lines 146:0-166:1
+    Source: 'agenda/src/completion.rs', lines 217:0-237:1
     Visibility: public -/
 def completion.build_root
   {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
@@ -531,7 +613,7 @@ def completion.build_root
   | completion.RootPhase.Drain => ok (core.result.Result.Err invalid, host)
 
 /-- [rwlog_agenda::completion::observe_root]:
-    Source: 'agenda/src/completion.rs', lines 169:0-208:1
+    Source: 'agenda/src/completion.rs', lines 240:0-279:1
     Visibility: public -/
 def completion.observe_root
   {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
@@ -632,7 +714,7 @@ def consume_cursor
     ok (some { row := next, next := after, more := (after < length) })
 
 /-- [rwlog_agenda::completion::copy_root]:
-    Source: 'agenda/src/completion.rs', lines 211:0-238:1
+    Source: 'agenda/src/completion.rs', lines 282:0-309:1
     Visibility: public -/
 def completion.copy_root
   {C : Type _} {Error : Type _} (RootCompletionInst : completion.RootCompletion
@@ -735,7 +817,7 @@ def checked_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::query_lifecycle]:
-    Source: 'agenda/src/completion.rs', lines 242:0-255:1
+    Source: 'agenda/src/completion.rs', lines 313:0-326:1
     Visibility: public -/
 def completion.query_lifecycle
   (queued : Bool) (outstanding : Outstanding) (failed : Bool)
@@ -757,7 +839,7 @@ def completion.query_lifecycle
   | Lifecycle.Unscheduled => ok Lifecycle.Unscheduled
 
 /-- [rwlog_agenda::completion::begin_component]:
-    Source: 'agenda/src/completion.rs', lines 289:0-311:1
+    Source: 'agenda/src/completion.rs', lines 360:0-382:1
     Visibility: public -/
 def completion.begin_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
@@ -782,7 +864,7 @@ def completion.begin_component
   else ok (core.result.Result.Err completion.ComponentError.Capacity, graph)
 
 /-- [rwlog_agenda::completion::note_row_work]:
-    Source: 'agenda/src/completion.rs', lines 313:0-317:1
+    Source: 'agenda/src/completion.rs', lines 384:0-388:1
     Visibility: public -/
 def completion.note_row_work
   (probe : completion.ComponentProbe) (marked : Std.U64) :
@@ -793,7 +875,7 @@ def completion.note_row_work
   else ok probe
 
 /-- [rwlog_agenda::completion::discover]:
-    Source: 'agenda/src/completion.rs', lines 319:0-338:1 -/
+    Source: 'agenda/src/completion.rs', lines 390:0-409:1 -/
 def completion.discover
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)
   (graph : Graph) (probe : completion.ComponentProbe)
@@ -828,7 +910,7 @@ def completion.discover
       ok (core.result.Result.Err error, graph1, probe)
 
 /-- [rwlog_agenda::completion::service_component]:
-    Source: 'agenda/src/completion.rs', lines 342:0-368:1
+    Source: 'agenda/src/completion.rs', lines 413:0-439:1
     Visibility: public -/
 def completion.service_component
   {Graph : Type _} (ComponentGraphInst : completion.ComponentGraph Graph)

@@ -26,6 +26,10 @@ resumes until it finishes, then the next waiting root receives service.
 A recursive query test checks that competing requests keep one ticket and
 both complete. The walk follows only drained, idle producers and marks each table once
 per walk. New row work on a marked table invalidates the walk.
+`RuntimeCompletion.component_dependencies_spec` checks the native readiness
+decision using the two registered reader frontiers. It identifies both
+open dependencies, verifies that each cursor is current, and requires an
+open table to have zero row-producing work and no unresolved local probe.
 `RuntimeComponent.service_component_spec` verifies the extracted visit,
 including the dependency reads and exact stack transition.
 `Visited.ledger` connects the stack to the stamped table slots, and

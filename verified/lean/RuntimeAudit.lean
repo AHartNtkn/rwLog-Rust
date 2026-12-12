@@ -225,6 +225,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeComponent.input_ready_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.input_ready_spec
 
+/-- info: 'RwLogVerified.RuntimeCompletion.component_dependencies_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeCompletion.component_dependencies_spec
+
 /-- info: 'RwLogVerified.RuntimeComponent.begin_component_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeComponent.begin_component_spec
 
