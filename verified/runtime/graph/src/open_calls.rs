@@ -1,6 +1,6 @@
 //! Finite graph cuts used to refute branches dependent on unresolved calls.
 
-use crate::{cut_scope::Ports, Arena, Instruction};
+use crate::{cut_scope::Ports, Instruction};
 
 const EMPTY: usize = crate::lowering::EMPTY;
 
@@ -225,6 +225,11 @@ pub enum LayerProgress {
     Ready(CompletionProbe),
 }
 
+pub(crate) struct LayerStep {
+    pub progress: LayerProgress,
+    pub joins: Vec<(usize, usize)>,
+}
+
 fn finish_layer(
     current: &mut Vec<Split>,
     previous: &mut Vec<Split>,
@@ -276,69 +281,108 @@ fn lift_split(nodes: &mut Vec<Instruction>, ports: Ports, previous: Split) -> Sp
     }
 }
 
+fn read_ports(source_ports: &[Option<Ports>], index: usize) -> Option<Ports> {
+    source_ports[index]
+}
+
+fn unfold_target(instruction: Instruction, initial: bool) -> Option<usize> {
+    if initial {
+        return None;
+    }
+    match instruction {
+        Instruction::Call { target, .. } => Some(target),
+        _ => None,
+    }
+}
+
+fn cut_structural(
+    nodes: &mut Vec<Instruction>,
+    current: &[Split],
+    index: usize,
+    instruction: Instruction,
+    hole: usize,
+) -> (Split, Vec<(usize, usize)>) {
+    let mut builder = Builder {
+        base: nodes.len(),
+        cut: Cut {
+            instructions: Vec::new(),
+            join_origins: Vec::new(),
+            probes: Vec::new(),
+        },
+    };
+    let split = builder.split(index, instruction, current, hole);
+    nodes.extend_from_slice(&builder.cut.instructions);
+    (split, builder.cut.join_origins)
+}
+
 impl CompletionLayers {
+    fn cut_instruction(
+        &self,
+        nodes: &mut Vec<Instruction>,
+        source_ports: &[Option<Ports>],
+        index: usize,
+        instruction: Instruction,
+        hole: usize,
+    ) -> Option<(Split, Vec<(usize, usize)>)> {
+        if !self.source_has_call[index] {
+            return Some((
+                Split {
+                    all: index,
+                    without_calls: index,
+                    with_call: EMPTY,
+                },
+                Vec::new(),
+            ));
+        }
+        if let Some(target) = unfold_target(instruction, self.previous.is_empty()) {
+            let Some(ports) = read_ports(source_ports, index) else {
+                return None;
+            };
+            return Some((lift_split(nodes, ports, self.previous[target]), Vec::new()));
+        }
+        Some(cut_structural(
+            nodes,
+            &self.current,
+            index,
+            instruction,
+            hole,
+        ))
+    }
+
     /// Append at most one source instruction's cut and return the new root
     /// pair once its operands are ready. A completed layer remains available
     /// for the next layer, including after a pause during table evaluation.
     pub(crate) fn step(
         &mut self,
         nodes: &mut Vec<Instruction>,
-        arena: &mut Arena,
+        source_ports: &[Option<Ports>],
         root: usize,
-        source_count: usize,
-        mut note_join: impl FnMut(usize, usize),
-    ) -> Option<LayerProgress> {
-        let hole = *self
-            .hole
-            .get_or_insert_with(|| crate::lowering::emit(nodes, Instruction::Unit));
+    ) -> Option<LayerStep> {
+        let hole = match self.hole {
+            Some(hole) => hole,
+            None => {
+                let hole = crate::lowering::emit(nodes, Instruction::Unit);
+                self.hole = Some(hole);
+                hole
+            }
+        };
         let index = self.current.len();
         let instruction = nodes[index];
         if index == self.source_has_call.len() {
             self.source_has_call
                 .push(source_has_call(instruction, &self.source_has_call));
         }
-        let split = if self.source_has_call[index] {
-            match instruction {
-                Instruction::Call {
-                    target,
-                    left,
-                    right,
-                } if !self.previous.is_empty() => {
-                    let ports = Ports::encode(arena, left, right)?;
-                    lift_split(nodes, ports, self.previous[target])
-                }
-                _ => {
-                    let mut builder = Builder {
-                        base: nodes.len(),
-                        cut: Cut {
-                            instructions: Vec::new(),
-                            join_origins: Vec::new(),
-                            probes: Vec::new(),
-                        },
-                    };
-                    let split = builder.split(index, instruction, &self.current, hole);
-                    for (new, original) in builder.cut.join_origins {
-                        note_join(new, original);
-                    }
-                    nodes.extend(builder.cut.instructions);
-                    split
-                }
-            }
-        } else {
-            Split {
-                all: index,
-                without_calls: index,
-                with_call: EMPTY,
-            }
+        let Some((split, joins)) =
+            self.cut_instruction(nodes, source_ports, index, instruction, hole)
+        else {
+            return None;
         };
         self.current.push(split);
-        if self.current.len() < source_count {
-            return Some(LayerProgress::Working);
-        }
-        Some(LayerProgress::Ready(finish_layer(
-            &mut self.current,
-            &mut self.previous,
-            root,
-        )))
+        let progress = if self.current.len() < source_ports.len() {
+            LayerProgress::Working
+        } else {
+            LayerProgress::Ready(finish_layer(&mut self.current, &mut self.previous, root))
+        };
+        Some(LayerStep { progress, joins })
     }
 }

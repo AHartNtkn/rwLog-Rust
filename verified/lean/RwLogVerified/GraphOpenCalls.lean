@@ -253,7 +253,7 @@ structure SplitAt (term : Usize → Pat) (M : Interp) (nodes : List Instruction)
   withoutCalls : At term M nodes partition.without_calls (graph.holds M ⊥)
   withCall : At term M nodes partition.with_call (OpenCalls.Possible M graph)
 
-private theorem SplitAt.extend {term : Usize → Pat} {M : Interp} {old next : List Instruction}
+theorem SplitAt.extend {term : Usize → Pat} {M : Interp} {old next : List Instruction}
     {graph : Graph} {partition : open_calls.Split} (known : SplitAt term M old graph partition)
     (kept : old <+: next) : SplitAt term M next graph partition :=
   ⟨known.all.extend kept, known.withoutCalls.extend kept, known.withCall.extend kept⟩
@@ -678,15 +678,16 @@ private theorem pure_source_at {term : Usize → Pat} {M : Interp} {graphs : Nat
         exact hide_at localRead (previous _ bodyPrior _ rfl (bodyPrior.trans inTape) noCalls)
   exact known address.val address rfl inside free
 
-private theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph} {original : List Instruction}
-    (source : SourceTape term graphs original) (empty : At term M original open_calls.EMPTY (fun _ => False))
-    (builder : Builder) (address : Usize) (inside : address.val < original.length) (free : CallFree (graphs address.val)) :
-    SplitAt term M (tape original builder) (graphs address.val) ⟨address, address, open_calls.EMPTY⟩ := by
+theorem reuse_source {term : Usize → Pat} {M : Interp} {graphs : Nat → Graph} {original nodes : List Instruction}
+    (source : SourceTape term graphs original) (kept : original <+: nodes)
+    (empty : At term M nodes open_calls.EMPTY (fun _ => False))
+    (address : Usize) (inside : address.val < original.length) (free : CallFree (graphs address.val)) :
+    SplitAt term M nodes (graphs address.val) ⟨address, address, open_calls.EMPTY⟩ := by
   have originalAt : At term M original address ((graphs address.val).holds M ⊥) :=
     pure_source_at source address inside free
-  have exactAt := originalAt.extend (next := tape original builder) ⟨_, rfl⟩
+  have exactAt := originalAt.extend kept
   exact ⟨exactAt.congr (callFree_independent free M ⊥ ⊤), exactAt,
-    (empty_here empty builder).congr fun _ => ⟨False.elim, fun used => callFree_no_open used free⟩⟩
+    empty.congr fun _ => ⟨False.elim, fun used => callFree_no_open used free⟩⟩
 
 def ShapesAt (graphs : Nat → Graph) (shapes : List open_calls.Shape) : Prop :=
   ∀ (pc : Nat) shape, shapes[pc]? = some shape → shape.calls = false → CallFree (graphs pc)
@@ -798,19 +799,20 @@ def ProbesAt (term : Usize → Pat) (M : Interp) (original : List Instruction) (
     At term M (tape original builder) proof.without_calls ((graphs pc).holds M ⊥) ∧
     At term M (tape original builder) proof.with_call (OpenCalls.Possible M (graphs pc))
 
-private theorem known_operands {term : Usize → Pat} {M : Interp} {original : List Instruction}
-    {graphs : Nat → Graph} {builder : Builder} {known : List open_calls.Split} {address : Usize} {code : Instruction}
+theorem known_operands {term : Usize → Pat} {M : Interp} {original nodes : List Instruction}
+    {graphs : Nat → Graph} {known : List open_calls.Split} {address : Usize} {code : Instruction}
     (stored : original[address.val]? = some code) (source : SourceCell term graphs address.val code)
-    (processed : address.val = known.length) (table : KnownSplits term M (tape original builder) graphs known) :
-    OperandsAt term M (tape original builder) known address code (graphs address.val) := by
+    (kept : original <+: nodes) (processed : address.val = known.length) (table : KnownSplits term M nodes graphs known) :
+    OperandsAt term M nodes known address code (graphs address.val) := by
   have child (index : Usize) (before : index.val < address.val) :
-      ∃ partition, known[index.val]? = some partition ∧ SplitAt term M (tape original builder) (graphs index.val) partition := by
+      ∃ partition, known[index.val]? = some partition ∧ SplitAt term M nodes (graphs index.val) partition := by
     rw [processed] at before
     have found := List.getElem?_eq_getElem before
     exact ⟨_, found, table index.val _ found⟩
   cases source with
   | terminal leaf =>
     have inside := (List.getElem?_eq_some_iff.mp stored).1
+    obtain ⟨extra, rfl⟩ := kept
     exact .terminal leaf ((List.getElem?_append_left inside).trans stored)
   | call read => rw [read]; exact .call _ _ _ _
   | @choice left right lBefore rBefore read =>
@@ -878,9 +880,9 @@ private theorem split_pass_spec (nodes : Slice Instruction) (shapes : alloc.vec.
           Grows builder after 5 ∧ SplitAt term M (tape nodes.val after) (graphs index.val) split ⦄ := by
         cases hasCall : shape.calls
         · simp only [Bool.false_eq_true, ite_false, WP.spec_ok]
-          exact ⟨Grows.same _ _, reuse_source source empty builder index inTape (shaped _ _ shapeStored hasCall)⟩
+          exact ⟨Grows.same _ _, reuse_source source ⟨_, rfl⟩ (empty_here empty builder) index inTape (shaped _ _ shapeStored hasCall)⟩
         · simp only [ite_true]
-          have arguments := known_operands stored layout knownCount.symm knownAt
+          have arguments := known_operands stored layout (nodes := tape nodes.val builder) ⟨_, rfl⟩ knownCount.symm knownAt
           have space : builder.base.val + builder.cut.instructions.val.length + 5 ≤ Usize.max := by omega
           have origins : builder.cut.join_origins.val.length + 5 ≤ Usize.max := by omega
           step with split_spec builder index code known.deref hole _ (by simpa [alloc.vec.Vec.deref] using arguments)

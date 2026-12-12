@@ -110,7 +110,7 @@ for kernel in "${kernels[@]}"; do
       lowering::span_slots lowering::emit_span lowering::compile_term demand::GroundKey::cells demand::narrow demand::common \
       demand::into_hidden_body demand::out_of_hidden_body demand::into_call demand::out_of_call \
       plan::source_metadata plan::activation_from plan::pair_from source_structure::check \
-      open_calls::build open_calls::finish_layer open_calls::lift_split cut_scope::link \
+      open_calls::build open_calls::CompletionLayers::step open_calls::finish_layer open_calls::lift_split cut_scope::link \
       activation::activation_at activation::install \
       constructors::empty_indexed constructors::refutes interning::intern_scoped interning::intern_name ;;
     answers) extract answers RwlogAnswers 'columns::*' readback::root_from_hop readback::save readback::local_slot readback::service readback::service_row slots::prepare solve::step assemble::join assemble::equation assemble::domain assemble::emit_local assemble::map assemble::restriction assemble::write_column assemble::write_constraint assemble::finish_row _::project_visible ;;

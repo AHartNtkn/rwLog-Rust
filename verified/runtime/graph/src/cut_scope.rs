@@ -58,7 +58,7 @@ pub(crate) fn has_cycle(source: &[Instruction]) -> bool {
     count != source.len()
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct Ports {
     inner_left: TermId,
     outer_left: TermId,

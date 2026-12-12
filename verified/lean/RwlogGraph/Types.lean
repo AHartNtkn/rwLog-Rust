@@ -94,7 +94,7 @@ inductive activation.ActivationError where
 | Capacity : activation.ActivationError
 
 /-- [rwlog_graph::plan::Instruction]
-    Source: 'graph/src/plan.rs', lines 16:0-38:1
+    Source: 'graph/src/plan.rs', lines 17:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive plan.Instruction where
@@ -334,6 +334,29 @@ structure open_calls.Cut where
 structure open_calls.Builder where
   base : Std.Usize
   cut : open_calls.Cut
+
+/-- [rwlog_graph::open_calls::CompletionLayers]
+    Source: 'graph/src/open_calls.rs', lines 216:0-221:1
+    Visibility: public -/
+structure open_calls.CompletionLayers where
+  previous : alloc.vec.Vec open_calls.Split
+  current : alloc.vec.Vec open_calls.Split
+  source_has_call : alloc.vec.Vec Bool
+  hole : Option Std.Usize
+
+/-- [rwlog_graph::open_calls::LayerProgress]
+    Source: 'graph/src/open_calls.rs', lines 223:0-226:1
+    Visibility: public -/
+@[discriminant isize]
+inductive open_calls.LayerProgress where
+| Working : open_calls.LayerProgress
+| Ready : open_calls.CompletionProbe → open_calls.LayerProgress
+
+/-- [rwlog_graph::open_calls::LayerStep]
+    Source: 'graph/src/open_calls.rs', lines 228:0-231:1 -/
+structure open_calls.LayerStep where
+  progress : open_calls.LayerProgress
+  joins : alloc.vec.Vec (Std.Usize × Std.Usize)
 
 /-- Trait declaration: [rwlog_graph::sort_lowering::SymbolSink]
     Source: 'graph/src/sort_lowering.rs', lines 5:0-7:1 -/

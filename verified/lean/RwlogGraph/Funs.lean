@@ -196,7 +196,7 @@ def demand.narrow
   | some first => demand.GroundKey.add first facts.second
 
 /-- [rwlog_graph::plan::narrow_input]:
-    Source: 'graph/src/plan.rs', lines 210:0-225:1 -/
+    Source: 'graph/src/plan.rs', lines 217:0-232:1 -/
 def plan.narrow_input
   (key : demand.GroundKey) (opposite : Option demand.GroundKey)
   (slots : Option demand.Slots) :
@@ -212,7 +212,7 @@ def plan.narrow_input
     demand.narrow key relevant
 
 /-- [rwlog_graph::plan::narrow_pair]:
-    Source: 'graph/src/plan.rs', lines 227:0-240:1 -/
+    Source: 'graph/src/plan.rs', lines 234:0-247:1 -/
 def plan.narrow_pair
   (key : demand.GroundKey) (left : Option demand.GroundKey)
   (right : Option demand.GroundKey) (left_slots : Option demand.Slots)
@@ -229,7 +229,7 @@ def plan.narrow_pair
     | some right1 => ok (some (left1, right1))
 
 /-- [rwlog_graph::plan::read_summary]:
-    Source: 'graph/src/plan.rs', lines 347:0-349:1 -/
+    Source: 'graph/src/plan.rs', lines 354:0-356:1 -/
 def plan.read_summary
   (facts : Slice (Option demand.GroundKey)) (pc : Std.Usize) :
   Result (Option demand.GroundKey)
@@ -243,7 +243,7 @@ def demand.GroundKey.EMPTY : demand.GroundKey :=
   { first := none, second := none }
 
 /-- [rwlog_graph::plan::read_mandatory]:
-    Source: 'graph/src/plan.rs', lines 192:0-201:1 -/
+    Source: 'graph/src/plan.rs', lines 199:0-208:1 -/
 def plan.read_mandatory
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) :
@@ -259,7 +259,7 @@ def plan.read_mandatory
     else ok none
 
 /-- [rwlog_graph::plan::pair_from]:
-    Source: 'graph/src/plan.rs', lines 251:0-267:1 -/
+    Source: 'graph/src/plan.rs', lines 258:0-274:1 -/
 def plan.pair_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (key : demand.GroundKey) (left : Std.Usize) (right : Std.Usize)
@@ -271,7 +271,7 @@ def plan.pair_from
   plan.narrow_pair key o o1 left_slots right_slots
 
 /-- [rwlog_graph::plan::permits_activation]:
-    Source: 'graph/src/plan.rs', lines 203:0-208:1 -/
+    Source: 'graph/src/plan.rs', lines 210:0-215:1 -/
 def plan.permits_activation
   (mandatory : Option demand.GroundKey) (key : demand.GroundKey) :
   Result Bool
@@ -283,7 +283,7 @@ def plan.permits_activation
     ok (core.option.Option.is_some o)
 
 /-- [rwlog_graph::plan::activation_from]:
-    Source: 'graph/src/plan.rs', lines 242:0-249:1 -/
+    Source: 'graph/src/plan.rs', lines 249:0-256:1 -/
 def plan.activation_from
   (nodes : Std.Usize) (facts : Slice (Option demand.GroundKey))
   (pc : Std.Usize) (key : demand.GroundKey) :
@@ -2257,7 +2257,7 @@ def open_calls.build
   else ok none
 
 /-- [rwlog_graph::open_calls::finish_layer]:
-    Source: 'graph/src/open_calls.rs', lines 228:0-240:1 -/
+    Source: 'graph/src/open_calls.rs', lines 233:0-245:1 -/
 def open_calls.finish_layer
   (current : alloc.vec.Vec open_calls.Split)
   (previous : alloc.vec.Vec open_calls.Split) (root : Std.Usize) :
@@ -2273,8 +2273,30 @@ def open_calls.finish_layer
   ok ({ without_calls := query.without_calls, with_call := query.with_call },
     current1, previous1)
 
+/-- [rwlog_graph::open_calls::source_has_call]:
+    Source: 'graph/src/open_calls.rs', lines 247:0-256:1 -/
+def open_calls.source_has_call
+  (instruction : plan.Instruction) (earlier : Slice Bool) : Result Bool := do
+  match instruction with
+  | plan.Instruction.Empty => ok false
+  | plan.Instruction.Unit => ok false
+  | plan.Instruction.Equation _ _ => ok false
+  | plan.Instruction.Domain _ => ok false
+  | plan.Instruction.Call _ _ _ => ok true
+  | plan.Instruction.Choice left right =>
+    let b ← Slice.index_usize earlier left
+    if b
+    then ok true
+    else Slice.index_usize earlier right
+  | plan.Instruction.Both left right =>
+    let b ← Slice.index_usize earlier left
+    if b
+    then ok true
+    else Slice.index_usize earlier right
+  | plan.Instruction.Hide _ body => Slice.index_usize earlier body
+
 /-- [rwlog_graph::open_calls::lift_variant]:
-    Source: 'graph/src/open_calls.rs', lines 253:0-258:1 -/
+    Source: 'graph/src/open_calls.rs', lines 258:0-263:1 -/
 def open_calls.lift_variant
   (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
   (body : Std.Usize) :
@@ -2285,7 +2307,7 @@ def open_calls.lift_variant
   else cut_scope.Ports.link ports nodes body
 
 /-- [rwlog_graph::open_calls::lift_split]:
-    Source: 'graph/src/open_calls.rs', lines 260:0-277:1 -/
+    Source: 'graph/src/open_calls.rs', lines 265:0-282:1 -/
 def open_calls.lift_split
   (nodes : alloc.vec.Vec plan.Instruction) (ports : cut_scope.Ports)
   (previous : open_calls.Split) :
@@ -2307,14 +2329,170 @@ def open_calls.lift_split
       open_calls.lift_variant nodes2 ports previous.with_call
     ok ({ all, without_calls, with_call }, nodes3)
 
+/-- [rwlog_graph::open_calls::read_ports]:
+    Source: 'graph/src/open_calls.rs', lines 284:0-286:1 -/
+def open_calls.read_ports
+  (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize) :
+  Result (Option cut_scope.Ports)
+  := do
+  Slice.index_usize source_ports index
+
+/-- [rwlog_graph::open_calls::unfold_target]:
+    Source: 'graph/src/open_calls.rs', lines 288:0-296:1 -/
+def open_calls.unfold_target
+  (instruction : plan.Instruction) (initial : Bool) :
+  Result (Option Std.Usize)
+  := do
+  if initial
+  then ok none
+  else
+    match instruction with
+    | plan.Instruction.Empty => ok none
+    | plan.Instruction.Unit => ok none
+    | plan.Instruction.Equation _ _ => ok none
+    | plan.Instruction.Domain _ => ok none
+    | plan.Instruction.Call target _ _ => ok (some target)
+    | plan.Instruction.Choice _ _ => ok none
+    | plan.Instruction.Both _ _ => ok none
+    | plan.Instruction.Hide _ _ => ok none
+
+/-- [rwlog_graph::plan::{impl core::clone::Clone for rwlog_graph::plan::Instruction}::clone]:
+    Source: 'graph/src/plan.rs', lines 16:9-16:14
+    Visibility: public -/
+def plan.Instruction.Insts.CoreCloneClone.clone
+  (self : plan.Instruction) : Result plan.Instruction := do
+  ok self
+
+/-- Trait implementation: [rwlog_graph::plan::{impl core::clone::Clone for rwlog_graph::plan::Instruction}]
+    Source: 'graph/src/plan.rs', lines 16:9-16:14 -/
+@[reducible]
+def plan.Instruction.Insts.CoreCloneClone : core.clone.Clone plan.Instruction
+  := {
+  clone := plan.Instruction.Insts.CoreCloneClone.clone
+}
+
+/-- [rwlog_graph::open_calls::cut_structural]:
+    Source: 'graph/src/open_calls.rs', lines 298:0-316:1 -/
+def open_calls.cut_structural
+  (nodes : alloc.vec.Vec plan.Instruction) (current : Slice open_calls.Split)
+  (index : Std.Usize) (instruction : plan.Instruction) (hole : Std.Usize) :
+  Result ((open_calls.Split × (alloc.vec.Vec (Std.Usize × Std.Usize))) ×
+    (alloc.vec.Vec plan.Instruction))
+  := do
+  let i := alloc.vec.Vec.len nodes
+  let (split, builder) ←
+    open_calls.Builder.split
+      {
+        base := i,
+        cut :=
+          {
+            instructions := (alloc.vec.Vec.new plan.Instruction),
+            join_origins := (alloc.vec.Vec.new (Std.Usize × Std.Usize)),
+            probes := (alloc.vec.Vec.new (Option open_calls.CompletionProbe))
+          }
+      } index instruction current hole
+  let s := alloc.vec.Vec.deref builder.cut.instructions
+  let nodes1 ←
+    alloc.vec.Vec.extend_from_slice plan.Instruction.Insts.CoreCloneClone nodes
+      s
+  ok ((split, builder.cut.join_origins), nodes1)
+
+/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::cut_instruction]:
+    Source: 'graph/src/open_calls.rs', lines 319:4-350:5 -/
+def open_calls.CompletionLayers.cut_instruction
+  (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
+  (source_ports : Slice (Option cut_scope.Ports)) (index : Std.Usize)
+  (instruction : plan.Instruction) (hole : Std.Usize) :
+  Result ((Option (open_calls.Split × (alloc.vec.Vec (Std.Usize ×
+    Std.Usize)))) × (alloc.vec.Vec plan.Instruction))
+  := do
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+      self.source_has_call index
+  if b
+  then
+    let b1 ← alloc.vec.Vec.is_empty self.previous
+    let o ← open_calls.unfold_target instruction b1
+    match o with
+    | none =>
+      let s := alloc.vec.Vec.deref self.current
+      let (p, nodes1) ←
+        open_calls.cut_structural nodes s index instruction hole
+      ok (some p, nodes1)
+    | some target =>
+      let o1 ← open_calls.read_ports source_ports index
+      match o1 with
+      | none => ok (none, nodes)
+      | some ports =>
+        let s ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            open_calls.Split) self.previous target
+        let (s1, nodes1) ← open_calls.lift_split nodes ports s
+        ok (some (s1, alloc.vec.Vec.new (Std.Usize × Std.Usize)), nodes1)
+  else
+    ok (some
+      ({ all := index, without_calls := index, with_call := open_calls.EMPTY },
+      alloc.vec.Vec.new (Std.Usize × Std.Usize)), nodes)
+
+/-- [rwlog_graph::open_calls::{rwlog_graph::open_calls::CompletionLayers}::step]:
+    Source: 'graph/src/open_calls.rs', lines 355:4-387:5 -/
+def open_calls.CompletionLayers.step
+  (self : open_calls.CompletionLayers) (nodes : alloc.vec.Vec plan.Instruction)
+  (source_ports : Slice (Option cut_scope.Ports)) (root : Std.Usize) :
+  Result ((Option open_calls.LayerStep) × open_calls.CompletionLayers ×
+    (alloc.vec.Vec plan.Instruction))
+  := do
+  let (i, nodes1, hole) ←
+    match self.hole with
+    | none =>
+      do
+      let (hole1, nodes2) ← lowering.emit nodes plan.Instruction.Unit
+      ok (hole1, nodes2, hole1)
+    | some hole1 => ok (hole1, nodes, hole1)
+  let index := alloc.vec.Vec.len self.current
+  let instruction ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      plan.Instruction) nodes1 index
+  let i1 := alloc.vec.Vec.len self.source_has_call
+  let v ←
+    if index = i1
+    then
+      do
+      let s := alloc.vec.Vec.deref self.source_has_call
+      let b ← open_calls.source_has_call instruction s
+      alloc.vec.Vec.push self.source_has_call b
+    else ok self.source_has_call
+  let (o, nodes2) ←
+    open_calls.CompletionLayers.cut_instruction
+      { self with source_has_call := v, hole := (some i) } nodes1 source_ports
+      index instruction hole
+  match o with
+  | none =>
+    ok (none, { self with source_has_call := v, hole := (some i) }, nodes2)
+  | some p =>
+    let (split, joins) := p
+    let v1 ← alloc.vec.Vec.push self.current split
+    let i2 := alloc.vec.Vec.len v1
+    let i3 := Slice.len source_ports
+    if i2 < i3
+    then
+      ok (some { progress := open_calls.LayerProgress.Working, joins },
+        { self with current := v1, source_has_call := v, hole := (some i) },
+        nodes2)
+    else
+      let (cp, v2, v3) ← open_calls.finish_layer v1 self.previous root
+      ok (some { progress := (open_calls.LayerProgress.Ready cp), joins },
+        { previous := v3, current := v2, source_has_call := v, hole := (some i)
+        }, nodes2)
+
 /-- [rwlog_graph::plan::read_slots]:
-    Source: 'graph/src/plan.rs', lines 398:0-400:1 -/
+    Source: 'graph/src/plan.rs', lines 405:0-407:1 -/
 def plan.read_slots
   (slots : Slice demand.Slots) (index : Std.Usize) : Result demand.Slots := do
   Slice.index_usize slots index
 
 /-- [rwlog_graph::plan::read_term]:
-    Source: 'graph/src/plan.rs', lines 394:0-396:1 -/
+    Source: 'graph/src/plan.rs', lines 401:0-403:1 -/
 def plan.read_term
   (terms : Slice rwlog_term.view.Node) (index : Std.Usize) :
   Result rwlog_term.view.Node
@@ -2322,7 +2500,7 @@ def plan.read_term
   Slice.index_usize terms index
 
 /-- [rwlog_graph::plan::term_slots]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 382:4-390:5 -/
+    Source: 'graph/src/plan.rs', lines 389:4-397:5 -/
 @[rust_loop_body]
 def plan.term_slots_loop.body
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -2351,7 +2529,7 @@ def plan.term_slots_loop.body
   else ok (done slots)
 
 /-- [rwlog_graph::plan::term_slots]: loop 0:
-    Source: 'graph/src/plan.rs', lines 382:4-390:5 -/
+    Source: 'graph/src/plan.rs', lines 389:4-397:5 -/
 @[rust_loop]
 def plan.term_slots_loop
   (terms : Slice rwlog_term.view.Node) (slots : alloc.vec.Vec demand.Slots)
@@ -2363,7 +2541,7 @@ def plan.term_slots_loop
     (slots, index)
 
 /-- [rwlog_graph::plan::term_slots]:
-    Source: 'graph/src/plan.rs', lines 379:0-392:1 -/
+    Source: 'graph/src/plan.rs', lines 386:0-399:1 -/
 def plan.term_slots
   (terms : Slice rwlog_term.view.Node) :
   Result (alloc.vec.Vec demand.Slots)
@@ -2373,7 +2551,7 @@ def plan.term_slots
   plan.term_slots_loop terms slots 0#usize
 
 /-- [rwlog_graph::plan::equation_summary]:
-    Source: 'graph/src/plan.rs', lines 358:0-377:1 -/
+    Source: 'graph/src/plan.rs', lines 365:0-384:1 -/
 def plan.equation_summary
   (left : Std.Usize) (right : Std.Usize) (left_slot : Option Std.Usize)
   (right_slot : Option Std.Usize) (left_ground : Bool) (right_ground : Bool) :
@@ -2438,7 +2616,7 @@ def plan.equation_summary
           else ok (some demand.GroundKey.EMPTY)
 
 /-- [rwlog_graph::plan::variable_slot]:
-    Source: 'graph/src/plan.rs', lines 351:0-356:1 -/
+    Source: 'graph/src/plan.rs', lines 358:0-363:1 -/
 def plan.variable_slot
   (term : rwlog_term.view.Node) : Result (Option Std.Usize) := do
   match term with
@@ -2447,7 +2625,7 @@ def plan.variable_slot
   | rwlog_term.view.Node.App _ _ => ok none
 
 /-- [rwlog_graph::plan::mandatory_instruction]:
-    Source: 'graph/src/plan.rs', lines 302:0-345:1 -/
+    Source: 'graph/src/plan.rs', lines 309:0-352:1 -/
 def plan.mandatory_instruction
   (instruction : plan.Instruction) (terms : Slice rwlog_term.view.Node)
   (term_slots : Slice demand.Slots) (facts : Slice (Option demand.GroundKey))
@@ -2505,7 +2683,7 @@ def plan.mandatory_instruction
                   ok (some gk)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop body 0:
-    Source: 'graph/src/plan.rs', lines 294:4-298:5 -/
+    Source: 'graph/src/plan.rs', lines 301:4-305:5 -/
 @[rust_loop_body]
 def plan.mandatory_pass_loop.body
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2528,7 +2706,7 @@ def plan.mandatory_pass_loop.body
   else ok (done facts)
 
 /-- [rwlog_graph::plan::mandatory_pass]: loop 0:
-    Source: 'graph/src/plan.rs', lines 294:4-298:5 -/
+    Source: 'graph/src/plan.rs', lines 301:4-305:5 -/
 @[rust_loop]
 def plan.mandatory_pass_loop
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
@@ -2543,7 +2721,7 @@ def plan.mandatory_pass_loop
     (facts, pc)
 
 /-- [rwlog_graph::plan::mandatory_pass]:
-    Source: 'graph/src/plan.rs', lines 286:0-300:1 -/
+    Source: 'graph/src/plan.rs', lines 293:0-307:1 -/
 def plan.mandatory_pass
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots)
@@ -2555,7 +2733,7 @@ def plan.mandatory_pass
   plan.mandatory_pass_loop terms nodes term_slots call_blind facts 0#usize
 
 /-- [rwlog_graph::plan::mandatory_metadata]:
-    Source: 'graph/src/plan.rs', lines 275:0-282:1 -/
+    Source: 'graph/src/plan.rs', lines 282:0-289:1 -/
 def plan.mandatory_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction)
   (term_slots : Slice demand.Slots) :
@@ -2566,7 +2744,7 @@ def plan.mandatory_metadata
   plan.mandatory_pass terms nodes term_slots (some s)
 
 /-- [rwlog_graph::plan::source_metadata]:
-    Source: 'graph/src/plan.rs', lines 269:0-273:1 -/
+    Source: 'graph/src/plan.rs', lines 276:0-280:1 -/
 def plan.source_metadata
   (terms : Slice rwlog_term.view.Node) (nodes : Slice plan.Instruction) :
   Result ((alloc.vec.Vec demand.Slots) × (alloc.vec.Vec (Option

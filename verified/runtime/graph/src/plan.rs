@@ -5,6 +5,7 @@ use rwlog_term::{Node, TermId};
 
 use crate::activation::{activation_at, Activation, ActivationError};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
+use crate::cut_scope::Ports;
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::sort_lowering::lower_sorts;
 use crate::{
@@ -49,8 +50,7 @@ pub struct Plan {
     slots: Vec<Slots>,
     probe_ranges: Vec<Range<usize>>,
     completion_probes: Vec<CompletionProbe>,
-    source_count: usize,
-    source_has_cycle: bool,
+    completion_ports: Vec<Option<Ports>>,
 }
 
 impl Plan {
@@ -76,29 +76,24 @@ impl Plan {
     }
 
     pub fn completion_layers(&self) -> Option<CompletionLayers> {
-        self.source_has_cycle.then(CompletionLayers::default)
+        (!self.completion_ports.is_empty()).then(CompletionLayers::default)
     }
 
     /// Append a bounded cut step to the production tape. Derived instructions
     /// may use conservative metadata without changing activation semantics.
     pub fn extend_completion(&mut self, layers: &mut CompletionLayers) -> Option<LayerProgress> {
-        let joins = &mut self.join_slots;
-        let progress = layers.step(
-            &mut self.nodes,
-            &mut self.arena,
-            self.root,
-            self.source_count,
-            |new, original| {
-                if let Some(slot) = joins.get(&original).copied() {
-                    joins.insert(new, slot);
-                }
-            },
-        );
+        let layer = layers.step(&mut self.nodes, &self.completion_ports, self.root);
         self.mandatory
             .resize(self.nodes.len(), Some(GroundKey::EMPTY));
         self.constructor_empty.resize(self.nodes.len(), false);
         self.slots.resize(self.nodes.len(), Slots::Unknown);
-        progress
+        let layer = layer?;
+        for (new, original) in layer.joins {
+            if let Some(slot) = self.join_slots.get(&original).copied() {
+                self.join_slots.insert(new, slot);
+            }
+        }
+        Some(layer.progress)
     }
 
     /// Lower all definitions and the query once. Named calls are resolved
@@ -135,6 +130,19 @@ impl Plan {
             && scoped_cut
                 .as_ref()
                 .map_or_else(|| crate::cut_scope::has_cycle(&nodes), |cut| cut.has_cycle);
+        let completion_ports = if source_has_cycle {
+            nodes[..source_count]
+                .iter()
+                .map(|&instruction| match instruction {
+                    Instruction::Call { left, right, .. } => {
+                        Ports::encode(&mut compiler.arena, left, right)
+                    }
+                    _ => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut completion_probes = Vec::new();
         let mut probe_ranges = Vec::new();
         match crate::open_calls::build(&nodes) {
@@ -183,8 +191,7 @@ impl Plan {
             slots,
             probe_ranges,
             completion_probes,
-            source_count,
-            source_has_cycle,
+            completion_ports,
         }
     }
 }
