@@ -37,7 +37,10 @@ impl HeadIndex {
     }
 
     fn rows(&self, key: HeadKey) -> &[usize] {
-        self.buckets.get(&key).map_or(&[], Vec::as_slice)
+        match self.buckets.get(&key) {
+            Some(bucket) => bucket,
+            None => &[],
+        }
     }
 
     pub(super) fn bucket_lengths(&self, key: HeadKey) -> (usize, usize) {

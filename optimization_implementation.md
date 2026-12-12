@@ -13,6 +13,44 @@ append-only term arena and carry residual constraints in the fixed source
 interpretation. Tests exercise finite and nonlinear recursion, symbolic
 composition, constraint propagation, and resumption through this entry.
 
+### Live Rust extraction inventory
+
+The verification boundary is the execution reachable from `rwlog::start`
+and `Query::advance`. The checked-in Lean models cover lower-level Rust
+operations. The concrete entry-point theorem and ACASE01 are open.
+
+The engine now advances and dispatches directly on `Engine` fields,
+including ticket offers, retirement, root completion, answer jobs,
+and row reduction. Its storage parameter selects a directory and two
+queues. The production instance uses `HashMap` and `VecDeque`.
+
+| Live Rust source outside the checked-in end-to-end model | Work still outside that model |
+| --- | --- |
+| `engine/src/lib.rs` | `start` and `Query::advance`, including validation, compilation, query construction and forwarding to the concrete engine. |
+| `engine/src/engine.rs` | Concrete `Engine`, `Table`, startup, advance, pump, dispatch, retirement, root completion, and the remaining `TableEntry`, `TableReaders`, `TableRows`, `ReaderFrontiers`, `ComponentGraph`, `ComponentRequests`, `ComponentAgenda`, `ActivationSink`, `ActivationHost`, `RegisteredRead`, `ArrivalSink`, `PairSink`, `RelaySink`, and `PublicationHost` implementations. |
+| `engine/src/validation.rs` | Source-name lookup, constructor discovery, validation budgets, reachable-state table construction, `PreparedSorts`, `GroundStates`, `ConstraintJob`, and the concrete `DefinitionNames`, `InputObserver`, `ground::Storage`, `ground::Transitions`, and `GuardWork` implementations. |
+| `engine/src/join_index.rs` | `HeadIndex` lookup, insertion and bucket reads, and `head_key` over native rows and arena nodes. |
+| `engine/src/row_constraints.rs` | `RowReduction` construction and phase dispatch, and the `UnaryGuard` and `GuardPoll` implementations. |
+| `answers/src/lib.rs` | `AnswerJob`, `Template`, `Select`, `Draft`, `Reifier`, `Readback`, `ArenaReadStore`, `OutputRow`, answer construction and observation, and concrete `ReadStore`, `RowSink`, `OrderedLocals`, `LocalCollector`, and `DraftSolver` implementations. |
+| `graph/src/arena.rs` | `Arena` construction, node and symbol interning, node and name access, and the concrete `SymbolSink` implementation. |
+| `graph/src/plan.rs` | `Plan::compile`, the concrete compiler adapter and `Storage` implementation, activation and pair address lookups, and the plan's completion-layer operations. |
+| `graph/src/constructors.rs`, `graph/src/cut_scope.rs`, `graph/src/demand.rs` | Concrete pair indexing and constructor analysis, call dependency construction and cycle detection, and ground-key adapters. |
+| `agenda/src/publication.rs`, `agenda/src/component_request.rs`, `agenda/src/queue.rs`, `agenda/src/registry.rs` | Concrete row-index storage, key advance and publication, waiting-root and FIFO storage, and demand-directory operations. The generated models cover the corresponding generic queue and registry operations. |
+| `answers/src/slots.rs`, `sorts/src/grouping.rs`, `sorts/src/filter.rs`, `term/src/unify.rs`, `term/src/view.rs` | The native empty-slot and unification constructors, sort group and filter storage, occurs memo operations, and the native view helper. The shared unification, sort reduction and readback operations have focused extracted models. |
+
+The intended trusted computing base for Rust adapters is limited to
+standard-library operations and their Lean laws. The current storage
+adapters are `DemandMap` for `HashMap`, `Fifo`, `WaitingRoots` and
+`EngineQueue` for `VecDeque`, `NodeIndex` and `SymbolIndex` for
+`HashMap`, `OccursMemo` for `BTreeSet`, `AlphaIndex` for `HashMap`,
+`ConstraintIndex` for `HashSet`, and `Reserve` for checked vector
+capacity. Shared row and symbol handles use `Arc`. Sort preparation,
+the join index, publication indexing, and answer construction also use
+standard collections. Their indexing and orchestration logic belongs in
+the extracted model. The table records verification work still required at those boundaries.
+The Rust toolchain also supplies derived equality, hashing, cloning, and
+standard container initialization for the reachable types.
+
 | Runtime boundary | Current evidence |
 | --- | --- |
 | Source validation and constraints | `SourceStructure.check_with_sorts_spec` combines the extracted structural scan with the sort-certificate checker. `PlanSortInput.lower_and_prepare_input_spec` connects the live sort lowering and input encoder to the same ordered source declarations under the bounded interner and index contracts. `PlanSortInput.check_prepared_wellFormed_spec` connects that input to the native checker. `PreparedProjection.check_membership_spec` proves that the accepted startup certificate justifies each first-declaration membership column and supplies a ground witness for every state that projection can use. The live reducer projects hidden variables constrained only by unary sort guards while retaining arbitrary guards that use only visible slots. `Projection.in_scope_pattern_spec` verifies the indexed visibility check against the decoded term. `Projection.step_mixed_exact` proves that this projection preserves the row and that a certified empty intersection refutes the full row. An unsupported guard using a hidden slot blocks removal but still permits refutation. `HiddenSorts.step_spec` verifies its state scan and `SortProjection.project_exact` gives exact projection for those groups. `Grouping.record_columns_spec` verifies the live grouping of hidden guards by slot. `Runtime.Term.unary_local_spec` verifies the live recognizer for a unary symbol applied to a local variable. `Projection.step_correct` verifies the live scan, retained terms, and witness selection under the term classifier, membership-table, and cursor-layout contracts. `Filter.step_span_spec` verifies the live in-place ground-constraint pass under the resumable observation contract. It proves that the retained prefix presents the same span and that a refuted row is empty. `Filter.step_row_spec` gives the same guarantee for the full symbolic row with arbitrary public columns. All row checks share the indexed ground-state cache under one prepared sort interpretation. `Ground.step_covered_roots` verifies the live traversal under its indexed storage and transition contracts. Each pending step preserves required roots, and a completed traversal supplies exact states for those roots. `Guard.cached_ground_sort_spec` and `cached_ground_different_spec` connect those states to the source guard decisions. `GuardHead.step_spec` checks the live bounded head scan against the decoded source constraint. It preserves the actual operand handles and bounds classification by three inspections. The host observer still needs to connect sort-name lookup and the successive checks to the filter contract. |
@@ -60,10 +98,9 @@ semantics. The engine-to-contract refinement for the whole trace remains
 open.
 
 `RuntimeProducer.work_owner_spec` reads the owner from the actual shared
-ticket type. `RuntimeProducer.dispatch_spec` checks that the live dispatcher
-selects the corresponding handler and passes its exact fields. The native
-service retires its charge through the selected table's borrowed producer
-cell. Explicit checks and post-retirement checks use the same verified
+ticket type. `RuntimeProducer.dispatch_spec` checks the separately extracted producer
+controller. The concrete engine now dispatches and retires directly at
+its table cell. Explicit checks and post-retirement checks call the same
 closure controller. `RuntimeAdvance.offer_accounts_running` transfers
 the popped ticket's charge into the running item.
 `Runs.native_admissions` retains that charge as successors are appended

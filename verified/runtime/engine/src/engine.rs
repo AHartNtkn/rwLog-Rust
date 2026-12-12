@@ -3,36 +3,31 @@
 use crate::join_index::{head_key, HeadIndex, IndexError};
 use crate::row_constraints::RowReduction;
 use crate::validation::{GroundStates, PreparedSorts};
-use rwlog_agenda::advance::{advance, query_status, QueryState, Service};
+use rwlog_agenda::advance::{query_status, QueryState};
 use rwlog_agenda::candidates::{
     admit_delivery, service_pair, ArrivalSink, JoinArrival, JoinWork, PairSink, RowId,
 };
 use rwlog_agenda::completion::{
-    build_root, check_table, component_dependencies, copy_root, observe_root, quiet_inputs,
-    registered_progress, service_component_ticket, ComponentAgenda, ComponentError, ComponentGraph,
-    ComponentProbe, ComponentRequests, Input, InputProgress, LocalProbe, ReaderFrontier,
-    ReaderFrontiers, RootCompletion, RootPhase, TableClosure,
+    begin_component, can_close, component_dependencies, quiet_inputs, registered_progress,
+    resolve_probe, service_component, ComponentError, ComponentGraph, ComponentProbe, Input,
+    InputProgress, LocalProbe, ProbeResult, ReaderFrontier, ReaderFrontiers, RootPhase,
 };
+use rwlog_agenda::component_request::WaitingRoots;
 use rwlog_agenda::delivery::{
-    consume_active, consume_payload, seal_active, service_close_readers, service_wake, Arrival,
-    CloseReadersHost, Consumer, Delivered, DeliveryError, Publication as Published, Reader,
-    RegisteredRead, RelaySink,
+    close_notice, consume_active, consume_payload, seal_active, service_wake, Arrival, Consumer,
+    Delivered, DeliveryError, Publication as Published, Reader, RegisteredRead, RelaySink,
 };
 use rwlog_agenda::producer::{self, Producer, ProducerError};
 use rwlog_agenda::publication::{
     service_publication, PublicationHost, PublicationProgress, PublishPhase, RowIndex,
     RowPublication,
 };
-use rwlog_agenda::queue::{offer, pulse, Offer, Pump, Ticketed};
-use rwlog_agenda::reduction::{
-    service_reduction, ReductionHost, ReductionJob, ReductionServiceProgress, ReductionStep,
-};
+use rwlog_agenda::queue::{offer, Fifo, Offer, Ticketed};
+use rwlog_agenda::reduction::{ReductionJob, ReductionStep};
 pub use rwlog_agenda::registry::Registration;
-use rwlog_agenda::registry::{self, TableEntry, TableReaders, TableRows};
-use rwlog_agenda::{JoinStep, Outstanding};
-use rwlog_answers::{
-    service_job, Answer, AnswerFamily, AnswerJob, JobStep, KernelHost, KernelStep,
-};
+use rwlog_agenda::registry::{self, DemandMap, TableEntry, TableReaders, TableRows};
+use rwlog_agenda::{consume_cursor, JoinStep, Outstanding};
+use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
 use rwlog_graph::activation::{
     service_activation, ActivationError, ActivationHost, ActivationSink, Demand, Installed,
     Prepared, Route, Subscription,
@@ -287,7 +282,7 @@ type Publication = RowPublication<Arc<Answer>>;
 
 type Reduction = ReductionJob<RowReduction>;
 
-type Work = producer::Work<AnswerJob, Publication, Reduction, JoinHead>;
+pub(crate) type Work = producer::Work<AnswerJob, Publication, Reduction, JoinHead>;
 
 #[cfg(test)]
 fn task_tag(work: &Work) -> TaskTag {
@@ -343,18 +338,43 @@ fn task_tag(work: &Work) -> TaskTag {
     }
 }
 
+pub(crate) trait EngineQueue<T>: Default + Fifo<T> {
+    fn is_empty(&self) -> bool;
+}
+
+impl<T> EngineQueue<T> for VecDeque<T> {
+    fn is_empty(&self) -> bool {
+        VecDeque::is_empty(self)
+    }
+}
+
+/// Storage choices for the demand directory and the two FIFO queues.
+pub(crate) trait EngineStorage {
+    type Directory: Default + DemandMap<Demand>;
+    type Agenda: EngineQueue<Ticketed<Work>>;
+    type Waiting: EngineQueue<usize> + WaitingRoots;
+}
+
+pub(crate) struct StdStorage;
+
+impl EngineStorage for StdStorage {
+    type Directory = HashMap<Demand, usize>;
+    type Agenda = VecDeque<Ticketed<Work>>;
+    type Waiting = VecDeque<usize>;
+}
+
 /// One arena and one table per demanded instruction and normalized restriction.
 /// The engine does not clone the program, its arena, or accumulated tables.
-pub struct Engine {
+pub(crate) struct Engine<S: EngineStorage = StdStorage> {
     plan: Plan,
     sorts: PreparedSorts,
     ground_states: GroundStates,
     root: Option<usize>,
-    table_ids: HashMap<Demand, usize>,
+    table_ids: S::Directory,
     tables: Vec<Table>,
-    pending: VecDeque<Ticketed<Work>>,
+    pending: S::Agenda,
     closure_probe: Option<ComponentProbe>,
-    closure_waiting: VecDeque<usize>,
+    closure_waiting: S::Waiting,
     // Held through service so a retry joins the same waiting list.
     closure_scheduled: bool,
     completion: Option<CompletionSearch>,
@@ -364,22 +384,6 @@ pub struct Engine {
     failure: Option<EngineError>,
 }
 
-impl Service for Engine {
-    type Status = EngineStatus;
-
-    fn rows(&self) -> usize {
-        registry::query_progress(&self.tables, self.root).map_or(0, |(_, retained)| retained)
-    }
-
-    fn pump_one(&mut self) -> Option<()> {
-        pulse(self, EngineError::InvalidTask)
-    }
-
-    fn status(&self) -> Self::Status {
-        Engine::status(self)
-    }
-}
-
 fn producer_error(error: ProducerError) -> EngineError {
     match error {
         ProducerError::Invalid => EngineError::InvalidTask,
@@ -387,31 +391,7 @@ fn producer_error(error: ProducerError) -> EngineError {
     }
 }
 
-impl Pump<Work, StepEffect, EngineError> for Engine {
-    fn stopped(&self) -> bool {
-        self.failure.is_some() || self.root_closed()
-    }
-
-    fn offer(&mut self) -> Offer<Work> {
-        offer(&mut self.pending, &mut self.first_ticket, self.next_ticket)
-    }
-
-    fn run(&mut self, work: Work) -> Result<StepEffect, EngineError> {
-        producer::service(
-            self,
-            work,
-            EngineError::InvalidTask,
-            StepEffect::NotifiedClose,
-        )
-    }
-
-    fn fail(&mut self, error: EngineError) -> StepEffect {
-        self.failure = Some(error);
-        StepEffect::Failed(error)
-    }
-}
-
-impl ReaderFrontiers<EngineError> for Engine {
+impl<S: EngineStorage> ReaderFrontiers<EngineError> for Engine<S> {
     fn reader_frontier(&self, input: Input) -> Result<ReaderFrontier, EngineError> {
         let table = self
             .tables
@@ -430,7 +410,7 @@ impl ReaderFrontiers<EngineError> for Engine {
     }
 }
 
-impl ComponentGraph for Engine {
+impl<S: EngineStorage> ComponentGraph for Engine<S> {
     fn quiet_dependencies(
         &self,
         node: usize,
@@ -467,43 +447,7 @@ impl ComponentGraph for Engine {
     }
 }
 
-impl ComponentRequests for Engine {
-    fn retain_component(&mut self, probe: ComponentProbe) {
-        self.closure_probe = Some(probe);
-    }
-
-    fn release_component(&mut self, root: usize) {
-        self.tables[root].closure_requested = false;
-    }
-}
-
-impl ComponentAgenda<EngineError> for Engine {
-    fn take_active_component(&mut self) -> Option<ComponentProbe> {
-        self.closure_probe.take()
-    }
-
-    fn take_waiting_component(&mut self) -> Option<usize> {
-        self.closure_waiting.pop_front()
-    }
-
-    fn component_stamp(&self) -> u64 {
-        self.first_ticket
-    }
-
-    fn has_component_work(&self) -> bool {
-        self.closure_probe.is_some() || !self.closure_waiting.is_empty()
-    }
-
-    fn schedule_component_visit(&mut self) -> Result<(), EngineError> {
-        self.push(Work::Closure)
-    }
-
-    fn clear_component_ticket(&mut self) {
-        self.closure_scheduled = false;
-    }
-}
-
-impl ActivationSink<Registration, EngineError> for Engine {
+impl<S: EngineStorage> ActivationSink<Registration, EngineError> for Engine<S> {
     fn unit(&mut self, target: usize, key: GroundKey) -> Result<(), EngineError> {
         let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
         self.start_reduction(target, restriction)
@@ -549,7 +493,7 @@ impl ActivationSink<Registration, EngineError> for Engine {
     }
 }
 
-impl ActivationHost<Registration, EngineError> for Engine {
+impl<S: EngineStorage> ActivationHost<Registration, EngineError> for Engine<S> {
     fn prepare_activation(
         &self,
         node: usize,
@@ -597,7 +541,7 @@ impl ActivationHost<Registration, EngineError> for Engine {
     }
 }
 
-impl RegisteredRead<Arc<Answer>, EngineError> for Engine {
+impl<S: EngineStorage> RegisteredRead<Arc<Answer>, EngineError> for Engine<S> {
     fn take_payload(
         &mut self,
         source: usize,
@@ -620,35 +564,7 @@ impl RegisteredRead<Arc<Answer>, EngineError> for Engine {
     }
 }
 
-impl KernelHost<AnswerJob, Answer, EngineError> for Engine {
-    fn step_job(&mut self, job: AnswerJob) -> Result<JobStep, EngineError> {
-        job.step(&mut self.plan.arena)
-            .map_err(|_| EngineError::AnswerKernel)
-    }
-
-    fn resume_job(
-        &mut self,
-        node: usize,
-        id: u64,
-        state: AnswerJob,
-        enforce_key: bool,
-    ) -> Result<(), EngineError> {
-        self.push(Work::Kernel {
-            node,
-            id,
-            state,
-            enforce_key,
-        })
-    }
-
-    fn retire_kernel(&mut self) -> Result<(), EngineError> {
-        producer::retire(&mut self.outstanding.kernels).map_err(producer_error)
-    }
-
-    fn satisfies_key(&self, node: usize, row: &Answer) -> bool {
-        row.satisfies_ground_key(self.tables[node].demand.key)
-    }
-
+impl<S: EngineStorage> Engine<S> {
     fn restrict_row(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
         let key = self.tables[node].demand.key;
         let restriction = Answer::ground_restriction(key).map_err(|_| EngineError::Capacity)?;
@@ -657,13 +573,9 @@ impl KernelHost<AnswerJob, Answer, EngineError> for Engine {
             AnswerJob::start_join(Arc::new(row), Arc::new(restriction)),
         )
     }
-
-    fn reduce_row(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
-        self.start_reduction(node, row)
-    }
 }
 
-impl ArrivalSink<JoinHead, EngineError> for Engine {
+impl<S: EngineStorage> ArrivalSink<JoinHead, EngineError> for Engine<S> {
     fn seen(&self, target: usize) -> (usize, usize) {
         let table = &self.tables[target];
         (table.left_seen, table.right_seen)
@@ -707,7 +619,7 @@ impl ArrivalSink<JoinHead, EngineError> for Engine {
     }
 }
 
-impl PairSink<JoinHead, Arc<Answer>, EngineError> for Engine {
+impl<S: EngineStorage> PairSink<JoinHead, Arc<Answer>, EngineError> for Engine<S> {
     fn opposite_buckets(&self, arrival: JoinArrival, key: JoinHead) -> (&[usize], &[usize]) {
         let table = &self.tables[arrival.target];
         let other = if arrival.left {
@@ -736,7 +648,7 @@ impl PairSink<JoinHead, Arc<Answer>, EngineError> for Engine {
     }
 }
 
-impl RelaySink<Arc<Answer>, EngineError> for Engine {
+impl<S: EngineStorage> RelaySink<Arc<Answer>, EngineError> for Engine<S> {
     fn closed(&self, target: usize) -> Result<bool, EngineError> {
         let table = self.tables.get(target).ok_or(EngineError::InvalidTask)?;
         Ok(table.producer.closed || self.completion_took_over(target))
@@ -788,27 +700,7 @@ impl RelaySink<Arc<Answer>, EngineError> for Engine {
     }
 }
 
-impl CloseReadersHost<EngineError> for Engine {
-    fn closed_readers(&self, source: usize) -> Result<(&[Reader<Consumer>], bool), EngineError> {
-        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
-        Ok((&table.readers, table.producer.closed))
-    }
-
-    fn resume_close_readers(
-        &mut self,
-        source: usize,
-        next: usize,
-        limit: usize,
-    ) -> Result<(), EngineError> {
-        self.push(Work::CloseReaders {
-            source,
-            next,
-            limit,
-        })
-    }
-}
-
-impl TableClosure<EngineError> for Engine {
+impl<S: EngineStorage> Engine<S> {
     fn sealed(&self, table: usize) -> Result<bool, EngineError> {
         Ok(self
             .tables
@@ -816,18 +708,6 @@ impl TableClosure<EngineError> for Engine {
             .ok_or(EngineError::InvalidTask)?
             .producer
             .closed)
-    }
-
-    fn observe_root(&mut self, table: usize) -> Result<bool, EngineError> {
-        if self.root == Some(table) {
-            self.observe_completion(table)
-        } else {
-            Ok(false)
-        }
-    }
-
-    fn row_work(&self, table: usize) -> usize {
-        self.rows_pending(table)
     }
 
     fn local_probe(&self, table: usize) -> Result<Option<LocalProbe>, EngineError> {
@@ -870,10 +750,6 @@ impl TableClosure<EngineError> for Engine {
         registered_progress(self, join, left, right)
     }
 
-    fn seal(&mut self, table: usize) -> Result<(), EngineError> {
-        self.seal_table(table)
-    }
-
     fn request_component(&mut self, table: usize) -> Result<(), EngineError> {
         let source = &self.tables[table];
         let [left, right] = source.inputs.readers();
@@ -889,15 +765,8 @@ impl TableClosure<EngineError> for Engine {
         )
         .map_err(producer_error)
     }
-}
-
-impl RootCompletion<EngineError> for Engine {
     fn source_progress(&self, source: usize) -> Result<(bool, usize), EngineError> {
         registry::source_progress(&self.tables, source).map_err(EngineError::from)
-    }
-
-    fn rows_pending(&self, root: usize) -> usize {
-        self.tables[root].producer.outstanding
     }
 
     fn extend_layer(&mut self) -> Result<Option<(usize, usize)>, EngineError> {
@@ -940,29 +809,25 @@ impl RootCompletion<EngineError> for Engine {
             .clone();
         self.start_publication(root, row)
     }
-
-    fn seal(&mut self, root: usize) -> Result<(), EngineError> {
-        self.seal_table(root)
-    }
-}
-
-impl Engine {
     pub(crate) fn new(plan: Plan, sorts: PreparedSorts) -> Self {
         let root = plan.root;
-        let completion = plan.completion_layers().map(|layers| CompletionSearch {
-            layers,
-            phase: RootPhase::Build,
-        });
+        let completion = match plan.completion_layers() {
+            Some(layers) => Some(CompletionSearch {
+                layers,
+                phase: RootPhase::Build,
+            }),
+            None => None,
+        };
         let mut engine = Self {
             plan,
             sorts,
             ground_states: GroundStates::default(),
             root: None,
-            table_ids: HashMap::new(),
+            table_ids: S::Directory::default(),
             tables: Vec::new(),
-            pending: VecDeque::new(),
+            pending: S::Agenda::default(),
             closure_probe: None,
-            closure_waiting: VecDeque::new(),
+            closure_waiting: S::Waiting::default(),
             closure_scheduled: false,
             completion,
             first_ticket: 0,
@@ -987,7 +852,10 @@ impl Engine {
             &mut engine.next_ticket,
         );
         engine.root = table;
-        engine.failure = started.err().map(producer_error);
+        engine.failure = match started {
+            Ok(()) => None,
+            Err(error) => Some(producer_error(error)),
+        };
         engine
     }
 
@@ -1038,32 +906,94 @@ impl Engine {
         }
     }
 
-    /// Observe the exact transition of the same pump that `advance` uses.
-    #[cfg(test)]
-    pub(crate) fn step(&mut self) -> Option<StepRecord> {
-        let head = self.pending.front()?;
-        let ticket = head.ticket;
-        let task = task_tag(&head.work);
-        let before = self.outstanding;
-        let first_spawned = self.next_ticket;
-        let effect = rwlog_agenda::queue::pump(self, EngineError::InvalidTask)?;
-        Some(StepRecord {
-            ticket,
-            task,
-            effect,
-            spawned: first_spawned..self.next_ticket,
-            outstanding_before: before,
-            outstanding_after: self.outstanding,
+    /// Run at most `work` agenda entries, saving the exact current cursors.
+    pub fn advance(&mut self, work: usize) -> Advance {
+        let first = self.root_rows();
+        let mut spent = 0;
+        while spent < work {
+            if self.pump().is_none() {
+                break;
+            }
+            spent += 1;
+        }
+        Advance {
+            status: self.status(),
+            spent,
+            emitted: first..self.root_rows(),
+        }
+    }
+
+    fn root_rows(&self) -> usize {
+        match self.root {
+            Some(root) => match self.tables.get(root) {
+                Some(table) => table.rows.len(),
+                None => 0,
+            },
+            None => 0,
+        }
+    }
+
+    fn pump(&mut self) -> Option<StepEffect> {
+        if self.failure.is_some() || self.root_closed() {
+            return None;
+        }
+        let result = match offer(&mut self.pending, &mut self.first_ticket, self.next_ticket) {
+            Offer::Idle => return None,
+            Offer::Invalid => Err(EngineError::InvalidTask),
+            Offer::Ready(work) => self.service(work),
+        };
+        Some(match result {
+            Ok(effect) => effect,
+            Err(error) => {
+                self.failure = Some(error);
+                StepEffect::Failed(error)
+            }
         })
     }
 
-    /// Run at most `work` agenda entries, saving the exact current cursors.
-    pub fn advance(&mut self, work: usize) -> Advance {
-        let report = advance(self, work);
-        Advance {
-            status: report.status,
-            spent: report.spent,
-            emitted: report.first..report.end,
+    fn service(&mut self, work: Work) -> Result<StepEffect, EngineError> {
+        let owner = work.owner();
+        let effect = self.dispatch(work)?;
+        if let Some(node) = owner {
+            let table = self.tables.get_mut(node).ok_or(EngineError::InvalidTask)?;
+            producer::retire(&mut table.producer.outstanding)
+                .map_err(|_| EngineError::InvalidTask)?;
+            self.try_close(node)?;
+        }
+        Ok(effect)
+    }
+
+    fn dispatch(&mut self, work: Work) -> Result<StepEffect, EngineError> {
+        match work {
+            Work::Activate { node } => self.activate(node, None),
+            Work::ResumeActivation { node, instruction } => self.activate(node, Some(instruction)),
+            Work::Kernel {
+                node,
+                id,
+                state,
+                enforce_key,
+            } => self.kernel(node, id, state, enforce_key),
+            Work::Publish { node, state } => self.publish(node, state),
+            Work::Reduce { node, state } => self.reduce(node, state),
+            Work::Join(work) => self.join(work),
+            Work::Wake {
+                source,
+                next,
+                limit,
+            } => self.wake(source, next, limit),
+            Work::Consume { source, reader } => self.consume(source, reader),
+            Work::CloseReaders {
+                source,
+                next,
+                limit,
+            } => self.close_readers(source, next, limit),
+            Work::Closure => self.service_closure(),
+            Work::CheckClose { node } => {
+                self.try_close(node)?;
+                Ok(StepEffect::NotifiedClose)
+            }
+            Work::BuildCompletion => self.build_completion(),
+            Work::CopyCompletion { node } => self.copy_completion(node),
         }
     }
 
@@ -1113,14 +1043,69 @@ impl Engine {
     }
 
     fn try_close(&mut self, node: usize) -> Result<(), EngineError> {
-        check_table(self, node)
+        if self.sealed(node)? || (self.root == Some(node) && self.observe_completion(node)?) {
+            return Ok(());
+        }
+        let pending = self.tables[node].producer.outstanding;
+        if pending != 0 {
+            return Ok(());
+        }
+        if let Some(probe) = self.local_probe(node)? {
+            if let Some(instruction) =
+                resolve_probe(probe.closed, probe.empty, probe.original, probe.retained)
+            {
+                self.resume_activation(node, instruction)?;
+            }
+        } else {
+            let (join, left, right) = self.inputs(node)?;
+            if can_close(pending, join, left, right) {
+                self.seal_table(node)?;
+            } else {
+                self.request_component(node)?;
+            }
+        }
+        Ok(())
     }
 
     fn observe_completion(&mut self, node: usize) -> Result<bool, EngineError> {
         let Some(search) = &self.completion else {
             return Ok(false);
         };
-        let phase = observe_root(self, node, search.phase)?;
+        let phase = match search.phase {
+            RootPhase::Test { source, retained } => {
+                let (closed, rows) = self.source_progress(source)?;
+                if !closed {
+                    search.phase
+                } else if rows == 0 {
+                    RootPhase::Read {
+                        source: self.watch(node, retained)?,
+                    }
+                } else {
+                    self.schedule_build()?;
+                    RootPhase::Build
+                }
+            }
+            RootPhase::Read { source } => {
+                let (closed, limit) = self.source_progress(source)?;
+                if !closed {
+                    search.phase
+                } else {
+                    self.schedule_copy(node)?;
+                    RootPhase::Copy {
+                        source,
+                        next: 0,
+                        limit,
+                    }
+                }
+            }
+            RootPhase::Drain => {
+                if self.tables[node].producer.outstanding == 0 {
+                    self.seal_table(node)?;
+                }
+                RootPhase::Drain
+            }
+            RootPhase::Build | RootPhase::Copy { .. } => search.phase,
+        };
         self.set_completion_phase(phase)?;
         Ok(phase.owns_publication())
     }
@@ -1213,7 +1198,10 @@ impl Engine {
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<(), EngineError> {
-        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        let owner = match self.tables.get_mut(node) {
+            Some(table) => Some(&mut table.producer),
+            None => None,
+        };
         producer::start_kernel(
             node,
             state,
@@ -1228,7 +1216,10 @@ impl Engine {
     }
 
     fn start_publication(&mut self, node: usize, row: Arc<Answer>) -> Result<(), EngineError> {
-        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        let owner = match self.tables.get_mut(node) {
+            Some(table) => Some(&mut table.producer),
+            None => None,
+        };
         producer::start_publication(
             node,
             row,
@@ -1245,7 +1236,10 @@ impl Engine {
         if row.constraints.is_empty() {
             return self.start_publication(node, Arc::new(row));
         }
-        let owner = self.tables.get_mut(node).map(|table| &mut table.producer);
+        let owner = match self.tables.get_mut(node) {
+            Some(table) => Some(&mut table.producer),
+            None => None,
+        };
         producer::start_reduction(
             node,
             RowReduction::new(row),
@@ -1312,7 +1306,7 @@ impl Engine {
     }
 }
 
-impl PublicationHost<Arc<Answer>, EngineError> for Engine {
+impl<S: EngineStorage> PublicationHost<Arc<Answer>, EngineError> for Engine<S> {
     fn advance_publication_key(
         &mut self,
         target: usize,
@@ -1364,32 +1358,7 @@ impl PublicationHost<Arc<Answer>, EngineError> for Engine {
     }
 }
 
-impl ReductionHost<RowReduction, Answer, EngineError> for Engine {
-    fn step_reduction(
-        &mut self,
-        state: RowReduction,
-    ) -> Result<ReductionStep<RowReduction, Answer>, EngineError> {
-        state
-            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
-            .map_err(|_| EngineError::ConstraintKernel)
-    }
-
-    fn resume_reduction(&mut self, node: usize, state: Reduction) -> Result<(), EngineError> {
-        self.push(Work::Reduce { node, state })
-    }
-
-    fn retire_reduction(&mut self) -> Result<(), EngineError> {
-        producer::retire(&mut self.outstanding.reductions).map_err(producer_error)
-    }
-
-    fn publish_reduced(&mut self, node: usize, row: Answer) -> Result<(), EngineError> {
-        self.start_publication(node, Arc::new(row))
-    }
-}
-
-impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, EngineError>
-    for Engine
-{
+impl<S: EngineStorage> Engine<S> {
     fn activate(
         &mut self,
         node: usize,
@@ -1409,9 +1378,32 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         state: AnswerJob,
         enforce_key: bool,
     ) -> Result<StepEffect, EngineError> {
-        match service_job(self, node, id, state, enforce_key)? {
-            KernelStep::Pending => Ok(StepEffect::KernelPending),
-            KernelStep::Ready { candidate } => Ok(StepEffect::KernelReady { candidate }),
+        let step = state
+            .step(&mut self.plan.arena)
+            .map_err(|_| EngineError::AnswerKernel)?;
+        match step {
+            JobStep::Pending(state) => {
+                self.push(Work::Kernel {
+                    node,
+                    id,
+                    state,
+                    enforce_key,
+                })?;
+                Ok(StepEffect::KernelPending)
+            }
+            JobStep::Ready(output) => {
+                producer::retire(&mut self.outstanding.kernels).map_err(producer_error)?;
+                if let Some(row) = output {
+                    if !enforce_key || row.satisfies_ground_key(self.tables[node].demand.key) {
+                        self.start_reduction(node, row)?;
+                    } else {
+                        self.restrict_row(node, row)?;
+                    }
+                    Ok(StepEffect::KernelReady { candidate: true })
+                } else {
+                    Ok(StepEffect::KernelReady { candidate: false })
+                }
+            }
         }
     }
 
@@ -1426,12 +1418,30 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
     }
 
     fn reduce(&mut self, node: usize, reduction: Reduction) -> Result<StepEffect, EngineError> {
-        Ok(match service_reduction(self, node, reduction)? {
-            ReductionServiceProgress::Pending => StepEffect::ReductionPending,
-            ReductionServiceProgress::Ready { candidate } => {
-                StepEffect::ReductionReady { candidate }
+        let step = reduction
+            .state
+            .step(&self.sorts, &self.plan.arena, &mut self.ground_states)
+            .map_err(|_| EngineError::ConstraintKernel)?;
+        match step {
+            ReductionStep::Pending(state) => {
+                self.push(Work::Reduce {
+                    node,
+                    state: ReductionJob {
+                        id: reduction.id,
+                        state,
+                    },
+                })?;
+                Ok(StepEffect::ReductionPending)
             }
-        })
+            ReductionStep::Ready(output) => {
+                producer::retire(&mut self.outstanding.reductions).map_err(producer_error)?;
+                let candidate = output.is_some();
+                if let Some(row) = output {
+                    self.start_publication(node, Arc::new(row))?;
+                }
+                Ok(StepEffect::ReductionReady { candidate })
+            }
+        }
     }
 
     fn join(&mut self, work: JoinWork<JoinHead>) -> Result<StepEffect, EngineError> {
@@ -1505,13 +1515,59 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
         next: usize,
         limit: usize,
     ) -> Result<StepEffect, EngineError> {
-        service_close_readers(self, source, next, limit, EngineError::InvalidTask)?;
+        let table = self.tables.get(source).ok_or(EngineError::InvalidTask)?;
+        let (target, resume) = close_notice(&table.readers, table.producer.closed, next, limit)
+            .ok_or(EngineError::InvalidTask)?;
+        self.try_close(target)?;
+        if let Some(next) = resume {
+            self.push(Work::CloseReaders {
+                source,
+                next,
+                limit,
+            })?;
+        }
         Ok(StepEffect::NotifiedClose)
     }
 
     fn service_closure(&mut self) -> Result<StepEffect, EngineError> {
-        service_component_ticket(self, EngineError::InvalidTask)?;
+        let mut probe = match self.closure_probe.take() {
+            Some(probe) => probe,
+            None => {
+                let root = self
+                    .closure_waiting
+                    .take_front()
+                    .ok_or(EngineError::InvalidTask)?;
+                if self.sealed(root)? || self.tables[root].producer.outstanding != 0 {
+                    self.tables[root].closure_requested = false;
+                    self.finish_component()?;
+                    return Ok(StepEffect::CheckedClosure);
+                }
+                begin_component(self, root, self.first_ticket)?
+            }
+        };
+        match service_component(self, &mut probe)? {
+            ProbeResult::Pending => self.closure_probe = Some(probe),
+            ProbeResult::Retry(root) => {
+                self.tables[root].closure_requested = false;
+                self.try_close(root)?;
+            }
+            ProbeResult::Busy(root) => self.tables[root].closure_requested = false,
+            ProbeResult::Sealed(root) => {
+                self.tables[root].closure_requested = false;
+                self.seal_table(root)?;
+            }
+        }
+        self.finish_component()?;
         Ok(StepEffect::CheckedClosure)
+    }
+
+    fn finish_component(&mut self) -> Result<(), EngineError> {
+        if self.closure_probe.is_some() || !self.closure_waiting.is_empty() {
+            self.push(Work::Closure)?;
+        } else {
+            self.closure_scheduled = false;
+        }
+        Ok(())
     }
 
     fn build_completion(&mut self) -> Result<StepEffect, EngineError> {
@@ -1521,7 +1577,19 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
             .ok_or(EngineError::InvalidTask)?
             .phase;
         let root = self.root.ok_or(EngineError::InvalidTask)?;
-        let next = build_root(self, root, phase, EngineError::InvalidTask)?;
+        if !matches!(phase, RootPhase::Build) {
+            return Err(EngineError::InvalidTask);
+        }
+        let next = match self.extend_layer()? {
+            None => {
+                self.schedule_build()?;
+                RootPhase::Build
+            }
+            Some((upper, retained)) => RootPhase::Test {
+                source: self.watch(root, upper)?,
+                retained,
+            },
+        };
         self.set_completion_phase(next)?;
         Ok(StepEffect::CheckedCompletion)
     }
@@ -1531,31 +1599,62 @@ impl producer::Service<AnswerJob, Publication, Reduction, JoinHead, StepEffect, 
             return Err(EngineError::InvalidTask);
         }
         let search = self.completion.as_ref().ok_or(EngineError::InvalidTask)?;
-        let phase = search.phase;
-        if let RootPhase::Copy { source, .. } = phase {
-            let root_demand = self
-                .tables
-                .get(root)
-                .ok_or(EngineError::InvalidTask)?
-                .demand;
-            let source_demand = self
-                .tables
-                .get(source)
-                .ok_or(EngineError::InvalidTask)?
-                .demand;
-            if !search.layers.accepts_copy(root_demand, source_demand) {
-                return Err(EngineError::InvalidTask);
+        let RootPhase::Copy {
+            source,
+            next,
+            limit,
+        } = search.phase
+        else {
+            return Err(EngineError::InvalidTask);
+        };
+        let root_demand = self
+            .tables
+            .get(root)
+            .ok_or(EngineError::InvalidTask)?
+            .demand;
+        let source_demand = self
+            .tables
+            .get(source)
+            .ok_or(EngineError::InvalidTask)?
+            .demand;
+        if !search.layers.accepts_copy(root_demand, source_demand) {
+            return Err(EngineError::InvalidTask);
+        }
+        let mut next_phase = RootPhase::Drain;
+        if let Some(cursor) = consume_cursor(next, limit) {
+            self.publish_from(root, source, cursor.row)?;
+            if cursor.more {
+                self.schedule_copy(root)?;
+                next_phase = RootPhase::Copy {
+                    source,
+                    next: cursor.next,
+                    limit,
+                };
             }
         }
-        let next = copy_root(self, root, phase, EngineError::InvalidTask)?;
-        self.set_completion_phase(next)?;
+        self.set_completion_phase(next_phase)?;
         Ok(StepEffect::CheckedCompletion)
     }
+}
 
-    fn producer_mut(&mut self, producer: usize) -> Option<&mut Producer> {
-        self.tables
-            .get_mut(producer)
-            .map(|table| &mut table.producer)
+#[cfg(test)]
+impl Engine {
+    /// Observe the exact transition of the same pump that `advance` uses.
+    pub(crate) fn step(&mut self) -> Option<StepRecord> {
+        let head = self.pending.front()?;
+        let ticket = head.ticket;
+        let task = task_tag(&head.work);
+        let before = self.outstanding;
+        let first_spawned = self.next_ticket;
+        let effect = self.pump()?;
+        Some(StepRecord {
+            ticket,
+            task,
+            effect,
+            spawned: first_spawned..self.next_ticket,
+            outstanding_before: before,
+            outstanding_after: self.outstanding,
+        })
     }
 }
 
@@ -1606,7 +1705,7 @@ mod tests {
         let before = engine.next_ticket;
 
         assert!(matches!(
-            producer::Service::copy_completion(&mut engine, root),
+            engine.copy_completion(root),
             Err(EngineError::InvalidTask)
         ));
         assert_eq!(engine.next_ticket, before);
@@ -1632,8 +1731,13 @@ mod tests {
     }
 
     fn retire_empty_activation(engine: &mut Engine, root: usize) {
-        assert!(matches!(engine.offer(), Offer::Ready(Work::Activate { node }) if node == root));
-        producer::Service::activate(engine, root, None).unwrap();
+        let offered = offer(
+            &mut engine.pending,
+            &mut engine.first_ticket,
+            engine.next_ticket,
+        );
+        assert!(matches!(offered, Offer::Ready(Work::Activate { node }) if node == root));
+        engine.activate(root, None).unwrap();
         producer::retire(&mut engine.tables[root].producer.outstanding).unwrap();
     }
 
