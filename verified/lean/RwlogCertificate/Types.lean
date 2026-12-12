@@ -99,6 +99,20 @@ structure generality.ScopeImages where
   images : Slice Image
   proofs : Slice Std.Usize
 
+/-- [rwlog_certificate::portfolio::Lane]
+    Source: 'certificate/src/portfolio.rs', lines 4:0-7:1
+    Visibility: public -/
+@[discriminant isize]
+inductive portfolio.Lane where
+| Graph : portfolio.Lane
+| Reference : portfolio.Lane
+
+/-- [rwlog_certificate::portfolio::Reservation]
+    Source: 'certificate/src/portfolio.rs', lines 10:0-12:1
+    Visibility: public -/
+structure portfolio.Reservation where
+  reference_next : Bool
+
 /-- [rwlog_certificate::refutation::Move]
     Source: 'certificate/src/refutation.rs', lines 198:0-202:1
     Visibility: public -/

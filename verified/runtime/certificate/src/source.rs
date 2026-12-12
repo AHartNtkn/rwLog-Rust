@@ -162,21 +162,58 @@ fn sorted_bindings(bindings: Bindings<'_>, symbols: usize) -> bool {
     true
 }
 
+struct Pending<'a, T> {
+    input: &'a T,
+    position: usize,
+    next: Option<Box<Pending<'a, T>>>,
+}
+
+fn visit<'a, T>(
+    input: &'a T,
+    position: usize,
+    next: Option<Box<Pending<'a, T>>>,
+) -> Box<Pending<'a, T>> {
+    Box::new(Pending {
+        input,
+        position,
+        next,
+    })
+}
+
 fn shape_term(tape: SourceTape<'_>, input: &SourceTerm, at: usize) -> bool {
-    let Some(&(tag, first, second)) = tape.terms.get(at) else {
-        return false;
-    };
-    match input {
-        SourceTerm::Var(raw) => tag == VARIABLE && first == *raw && second == 0,
-        SourceTerm::Sym(raw) => tag == SYMBOL && second == 0 && spelled(tape.symbols, first, raw),
-        SourceTerm::App(f, x) => {
-            tag == APPLICATION
-                && first < at
-                && second < at
-                && shape_term(tape, f, first)
-                && shape_term(tape, x, second)
+    let mut pending = Some(visit(input, at, None));
+    let mut valid = true;
+    // Drain pending frames after a rejection as well, so their boxes are
+    // released with the same bounded native stack.
+    while let Some(frame) = pending {
+        let Pending {
+            input,
+            position,
+            next,
+        } = *frame;
+        pending = next;
+        if valid {
+            valid = match tape.terms.get(position) {
+                None => false,
+                Some(&(tag, first, second)) => match input {
+                    SourceTerm::Var(raw) => tag == VARIABLE && first == *raw && second == 0,
+                    SourceTerm::Sym(raw) => {
+                        tag == SYMBOL && second == 0 && spelled(tape.symbols, first, raw)
+                    }
+                    SourceTerm::App(f, x) => {
+                        if tag == APPLICATION && first < position && second < position {
+                            let right = visit(&**x, second, pending);
+                            pending = Some(visit(&**f, first, Some(right)));
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                },
+            };
         }
     }
+    valid
 }
 
 fn shape_span(
@@ -202,33 +239,59 @@ fn shape_span(
 }
 
 fn shape_expr(tape: SourceTape<'_>, input: &Expr, at: usize) -> bool {
-    let Some(&record) = tape.expressions.get(at) else {
-        return false;
-    };
-    match (input, record) {
-        (Expr::Zero, Instruction::Zero) => true,
-        (
-            Expr::Span(span),
-            Instruction::Span {
-                left,
-                right,
-                guards,
-            },
-        ) => shape_span(tape, span, left, right, guards),
-        (Expr::Or(lhs, rhs), Instruction::Or { left, right })
-        | (Expr::And(lhs, rhs), Instruction::And { left, right })
-        | (Expr::Seq(lhs, rhs), Instruction::Seq { left, right }) => {
-            left < at && right < at && shape_expr(tape, lhs, left) && shape_expr(tape, rhs, right)
-        }
-        (Expr::Conv(raw), Instruction::Conv { body }) => body < at && shape_expr(tape, raw, body),
-        (Expr::Call(raw), Instruction::Call { definition }) => {
-            match tape.definitions.names.get(definition) {
-                Some(&id) => spelled(tape.symbols, id, raw),
+    let mut pending = Some(visit(input, at, None));
+    let mut valid = true;
+    while let Some(frame) = pending {
+        let Pending {
+            input,
+            position,
+            next,
+        } = *frame;
+        pending = next;
+        if valid {
+            valid = match tape.expressions.get(position) {
                 None => false,
-            }
+                Some(&record) => match (input, record) {
+                    (Expr::Zero, Instruction::Zero) => true,
+                    (
+                        Expr::Span(span),
+                        Instruction::Span {
+                            left,
+                            right,
+                            guards,
+                        },
+                    ) => shape_span(tape, span, left, right, guards),
+                    (Expr::Or(lhs, rhs), Instruction::Or { left, right })
+                    | (Expr::And(lhs, rhs), Instruction::And { left, right })
+                    | (Expr::Seq(lhs, rhs), Instruction::Seq { left, right }) => {
+                        if left < position && right < position {
+                            let right = visit(&**rhs, right, pending);
+                            pending = Some(visit(&**lhs, left, Some(right)));
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    (Expr::Conv(raw), Instruction::Conv { body }) => {
+                        if body < position {
+                            pending = Some(visit(&**raw, body, pending));
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    (Expr::Call(raw), Instruction::Call { definition }) => {
+                        match tape.definitions.names.get(definition) {
+                            Some(&id) => spelled(tape.symbols, id, raw),
+                            None => false,
+                        }
+                    }
+                    _ => false,
+                },
+            };
         }
-        _ => false,
     }
+    valid
 }
 
 fn shape_optional_name(symbols: &[String], input: &Option<String>, stored: Option<usize>) -> bool {

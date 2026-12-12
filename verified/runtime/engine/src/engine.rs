@@ -725,6 +725,7 @@ impl<S: EngineStorage> Engine<S> {
         (self.plan.arena_mut(), &self.sorts)
     }
 
+    #[cfg(test)]
     pub fn answers(&self) -> &[Arc<Answer>] {
         match self.root {
             Some(root) => self.rows(root),
@@ -732,6 +733,7 @@ impl<S: EngineStorage> Engine<S> {
         }
     }
 
+    #[cfg(test)]
     pub fn rows(&self, node: usize) -> &[Arc<Answer>] {
         match self.tables.get(node) {
             Some(table) => &table.rows,

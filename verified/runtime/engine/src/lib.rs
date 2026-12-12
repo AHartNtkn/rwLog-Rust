@@ -4,6 +4,7 @@ mod engine;
 mod join_index;
 mod reference;
 mod row_constraints;
+mod source_tape;
 mod validation;
 
 pub use engine::{Advance, EngineError, EngineStatus};
@@ -20,7 +21,9 @@ use reference::{Reference, ReferenceStep};
 use row_constraints::RowReduction;
 use rwlog_agenda::reduction::ReductionStep;
 use rwlog_answers::AnswerError;
+use rwlog_certificate::portfolio::{Lane, Reservation};
 use rwlog_graph::Plan;
+use source_tape::CheckedSource;
 use std::collections::HashSet;
 use std::sync::Arc;
 use validation::GroundStates;
@@ -29,7 +32,7 @@ use validation::GroundStates;
 pub struct Query {
     engine: Engine,
     optimized: bool,
-    reference_next: bool,
+    reservation: Reservation,
     reference: Reference,
     reduction: Option<RowReduction>,
     reference_ground: GroundStates,
@@ -46,13 +49,14 @@ pub fn start(
     validation_budget: ValidationBudget,
 ) -> Result<Query, ValidationError> {
     validation::validate_structure(&program, &query)?;
-    let reference = Reference::new(&program, &query);
+    let source = CheckedSource::build(&program, &query);
     let plan = Plan::compile(program, query);
     let sorts = validation::prepare_sorts(&plan, validation_budget)?;
+    let reference = Reference::new(source.ok_or(ValidationError::SourceCertificateRejected)?);
     Ok(Query {
         engine: Engine::new(plan, sorts),
         optimized: true,
-        reference_next: false,
+        reservation: Reservation::default(),
         reference,
         reduction: None,
         reference_ground: GroundStates::default(),
@@ -70,13 +74,10 @@ impl Query {
         let first = self.answers.len();
         let mut spent = 0;
         while spent < work && self.status == EngineStatus::Pending {
-            let service_reference = self.reference_next || !self.optimized;
-            let outcome = if service_reference {
-                self.reference_step()
-            } else {
-                self.optimized_step()
+            let outcome = match self.reservation.take(self.optimized) {
+                Lane::Reference => self.reference_step(),
+                Lane::Graph => self.optimized_step(),
             };
-            self.reference_next = !service_reference;
             spent += 1;
             match outcome {
                 Ok(true) => {
@@ -98,17 +99,11 @@ impl Query {
 
     fn optimized_step(&mut self) -> Result<bool, EngineError> {
         let step = self.engine.advance(1);
-        for index in step.emitted {
-            self.publish(self.engine.answers()[index].clone())?;
+        // The graph engine does not yet attach a certificate to these claims.
+        if !step.emitted.is_empty() || step.status != EngineStatus::Pending {
+            self.optimized = false;
         }
-        match step.status {
-            EngineStatus::Complete => Ok(true),
-            EngineStatus::Pending => Ok(false),
-            EngineStatus::Failed(_) => {
-                self.optimized = false;
-                Ok(false)
-            }
-        }
+        Ok(false)
     }
 
     fn reference_step(&mut self) -> Result<bool, EngineError> {

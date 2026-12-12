@@ -1,7 +1,6 @@
 //! Run one slot, matching, or readback transition of a prepared answer job.
 
 use crate::AnswerError;
-use rwlog_term::evidence::Refutation;
 
 pub enum JobProgress<Job, Row> {
     Pending(Job),
@@ -70,13 +69,11 @@ pub(crate) enum SolvePhase<Registers, Matching, Read> {
 pub(crate) enum SolveStep<Registers, Matching, Read, Row> {
     Pending(SolvePhase<Registers, Matching, Read>),
     Ready(Option<Row>),
-    Refuted(Refutation),
 }
 
 pub(crate) enum MatchProgress {
     Pending,
     Impossible,
-    Refuted(Refutation),
     Solved,
 }
 
@@ -110,7 +107,6 @@ where
         SolvePhase::Match(mut job) => match solver.match_step(&mut job, 1)? {
             MatchProgress::Pending => SolvePhase::Match(job),
             MatchProgress::Impossible => return Ok(SolveStep::Ready(None)),
-            MatchProgress::Refuted(proof) => return Ok(SolveStep::Refuted(proof)),
             MatchProgress::Solved => SolvePhase::Read(solver.begin_read(job)?),
         },
         SolvePhase::Read(mut job) => {

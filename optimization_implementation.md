@@ -4,72 +4,61 @@ The [specification](optimization_specification.md) defines the acceptance
 criteria. The current audit covers the Lean reference and extracted certificate checks.
 The public Rust evaluator still needs an end-to-end proof.
 
+## ACASE01 burn-down
+
+- [x] Use unmodified pinned Charon and Aeneas, with reproducible generated
+  files and an audit restricted to standard Lean axioms.
+- [x] Replace completion cuts with a protected reference policy.
+- [x] Check the raw source tape against typed input in public startup.
+- [x] Discard graph-engine rows and completion notices that lack a
+  certificate. Continue servicing the protected policy after the graph is
+  discarded.
+- [x] Remove the runtime proof-tape production and checking from protected
+  matching.
+- [ ] Directly extract and verify the protected reference engine over the
+  checked integer tape, including scope conversion, matching and exact rounds.
+- [ ] Directly extract the public query gatekeeper and prove the checked
+  source, service and publication contracts at `start` and `advance`.
+- [ ] Accept optimized answers and early completion through checked
+  derivation and exactness certificates in that gatekeeper.
+- [ ] Close end-to-end soundness, completeness, symbolic coverage, honest
+  completion and preservation of reference termination.
+
+M05 follows ACASE01. The row-only public family remains
+`Vec<Arc<Answer>>` during this work.
+
 ## Executable verification boundary
 
-Three non-overlapping Rust checking units use stock extraction. The certificate
-crate checks arena suffixes, shared substitutions and witnesses for row
-subsumption, intersection and composition. It reads slices and allocates
-nothing. Lean's `RwLogVerified.Images.check_images_spec` interprets every
-accepted image as a symbolic substitution under the arena interpretation.
-The three `RwLogVerified.Rows` theorems check inclusion in the general span,
-intersection, or composition specified by each accepted witness. Publication
-and completion in `Query::advance` check the arena's appended node records.
-`RwLogVerified.Arena.check_arena_suffix_spec` proves the exact check, and
-`Arena.records_extend` and `Arena.arenaAt` establish finite term decoding
-from the checked records given immutable arena extension. Each successful
-reference intersection or composition checks its row against both premises
-before retaining it. The shared solver supplies substitution images, guard
-links and an existential composition witness. `GuardCoverage` checks that
-every unreduced result guard is the image of a premise guard and that both
-premise guard stores are preserved. `CheckedFusion.intersection_exact` and
-`CheckedFusion.composition_exact` prove equality when the most-generality
-checker accepts evidence on the original endpoint equations. The
-protected lane now generates and checks that evidence from the shared
-solver's actual binding ancestry and retained row images. Its successful
-fusions denote the same relation as the corresponding pinned operation
-under every interpretation. Row reduction, whole reference rounds, and
-the root publication proof remain open.
+Stock Charon and Aeneas extract three small units. The core unit verifies
+term, span, refutation and most-generality certificate checkers for use by
+unverified optimizing backends. The protected lane computes fusions using
+the ordinary matcher while its directly extracted replacement is in
+progress. The stock selector's reservation theorem proves that every two
+selections allocate at least one protected slot.
 
-The same native matcher records contradiction candidates for the protected
-lane. A failed fusion prunes only when the stock checker accepts a rigid
-clash or a proper occurs cycle on the original endpoint equations.
-`SpanRefutation.span_equations_spec` identifies those scoped equations.
-`SpanRefutation.clash_prunes` and `SpanRefutation.occurs_prunes` connect
-accepted contradictions to the pinned span operation under the arena
-interpretation and the stated symbol-identity conditions.
+The second unit checks admissibility of the ordered sort representation via
+`rwlog_sorts::sort_wellformed::check_prepared`. Public startup calls that
+checker for nonempty sort lists. Source-to-encoding fidelity and installed
+membership-table fidelity remain open.
 
-The existing `rwlog_sorts::sort_wellformed::check_prepared` has its own unit.
-`SortWellFormedNative.check_prepared_spec` proves the finite-intersection
-condition for accepted declarations, given the source decoding and injective
-symbol interpretation. Public startup uses this exact Rust checker for
-nonempty sort lists. Fidelity of the source encoding and of the installed
-membership table remain open at the public entry boundary.
+The third unit checks typed source against the raw tape. It uses one thin
+UTF-8 view, `String::as_bytes`, defined over the stock Lean String model.
+The checked spelling theorem identifies the exact source string at a
+claimed ID. The raw-term bridge proves equality of the checked term
+records. Whole-tape denotation and dense scope conversion still need
+proofs on the direct reference path.
 
-The third unit checks typed source against a raw tape. It uses one thin
-Rust primitive, `String::as_bytes`, defined in Lean as the UTF-8 bytes of the
-stock String model. The spelling theorem identifies the exact source string
-at a claimed ID. The raw-term bridge verifies the corresponding prefix of
-term records. Public startup wiring, the source-to-tape denotation
-proof, and sparse per-span variable renaming remain open.
-
-Charon and Aeneas use their upstream pinned commits. Extraction replay
-compares the generated types and functions byte for byte and checks that
-the UTF-8 view is the source unit's only external. Lake audits the checked
-declarations against Lean's standard axioms. The extraction uses no custom
-axioms, generated-file rewrites, or models of standard-library internals.
-
-The source denotation is in `lean/RwLog/Trusted/`. `Span.compose_isSome_iff`
-and `Span.meet_isSome_iff` connect the pinned normalizer's pruning decisions to
-ground matching with every guard admitted. The fixed-sort interpretation determines the
-published denotation. The pinned epoch-1 reference
-and its fixed-sort bridge are in `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean`.
-`lean/AxiomAudit.lean` audits the reference theorems.
+`lean/RwLog/Trusted/` defines the source denotation.
+`lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains
+the pinned reference and its fixed-interpretation bridge.
+`lean/AxiomAudit.lean` checks the reference theorems.
 
 ## Live runtime inventory
 
-The following Rust directories still run outside extraction on the public
-path. These algorithms currently control what the public evaluator emits
-and when it completes. The stock checker has yet to replace that trust.
+The following Rust directories contain native code on the public query
+path. Graph computation supplies speculative work. The current public
+wrapper accepts rows and completion only from the protected policy, whose
+direct verification remains open.
 
 Paths in the second column are relative to each crate's `src/` directory.
 The list covers the runtime module surface, including mixed files that also
@@ -77,11 +66,10 @@ contain extracted declarations.
 
 | Crate under `verified/runtime/` | Files with native code on the query path |
 | --- | --- |
-| `certificate` | `recorded_refutation.rs` converts the native candidate into a checker tape. Accepted claims come from the extracted checks. |
-| `engine` | `lib.rs`, `engine.rs`, `reference.rs`, `validation.rs`, `join_index.rs`, `row_constraints.rs` |
+| `engine` | `lib.rs`, `engine.rs`, `reference.rs`, `validation.rs`, `join_index.rs`, `row_constraints.rs`, `source_tape.rs` |
 | `graph` | `activation.rs`, `adapter.rs`, `arena.rs`, `constructors.rs`, `demand.rs`, `driver.rs`, `interning.rs`, `lowering.rs`, `native_storage.rs`, `plan.rs`, `sort_lowering.rs`, `source.rs`, `source_structure.rs` |
-| `term` | `evidence.rs`, `ground.rs`, `guard_head.rs`, `locals.rs`, `unify.rs`, `view.rs`. The node datatype in `view.rs` is shared with the extracted checker. |
-| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `fusion.rs`, `fusion_generality.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
+| `term` | `ground.rs`, `guard_head.rs`, `locals.rs`, `unify.rs`, `view.rs`. The node datatype in `view.rs` is shared with the extracted checker. |
+| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
 | `agenda` | `lib.rs`, `advance.rs`, `candidates.rs`, `completion.rs`, `component_request.rs`, `delivery.rs`, `producer.rs`, `publication.rs`, `queue.rs`, `reduction.rs`, `registry.rs` |
 | `sorts` | `filter.rs`, `grouping.rs`, `guard.rs`, `projection.rs`, `reduction.rs`, `sort_input.rs`, `tree_cardinality_synth.rs`. The admissibility checker extracts the reachable checks from `sort_automata.rs`, `sort_decision.rs`, `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `sort_wellformed.rs`, `tree_automata.rs` and `tree_cardinality.rs`. |
 
@@ -100,26 +88,8 @@ Native error conversions, defaults, equality, hashing and handle sharing also
 run outside extraction. The current Lean theorems use the stock semantics for
 checked slices, scalar operations, enum cases and read-only vectors.
 
-The public query alternates graph and reference service. The reference
-has its own epoch depth, normalization continuation, and constraint-checking
-state. Both policies reuse the term arena and publish to one deduplicated
-answer prefix. The protected reference replaces the completion-layer graph
-builder and its specialized scheduling. Ordinary table and component closure
-remain available to the graph policy.
-
-The remaining boundary must connect source and plan evidence, derivation
-and exact-family certificates, and completion evidence to public observations.
-Finite reference coverage and completion need an exact Rust-to-Lean round
-bridge and a proof of service through the public query. A policy's
-`Complete` currently reaches the public result through the native wrapper and
-the arena check. General honest completion remains open.
-
-## Acceptance status
-
-| Requirement | Status |
-| --- | --- |
-| M01 and ACASE01 | Lean reference bridge in place. General public Rust soundness, point completeness, symbolic coverage, honest completion, and termination preservation are open. |
-| M02–M04, M06, M10–M12 | Single runnable Rust source entry with shared graph, term arena and table engine. Protected reference service and shared publication run through the public query. Their semantic and service proofs remain open. |
-| M05 | The Rust public family currently holds rows. The common exact-family interface is open. |
-| M20 | Three stock checker extractions and the reference and checker axiom audits build with Lake. Whole-query certificate correctness remains open. |
-| Remaining modules, fragments and acceptance cases | No end-to-end implementation claim. |
+The public gate currently declines all graph-producer results because the
+producer supplies no admissible root certificate. The protected policy
+continues, with the same checked source tape and constraint reducer.
+Graph-only completion workloads remain pending at their existing test
+budgets until the gate can accept a checked early-completion certificate.

@@ -244,52 +244,97 @@ def source.sorted_bindings
   else
     source.sorted_bindings_loop bindings.names bindings.sorted symbols 0#usize
 
+/-- [rwlog_certificate::source::visit]:
+    Source: 'certificate/src/source.rs', lines 171:0-181:1 -/
+def source.visit
+  {T : Type _} (input : T) (position : Std.Usize)
+  (next : Option (source.Pending T)) :
+  Result (source.Pending T)
+  := do
+  ok (source.Pending.mk (source.Pending.mk input position next).input
+    (source.Pending.mk input position next).position
+    (source.Pending.mk input position next).next)
+
+/-- [rwlog_certificate::source::shape_term]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 188:4-215:5 -/
+@[rust_loop_body]
+def source.shape_term_loop.body
+  (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
+  (valid : Bool) :
+  Result (ControlFlow ((Option (source.Pending rwlog_graph.source.SourceTerm))
+    × Bool) Bool)
+  := do
+  match pending with
+  | none => ok (done valid)
+  | some p =>
+    if valid
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
+          Std.Usize × Std.Usize)) s1 p.position
+      match o with
+      | none => ok (cont (p.next, false))
+      | some t =>
+        let (tag, first, second) := t
+        match p.input with
+        | rwlog_graph.source.SourceTerm.Var raw =>
+          if tag = 0#u8
+          then
+            if first = raw
+            then ok (cont (p.next, second = 0#usize))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+        | rwlog_graph.source.SourceTerm.Sym raw =>
+          if tag = 1#u8
+          then
+            if second = 0#usize
+            then
+              let valid1 ← source.spelled s first raw
+              ok (cont (p.next, valid1))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+        | rwlog_graph.source.SourceTerm.App f x =>
+          if tag = 2#u8
+          then
+            if first < p.position
+            then
+              if second < p.position
+              then
+                let right ← source.visit x second p.next
+                let p1 ← source.visit f first (some right)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          else ok (cont (p.next, false))
+    else ok (cont (p.next, valid))
+
+/-- [rwlog_certificate::source::shape_term]: loop 0:
+    Source: 'certificate/src/source.rs', lines 188:4-215:5 -/
+@[rust_loop]
+def source.shape_term_loop
+  (pending : Option (source.Pending rwlog_graph.source.SourceTerm))
+  (s : Slice String) (s1 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (pending1, valid1) => source.shape_term_loop.body s s1 pending1
+      valid1)
+    (pending, valid)
+
 /-- [rwlog_certificate::source::shape_term]:
-    Source: 'certificate/src/source.rs', lines 165:0-180:1 -/
+    Source: 'certificate/src/source.rs', lines 183:0-217:1 -/
 def source.shape_term
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceTerm)
   («at» : Std.Usize) :
   Result Bool
   := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Std.U8 ×
-      Std.Usize × Std.Usize)) tape.terms «at»
-  match o with
-  | none => ok false
-  | some t =>
-    let (tag, first, second) := t
-    match input with
-    | rwlog_graph.source.SourceTerm.Var raw =>
-      if tag = 0#u8
-      then if first = raw
-           then ok (second = 0#usize)
-           else ok false
-      else ok false
-    | rwlog_graph.source.SourceTerm.Sym raw =>
-      if tag = 1#u8
-      then
-        if second = 0#usize
-        then source.spelled tape.symbols first raw
-        else ok false
-      else ok false
-    | rwlog_graph.source.SourceTerm.App f x =>
-      if tag = 2#u8
-      then
-        if first < «at»
-        then
-          if second < «at»
-          then
-            let b ← source.shape_term tape f first
-            if b
-            then source.shape_term tape x second
-            else ok false
-          else ok false
-        else ok false
-      else ok false
-partial_fixpoint
+  let p ← source.visit input «at» none
+  source.shape_term_loop (some p) tape.symbols tape.terms true
 
 /-- [rwlog_certificate::source::shape_span]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 197:4-200:5 -/
+    Source: 'certificate/src/source.rs', lines 234:4-237:5 -/
 @[rust_loop_body]
 def source.shape_span_loop.body
   (s : Slice String) (s1 : Slice Std.Usize)
@@ -336,7 +381,7 @@ def source.shape_span_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_span]: loop 0:
-    Source: 'certificate/src/source.rs', lines 197:4-200:5 -/
+    Source: 'certificate/src/source.rs', lines 234:4-237:5 -/
 @[rust_loop]
 def source.shape_span_loop
   (s : Slice String) (s1 : Slice Std.Usize)
@@ -356,7 +401,7 @@ def source.shape_span_loop
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_span]:
-    Source: 'certificate/src/source.rs', lines 182:0-202:1 -/
+    Source: 'certificate/src/source.rs', lines 219:0-239:1 -/
 def source.shape_span
   (tape : source.SourceTape) (input : rwlog_graph.source.Span)
   (left : Std.Usize) (right : Std.Usize) (guards : source.Window) :
@@ -382,127 +427,190 @@ def source.shape_span
     else ok false
   else ok false
 
+/-- [rwlog_certificate::source::shape_expr]: loop body 0:
+    Source: 'certificate/src/source.rs', lines 244:4-293:5 -/
+@[rust_loop_body]
+def source.shape_expr_loop.body
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (pending : Option (source.Pending rwlog_graph.source.Expr)) (valid : Bool) :
+  Result (ControlFlow ((Option (source.Pending rwlog_graph.source.Expr)) ×
+    Bool) Bool)
+  := do
+  match pending with
+  | none => ok (done valid)
+  | some p =>
+    if valid
+    then
+      let o ←
+        core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+          source.Instruction) s3 p.position
+      match o with
+      | none => ok (cont (p.next, false))
+      | some record =>
+        match p.input with
+        | rwlog_graph.source.Expr.Zero =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, true))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Span span =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span left right guards =>
+            let valid1 ←
+              source.shape_span
+                {
+                  symbols := s,
+                  sorted_symbols := s1,
+                  terms := s2,
+                  expressions := s3,
+                  guards := s4,
+                  definitions := { names := s5, sorted := s6 },
+                  bodies := s7,
+                  sort_names := { names := s8, sorted := s9 },
+                  sorts := s10,
+                  cases := s11,
+                  arguments := s12,
+                  exclusions := s13,
+                  root := i
+                } span left right guards
+            ok (cont (p.next, valid1))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Or lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.And lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Seq lhs rhs =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq left right =>
+            if left < p.position
+            then
+              if right < p.position
+              then
+                let right1 ← source.visit rhs right p.next
+                let p1 ← source.visit lhs left (some right1)
+                ok (cont (some p1, true))
+              else ok (cont (p.next, false))
+            else ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Conv raw =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv body =>
+            if body < p.position
+            then
+              let p1 ← source.visit raw body p.next
+              ok (cont (some p1, true))
+            else ok (cont (p.next, false))
+          | source.Instruction.Call _ => ok (cont (p.next, false))
+        | rwlog_graph.source.Expr.Call raw =>
+          match record with
+          | source.Instruction.Zero => ok (cont (p.next, false))
+          | source.Instruction.Span _ _ _ => ok (cont (p.next, false))
+          | source.Instruction.Or _ _ => ok (cont (p.next, false))
+          | source.Instruction.And _ _ => ok (cont (p.next, false))
+          | source.Instruction.Seq _ _ => ok (cont (p.next, false))
+          | source.Instruction.Conv _ => ok (cont (p.next, false))
+          | source.Instruction.Call definition =>
+            let o1 ←
+              core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+                Std.Usize) s5 definition
+            match o1 with
+            | none => ok (cont (p.next, false))
+            | some id =>
+              let valid1 ← source.spelled s id raw
+              ok (cont (p.next, valid1))
+    else ok (cont (p.next, valid))
+
+/-- [rwlog_certificate::source::shape_expr]: loop 0:
+    Source: 'certificate/src/source.rs', lines 244:4-293:5 -/
+@[rust_loop]
+def source.shape_expr_loop
+  (pending : Option (source.Pending rwlog_graph.source.Expr))
+  (s : Slice String) (s1 : Slice Std.Usize)
+  (s2 : Slice (Std.U8 × Std.Usize × Std.Usize))
+  (s3 : Slice source.Instruction) (s4 : Slice Std.Usize) (s5 : Slice Std.Usize)
+  (s6 : Slice Std.Usize) (s7 : Slice Std.Usize) (s8 : Slice Std.Usize)
+  (s9 : Slice Std.Usize) (s10 : Slice source.Sort)
+  (s11 : Slice source.SortCase) (s12 : Slice (Option Std.Usize))
+  (s13 : Slice (Std.Usize × Std.Usize)) (i : Std.Usize) (valid : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (pending1, valid1) => source.shape_expr_loop.body s s1 s2 s3 s4 s5 s6
+      s7 s8 s9 s10 s11 s12 s13 i pending1 valid1)
+    (pending, valid)
+
 /-- [rwlog_certificate::source::shape_expr]:
-    Source: 'certificate/src/source.rs', lines 204:0-232:1 -/
+    Source: 'certificate/src/source.rs', lines 241:0-295:1 -/
 def source.shape_expr
   (tape : source.SourceTape) (input : rwlog_graph.source.Expr)
   («at» : Std.Usize) :
   Result Bool
   := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      source.Instruction) tape.expressions «at»
-  match o with
-  | none => ok false
-  | some record =>
-    match input with
-    | rwlog_graph.source.Expr.Zero =>
-      match record with
-      | source.Instruction.Zero => ok true
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.Span span =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span left right guards =>
-        source.shape_span tape span left right guards
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.Or lhs rhs =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or left right =>
-        if left < «at»
-        then
-          if right < «at»
-          then
-            let b ← source.shape_expr tape lhs left
-            if b
-            then source.shape_expr tape rhs right
-            else ok false
-          else ok false
-        else ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.And lhs rhs =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And left right =>
-        if left < «at»
-        then
-          if right < «at»
-          then
-            let b ← source.shape_expr tape lhs left
-            if b
-            then source.shape_expr tape rhs right
-            else ok false
-          else ok false
-        else ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.Seq lhs rhs =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq left right =>
-        if left < «at»
-        then
-          if right < «at»
-          then
-            let b ← source.shape_expr tape lhs left
-            if b
-            then source.shape_expr tape rhs right
-            else ok false
-          else ok false
-        else ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.Conv raw =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv body =>
-        if body < «at»
-        then source.shape_expr tape raw body
-        else ok false
-      | source.Instruction.Call _ => ok false
-    | rwlog_graph.source.Expr.Call raw =>
-      match record with
-      | source.Instruction.Zero => ok false
-      | source.Instruction.Span _ _ _ => ok false
-      | source.Instruction.Or _ _ => ok false
-      | source.Instruction.And _ _ => ok false
-      | source.Instruction.Seq _ _ => ok false
-      | source.Instruction.Conv _ => ok false
-      | source.Instruction.Call definition =>
-        let o1 ←
-          core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-            Std.Usize) tape.definitions.names definition
-        match o1 with
-        | none => ok false
-        | some id => source.spelled tape.symbols id raw
-partial_fixpoint
+  let p ← source.visit input «at» none
+  source.shape_expr_loop (some p) tape.symbols tape.sorted_symbols tape.terms
+    tape.expressions tape.guards tape.definitions.names tape.definitions.sorted
+    tape.bodies tape.sort_names.names tape.sort_names.sorted tape.sorts
+    tape.cases tape.arguments tape.exclusions tape.root true
 
 /-- [rwlog_certificate::source::shape_optional_name]:
-    Source: 'certificate/src/source.rs', lines 234:0-240:1 -/
+    Source: 'certificate/src/source.rs', lines 297:0-303:1 -/
 def source.shape_optional_name
   (symbols : Slice String) (input : Option String) (stored : Option Std.Usize)
   :
@@ -518,7 +626,7 @@ def source.shape_optional_name
     | some id => source.spelled symbols id raw
 
 /-- [rwlog_certificate::source::shape_case]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 251:4-258:5 -/
+    Source: 'certificate/src/source.rs', lines 314:4-321:5 -/
 @[rust_loop_body]
 def source.shape_case_loop.body
   (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
@@ -543,7 +651,7 @@ def source.shape_case_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_case]: loop 0:
-    Source: 'certificate/src/source.rs', lines 251:4-258:5 -/
+    Source: 'certificate/src/source.rs', lines 314:4-321:5 -/
 @[rust_loop]
 def source.shape_case_loop
   (s : Slice String) (s1 : Slice (Option Std.Usize)) (w : source.Window)
@@ -557,7 +665,7 @@ def source.shape_case_loop
     (index, valid)
 
 /-- [rwlog_certificate::source::shape_case]:
-    Source: 'certificate/src/source.rs', lines 242:0-260:1 -/
+    Source: 'certificate/src/source.rs', lines 305:0-323:1 -/
 def source.shape_case
   (tape : source.SourceTape)
   (input : (String × (alloc.vec.Vec (Option String))))
@@ -579,7 +687,7 @@ def source.shape_case
   else ok false
 
 /-- [rwlog_certificate::source::shape_default]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 271:4-276:5 -/
+    Source: 'certificate/src/source.rs', lines 334:4-339:5 -/
 @[rust_loop_body]
 def source.shape_default_loop.body
   (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
@@ -609,7 +717,7 @@ def source.shape_default_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_default]: loop 0:
-    Source: 'certificate/src/source.rs', lines 271:4-276:5 -/
+    Source: 'certificate/src/source.rs', lines 334:4-339:5 -/
 @[rust_loop]
 def source.shape_default_loop
   (s : Slice String) (s1 : Slice (Std.Usize × Std.Usize)) (w : source.Window)
@@ -623,7 +731,7 @@ def source.shape_default_loop
     (index, valid)
 
 /-- [rwlog_certificate::source::shape_default]:
-    Source: 'certificate/src/source.rs', lines 262:0-278:1 -/
+    Source: 'certificate/src/source.rs', lines 325:0-341:1 -/
 def source.shape_default
   (tape : source.SourceTape)
   (input : ((alloc.vec.Vec (String × Std.Usize)) × (Option String)))
@@ -645,7 +753,7 @@ def source.shape_default
   else ok false
 
 /-- [rwlog_certificate::source::shape_cases]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 286:4-289:5 -/
+    Source: 'certificate/src/source.rs', lines 349:4-352:5 -/
 @[rust_loop_body]
 def source.shape_cases_loop.body
   (s : Slice String) (s1 : Slice Std.Usize)
@@ -692,7 +800,7 @@ def source.shape_cases_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_cases]: loop 0:
-    Source: 'certificate/src/source.rs', lines 286:4-289:5 -/
+    Source: 'certificate/src/source.rs', lines 349:4-352:5 -/
 @[rust_loop]
 def source.shape_cases_loop
   (s : Slice String) (s1 : Slice Std.Usize)
@@ -712,7 +820,7 @@ def source.shape_cases_loop
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_cases]:
-    Source: 'certificate/src/source.rs', lines 280:0-291:1 -/
+    Source: 'certificate/src/source.rs', lines 343:0-354:1 -/
 def source.shape_cases
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
   (stored : source.Sort) :
@@ -731,7 +839,7 @@ def source.shape_cases
   else ok false
 
 /-- [rwlog_certificate::source::shape_sort]:
-    Source: 'certificate/src/source.rs', lines 293:0-302:1 -/
+    Source: 'certificate/src/source.rs', lines 356:0-365:1 -/
 def source.shape_sort
   (tape : source.SourceTape) (input : rwlog_graph.source.SourceSortDef)
   (stored : source.Sort) :
@@ -751,7 +859,7 @@ def source.shape_sort
   else ok false
 
 /-- [rwlog_certificate::source::shape_defs]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 307:4-312:5 -/
+    Source: 'certificate/src/source.rs', lines 370:4-375:5 -/
 @[rust_loop_body]
 def source.shape_defs_loop.body
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
@@ -802,7 +910,7 @@ def source.shape_defs_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_defs]: loop 0:
-    Source: 'certificate/src/source.rs', lines 307:4-312:5 -/
+    Source: 'certificate/src/source.rs', lines 370:4-375:5 -/
 @[rust_loop]
 def source.shape_defs_loop
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
@@ -821,7 +929,7 @@ def source.shape_defs_loop
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_defs]:
-    Source: 'certificate/src/source.rs', lines 304:0-314:1 -/
+    Source: 'certificate/src/source.rs', lines 367:0-377:1 -/
 @[reducible]
 def source.shape_defs
   (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
@@ -833,7 +941,7 @@ def source.shape_defs
     tape.cases tape.arguments tape.exclusions tape.root 0#usize true
 
 /-- [rwlog_certificate::source::shape_sorts]: loop body 0:
-    Source: 'certificate/src/source.rs', lines 319:4-324:5 -/
+    Source: 'certificate/src/source.rs', lines 382:4-387:5 -/
 @[rust_loop_body]
 def source.shape_sorts_loop.body
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
@@ -884,7 +992,7 @@ def source.shape_sorts_loop.body
   else ok (done valid)
 
 /-- [rwlog_certificate::source::shape_sorts]: loop 0:
-    Source: 'certificate/src/source.rs', lines 319:4-324:5 -/
+    Source: 'certificate/src/source.rs', lines 382:4-387:5 -/
 @[rust_loop]
 def source.shape_sorts_loop
   (program : rwlog_graph.source.SourceProgram) (s : Slice String)
@@ -903,7 +1011,7 @@ def source.shape_sorts_loop
     (i1, valid)
 
 /-- [rwlog_certificate::source::shape_sorts]:
-    Source: 'certificate/src/source.rs', lines 316:0-326:1 -/
+    Source: 'certificate/src/source.rs', lines 379:0-389:1 -/
 @[reducible]
 def source.shape_sorts
   (program : rwlog_graph.source.SourceProgram) (tape : source.SourceTape) :
@@ -915,7 +1023,7 @@ def source.shape_sorts
     tape.cases tape.arguments tape.exclusions tape.root 0#usize true
 
 /-- [rwlog_certificate::source::check_source]:
-    Source: 'certificate/src/source.rs', lines 329:0-340:1
+    Source: 'certificate/src/source.rs', lines 392:0-403:1
     Visibility: public -/
 def source.check_source
   (program : rwlog_graph.source.SourceProgram)

@@ -51,6 +51,7 @@ pub enum ValidationError {
     IllFormedSorts,
     SortBudgetExceeded,
     SortCertificateRejected,
+    SourceCertificateRejected,
 }
 
 struct SourceNames<'source>(HashSet<&'source str>);

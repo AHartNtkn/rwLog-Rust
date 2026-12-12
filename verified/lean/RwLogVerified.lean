@@ -4,6 +4,7 @@ import RwLogVerified.CheckedFusion
 import RwLogVerified.GuardCoverage
 import RwLogVerified.Generality
 import RwLogVerified.Images
+import RwLogVerified.Portfolio
 import RwLogVerified.Refutation
 import RwLogVerified.Rows
 import RwLogVerified.SpanFusion
@@ -70,3 +71,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.SpanRefutation.reference_of_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.SpanRefutation.reference_of_exact
+
+/-- info: 'RwLogVerified.Portfolio.reference_reservation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Portfolio.reference_reservation

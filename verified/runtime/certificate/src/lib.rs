@@ -6,7 +6,7 @@
 use rwlog_term::{Node, TermId};
 
 pub mod generality;
-pub mod recorded_refutation;
+pub mod portfolio;
 pub mod refutation;
 pub mod rows;
 pub mod source;

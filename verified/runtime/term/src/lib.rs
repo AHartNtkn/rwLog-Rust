@@ -1,6 +1,5 @@
 //! Indexed term views and finite-term unification over an immutable arena.
 
-pub mod evidence;
 pub mod ground;
 pub mod guard_head;
 pub mod locals;

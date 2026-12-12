@@ -1,8 +1,9 @@
 //! Protected epoch-1 reference work. Each round supplies candidates for checking.
 
-use rwlog_answers::{Answer, AnswerError, FusionStep, SpanFusion, SpanOperation};
-use rwlog_certificate::recorded_refutation::{RecordedRefutation, Status as RefutationStatus};
-use rwlog_graph::{Arena, Expr, SourceProgram, SourceTerm, Span};
+use crate::source_tape::{CheckedSource, Tape};
+use rwlog_answers::{Answer, AnswerError, AnswerJob, JobStep};
+use rwlog_certificate::source::{Instruction, APPLICATION, SYMBOL, VARIABLE};
+use rwlog_graph::Arena;
 use rwlog_term::{Node, TermId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,124 +80,6 @@ enum Binary {
     Meet,
 }
 
-enum Expression {
-    Zero,
-    Span(Leaf),
-    Binary(Binary, usize, usize),
-    Converse(usize),
-    Call(String),
-}
-
-/// A span template is lowered once, independently of the number of rounds.
-/// Its local variables are numbered in original endpoint, then guard order.
-struct Leaf {
-    terms: Vec<TemplateNode>,
-    endpoints: [usize; 2],
-    guards: Vec<usize>,
-    width: usize,
-    visible_width: usize,
-    cached: [Option<Arc<Answer>>; 2],
-}
-
-enum TemplateNode {
-    Var(usize),
-    Sym(String),
-    App(usize, usize),
-}
-
-fn lower_template(
-    terms: &mut Vec<TemplateNode>,
-    locals: &mut HashMap<usize, usize>,
-    root: &SourceTerm,
-) -> usize {
-    enum Visit<'a> {
-        Term(&'a SourceTerm),
-        App,
-    }
-    let mut pending = vec![Visit::Term(root)];
-    let mut results = Vec::new();
-    while let Some(visit) = pending.pop() {
-        let node = match visit {
-            Visit::Term(SourceTerm::Var(id)) => {
-                let next = locals.len();
-                TemplateNode::Var(*locals.entry(*id).or_insert(next))
-            }
-            Visit::Term(SourceTerm::Sym(name)) => TemplateNode::Sym(name.clone()),
-            Visit::Term(SourceTerm::App(left, right)) => {
-                pending.push(Visit::App);
-                pending.push(Visit::Term(right));
-                pending.push(Visit::Term(left));
-                continue;
-            }
-            Visit::App => {
-                let right = results.pop().expect("template argument");
-                let left = results.pop().expect("template function");
-                TemplateNode::App(left, right)
-            }
-        };
-        results.push(terms.len());
-        terms.push(node);
-    }
-    results.pop().expect("template root")
-}
-
-impl Leaf {
-    fn new(span: &Span) -> Self {
-        let mut terms = Vec::new();
-        let mut locals = HashMap::new();
-        let left = lower_template(&mut terms, &mut locals, &span.l);
-        let right = lower_template(&mut terms, &mut locals, &span.r);
-        let visible_width = locals.len();
-        let guards = span
-            .c
-            .iter()
-            .map(|guard| lower_template(&mut terms, &mut locals, guard))
-            .collect();
-        Self {
-            terms,
-            endpoints: [left, right],
-            guards,
-            width: locals.len(),
-            visible_width,
-            cached: [None, None],
-        }
-    }
-}
-
-fn lower_expression(expressions: &mut Vec<Expression>, expr: &Expr) -> usize {
-    let root = expressions.len();
-    expressions.push(Expression::Zero);
-    let mut pending = vec![(root, expr)];
-    while let Some((address, current)) = pending.pop() {
-        expressions[address] = match current {
-            Expr::Zero => Expression::Zero,
-            Expr::Span(span) => Expression::Span(Leaf::new(span)),
-            Expr::Call(name) => Expression::Call(name.clone()),
-            Expr::Conv(child) => {
-                let next = expressions.len();
-                expressions.push(Expression::Zero);
-                pending.push((next, child));
-                Expression::Converse(next)
-            }
-            Expr::Or(left, right) | Expr::Seq(left, right) | Expr::And(left, right) => {
-                let op = match current {
-                    Expr::Or(..) => Binary::Union,
-                    Expr::Seq(..) => Binary::Compose,
-                    _ => Binary::Meet,
-                };
-                let left_address = expressions.len();
-                expressions.push(Expression::Zero);
-                let right_address = expressions.len();
-                expressions.push(Expression::Zero);
-                pending.push((right_address, right));
-                pending.push((left_address, left));
-                Expression::Binary(op, left_address, right_address)
-            }
-        };
-    }
-    root
-}
-
 #[derive(Clone, Copy)]
 struct Visit {
     expression: usize,
@@ -207,17 +90,98 @@ struct Visit {
 struct ReadLeaf {
     expression: usize,
     converse: bool,
-    handles: Vec<TermId>,
+    pending: Vec<usize>,
+    handles: HashMap<usize, TermId>,
+    locals: HashMap<usize, usize>,
+    endpoint: [TermId; 2],
+    guards: Vec<TermId>,
+    next: usize,
+    visible_width: usize,
 }
 
-/// Reuse the shared solver and check its substitution receipt before retaining
-/// any successful normalized span.
+impl ReadLeaf {
+    fn new(expression: usize, converse: bool) -> Self {
+        Self {
+            expression,
+            converse,
+            pending: Vec::new(),
+            handles: HashMap::new(),
+            locals: HashMap::new(),
+            endpoint: [0, 0],
+            guards: Vec::new(),
+            next: 0,
+            visible_width: 0,
+        }
+    }
+
+    fn queue(&mut self, term: usize) -> Result<(), AnswerError> {
+        push(&mut self.pending, term)
+    }
+
+    fn term_step(
+        &mut self,
+        tape: &Tape,
+        arena: &mut Arena,
+        term: usize,
+    ) -> Result<(), AnswerError> {
+        let &(tag, first, second) = tape.terms.get(term).ok_or(AnswerError::Malformed)?;
+        let node = match tag {
+            VARIABLE => {
+                let slot = if let Some(&slot) = self.locals.get(&first) {
+                    slot
+                } else {
+                    self.locals
+                        .try_reserve(1)
+                        .map_err(|_| AnswerError::Capacity)?;
+                    let slot = self.locals.len();
+                    self.locals.insert(first, slot);
+                    slot
+                };
+                Node::Var(slot)
+            }
+            SYMBOL => {
+                let name = tape.symbols.get(first).ok_or(AnswerError::Malformed)?;
+                let symbol = arena.intern_symbol(name);
+                if arena.symbol(symbol) != Some(name.as_str()) {
+                    return Err(AnswerError::Malformed);
+                }
+                Node::Sym(symbol)
+            }
+            APPLICATION if first < term && second < term => {
+                let Some(&function) = self.handles.get(&first) else {
+                    return self.queue(first);
+                };
+                let Some(&argument) = self.handles.get(&second) else {
+                    return self.queue(second);
+                };
+                Node::App(function, argument)
+            }
+            _ => return Err(AnswerError::Malformed),
+        };
+        self.handles
+            .try_reserve(1)
+            .map_err(|_| AnswerError::Capacity)?;
+        self.handles.insert(term, arena.intern(node));
+        self.pending.pop();
+        Ok(())
+    }
+}
+
+/// A composition renames its common endpoint to column zero and then hides
+/// it. All term matching, occurs checking, and residual readback are shared.
+enum FusionStage {
+    LeftPorts,
+    RightPorts(Arc<Answer>),
+    Join(Arc<Answer>, Arc<Answer>),
+    Hide(Arc<Answer>),
+}
+
 struct Fusion {
-    operation: SpanOperation,
+    operation: Binary,
     left: Arc<Answer>,
     right: Arc<Answer>,
-    job: Option<SpanFusion>,
-    refutation: Option<RecordedRefutation>,
+    stage: FusionStage,
+    job: Option<AnswerJob>,
 }
 
 enum FusionResult {
@@ -227,64 +191,62 @@ enum FusionResult {
 
 impl Fusion {
     fn new(operation: Binary, left: Arc<Answer>, right: Arc<Answer>) -> Self {
-        let operation = match operation {
-            Binary::Compose => SpanOperation::Compose,
-            Binary::Meet => SpanOperation::Meet,
+        let stage = match operation {
+            Binary::Compose => FusionStage::LeftPorts,
+            Binary::Meet => FusionStage::Join(left.clone(), right.clone()),
             Binary::Union => unreachable!("union does not fuse spans"),
         };
         Self {
             operation,
             left,
             right,
+            stage,
             job: None,
-            refutation: None,
         }
     }
 
     fn step(&mut self, arena: &mut Arena) -> Result<FusionResult, AnswerError> {
-        if let Some(refutation) = &mut self.refutation {
-            return match refutation.tick() {
-                RefutationStatus::Pending => Ok(FusionResult::Pending),
-                RefutationStatus::Unavailable => Err(AnswerError::Capacity),
-                RefutationStatus::Ready => {
-                    let accepted = match self
-                        .operation
-                        .refutation_equations(&self.left, &self.right)?
-                    {
-                        [Some(first), Some(second)] => {
-                            refutation.check(arena.nodes(), &[first, second])
-                        }
-                        [Some(first), None] => refutation.check(arena.nodes(), &[first]),
-                        _ => return Err(AnswerError::Malformed),
-                    };
-                    if accepted {
-                        Ok(FusionResult::Ready(None))
-                    } else {
-                        Err(AnswerError::Malformed)
-                    }
-                }
-            };
-        }
-        let job = match self.job.take() {
-            Some(job) => job,
-            None => SpanFusion::new(self.operation, self.left.clone(), self.right.clone())?,
-        };
-        match job.step(arena)? {
-            FusionStep::Pending(next) => {
+        // A failing job owns its step. Retaining the input rows and phase
+        // restarts only that job on retry, at the same product pair.
+        let job = self.job.take().unwrap_or_else(|| match &self.stage {
+            FusionStage::LeftPorts => AnswerJob::start_transport(self.left.clone(), 1, 0),
+            FusionStage::RightPorts(_) => AnswerJob::start_transport(self.right.clone(), 0, 2),
+            FusionStage::Join(left, right) => AnswerJob::start_join(left.clone(), right.clone()),
+            FusionStage::Hide(row) => AnswerJob::start_hide_prefix(row.clone(), 1),
+        });
+        let answer = match job.step(arena)? {
+            JobStep::Pending(next) => {
                 self.job = Some(next);
-                Ok(FusionResult::Pending)
+                return Ok(FusionResult::Pending);
             }
-            FusionStep::Ready(solved) => {
-                if !solved.check(arena.nodes(), self.operation, &self.left, &self.right) {
+            JobStep::Ready(answer) => answer,
+        };
+        match (&self.stage, self.operation) {
+            (FusionStage::LeftPorts, _) => {
+                self.stage =
+                    FusionStage::RightPorts(Arc::new(answer.ok_or(AnswerError::Malformed)?));
+            }
+            (FusionStage::RightPorts(left), _) => {
+                self.stage = FusionStage::Join(
+                    left.clone(),
+                    Arc::new(answer.ok_or(AnswerError::Malformed)?),
+                );
+            }
+            (FusionStage::Join(..), Binary::Compose) => {
+                let Some(answer) = answer else {
+                    return Ok(FusionResult::Ready(None));
+                };
+                self.stage = FusionStage::Hide(Arc::new(answer));
+            }
+            (FusionStage::Join(..), Binary::Meet) | (FusionStage::Hide(_), Binary::Compose) => {
+                if matches!(self.stage, FusionStage::Hide(_)) && answer.is_none() {
                     return Err(AnswerError::Malformed);
                 }
-                Ok(FusionResult::Ready(Some(Arc::new(solved.row))))
+                return Ok(FusionResult::Ready(answer.map(Arc::new)));
             }
-            FusionStep::Refuted(proof) => {
-                self.refutation = Some(RecordedRefutation::new(proof));
-                Ok(FusionResult::Pending)
-            }
+            _ => unreachable!("fusion operation and phase agree"),
         }
+        Ok(FusionResult::Pending)
     }
 }
 
@@ -383,9 +345,8 @@ struct Emissions {
 }
 
 pub(crate) struct Reference {
-    expressions: Vec<Expression>,
-    definitions: HashMap<String, usize>,
-    root: usize,
+    source: CheckedSource,
+    cached: Vec<[Option<Arc<Answer>>; 2]>,
     depth: usize,
     frames: Vec<Frame>,
     values: Vec<Products>,
@@ -394,18 +355,12 @@ pub(crate) struct Reference {
 }
 
 impl Reference {
-    pub(crate) fn new(program: &SourceProgram, query: &Expr) -> Self {
-        let mut expressions = Vec::new();
-        let mut definitions = HashMap::new();
-        for (name, body) in &program.defs {
-            let root = lower_expression(&mut expressions, body);
-            definitions.entry(name.clone()).or_insert(root);
-        }
-        let root = lower_expression(&mut expressions, query);
+    pub(crate) fn new(source: CheckedSource) -> Self {
+        let root = source.root();
+        let cached = vec![[None, None]; source.tape().expressions.len()];
         Self {
-            expressions,
-            definitions,
-            root,
+            source,
+            cached,
             depth: 0,
             frames: vec![Frame::Visit(Visit {
                 expression: root,
@@ -425,27 +380,28 @@ impl Reference {
     }
 
     fn visit(&mut self, visit: Visit) -> Result<(), AnswerError> {
-        match &self.expressions[visit.expression] {
-            Expression::Zero => self.finish(Vec::new()),
-            Expression::Span(leaf) => {
-                if let Some(row) = &leaf.cached[usize::from(visit.converse)] {
+        let instruction = *self
+            .source
+            .tape()
+            .expressions
+            .get(visit.expression)
+            .ok_or(AnswerError::Malformed)?;
+        match instruction {
+            Instruction::Zero => self.finish(Vec::new()),
+            Instruction::Span { .. } => {
+                if let Some(row) = &self.cached[visit.expression][usize::from(visit.converse)] {
                     self.finish(vec![Product::Closed(row.clone())])
                 } else {
-                    *self.frames.last_mut().expect("span visit") = Frame::Leaf(ReadLeaf {
-                        expression: visit.expression,
-                        converse: visit.converse,
-                        handles: Vec::new(),
-                    });
+                    *self.frames.last_mut().expect("span visit") =
+                        Frame::Leaf(ReadLeaf::new(visit.expression, visit.converse));
                     Ok(())
                 }
             }
-            Expression::Call(name) => {
+            Instruction::Call { definition } => {
                 if visit.depth == 0 {
                     return self.finish(vec![Product::call()]);
                 }
-                let Some(&body) = self.definitions.get(name) else {
-                    return self.finish(Vec::new());
-                };
+                let body = self.source.body(definition).ok_or(AnswerError::Malformed)?;
                 *self.frames.last_mut().expect("call visit") = Frame::Visit(Visit {
                     expression: body,
                     depth: visit.depth - 1,
@@ -453,77 +409,109 @@ impl Reference {
                 });
                 Ok(())
             }
-            &Expression::Converse(child) => {
+            Instruction::Conv { body } => {
                 *self.frames.last_mut().expect("converse visit") = Frame::Visit(Visit {
-                    expression: child,
+                    expression: body,
                     converse: !visit.converse,
                     ..visit
                 });
                 Ok(())
             }
-            &Expression::Binary(operation, left, right) => {
-                let (left, right) = if visit.converse && matches!(operation, Binary::Compose) {
-                    (right, left)
-                } else {
-                    (left, right)
-                };
-                self.frames
-                    .try_reserve(2)
-                    .map_err(|_| AnswerError::Capacity)?;
-                *self.frames.last_mut().expect("binary visit") = Frame::Combine(operation);
-                self.frames.push(Frame::Visit(Visit {
-                    expression: right,
-                    ..visit
-                }));
-                self.frames.push(Frame::Visit(Visit {
-                    expression: left,
-                    ..visit
-                }));
-                Ok(())
+            Instruction::Or { left, right } => self.visit_binary(visit, Binary::Union, left, right),
+            Instruction::And { left, right } => self.visit_binary(visit, Binary::Meet, left, right),
+            Instruction::Seq { left, right } => {
+                self.visit_binary(visit, Binary::Compose, left, right)
             }
         }
+    }
+
+    fn visit_binary(
+        &mut self,
+        visit: Visit,
+        operation: Binary,
+        left: usize,
+        right: usize,
+    ) -> Result<(), AnswerError> {
+        let (left, right) = if visit.converse && matches!(operation, Binary::Compose) {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        self.frames
+            .try_reserve(2)
+            .map_err(|_| AnswerError::Capacity)?;
+        *self.frames.last_mut().expect("binary visit") = Frame::Combine(operation);
+        self.frames.push(Frame::Visit(Visit {
+            expression: right,
+            ..visit
+        }));
+        self.frames.push(Frame::Visit(Visit {
+            expression: left,
+            ..visit
+        }));
+        Ok(())
     }
 
     fn read_leaf(&mut self, arena: &mut Arena) -> Result<(), AnswerError> {
         let Some(Frame::Leaf(read)) = self.frames.last_mut() else {
             unreachable!("leaf frame");
         };
-        let Expression::Span(leaf) = &mut self.expressions[read.expression] else {
-            unreachable!("span template");
+        let tape = self.source.tape();
+        let Some(&Instruction::Span {
+            left,
+            right,
+            guards,
+        }) = tape.expressions.get(read.expression)
+        else {
+            return Err(AnswerError::Malformed);
         };
-        if let Some(node) = leaf.terms.get(read.handles.len()) {
-            read.handles
-                .try_reserve(1)
-                .map_err(|_| AnswerError::Capacity)?;
-            let node = match node {
-                TemplateNode::Var(slot) => Node::Var(*slot),
-                TemplateNode::Sym(name) => Node::Sym(arena.intern_symbol(name)),
-                &TemplateNode::App(left, right) => {
-                    Node::App(read.handles[left], read.handles[right])
-                }
+        if let Some(&term) = read.pending.last() {
+            return read.term_step(tape, arena, term);
+        }
+
+        let guard_count = guards
+            .end
+            .checked_sub(guards.first)
+            .ok_or(AnswerError::Malformed)?;
+        let next_root = match read.next {
+            0 => Some(left),
+            1 => Some(right),
+            next if next - 2 < guard_count => Some(
+                *tape
+                    .guards
+                    .get(guards.first + (next - 2))
+                    .ok_or(AnswerError::Malformed)?,
+            ),
+            _ => None,
+        };
+        if let Some(term) = next_root {
+            let Some(&handle) = read.handles.get(&term) else {
+                return read.queue(term);
             };
-            read.handles.push(arena.intern(node));
+            if read.next < 2 {
+                read.endpoint[read.next] = handle;
+                read.visible_width = read.locals.len();
+            } else {
+                push(&mut read.guards, handle)?;
+            }
+            read.next += 1;
             return Ok(());
         }
-        let mut guards = Vec::new();
-        guards
-            .try_reserve_exact(leaf.guards.len())
-            .map_err(|_| AnswerError::Capacity)?;
-        guards.extend(leaf.guards.iter().map(|&guard| read.handles[guard]));
-        let [left, right] = leaf.endpoints.map(|end| read.handles[end]);
+
+        let [left, right] = read.endpoint;
         let (left, right) = if read.converse {
             (right, left)
         } else {
             (left, right)
         };
         let row = Arc::new(Answer {
-            width: leaf.width,
-            visible_width: leaf.visible_width,
+            width: read.locals.len(),
+            visible_width: read.visible_width,
             columns: vec![(0, left), (1, right)],
-            constraints: guards,
+            constraints: std::mem::take(&mut read.guards),
         });
-        leaf.cached[usize::from(read.converse)] = Some(row.clone());
-        // If publishing the normalized leaf needs a retry, use the cached row.
+        self.cached[read.expression][usize::from(read.converse)] = Some(row.clone());
+        // Retain the leaf if appending it to the current products needs a retry.
         *self.frames.last_mut().expect("leaf frame") = Frame::Visit(Visit {
             expression: read.expression,
             depth: 0,
@@ -613,7 +601,7 @@ impl Reference {
         push(
             &mut self.frames,
             Frame::Visit(Visit {
-                expression: self.root,
+                expression: self.source.root(),
                 depth,
                 converse: false,
             }),
@@ -627,6 +615,7 @@ impl Reference {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rwlog_graph::{Expr, SourceProgram, SourceTerm, Span};
 
     fn symbol(name: &str) -> SourceTerm {
         SourceTerm::Sym(name.into())
@@ -651,7 +640,7 @@ mod tests {
     }
 
     fn run(program: &SourceProgram, query: &Expr) -> (Vec<(usize, Arc<Answer>)>, usize, Arena) {
-        let mut lane = Reference::new(program, query);
+        let mut lane = Reference::new(CheckedSource::build(program, query).unwrap());
         let mut arena = Arena::new();
         let mut answers = Vec::new();
         for _ in 0..1000 {

@@ -16,8 +16,8 @@ query resumes.
 The compiler interns terms and resolves recursive calls on one relational
 graph. The graph policy routes restrictions through calls and scoped nodes,
 retains answers per demand, and delivers row deltas. A protected reference
-policy independently resumes the pinned epoch algorithm. Both policies use
-the same term arena, constraint reducer and published answer prefix.
+policy independently resumes the pinned epoch algorithm. The protected policy publishes through the current query wrapper.
+The wrapper discards graph results until their evidence can be checked.
 `Pending`, `Complete`, and runtime failure are distinct.
 
 Build and run the recursive counting example from the repository root. The
@@ -34,14 +34,16 @@ Lean defines the source semantics and verifies the pinned reference evaluator.
 Stock Charon and Aeneas extract three verification units. The term and row
 checker and the source sort admissibility checker use the stock library
 models. The source tape checker adds one UTF-8 view of the stock Lean model
-of Rust's `String`. The checker compares exact spellings, including embedded
-NULs, and preserves declaration and sort-case order. Its term records keep
-raw input variable IDs in a witness arena prefix. Dense local slots require a
-separate sparse renaming witness.
-Lean proves the checked substitution and row-inclusion contracts, and the
-sort checker's finite-intersection contract under source decoding.
-`Query::advance` checks appended arena records before publication or
-completion. Its end-to-end result and completion proofs remain open. The
+of Rust's `String`. At `start`, the checker compares the typed input with the
+indexed tape, including exact spellings, embedded NULs, and declaration and
+sort-case order. A rejected tape causes a validation error. The protected
+reference lane retains the checked expression and term tape and assigns dense
+local slots when it reads a span. Connecting those local slots to the checked
+raw variable IDs requires a separate sparse renaming proof.
+Lean proves the optimizer certificate contracts and the sort checker's
+finite-intersection contract under source decoding. The protected policy
+uses the ordinary solver without producing proof tapes. Direct verification
+of the protected execution and public gatekeeper is in progress. The
 [implementation manifest](../optimization_implementation.md) records the
 status of the checker and the live query path.
 

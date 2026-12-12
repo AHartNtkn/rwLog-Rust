@@ -150,4 +150,33 @@ structure source.SourceTape where
   exclusions : Slice (Std.Usize × Std.Usize)
   root : Std.Usize
 
+/-- [rwlog_certificate::source::Pending]
+    Source: 'certificate/src/source.rs', lines 165:0-169:1 -/
+inductive source.Pending (T : Type _) where
+| mk : T → Std.Usize → Option (source.Pending T) → source.Pending T
+
+def source.Pending.input {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk x1 _ _ => x1
+
+def source.Pending.position {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk _ x1 _ => x1
+
+def source.Pending.next {T : Type _} (x : source.Pending T) :=
+  match x with | source.Pending.mk _ _ x1 => x1
+
+@[simp]
+theorem source.Pending.input._simpLemma_ {T : Type _} (input : T) (position :
+  Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).input = input := by rfl
+
+@[simp]
+theorem source.Pending.position._simpLemma_ {T : Type _} (input : T) (position
+  : Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).position = position := by rfl
+
+@[simp]
+theorem source.Pending.next._simpLemma_ {T : Type _} (input : T) (position :
+  Std.Usize) (next : Option (source.Pending T)) :
+  (source.Pending.mk input position next).next = next := by rfl
+
 end rwlog_certificate

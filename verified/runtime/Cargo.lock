@@ -22,7 +22,6 @@ version = "0.1.0"
 name = "rwlog_answers"
 version = "0.1.0"
 dependencies = [
- "rwlog_certificate",
  "rwlog_graph",
  "rwlog_term",
 ]

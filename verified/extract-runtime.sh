@@ -85,7 +85,8 @@ extract certificate rwlog_certificate RwlogCertificate \
   --start-from rwlog_certificate::refutation::span_equations \
   --start-from rwlog_certificate::refutation::check_clash \
   --start-from rwlog_certificate::refutation::check_occurs \
-  --start-from rwlog_certificate::generality::check_generality
+  --start-from rwlog_certificate::generality::check_generality \
+  --start-from rwlog_certificate::portfolio::Reservation::take
 
 extract certificate rwlog_source_certificate RwlogSourceCertificate \
   --consts values \

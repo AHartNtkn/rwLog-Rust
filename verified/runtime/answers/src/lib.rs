@@ -2,8 +2,6 @@
 
 mod assemble;
 mod columns;
-mod fusion;
-mod fusion_generality;
 mod readback;
 mod slots;
 mod solve;
@@ -17,7 +15,6 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
-pub use fusion::{FusionAnswer, FusionStep, SpanFusion, SpanOperation};
 pub use solve::{service_job, JobProgress, KernelHost, KernelStep};
 use solve::{DraftSolver, MatchProgress, SolvePhase, SolveStep};
 
@@ -216,8 +213,6 @@ impl Reifier {
 
 #[derive(Default)]
 struct Terms {
-    fusion: Option<fusion::Premises>,
-    fusion_solution: Option<rwlog_term::evidence::Solution>,
     columns: Vec<(usize, View)>,
     constraints: Vec<View>,
 }
@@ -242,13 +237,7 @@ impl Draft {
     }
 }
 
-struct SolvedRow {
-    row: Answer,
-    fusion: Option<fusion::Receipt>,
-}
-
 struct Readback {
-    witness: Option<Box<fusion::WitnessJob>>,
     terms: Terms,
     cursor: readback::RowCursor,
     output: OutputRow,
@@ -286,7 +275,6 @@ impl readback::RowSink<View, Answer> for OutputRow {
 impl Readback {
     fn new(scope: Scope, terms: Terms) -> Self {
         Self {
-            witness: None,
             terms,
             cursor: readback::RowCursor::default(),
             output: OutputRow {
@@ -297,14 +285,7 @@ impl Readback {
         }
     }
 
-    fn step(&mut self, arena: &mut Arena) -> Result<Option<SolvedRow>, AnswerError> {
-        if let Some(witness) = &mut self.witness {
-            let done = witness.step(arena, &mut self.output.reifier)?;
-            return Ok(done.map(|(row, fusion)| SolvedRow {
-                row,
-                fusion: Some(fusion),
-            }));
-        }
+    fn step(&mut self, arena: &mut Arena) -> Result<Option<Answer>, AnswerError> {
         // Keep the arena owned by the row sink during the call and restore it
         // before returning either progress or an error.
         std::mem::swap(arena, &mut self.output.reifier.store.arena);
@@ -315,20 +296,7 @@ impl Readback {
             &mut self.cursor,
         );
         std::mem::swap(arena, &mut self.output.reifier.store.arena);
-        let Some(row) = outcome? else {
-            return Ok(None);
-        };
-        if let Some(premises) = self.terms.fusion.take() {
-            let solution = self
-                .terms
-                .fusion_solution
-                .take()
-                .ok_or(AnswerError::Malformed)?;
-            self.witness = Some(Box::new(fusion::WitnessJob::new(row, premises, solution)));
-            Ok(None)
-        } else {
-            Ok(Some(SolvedRow { row, fusion: None }))
-        }
+        outcome
     }
 }
 
@@ -523,51 +491,34 @@ impl Select {
 type Registers = (Draft, Bindings);
 type Matching = (Terms, Unification);
 
-impl DraftSolver<Registers, Matching, Readback, SolvedRow> for Arena {
+impl DraftSolver<Registers, Matching, Readback, Answer> for Arena {
     fn allocate(&mut self, (draft, bindings): &mut Registers) -> Result<bool, AnswerError> {
         slots::prepare::<View, slots::CheckedSlots>(bindings, draft.width)
     }
 
     fn begin_match(&mut self, (draft, bindings): Registers) -> Matching {
-        let matching = match draft.terms.fusion.as_ref() {
-            Some(premises) => {
-                Unification::new_reference(bindings, draft.equations, premises.left_width())
-            }
-            None => Unification::new(bindings, draft.equations),
-        };
-        (draft.terms, matching)
+        (draft.terms, Unification::new(bindings, draft.equations))
     }
 
     fn match_step(
         &mut self,
-        (terms, matching): &mut Matching,
+        (_, matching): &mut Matching,
         mut credits: usize,
     ) -> Result<MatchProgress, AnswerError> {
         match matching.resume(self.nodes(), &mut credits) {
             Status::Solved => Ok(MatchProgress::Solved),
-            Status::NoSolution if terms.fusion.is_some() => matching
-                .take_refutation()
-                .map(MatchProgress::Refuted)
-                .ok_or(AnswerError::Malformed),
             Status::NoSolution => Ok(MatchProgress::Impossible),
             Status::Paused => Ok(MatchProgress::Pending),
             Status::Malformed => Err(AnswerError::Malformed),
         }
     }
 
-    fn begin_read(&mut self, (mut terms, mut matching): Matching) -> Result<Readback, AnswerError> {
-        if terms.fusion.is_some() {
-            terms.fusion_solution = Some(
-                matching
-                    .take_solution_evidence()
-                    .ok_or(AnswerError::Malformed)?,
-            );
-        }
+    fn begin_read(&mut self, (terms, matching): Matching) -> Result<Readback, AnswerError> {
         let solved = take_solved_bindings(matching).ok_or(AnswerError::Malformed)?;
         Ok(Readback::new(Scope::Bound(solved), terms))
     }
 
-    fn read_step(&mut self, job: &mut Readback) -> Result<Option<SolvedRow>, AnswerError> {
+    fn read_step(&mut self, job: &mut Readback) -> Result<Option<Answer>, AnswerError> {
         job.step(self)
     }
 }
@@ -575,7 +526,6 @@ impl DraftSolver<Registers, Matching, Readback, SolvedRow> for Arena {
 enum Phase {
     Template(Template),
     Select(Select),
-    Fusion(fusion::Select),
     Solve(SolvePhase<Registers, Matching, Readback>),
 }
 
@@ -584,12 +534,6 @@ pub struct AnswerJob {
 }
 
 pub type JobStep = JobProgress<AnswerJob, Answer>;
-
-enum JobRun {
-    Pending(AnswerJob),
-    Ready(Option<SolvedRow>),
-    Refuted(rwlog_term::evidence::Refutation),
-}
 
 impl AnswerJob {
     pub fn start_equation(left: TermId, right: TermId) -> Self {
@@ -643,25 +587,15 @@ impl AnswerJob {
     /// Advance one edge/column/bookkeeping item, one unification transition
     /// or one canonical readback item. Pausing retains the exact local work.
     pub fn step(self, arena: &mut Arena) -> Result<JobStep, AnswerError> {
-        Ok(match self.run_step(arena)? {
-            JobRun::Pending(job) => JobProgress::Pending(job),
-            JobRun::Ready(row) => JobProgress::Ready(row.map(|solved| solved.row)),
-            JobRun::Refuted(_) => return Err(AnswerError::Malformed),
-        })
-    }
-
-    fn run_step(self, arena: &mut Arena) -> Result<JobRun, AnswerError> {
         let phase = match self.phase {
             Phase::Template(template) => template.step(arena)?,
             Phase::Select(select) => select.step()?,
-            Phase::Fusion(select) => select.step()?,
             Phase::Solve(working) => match solve::step(arena, working)? {
                 SolveStep::Pending(next) => Phase::Solve(next),
-                SolveStep::Ready(answer) => return Ok(JobRun::Ready(answer)),
-                SolveStep::Refuted(proof) => return Ok(JobRun::Refuted(proof)),
+                SolveStep::Ready(answer) => return Ok(JobStep::Ready(answer)),
             },
         };
-        Ok(JobRun::Pending(Self { phase }))
+        Ok(JobStep::Pending(Self { phase }))
     }
 }
 

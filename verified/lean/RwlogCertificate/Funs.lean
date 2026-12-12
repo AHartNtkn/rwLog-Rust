@@ -738,6 +738,20 @@ def check_source_term_records
   then ok false
   else check_source_term_records_loop nodes records 0#usize
 
+/-- [rwlog_certificate::portfolio::{rwlog_certificate::portfolio::Reservation}::take]:
+    Source: 'certificate/src/portfolio.rs', lines 17:4-25:5
+    Visibility: public -/
+def portfolio.Reservation.take
+  (self : portfolio.Reservation) (graph_live : Bool) :
+  Result (portfolio.Lane × portfolio.Reservation)
+  := do
+  if self.reference_next
+  then ok (portfolio.Lane.Reference, { reference_next := false })
+  else
+    if graph_live
+    then ok (portfolio.Lane.Graph, { reference_next := true })
+    else ok (portfolio.Lane.Reference, { reference_next := false })
+
 /-- [rwlog_certificate::refutation::span_equation]:
     Source: 'certificate/src/refutation.rs', lines 18:0-29:1 -/
 def refutation.span_equation
