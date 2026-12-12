@@ -61,9 +61,9 @@ pub fn start(
 ) -> Result<Query, ValidationError> {
     let result = (|| {
         validation::validate_structure(&program, &query)?;
-        let source = source_tape::start(&program, &query);
-        validation::validate_sorts(&program.sorts, validation_budget)?;
-        let (checked, symbols) = source.ok_or(ValidationError::SourceCertificateRejected)?;
+        let (checked, symbols, sorts) = source_tape::start(&program, &query)
+            .ok_or(ValidationError::SourceCertificateRejected)?;
+        validation::validate_sorts(&sorts, &symbols, validation_budget)?;
         Ok(Query {
             checked,
             symbols,

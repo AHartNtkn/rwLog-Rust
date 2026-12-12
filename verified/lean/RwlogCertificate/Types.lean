@@ -84,6 +84,16 @@ structure rwlog_graph.source.SourceProgram where
   defs : alloc.vec.Vec (String × rwlog_graph.source.Expr)
   sorts : alloc.vec.Vec (String × rwlog_graph.source.SourceSortDef)
 
+/-- [rwlog_sorts::sort_input::SortDef]
+    Source: 'sorts/src/sort_input.rs', lines 9:0-9:18
+    Name pattern: [rwlog_sorts::sort_input::SortDef]
+    Visibility: public -/
+@[rust_type "rwlog_sorts::sort_input::SortDef"]
+structure rwlog_sorts.sort_input.SortDef where
+  cases : alloc.vec.Vec (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))
+  rest : Option ((alloc.vec.Vec (Std.Usize × Std.Usize)) × (Option
+    Std.Usize))
+
 /-- [rwlog_term::direct::Status]
     Source: 'term/src/direct.rs', lines 19:0-19:15
     Name pattern: [rwlog_term::direct::Status]
@@ -214,7 +224,7 @@ structure portfolio.Reservation where
   reference_next : Bool
 
 /-- [rwlog_certificate::readback::Root]
-    Source: 'certificate/src/readback.rs', lines 197:0-203:1 -/
+    Source: 'certificate/src/readback.rs', lines 186:0-192:1 -/
 @[discriminant isize]
 inductive readback.Root where
 | Left : readback.Root
@@ -224,14 +234,14 @@ inductive readback.Root where
 | Done : readback.Root
 
 /-- [rwlog_certificate::readback::GuardRange]
-    Source: 'certificate/src/readback.rs', lines 180:0-184:1 -/
+    Source: 'certificate/src/readback.rs', lines 169:0-173:1 -/
 structure readback.GuardRange where
   first : Std.Usize
   «end» : Std.Usize
   offset : Std.Usize
 
 /-- [rwlog_certificate::readback::TermPhase]
-    Source: 'certificate/src/readback.rs', lines 73:0-79:1 -/
+    Source: 'certificate/src/readback.rs', lines 65:0-71:1 -/
 @[discriminant isize]
 inductive readback.TermPhase where
 | Stack : readback.TermPhase
@@ -245,21 +255,17 @@ inductive readback.TermPhase where
   Std.Usize →
   Std.Usize →
   readback.TermPhase
-| Intern :
-  rwlog_term.view.View →
-  rwlog_term.view.Node →
-  Std.Usize →
-  readback.TermPhase
+| Append : rwlog_term.view.View → rwlog_term.view.Node → readback.TermPhase
 
 /-- [rwlog_certificate::readback::Frame]
-    Source: 'certificate/src/readback.rs', lines 67:0-70:1 -/
+    Source: 'certificate/src/readback.rs', lines 59:0-62:1 -/
 @[discriminant isize]
 inductive readback.Frame where
 | Visit : rwlog_term.view.View → readback.Frame
 | Apply : rwlog_term.view.View → readback.Frame
 
 /-- [rwlog_certificate::readback::Reifier]
-    Source: 'certificate/src/readback.rs', lines 81:0-87:1 -/
+    Source: 'certificate/src/readback.rs', lines 73:0-79:1 -/
 structure readback.Reifier where
   phase : readback.TermPhase
   stack : alloc.vec.Vec readback.Frame
@@ -268,7 +274,7 @@ structure readback.Reifier where
   names : alloc.vec.Vec Std.Usize
 
 /-- [rwlog_certificate::readback::Scope]
-    Source: 'certificate/src/readback.rs', lines 25:0-28:1 -/
+    Source: 'certificate/src/readback.rs', lines 17:0-20:1 -/
 @[discriminant isize]
 inductive readback.Scope where
 | Source : readback.Scope
@@ -286,7 +292,7 @@ structure machine.Row where
   end_guard : Std.Usize
 
 /-- [rwlog_certificate::readback::Readback]
-    Source: 'certificate/src/readback.rs', lines 205:0-216:1 -/
+    Source: 'certificate/src/readback.rs', lines 194:0-205:1 -/
 structure readback.Readback where
   reifier : readback.Reifier
   scope : readback.Scope
@@ -461,14 +467,14 @@ structure gate.SourceClaims where
   symbols : Slice String
   sorted_symbols : Slice Std.Usize
   definitions : source.Bindings
-  sort_names : source.Bindings
+  sort_names : Slice Std.Usize
   sorts : Slice source.Sort
   cases : Slice source.SortCase
   arguments : Slice (Option Std.Usize)
   exclusions : Slice (Std.Usize × Std.Usize)
 
 /-- [rwlog_certificate::source::SourceTape]
-    Source: 'certificate/src/source.rs', lines 77:0-91:1
+    Source: 'certificate/src/source.rs', lines 77:0-92:1
     Visibility: public -/
 structure source.SourceTape where
   symbols : Slice String
@@ -478,7 +484,7 @@ structure source.SourceTape where
   guards : Slice Std.Usize
   definitions : source.Bindings
   bodies : Slice Std.Usize
-  sort_names : source.Bindings
+  sort_names : Slice Std.Usize
   sorts : Slice source.Sort
   cases : Slice source.SortCase
   arguments : Slice (Option Std.Usize)
@@ -486,7 +492,7 @@ structure source.SourceTape where
   root : Std.Usize
 
 /-- [rwlog_certificate::source::Pending]
-    Source: 'certificate/src/source.rs', lines 165:0-169:1 -/
+    Source: 'certificate/src/source.rs', lines 166:0-170:1 -/
 inductive source.Pending (T : Type _) where
 | mk : T → Std.Usize → Option (source.Pending T) → source.Pending T
 
@@ -533,7 +539,7 @@ inductive machine.Step where
 | Malformed : machine.Step
 
 /-- [rwlog_certificate::readback::ReadStep]
-    Source: 'certificate/src/readback.rs', lines 218:0-222:1 -/
+    Source: 'certificate/src/readback.rs', lines 207:0-211:1 -/
 @[discriminant isize]
 inductive readback.ReadStep where
 | Pending : readback.ReadStep
@@ -541,7 +547,7 @@ inductive readback.ReadStep where
 | Malformed : readback.ReadStep
 
 /-- [rwlog_certificate::readback::TermStep]
-    Source: 'certificate/src/readback.rs', lines 89:0-93:1 -/
+    Source: 'certificate/src/readback.rs', lines 81:0-85:1 -/
 @[discriminant isize]
 inductive readback.TermStep where
 | Pending : readback.TermStep

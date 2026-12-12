@@ -6,7 +6,7 @@ use rwlog_certificate::source::{
     Bindings, Instruction, Sort, SortCase, SortDefault, TermRecord, Window, APPLICATION, SYMBOL,
     VARIABLE,
 };
-use rwlog_graph::{Expr, SourceProgram, SourceSortDef, SourceTerm, Span};
+use rwlog_graph::{Expr, SortDef, SourceProgram, SourceSortDef, SourceTerm, Span, SymbolId};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -217,7 +217,10 @@ pub(crate) fn release(program: SourceProgram, query: Expr) {
     }
 }
 
-pub(crate) fn start(program: &SourceProgram, query: &Expr) -> Option<(Query, Vec<String>)> {
+pub(crate) fn start(
+    program: &SourceProgram,
+    query: &Expr,
+) -> Option<(Query, Vec<String>, Vec<(SymbolId, SortDef)>)> {
     let mut encoder = Encoder {
         tape: Tape::default(),
         symbols: HashMap::new(),
@@ -256,8 +259,7 @@ pub(crate) fn start(program: &SourceProgram, query: &Expr) -> Option<(Query, Vec
     let mut sorted_symbols: Vec<_> = (0..symbols.len()).collect();
     sorted_symbols.sort_unstable_by(|&left, &right| symbols[left].cmp(&symbols[right]));
     let definition_order = declaration_order(&definitions);
-    let sort_order = declaration_order(&sort_names);
-    let checked = Query::start(
+    let (checked, sorts) = Query::start(
         program,
         query,
         Input {
@@ -274,15 +276,12 @@ pub(crate) fn start(program: &SourceProgram, query: &Expr) -> Option<(Query, Vec
                 names: &definitions,
                 sorted: &definition_order,
             },
-            sort_names: Bindings {
-                names: &sort_names,
-                sorted: &sort_order,
-            },
+            sort_names: &sort_names,
             sorts: &sorts,
             cases: &encoder.cases,
             arguments: &encoder.arguments,
             exclusions: &encoder.exclusions,
         },
     )?;
-    Some((checked, symbols))
+    Some((checked, symbols, sorts))
 }

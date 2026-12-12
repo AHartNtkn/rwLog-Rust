@@ -308,6 +308,122 @@ theorem answer_readback (query : gate.Query) (index : Usize) :
     rw [List.getElem?_eq_none (by scalar_tac)]
     rfl
 
+/-- A finite prefix of actual protected steps. Completion is witnessed by
+the final Rust step, and a pending prefix may be resumed. -/
+inductive ReferenceRun : machine.Reference → Nat → List Usize → gate.Status → machine.Reference → Prop where
+  | pause (before : machine.Reference) : ReferenceRun before 0 [] .Pending before
+  | complete {before after : machine.Reference}
+      (executed : before.step = .ok (.Complete, after)) : ReferenceRun before 1 [] .Complete after
+  | pending {before middle after : machine.Reference} {steps : Nat} {rows : List Usize}
+      {status : gate.Status}
+      (executed : before.step = .ok (.Pending, middle))
+      (rest : ReferenceRun middle steps rows status after) :
+      ReferenceRun before (steps + 1) rows status after
+  | emit {before middle after : machine.Reference} {steps : Nat} {row : Usize}
+      {rows : List Usize} {status : gate.Status}
+      (executed : before.step = .ok (.Emit row, middle))
+      (rest : ReferenceRun middle steps rows status after) :
+      ReferenceRun before (steps + 1) (row :: rows) status after
+
+private theorem reference_tick {before : gate.Query} {after : machine.Reference}
+    {work time graph : Usize} {event : machine.Step}
+    (pending : before.status = .Pending) (within : time.val < work.val)
+    (room : before.published.val.length < Usize.max)
+    (executed : before.reference.step = .ok (event, after)) :
+    body work false (state before time graph) ⦃ result =>
+      ∃ next reservation published clock,
+        next = gate.Query.mk after reservation published (nextStatus (some event)) ∧
+        published.val = before.published.val ++ emission (some event) ∧
+        clock.val = time.val + 1 ∧
+        result = .cont (state next clock graph) ⦄ := by
+  have within' : time < work := by scalar_tac
+  have selected : before.reservation.take false = .ok (.Reference, ⟨false⟩) := by
+    simp [portfolio.Reservation.take]
+  unfold body state
+  simp (config := { zetaHave := true }) only [gate.Query.advance_loop.body, within', ite_true,
+    pending, selected, executed, bind_ok]
+  cases event with
+  | Pending | Complete | Malformed =>
+    step with Usize.add_spec (x := time) (y := 1#usize) (by scalar_tac) as ⟨clock, clockOk⟩
+    exact ⟨_, _, _, clock, rfl, by simp [emission], clockOk, rfl⟩
+  | Emit row =>
+    step with alloc.vec.Vec.push_spec before.published row room as ⟨published, stored⟩
+    step with Usize.add_spec (x := time) (y := 1#usize) (by scalar_tac) as ⟨clock, clockOk⟩
+    exact ⟨_, _, _, clock, rfl, stored, clockOk, rfl⟩
+
+private theorem stop_loop (query : gate.Query) (work clock graph : Usize)
+    (done : work.val ≤ clock.val ∨ query.status ≠ .Pending) :
+    loop (body work false) (state query clock graph) = .ok (state query clock graph) := by
+  rw [loop.eq_1]
+  by_cases within : clock < work
+  · have terminal : query.status ≠ .Pending := done.resolve_left (by scalar_tac)
+    cases h : query.status <;> simp_all [body, state, gate.Query.advance_loop.body]
+  · simp [body, state, gate.Query.advance_loop.body, within]
+
+private theorem loop_executes {before : gate.Query} {final : machine.Reference}
+    {work time graph : Usize} {steps : Nat} {rows : List Usize} {status : gate.Status}
+    (run : ReferenceRun before.reference steps rows status final)
+    (pending : before.status = .Pending)
+    (budget : time.val + steps ≤ work.val)
+    (exhaust : status = .Pending → time.val + steps = work.val)
+    (room : before.published.val.length + steps ≤ Usize.max) :
+    loop (body work false) (state before time graph) ⦃ done =>
+      (stateQuery done).status = status ∧ (stateQuery done).reference = final ∧
+      (stateQuery done).published.val = before.published.val ++ rows ∧
+      (spent done).val = time.val + steps ⦄ := by
+  generalize referenceAt : before.reference = reference at run
+  induction run generalizing before time with
+  | pause =>
+    rw [stop_loop _ _ _ _ (.inl (by have tick := exhaust rfl; omega))]
+    exact (WP.spec_ok _).mpr ⟨pending, referenceAt, by simp [stateQuery], by simp [spent]⟩
+  | complete ran =>
+    rw [← referenceAt] at ran
+    rw [loop.eq_1]
+    apply WP.spec_bind (reference_tick pending (by omega) (by omega) ran)
+    rintro _ ⟨next, _, _, clock, rfl, emitted, advanced, rfl⟩
+    change loop (body work false) (state (gate.Query.mk _ _ _ .Complete) clock graph) ⦃ _ => _ ⦄
+    rw [stop_loop _ _ _ _ (.inr (by simp))]
+    exact (WP.spec_ok _).mpr ⟨rfl, rfl, emitted, advanced⟩
+  | @pending _ middle _ n rows status ran _ ih =>
+    rw [← referenceAt] at ran
+    rw [loop.eq_1]
+    apply WP.spec_bind (reference_tick pending (by omega) (by omega) ran)
+    rintro _ ⟨next, _, published, clock, rfl, emitted, advanced, rfl⟩
+    have kept : published.val = before.published.val := by simpa [emission] using emitted
+    have room' : published.val.length + n ≤ Usize.max := by rw [kept]; omega
+    refine WP.spec_mono (ih rfl (by omega) (fun same => by have := exhaust same; omega) room' rfl) ?_
+    intro done ⟨finished, arrived, published, spentAt⟩
+    exact ⟨finished, arrived, published.trans (by rw [kept]), by omega⟩
+  | @emit _ middle _ n row rows status ran _ ih =>
+    rw [← referenceAt] at ran
+    rw [loop.eq_1]
+    apply WP.spec_bind (reference_tick pending (by omega) (by omega) ran)
+    rintro _ ⟨next, _, published, clock, rfl, emitted, advanced, rfl⟩
+    have wrote : published.val = before.published.val ++ [row] := emitted
+    have length : published.val.length = before.published.val.length + 1 := by simp [wrote]
+    have room' : published.val.length + n ≤ Usize.max := by omega
+    refine WP.spec_mono (ih rfl (by omega) (fun same => by have := exhaust same; omega) room' rfl) ?_
+    intro done ⟨finished, arrived, published, spentAt⟩
+    exact ⟨finished, arrived, published.trans (by simp [wrote]), by omega⟩
+
+/-- The actual protected-only gate executes a finite reference prefix,
+publishes its rows in order, and preserves successful reference completion.
+A pending prefix is supplied with its exact work budget. -/
+theorem advance_executes_native_run (before : gate.Query) (work : Usize)
+    {final : machine.Reference} {steps : Nat} {rows : List Usize} {status : gate.Status}
+    (run : ReferenceRun before.reference steps rows status final)
+    (pending : before.status = .Pending) (budget : steps ≤ work.val)
+    (exhaust : status = .Pending → steps = work.val)
+    (room : before.published.val.length + steps ≤ Usize.max) :
+    before.advance work false ⦃ out after =>
+      out.status = status ∧ after.status = status ∧ after.reference = final ∧
+      after.published.val = before.published.val ++ rows ∧ out.spent.val = steps ⦄ := by
+  unfold gate.Query.advance gate.Query.advance_loop
+  refine WP.spec_bind (loop_executes (time := 0#usize) (graph := 0#usize)
+    run pending (by simpa using budget) (by simpa using exhaust) room) ?_
+  rintro ⟨reference, reservation, published, actual, time, graph⟩ ⟨closed, arrived, emitted, used⟩
+  exact (WP.spec_ok _).mpr ⟨closed, closed, arrived, emitted, by simpa [spent] using used⟩
+
 def inputTape (input : machine.Input) (claims : gate.SourceClaims) : source.SourceTape where
   symbols := claims.symbols
   sorted_symbols := claims.sorted_symbols
@@ -323,12 +439,15 @@ def inputTape (input : machine.Input) (claims : gate.SourceClaims) : source.Sour
   exclusions := claims.exclusions
   root := input.root
 
-/-- The Rust constructor checks exactly the integer tape retained by a
-successful gate, whose protected state is initialized with an empty prefix. -/
+/-- The Rust constructor checks exactly the tape retained by the protected
+cursor, and transfers the same ordered sort data to native admissibility. -/
 theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {input : machine.Input} {claims : gate.SourceClaims} {started : gate.Query}
-    (run : gate.Query.start program query input claims = .ok (some started)) :
+    {sorts : alloc.vec.Vec (Usize × rwlog_sorts.sort_input.SortDef)}
+    (run : gate.Query.start program query input claims = .ok (some (started, sorts))) :
     SourceCertificate.SourceAt program query (inputTape input claims) ∧
+      gate.sort_declarations claims.sort_names claims.sorts claims.cases claims.arguments
+        claims.exclusions = .ok (some sorts) ∧
       machine.Reference.new input = .ok started.reference ∧
       started.reference.input = input ∧ started.status = .Pending ∧ started.published.val = [] := by
   unfold gate.Query.start at run
@@ -338,11 +457,16 @@ theorem start_source {program : rwlog_graph.source.SourceProgram} {query : rwlog
   | false => simp at rest
   | true =>
     simp only [ite_true] at rest
-    obtain ⟨reference, initialized, finish⟩ := returnedBind rest
-    simp [portfolio.Reservation.graph_first] at finish
-    subst started
-    have actual := DirectReference.new_spec input
-    rw [initialized, WP.spec_ok] at actual
-    exact ⟨SourceCertificate.check_source_sound checked, initialized, actual.1, rfl, rfl⟩
+    obtain ⟨decoded, transferred, rest⟩ := returnedBind rest
+    cases decoded with
+    | none => simp at rest
+    | some declared =>
+      obtain ⟨reference, initialized, finish⟩ := returnedBind rest
+      simp [portfolio.Reservation.graph_first] at finish
+      obtain ⟨rfl, rfl⟩ := finish
+      have actual := DirectReference.new_spec input
+      rw [initialized, WP.spec_ok] at actual
+      exact ⟨SourceCertificate.check_source_sound checked, transferred, initialized,
+        actual.1, rfl, rfl⟩
 
 end RwLogVerified.Gate

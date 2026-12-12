@@ -31,10 +31,13 @@ external function model is a UTF-8 view of the stock Lean `String`, used to
 check typed source names. The extracted reference transitions use indexed
 terms and instructions and never call that function.
 
-`SourceCertificate.check_source_sound` proves exact query and declaration
-correspondence. The gate's `start_source` and `advance_publication` proofs
-tie the accepted tape to the initialized cursor, and the public prefix
-to actual protected step results. `DirectReference` checks initialization, the ordered product
+`SourceCertificate.check_source_sound` relates the typed query, relation
+definitions and ordered sort declarations to the accepted tape. It covers
+shadowed sort declarations. The gate's `start_source` proof ties the accepted
+tape to the initialized cursor. `advance_publication` relates the public
+prefix to actual protected step results. `advance_executes_native_run` lifts a
+finite native prefix and its completion to the protected-only gate.
+`DirectReference` checks initialization, the ordered product
 cursor and its emission and exhaustion transitions. The direct unifier
 proves exact matching and a finite run under arena and stack bounds.
 These are parts of the public correctness argument.
@@ -54,18 +57,16 @@ certificates and run without delaying protected progress.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and the native admissibility handoff. |
-| `graph` | `source.rs` defines the typed interface. `source_structure.rs` and the stack helpers in `lowering.rs` check source structure. `arena.rs`, `interning.rs`, `native_storage.rs` and `sort_lowering.rs` provide the sort-name interner and ordered declaration adapter. |
+| `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and admissibility over the gate's numeric declarations. |
+| `graph` | `source.rs` defines the typed interface. `source_structure.rs` and the stack helpers in `lowering.rs` check source structure. |
 | `sorts` | `sort_input.rs` encodes declarations. `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 | `answers` | `lib.rs` provides the plain public `Answer` and `AnswerFamily` data types. The native answer-job pipeline is inactive. |
 
 The live native trait implementations are `DefinitionNames` for
 `SourceNames`, `InputObserver` for `SourceIndex`, `ValidationMap` for
-`HashMap` and `ConstructorSet` for `BTreeSet` in `engine/src/validation.rs`,
-and `SymbolSink` for `Arena`, `SymbolIndex` for `Index` and `Borrow<str>`
-for `SharedName` in the graph interner. Rust uses native allocation,
-handle sharing, byte/string operations, indexing, and error conversion in
-these adapters.
+`HashMap` and `ConstructorSet` for `BTreeSet` in `engine/src/validation.rs`.
+Rust uses native allocation, handle sharing, byte/string operations,
+indexing and error conversion in these adapters.
 
 The protected cursor publishes raw constrained rows, including repeated
 derivations. Existing query tests still exercise native constraint

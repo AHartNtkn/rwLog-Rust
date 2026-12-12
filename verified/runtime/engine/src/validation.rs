@@ -3,12 +3,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-#[cfg(test)]
-use rwlog_graph::Plan;
 use rwlog_graph::{
     source_structure::{self, DefinitionNames, StructureError},
-    Arena, Expr, SourceProgram, SourceSortDef, SymbolId,
+    Expr, SourceProgram, SymbolId,
 };
+#[cfg(test)]
+use rwlog_graph::{Arena, Plan};
 use rwlog_sorts::guard;
 use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
@@ -659,15 +659,14 @@ pub(crate) use constraints::{ConstraintError, ConstraintJob, GroundStates};
 
 /// Check admissibility without compiling or running a speculative graph.
 pub(crate) fn validate_sorts(
-    declarations: &[(String, SourceSortDef)],
+    declarations: &[(SymbolId, SortDef)],
+    symbols: &[String],
     budget: ValidationBudget,
 ) -> Result<(), ValidationError> {
-    let mut arena = Arena::new();
-    let sorts = arena.lower_sort_declarations(declarations);
     prepare_sorts_on::<HashMap<u32, usize>, BTreeSet<u32>, HashMap<SortState, usize>>(
-        &sorts,
-        arena.symbol_count(),
-        arena.symbol_id("!="),
+        declarations,
+        symbols.len(),
+        symbols.iter().position(|name| name == "!="),
         budget,
     )?;
     Ok(())

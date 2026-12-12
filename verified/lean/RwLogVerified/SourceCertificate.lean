@@ -413,7 +413,7 @@ private theorem spanLoopStep (tape : source.SourceTape) (raw : alloc.vec.Vec Raw
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
     (returned : source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root raw guards state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => raw.val.length - state.1.val)
       (fun state => state.2 = true ∧ GuardsAt tape guards raw state.1.val) state outcome := by
@@ -489,7 +489,7 @@ theorem shape_span_sound {tape : source.SourceTape} {input : RawSpan}
     simp only [ite_true] at afterRight
     have run : loop (fun state => source.shape_span_loop.body tape.symbols tape.sorted_symbols tape.terms
         tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-        tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+        tape.sort_names tape.sorts tape.cases tape.arguments
         tape.exclusions tape.root input.c guards state.1 state.2) (0#usize, true) = .ok true := afterRight
     have inOrder := acceptedLoop _ (fun state => input.c.val.length - state.1.val)
       (fun state => state.2 = true ∧ GuardsAt tape guards input.c state.1.val)
@@ -537,7 +537,7 @@ private theorem exprLoopStep (tape : source.SourceTape) (state : Worklist RawExp
     (outcome : ControlFlow (Worklist RawExpr) Bool)
     (returned : source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => pendingWeight state.1) (WorklistAt (ExprAt tape)) state outcome := by
   obtain ⟨pending, valid⟩ := state
@@ -663,7 +663,7 @@ theorem shape_expr_sound {tape : source.SourceTape} {input : RawExpr} {position 
     (accepted : source.shape_expr tape input position = .ok true) : ExprAt tape position input := by
   have run : loop (fun state => source.shape_expr_loop.body tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2) (some (.mk input position none), true) = .ok true := by
     simpa only [source.shape_expr, source.visit, source.Pending.input, source.Pending.position,
       source.Pending.next, Std.bind_ok, source.shape_expr_loop] using accepted
@@ -687,7 +687,7 @@ private theorem defsLoopStep (program : RawProgram) (tape : source.SourceTape)
     (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
     (returned : source.shape_defs_loop.body program tape.symbols tape.sorted_symbols tape.terms
       tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2 = .ok outcome) :
     LoopEvidence (fun state => program.defs.val.length - state.1.val)
       (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val) state outcome := by
@@ -747,20 +747,12 @@ private theorem shape_defs_sound {program : RawProgram} {tape : source.SourceTap
     DefinitionsFrom program tape 0 := by
   have run : loop (fun state => source.shape_defs_loop.body program tape.symbols tape.sorted_symbols
       tape.terms tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
-      tape.sort_names.names tape.sort_names.sorted tape.sorts tape.cases tape.arguments
+      tape.sort_names tape.sorts tape.cases tape.arguments
       tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
   have checked := acceptedLoop _ (fun state => program.defs.val.length - state.1.val)
     (fun state => state.2 = true ∧ DefinitionsFrom program tape state.1.val)
     (defsLoopStep program tape names bodies) run
   exact checked.2
-
-/-- Acceptance relates the query and every declaration to the same checked tape. -/
-structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.SourceTape) : Prop where
-  names : tape.definitions.names.val.length = program.defs.val.length
-  bodies : tape.bodies.val.length = program.defs.val.length
-  declarations : ∀ j spelling body, program.defs.val[j]? = some (spelling, body) →
-    DefinitionAt tape j spelling body
-  queryAt : ExprAt tape tape.root query
 
 private theorem acceptedCheck {check next : Result Bool}
     (returned : Std.bind check (fun accepted => if accepted then next else .ok false) = .ok true) :
@@ -769,6 +761,294 @@ private theorem acceptedCheck {check next : Result Bool}
   cases valid
   · simp at continued
   · exact ⟨checkCall, continued⟩
+
+abbrev RawSort := rwlog_graph.source.SourceSortDef
+abbrev RawSortCase := String × alloc.vec.Vec (Option String)
+abbrev RawSortDefault := alloc.vec.Vec (String × Usize) × Option String
+
+/-- An unrestricted argument stays unrestricted, and a named argument keeps
+its exact source spelling. -/
+def SortArgumentAt (symbols : Slice String) : Option String → Option Usize → Prop
+  | none, none => True
+  | some raw, some id => symbols.val[id.val]? = some raw
+  | _, _ => False
+
+/-- Read every typed item at the matching offset of a checked tape window. -/
+def WindowItems {Raw Stored : Type} (raw : List Raw) (stored : List Stored)
+    (window : source.Window) (represents : Raw → Stored → Prop) : Prop :=
+  WindowAt window raw.length stored.length ∧
+    ∀ j item, raw[j]? = some item →
+      ∃ read, stored[window.first.val + j]? = some read ∧ represents item read
+
+def SortCaseAt (tape : source.SourceTape) (raw : RawSortCase) (stored : source.SortCase) : Prop :=
+  tape.symbols.val[stored.head.val]? = some raw.1 ∧
+    WindowItems raw.2.val tape.arguments.val stored.arguments (SortArgumentAt tape.symbols)
+
+def SortExclusionAt (symbols : Slice String) (raw : String × Usize) (stored : Usize × Usize) : Prop :=
+  symbols.val[stored.1.val]? = some raw.1 ∧ stored.2 = raw.2
+
+def SortDefaultAt (tape : source.SourceTape) (raw : RawSortDefault)
+    (stored : source.SortDefault) : Prop :=
+  WindowItems raw.1.val tape.exclusions.val stored.excluded (SortExclusionAt tape.symbols) ∧
+    SortArgumentAt tape.symbols raw.2 stored.argument
+
+def SortAt (tape : source.SourceTape) (raw : RawSort) (stored : source.Sort) : Prop :=
+  WindowItems raw.cases.val tape.cases.val stored.cases (SortCaseAt tape) ∧
+    match raw.rest, stored.rest with
+    | none, none => True
+    | some raw, some stored => SortDefaultAt tape raw stored
+    | _, _ => False
+
+/-- The sort tape preserves the source declaration order and every case
+position, including first-match priority for repeated heads and arities. -/
+structure SortsAt (program : RawProgram) (tape : source.SourceTape) : Prop where
+  namesLength : tape.sort_names.val.length = program.sorts.val.length
+  sortsLength : tape.sorts.val.length = program.sorts.val.length
+  declaration : ∀ (j : Nat) (spelling : String) (raw : RawSort),
+    program.sorts.val[j]? = some (spelling, raw) →
+    ∃ (id : Usize) (stored : source.Sort), tape.sort_names.val[j]? = some id ∧
+      tape.symbols.val[id.val]? = some spelling ∧ tape.sorts.val[j]? = some stored ∧
+      SortAt tape raw stored
+
+private theorem sort_argument_sound {symbols : Slice String} {raw : Option String}
+    {stored : Option Usize} (accepted : source.shape_optional_name symbols raw stored = .ok true) :
+    SortArgumentAt symbols raw stored := by
+  cases raw <;> cases stored
+  · trivial
+  · simp [source.shape_optional_name] at accepted
+  · simp [source.shape_optional_name] at accepted
+  · exact spelled_at accepted
+
+private def WindowSuffix {Raw Stored : Type} (raw : List Raw) (stored : List Stored)
+    (window : source.Window) (represents : Raw → Stored → Prop) (start : Nat) : Prop :=
+  ∀ j item, start ≤ j → raw[j]? = some item →
+    ∃ read, stored[window.first.val + j]? = some read ∧ represents item read
+
+private theorem window_loop_step {Raw Stored : Type} (raw : alloc.vec.Vec Raw) (stored : Slice Stored)
+    (window : source.Window) (bounded : WindowAt window raw.val.length stored.val.length)
+    (check : Raw → Stored → Result Bool) (represents : Raw → Stored → Prop)
+    (sound : ∀ raw stored, check raw stored = .ok true → represents raw stored)
+    (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
+    (returned : (if state.2 then
+      if state.1 < raw.len then
+        Std.bind (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Raw) raw state.1)
+          (fun item => Std.bind (window.first + state.1) fun position =>
+            Std.bind (Slice.index_usize stored position) fun record =>
+            Std.bind (check item record) fun valid =>
+            Std.bind (state.1 + 1#usize) fun next => .ok (.cont (next, valid)))
+      else Result.ok (.done state.2)
+      else Result.ok (.done state.2)) = .ok outcome) :
+    LoopEvidence (fun state => raw.val.length - state.1.val)
+      (fun state => state.2 = true ∧ WindowSuffix raw.val stored.val window represents state.1.val)
+      state outcome := by
+  obtain ⟨cursor, valid⟩ := state
+  split at returned
+  · rename_i checking
+    split at returned
+    · have cursorBound : cursor.val < raw.val.length := by scalar_tac
+      obtain ⟨item, itemCall, afterItem⟩ := returnedBind returned
+      obtain ⟨position, addCall, afterAdd⟩ := returnedBind afterItem
+      obtain ⟨record, recordCall, afterRecord⟩ := returnedBind afterAdd
+      obtain ⟨validRecord, checkCall, afterCheck⟩ := returnedBind afterRecord
+      obtain ⟨next, nextCall, finish⟩ := returnedBind afterCheck
+      cases Result.ok_injective finish
+      have positionFits : window.first.val + cursor.val ≤ Usize.max := by
+        have top : window.end.val ≤ Usize.max := by scalar_tac
+        rcases bounded with ⟨ordered, _, length⟩
+        omega
+      have positionAt := useSpec (Usize.add_spec (x := window.first) (y := cursor) positionFits) addCall
+      have inTape : position.val < stored.val.length := by
+        rcases bounded with ⟨_, bound, length⟩
+        omega
+      have nextFits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have nextAt := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) nextFits) nextCall
+      change next.val = cursor.val + 1 at nextAt
+      refine ⟨by dsimp; omega, ?_⟩
+      intro ⟨success, remaining⟩
+      change validRecord = true at success
+      refine ⟨checking, ?_⟩
+      intro j picked lower read
+      change cursor.val ≤ j at lower
+      by_cases later : next.val ≤ j
+      · exact remaining j picked later read
+      · have same : j = cursor.val := by omega
+        subst j
+        have found := useVecIndex cursorBound itemCall
+        have sameItem := Option.some.inj (found.symm.trans read)
+        subst picked
+        have supplied := useSliceIndex inTape recordCall
+        rw [positionAt] at supplied
+        exact ⟨record, supplied, sound item record (success ▸ checkCall)⟩
+    · cases Result.ok_injective returned
+      refine fun success => ⟨success, ?_⟩
+      intro j item lower read
+      change cursor.val ≤ j at lower
+      have inside : j < raw.val.length := (List.getElem?_eq_some_iff.mp read).choose
+      have finished : raw.val.length ≤ cursor.val := by scalar_tac
+      exact (by omega : False).elim
+  · rename_i rejected
+    cases Result.ok_injective returned
+    exact fun success => (rejected success).elim
+
+private theorem shape_case_sound {tape : source.SourceTape} {raw : RawSortCase} {stored : source.SortCase}
+    (accepted : source.shape_case tape raw stored = .ok true) : SortCaseAt tape raw stored := by
+  obtain ⟨head, arguments⟩ := raw
+  unfold source.shape_case at accepted
+  obtain ⟨nameCall, remaining⟩ := acceptedCheck accepted
+  obtain ⟨windowCall, checked⟩ := acceptedCheck remaining
+  have bounded : WindowAt stored.arguments arguments.val.length tape.arguments.val.length := by
+    simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
+  have run : loop (fun (state : Usize × Bool) =>
+      source.shape_case_loop.body tape.symbols tape.arguments stored.arguments arguments state.1 state.2)
+      (0#usize, true) = .ok true := checked
+  have exactArguments := acceptedLoop _ (fun state => arguments.val.length - state.1.val)
+    (fun state => state.2 = true ∧
+      WindowSuffix arguments.val tape.arguments.val stored.arguments (SortArgumentAt tape.symbols) state.1.val)
+    (by
+      intro state outcome returned
+      exact window_loop_step arguments tape.arguments stored.arguments bounded _ _
+        (fun _ _ => sort_argument_sound) state outcome returned) run
+  exact ⟨spelled_at nameCall, bounded, fun j item => exactArguments.2 j item (Nat.zero_le _)⟩
+
+private theorem shape_cases_sound {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
+    (accepted : source.shape_cases tape raw stored = .ok true) :
+    WindowItems raw.cases.val tape.cases.val stored.cases (SortCaseAt tape) := by
+  unfold source.shape_cases at accepted
+  obtain ⟨windowCall, checked⟩ := acceptedCheck accepted
+  have bounded : WindowAt stored.cases raw.cases.val.length tape.cases.val.length := by
+    simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
+  have run : loop (fun (state : Usize × Bool) =>
+      source.shape_cases_loop.body tape.symbols tape.sorted_symbols tape.terms tape.expressions tape.guards
+        tape.definitions.names tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases
+        tape.arguments tape.exclusions tape.root raw.cases stored.cases state.1 state.2) (0#usize, true) = .ok true := checked
+  have exactCases := acceptedLoop _ (fun state => raw.cases.val.length - state.1.val)
+    (fun state => state.2 = true ∧
+      WindowSuffix raw.cases.val tape.cases.val stored.cases (SortCaseAt tape) state.1.val)
+    (by
+      intro state outcome returned
+      exact window_loop_step raw.cases tape.cases stored.cases bounded _ _
+        (fun _ _ => shape_case_sound) state outcome returned) run
+  exact ⟨bounded, fun j item => exactCases.2 j item (Nat.zero_le _)⟩
+
+private theorem shape_default_sound {tape : source.SourceTape} {raw : RawSortDefault}
+    {stored : source.SortDefault} (accepted : source.shape_default tape raw stored = .ok true) :
+    SortDefaultAt tape raw stored := by
+  obtain ⟨excludes, argument⟩ := raw
+  unfold source.shape_default at accepted
+  obtain ⟨windowCall, remaining⟩ := acceptedCheck accepted
+  obtain ⟨argumentCall, checked⟩ := acceptedCheck remaining
+  have bounded : WindowAt stored.excluded excludes.val.length tape.exclusions.val.length := by
+    simpa only [alloc.vec.Vec.len_val, Slice.len_val] using covers_sound windowCall
+  have run : loop (fun (state : Usize × Bool) =>
+      source.shape_default_loop.body tape.symbols tape.exclusions stored.excluded excludes state.1 state.2)
+      (0#usize, true) = .ok true := checked
+  have exactExcludes := acceptedLoop _ (fun state => excludes.val.length - state.1.val)
+    (fun state => state.2 = true ∧
+      WindowSuffix excludes.val tape.exclusions.val stored.excluded (SortExclusionAt tape.symbols) state.1.val)
+    (by
+      intro state outcome returned
+      refine window_loop_step excludes tape.exclusions stored.excluded bounded
+        (fun raw record => if raw.2 = record.2 then source.spelled tape.symbols record.1 raw.1 else .ok false)
+        _ ?_ state outcome returned
+      intro item record shape
+      split at shape
+      · rename_i exactArity
+        exact ⟨spelled_at shape, exactArity.symm⟩
+      · simp at shape) run
+  exact ⟨⟨bounded, fun j item => exactExcludes.2 j item (Nat.zero_le _)⟩, sort_argument_sound argumentCall⟩
+
+private theorem shape_sort_sound {tape : source.SourceTape} {raw : RawSort} {stored : source.Sort}
+    (accepted : source.shape_sort tape raw stored = .ok true) : SortAt tape raw stored := by
+  unfold source.shape_sort at accepted
+  obtain ⟨casesCall, defaultCall⟩ := acceptedCheck accepted
+  refine ⟨shape_cases_sound casesCall, ?_⟩
+  cases rawRest : raw.rest <;> cases storedRest : stored.rest <;>
+    simp only [rawRest, storedRest] at defaultCall ⊢
+  all_goals first | exact shape_default_sound defaultCall | simp at defaultCall
+
+private def SortsFrom (program : RawProgram) (tape : source.SourceTape) (start : Nat) : Prop :=
+  ∀ j spelling raw, start ≤ j → program.sorts.val[j]? = some (spelling, raw) →
+    ∃ (id : Usize) (stored : source.Sort), tape.sort_names.val[j]? = some id ∧
+      tape.symbols.val[id.val]? = some spelling ∧ tape.sorts.val[j]? = some stored ∧ SortAt tape raw stored
+
+private theorem sorts_loop_step (program : RawProgram) (tape : source.SourceTape)
+    (names : tape.sort_names.val.length = program.sorts.val.length)
+    (sorts : tape.sorts.val.length = program.sorts.val.length)
+    (state : Usize × Bool) (outcome : ControlFlow (Usize × Bool) Bool)
+    (returned : source.shape_sorts_loop.body program tape.symbols tape.sorted_symbols tape.terms
+      tape.expressions tape.guards tape.definitions.names tape.definitions.sorted tape.bodies
+      tape.sort_names tape.sorts tape.cases tape.arguments tape.exclusions tape.root state.1 state.2 = .ok outcome) :
+    LoopEvidence (fun state => program.sorts.val.length - state.1.val)
+      (fun state => state.2 = true ∧ SortsFrom program tape state.1.val) state outcome := by
+  obtain ⟨cursor, valid⟩ := state
+  simp only [source.shape_sorts_loop.body] at returned
+  split at returned
+  · rename_i checking
+    split at returned
+    · have cursorBound : cursor.val < program.sorts.val.length := by scalar_tac
+      obtain ⟨⟨spelling, raw⟩, declarationCall, afterDeclaration⟩ := returnedBind returned
+      change Std.bind (Slice.index_usize tape.sort_names cursor) _ = .ok outcome at afterDeclaration
+      obtain ⟨symbol, symbolCall, afterSymbol⟩ := returnedBind afterDeclaration
+      obtain ⟨named, spellingCall, afterName⟩ := returnedBind afterSymbol
+      obtain ⟨matched, shapeCall, afterShape⟩ := returnedBind afterName
+      obtain ⟨next, nextCall, finish⟩ := returnedBind afterShape
+      cases Result.ok_injective finish
+      have nextFits : cursor.val + (1#usize).val ≤ Usize.max := by scalar_tac
+      have nextAt := useSpec (Usize.add_spec (x := cursor) (y := 1#usize) nextFits) nextCall
+      change next.val = cursor.val + 1 at nextAt
+      refine ⟨by dsimp; omega, ?_⟩
+      intro ⟨success, rest⟩
+      change matched = true at success
+      refine ⟨checking, ?_⟩
+      intro j nameAt selected lower read
+      change cursor.val ≤ j at lower
+      by_cases later : next.val ≤ j
+      · exact rest j nameAt selected later read
+      · have same : j = cursor.val := by omega
+        subst j
+        have found := useVecIndex cursorBound declarationCall
+        have ⟨sameName, sameSort⟩ := Prod.mk.inj (Option.some.inj (found.symm.trans read))
+        subst nameAt
+        subst selected
+        have succeeded := success ▸ shapeCall
+        cases named
+        · simp at succeeded
+        · simp only [ite_true] at succeeded
+          obtain ⟨stored, sortCall, checked⟩ := returnedBind succeeded
+          exact ⟨symbol, stored, useSliceIndex (by omega) symbolCall, spelled_at spellingCall,
+            useSliceIndex (by omega) sortCall, shape_sort_sound checked⟩
+    · cases Result.ok_injective returned
+      refine fun success => ⟨success, ?_⟩
+      intro j _ _ lower read
+      change cursor.val ≤ j at lower
+      have inside : j < program.sorts.val.length := (List.getElem?_eq_some_iff.mp read).choose
+      have : program.sorts.val.length ≤ cursor.val := by scalar_tac
+      exact (by omega : False).elim
+  · rename_i rejected
+    cases Result.ok_injective returned
+    exact fun success => (rejected success).elim
+
+private theorem shape_sorts_sound {program : RawProgram} {tape : source.SourceTape}
+    (names : tape.sort_names.val.length = program.sorts.val.length)
+    (sorts : tape.sorts.val.length = program.sorts.val.length)
+    (accepted : source.shape_sorts program tape = .ok true) : SortsAt program tape := by
+  have run : loop (fun (state : Usize × Bool) => source.shape_sorts_loop.body program tape.symbols
+      tape.sorted_symbols tape.terms tape.expressions tape.guards tape.definitions.names
+      tape.definitions.sorted tape.bodies tape.sort_names tape.sorts tape.cases tape.arguments
+      tape.exclusions tape.root state.1 state.2) (0#usize, true) = .ok true := accepted
+  have exactSorts := acceptedLoop _ (fun state => program.sorts.val.length - state.1.val)
+      (fun state => state.2 = true ∧ SortsFrom program tape state.1.val)
+      (sorts_loop_step program tape names sorts) run
+  exact ⟨names, sorts, fun j spelling raw => exactSorts.2 j spelling raw (Nat.zero_le _)⟩
+
+/-- Acceptance relates the query and every declaration to the same checked tape. -/
+structure SourceAt (program : RawProgram) (query : RawExpr) (tape : source.SourceTape) : Prop where
+  names : tape.definitions.names.val.length = program.defs.val.length
+  bodies : tape.bodies.val.length = program.defs.val.length
+  declarations : ∀ j spelling body, program.defs.val[j]? = some (spelling, body) →
+    DefinitionAt tape j spelling body
+  queryAt : ExprAt tape tape.root query
+  sortsAt : SortsAt program tape
 
 theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     (accepted : source.check_source program query tape = .ok true) :
@@ -782,14 +1062,13 @@ theorem check_source_sound {program : RawProgram} {query : RawExpr} {tape : sour
       · split at accepted
         · obtain ⟨_, afterSymbols⟩ := acceptedCheck accepted
           obtain ⟨_, afterDefinitions⟩ := acceptedCheck afterSymbols
-          obtain ⟨_, afterSorts⟩ := acceptedCheck afterDefinitions
-          obtain ⟨defsCall, afterDefs⟩ := acceptedCheck afterSorts
-          obtain ⟨_, afterSortCheck⟩ := acceptedCheck afterDefs
+          obtain ⟨defsCall, afterDefs⟩ := acceptedCheck afterDefinitions
+          obtain ⟨sortsCall, afterSortCheck⟩ := acceptedCheck afterDefs
           have nameLength : tape.definitions.names.val.length = program.defs.val.length := by scalar_tac
           have bodyLength : tape.bodies.val.length = program.defs.val.length := by scalar_tac
           exact ⟨nameLength, bodyLength, fun j spelling body read =>
             shape_defs_sound nameLength bodyLength defsCall j spelling body (Nat.zero_le _) read,
-            shape_expr_sound afterSortCheck⟩
+            shape_expr_sound afterSortCheck, shape_sorts_sound (by scalar_tac) (by scalar_tac) sortsCall⟩
         · simp at accepted
       · simp at accepted
     · simp at accepted

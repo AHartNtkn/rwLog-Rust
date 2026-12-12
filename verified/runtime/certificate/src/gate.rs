@@ -2,8 +2,8 @@
 
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
-use crate::source::{check_source, Bindings, Sort, SortCase, SourceTape};
-use rwlog_graph::{Expr, SourceProgram};
+use crate::source::{check_source, Bindings, Sort, SortCase, SourceTape, Window};
+use rwlog_graph::{Expr, SortDef, SourceProgram};
 use rwlog_term::Node;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,11 +34,90 @@ pub struct SourceClaims<'a> {
     pub symbols: &'a [String],
     pub sorted_symbols: &'a [usize],
     pub definitions: Bindings<'a>,
-    pub sort_names: Bindings<'a>,
+    pub sort_names: &'a [usize],
     pub sorts: &'a [Sort],
     pub cases: &'a [SortCase],
     pub arguments: &'a [Option<usize>],
     pub exclusions: &'a [(usize, usize)],
+}
+
+fn sort_arguments(values: &[Option<usize>], window: Window) -> Option<Vec<Option<usize>>> {
+    if window.first > window.end || window.end > values.len() {
+        return None;
+    }
+    let mut copied = Vec::new();
+    let mut i = window.first;
+    while i < window.end {
+        copied.push(values[i]);
+        i += 1;
+    }
+    Some(copied)
+}
+
+fn sort_exclusions(values: &[(usize, usize)], window: Window) -> Option<Vec<(usize, usize)>> {
+    if window.first > window.end || window.end > values.len() {
+        return None;
+    }
+    let mut copied = Vec::new();
+    let mut i = window.first;
+    while i < window.end {
+        copied.push(values[i]);
+        i += 1;
+    }
+    Some(copied)
+}
+
+fn sort_cases(
+    records: &[SortCase],
+    arguments: &[Option<usize>],
+    window: Window,
+) -> Option<Vec<rwlog_graph::SortCase>> {
+    if window.first > window.end || window.end > records.len() {
+        return None;
+    }
+    let mut cases = Vec::new();
+    let mut index = window.first;
+    while index < window.end {
+        let case = records[index];
+        let Some(children) = sort_arguments(arguments, case.arguments) else {
+            return None;
+        };
+        cases.push((case.head, children));
+        index += 1;
+    }
+    Some(cases)
+}
+
+fn sort_declarations(
+    names: &[usize],
+    sorts: &[Sort],
+    cases: &[SortCase],
+    arguments: &[Option<usize>],
+    exclusions: &[(usize, usize)],
+) -> Option<Vec<(usize, SortDef)>> {
+    if names.len() != sorts.len() {
+        return None;
+    }
+    let mut declarations = Vec::new();
+    let mut index = 0;
+    while index < sorts.len() {
+        let row = sorts[index];
+        let Some(cases) = sort_cases(cases, arguments, row.cases) else {
+            return None;
+        };
+        let rest = match row.rest {
+            Some(rest) => {
+                let Some(excluded) = sort_exclusions(exclusions, rest.excluded) else {
+                    return None;
+                };
+                Some((excluded, rest.argument))
+            }
+            None => None,
+        };
+        declarations.push((names[index], SortDef { cases, rest }));
+        index += 1;
+    }
+    Some(declarations)
 }
 
 impl Query {
@@ -48,7 +127,7 @@ impl Query {
         query: &Expr,
         input: Input,
         claims: SourceClaims<'_>,
-    ) -> Option<Self> {
+    ) -> Option<(Self, Vec<(usize, SortDef)>)> {
         let tape = SourceTape {
             symbols: claims.symbols,
             sorted_symbols: claims.sorted_symbols,
@@ -67,12 +146,24 @@ impl Query {
         if !check_source(program, query, tape) {
             return None;
         }
-        Some(Self {
-            reference: Reference::new(input),
-            reservation: Reservation::graph_first(),
-            published: Vec::new(),
-            status: Status::Pending,
-        })
+        let Some(sorts) = sort_declarations(
+            claims.sort_names,
+            claims.sorts,
+            claims.cases,
+            claims.arguments,
+            claims.exclusions,
+        ) else {
+            return None;
+        };
+        Some((
+            Self {
+                reference: Reference::new(input),
+                reservation: Reservation::graph_first(),
+                published: Vec::new(),
+                status: Status::Pending,
+            },
+            sorts,
+        ))
     }
 
     /// Service the protected policy and reserve graph work as separate data.

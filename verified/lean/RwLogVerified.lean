@@ -1,6 +1,9 @@
 import AxiomAudit
 import RwLogVerified.Arena
 import RwLogVerified.CheckedFusion
+import RwLogVerified.DirectReference.Normalization
+import RwLogVerified.DirectReference.ReadDriver
+import RwLogVerified.DirectReference.ReadFamily
 import RwLogVerified.Gate
 import RwLogVerified.DirectTerm.Termination
 import RwLogVerified.GuardCoverage
@@ -100,3 +103,15 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.step_observation_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_observation_spec
+
+/-- info: 'RwLogVerified.Gate.advance_executes_native_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Gate.advance_executes_native_run
+
+/-- info: 'RwLogVerified.DirectReference.reifier_step_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.reifier_step_spec
+
+/-- info: 'RwLogVerified.DirectReference.read_row_denotation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_row_denotation
+
+/-- info: 'RwLogVerified.DirectReference.step_enter_pinned_round' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.step_enter_pinned_round

@@ -14,14 +14,6 @@ pub(super) fn take_last<T: Copy>(items: &mut Vec<T>) -> Option<T> {
     Some(item)
 }
 
-fn same_node(left: Node, right: Node) -> bool {
-    match (left, right) {
-        (Node::Var(a), Node::Var(b)) | (Node::Sym(a), Node::Sym(b)) => a == b,
-        (Node::App(f, x), Node::App(g, y)) => f == g && x == y,
-        _ => false,
-    }
-}
-
 pub(super) enum Scope {
     Source,
     Solved(Vec<Option<View>>),
@@ -75,7 +67,7 @@ enum TermPhase {
     Memo(View, usize),
     Inspect(View, View),
     Variable(View, usize, usize),
-    Intern(View, Node, usize),
+    Append(View, Node),
 }
 
 struct Reifier {
@@ -126,7 +118,7 @@ impl Reifier {
                     let Some(f) = take_last(&mut self.values) else {
                         return TermStep::Malformed;
                     };
-                    self.phase = TermPhase::Intern(view, Node::App(f, x), 0);
+                    self.phase = TermPhase::Append(view, Node::App(f, x));
                 }
             },
             TermPhase::Memo(view, at) => match self.memo.get(at) {
@@ -143,7 +135,7 @@ impl Reifier {
                     self.phase = TermPhase::Variable(original, slot, 0)
                 }
                 Some(Hop::Ready(Head::Sym(symbol))) => {
-                    self.phase = TermPhase::Intern(original, Node::Sym(symbol), 0);
+                    self.phase = TermPhase::Append(original, Node::Sym(symbol));
                 }
                 Some(Hop::Ready(Head::App(left, right))) => {
                     self.stack.push(Frame::Apply(original));
@@ -155,22 +147,19 @@ impl Reifier {
             },
             TermPhase::Variable(view, original, at) => match self.names.get(at) {
                 Some(&slot) if slot == original => {
-                    self.phase = TermPhase::Intern(view, Node::Var(at), 0)
+                    self.phase = TermPhase::Append(view, Node::Var(at))
                 }
                 Some(_) => self.phase = TermPhase::Variable(view, original, at + 1),
                 None => {
                     self.names.push(original);
-                    self.phase = TermPhase::Intern(view, Node::Var(at), 0);
+                    self.phase = TermPhase::Append(view, Node::Var(at));
                 }
             },
-            TermPhase::Intern(view, node, at) => match nodes.get(at) {
-                Some(&found) if same_node(found, node) => self.record(view, at),
-                Some(_) => self.phase = TermPhase::Intern(view, node, at + 1),
-                None => {
-                    nodes.push(node);
-                    self.record(view, at);
-                }
-            },
+            TermPhase::Append(view, node) => {
+                let result = nodes.len();
+                nodes.push(node);
+                self.record(view, result);
+            }
         }
         TermStep::Pending
     }

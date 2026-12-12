@@ -82,7 +82,8 @@ pub struct SourceTape<'a> {
     pub guards: &'a [usize],
     pub definitions: Bindings<'a>,
     pub bodies: &'a [usize],
-    pub sort_names: Bindings<'a>,
+    /// Preserve declaration order, including shadowed names.
+    pub sort_names: &'a [usize],
     pub sorts: &'a [Sort],
     pub cases: &'a [SortCase],
     pub arguments: &'a [Option<usize>],
@@ -381,7 +382,7 @@ fn shape_sorts(program: &SourceProgram, tape: SourceTape<'_>) -> bool {
     let mut valid = true;
     while valid && i < program.sorts.len() {
         let (spelling, sort) = &program.sorts[i];
-        valid = spelled(tape.symbols, tape.sort_names.names[i], spelling)
+        valid = spelled(tape.symbols, tape.sort_names[i], spelling)
             && shape_sort(tape, sort, tape.sorts[i]);
         i += 1;
     }
@@ -392,11 +393,10 @@ fn shape_sorts(program: &SourceProgram, tape: SourceTape<'_>) -> bool {
 pub fn check_source(program: &SourceProgram, query: &Expr, tape: SourceTape<'_>) -> bool {
     program.defs.len() == tape.definitions.names.len()
         && program.defs.len() == tape.bodies.len()
-        && program.sorts.len() == tape.sort_names.names.len()
+        && program.sorts.len() == tape.sort_names.len()
         && program.sorts.len() == tape.sorts.len()
         && sorted_symbols(tape.symbols, tape.sorted_symbols)
         && sorted_bindings(tape.definitions, tape.symbols.len())
-        && sorted_bindings(tape.sort_names, tape.symbols.len())
         && shape_defs(program, tape)
         && shape_sorts(program, tape)
         && shape_expr(tape, query, tape.root)
@@ -466,10 +466,7 @@ mod tests {
                 sorted: &[0],
             },
             bodies: &[0],
-            sort_names: Bindings {
-                names: &[2],
-                sorted: &[0],
-            },
+            sort_names: &[2],
             sorts: &[Sort {
                 cases: Window { first: 0, end: 2 },
                 rest: Some(SortDefault {

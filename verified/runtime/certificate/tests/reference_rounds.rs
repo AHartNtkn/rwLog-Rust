@@ -128,7 +128,7 @@ fn meet_reifies_both_premise_guards_after_scoped_solution() {
             let Node::App(head, arg) = machine.nodes()[id] else {
                 panic!("expected guard application")
             };
-            assert_eq!(arg, a);
+            assert_eq!(symbol(machine.nodes(), arg), symbol(machine.nodes(), a));
             symbol(machine.nodes(), head)
         })
         .collect();

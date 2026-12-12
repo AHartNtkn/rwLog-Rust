@@ -79,6 +79,7 @@ extract certificate rwlog_certificate RwlogCertificate \
   --include rwlog_term::view \
   --include rwlog_term::direct \
   --include rwlog_graph::source \
+  --include rwlog_sorts::sort_input::SortDef \
   --include rwlog_certificate \
   --start-from rwlog_certificate::gate::Query::start \
   --start-from rwlog_certificate::gate::Query::advance \

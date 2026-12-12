@@ -164,3 +164,28 @@ fn deep_source_uses_bounded_native_stack_during_startup() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn startup_accepts_shadowed_sort_declarations() {
+    let program = SourceProgram {
+        defs: Vec::new(),
+        sorts: vec![
+            (
+                "Repeated".into(),
+                SourceSortDef {
+                    cases: vec![],
+                    rest: None,
+                },
+            ),
+            (
+                "Repeated".into(),
+                SourceSortDef {
+                    cases: vec![],
+                    rest: None,
+                },
+            ),
+        ],
+    };
+    let opened = start(program, Expr::Zero, ValidationBudget::default());
+    assert!(opened.is_ok(), "{:?}", opened.err());
+}
