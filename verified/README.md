@@ -13,14 +13,12 @@ value. Column and constraint term IDs can be inspected through
 `Query::node` and `Query::symbol`. The answer prefix remains valid while the
 query resumes.
 
-The compiler interns terms and resolves recursive calls on one relational
-graph. The graph policy routes restrictions through calls and scoped nodes,
-retains answers per demand, and delivers row deltas. A protected reference
-policy independently resumes the pinned epoch algorithm. The extracted Rust
-gate owns the published prefix and completion status. Currently it accepts
-only protected emissions. A row can retain its original guards and occur
-more than once through different derivations. `Pending`, `Complete`, and
-runtime failure are distinct.
+The protected cursor independently resumes the pinned epoch algorithm. The
+extracted Rust gate owns the published prefix and completion status. The
+native graph engine runs in its own tests while its certificate interface is
+being integrated. Public calls service the protected cursor directly. A row
+can retain its original guards and occur more than once through different
+derivations. `Pending`, `Complete`, and runtime failure are distinct.
 
 Build and run the recursive counting example from the repository root. The
 argument is the number of answers to display.

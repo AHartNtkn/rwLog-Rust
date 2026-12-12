@@ -3,6 +3,7 @@
 use crate::join_index::{head_key, HeadIndex, IndexError};
 use crate::row_constraints::RowReduction;
 use crate::validation::{GroundStates, PreparedSorts};
+use crate::{Advance, EngineError, EngineStatus};
 use rwlog_agenda::advance::{query_status, QueryState};
 use rwlog_agenda::candidates::{
     admit_delivery, service_pair, ArrivalSink, JoinArrival, JoinWork, PairSink, RowId,
@@ -34,16 +35,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EngineError {
-    InvalidPlan,
-    InvalidTask,
-    AnswerKernel,
-    ConstraintKernel,
-    Capacity,
-    UnscheduledWork,
-}
-
 impl From<DeliveryError> for EngineError {
     fn from(error: DeliveryError) -> Self {
         match error {
@@ -60,23 +51,6 @@ impl From<ComponentError> for EngineError {
             ComponentError::Capacity => Self::Capacity,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum EngineStatus {
-    Pending,
-    Complete,
-    Failed(EngineError),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Advance {
-    pub status: EngineStatus,
-    /// Number of agenda entries executed, including an answer-kernel unit,
-    /// a constraint-reduction unit or a publication index step.
-    pub spent: usize,
-    /// The root row numbers first published by this advance.
-    pub emitted: Range<usize>,
 }
 
 #[derive(Clone, Copy)]

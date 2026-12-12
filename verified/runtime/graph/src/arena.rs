@@ -2,7 +2,8 @@ use rwlog_term::{Node, TermId};
 
 use crate::interning::{intern_name, intern_scoped, NodeIndex, SymbolIndex};
 use crate::native_storage::{text_view, Index, SharedName};
-use crate::sort_lowering::SymbolSink;
+use crate::sort_lowering::{lower_sorts, SymbolSink};
+use crate::{SortDef, SourceSortDef};
 
 pub type SymbolId = usize;
 
@@ -60,6 +61,14 @@ impl Arena {
             symbols: Vec::new(),
             symbol_ids: Index::new(),
         }
+    }
+
+    /// Intern the names in ordered sort declarations without lowering a query.
+    pub fn lower_sort_declarations(
+        &mut self,
+        source: &[(String, SourceSortDef)],
+    ) -> Vec<(SymbolId, SortDef)> {
+        lower_sorts(self, source)
     }
 
     pub fn nodes(&self) -> &[Node] {

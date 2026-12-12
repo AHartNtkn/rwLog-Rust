@@ -189,6 +189,34 @@ fn declaration_order(names: &[usize]) -> Vec<usize> {
     positions
 }
 
+/// Release the boxed source with bounded call-stack use after startup.
+pub(crate) fn release(program: SourceProgram, query: Expr) {
+    let mut expressions: Vec<_> = program.defs.into_iter().map(|(_, body)| body).collect();
+    expressions.push(query);
+    let mut terms = Vec::new();
+    while let Some(expr) = expressions.pop() {
+        match expr {
+            Expr::Or(left, right) | Expr::And(left, right) | Expr::Seq(left, right) => {
+                expressions.push(*right);
+                expressions.push(*left);
+            }
+            Expr::Conv(body) => expressions.push(*body),
+            Expr::Span(span) => {
+                terms.extend(span.c);
+                terms.push(span.r);
+                terms.push(span.l);
+                while let Some(term) = terms.pop() {
+                    if let SourceTerm::App(left, right) = term {
+                        terms.push(*right);
+                        terms.push(*left);
+                    }
+                }
+            }
+            Expr::Zero | Expr::Call(_) => {}
+        }
+    }
+}
+
 pub(crate) fn start(program: &SourceProgram, query: &Expr) -> Option<(Query, Vec<String>)> {
     let mut encoder = Encoder {
         tape: Tape::default(),

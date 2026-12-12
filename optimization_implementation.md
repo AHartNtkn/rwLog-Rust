@@ -46,39 +46,26 @@ build audits the exposed theorems.
 
 ## Live runtime inventory
 
-The native boundary includes source diagnostics and tape preparation,
-sort preparation, and materialization of the gate's emitted IDs as public
-rows. The graph still performs synchronous speculative work in `advance`.
-Its outputs can retire that lane but cannot update the gate's prefix or
-completion status.
+`rwlog::start` checks the typed source and the ordered sort declarations.
+`Query::advance` runs the extracted gate with the protected lane enabled.
+The native graph engine currently runs in its own tests. Compiling or
+stepping it is outside the required public path until it can supply
+certificates and run without delaying protected progress.
 
-Paths in the second column are relative to each crate's `src/` directory.
-The list covers the runtime module surface, including mixed files that also
-contain extracted declarations.
-
-| Crate under `verified/runtime/` | Files with native code on the query path |
+| Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs`, `engine.rs`, `validation.rs`, `join_index.rs`, `row_constraints.rs`, `source_tape.rs` |
-| `graph` | `activation.rs`, `adapter.rs`, `arena.rs`, `constructors.rs`, `demand.rs`, `driver.rs`, `interning.rs`, `lowering.rs`, `native_storage.rs`, `plan.rs`, `sort_lowering.rs`, `source.rs`, `source_structure.rs` |
-| `term` | `ground.rs`, `guard_head.rs`, `locals.rs`, `unify.rs`, `view.rs`. The node datatype in `view.rs` is shared with the extracted checker. |
-| `answers` | `lib.rs`, `assemble.rs`, `columns.rs`, `readback.rs`, `slots.rs`, `solve.rs` |
-| `agenda` | `lib.rs`, `advance.rs`, `candidates.rs`, `completion.rs`, `component_request.rs`, `delivery.rs`, `producer.rs`, `publication.rs`, `queue.rs`, `reduction.rs`, `registry.rs` |
-| `sorts` | `filter.rs`, `grouping.rs`, `guard.rs`, `projection.rs`, `reduction.rs`, `sort_input.rs`, `tree_cardinality_synth.rs`. The admissibility checker extracts the reachable checks from `sort_automata.rs`, `sort_decision.rs`, `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `sort_wellformed.rs`, `tree_automata.rs` and `tree_cardinality.rs`. |
+| `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and the native admissibility handoff. |
+| `graph` | `source.rs` defines the typed interface. `source_structure.rs` and the stack helpers in `lowering.rs` check source structure. `arena.rs`, `interning.rs`, `native_storage.rs` and `sort_lowering.rs` provide the sort-name interner and ordered declaration adapter. |
+| `sorts` | `sort_input.rs` encodes declarations. `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
+| `answers` | `lib.rs` provides the plain public `Answer` and `AnswerFamily` data types. The native answer-job pipeline is inactive. |
 
-The native trait implementations include the following runtime operations.
-
-| Location | Trait implementations |
-| --- | --- |
-| `engine/engine.rs` | `TableReaders`, `TableRows` and `TableEntry` for `Table`. `ReaderFrontiers`, `ComponentGraph`, `RegisteredRead`, `ArrivalSink`, `PairSink` and `RelaySink` for `Engine`. `EngineStorage` for `StdStorage` and `EngineQueue` for `VecDeque`. |
-| `engine/validation.rs` and `engine/row_constraints.rs` | `DefinitionNames` for `SourceNames`, `InputObserver` for `SourceIndex`, `ValidationMap` and `GroundStorage` for `HashMap`, `ConstructorSet` for `BTreeSet`, `ground::Storage` for `GroundMemo`, `ground::Transitions` for `SortMachine`, `UnaryGuard` for `GuardDecoder` and `GuardPoll` for `GuardCheck`. |
-| `graph/adapter.rs`, `graph/arena.rs`, `graph/constructors.rs`, `graph/native_storage.rs` and `graph/plan.rs` | `DefinitionLookup`, `TermSink` and `PlanAdapter` for `Adapter`. `NodeIndex` and `SymbolIndex` for `Index`, `SymbolSink` for `Arena`, `ConstructorIndex` for `ConstructorMap`, `Borrow<str>` for `SharedName` and `Storage` for `Compiler`. |
-| `answers/lib.rs` and `answers/slots.rs` | `Reserve` for `CheckedReserve`, `ConstraintIndex` for `HashSet`, `AlphaIndex` for `HashMap`, `ReadStore` for `ArenaReadStore`, `RowSink` for `OutputRow`, `OrderedLocals` and `LocalCollector` for `TemplateSlots`, `DraftSolver` for `Arena` and `AllocateSlot` for `CheckedSlots`. |
-| `agenda/component_request.rs`, `agenda/producer.rs`, `agenda/publication.rs`, `agenda/queue.rs` and `agenda/registry.rs` | `WaitingRoots` and `Fifo` for `VecDeque`, `ActivateWork` and `DeliveryWork` for `Work`, and `EdgeIndex` and `DemandMap` for `HashMap`. |
-| `sorts/filter.rs`, `sorts/grouping.rs` and `term/unify.rs` | `GuardBuffer` for `VecGuards`, `GroupIndex` for `HashMap` and `OccursMemo` for `NativeMemo`. |
-
-Native error conversions, defaults, equality, hashing and handle sharing also
-run outside extraction. The current Lean theorems use the stock semantics for
-checked slices, scalar operations, enum cases and read-only vectors.
+The live native trait implementations are `DefinitionNames` for
+`SourceNames`, `InputObserver` for `SourceIndex`, `ValidationMap` for
+`HashMap` and `ConstructorSet` for `BTreeSet` in `engine/src/validation.rs`,
+and `SymbolSink` for `Arena`, `SymbolIndex` for `Index` and `Borrow<str>`
+for `SharedName` in the graph interner. Rust uses native allocation,
+handle sharing, byte/string operations, indexing, and error conversion in
+these adapters.
 
 The protected cursor publishes raw constrained rows, including repeated
 derivations. Existing query tests still exercise native constraint

@@ -1,12 +1,14 @@
-//! Source queries over a shared, incrementally evaluated relational graph.
+//! Source queries serviced by the extracted protected cursor.
 
+#[cfg(test)]
 mod engine;
+#[cfg(test)]
 mod join_index;
+#[cfg(test)]
 mod row_constraints;
 mod source_tape;
 mod validation;
 
-pub use engine::{Advance, EngineError, EngineStatus};
 pub use rwlog_answers::{Answer, AnswerFamily};
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
@@ -15,16 +17,38 @@ pub use rwlog_graph::{
 pub use rwlog_term::{Node, TermId};
 pub use validation::{ValidationBudget, ValidationError};
 
-use engine::Engine;
 use rwlog_certificate::gate::{Query as CheckedQuery, Status};
-use rwlog_graph::Plan;
 use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EngineError {
+    InvalidPlan,
+    InvalidTask,
+    AnswerKernel,
+    ConstraintKernel,
+    Capacity,
+    UnscheduledWork,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EngineStatus {
+    Pending,
+    Complete,
+    Failed(EngineError),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Advance {
+    pub status: EngineStatus,
+    /// Number of service slots consumed by this call.
+    pub spent: usize,
+    /// The published row range added by this call.
+    pub emitted: std::ops::Range<usize>,
+}
 
 /// The public source cursor and its stable answer readout.
 pub struct Query {
     checked: CheckedQuery,
-    optimizer: Engine,
-    graph_available: bool,
     symbols: Vec<String>,
     answers: AnswerFamily,
 }
@@ -35,18 +59,19 @@ pub fn start(
     query: Expr,
     validation_budget: ValidationBudget,
 ) -> Result<Query, ValidationError> {
-    validation::validate_structure(&program, &query)?;
-    let source = source_tape::start(&program, &query);
-    let plan = Plan::compile(program, query);
-    let sorts = validation::prepare_sorts(&plan, validation_budget)?;
-    let (checked, symbols) = source.ok_or(ValidationError::SourceCertificateRejected)?;
-    Ok(Query {
-        checked,
-        optimizer: Engine::new(plan, sorts),
-        graph_available: true,
-        symbols,
-        answers: AnswerFamily::new(),
-    })
+    let result = (|| {
+        validation::validate_structure(&program, &query)?;
+        let source = source_tape::start(&program, &query);
+        validation::validate_sorts(&program.sorts, validation_budget)?;
+        let (checked, symbols) = source.ok_or(ValidationError::SourceCertificateRejected)?;
+        Ok(Query {
+            checked,
+            symbols,
+            answers: AnswerFamily::new(),
+        })
+    })();
+    source_tape::release(program, query);
+    result
 }
 
 fn engine_status(status: Status) -> EngineStatus {
@@ -58,9 +83,9 @@ fn engine_status(status: Status) -> EngineStatus {
 }
 
 impl Query {
-    /// Resume the extracted gatekeeper. Native graph results are speculative.
+    /// Resume the protected cursor using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
-        let step = self.checked.advance(work, self.graph_available);
+        let step = self.checked.advance(work, false);
         for index in step.first..step.end {
             let row = self.checked.answer(index).expect("published row");
             self.answers.push(Arc::new(Answer {
@@ -69,12 +94,6 @@ impl Query {
                 columns: vec![(0, row.left), (1, row.right)],
                 constraints: self.checked.guards()[row.first_guard..row.end_guard].to_vec(),
             }));
-        }
-        if step.graph_slots > 0 && step.status == Status::Pending {
-            let proposed = self.optimizer.advance(step.graph_slots);
-            if proposed.status != EngineStatus::Pending || !proposed.emitted.is_empty() {
-                self.graph_available = false;
-            }
         }
         Advance {
             status: engine_status(step.status),

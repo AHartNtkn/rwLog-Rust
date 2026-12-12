@@ -4,7 +4,6 @@ use crate::activation::{activation_at, Activation, ActivationError, Demand};
 use crate::adapter::{compile_with_storage, Adapter, Storage};
 use crate::demand::{common, narrow, out_of_call, out_of_hidden_body, Slots};
 use crate::native_storage::{empty_text, text_view, Index};
-use crate::sort_lowering::lower_sorts;
 use crate::{Arena, Expr, GroundKey, SortDef, SourceProgram, SymbolId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,10 +91,7 @@ impl Plan {
             join_slots: Index::new(),
             span_ports: Index::new(),
         };
-        let interned_sorts = {
-            let declarations = sorts;
-            lower_sorts(&mut compiler.arena, &declarations)
-        };
+        let interned_sorts = compiler.arena.lower_sort_declarations(&sorts);
         let mut definitions = Vec::with_capacity(defs.len());
         let mut index = 0;
         while index < defs.len() {
