@@ -5,6 +5,7 @@
 
 use rwlog_term::{Node, TermId};
 
+pub mod answer;
 pub mod gate;
 pub mod generality;
 pub mod machine;

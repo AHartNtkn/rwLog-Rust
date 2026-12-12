@@ -14,6 +14,7 @@ structure RowSpanAt (nodes : Slice Node) (spell : Nat → Sym) (guards : List Us
   left : TermAt nodes spell row.width.val ⟨row.left, 0#usize⟩ span.l
   right : TermAt nodes spell row.width.val ⟨row.right, 0#usize⟩ span.r
   guardCount : row.first_guard.val + span.c.length = row.end_guard.val
+  guardBound : row.end_guard.val ≤ guards.length
   guardAt : ∀ i pat, span.c[i]? = some pat →
     ∃ id, guards[row.first_guard.val + i]? = some id ∧
       TermAt nodes spell row.width.val ⟨id, 0#usize⟩ pat
@@ -23,7 +24,7 @@ theorem RowSpanAt.kept {nodes recent : Slice Node} {spell : Nat → Sym} {guards
     (arena : Keeps nodes recent) (guardPrefix : guards <+: written) :
     RowSpanAt recent spell written row span := by
   exact ⟨term_kept arena (Nat.le_refl _) known.left, term_kept arena (Nat.le_refl _) known.right,
-    known.guardCount, fun i p exactGuard => by
+    known.guardCount, known.guardBound.trans guardPrefix.length_le, fun i p exactGuard => by
       obtain ⟨id, address, term⟩ := known.guardAt i p exactGuard
       obtain ⟨extra, rfl⟩ := guardPrefix
       rw [List.getElem?_append_left ((List.getElem?_eq_some_iff.mp address).1)]

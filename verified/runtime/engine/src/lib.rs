@@ -9,7 +9,7 @@ mod row_constraints;
 mod source_tape;
 mod validation;
 
-pub use rwlog_answers::{Answer, AnswerFamily};
+pub use rwlog_certificate::answer::SpanReadout as Answer;
 pub use rwlog_graph::{
     Expr, SourceProgram, SourceSortCase, SourceSortDef, SourceSortDefault, SourceTerm, Span,
     SymbolId,
@@ -18,7 +18,6 @@ pub use rwlog_term::{Node, TermId};
 pub use validation::{ValidationBudget, ValidationError};
 
 use rwlog_certificate::gate::{Query as CheckedQuery, Status};
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EngineError {
@@ -50,7 +49,6 @@ pub struct Advance {
 pub struct Query {
     checked: CheckedQuery,
     symbols: Vec<String>,
-    answers: AnswerFamily,
 }
 
 /// Validate the source and give the checked integer tape to the reference.
@@ -64,11 +62,7 @@ pub fn start(
         let (checked, symbols, sorts) = source_tape::start(&program, &query)
             .ok_or(ValidationError::SourceCertificateRejected)?;
         validation::validate_sorts(&sorts, &symbols, validation_budget)?;
-        Ok(Query {
-            checked,
-            symbols,
-            answers: AnswerFamily::new(),
-        })
+        Ok(Query { checked, symbols })
     })();
     source_tape::release(program, query);
     result
@@ -86,15 +80,6 @@ impl Query {
     /// Resume the protected cursor using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
         let step = self.checked.advance(work, false);
-        for index in step.first..step.end {
-            let row = self.checked.answer(index).expect("published row");
-            self.answers.push(Arc::new(Answer {
-                width: row.width,
-                visible_width: row.visible_width,
-                columns: vec![(0, row.left), (1, row.right)],
-                constraints: self.checked.guards()[row.first_guard..row.end_guard].to_vec(),
-            }));
-        }
         Advance {
             status: engine_status(step.status),
             spent: step.spent,
@@ -106,9 +91,11 @@ impl Query {
         engine_status(self.checked.status())
     }
 
-    /// The cumulative, immutable rows that have been published so far.
-    pub fn answers(&self) -> &[Arc<Answer>] {
-        &self.answers
+    /// Borrow the exact answers preserved by the gate.
+    pub fn answers(&self) -> AnswerFamily<'_> {
+        AnswerFamily {
+            checked: &self.checked,
+        }
     }
 
     /// Inspect a term from a published row. Slot numbers are local to the row.
@@ -118,5 +105,25 @@ impl Query {
 
     pub fn symbol(&self, id: SymbolId) -> Option<&str> {
         self.symbols.get(id).map(String::as_str)
+    }
+}
+
+/// The cumulative family of published answers. Reading a span materializes
+/// only its own columns and guards.
+pub struct AnswerFamily<'query> {
+    checked: &'query CheckedQuery,
+}
+
+impl AnswerFamily<'_> {
+    pub fn len(&self) -> usize {
+        self.checked.published_len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, index: usize) -> Option<Answer> {
+        self.checked.read_answer(index)
     }
 }

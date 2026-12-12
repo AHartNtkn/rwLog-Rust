@@ -226,8 +226,17 @@ structure rwlog_term.direct.Unifier where
   width : Std.Usize
   state : rwlog_term.direct.Kernel
 
+/-- [rwlog_certificate::answer::SpanReadout]
+    Source: 'certificate/src/answer.rs', lines 8:0-14:1
+    Visibility: public -/
+structure answer.SpanReadout where
+  width : Std.Usize
+  visible_width : Std.Usize
+  columns : alloc.vec.Vec (Std.Usize × Std.Usize)
+  constraints : alloc.vec.Vec Std.Usize
+
 /-- [rwlog_certificate::gate::Status]
-    Source: 'certificate/src/gate.rs', lines 11:0-15:1
+    Source: 'certificate/src/gate.rs', lines 12:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive gate.Status where
@@ -236,7 +245,7 @@ inductive gate.Status where
 | Malformed : gate.Status
 
 /-- [rwlog_certificate::gate::Advance]
-    Source: 'certificate/src/gate.rs', lines 18:0-24:1
+    Source: 'certificate/src/gate.rs', lines 19:0-25:1
     Visibility: public -/
 structure gate.Advance where
   status : gate.Status
@@ -452,7 +461,7 @@ structure machine.Reference where
   phase : machine.Phase
 
 /-- [rwlog_certificate::gate::Query]
-    Source: 'certificate/src/gate.rs', lines 26:0-31:1
+    Source: 'certificate/src/gate.rs', lines 27:0-32:1
     Visibility: public -/
 structure gate.Query where
   reference : machine.Reference
@@ -489,7 +498,7 @@ structure source.SortCase where
   arguments : source.Window
 
 /-- [rwlog_certificate::gate::SourceClaims]
-    Source: 'certificate/src/gate.rs', lines 34:0-43:1
+    Source: 'certificate/src/gate.rs', lines 35:0-44:1
     Visibility: public -/
 structure gate.SourceClaims where
   symbols : Slice String
@@ -627,7 +636,7 @@ structure generality.Derivation where
   tape : Slice refutation.EqualityStep
 
 /-- [rwlog_certificate::ImageReason]
-    Source: 'certificate/src/lib.rs', lines 18:0-22:1
+    Source: 'certificate/src/lib.rs', lines 19:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive ImageReason where
@@ -636,7 +645,7 @@ inductive ImageReason where
 | Application : Std.Usize → Std.Usize → ImageReason
 
 /-- [rwlog_certificate::Image]
-    Source: 'certificate/src/lib.rs', lines 25:0-29:1
+    Source: 'certificate/src/lib.rs', lines 26:0-30:1
     Visibility: public -/
 structure Image where
   template : Std.Usize

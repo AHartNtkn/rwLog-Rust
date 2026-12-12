@@ -1,5 +1,6 @@
 //! Owns required service and the public answer prefix.
 
+use crate::answer::SpanReadout;
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{check_source, Bindings, Sort, SortCase, SourceTape, Window};
@@ -220,5 +221,35 @@ impl Query {
 
     pub fn guards(&self) -> &[usize] {
         self.reference.guards()
+    }
+
+    pub fn published_len(&self) -> usize {
+        self.published.len()
+    }
+
+    /// Materialize an authorized row with the exact public constraint slice.
+    pub fn read_answer(&self, index: usize) -> Option<SpanReadout> {
+        let Some(row) = self.answer(index) else {
+            return None;
+        };
+        let guards = self.guards();
+        if row.first_guard > row.end_guard || row.end_guard > guards.len() {
+            return None;
+        }
+        let mut constraints = Vec::new();
+        let mut cursor = row.first_guard;
+        while cursor < row.end_guard {
+            constraints.push(guards[cursor]);
+            cursor += 1;
+        }
+        let mut columns = Vec::new();
+        columns.push((0, row.left));
+        columns.push((1, row.right));
+        Some(SpanReadout {
+            width: row.width,
+            visible_width: row.visible_width,
+            columns,
+            constraints,
+        })
     }
 }

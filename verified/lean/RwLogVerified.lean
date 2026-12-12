@@ -1,6 +1,7 @@
 import RwLogVerified.DirectReference.CrossPair
 import RwLogVerified.DirectReference.LeafVisit
 import RwLogVerified.DirectReference.PublicContract
+import RwLogVerified.DirectReference.Readout
 import RwLogVerified.DirectReference.NormalizeRun
 import AxiomAudit
 import RwLogVerified.Arena
@@ -169,3 +170,6 @@ import RwLogVerified.SourceCertificate
 
 /-- info: 'RwLogVerified.DirectReference.gate_direct_equivalence' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.gate_direct_equivalence
+
+/-- info: 'RwLogVerified.DirectReference.read_answer_decoded' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.DirectReference.read_answer_decoded

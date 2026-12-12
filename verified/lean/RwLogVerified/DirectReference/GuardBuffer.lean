@@ -137,7 +137,7 @@ theorem ready_guard_scope (ctx : ReadContext) (original : Span) (base : List Usi
   obtain ⟨dense, lhs, rhs, guardsAt, meaning⟩ := read_row_scope ctx.spell nodes.deref _
     row guards.val original logical distinct left right (window.symm ▸ values) (fun p => (covers p).symm)
   rw [window] at guardsAt
-  refine ⟨rfl, rfl, row, dense, rfl, ⟨lhs, rhs, ?_, ?_⟩, meaning, ?_⟩
+  refine ⟨rfl, rfl, row, dense, rfl, ⟨lhs, rhs, ?_, le_rfl, ?_⟩, meaning, ?_⟩
   · change reader.row.first_guard.val + dense.c.length = guards.val.length
     rw [buffer.start, split, List.length_append, guardsAt.length_eq]
   · intro i pat selected

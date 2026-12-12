@@ -110,7 +110,7 @@ def window {α : Type} (values : List α) (first stop : Nat) : List α :=
 
 def allClosed (products : List machine.Product) : Bool := products.all fun p => (emission p).isSome
 
-private theorem window_tick {α : Type} {values : List α} {first stop : Nat} {item : α}
+theorem window_tick {α : Type} {values : List α} {first stop : Nat} {item : α}
     (ordered : first ≤ stop) (read : values[stop]? = some item) :
     window values first (stop + 1) = window values first stop ++ [item] := by
   unfold window

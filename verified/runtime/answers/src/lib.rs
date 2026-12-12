@@ -29,8 +29,6 @@ pub struct Answer {
     pub constraints: Vec<TermId>,
 }
 
-pub type AnswerFamily = Vec<Arc<Answer>>;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnswerError {
     Malformed,

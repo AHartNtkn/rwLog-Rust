@@ -2,8 +2,8 @@
 
 The [specification](optimization_specification.md) defines the acceptance
 criteria. The extracted protected gate satisfies the reference contract for
-accepted typed sources under the stated capacity bounds. The native facade
-and optimized-result boundary remain open.
+accepted typed sources under the stated capacity bounds. The remaining native adapters and
+optimized-result boundary are tracked below.
 
 ## ACASE01 burn-down
 
@@ -16,7 +16,8 @@ and optimized-result boundary remain open.
   protected rounds under the native capacity bounds.
 - [x] Relate checked source structure and sort encoding to the fixed
   source interpretation, using the sort validator's actual success cases.
-- [ ] Account for the remaining native startup and public readout adapters.
+- [x] Extract public span readout and remove the eager native answer copy.
+- [ ] Account for the remaining native startup adapters.
 - [x] Prove the extracted gate trace, including finite coverage, honest
   completion and preservation of pinned reference termination. The theorem
   covers arbitrary successful budgets on the live protected-only path.
@@ -49,8 +50,9 @@ depth or earlier pinned completion on actual extracted steps.
 `checked_public_contract` relates successful extracted startup, source
 structure and sort evidence to all successful protected-only service traces.
 Its progress assumptions concern native arena, stack, depth and publication
-capacity. `read_published_span` verifies the extracted row accessor. The
-native facade still converts those rows into the public Rust readout.
+capacity. `read_answer_decoded` verifies that the public accessor materializes
+only the selected span with its exact columns and guards. Rust borrows
+the gate’s cumulative answer family and forwards observations to it.
 
 `lean/RwLog/Trusted/` defines the source denotation.
 `lean/RwLog/Optimized/Epoch{Reference,Trace,Laws,Symbolic}.lean` contains the
@@ -67,10 +69,9 @@ certificates and run without delaying protected progress.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
-| `engine` | `lib.rs` converts gate status and materializes rows. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and admissibility over the gate's numeric declarations. |
+| `engine` | `lib.rs` converts gate status and forwards readout. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` supplies source diagnostics, sort certificate construction, and admissibility over the gate's numeric declarations. |
 | `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
-| `answers` | `lib.rs` provides the plain public `Answer` and `AnswerFamily` data types. The native answer-job pipeline is inactive. |
 
 The live native trait implementations are `DefinitionNames` for
 `SourceNames`, `ValidationMap` for `HashMap`, and `ConstructorSet` for

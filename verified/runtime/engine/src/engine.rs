@@ -25,7 +25,7 @@ use rwlog_agenda::reduction::{ReductionJob, ReductionStep};
 pub use rwlog_agenda::registry::Registration;
 use rwlog_agenda::registry::{self, DemandMap, TableEntry, TableReaders, TableRows};
 use rwlog_agenda::{JoinStep, Outstanding};
-use rwlog_answers::{Answer, AnswerFamily, AnswerJob, JobStep};
+use rwlog_answers::{Answer, AnswerJob, JobStep};
 use rwlog_graph::activation::{Activation, ActivationError, Demand, Route, Subscription};
 #[cfg(test)]
 use rwlog_graph::Arena;
@@ -173,7 +173,7 @@ struct Table {
     inputs: Inputs,
     producer: Producer,
     closure_requested: bool,
-    rows: AnswerFamily,
+    rows: Vec<Arc<Answer>>,
     index: RowIndex,
     readers: Vec<Reader<Consumer>>,
     left_seen: usize,

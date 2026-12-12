@@ -991,7 +991,7 @@ def rwlog_term.direct.Unifier.into_bindings
   ok self.state.bindings
 
 /-- [rwlog_certificate::gate::validate_structure]:
-    Source: 'certificate/src/gate.rs', lines 45:0-51:1
+    Source: 'certificate/src/gate.rs', lines 46:0-52:1
     Visibility: public -/
 def gate.validate_structure
   {Names : Type _} (rwlog_graphsource_structureDefinitionNamesInst :
@@ -1005,7 +1005,7 @@ def gate.validate_structure
     rwlog_graphsource_structureDefinitionNamesInst definitions query names
 
 /-- [rwlog_certificate::gate::sort_arguments]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 59:4-62:5 -/
+    Source: 'certificate/src/gate.rs', lines 60:4-63:5 -/
 @[rust_loop_body]
 def gate.sort_arguments_loop.body
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -1022,7 +1022,7 @@ def gate.sort_arguments_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_arguments]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 59:4-62:5 -/
+    Source: 'certificate/src/gate.rs', lines 60:4-63:5 -/
 @[rust_loop]
 def gate.sort_arguments_loop
   (values : Slice (Option Std.Usize)) (i : Std.Usize)
@@ -1034,7 +1034,7 @@ def gate.sort_arguments_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_arguments]:
-    Source: 'certificate/src/gate.rs', lines 53:0-64:1 -/
+    Source: 'certificate/src/gate.rs', lines 54:0-65:1 -/
 def gate.sort_arguments
   (values : Slice (Option Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Option Std.Usize)))
@@ -1052,7 +1052,7 @@ def gate.sort_arguments
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 72:4-75:5 -/
+    Source: 'certificate/src/gate.rs', lines 73:4-76:5 -/
 @[rust_loop_body]
 def gate.sort_exclusions_loop.body
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -1069,7 +1069,7 @@ def gate.sort_exclusions_loop.body
   else ok (done copied)
 
 /-- [rwlog_certificate::gate::sort_exclusions]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 72:4-75:5 -/
+    Source: 'certificate/src/gate.rs', lines 73:4-76:5 -/
 @[rust_loop]
 def gate.sort_exclusions_loop
   (values : Slice (Std.Usize × Std.Usize)) (i : Std.Usize)
@@ -1081,7 +1081,7 @@ def gate.sort_exclusions_loop
     (copied, i1)
 
 /-- [rwlog_certificate::gate::sort_exclusions]:
-    Source: 'certificate/src/gate.rs', lines 66:0-77:1 -/
+    Source: 'certificate/src/gate.rs', lines 67:0-78:1 -/
 def gate.sort_exclusions
   (values : Slice (Std.Usize × Std.Usize)) (window : source.Window) :
   Result (Option (alloc.vec.Vec (Std.Usize × Std.Usize)))
@@ -1099,7 +1099,7 @@ def gate.sort_exclusions
       ok (some copied)
 
 /-- [rwlog_certificate::gate::sort_cases]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 89:4-98:1 -/
+    Source: 'certificate/src/gate.rs', lines 90:4-99:1 -/
 @[rust_loop_body]
 def gate.sort_cases_loop.body
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1123,7 +1123,7 @@ def gate.sort_cases_loop.body
   else ok (done (some cases))
 
 /-- [rwlog_certificate::gate::sort_cases]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 89:4-98:1 -/
+    Source: 'certificate/src/gate.rs', lines 90:4-99:1 -/
 @[rust_loop]
 def gate.sort_cases_loop
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -1139,7 +1139,7 @@ def gate.sort_cases_loop
     (cases, index)
 
 /-- [rwlog_certificate::gate::sort_cases]:
-    Source: 'certificate/src/gate.rs', lines 79:0-98:1 -/
+    Source: 'certificate/src/gate.rs', lines 80:0-99:1 -/
 def gate.sort_cases
   (records : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
   (window : source.Window) :
@@ -1157,7 +1157,7 @@ def gate.sort_cases
         (Std.Usize × (alloc.vec.Vec (Option Std.Usize)))) window.first
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 112:4-130:1 -/
+    Source: 'certificate/src/gate.rs', lines 113:4-131:1 -/
 @[rust_loop_body]
 def gate.sort_declarations_loop.body
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -1201,7 +1201,7 @@ def gate.sort_declarations_loop.body
   else ok (done (some declarations))
 
 /-- [rwlog_certificate::gate::sort_declarations]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 112:4-130:1 -/
+    Source: 'certificate/src/gate.rs', lines 113:4-131:1 -/
 @[rust_loop]
 def gate.sort_declarations_loop
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
@@ -1217,7 +1217,7 @@ def gate.sort_declarations_loop
     (declarations, index)
 
 /-- [rwlog_certificate::gate::sort_declarations]:
-    Source: 'certificate/src/gate.rs', lines 100:0-130:1 -/
+    Source: 'certificate/src/gate.rs', lines 101:0-131:1 -/
 def gate.sort_declarations
   (names : Slice Std.Usize) (sorts : Slice source.Sort)
   (cases : Slice source.SortCase) (arguments : Slice (Option Std.Usize))
@@ -2293,7 +2293,7 @@ def machine.Reference.new
     }
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::start]:
-    Source: 'certificate/src/gate.rs', lines 134:4-176:5
+    Source: 'certificate/src/gate.rs', lines 135:4-177:5
     Visibility: public -/
 def gate.Query.start
   (program : rwlog_graph.source.SourceProgram)
@@ -3622,7 +3622,7 @@ def machine.Reference.step
   else ok (result, self1)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop body 0:
-    Source: 'certificate/src/gate.rs', lines 184:8-195:9
+    Source: 'certificate/src/gate.rs', lines 185:8-196:9
     Visibility: public -/
 @[rust_loop_body]
 def gate.Query.advance_loop.body
@@ -3669,7 +3669,7 @@ def gate.Query.advance_loop.body
   else ok (done (r, r1, v, s, spent, graph_slots))
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]: loop 0:
-    Source: 'certificate/src/gate.rs', lines 184:8-195:9
+    Source: 'certificate/src/gate.rs', lines 185:8-196:9
     Visibility: public -/
 @[rust_loop]
 def gate.Query.advance_loop
@@ -3685,7 +3685,7 @@ def gate.Query.advance_loop
     (r, r1, v, s, spent, graph_slots)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::advance]:
-    Source: 'certificate/src/gate.rs', lines 180:4-203:5
+    Source: 'certificate/src/gate.rs', lines 181:4-204:5
     Visibility: public -/
 def gate.Query.advance
   (self : gate.Query) (work : Std.Usize) (graph_available : Bool) :
@@ -3700,13 +3700,13 @@ def gate.Query.advance
     { reference := r, reservation := r1, published := v, status := s })
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::status]:
-    Source: 'certificate/src/gate.rs', lines 205:4-207:5
+    Source: 'certificate/src/gate.rs', lines 206:4-208:5
     Visibility: public -/
 def gate.Query.impl.status (self : gate.Query) : Result gate.Status := do
   ok self.status
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::answer]:
-    Source: 'certificate/src/gate.rs', lines 209:4-215:5
+    Source: 'certificate/src/gate.rs', lines 210:4-216:5
     Visibility: public -/
 def gate.Query.answer
   (self : gate.Query) (index : Std.Usize) : Result (Option machine.Row) := do
@@ -3727,7 +3727,7 @@ def machine.Reference.impl.nodes
   ok (alloc.vec.Vec.deref self.nodes)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::nodes]:
-    Source: 'certificate/src/gate.rs', lines 217:4-219:5
+    Source: 'certificate/src/gate.rs', lines 218:4-220:5
     Visibility: public -/
 def gate.Query.nodes
   (self : gate.Query) : Result (Slice rwlog_term.view.Node) := do
@@ -3741,10 +3741,82 @@ def machine.Reference.impl.guards
   ok (alloc.vec.Vec.deref self.guards)
 
 /-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::guards]:
-    Source: 'certificate/src/gate.rs', lines 221:4-223:5
+    Source: 'certificate/src/gate.rs', lines 222:4-224:5
     Visibility: public -/
 def gate.Query.guards (self : gate.Query) : Result (Slice Std.Usize) := do
   machine.Reference.impl.guards self.reference
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::published_len]:
+    Source: 'certificate/src/gate.rs', lines 226:4-228:5
+    Visibility: public -/
+def gate.Query.published_len (self : gate.Query) : Result Std.Usize := do
+  ok (alloc.vec.Vec.len self.published)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]: loop body 0:
+    Source: 'certificate/src/gate.rs', lines 241:8-244:9
+    Visibility: public -/
+@[rust_loop_body]
+def gate.Query.read_answer_loop.body
+  (i : Std.Usize) (guards : Slice Std.Usize)
+  (constraints : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  if cursor < i
+  then
+    let i1 ← Slice.index_usize guards cursor
+    let constraints1 ← alloc.vec.Vec.push constraints i1
+    let cursor1 ← cursor + 1#usize
+    ok (cont (constraints1, cursor1))
+  else ok (done constraints)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]: loop 0:
+    Source: 'certificate/src/gate.rs', lines 241:8-244:9
+    Visibility: public -/
+@[rust_loop]
+def gate.Query.read_answer_loop
+  (i : Std.Usize) (guards : Slice Std.Usize)
+  (constraints : alloc.vec.Vec Std.Usize) (cursor : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (constraints1, cursor1) => gate.Query.read_answer_loop.body i guards
+      constraints1 cursor1)
+    (constraints, cursor)
+
+/-- [rwlog_certificate::gate::{rwlog_certificate::gate::Query}::read_answer]:
+    Source: 'certificate/src/gate.rs', lines 231:4-254:5
+    Visibility: public -/
+def gate.Query.read_answer
+  (self : gate.Query) (index : Std.Usize) :
+  Result (Option answer.SpanReadout)
+  := do
+  let o ← gate.Query.answer self index
+  match o with
+  | none => ok none
+  | some row =>
+    let guards ← gate.Query.guards self
+    if row.first_guard > row.end_guard
+    then ok none
+    else
+      let i := Slice.len guards
+      if row.end_guard > i
+      then ok none
+      else
+        let constraints ←
+          gate.Query.read_answer_loop row.end_guard guards (alloc.vec.Vec.new
+            Std.Usize) row.first_guard
+        let columns ←
+          alloc.vec.Vec.push (alloc.vec.Vec.new (Std.Usize × Std.Usize))
+            (0#usize, row.left)
+        let columns1 ← alloc.vec.Vec.push columns (1#usize, row.right)
+        ok (some
+          {
+            width := row.width,
+            visible_width := row.visible_width,
+            columns := columns1,
+            constraints
+          })
 
 /-- [rwlog_certificate::generality::original_scope]:
     Source: 'certificate/src/generality.rs', lines 24:0-26:1 -/
@@ -4190,7 +4262,7 @@ def generality.check_generality
   else ok false
 
 /-- [rwlog_certificate::check_image]:
-    Source: 'certificate/src/lib.rs', lines 31:0-75:1 -/
+    Source: 'certificate/src/lib.rs', lines 32:0-76:1 -/
 def check_image
   (nodes : Slice rwlog_term.view.Node) (slots : Slice Std.Usize)
   (images : Slice Image) (index : Std.Usize) :
@@ -4273,7 +4345,7 @@ def check_image
                       else ok false
 
 /-- [rwlog_certificate::check_images]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 81:4-88:1
+    Source: 'certificate/src/lib.rs', lines 82:4-89:1
     Visibility: public -/
 @[rust_loop_body]
 def check_images_loop.body
@@ -4292,7 +4364,7 @@ def check_images_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_images]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 81:4-88:1
+    Source: 'certificate/src/lib.rs', lines 82:4-89:1
     Visibility: public -/
 @[rust_loop]
 def check_images_loop
@@ -4305,7 +4377,7 @@ def check_images_loop
     index
 
 /-- [rwlog_certificate::check_images]:
-    Source: 'certificate/src/lib.rs', lines 79:0-88:1
+    Source: 'certificate/src/lib.rs', lines 80:0-89:1
     Visibility: public -/
 @[reducible]
 def check_images
@@ -4316,7 +4388,7 @@ def check_images
   check_images_loop nodes slots images 0#usize
 
 /-- [rwlog_certificate::check_arena_suffix]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-111:1
+    Source: 'certificate/src/lib.rs', lines 1:0-112:1
     Visibility: public -/
 @[rust_loop_body]
 def check_arena_suffix_loop.body
@@ -4348,7 +4420,7 @@ def check_arena_suffix_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_arena_suffix]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 1:0-111:1
+    Source: 'certificate/src/lib.rs', lines 1:0-112:1
     Visibility: public -/
 @[rust_loop]
 def check_arena_suffix_loop
@@ -4361,7 +4433,7 @@ def check_arena_suffix_loop
     first
 
 /-- [rwlog_certificate::check_arena_suffix]:
-    Source: 'certificate/src/lib.rs', lines 92:0-111:1
+    Source: 'certificate/src/lib.rs', lines 93:0-112:1
     Visibility: public -/
 def check_arena_suffix
   (nodes : Slice rwlog_term.view.Node) (symbols : Std.Usize)
@@ -4374,7 +4446,7 @@ def check_arena_suffix
   else check_arena_suffix_loop nodes symbols first
 
 /-- [rwlog_certificate::source_term_record_matches]:
-    Source: 'certificate/src/lib.rs', lines 113:0-122:1 -/
+    Source: 'certificate/src/lib.rs', lines 114:0-123:1 -/
 def source_term_record_matches
   (node : rwlog_term.view.Node) (record : (Std.U8 × Std.Usize × Std.Usize)) :
   Result Bool
@@ -4401,7 +4473,7 @@ def source_term_record_matches
     else ok false
 
 /-- [rwlog_certificate::check_source_term_records]: loop body 0:
-    Source: 'certificate/src/lib.rs', lines 130:4-137:1
+    Source: 'certificate/src/lib.rs', lines 131:4-138:1
     Visibility: public -/
 @[rust_loop_body]
 def check_source_term_records_loop.body
@@ -4422,7 +4494,7 @@ def check_source_term_records_loop.body
   else ok (done true)
 
 /-- [rwlog_certificate::check_source_term_records]: loop 0:
-    Source: 'certificate/src/lib.rs', lines 130:4-137:1
+    Source: 'certificate/src/lib.rs', lines 131:4-138:1
     Visibility: public -/
 @[rust_loop]
 def check_source_term_records_loop
@@ -4435,7 +4507,7 @@ def check_source_term_records_loop
     index
 
 /-- [rwlog_certificate::check_source_term_records]:
-    Source: 'certificate/src/lib.rs', lines 125:0-137:1
+    Source: 'certificate/src/lib.rs', lines 126:0-138:1
     Visibility: public -/
 def check_source_term_records
   (nodes : Slice rwlog_term.view.Node)

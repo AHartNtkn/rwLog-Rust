@@ -44,7 +44,8 @@ fn main() {
     while remaining > 0 {
         let advance = query.advance(128);
         for row in advance.emitted.take(remaining) {
-            let [(0, left), (1, right)] = query.answers()[row].columns.as_slice() else {
+            let answer = query.answers().get(row).expect("published answer");
+            let [(0, left), (1, right)] = answer.columns.as_slice() else {
                 panic!("expected a pair of numerals");
             };
             println!("{} -> {}", numeral(&query, *left), numeral(&query, *right));
