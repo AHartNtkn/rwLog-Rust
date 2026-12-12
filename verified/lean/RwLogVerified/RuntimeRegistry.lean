@@ -327,6 +327,25 @@ private theorem ActivationAt.selected {Key Table Index Work Queue : Type}
     obtain ⟨_, same, written, directory, _⟩ := activated
     exact ⟨written.symm ▸ List.prefix_rfl, by rw [directory, found, same]⟩
 
+private theorem ActivationAt.tables_prefix {Key Table Index Work Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {key : Key} {tables installed : Vec Table} {ids updated : Index} {owed owedAfter : Usize}
+    {observe : Queue → List (queue.Ticketed Work)} {purpose : Work → Option Usize}
+    {pending queued : Queue} {ticket issued : U64} {selected : Option Usize}
+    (activated : ActivationAt view demandOf initialized key tables ids owed observe purpose pending ticket
+      (selected, installed, updated, owedAfter, queued, issued)) :
+    tables.val <+: installed.val := by
+  cases selected with
+  | some source => exact activated.selected.1
+  | none =>
+    cases found : view ids key with
+    | some source =>
+      simp only [ActivationAt, found] at activated
+      cases activated.2.1
+    | none =>
+      simp only [ActivationAt, found] at activated
+      rw [activated.2.1]
+
 private theorem slot_kept {Table : Type} {before after : List Table} (keeps : before <+: after)
     {slot : Nat} {entry : Table} (stored : before[slot]? = some entry) : after[slot]? = some entry := by
   obtain ⟨tail, rfl⟩ := keeps
@@ -349,10 +368,176 @@ def SubscriptionAgendaAt {Key Table Shape Index Work Queue : Type}
     | none => observe finalQueue = observe queued ∧ finalTicket = issued
     | some source => ∃ result, RegistrationAgendaAt observe project source queued issued result finalQueue finalTicket
 
+private theorem SubscriptionAgendaAt.keeps_shape {Key Table Shape Index Work Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {shape : Table → Shape} {key : Key} {tables : Vec Table} {ids : Index} {outstanding : Outstanding}
+    {observe : Queue → List (queue.Ticketed Work)} {purpose : Work → Option Usize}
+    {project : Work → Option (Nat × Task)} {pending : Queue} {ticket : U64}
+    {finalTables : Vec Table} {updated : Index} {finalDebt : Outstanding} {finalQueue : Queue} {finalTicket : U64}
+    (receipt : SubscriptionAgendaAt view demandOf initialized shape key tables ids outstanding observe purpose
+      project pending ticket finalTables updated finalDebt finalQueue finalTicket) :
+    tables.val.map shape <+: finalTables.val.map shape := by
+  obtain ⟨_, _, _, _, _, activated, matched, _⟩ := receipt
+  rw [matched]
+  exact activated.tables_prefix.map shape
+
+/-- A physical table's reader array. Unallocated slots have no readers. -/
+def readerList {Table : Type} (readersOf : Table → Vec (Reader Consumer))
+    (tables : List Table) (source : Nat) : List (Reader Consumer) :=
+  (tables[source]?.map fun table => (readersOf table).val).getD []
+
+def initialReader (receipt : registry.Registration) : Reader Consumer :=
+  ⟨receipt.consumer, 0#usize, decide (0 < receipt.retained.val)⟩
+
+/-- An ordinary subscription makes exactly one reader slot present on
+success. A refusal can keep the table activation, with no new readers. -/
+def ReadersDelta {Table : Type} (readersOf : Table → Vec (Reader Consumer)) (before after : List Table)
+    (outcome : core.result.Result registry.Registration delivery.DeliveryError) : Prop :=
+  match outcome with
+  | .Err _ => ∀ source, readerList readersOf after source = readerList readersOf before source
+  | .Ok receipt =>
+    receipt.reader.val = (readerList readersOf before receipt.source.val).length ∧
+    ∀ source, readerList readersOf after source = readerList readersOf before source ++
+      if source = receipt.source.val then [initialReader receipt] else []
+
+/-- Each previously present reader cell is preserved verbatim. -/
+theorem ReadersDelta.kept {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome) {source cursor : Nat} {reader : Reader Consumer}
+    (old : (readerList readersOf before source)[cursor]? = some reader) :
+    (readerList readersOf after source)[cursor]? = some reader := by
+  cases outcome with
+  | Err error => rw [change source, old]
+  | Ok receipt =>
+    rw [change.2 source, List.getElem?_append_left (List.getElem?_eq_some_iff.mp old).1, old]
+
+/-- A formerly absent physical reader address can only be the exact
+registration returned by a successful native subscription. -/
+private theorem ReadersDelta.born {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome) {source cursor : Nat} {reader : Reader Consumer}
+    (absent : (readerList readersOf before source)[cursor]? = none)
+    (present : (readerList readersOf after source)[cursor]? = some reader) :
+    ∃ receipt, outcome = .Ok receipt ∧ source = receipt.source.val ∧ cursor = receipt.reader.val ∧
+      reader = initialReader receipt := by
+  cases outcome with
+  | Err error => simp [change source, absent] at present
+  | Ok receipt =>
+    rw [change.2 source] at present
+    by_cases selected : source = receipt.source.val
+    · subst source
+      rw [ite_eq_left rfl, append_at, absent] at present
+      rcases present with impossible | ⟨cursorAt, exactReader⟩
+      · cases impossible
+      · exact ⟨receipt, rfl, rfl, cursorAt.trans change.1.symm, exactReader⟩
+    · simp [selected, absent] at present
+
+def forwardSlot {Table : Type} (readersOf : Table → Vec (Reader Consumer))
+    (tables : List Table) (source cursor : Nat) : Option Usize :=
+  (readerList readersOf tables source)[cursor]?.bind fun reader =>
+    match reader.route with | .Forward target => some target | _ => none
+
+/-- Any subscription whose new reader has a different route preserves the
+whole physical Forward target projection. -/
+theorem ReadersDelta.forward_slots {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome)
+    (other : ∀ receipt, outcome = .Ok receipt → ∀ target, receipt.consumer ≠ .Forward target)
+    (source cursor : Nat) :
+    forwardSlot readersOf after source cursor = forwardSlot readersOf before source cursor := by
+  unfold forwardSlot
+  cases old : (readerList readersOf before source)[cursor]? with
+  | some prior => rw [change.kept old]
+  | none =>
+    cases added : (readerList readersOf after source)[cursor]? with
+    | none => rfl
+    | some fresh =>
+      obtain ⟨receipt, observed, _, _, rfl⟩ := change.born old added
+      dsimp only [Option.bind, initialReader]
+      cases route : receipt.consumer with
+      | Forward target => exact (other receipt observed target route).elim
+      | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ => rfl
+
+/-- A new Forward target determines the exact successful receipt,
+including the original physical source and reader addresses. -/
+theorem ReadersDelta.forward_born {Table : Type} {readersOf : Table → Vec (Reader Consumer)}
+    {before after : List Table} {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (change : ReadersDelta readersOf before after outcome) {source cursor : Nat} {target : Usize}
+    (absent : forwardSlot readersOf before source cursor = none)
+    (present : forwardSlot readersOf after source cursor = some target) :
+    ∃ receipt, outcome = .Ok receipt ∧ source = receipt.source.val ∧ cursor = receipt.reader.val ∧
+      receipt.consumer = .Forward target := by
+  unfold forwardSlot at absent present
+  cases old : (readerList readersOf before source)[cursor]? with
+  | some prior =>
+    rw [change.kept old] at present
+    rw [old] at absent
+    rw [absent] at present
+    cases present
+  | none =>
+    cases current : (readerList readersOf after source)[cursor]? with
+    | none => simp [current] at present
+    | some reader =>
+      have selected : (match reader.route with | .Forward owner => some owner | _ => none) =
+          some target := by simpa only [current, Option.bind_some] using present
+      obtain ⟨receipt, result, sourceAt, cursorAt, rfl⟩ := change.born old current
+      refine ⟨receipt, result, sourceAt, cursorAt, ?_⟩
+      dsimp only [initialReader] at selected
+      cases route : receipt.consumer with
+      | Forward actual =>
+        simp only [route, Option.some.injEq] at selected
+        exact congrArg Consumer.Forward selected
+      | Transport _ _ _ | Hide _ _ | JoinLeft _ | JoinRight _ | Probe _ =>
+        simp [route] at selected
+
+private theorem readerList_set {Table : Type} (readersOf : Table → Vec (Reader Consumer))
+    {tables : List Table} {source : Nat} {before : Table} (stored : tables[source]? = some before)
+    (after : Table) (slot : Nat) :
+    readerList readersOf (tables.set source after) slot =
+      if slot = source then (readersOf after).val else readerList readersOf tables slot := by
+  unfold readerList
+  by_cases same : slot = source
+  · subst slot
+    simp [List.getElem?_set_self (List.getElem?_eq_some_iff.mp stored).1]
+  · simp [same, List.getElem?_set_ne (Ne.symm same)]
+
+/-- Demand allocation can append a pristine table, so it leaves every
+physical reader array projection unchanged. -/
+private theorem ActivationAt.readerLists {Key Table Index Work Queue : Type}
+    {view : Index → Key → Option Usize} {demandOf : Table → Key} {initialized : Table → Prop}
+    {key : Key} {tables installed : Vec Table} {ids updated : Index} {owed owedAfter : Usize}
+    {observe : Queue → List (queue.Ticketed Work)} {purpose : Work → Option Usize}
+    {pending queued : Queue} {ticket issued : U64} {selected : Option Usize}
+    (activated : ActivationAt view demandOf initialized key tables ids owed observe purpose pending ticket
+      (selected, installed, updated, owedAfter, queued, issued))
+    (readersOf : Table → Vec (Reader Consumer)) (pristine : ∀ table, initialized table → (readersOf table).val = [])
+    (slot : Nat) : readerList readersOf installed.val slot = readerList readersOf tables.val slot := by
+  cases found : view ids key with
+  | some table =>
+    simp only [ActivationAt, found] at activated
+    rw [activated.2.2.1]
+  | none =>
+    cases selected with
+    | none =>
+      simp only [ActivationAt, found] at activated
+      rw [activated.2.1]
+    | some source =>
+      simp only [ActivationAt, found] at activated
+      obtain ⟨_, _, _, ⟨fresh, _, freshInit, appended⟩, _⟩ := activated
+      unfold readerList
+      rw [appended, List.getElem?_append]
+      split
+      · rfl
+      · rename_i past
+        rw [List.getElem?_eq_none_iff.mpr (by omega : tables.val.length ≤ slot)]
+        cases slot - tables.val.length with
+        | zero => simp [pristine fresh freshInit]
+        | succ n => simp
+
 /-- The native subscription selects the table in the live keyed index.
 It keeps all old producer observations and carries both the activation
 and delivery receipts through the write to the selected reader array. -/
-theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
+private theorem subscribe_full_spec {Key Table Row Index Work Queue Shape : Type}
     (copy : core.marker.Copy Key) (entries : registry.TableEntry Table Key) (ports : registry.TableReaders Table)
     (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
     (readersOf : Table → Vec (Reader Consumer)) (initialized : Table → Prop)
@@ -372,7 +557,7 @@ theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
     (known : At (view ids) (tables.val.map demandOf)) :
     registry.subscribe copy entries ports directory build deliveryWork fifo key consumer tables ids outstanding
       pending ticket ⦃ (outcome, finalTables, finalIds, finalDebt, finalQueue, finalTicket) =>
-      (At (view finalIds) (finalTables.val.map demandOf) ∧
+      ((At (view finalIds) (finalTables.val.map demandOf) ∧
       (match outcome with
       | .Err _ => True
       | .Ok receipt =>
@@ -387,15 +572,18 @@ theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
           receipt.reader = catchup.reader ∧
           finalDebt = { outstanding with activations := finalDebt.activations, deliveries := finalDebt.deliveries })) ∧
       SubscriptionAgendaAt view demandOf initialized shape key tables ids outstanding observe purpose project pending ticket
-        finalTables finalIds finalDebt finalQueue finalTicket ⦄ := by
+        finalTables finalIds finalDebt finalQueue finalTicket) ∧
+      ((∀ table, initialized table → (readersOf table).val = []) →
+        ReadersDelta readersOf tables.val finalTables.val outcome) ⦄ := by
   unfold registry.subscribe
   step with demand_active_spec copy entries demandOf initialized entry directory view maps build purpose activates
     fifo observe fifoLaw key tables ids outstanding.activations pending ticket known as
     ⟨selected, resolved, updated, activatedDebt, queued, issued, activation⟩
   cases selected with
   | none =>
-    exact (WP.spec_ok _).mpr ⟨activation.1, trivial, none, resolved, activatedDebt, queued, issued,
-      activation, rfl, rfl, rfl, rfl⟩
+    exact (WP.spec_ok _).mpr ⟨activation.1, trivial,
+      ⟨none, resolved, activatedDebt, queued, issued, activation, rfl, rfl, rfl, rfl⟩,
+      fun pristine slot => activation.readerLists readersOf pristine slot⟩
   | some source =>
     obtain ⟨priorTables, keyed⟩ := activation.selected
     have keyAt := (activation.1 key source).mp keyed
@@ -433,13 +621,22 @@ theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
     | Err error =>
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, WP.spec_ok]
-      exact ⟨registry, some source, resolved, activatedDebt, queued, issued, activation,
-        physical, rfl, .Err error, agenda⟩
+      refine ⟨registry, ⟨some source, resolved, activatedDebt, queued, issued, activation,
+        physical, rfl, .Err error, agenda⟩, ?_⟩
+      intro pristine slot
+      have unchanged : installed.val = (readersOf table).val := registration.1
+      rw [setAt, readerList_set readersOf saved, newReaders, unchanged]
+      split
+      · rename_i same
+        subst slot
+        simpa only [readerList, saved, Option.map_some, Option.getD_some] using
+          activation.readerLists readersOf pristine source.val
+      · exact activation.readerLists readersOf pristine slot
     | Ok catchup =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WP.spec_ok]
       refine ⟨registry,
         ⟨?_, resolved, table, write installed, catchup, queued, issued, activation, saved, setAt, ?_, rfl, rfl⟩,
-        some source, resolved, activatedDebt, queued, issued, activation, physical, rfl, .Ok catchup, agenda⟩
+        ⟨some source, resolved, activatedDebt, queued, issued, activation, physical, rfl, .Ok catchup, agenda⟩, ?_⟩
       · obtain ⟨position, _, armed, appended⟩ := registration.1
         have cursor : (readersOf (write installed)).val[catchup.reader.val]? =
             some ⟨consumer, 0#usize, decide (0 < retained.val)⟩ := by
@@ -457,6 +654,94 @@ theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
             ⟨_, by rw [newReaders, appended]⟩⟩
         · exact ⟨old, by rw [setAt, List.getElem?_set_ne (Ne.symm same), resolution], rfl, rfl, rfl, List.prefix_rfl⟩
       · simpa only [newReaders] using registration
+      · intro pristine
+        obtain ⟨position, _, armed, appended⟩ := registration.1
+        have prior : (readersOf table).val = readerList readersOf tables.val source.val := by
+          simpa only [readerList, saved, Option.map_some, Option.getD_some] using
+            activation.readerLists readersOf pristine source.val
+        refine ⟨position.trans (congrArg List.length prior), ?_⟩
+        intro slot
+        rw [setAt, readerList_set readersOf saved, newReaders, appended, armed]
+        by_cases same : slot = source.val
+        · subst slot
+          rw [ite_eq_left rfl, ite_eq_left rfl, prior]
+          rfl
+        · rw [ite_eq_right same, ite_eq_right same, List.append_nil]
+          exact activation.readerLists readersOf pristine slot
+
+/-- Select the keyed producer, preserving its native registration and
+agenda receipts. This projection does not require pristine reader arrays. -/
+theorem subscribe_with_agenda_spec {Key Table Row Index Work Queue Shape : Type}
+    (copy : core.marker.Copy Key) (entries : registry.TableEntry Table Key) (ports : registry.TableReaders Table)
+    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → Vec (Reader Consumer)) (initialized : Table → Prop)
+    (entry : EntryLaws entries demandOf initialized)
+    (port : ReaderPortAt ports demandOf rowsOf closedOf readersOf)
+    (shape : Table → Shape)
+    (shapeRead : ∀ table, ports.readers_mut table ⦃ (_, write) =>
+      ∀ incoming, shape (write incoming) = shape table ⦄)
+    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
+    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (deliveryWork : delivery.DeliveryWork Work) (project : Work → Option (Nat × Task))
+    (dispatch : WakeWorkAt deliveryWork project) (fifo : queue.Fifo Queue (queue.Ticketed Work))
+    (observe : Queue → List (queue.Ticketed Work)) (fifoLaw : RuntimeQueue.FifoAt fifo observe)
+    (key : Key) (consumer : Consumer) (tables : Vec Table) (ids : Index)
+    (outstanding : Outstanding) (pending : Queue) (ticket : U64)
+    (known : At (view ids) (tables.val.map demandOf)) :
+    registry.subscribe copy entries ports directory build deliveryWork fifo key consumer tables ids outstanding
+      pending ticket ⦃ (outcome, finalTables, finalIds, finalDebt, finalQueue, finalTicket) =>
+      (At (view finalIds) (finalTables.val.map demandOf) ∧
+      (match outcome with
+      | .Err _ => True
+      | .Ok receipt =>
+        SubscribedAt demandOf rowsOf closedOf readersOf tables.val finalTables.val key consumer receipt ∧
+        ∃ resolved before after catchup queued issued,
+          ActivationAt view demandOf initialized key tables ids outstanding.activations observe purpose pending ticket
+            (some receipt.source, resolved, finalIds, finalDebt.activations, queued, issued) ∧
+          resolved.val[receipt.source.val]? = some before ∧
+          finalTables.val = resolved.val.set receipt.source.val after ∧
+          RegistrationServiceAt (readersOf before) receipt.retained receipt.source consumer outstanding.deliveries
+            observe project queued issued (.Ok catchup, readersOf after, finalDebt.deliveries, finalQueue, finalTicket) ∧
+          receipt.reader = catchup.reader ∧
+          finalDebt = { outstanding with activations := finalDebt.activations, deliveries := finalDebt.deliveries })) ∧
+      SubscriptionAgendaAt view demandOf initialized shape key tables ids outstanding observe purpose project pending ticket
+        finalTables finalIds finalDebt finalQueue finalTicket ⦄ :=
+  WP.spec_mono
+    (subscribe_full_spec copy entries ports demandOf rowsOf closedOf readersOf initialized entry port
+      shape shapeRead directory view maps build purpose activates deliveryWork project dispatch fifo observe fifoLaw
+      key consumer tables ids outstanding pending ticket known)
+    (fun _ receipt => receipt.1)
+
+/-- A native subscription's reader footprint and append-only raw demands.
+The table allocator's only reader-specific assumption is empty initial arrays. -/
+theorem subscribe_readers_spec {Key Table Row Index Work Queue : Type}
+    (copy : core.marker.Copy Key) (entries : registry.TableEntry Table Key) (ports : registry.TableReaders Table)
+    (demandOf : Table → Key) (rowsOf : Table → List Row) (closedOf : Table → Bool)
+    (readersOf : Table → Vec (Reader Consumer)) (initialized : Table → Prop)
+    (entry : EntryLaws entries demandOf initialized)
+    (port : ReaderPortAt ports demandOf rowsOf closedOf readersOf)
+    (pristine : ∀ table, initialized table → (readersOf table).val = [])
+    (directory : registry.DemandMap Index Key) (view : Index → Key → Option Usize)
+    (maps : MapLaws directory view) (build : registry.ActivateWork Work) (purpose : Work → Option Usize)
+    (activates : ∀ table, build.activate table ⦃ work => purpose work = some table ⦄)
+    (deliveryWork : delivery.DeliveryWork Work) (project : Work → Option (Nat × Task))
+    (dispatch : WakeWorkAt deliveryWork project) (fifo : queue.Fifo Queue (queue.Ticketed Work))
+    (observe : Queue → List (queue.Ticketed Work)) (fifoLaw : RuntimeQueue.FifoAt fifo observe)
+    (key : Key) (consumer : Consumer) (tables : Vec Table) (ids : Index)
+    (outstanding : Outstanding) (pending : Queue) (ticket : U64)
+    (known : At (view ids) (tables.val.map demandOf)) :
+    registry.subscribe copy entries ports directory build deliveryWork fifo key consumer tables ids outstanding
+      pending ticket ⦃ (outcome, finalTables, _, _, _, _) =>
+      ReadersDelta readersOf tables.val finalTables.val outcome ∧
+      tables.val.map demandOf <+: finalTables.val.map demandOf ⦄ :=
+  WP.spec_mono
+    (subscribe_full_spec copy entries ports demandOf rowsOf closedOf readersOf initialized entry port
+      demandOf (fun table =>
+        WP.spec_mono (port.readers table) (fun _ receipt incoming => (receipt.2 incoming).1))
+      directory view maps build purpose activates deliveryWork project dispatch fifo observe fifoLaw
+      key consumer tables ids outstanding pending ticket known)
+    (fun _ receipt => ⟨receipt.2 pristine, receipt.1.2.keeps_shape⟩)
 
 /-- The native subscription selects the table in the live keyed index.
 It keeps all old producer observations and carries both the activation

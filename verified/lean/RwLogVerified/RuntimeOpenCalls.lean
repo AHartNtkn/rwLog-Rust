@@ -88,8 +88,7 @@ structure ResumeAt (plan : DecodedPlan) (M : Interp) (original instruction : Usi
   probes : GraphOpenCalls.ProbesAt term M source graphs builder
   keeps : GraphOpenCalls.tape source builder <+: nodes
   reads : GraphLowering.DecodesTape plan term nodes
-  originalAt : ∀ σ, (∃ depth, plan.DerivesWithin M depth original.val σ) ↔
-    (graphs original.val).holds M env σ
+  originalAt : ∀ σ, (graphs original.val).holds M env σ → ∃ depth, plan.DerivesWithin M depth original.val σ
   fromDemand : gate.original = original
   fromSplit : gate.retained = probe.without_calls
   selected : RuntimeCompletion.ProbeSelection gate (some instruction)
@@ -111,7 +110,26 @@ theorem ResumeAt.backing {plan : DecodedPlan} {M : Interp} {original instruction
     obtain ⟨retained, _, _⟩ := resume.probes _ _ resume.named
     have without := ((retained.extend resume.keeps).exact_at plan resume.reads depth σ).mp
       (same ▸ allowed.2)
-    exact (resume.originalAt σ).mpr ((resume.graphs original.val).holds_mono M bot_le σ without)
+    exact resume.originalAt σ ((resume.graphs original.val).holds_mono M bot_le σ without)
+
+/-- Appending instructions preserves the decoding of the stored
+call-free split and the original demand it backs. -/
+def ResumeAt.extend {before after : DecodedPlan} {M : Interp} {original instruction : Usize}
+    (resume : ResumeAt before M original instruction) (kept : before.nodes.toList <+: after.nodes.toList) :
+    ResumeAt after M original instruction :=
+  { resume with
+    reads := by
+      intro pc code stored
+      have decoded : before.nodes.toList[pc]? = some (GraphLowering.decodeInstruction resume.term code) := by
+        simpa using resume.reads pc code stored
+      obtain ⟨tail, longer⟩ := kept
+      have found : after.nodes.toList[pc]? = some (GraphLowering.decodeInstruction resume.term code) := by
+        rw [← longer, List.getElem?_append_left (List.getElem?_eq_some_iff.mp decoded).1, decoded]
+      simpa using found
+    originalAt := by
+      intro σ held
+      obtain ⟨depth, derived⟩ := resume.originalAt σ held
+      exact ⟨depth, DecodedPlan.DerivesWithin.extend _ derived kept⟩ }
 
 open RuntimeRootCompletion
 open RuntimeRelay (OnSuccess)

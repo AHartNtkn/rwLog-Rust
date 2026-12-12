@@ -54,6 +54,7 @@ import RwLogVerified.RuntimeResumeActivation
 import RwLogVerified.RuntimeSubscription
 import RwLogVerified.RuntimeRootDrain
 import RwLogVerified.RuntimeRowArena
+import RwLogVerified.RuntimeForwardRegistry
 import RwLogVerified.RuntimeSnapshot
 import RwLogVerified.RuntimeStart
 import RwLogVerified.RuntimeWake

@@ -1062,6 +1062,18 @@ import RwLogVerified
 /-- info: 'RwLogVerified.GraphCompletionLayers.RetainedLayerAt.backing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.GraphCompletionLayers.RetainedLayerAt.backing
 
+/-- info: 'RwLogVerified.RuntimeSubscription.Readout.subscribe_readers' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSubscription.Readout.subscribe_readers
+
+/-- info: 'RwLogVerified.RuntimeSubscription.Readout.probe_forward_slots' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSubscription.Readout.probe_forward_slots
+
+/-- info: 'RwLogVerified.RuntimeForwardRegistry.ActivationWrites.dispatch' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeForwardRegistry.ActivationWrites.dispatch
+
+/-- info: 'RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeForwardRegistry.PumpWrites.preserve
+
 /-- info: 'RwLogVerified.RuntimeSnapshot.PublicationSources.supported' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeSnapshot.PublicationSources.supported
 

@@ -299,6 +299,86 @@ private theorem Readout.registry_call (readout : Readout service pending first a
   rintro ⟨result, _, _, _, _, _⟩ ⟨⟨valid, selected⟩, agenda⟩
   exact ⟨⟨valid, by cases result with | Err _ => trivial | Ok receipt => exact selected.1⟩, agenda⟩
 
+private theorem Readout.registry_readers (readout : Readout service pending first allocated rows storage Demand)
+    (before : S) (demand : Demand) (consumer : delivery.Consumer)
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (pristine : ∀ table, readout.initialized table → (readout.readersOf table).val = []) :
+    registry.subscribe readout.copy readout.entry readout.ports readout.directory
+      (activationWork Job Row Reduce Key) (deliveryWork Job Row Reduce Key) storage.fifo demand consumer
+      (readout.tables before) (readout.ids before) (storage.debt before) (storage.storage before) (allocated before)
+    ⦃ (result, finalTables, _, _, _, _) =>
+      RuntimeRegistry.ReadersDelta readout.readersOf (readout.tables before).val finalTables.val result ∧
+      ((readout.tables before).val.map readout.demandOf) <+: finalTables.val.map readout.demandOf ⦄ := by
+  have activates : ∀ table, (activationWork Job Row Reduce Key).activate table ⦃ work =>
+      activationTarget work = some table ⦄ := fun _ => (WP.spec_ok _).mpr rfl
+  have dispatch : WakeWorkAt (deliveryWork Job Row Reduce Key) readerWork :=
+    ⟨fun _ _ => (WP.spec_ok _).mpr rfl, fun _ _ _ => (WP.spec_ok _).mpr rfl⟩
+  exact RuntimeRegistry.subscribe_readers_spec readout.copy readout.entry readout.ports
+    readout.demandOf readout.rowsOf readout.closedOf readout.readersOf readout.initialized readout.entryLaw
+    readout.portsLaw pristine readout.directory readout.mapping readout.maps
+    (activationWork Job Row Reduce Key) activationTarget activates (deliveryWork Job Row Reduce Key) readerWork
+    dispatch storage.fifo storage.entries storage.fifoLaw demand consumer (readout.tables before) (readout.ids before)
+    (storage.debt before) (storage.storage before) (allocated before) known
+
+/-- The live registry callback adds exactly its one successful receipt.
+On an ordinary subscription error every reader is unchanged. Both outcomes
+preserve every prior slot's raw demand. -/
+theorem Readout.subscribe_readers (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {consumer : delivery.Consumer}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (pristine : ∀ table, readout.initialized table → (readout.readersOf table).val = [])
+    (called : readout.SubscribeAt before after demand consumer outcome) :
+    RuntimeRegistry.ReadersDelta readout.readersOf (readout.tables before).val (readout.tables after).val outcome ∧
+    ((readout.tables before).val.map readout.demandOf) <+:
+      ((readout.tables after).val.map readout.demandOf) := by
+  have receipt := readout.registry_readers before demand consumer known pristine
+  unfold Readout.SubscribeAt at called
+  rw [called, WP.spec_ok] at receipt
+  exact receipt
+
+/-- The probe registers its reader before attempting a close notice.
+Even when the notice fails, any new reader has the Probe route and every
+Forward slot retains exactly its prior target. Old raw demands persist
+on both outcomes. -/
+theorem Readout.probe_forward_slots (readout : Readout service pending first allocated rows storage Demand)
+    {before after : S} {demand : Demand} {target : Usize}
+    {outcome : core.result.Result registry.Registration delivery.DeliveryError}
+    (known : At (readout.mapping (readout.ids before)) ((readout.tables before).val.map readout.demandOf))
+    (pristine : ∀ table, readout.initialized table → (readout.readersOf table).val = [])
+    (called : readout.ProbeAt before after demand target outcome) :
+    (∀ source cursor,
+      RuntimeRegistry.forwardSlot readout.readersOf (readout.tables after).val source cursor =
+        RuntimeRegistry.forwardSlot readout.readersOf (readout.tables before).val source cursor) ∧
+    ((readout.tables before).val.map readout.demandOf) <+:
+      ((readout.tables after).val.map readout.demandOf) := by
+  let forwards := fun (tables : Vec readout.Table) (_ : readout.Index) (_ : Outstanding)
+      (_ : storage.Queue) (_ : U64) =>
+    (∀ source cursor, RuntimeRegistry.forwardSlot readout.readersOf tables.val source cursor =
+      RuntimeRegistry.forwardSlot readout.readersOf (readout.tables before).val source cursor) ∧
+    ((readout.tables before).val.map readout.demandOf) <+: tables.val.map readout.demandOf
+  have registered := readout.registry_call before demand (.Probe target) known
+  have readers := readout.registry_readers before demand (.Probe target) known pristine
+  have probes := RuntimeProducer.subscribe_probe_with_agenda_spec readout.copy readout.entry readout.ports
+    readout.directory storage.fifo readout.demandOf readout.rowsOf readout.closedOf readout.readersOf storage.entries
+    storage.fifoLaw readout.mapping demand target (readout.tables before) (readout.ids before)
+    (storage.debt before) (storage.storage before) (storage.probe before) (allocated before)
+    readout.portsLaw.closed forwards (WP.spec_mono (WP.spec_and registered readers) (by
+      rintro ⟨result, tables, directory, debt, queued, ticket⟩ ⟨⟨⟨registry, observed⟩, _⟩, delta, demands⟩
+      refine ⟨⟨registry, ?_⟩, delta.forward_slots ?_, demands⟩
+      · cases result <;> exact observed
+      · intro receipt issued other
+        subst result
+        have attached : SubscribedAt readout.demandOf readout.rowsOf readout.closedOf readout.readersOf
+            (readout.tables before).val tables.val demand (.Probe target) receipt := observed
+        rw [attached.route]
+        intro impossible
+        cases impossible))
+  unfold Readout.ProbeAt at called
+  rw [called, WP.spec_ok] at probes
+  obtain ⟨_, _, frame, _⟩ := probes.2
+  exact frame
+
 /-- Native active subscriptions preserve the agenda and row-work
 invariant on both success and refusal, without queuing publications. -/
 theorem Readout.subscribe_with_publications (readout : Readout service pending first allocated rows storage Demand)

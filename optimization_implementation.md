@@ -397,8 +397,14 @@ Activation reads the selected unit from the extracted preparation call
 and constructs its ground restriction. A resumed instruction either
 reuses the original address or comes from the local probe's compiled
 call-free split. In the latter case, monotonicity in the call environment
-transports its derivation to the original demand. Forwarding uses the
-installed choice reader and the actual retained row it selects. Copying
+transports its derivation to the original demand. The report proof
+carries Forward reader origins through each credit. Native choice
+subscriptions establish the origins from the actual preparation and
+registration results, including a registration that survives failure
+of a later callback. An ordinary subscription appends exactly the
+reader in its successful receipt. A probe preserves all Forward slots,
+even if its close notice fails. Forwarding uses the resulting reader
+origin and the retained row it selects. Copying
 uses the installed retained layer and the root's key, with the compiled
 layer proof supplying source support. The solve and reduction proofs
 interpret the actual returned row from the captured job input.
@@ -406,7 +412,8 @@ Derivations retain their addresses as completion appends to the tape.
 The report proof derives the stability of each registry slot's demand
 from the offer, dispatch, retirement, closure, and failure-latch frames.
 
-The theorem still requires the physical host projections and provenance
-for installed readers, retained watches, resume tickets, and queued
-solver inputs. It also takes the captured reduction invariants and
-source coverage at root seal as premises.
+The report theorem still requires physical host projections, including
+reader frames outside native registration and origins for any readers
+already present on entry. It also takes retained watches, resume tickets,
+queued solver inputs, captured reduction invariants, and source coverage
+at root seal as premises.
