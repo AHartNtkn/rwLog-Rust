@@ -13,11 +13,12 @@ inductive Observation (before : query.Query) (work : Usize) (out : gate.Advance)
   | delegated {next : gate.Query} (waiting : before.exact = none)
       (executed : before.protected.advance work false = .ok (out, next))
       (kept : after = ⟨next, before.family, none⟩)
-  | published {claim : family.FamilyClaim} {exact : query.PublishedFamily}
+  | published {claim : family.FamilyClaim} {exact : query.PublishedFamily} {size : Usize}
       (waiting : before.exact = none) (available : before.family = some claim)
       (root : exact.root.val + 1 = claim.entries.val.length)
       (index : exact.index = before.protected.published.len)
-      (endAt : exact.end.val = exact.index.val + 1)
+      (emits : family.publication_size claim exact.root = .ok size)
+      (endAt : exact.end.val = exact.index.val + size.val)
       (kept : after = {before with exact := some exact})
       (report : out = ⟨.Complete, 1#usize, exact.index, exact.end, 1#usize⟩)
   | settled {exact : query.PublishedFamily}
@@ -70,15 +71,16 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
             exact delegated had executed (by intro _ _; simp [offered])
           | some root =>
             simp only [start] at executed
-            cases endAt : Usize.checked_add before.protected.published.len 1#usize with
+            obtain ⟨size, emits, returned⟩ := returnedBind executed
+            cases endAt : Usize.checked_add before.protected.published.len size with
             | none =>
-              simp only [endAt] at executed
-              exact delegated had executed (by intro _ _; simp [offered])
+              simp only [endAt] at returned
+              exact delegated had returned (by intro _ _; simp [offered])
             | some stop =>
-              simp only [endAt] at executed
-              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective executed)
+              simp only [endAt] at returned
+              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
               have fromLast := Usize.checked_sub_bv_spec claim.entries.len 1#usize
-              have next := Usize.checked_add_bv_spec before.protected.published.len 1#usize
+              have next := Usize.checked_add_bv_spec before.protected.published.len size
               rw [start] at fromLast
               rw [endAt] at next
               have last : root.val + 1 = claim.entries.val.length := by
@@ -87,7 +89,7 @@ theorem observation {before after : query.Query} {work : Usize} {out : gate.Adva
                 have exactRoot : root.val = claim.entries.len.val - 1 := fromLast.2.1
                 omega
               exact .published (exact := ⟨root, before.protected.published.len, stop⟩)
-                had offered last rfl next.2.1 (by simp [offered]) rfl
+                had offered last rfl emits next.2.1 (by simp [offered]) rfl
     · simp only [active, ite_false] at executed
       exact delegated had executed (by intro _ _; rfl)
 
@@ -143,7 +145,8 @@ theorem Run.protected_service {started after : query.Query} {credits : Nat}
       calls + familyCharge after = credits + familyCharge started) ∧
     (∀ exact, after.exact = some exact → started.exact = none →
       ∃ claim, after.family = some claim ∧ exact.root.val + 1 = claim.entries.val.length ∧
-        exact.index = after.protected.published.len ∧ exact.end.val = exact.index.val + 1) := by
+        exact.index = after.protected.published.len ∧
+        ∃ size, family.publication_size claim exact.root = .ok size ∧ exact.end.val = exact.index.val + size.val) := by
   induction trace with
   | start =>
     refine ⟨rfl, ⟨0, .stop _, rfl⟩, ?_⟩
@@ -158,14 +161,14 @@ theorem Run.protected_service {started after : query.Query} {credits : Nat}
       refine ⟨familyAt, ⟨_, append_call trace ran, ?_⟩, by simp⟩
       simp [familyCharge, waiting] at charged ⊢
       omega
-    | published waiting available root index endAt kept report =>
+    | published waiting available root index emits endAt kept report =>
       rw [kept, report]
       refine ⟨familyAt, ⟨calls, trace, ?_⟩, ?_⟩
       · simp [familyCharge, waiting] at charged ⊢
         omega
       · intro selected read _
         cases Option.some.inj read
-        exact ⟨_, available, root, index, endAt⟩
+        exact ⟨_, available, root, index, _, emits, endAt⟩
     | settled _ kept report =>
       rw [kept, report]
       exact ⟨familyAt, ⟨calls, trace, by simpa using charged⟩, exactAt⟩
@@ -179,9 +182,9 @@ theorem protected_status {state : query.Query}
   simp [query.Query.status, nothing, core.option.Option.is_some, gate.Query.impl.status]
 
 theorem read_accepted {state : query.Query} {exact : query.PublishedFamily}
-    (available : state.exact = some exact) :
+    (available : state.exact = some exact) (emitted : exact.index < exact.end) :
     state.read_answer exact.index = .ok (some (.Family exact.root)) := by
-  simp [query.Query.read_answer, available]
+  simp [query.Query.read_answer, available, emitted]
 
 theorem read_family_node {state : query.Query} {exact : query.PublishedFamily}
     {claim : family.FamilyClaim} {id : family.FamilyId} {entry : family.ClaimEntry}
@@ -242,9 +245,9 @@ theorem publish_startup {started : query.Query} {claim : family.FamilyClaim} {fi
     (last : final + 1 = claim.entries.val.length) :
     ∃ after exact, Run started 1 after ∧ after.exact = some exact ∧ exact.root.val = final := by
   have noRows : started.protected.published.len = 0#usize := UScalar.eq_of_val_eq (by simp [empty])
-  have indexEnd : Usize.checked_add 0#usize 1#usize = some 1#usize := by
-    have step := Usize.checked_add_bv_spec 0#usize 1#usize
-    cases result : Usize.checked_add 0#usize 1#usize with
+  have indexEnd (size : Usize) : Usize.checked_add 0#usize size = some size := by
+    have step := Usize.checked_add_bv_spec 0#usize size
+    cases result : Usize.checked_add 0#usize size with
     | none => rw [result] at step; scalar_tac
     | some endIndex =>
       rw [result] at step
@@ -261,12 +264,13 @@ theorem publish_startup {started : query.Query} {claim : family.FamilyClaim} {fi
   | some root =>
     rw [cursor] at cut
     have rootAt : root.val = claim.entries.len.val - 1 := cut.2.1
-    let exactFamily : query.PublishedFamily := ⟨root, 0#usize, 1#usize⟩
+    obtain ⟨size, emits, _⟩ := FamilyCertificate.publication_size (fun _ => "") claim root
+    let exactFamily : query.PublishedFamily := ⟨root, 0#usize, size⟩
     let after : query.Query := {started with exact := some exactFamily}
-    let report : gate.Advance := ⟨.Complete, 1#usize, 0#usize, 1#usize, 1#usize⟩
+    let report : gate.Advance := ⟨.Complete, 1#usize, 0#usize, size, 1#usize⟩
     have taken : started.advance 1#usize = .ok (report, after) := by
       simp [after, report, exactFamily, query.Query.advance, gate.Query.impl.status, gate.Query.published_len,
-        unpublished, available, pending, active, noRows, indexEnd, lift, cursor]
+        unpublished, available, pending, active, noRows, indexEnd, lift, cursor, emits]
     have used : report.spent.val = 1 := rfl
     refine ⟨after, exactFamily, ?_, rfl, ?_⟩
     · simpa only [Nat.zero_add, used] using Run.advance (Run.start (started := started)) taken

@@ -53,21 +53,19 @@ impl Query {
         if work > 0 && matches!(self.protected.status(), Status::Pending) {
             if let Some(checked) = &self.family {
                 let index = self.protected.published_len();
-                if let (Some(root), Some(end)) =
-                    (checked.entries.len().checked_sub(1), index.checked_add(1))
-                {
-                    self.exact = Some(PublishedFamily {
-                        root: FamilyId(root),
-                        index,
-                        end,
-                    });
-                    return Advance {
-                        status: Status::Complete,
-                        spent: 1,
-                        first: index,
-                        end,
-                        graph_slots: 1,
-                    };
+                if let Some(root) = checked.entries.len().checked_sub(1) {
+                    let root = FamilyId(root);
+                    let size = family::publication_size(checked, root);
+                    if let Some(end) = index.checked_add(size) {
+                        self.exact = Some(PublishedFamily { root, index, end });
+                        return Advance {
+                            status: Status::Complete,
+                            spent: 1,
+                            first: index,
+                            end,
+                            graph_slots: 1,
+                        };
+                    }
                 }
             }
         }
@@ -92,7 +90,7 @@ impl Query {
 
     pub fn read_answer(&self, index: usize) -> Option<ExactAnswer> {
         if let Some(exact) = self.exact {
-            if index == exact.index {
+            if index == exact.index && index < exact.end {
                 return Some(ExactAnswer::Family(exact.root));
             }
         }

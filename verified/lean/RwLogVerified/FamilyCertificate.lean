@@ -530,4 +530,53 @@ theorem check_exact {scope : ground.Scope} {tape : source.SourceTape}
         (by simpa using rest)
       simpa only [held] using circuit
 
+/-- A completed empty table or span needs no public answer slot. A shared
+body or its converse can reuse the same emptiness decision. -/
+theorem publication_size (spell : Nat → Sym) (claim : family.FamilyClaim) (id : Usize) :
+    ∃ size, family.publication_size claim id = .ok size ∧
+      (size = 1#usize ∨ (size = 0#usize ∧ pairs spell claim.table claim.entries.val id.val = ∅)) := by
+  have invEmpty : (∅ : PRel).inv = ∅ := rfl
+  generalize cursor : id.val = rank
+  induction rank using Nat.strong_induction_on generalizing id with
+  | h rank ih =>
+    unfold family.publication_size family.publication_size_loop
+    rw [loop.eq_1, ← cursor]
+    simp only [family.publication_size_loop.body, read_vec, bind_ok, TableScan.rows_eval]
+    cases found : claim.entries.val[id.val]? with
+    | none => exact ⟨1#usize, by simp, .inl rfl⟩
+    | some entry =>
+      dsimp only
+      cases node : entry.node with
+      | Empty =>
+        exact ⟨0#usize, by simp, .inr ⟨rfl, by simp only [pairs, found, node]⟩⟩
+      | Table demand =>
+        cases held : claim.table with
+        | none => exact ⟨1#usize, by simp, .inl rfl⟩
+        | some snapshot =>
+          cases selected : TableScan.selected snapshot demand with
+          | none => exact ⟨1#usize, by simp [selected], .inl rfl⟩
+          | some rows =>
+            by_cases empty : rows.val = []
+            · refine ⟨0#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inr ⟨rfl, ?_⟩⟩
+              simp only [pairs, found, node, TableCertificate.pairs, selected]
+              simp [TableCertificate.decodedRows, TableScan.Has, empty]
+            · exact ⟨1#usize, by simp [selected, core.slice.Slice.is_empty, empty], .inl rfl⟩
+      | Alias child | Converse child =>
+        by_cases smaller : child < id
+        all_goals first
+        | have stopped : ¬ child < id := by assumption
+          exact ⟨1#usize, by simp [stopped], .inl rfl⟩
+        | have earlier : child.val < id.val := smaller
+          obtain ⟨size, observed, allowed⟩ := ih child.val (cursor ▸ earlier) child rfl
+          refine ⟨size, ?_, ?_⟩
+          · simpa only [smaller, ite_true, bind_ok, family.publication_size,
+              family.publication_size_loop, family.publication_size_loop.body, read_vec,
+              TableScan.rows_eval] using observed
+          · rcases allowed with one | ⟨zero, empty⟩
+            · exact .inl one
+            · refine .inr ⟨zero, ?_⟩
+              simp only [pairs, found, node, earlier, ite_true, empty]
+              all_goals exact invEmpty
+      | _ => exact ⟨1#usize, by simp, .inl rfl⟩
+
 end RwLogVerified.FamilyCertificate

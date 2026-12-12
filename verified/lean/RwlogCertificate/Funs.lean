@@ -5489,6 +5489,64 @@ def family.check
   then family.circuit_valid scope claim
   else ok false
 
+/-- [rwlog_certificate::family::publication_size]: loop body 0:
+    Source: 'certificate/src/family.rs', lines 259:4-279:1 -/
+@[rust_loop_body]
+def family.publication_size_loop.body
+  (claim : family.FamilyClaim) (id : family.FamilyId) :
+  Result (ControlFlow family.FamilyId Std.Usize)
+  := do
+  let s := alloc.vec.Vec.deref claim.entries
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
+      family.ClaimEntry) s id
+  match o with
+  | none => ok (done 1#usize)
+  | some entry =>
+    match entry.node with
+    | family.FamilyNode.Empty => ok (done 0#usize)
+    | family.FamilyNode.Pair _ _ => ok (done 1#usize)
+    | family.FamilyNode.Recurrence _ => ok (done 1#usize)
+    | family.FamilyNode.Table demand =>
+      match claim.table with
+      | none => ok (done 1#usize)
+      | some snapshot =>
+        let o1 ← table.rows snapshot demand
+        match o1 with
+        | none => ok (done 1#usize)
+        | some rows =>
+          let b ← core.slice.Slice.is_empty rows
+          if b
+          then ok (done 0#usize)
+          else ok (done 1#usize)
+    | family.FamilyNode.Union _ _ => ok (done 1#usize)
+    | family.FamilyNode.Meet _ _ => ok (done 1#usize)
+    | family.FamilyNode.Converse child =>
+      if child < id
+      then ok (cont child)
+      else ok (done 1#usize)
+    | family.FamilyNode.Alias child =>
+      if child < id
+      then ok (cont child)
+      else ok (done 1#usize)
+    | family.FamilyNode.Join _ _ _ => ok (done 1#usize)
+
+/-- [rwlog_certificate::family::publication_size]: loop 0:
+    Source: 'certificate/src/family.rs', lines 259:4-279:1 -/
+@[rust_loop]
+def family.publication_size_loop
+  (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
+  loop
+    (fun id1 => family.publication_size_loop.body claim id1)
+    id
+
+/-- [rwlog_certificate::family::publication_size]:
+    Source: 'certificate/src/family.rs', lines 258:0-279:1 -/
+@[reducible]
+def family.publication_size
+  (claim : family.FamilyClaim) (id : family.FamilyId) : Result Std.Usize := do
+  family.publication_size_loop claim id
+
 /-- [rwlog_certificate::table::row_at]:
     Source: 'certificate/src/table.rs', lines 325:0-333:1 -/
 def table.row_at
@@ -5507,7 +5565,7 @@ def table.row_at
     | some entry => ok (some entry.pair)
 
 /-- [rwlog_certificate::family::ground_pair]:
-    Source: 'certificate/src/family.rs', lines 257:0-269:1 -/
+    Source: 'certificate/src/family.rs', lines 282:0-294:1 -/
 def family.ground_pair
   (claim : family.FamilyClaim) (id : family.FamilyId) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -8529,7 +8587,7 @@ def query.Query.new
       ok { «protected» := source.protected, family := none, exact := none }
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 43:4-75:5
+    Source: 'certificate/src/query.rs', lines 43:4-73:5
     Visibility: public -/
 def query.Query.advance
   (self : query.Query) (work : Std.Usize) :
@@ -8555,13 +8613,14 @@ def query.Query.advance
           let index ← gate.Query.published_len self.protected
           let i := alloc.vec.Vec.len checked.entries
           let o ← lift (Usize.checked_sub i 1#usize)
-          let o1 ← lift (Usize.checked_add index 1#usize)
           match o with
           | none =>
             let (a, q) ← gate.Query.advance self.protected work false
             ok (a,
               { «protected» := q, family := self.family, exact := none })
           | some root =>
+            let size ← family.publication_size checked root
+            let o1 ← lift (Usize.checked_add index size)
             match o1 with
             | none =>
               let (a, q) ← gate.Query.advance self.protected work false
@@ -8594,7 +8653,7 @@ def query.Query.advance
        }, self)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 77:4-83:5
+    Source: 'certificate/src/query.rs', lines 75:4-81:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -8603,7 +8662,7 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 85:4-91:5
+    Source: 'certificate/src/query.rs', lines 83:4-89:5
     Visibility: public -/
 def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   match self.exact with
@@ -8611,7 +8670,7 @@ def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   | some exact => ok exact.end
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 93:4-103:5
+    Source: 'certificate/src/query.rs', lines 91:4-101:5
     Visibility: public -/
 def query.Query.read_answer
   (self : query.Query) (index : Std.Usize) :
@@ -8625,7 +8684,14 @@ def query.Query.read_answer
     | some span => ok (some (query.ExactAnswer.Span span))
   | some exact =>
     if index = exact.index
-    then ok (some (query.ExactAnswer.Family exact.root))
+    then
+      if index < exact.end
+      then ok (some (query.ExactAnswer.Family exact.root))
+      else
+        let o ← gate.Query.read_answer self.protected index
+        match o with
+        | none => ok none
+        | some span => ok (some (query.ExactAnswer.Span span))
     else
       let o ← gate.Query.read_answer self.protected index
       match o with
@@ -8633,7 +8699,7 @@ def query.Query.read_answer
       | some span => ok (some (query.ExactAnswer.Span span))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
-    Source: 'certificate/src/query.rs', lines 105:4-114:5
+    Source: 'certificate/src/query.rs', lines 103:4-112:5
     Visibility: public -/
 def query.Query.family_node
   (self : query.Query) (id : family.FamilyId) :
@@ -8655,7 +8721,7 @@ def query.Query.family_node
   else ok none
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
-    Source: 'certificate/src/query.rs', lines 116:4-123:5
+    Source: 'certificate/src/query.rs', lines 114:4-121:5
     Visibility: public -/
 def query.Query.ground_pair
   (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
@@ -8670,7 +8736,7 @@ def query.Query.ground_pair
   else ok none
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 125:4-127:5
+    Source: 'certificate/src/query.rs', lines 123:4-125:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

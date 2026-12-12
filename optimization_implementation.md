@@ -33,6 +33,8 @@ remaining backend capabilities are tracked below.
 - [x] Check unary sorts on ground symbols at demanded spans, with first-match
   declarations, explicit constructor cases and default exclusions. Use the
   same decision in recursive table validation.
+- [x] Complete proven empty spans and tables without publishing an answer
+  slot, including through shared calls and converse.
 - [ ] Extend incremental tabling to recursive symbolic families and reduce
   constraints on terms that contain variables.
 - [ ] Resume optimization work across public advances and extend mixed

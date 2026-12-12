@@ -10,7 +10,9 @@ open RwLog.Optimized
 def observedPairs (spell : Nat → Sym) (M : Interp) (state : query.Query) : PRel :=
   publishedPairs spell state.protected M ∪
     match state.exact, state.family with
-    | some exact, some claim => FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val
+    | some exact, some claim =>
+      if exact.index < exact.end then FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val
+      else ∅
     | _, _ => ∅
 
 private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym)
@@ -34,12 +36,20 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
     exact old.sound trace
   have proven {after credits exact} (actual : Run started credits after) (seen : after.exact = some exact) :
       ∃ claim, after.family = some claim ∧
-        FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val = P.pairs root := by
+        (if exact.index < exact.end then FamilyCertificate.pairs spell claim.table claim.entries.val exact.root.val
+          else ∅) = P.pairs root := by
     obtain ⟨kept, _, known⟩ := actual.protected_service
-    obtain ⟨claim, familyAt, rootAt, _, _⟩ := known exact seen unpublished
+    obtain ⟨claim, familyAt, rootAt, _, size, emitted, endAt⟩ := known exact seen unpublished
     obtain ⟨final, last, exactPairs⟩ := exactness claim (kept ▸ familyAt)
     have same : exact.root.val = final := by omega
-    exact ⟨claim, familyAt, same.symm ▸ exactPairs⟩
+    obtain ⟨width, readWidth, valid⟩ := FamilyCertificate.publication_size spell claim exact.root
+    obtain rfl := Result.ok_injective (emitted.symm.trans readWidth)
+    refine ⟨claim, familyAt, ?_⟩
+    rcases valid with one | ⟨zero, empty⟩
+    · have positive : exact.index < exact.end := by rw [one] at endAt; scalar_tac
+      rw [ite_eq_left positive, same, exactPairs]
+    · have noSlot : ¬ exact.index < exact.end := by rw [zero] at endAt; scalar_tac
+      rw [ite_eq_right noSlot, ← empty, same, exactPairs]
   have sound {after credits} (actual : Run started credits after) :
       observedPairs spell P.sorts.interp after ⊆ P.pairs root := by
     cases exposed : after.exact with
@@ -58,7 +68,8 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
     | some exact =>
       obtain ⟨claim, stored, equal⟩ := proven actual exposed
       apply Set.Subset.antisymm (sound actual)
-      simp [observedPairs, exposed, stored, equal]
+      simp only [observedPairs, exposed, stored, equal]
+      exact Set.subset_union_right
   have lift_trace {target credits} (ran : Gate.PublicRun started.protected credits target) :
       ∃ after spent, Run started spent after ∧
         publishedPairs spell target P.sorts.interp ⊆ observedPairs spell P.sorts.interp after ∧

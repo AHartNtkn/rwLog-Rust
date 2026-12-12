@@ -253,6 +253,31 @@ fn circuit_valid(scope: Scope<'_>, claim: &FamilyClaim) -> bool {
     }
 }
 
+/// Skip the answer slot when the compiled representation certifies an empty
+/// result. Alias and converse preserve emptiness, so follow shared bodies.
+pub(crate) fn publication_size(claim: &FamilyClaim, mut id: FamilyId) -> usize {
+    while let Some(entry) = claim.entries.get(id.0) {
+        match entry.node {
+            FamilyNode::Empty => return 0,
+            FamilyNode::Table(demand) => {
+                if let Some(snapshot) = &claim.table {
+                    if let Some(rows) = table::rows(snapshot, demand) {
+                        if rows.is_empty() {
+                            return 0;
+                        }
+                    }
+                }
+                return 1;
+            }
+            FamilyNode::Alias(child) | FamilyNode::Converse(child) if child.0 < id.0 => {
+                id = child;
+            }
+            _ => return 1,
+        }
+    }
+    1
+}
+
 /// Observe ground pairs of the finite table and singleton formats.
 pub(crate) fn ground_pair(claim: &FamilyClaim, id: FamilyId, index: usize) -> Option<Pair> {
     let Some(entry) = claim.entries.get(id.0) else {
