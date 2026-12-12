@@ -36,7 +36,7 @@ def StepAt {S : Type} (nodes : Slice Node) (visited : S → Set Usize) (slots : 
   | .Invalid | .Capacity => True
   | .Pending => ∃ id tail, before = tail ++ [id] ∧ visited out.2.2 = insert id (visited state) ∧
     ((id ∈ visited state ∧ slots out.2.2 = slots state ∧ out.2.1.val = tail) ∨
-      ∃ node, nodes.val[id.val]? = some node ∧ slots out.2.2 = slots state ∪ Collects id node ∧
+      ∃ node, id ∉ visited state ∧ nodes.val[id.val]? = some node ∧ slots out.2.2 = slots state ∪ Collects id node ∧
         out.2.1.val = tail ++ Children node)
 
 theorem step_spec {S : Type} (native : locals.LocalCollector S)
@@ -75,11 +75,11 @@ theorem step_spec {S : Type} (native : locals.LocalCollector S)
                 ext item
                 simp [Collects, or_comm]
               exact (WP.spec_ok _).mpr ⟨id, tail.val, popped, updatedVisit,
-                .inr ⟨.Var slot, atNode, recorded, by simp [Children]⟩⟩
+                .inr ⟨.Var slot, freshExactly.mp rfl, atNode, recorded, by simp [Children]⟩⟩
             · exact (WP.spec_ok _).mpr trivial
           | Sym symbol =>
             exact (WP.spec_ok _).mpr ⟨id, tail.val, popped, known,
-              .inr ⟨.Sym symbol, atNode, by simp [records, Collects], by simp [Children]⟩⟩
+              .inr ⟨.Sym symbol, freshExactly.mp rfl, atNode, by simp [records, Collects], by simp [Children]⟩⟩
           | App left right =>
             dsimp only
             split
@@ -94,11 +94,70 @@ theorem step_spec {S : Type} (native : locals.LocalCollector S)
                     simp [appendedRight, unchanged]
                     omega
                   step with Vec.push_spec first left secondRoom as ⟨after, appendedLeft⟩
-                  exact ⟨id, tail.val, popped, known, .inr ⟨.App left right, atNode,
+                  exact ⟨id, tail.val, popped, known, .inr ⟨.App left right, freshExactly.mp rfl, atNode,
                     by simp [records, Collects], by simp [Children, appendedLeft, appendedRight, unchanged, List.append_assoc]⟩⟩
                 · exact (WP.spec_ok _).mpr trivial
               · exact (WP.spec_ok _).mpr trivial
             · exact (WP.spec_ok _).mpr trivial
+
+private noncomputable def unvisited (available : Finset Usize) (visited : Set Usize) : Finset Usize := by
+  classical
+  exact available.filter fun id => id ∉ visited
+
+noncomputable def remainingWork (available : Finset Usize) (visited : Set Usize)
+    (frontier : List Usize) : Nat :=
+  3 * (unvisited available visited).card + frontier.length
+
+/-- A fresh descriptor can add at most two visits. Previously seen
+descriptors pop without adding work. -/
+theorem pending_work_decreases {S : Type} {nodes : Slice Node}
+    {visited : S → Set Usize} {slots : S → Set Slot} {state updated : S}
+    {frontier : List Usize} {after : Vec Usize}
+    (available : Finset Usize) (captured : ∀ id ∈ frontier, id ∈ available)
+    (step : StepAt nodes visited slots frontier state (.Pending, after, updated)) :
+    remainingWork available (visited updated) after.val < remainingWork available (visited state) frontier := by
+  classical
+  obtain ⟨id, tail, popped, known, receipt⟩ := step
+  have inScope : id ∈ available := captured id (by simp [popped])
+  change visited updated = insert id (visited state) at known
+  rw [known, popped]
+  rcases receipt with ⟨seen, _, next⟩ | ⟨node, fresh, _, _, next⟩
+  · change after.val = tail at next
+    simp [remainingWork, Set.insert_eq_of_mem seen, next]
+  · change after.val = tail ++ Children node at next
+    let unseen := unvisited available (visited state)
+    have removes : unvisited available (insert id (visited state)) = unseen.erase id := by
+      ext key
+      simp [unvisited, unseen, and_left_comm]
+    have unseenId : id ∈ unseen := by simp [unvisited, unseen, inScope, fresh]
+    have lost : (unseen.erase id).card + 1 = unseen.card :=
+      Finset.card_erase_add_one unseenId
+    have children : (Children node).length ≤ 2 := by cases node <;> simp [Children]
+    unfold remainingWork
+    rw [removes, next]
+    simp only [List.length_append, List.length_cons, List.length_nil]
+    change 3 * (unseen.erase id).card + (tail.length + (Children node).length) <
+      3 * unseen.card + (tail.length + 1)
+    omega
+
+/-- The scan reads the descriptor of a captured handle even when
+another job has appended nodes to the arena. -/
+theorem StepAt.on_captured_prefix {S : Type} {original current : Slice Node}
+    {visited : S → Set Usize} {slots : S → Set Slot} {frontier : List Usize}
+    {state : S} {out : locals.LocalScan × Vec Usize × S}
+    (step : StepAt current visited slots frontier state out)
+    (stable : ∀ (address : Nat) node, original.val[address]? = some node → current.val[address]? = some node)
+    (captured : ∀ id ∈ frontier, ∃ node, original.val[id.val]? = some node) :
+    StepAt original visited slots frontier state out := by
+  obtain ⟨result, after, updated⟩ := out
+  cases result with
+  | Done | Invalid | Capacity => exact step
+  | Pending =>
+    obtain ⟨id, tail, popped, known, seen | ⟨node, fresh, currentAt, recorded, next⟩⟩ := step
+    · exact ⟨id, tail, popped, known, .inl seen⟩
+    · obtain ⟨prior, stored⟩ := captured id (by simp [popped])
+      have same := Option.some.inj ((stable id.val prior stored).symm.trans currentAt)
+      exact ⟨id, tail, popped, known, .inr ⟨node, fresh, same ▸ stored, recorded, next⟩⟩
 
 inductive Reaches (nodes : Slice Node) (roots : List Usize) : Usize → Prop where
   | root {id : Usize} : id ∈ roots → Reaches nodes roots id
@@ -156,7 +215,7 @@ private theorem ScanAt.advance {S : Type} {nodes : Slice Node} {roots : List Usi
     intro term present
     exact prior.frontierSound term (by rw [picked]; exact List.mem_append_left _ present)
   rw [known]
-  rcases receipt with ⟨previous, sameSlots, stored⟩ | ⟨node, read, recorded, stored⟩
+  rcases receipt with ⟨previous, sameSlots, stored⟩ | ⟨node, _, read, recorded, stored⟩
   · rw [Set.insert_eq_of_mem previous, sameSlots, stored]
     have keeps : ∀ term, Pending (visited state) frontier.val term → Pending (visited state) tail term := by
       intro term membership
@@ -194,22 +253,28 @@ private theorem all_reached {nodes : Slice Node} {roots : List Usize}
 /-- The live scan stores every reachable variable handle once. Its empty
 frontier justifies the exact variable columns later drained by the heap. -/
 theorem step_covers_slots {S : Type} (native : locals.LocalCollector S)
-    (nodes : Slice Node) (roots : List Usize) (frontier : Vec Usize) (state : S)
+    (nodes current : Slice Node) (roots : List Usize) (frontier : Vec Usize) (state : S)
     (visited : S → Set Usize) (slots : S → Set Slot) (laws : StoreAt native visited slots)
+    (stable : ∀ (address : Nat) node, nodes.val[address]? = some node → current.val[address]? = some node)
+    (available : Finset Usize) (captured : ∀ id, Reaches nodes roots id →
+      id ∈ available ∧ ∃ node, nodes.val[id.val]? = some node)
     (running : ScanAt nodes roots frontier.val (visited state) (slots state)) :
-    locals.step native nodes frontier state ⦃ out =>
+    locals.step native current frontier state ⦃ out =>
       match out.1 with
-      | .Pending => ScanAt nodes roots out.2.1.val (visited out.2.2) (slots out.2.2)
+      | .Pending => ScanAt nodes roots out.2.1.val (visited out.2.2) (slots out.2.2) ∧
+          remainingWork available (visited out.2.2) out.2.1.val < remainingWork available (visited state) frontier.val
       | .Done => ∀ slot term, (slot, term) ∈ slots out.2.2 ↔
           Reaches nodes roots term ∧ nodes.val[term.val]? = some (.Var slot)
       | .Invalid | .Capacity => True ⦄ := by
-  refine WP.spec_mono (step_spec native nodes frontier state visited slots laws) ?_
+  refine WP.spec_mono (step_spec native current frontier state visited slots laws) ?_
   rintro ⟨result, after, updated⟩ effect
+  have decoded := effect.on_captured_prefix stable (fun id seen => (captured id (running.frontierSound id seen)).2)
   cases result with
   | Invalid | Capacity => trivial
-  | Pending => exact running.advance effect
+  | Pending => exact ⟨running.advance decoded,
+      pending_work_decreases available (fun id seen => (captured id (running.frontierSound id seen)).1) decoded⟩
   | Done =>
-    obtain ⟨empty, _, same⟩ := effect
+    obtain ⟨empty, _, same⟩ := decoded
     have equal : updated = state := same
     subst updated
     have settled : ScanAt nodes roots [] (visited state) (slots state) := empty ▸ running

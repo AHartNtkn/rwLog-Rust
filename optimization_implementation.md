@@ -142,6 +142,9 @@ The retained operands feed the same native assembly job. Its FIFO
 proof establishes the completed draft from the successive column and
 constraint reads, and the register allocation proof delivers the full
 empty vector to the queued matcher.
+The primitive term scan preserves its captured variable scope across
+arena appends. Each pending step decreases the remaining frontier work
+and the work for descriptors the scan has yet to visit.
 `RuntimeReadStore.pending_row_decreases` checks the remaining readback
 work against the native row and stack receipts. Each pending step writes
 a column or constraint root, or uses up work on the current root under
