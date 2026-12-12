@@ -14,6 +14,7 @@ pub use rwlog_graph::{
 pub use rwlog_term::{Node, TermId};
 pub use validation::{ValidationBudget, ValidationError};
 
+use rwlog_certificate::family::FamilyClaim;
 use rwlog_certificate::gate::Status;
 use rwlog_certificate::query::Query as CheckedQuery;
 use std::task::Poll;
@@ -42,6 +43,8 @@ pub struct Advance {
     pub status: EngineStatus,
     /// Number of service slots consumed by this call.
     pub spent: usize,
+    /// Slots reserved for optimization, including a successful family publication.
+    pub graph_work: usize,
     /// The answer range published by this call.
     pub emitted: std::ops::Range<usize>,
 }
@@ -51,6 +54,7 @@ pub struct Query {
     checked: CheckedQuery,
     symbols: Vec<String>,
     optimizer: Option<Optimizer>,
+    offer: Option<FamilyClaim>,
 }
 
 /// Validate the source and give the checked integer tape to the reference.
@@ -68,6 +72,7 @@ pub fn start(
             checked,
             symbols,
             optimizer,
+            offer: None,
         })
     })();
     source_tape::release(program, query);
@@ -85,25 +90,25 @@ fn engine_status(status: Status) -> EngineStatus {
 impl Query {
     /// Advance the query using the requested service budget.
     pub fn advance(&mut self, work: usize) -> Advance {
-        // The optimizer advances from its saved state. The protected gate
-        // still receives the entire budget when it has no accepted offer.
-        let claim = match self.optimizer.as_mut() {
-            Some(optimizer) => match optimizer.poll(self.checked.scope(), work) {
-                Poll::Pending => None,
-                Poll::Ready(candidate) => {
-                    self.optimizer = None;
-                    candidate
-                }
-            },
-            None => None,
-        };
-        let step = self.checked.advance(work, claim);
+        let claim = if work > 0 { self.offer.take() } else { None };
+        let step = self.checked.advance(work, self.optimizer.is_some(), claim);
         if step.status != Status::Pending {
             self.optimizer = None;
+            self.offer = None;
+        } else if step.graph_slots > 0 {
+            if let Some(optimizer) = &mut self.optimizer {
+                if let Poll::Ready(candidate) =
+                    optimizer.poll(self.checked.scope(), step.graph_slots)
+                {
+                    self.optimizer = None;
+                    self.offer = candidate;
+                }
+            }
         }
         Advance {
             status: engine_status(step.status),
             spent: step.spent,
+            graph_work: step.graph_slots,
             emitted: step.first..step.end,
         }
     }

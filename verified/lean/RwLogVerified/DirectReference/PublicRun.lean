@@ -1,29 +1,31 @@
 import RwLogVerified.DirectReference.AdvancePrefix
 
-/-! Finite sequences of actual public protected-only calls. -/
+/-! Protected cursor observations across actual public calls. -/
 
 namespace RwLogVerified.Gate
 
 open Aeneas Aeneas.Std Result rwlog_certificate
 
-/-- The credit count sums the charged work of actual Rust advances, each
-with graph service disabled. -/
+/-- The credit count sums the reference slots of actual Rust advances.
+Graph slots can affect the next reservation. -/
 inductive PublicRun : gate.Query → Nat → gate.Query → Prop where
   | stop (query : gate.Query) : PublicRun query 0 query
-  | more {before middle after : gate.Query} {work : Usize} {out : gate.Advance} {credits : Nat}
-      (executed : before.advance work false = .ok (out, middle))
+  | more {before middle after : gate.Query} {work : Usize} {available : Bool}
+      {out : gate.Advance} {credits : Nat}
+      (executed : before.advance work available = .ok (out, middle))
       (suffix : PublicRun middle credits after) :
-      PublicRun before (out.spent.val + credits) after
+      PublicRun before (out.spent.val - out.graph_slots.val + credits) after
 
 private theorem PublicRun.stays {before after : gate.Query} {credits : Nat}
     (actual : PublicRun before credits after) (idle : before.status ≠ .Pending ∨ credits = 0) :
-    after = before ∧ credits = 0 := by
+    after.reference = before.reference ∧ after.status = before.status ∧
+    after.published.val = before.published.val ∧ credits = 0 := by
   induction actual with
-  | stop _ => exact ⟨rfl, rfl⟩
+  | stop _ => exact ⟨rfl, rfl, rfl, rfl⟩
   | more executed _ ih =>
-    have ⟨rfl, used⟩ := advance_stays executed (idle.imp_right (by omega))
-    obtain ⟨rfl, tail⟩ := ih (idle.imp_right (by omega))
-    exact ⟨rfl, by omega⟩
+    obtain ⟨ref, status, rows, used⟩ := advance_stays_reference executed (idle.imp_right (by omega))
+    obtain ⟨refTail, statusTail, rowsTail, tail⟩ := ih (idle.imp (by simp [status]) (by omega))
+    exact ⟨refTail.trans ref, statusTail.trans status, rowsTail.trans rows, by omega⟩
 
 /-- Each native call extends the same physical reference prefix. A complete
 plan bounds the charged work of any sequence, including calls made after
@@ -42,26 +44,24 @@ theorem PublicRun.compare {before after : gate.Query} {credits : Nat}
   | stop start =>
     have idle : ReferenceRun start.reference 0 [] start.status start.reference := by rw [pending]; exact .pause _
     exact ⟨[], idle, by simp, idle.compare planned (Nat.zero_le _)⟩
-  | @more before middle after work out credits executed suffix ih =>
-    have graph := (advance_protected_credits executed).1
+  | @more before middle after work available out credits executed suffix ih =>
     have firstFits : out.spent.val - out.graph_slots.val ≤ steps := by
       rcases enough with bounded | rfl
       · omega
       · exact advance_credits_le_complete executed pending planned
     obtain ⟨seen, prefixRun, _, published, exactEnd | strictPrefix⟩ :=
       advance_matches_reference_prefix executed pending planned firstFits
-    · simp only [graph, Nat.sub_zero] at prefixRun exactEnd
-      obtain ⟨used, emitted, finish, restState⟩ := exactEnd
+    · obtain ⟨used, emitted, finish, restState⟩ := exactEnd
       have idle : middle.status ≠ .Pending ∨ credits = 0 := by
         rcases enough with bounded | complete
         · exact .inr (by omega)
         · exact .inl (by simp [finish, complete])
-      obtain ⟨rfl, tail⟩ := suffix.stays idle
-      exact ⟨seen, by simpa only [tail, Nat.add_zero] using prefixRun, published,
-        .inl ⟨by omega, emitted, finish, restState⟩⟩
-    · simp only [graph, Nat.sub_zero] at prefixRun strictPrefix
-      obtain ⟨used, stillPending, remaining, residual, ordered⟩ := strictPrefix
-      have allowed : credits ≤ steps - out.spent.val ∨ status = .Complete := enough.imp_left (by omega)
+      obtain ⟨ref, statusAt, rowsAt, tail⟩ := suffix.stays idle
+      exact ⟨seen, by simpa only [tail, Nat.add_zero, ref, statusAt] using prefixRun,
+        rowsAt.trans published, .inl ⟨by omega, emitted, statusAt.trans finish, ref.trans restState⟩⟩
+    · obtain ⟨used, stillPending, remaining, residual, ordered⟩ := strictPrefix
+      have allowed : credits ≤ steps - (out.spent.val - out.graph_slots.val) ∨ status = .Complete :=
+        enough.imp_left (by omega)
       obtain ⟨later, afterRun, appended, observation⟩ := ih stillPending residual allowed
       rw [stillPending] at prefixRun
       refine ⟨seen ++ later, prefixRun.append_pending afterRun,
@@ -70,12 +70,13 @@ theorem PublicRun.compare {before after : gate.Query} {credits : Nat}
       · obtain ⟨count, allRows, terminal, finalState⟩ := reached
         exact .inl ⟨by omega, by rw [ordered, allRows], terminal, finalState⟩
       · obtain ⟨less, pendingAgain, rest, restRun, exactRows⟩ := strict
-        have arithmetic : steps - (out.spent.val + credits) = steps - out.spent.val - credits := by omega
+        have arithmetic : steps - (out.spent.val - out.graph_slots.val + credits) =
+            steps - (out.spent.val - out.graph_slots.val) - credits := by omega
         exact .inr ⟨by omega, pendingAgain, rest, arithmetic.symm ▸ restRun,
           by rw [ordered, exactRows, List.append_assoc]⟩
 
 /-- Two successful call sequences from the same public query see the same
-ordered answers for common credits, independent of their budget boundaries. -/
+ordered answers for common reference credits, across budget boundaries. -/
 theorem PublicRun.compare_observations {before earlier later : gate.Query} {short long : Nat}
     (first : PublicRun before short earlier) (second : PublicRun before long later)
     (pending : before.status = .Pending) {steps : Nat} {rows : List Usize} {status : gate.Status}
@@ -102,10 +103,10 @@ private theorem advance_one {before : gate.Query} {rows : List Usize}
     (pending : before.status = .Pending) (room : before.published.val.length + 1 ≤ Usize.max) :
     ∃ out after, before.advance 1#usize false = .ok (out, after) ∧
       after.status = status ∧ after.reference = target ∧
-      after.published.val = before.published.val ++ rows ∧ out.spent.val = 1 := by
+      after.published.val = before.published.val ++ rows ∧ out.spent.val - out.graph_slots.val = 1 := by
   obtain ⟨⟨out, after⟩, ran, _, statusAt, next, appended, spentAt⟩ :=
     result_witness (advance_executes_native_run before 1#usize plan pending (by simp) (by simp) room)
-  exact ⟨out, after, ran, statusAt, next, appended, spentAt⟩
+  exact ⟨out, after, ran, statusAt, next, appended, by simpa [(advance_protected_credits ran).1] using spentAt⟩
 
 /-- Any finite native plan is realized by successive unit-credit Rust
 advances while the publication buffer has room for its rows and one more

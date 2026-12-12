@@ -9135,9 +9135,9 @@ def query.Query.admit
   else ok self
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::service]:
-    Source: 'certificate/src/query.rs', lines 62:4-92:5 -/
+    Source: 'certificate/src/query.rs', lines 67:4-97:5 -/
 def query.Query.service
-  (self : query.Query) (work : Std.Usize) :
+  (self : query.Query) (work : Std.Usize) (graph_available : Bool) :
   Result (gate.Advance × query.Query)
   := do
   match self.exact with
@@ -9154,7 +9154,7 @@ def query.Query.service
       then
         match self.family with
         | none =>
-          let (a, q) ← gate.Query.advance self.protected work false
+          let (a, q) ← gate.Query.advance self.protected work graph_available
           ok (a, { self with «protected» := q })
         | some checked =>
           let index ← gate.Query.published_len self.protected
@@ -9162,14 +9162,16 @@ def query.Query.service
           let o ← lift (Usize.checked_sub i 1#usize)
           match o with
           | none =>
-            let (a, q) ← gate.Query.advance self.protected work false
+            let (a, q) ←
+              gate.Query.advance self.protected work graph_available
             ok (a, { self with «protected» := q })
           | some root =>
             let size ← family.publication_size checked root
             let o1 ← lift (Usize.checked_add index size)
             match o1 with
             | none =>
-              let (a, q) ← gate.Query.advance self.protected work false
+              let (a, q) ←
+                gate.Query.advance self.protected work graph_available
               ok (a, { self with «protected» := q })
             | some «end» =>
               ok
@@ -9182,10 +9184,10 @@ def query.Query.service
                  },
                 { self with exact := (some { root := root, index, «end» }) })
       else
-        let (a, q) ← gate.Query.advance self.protected work false
+        let (a, q) ← gate.Query.advance self.protected work graph_available
         ok (a, { self with «protected» := q })
     else
-      let (a, q) ← gate.Query.advance self.protected work false
+      let (a, q) ← gate.Query.advance self.protected work graph_available
       ok (a, { self with «protected» := q })
   | some exact =>
     ok
@@ -9198,18 +9200,18 @@ def query.Query.service
        }, self)
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::advance]:
-    Source: 'certificate/src/query.rs', lines 57:4-60:5
+    Source: 'certificate/src/query.rs', lines 57:4-65:5
     Visibility: public -/
 def query.Query.advance
-  (self : query.Query) (work : Std.Usize)
+  (self : query.Query) (work : Std.Usize) (graph_available : Bool)
   (proposal : Option family.FamilyClaim) :
   Result (gate.Advance × query.Query)
   := do
   let self1 ← query.Query.admit self work proposal
-  query.Query.service self1 work
+  query.Query.service self1 work graph_available
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::status]:
-    Source: 'certificate/src/query.rs', lines 94:4-100:5
+    Source: 'certificate/src/query.rs', lines 99:4-105:5
     Visibility: public -/
 def query.Query.status (self : query.Query) : Result gate.Status := do
   let b := core.option.Option.is_some self.exact
@@ -9218,7 +9220,7 @@ def query.Query.status (self : query.Query) : Result gate.Status := do
   else gate.Query.impl.status self.protected
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::published_len]:
-    Source: 'certificate/src/query.rs', lines 102:4-108:5
+    Source: 'certificate/src/query.rs', lines 107:4-113:5
     Visibility: public -/
 def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   match self.exact with
@@ -9226,7 +9228,7 @@ def query.Query.published_len (self : query.Query) : Result Std.Usize := do
   | some exact => ok exact.end
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::read_answer]:
-    Source: 'certificate/src/query.rs', lines 110:4-120:5
+    Source: 'certificate/src/query.rs', lines 115:4-125:5
     Visibility: public -/
 def query.Query.read_answer
   (self : query.Query) (index : Std.Usize) :
@@ -9255,7 +9257,7 @@ def query.Query.read_answer
       | some span => ok (some (query.ExactAnswer.Span span))
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::family_node]:
-    Source: 'certificate/src/query.rs', lines 122:4-131:5
+    Source: 'certificate/src/query.rs', lines 127:4-136:5
     Visibility: public -/
 def query.Query.family_node
   (self : query.Query) (id : family.FamilyId) :
@@ -9277,7 +9279,7 @@ def query.Query.family_node
   else ok none
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::ground_pair]:
-    Source: 'certificate/src/query.rs', lines 133:4-140:5
+    Source: 'certificate/src/query.rs', lines 138:4-145:5
     Visibility: public -/
 def query.Query.ground_pair
   (self : query.Query) (id : family.FamilyId) (index : Std.Usize) :
@@ -9292,7 +9294,7 @@ def query.Query.ground_pair
   else ok none
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::contains]:
-    Source: 'certificate/src/query.rs', lines 142:4-157:5
+    Source: 'certificate/src/query.rs', lines 147:4-162:5
     Visibility: public -/
 def query.Query.contains
   (self : query.Query) (id : family.FamilyId)
@@ -9311,7 +9313,7 @@ def query.Query.contains
   else ok none
 
 /-- [rwlog_certificate::query::{rwlog_certificate::query::Query}::nodes]:
-    Source: 'certificate/src/query.rs', lines 159:4-161:5
+    Source: 'certificate/src/query.rs', lines 164:4-166:5
     Visibility: public -/
 def query.Query.nodes
   (self : query.Query) : Result (Slice rwlog_term.view.Node) := do

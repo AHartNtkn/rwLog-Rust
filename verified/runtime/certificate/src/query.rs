@@ -54,12 +54,17 @@ impl Query {
         }
     }
 
-    pub fn advance(&mut self, work: usize, proposal: Option<FamilyClaim>) -> Advance {
+    pub fn advance(
+        &mut self,
+        work: usize,
+        graph_available: bool,
+        proposal: Option<FamilyClaim>,
+    ) -> Advance {
         self.admit(work, proposal);
-        self.service(work)
+        self.service(work, graph_available)
     }
 
-    fn service(&mut self, work: usize) -> Advance {
+    fn service(&mut self, work: usize, graph_available: bool) -> Advance {
         if let Some(exact) = self.exact {
             return Advance {
                 status: Status::Complete,
@@ -88,7 +93,7 @@ impl Query {
                 }
             }
         }
-        self.protected.advance(work, false)
+        self.protected.advance(work, graph_available)
     }
 
     pub fn status(&self) -> Status {

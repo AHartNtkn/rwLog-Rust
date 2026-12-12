@@ -262,4 +262,67 @@ theorem advance_stays {before after : gate.Query} {work : Usize} {available : Bo
       exact trace.no_events
   exact ⟨congrArg stateQuery same, congrArg (fun state => (spent state).val) same⟩
 
+/-- A graph-only credit can change the reservation without changing the reference
+cursor or its observations. A terminal call uses no credits in either lane. -/
+theorem advance_stays_reference {before after : gate.Query} {work : Usize} {available : Bool}
+    {out : gate.Advance} (executed : before.advance work available = .ok (out, after))
+    (idle : before.status ≠ .Pending ∨ out.spent.val - out.graph_slots.val = 0) :
+    after.reference = before.reference ∧ after.status = before.status ∧
+    after.published.val = before.published.val ∧ out.spent.val - out.graph_slots.val = 0 := by
+  rcases idle with terminal | zero
+  · obtain ⟨rfl, spentZero⟩ := advance_stays executed (.inl terminal)
+    exact ⟨rfl, rfl, rfl, by simp [spentZero]⟩
+  · obtain ⟨events, trace, _⟩ := advance_trace executed
+    obtain ⟨same, status, published⟩ := trace.no_reference ((reference_count trace).trans zero)
+    exact ⟨same, status, published, zero⟩
+
+/-- A retained turn for the reference is one slot owed by the graph lane. -/
+def reservationDebt (reservation : portfolio.Reservation) : Nat :=
+  if reservation.reference_next then 1 else 0
+
+theorem reservationDebt_le_one (reservation : portfolio.Reservation) :
+    reservationDebt reservation ≤ 1 := by
+  unfold reservationDebt
+  split <;> omega
+
+private theorem slot_debt {before after : portfolio.Reservation} {available : Bool}
+    {event : Option machine.Step} (choice : before.take available = .ok (lane event, after)) :
+    1 + reservationDebt before ≤ 2 * referenceCredits [event] + reservationDebt after := by
+  rcases before with ⟨referenceNext⟩
+  cases referenceNext <;> cases available <;> cases event <;>
+    simp [portfolio.Reservation.take, lane] at choice
+  all_goals
+    obtain ⟨_, rfl⟩ := choice
+    simp [reservationDebt, referenceCredits]
+
+private theorem Service.debt_bound {work : Usize} {available : Bool} {start final : State}
+    {events : List (Option machine.Step)} (trace : Service work available start events final) :
+    (spent final).val + reservationDebt (stateQuery start).reservation ≤
+      (spent start).val + 2 * referenceCredits events + reservationDebt (stateQuery final).reservation := by
+  induction trace with
+  | stop _ => simp [referenceCredits]
+  | @more start middle final event events _ served clock _ _ ih =>
+    cases served with
+    | tick _ choice _ _ _ =>
+      have slot := slot_debt choice
+      cases event <;> simp [referenceCredits] at slot ih ⊢ <;> omega
+
+/-- The charged slots of a native advance partition into graph and reference
+slots. The retained reservation accounts for an odd graph slot across calls. -/
+theorem advance_portfolio_credits {before after : gate.Query} {work : Usize} {available : Bool}
+    {out : gate.Advance} (executed : before.advance work available = .ok (out, after)) :
+    out.graph_slots.val ≤ out.spent.val ∧ out.spent.val ≤ work.val ∧
+    out.spent.val + reservationDebt before.reservation ≤
+      2 * (out.spent.val - out.graph_slots.val) + reservationDebt after.reservation := by
+  obtain ⟨events, trace, _⟩ := advance_trace executed
+  obtain ⟨time, graph, _⟩ := trace.summary
+  have partition := protected_graph_count events
+  have total : out.spent.val = events.length := by simpa [spent] using time
+  have graphAt : out.graph_slots.val = (events.map graphCredit).sum := by simpa [graphSlots] using graph
+  have under : out.spent.val ≤ work.val := trace.within (by simp [spent])
+  have debt := trace.debt_bound
+  change out.spent.val + reservationDebt before.reservation ≤
+    0 + 2 * referenceCredits events + reservationDebt after.reservation at debt
+  exact ⟨by omega, under, by simpa [reference_count trace] using debt⟩
+
 end RwLogVerified.Gate

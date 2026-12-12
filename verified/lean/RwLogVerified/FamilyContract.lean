@@ -73,8 +73,8 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
       ∃ after spent, Run started spent after ∧
         publishedPairs spell target P.sorts.interp ⊆ observedPairs spell P.sorts.interp after ∧
         (target.status = .Complete → after.status = .ok .Complete) := by
-    exact ⟨⟨target, started.declarations, none, none⟩, credits,
-      follow_protected noFamily unpublished ran, by simp [observedPairs],
+    obtain ⟨total, trace⟩ := follow_protected noFamily unpublished ran
+    exact ⟨⟨target, started.declarations, none, none⟩, total, trace, by simp [observedPairs],
       fun done => by simp [query.Query.status, core.option.Option.is_some, gate.Query.impl.status, done]⟩
   have complete (point) (member : point ∈ P.pairs root) :
       ∃ after spent, Run started spent after ∧ point ∈ observedPairs spell P.sorts.interp after := by

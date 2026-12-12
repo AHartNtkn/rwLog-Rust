@@ -42,6 +42,8 @@ remaining backend capabilities are tracked below.
 - [x] Resume demand discovery, indexed delivery and table export across
   public advances. Check each late offer on the bound source before it can
   affect publication or completion.
+- [x] Share one public advance budget across the native optimizer and the
+  protected reference, with a retained reservation across calls.
 - [x] Check ground membership through one family operation for finite tables,
   unary recurrences, and their compositions.
 - [ ] Extend exact family operations to additional symbolic formats and
@@ -77,9 +79,11 @@ Its progress assumptions concern native arena, stack, depth and publication
 capacity. `checked_family_contract` extends these results to the live
 `query::Query` shell. It covers offers at every advance and uses the same
 fixed interpretation for spans and family circuits.
-`Run.complete_after_reference` proves that arbitrary sequences of native
-offers cannot leave a successful query pending beyond the protected work
-needed for reference completion.
+`advance_budget` bounds the reserved graph slots and total charged slots
+by the caller's budget. `Run.complete_after_reference` proves that any
+successful sequence of advances that spends twice the reference plan's
+credits reaches completion, with earlier completion allowed by a checked
+family.
 `FamilyCertificate.check_exact` proves that circuit composition preserves
 the denotations of the checked source subdemands. `TableCertificate.exact_pairs`
 establishes recursive table exactness from the actual closure checker. It
@@ -115,10 +119,11 @@ uses that operand as the certificate for an empty result. The optimizer can
 skip the sibling demand.
 For recursive ground-symbol demands and finite joins with multiple separator
 keys, the native table scheduler processes new facts against consumer indexes
-and shares rows across demanded components. Each advance resumes the saved
-optimizer using the requested budget, and the gate uses the same budget for
-protected service when no exact offer is accepted. Unsupported demands keep
-using protected service.
+and shares rows across demanded components. The gate allocates slots from
+one budget and retains the next reserved turn across calls. The native
+optimizer resumes only with granted graph slots. An offer it prepares can
+be checked on the next positive-budget advance. When the optimizer has
+finished, the protected reference can use the full budget.
 
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |

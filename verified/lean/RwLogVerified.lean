@@ -147,6 +147,9 @@ import RwLogVerified.SourceCertificate
 /-- info: 'RwLogVerified.FamilyGate.Run.complete_after_reference' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.complete_after_reference
 
+/-- info: 'RwLogVerified.FamilyGate.advance_budget' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.advance_budget
+
 /-- info: 'RwLogVerified.FamilyGate.Run.protected_service' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.FamilyGate.Run.protected_service
 

@@ -1,0 +1,101 @@
+use std::collections::BTreeSet;
+
+use rwlog::{
+    start, Answer, EngineStatus, Expr, FamilyNode, Query, SourceProgram, SourceSortDef, SourceTerm,
+    Span,
+};
+
+fn symbol(name: &str) -> SourceTerm {
+    SourceTerm::Sym(name.into())
+}
+
+fn guarded_edge(left: &str, right: &str, guard_argument: &str) -> Expr {
+    Expr::Span(Span {
+        l: symbol(left),
+        r: symbol(right),
+        c: vec![SourceTerm::App(
+            Box::new(symbol("Good")),
+            Box::new(symbol(guard_argument)),
+        )],
+    })
+}
+
+fn call(name: &str) -> Expr {
+    Expr::Call(name.into())
+}
+
+fn guarded_reachability() -> Query {
+    let edges = Expr::Or(
+        Box::new(guarded_edge("p", "q", "yes")),
+        Box::new(Expr::Or(
+            Box::new(guarded_edge("q", "r", "yes")),
+            Box::new(guarded_edge("r", "s", "no")),
+        )),
+    );
+    let closure = Expr::Or(
+        Box::new(call("edge")),
+        Box::new(Expr::Seq(Box::new(call("reach")), Box::new(call("edge")))),
+    );
+    let source = SourceProgram {
+        defs: vec![("edge".into(), edges), ("reach".into(), closure)],
+        sorts: vec![(
+            "Good".into(),
+            SourceSortDef {
+                cases: vec![("yes".into(), vec![])],
+                rest: None,
+            },
+        )],
+    };
+    start(source, call("reach"), Default::default()).expect("guarded reachability is well formed")
+}
+
+fn assert_optimizer_completes_with_budget_chunks(chunks: impl Iterator<Item = usize>) {
+    let mut query = guarded_reachability();
+    let mut spent = 0;
+    let mut graph_work = 0;
+    for budget in chunks.take(4_000) {
+        let report = query.advance(budget);
+        assert!(report.graph_work <= report.spent);
+        assert!(report.spent <= budget);
+        match report.status {
+            EngineStatus::Pending => {
+                assert_eq!(report.spent, budget);
+                spent += report.spent;
+                graph_work += report.graph_work;
+                assert!(spent - graph_work >= spent / 2);
+            }
+            EngineStatus::Complete => break,
+            EngineStatus::Failed(error) => panic!("guarded reachability failed: {error:?}"),
+        }
+    }
+    assert!(graph_work > 1, "the native optimizer never resumed");
+    assert_eq!(query.status(), EngineStatus::Complete);
+
+    let answers = query.answers();
+    let mut family = (0..answers.len())
+        .find_map(|index| match answers.get(index) {
+            Some(Answer::Family(id)) => Some(id),
+            _ => None,
+        })
+        .expect("the native optimizer submitted a certified closure");
+    while let Some(FamilyNode::Alias(body)) = answers.node(family) {
+        family = body;
+    }
+    assert!(matches!(answers.node(family), Some(FamilyNode::Table(_))));
+    let pairs: BTreeSet<_> = (0..)
+        .map_while(|index| answers.ground_pair(family, index))
+        .map(|(left, right)| (query.symbol(left).unwrap(), query.symbol(right).unwrap()))
+        .collect();
+    assert_eq!(pairs, BTreeSet::from([("p", "q"), ("p", "r"), ("q", "r")]));
+}
+
+#[test]
+fn single_credit_advances_resume_guarded_recursive_optimization() {
+    assert_optimizer_completes_with_budget_chunks(std::iter::repeat(1));
+}
+
+#[test]
+fn uneven_advance_budgets_share_work_with_the_protected_lane() {
+    // A zero-credit advance follows every chance to prepare a late offer.
+    assert_optimizer_completes_with_budget_chunks([0, 1, 0, 3, 0, 1, 0, 2].into_iter().cycle());
+}
