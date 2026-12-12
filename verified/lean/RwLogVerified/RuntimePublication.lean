@@ -20,18 +20,20 @@ def nativeRowKey (row : rwlog_answers.Answer) : List publication.KeyCell :=
 
 /-- Equal native publication keys preserve the denotation of a retained
 row under the same append-only arena interpretation. -/
-theorem native_key_denotation (sorts : Sorts) (term : RwLogAnswers.JoinAssembly.NativeView → Pat)
+theorem native_key_denotation (M : Interp) (term : Usize → RwLogAnswers.JoinAssembly.NativeView → Pat)
     {first second : rwlog_answers.Answer} (same : nativeRowKey first = nativeRowKey second)
     (σ : Assignment) :
-    (RwLogAnswers.ScopeAssembly.inputRow first term).Valid sorts σ ↔
-      (RwLogAnswers.ScopeAssembly.inputRow second term).Valid sorts σ := by
+    (RwLogAnswers.ScopeAssembly.inputRow first (term first.width)).ValidInterp M σ ↔
+      (RwLogAnswers.ScopeAssembly.inputRow second (term second.width)).ValidInterp M σ := by
   have shape : RowKey.mk first.width first.columns.val first.constraints.val =
       RowKey.mk second.width second.columns.val second.constraints.val := row_key_injective same
+  have width := congrArg RowKey.width shape
   have cols := congrArg RowKey.columns shape
   have guards := congrArg RowKey.constraints shape
+  change first.width = second.width at width
   change first.columns.val = second.columns.val at cols
   change first.constraints.val = second.constraints.val at guards
-  simp only [RwLogAnswers.ScopeAssembly.inputRow, cols, guards]
+  simp only [RwLogAnswers.ScopeAssembly.inputRow, width, cols, guards]
 
 def Updated {Row : Type} (before : Demand → Assignment → Prop) (target : Demand)
     (rows : List Row) (decode : Row → Assignment → Prop) (demand : Demand) (σ : Assignment) : Prop :=
@@ -138,20 +140,20 @@ private theorem enter_of_agrees (outer inner : Assignment) (count : Nat)
 
 /-- A completed port transfer supplies the precise source premise for a
 publication. The call's final key match accounts for its outer restriction. -/
-theorem map_publication (plan : DecodedPlan) (sorts : Sorts)
+theorem map_publication (plan : DecodedPlan) (M : Interp)
     (before : Demand → Assignment → Prop) (demand : Demand)
     (row : RwLogAnswers.Row) (route : rwlog_answers.assemble.PortMap)
     (installed : match route with
       | .Hide count => ∃ body key, plan.nodes[demand.pc]? = some (.hide count.val body) ∧
         DemandSemantics.Shifted count.val demand.key key ∧
-        ∀ τ, row.Valid sorts τ → before ⟨body, key⟩ τ
+        ∀ τ, row.ValidInterp M τ → before ⟨body, key⟩ τ
       | .Transport left right => ∃ body key, plan.nodes[demand.pc]? = some (.call body left.val right.val) ∧
-        ∀ τ, row.Valid sorts τ → before ⟨body, key⟩ τ)
-    {σ : Assignment} (meaning : RwLogAnswers.ScopeAssembly.TransferMeaning sorts route row σ)
+        ∀ τ, row.ValidInterp M τ → before ⟨body, key⟩ τ)
+    {σ : Assignment} (meaning : RwLogAnswers.ScopeAssembly.TransferMeaningInterp M route row σ)
     (keyed : match route with
       | .Hide _ => True
       | .Transport _ _ => DemandSemantics.Holds demand.key σ) :
-    Publication plan sorts.interp before demand σ := by
+    Publication plan M before demand σ := by
   cases route with
   | Hide count =>
     obtain ⟨body, key, registered, shift, input⟩ := installed

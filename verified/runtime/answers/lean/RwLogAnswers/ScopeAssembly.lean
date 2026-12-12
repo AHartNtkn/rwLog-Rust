@@ -505,10 +505,10 @@ theorem Compiled.decoded_exact {Space : Type} {native : assemble.Reserve Space} 
     {row : NativeAnswer} {route : assemble.PortMap} {draft final : NativeDraft}
     (compiled : Compiled native row route firstPosition draft final)
     (empty : draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
-    (term : NativeView → Pat) (sorts : Sorts) (external : Assignment) :
-    (decode term final).Valid sorts external ↔
-      ((inputRow row term).redirect (destination route)).Valid sorts external := by
-  unfold RwLogAnswers.Draft.Valid RwLogAnswers.Row.Valid
+    (term : NativeView → Pat) (interpretation : RwLog.Interp) (external : Assignment) :
+    (decode term final).ValidInterp interpretation external ↔
+      ((inputRow row term).redirect (destination route)).ValidInterp interpretation external := by
+  unfold RwLogAnswers.Draft.ValidInterp RwLogAnswers.Row.ValidInterp
   apply exists_congr
   intro witness
   obtain ⟨_, retained, exactColumns⟩ := compiled.exact law term witness external
@@ -521,18 +521,20 @@ theorem Compiled.decoded_exact {Space : Type} {native : assemble.Reserve Space} 
     rw [exactColumns, show (firstPosition.column.val) = 0 from rfl, List.drop_zero, requested_redirect]
     simp [Requirements, JoinAssembly.decodedDraft, empty.1, empty.2.1, Eqns.Unifies, ColumnsAt,
       inputRow, Row.redirect]
-  rw [Row.ValidAt, ← and_assoc]
+  rw [Row.ValidAtInterp, ← and_assoc]
   change (Requirements (decode term final) witness external ∧
-    ConstraintsAt sorts (decode term final).toRow.constraints witness) ↔ _
+    ConstraintsAtInterp interpretation (decode term final).toRow.constraints witness) ↔ _
   rw [cols, guards]
   rfl
 
-def TransferMeaning (sorts : Sorts) (route : assemble.PortMap) (original : RwLogAnswers.Row)
+def TransferMeaningInterp (interpretation : RwLog.Interp) (route : assemble.PortMap) (original : RwLogAnswers.Row)
     (external : Assignment) : Prop :=
   match route with
-  | .Hide count => ∃ input, original.Valid sorts input ∧ ∀ i, input (i + count.val) = external i
+  | .Hide count => ∃ input, original.ValidInterp interpretation input ∧ ∀ i, input (i + count.val) = external i
   | .Transport left right =>
-      ∃ input, original.Valid sorts input ∧ input 0 = external left.val ∧ input 1 = external right.val
+      ∃ input, original.ValidInterp interpretation input ∧ input 0 = external left.val ∧ input 1 = external right.val
+
+abbrev TransferMeaning (sorts : Sorts) := TransferMeaningInterp sorts.interp
 
 /-- After the common Rust matcher and readback finish, observing the output
 is exactly the corresponding source-level operation on the captured row. -/
@@ -543,19 +545,20 @@ theorem ready_map {Space S Reg M R Native : Type}
     (empty : draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (term : NativeView → Pat) (functional : ColumnFunctional (inputRow row term).columns)
     (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
-    (sorts : Sorts) (law : SolveFlow.SolverAt native model sorts)
+    (interpretation : RwLog.Interp) (law : SolveFlow.SolverAtInterp native model interpretation)
     {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
     (began : SolveFlow.PhaseAt model (decode term ready) initial first)
     (run : SolveFlow.Pauses native initial first steps current pending) :
     solve.step native current pending ⦃ (result, after) =>
       ∀ value, result = .Ok (.Ready value) → ∀ external,
-        SolveFlow.Observes model sorts after value external ↔
-          TransferMeaning sorts route (inputRow row term) external ⦄ := by
-  apply SolveFlow.ready_observes native model sorts _ law began run
+        SolveFlow.ObservesInterp model interpretation after value external ↔
+          TransferMeaningInterp interpretation route (inputRow row term) external ⦄ := by
+  apply SolveFlow.ready_observes_interp native model interpretation _ law began run
   intro external
-  rw [compiled.decoded_exact reserves empty term sorts external]
+  rw [compiled.decoded_exact reserves empty term interpretation external]
   cases route with
-  | Hide count => exact hide_exact sorts (inputRow row term) count.val functional external
-  | Transport left right => exact call_exact sorts (inputRow row term) left.val right.val functional external
+  | Hide count => exact hide_exact_interp interpretation (inputRow row term) count.val functional external
+  | Transport left right =>
+    exact call_exact_interp interpretation (inputRow row term) left.val right.val functional external
 
 end RwLogAnswers.ScopeAssembly

@@ -353,8 +353,8 @@ theorem Compiled.decoded_exact {Space : Type} {native : assemble.Reserve Space} 
     (finished : Compiled native left right firstPosition draft final)
     (empty : draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (lhs rhs : RwLogAnswers.Row) (term : NativeView → RwLog.Pat) (inputs : InputsAt left right lhs rhs term)
-    (sorts : RwLog.Sorts) (external : Assignment) :
-    (decodedDraft term final).Valid sorts external ↔ lhs.Valid sorts external ∧ rhs.Valid sorts external := by
+    (meaning : RwLog.Interp) (external : Assignment) :
+    (decodedDraft term final).ValidInterp meaning external ↔ lhs.ValidInterp meaning external ∧ rhs.ValidInterp meaning external := by
   obtain ⟨_, cols, eqs, ran, copied, paired, retained⟩ := finished.exact law
   have columns : MergeTrace left.columns.val right.columns.val cols eqs := by simpa [firstPosition] using ran
   let dl : Usize → RwLog.Pat := fun id => term ⟨id, 0#usize⟩
@@ -386,7 +386,7 @@ theorem Compiled.decoded_exact {Space : Type} {native : assemble.Reserve Space} 
   have rightRead : right.columns.val.map (decodeColumn dr) = (rhs.rename (left.width.val + ·)).columns :=
     inputs.rhsColumns
   rw [leftRead, rightRead] at selected
-  exact join_exact sorts lhs rhs left.width.val external inputs.lhsScope _ _ selected
+  exact join_exact_interp meaning lhs rhs left.width.val external inputs.lhsScope _ _ selected
 
 /-- The live column assembler and answer-job controller agree on the draft.
 When matching and readback finish, the result denotes the conjunction of
@@ -398,14 +398,14 @@ theorem ready_assembled_join {Space S Reg M R Native : Type}
     (empty : draft.terms.columns.val = [] ∧ draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (lhs rhs : RwLogAnswers.Row) (term : NativeView → RwLog.Pat) (inputs : InputsAt left right lhs rhs term)
     (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
-    (sorts : RwLog.Sorts) (law : SolveFlow.SolverAt native model sorts)
+    (meaning : RwLog.Interp) (law : SolveFlow.SolverAtInterp native model meaning)
     {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
     (began : SolveFlow.PhaseAt model (decodedDraft term ready) initial first)
     (run : SolveFlow.Pauses native initial first steps current pending) :
     solve.step native current pending ⦃ (result, after) =>
       ∀ value, result = .Ok (.Ready value) → ∀ external,
-        SolveFlow.Observes model sorts after value external ↔ lhs.Valid sorts external ∧ rhs.Valid sorts external ⦄ := by
-  apply SolveFlow.ready_observes native model sorts _ law began run
-  exact compiled.decoded_exact reserves empty lhs rhs term inputs sorts
+        SolveFlow.ObservesInterp model meaning after value external ↔ lhs.ValidInterp meaning external ∧ rhs.ValidInterp meaning external ⦄ := by
+  apply SolveFlow.ready_observes_interp native model meaning _ law began run
+  exact compiled.decoded_exact reserves empty lhs rhs term inputs meaning
 
 end RwLogAnswers.JoinAssembly

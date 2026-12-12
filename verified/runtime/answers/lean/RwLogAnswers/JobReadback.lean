@@ -69,15 +69,15 @@ private theorem undo_mem {allocated : List Nat} {sourceSlot : Nat} (seen : sourc
 
 /-- Successful native witness readback preserves the selected draft under
 the bound environment's most-general solution and exact arena receipts. -/
-theorem job_readback_exact {nodes : Slice Node} {bindings : Slice (Option View)}
+theorem job_readback_exact_interp {nodes : Slice Node} {bindings : Slice (Option View)}
     {allocated : List Nat} {symbol : Nat → Sym} {draft : Draft} {output : Row} {θ : Nat → Pat}
     (observed : RowReadbackAt nodes bindings allocated symbol draft.toRow output)
     (unique : allocated.Nodup) (solution : Model nodes symbol bindings.val.length bindings.val θ)
     (sound : draft.equations.Unifies θ)
     (principal : ∀ witness : Assignment, draft.equations.Unifies witness →
       ∀ v, (θ v).bind witness = witness v)
-    (sorts : Sorts) (external : Assignment) :
-    output.Valid sorts external ↔ draft.Valid sorts external := by
+    (interpretation : Interp) (external : Assignment) :
+    output.ValidInterp interpretation external ↔ draft.ValidInterp interpretation external := by
   let substituted := draft.toRow.substitute θ
   let renamed := substituted.rename (alphaName allocated)
   have columnsEq : output.columns = renamed.columns := by
@@ -90,8 +90,8 @@ theorem job_readback_exact {nodes : Slice Node} {bindings : Slice (Option View)}
     change read = (draft.constraints.map (Term.bind θ)).map (Term.rename (alphaName allocated))
     rw [List.map_map]
     exact paired_map fields _ fun _ _ checked => (checked.exact unique solution).1
-  have kept : output.Valid sorts external ↔ renamed.Valid sorts external := by
-    simp only [Row.Valid, Row.ValidAt, columnsEq, ConstraintsAt, duplicate, readEq]
+  have kept : output.ValidInterp interpretation external ↔ renamed.ValidInterp interpretation external := by
+    simp only [Row.ValidInterp, Row.ValidAtInterp, columnsEq, ConstraintsAtInterp, duplicate, readEq]
   have invert : substituted.Supported (fun v => undoAlpha allocated (alphaName allocated v) = v) := by
     constructor
     · intro c present slot appears
@@ -102,7 +102,18 @@ theorem job_readback_exact {nodes : Slice Node} {bindings : Slice (Option View)}
       obtain ⟨old, inputMember, rfl⟩ := List.mem_map.mp present
       obtain ⟨_, checked⟩ := paired_left fields inputMember
       exact undo_mem ((checked.exact unique solution).2 slot appears)
-  exact kept.trans ((alpha_exact sorts substituted _ _ invert external).trans
-    (readback_exact sorts draft θ external sound principal))
+  exact kept.trans ((alpha_exact_interp interpretation substituted _ _ invert external).trans
+    (readback_exact_interp interpretation draft θ external sound principal))
+
+theorem job_readback_exact {nodes : Slice Node} {bindings : Slice (Option View)}
+    {allocated : List Nat} {symbol : Nat → Sym} {draft : Draft} {output : Row} {θ : Nat → Pat}
+    (observed : RowReadbackAt nodes bindings allocated symbol draft.toRow output)
+    (unique : allocated.Nodup) (solution : Model nodes symbol bindings.val.length bindings.val θ)
+    (sound : draft.equations.Unifies θ)
+    (principal : ∀ witness : Assignment, draft.equations.Unifies witness →
+      ∀ v, (θ v).bind witness = witness v)
+    (sorts : Sorts) (external : Assignment) :
+    output.Valid sorts external ↔ draft.Valid sorts external :=
+  job_readback_exact_interp observed unique solution sound principal sorts.interp external
 
 end RwLogAnswers

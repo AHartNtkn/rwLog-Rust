@@ -79,10 +79,10 @@ theorem restriction_for_key {Space : Type} (native : assemble.Reserve Space) (la
 
 theorem key_in_row {row : NativeAnswer} {key : Key}
     (covered : cells key ⊆ row.columns.val)
-    (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (interpretation : Interp) (term : NativeView → Pat) (identify : Usize → GTerm)
     (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
       (term (localView cell.2)).bind witness = identify cell.2)
-    {σ : Optimized.Assignment} (valid : (inputRow row term).Valid sorts σ) :
+    {σ : Optimized.Assignment} (valid : (inputRow row term).ValidInterp interpretation σ) :
     Holds (decodeBindings identify key) σ := by
   obtain ⟨witness, cols, _⟩ := valid
   intro _ present
@@ -91,12 +91,12 @@ theorem key_in_row {row : NativeAnswer} {key : Key}
   exact read.symm.trans (ground cell inKey witness)
 
 theorem restriction_den {row : NativeAnswer} {key : Key} (checked : RestrictionAt (cells key) row)
-    (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (interpretation : Interp) (term : NativeView → Pat) (identify : Usize → GTerm)
     (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
       (term (localView cell.2)).bind witness = identify cell.2)
     (σ : Optimized.Assignment) :
-    (inputRow row term).Valid sorts σ ↔ Holds (decodeBindings identify key) σ := by
-  refine ⟨key_in_row (by rw [checked.2.2.1]) sorts term identify ground, ?_⟩
+    (inputRow row term).ValidInterp interpretation σ ↔ Holds (decodeBindings identify key) σ := by
+  refine ⟨key_in_row (by rw [checked.2.2.1]) interpretation term identify ground, ?_⟩
   intro keyed
   refine ⟨σ, ?_, ?_⟩
   · intro _ present
@@ -104,7 +104,7 @@ theorem restriction_den {row : NativeAnswer} {key : Key} (checked : RestrictionA
     have inKey : cell ∈ cells key := checked.2.2.1 ▸ stored
     exact (ground cell inKey σ).trans
       (keyed _ (List.mem_map.mpr ⟨cell, inKey, rfl⟩)).symm
-  · simp [inputRow, checked.2.2.2, RwLogAnswers.ConstraintsAt]
+  · simp [inputRow, checked.2.2.2, RwLogAnswers.ConstraintsAtInterp]
 
 private theorem contains_ground_spec (items : Slice Cell) (required : Option Cell) (index : Option Usize) :
     columns.contains_ground items (required, index) ⦃ accepted =>
@@ -136,12 +136,12 @@ private theorem contains_ground_spec (items : Slice Cell) (required : Option Cel
 check certifies both exact handle equalities against the original row,
 so imposing that demand by another join would leave its meaning unchanged. -/
 theorem covers_ground_redundant (row : NativeAnswer) (key : Key) (first second : Option Usize)
-    (sorts : Sorts) (term : NativeView → Pat) (identify : Usize → GTerm)
+    (interpretation : Interp) (term : NativeView → Pat) (identify : Usize → GTerm)
     (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
       (term (localView cell.2)).bind witness = identify cell.2) :
     columns.covers_ground row.columns.deref (key.first, first) (key.second, second) ⦃ accepted =>
       accepted = true → ∀ σ,
-        (inputRow row term).Valid sorts σ ↔ (inputRow row term).Valid sorts σ ∧ Holds (decodeBindings identify key) σ ⦄ := by
+        (inputRow row term).ValidInterp interpretation σ ↔ (inputRow row term).ValidInterp interpretation σ ∧ Holds (decodeBindings identify key) σ ⦄ := by
   unfold columns.covers_ground
   step with contains_ground_spec row.columns.deref key.first first as ⟨kept, checkedFirst⟩
   cases kept
@@ -154,7 +154,7 @@ theorem covers_ground_redundant (row : NativeAnswer) (key : Key) (first second :
       rcases List.mem_append.mp present with lhs | rhs
       · simpa [alloc.vec.Vec.deref] using checkedFirst rfl lhs
       · simpa [alloc.vec.Vec.deref] using checkedSecond yes rhs
-    exact ⟨fun rowValid => ⟨rowValid, key_in_row covered sorts term identify ground rowValid⟩, And.left⟩
+    exact ⟨fun rowValid => ⟨rowValid, key_in_row covered interpretation term identify ground rowValid⟩, And.left⟩
 
 
 open RwLogAnswers
@@ -170,17 +170,17 @@ theorem ready_restricted {Space S Reg M R Native : Type} {storage : assemble.Res
     (ground : ∀ cell ∈ cells key, ∀ witness : Optimized.Assignment,
       (term (localView cell.2)).bind witness = identify cell.2)
     (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
-    (sorts : Sorts) (law : SolveFlow.SolverAt native model sorts)
+    (interpretation : Interp) (law : SolveFlow.SolverAtInterp native model interpretation)
     {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
     (began : SolveFlow.PhaseAt model (decodedDraft term ready) initial first)
     (run : SolveFlow.Pauses native initial first steps current pending) :
     solve.step native current pending ⦃ (result, after) =>
       ∀ value, result = .Ok (.Ready value) → ∀ σ,
-        SolveFlow.Observes model sorts after value σ ↔
-          lhs.Valid sorts σ ∧ Holds (decodeBindings identify key) σ ⦄ := by
+        SolveFlow.ObservesInterp model interpretation after value σ ↔
+          lhs.ValidInterp interpretation σ ∧ Holds (decodeBindings identify key) σ ⦄ := by
   refine WP.spec_mono (ready_assembled_join reserves compiled empty lhs (inputRow right term)
-    term inputs native model sorts law began run) ?_
+    term inputs native model interpretation law began run) ?_
   rintro ⟨result, after⟩ checked value returned σ
-  rw [checked value returned σ, restriction_den restriction sorts term identify ground]
+  rw [checked value returned σ, restriction_den restriction interpretation term identify ground]
 
 end RwLogVerified.RuntimeKeyRestriction

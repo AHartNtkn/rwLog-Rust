@@ -32,22 +32,34 @@ def Row.Valid (sorts : Sorts) (row : Row) (external : Assignment) : Prop :=
 def Draft.Valid (sorts : Sorts) (draft : Draft) (external : Assignment) : Prop :=
   ∃ witness, draft.equations.Unifies witness ∧ draft.toRow.ValidAt sorts witness external
 
+def ConstraintsAtInterp (M : Interp) (constraints : Store) (witness : Assignment) : Prop :=
+  ∀ c ∈ constraints, c.bind witness ∈ M
+
+def Row.ValidAtInterp (M : Interp) (row : Row) (witness external : Assignment) : Prop :=
+  ColumnsAt row.columns witness external ∧ ConstraintsAtInterp M row.constraints witness
+
+def Row.ValidInterp (M : Interp) (row : Row) (external : Assignment) : Prop :=
+  ∃ witness, row.ValidAtInterp M witness external
+
+def Draft.ValidInterp (M : Interp) (draft : Draft) (external : Assignment) : Prop :=
+  ∃ witness, draft.equations.Unifies witness ∧ draft.toRow.ValidAtInterp M witness external
+
 private theorem columns_cons (column : Column) (rest : List Column) (witness external : Assignment) :
     ColumnsAt (column :: rest) witness external ↔
       column.2.bind witness = external column.1 ∧ ColumnsAt rest witness external := by
   simp [ColumnsAt]
 
-private theorem constraints_append (sorts : Sorts) (left right : Store) (witness : Assignment) :
-    ConstraintsAt sorts (left ++ right) witness ↔
-      ConstraintsAt sorts left witness ∧ ConstraintsAt sorts right witness := by
-  simp only [ConstraintsAt, List.mem_append]
+private theorem constraints_append (M : Interp) (left right : Store) (witness : Assignment) :
+    ConstraintsAtInterp M (left ++ right) witness ↔
+      ConstraintsAtInterp M left witness ∧ ConstraintsAtInterp M right witness := by
+  simp only [ConstraintsAtInterp, List.mem_append]
   exact ⟨fun h => ⟨fun c hc => h c (.inl hc), fun c hc => h c (.inr hc)⟩,
     fun ⟨h₁, h₂⟩ c hc => hc.elim (h₁ c) (h₂ c)⟩
 
 def unit : Row := ⟨[], []⟩
 
-@[simp] theorem unit_exact (sorts : Sorts) (external : Assignment) : unit.Valid sorts external := by
-  exact ⟨fun _ => .sym "", by simp [unit, Row.ValidAt, ColumnsAt, ConstraintsAt]⟩
+@[simp] theorem unit_exact_interp (M : Interp) (external : Assignment) : unit.ValidInterp M external := by
+  exact ⟨fun _ => .sym "", by simp [unit, Row.ValidAtInterp, ColumnsAt, ConstraintsAtInterp]⟩
 
 private def expose (indices : List Nat) : List Column :=
   indices.map fun v => (v, .var v)
@@ -59,10 +71,10 @@ private theorem expose_exact (indices : List Nat) (witness external : Assignment
 def equation (left right : Pat) : Draft :=
   ⟨⟨expose (left.vars ++ right.vars), []⟩, [(left, right)]⟩
 
-theorem equation_exact (sorts : Sorts) (left right : Pat) (external : Assignment) :
-    (equation left right).Valid sorts external ↔ left.bind external = right.bind external := by
-  simp only [Draft.Valid, equation, Eqns.Unifies, List.not_mem_nil,
-    false_implies, implies_true, and_true, Row.ValidAt, ConstraintsAt, expose_exact]
+theorem equation_exact_interp (M : Interp) (left right : Pat) (external : Assignment) :
+    (equation left right).ValidInterp M external ↔ left.bind external = right.bind external := by
+  simp only [Draft.ValidInterp, equation, Eqns.Unifies, List.not_mem_nil,
+    false_implies, implies_true, and_true, Row.ValidAtInterp, ConstraintsAtInterp, expose_exact]
   constructor
   · rintro ⟨witness, eq, agrees⟩
     have hLeft := Term.bind_congr (t := left) (fun v hv => agrees v (List.mem_append_left _ hv))
@@ -78,9 +90,9 @@ theorem equation_exact (sorts : Sorts) (left right : Pat) (external : Assignment
 def domain (constraint : Pat) : Row :=
   ⟨expose constraint.vars, [constraint]⟩
 
-theorem domain_exact (sorts : Sorts) (constraint : Pat) (external : Assignment) :
-    (domain constraint).Valid sorts external ↔ sorts.Holds (constraint.bind external) := by
-  simp only [Row.Valid, domain, Row.ValidAt, expose_exact, ConstraintsAt, List.mem_singleton, forall_eq]
+theorem domain_exact_interp (M : Interp) (constraint : Pat) (external : Assignment) :
+    (domain constraint).ValidInterp M external ↔ constraint.bind external ∈ M := by
+  simp only [Row.ValidInterp, domain, Row.ValidAtInterp, expose_exact, ConstraintsAtInterp, List.mem_singleton, forall_eq]
   constructor
   · rintro ⟨witness, agrees, valid⟩
     rwa [Term.bind_congr agrees] at valid
@@ -135,9 +147,9 @@ theorem Merged.exact {left right cols : List Column} {eqs : Eqns Nat}
 def Row.transform (row : Row) (f : Pat → Pat) : Row :=
   ⟨row.columns.map fun c => (c.1, f c.2), row.constraints.map f⟩
 
-private theorem transform_exact (sorts : Sorts) (row : Row) (f : Pat → Pat)
+private theorem transform_exact (M : Interp) (row : Row) (f : Pat → Pat)
     (before after external : Assignment) (terms : ∀ term, (f term).bind before = term.bind after) :
-    (row.transform f).ValidAt sorts before external ↔ row.ValidAt sorts after external := by
+    (row.transform f).ValidAtInterp M before external ↔ row.ValidAtInterp M after external := by
   constructor
   · rintro ⟨columns, conditions⟩
     constructor
@@ -161,18 +173,18 @@ private theorem transform_exact (sorts : Sorts) (row : Row) (f : Pat → Pat)
 def Row.rename (row : Row) (rename : Nat → Nat) : Row :=
   row.transform (Term.rename rename)
 
-theorem rename_exact (sorts : Sorts) (row : Row) (rename : Nat → Nat) (witness external : Assignment) :
-    (row.rename rename).ValidAt sorts witness external ↔ row.ValidAt sorts (witness ∘ rename) external :=
-  transform_exact sorts row (Term.rename rename) witness (witness ∘ rename) external
+theorem rename_exact_interp (M : Interp) (row : Row) (rename : Nat → Nat) (witness external : Assignment) :
+    (row.rename rename).ValidAtInterp M witness external ↔ row.ValidAtInterp M (witness ∘ rename) external :=
+  transform_exact M row (Term.rename rename) witness (witness ∘ rename) external
     (rename_bind rename witness)
 
 def Row.Supported (row : Row) (property : Nat → Prop) : Prop :=
   (∀ c ∈ row.columns, ∀ v ∈ c.2.vars, property v) ∧
   (∀ c ∈ row.constraints, ∀ v ∈ c.vars, property v)
 
-theorem validAt_congr {sorts : Sorts} {row : Row} {external witness next : Assignment}
+theorem validAt_congr_interp {M : Interp} {row : Row} {external witness next : Assignment}
     (same : row.Supported (fun v => witness v = next v)) :
-    row.ValidAt sorts witness external ↔ row.ValidAt sorts next external := by
+    row.ValidAtInterp M witness external ↔ row.ValidAtInterp M next external := by
   have col : ∀ c ∈ row.columns, c.2.bind witness = c.2.bind next :=
     fun c hc => Term.bind_congr (same.1 c hc)
   have res : ∀ c ∈ row.constraints, c.bind witness = c.bind next :=
@@ -193,22 +205,22 @@ theorem validAt_congr {sorts : Sorts} {row : Row} {external witness next : Assig
 
 /-- The shifted right scope is disjoint from every occurring left index.
 A matching draft for the public columns is exact conjunction. -/
-theorem join_exact (sorts : Sorts) (left right : Row) (width : Nat) (external : Assignment)
+theorem join_exact_interp (M : Interp) (left right : Row) (width : Nat) (external : Assignment)
     (fits : left.Supported (· < width)) (columns : List Column) (eqs : Eqns Nat)
     (merged : Merged left.columns (right.rename (width + ·)).columns columns eqs) :
-    (Draft.mk ⟨columns, left.constraints ++ (right.rename (width + ·)).constraints⟩ eqs).Valid sorts external ↔
-      left.Valid sorts external ∧ right.Valid sorts external := by
+    (Draft.mk ⟨columns, left.constraints ++ (right.rename (width + ·)).constraints⟩ eqs).ValidInterp M external ↔
+      left.ValidInterp M external ∧ right.ValidInterp M external := by
   let shifted := right.rename (width + ·)
   have one (witness : Assignment) : eqs.Unifies witness ∧ ColumnsAt columns witness external ∧
-      ConstraintsAt sorts (left.constraints ++ shifted.constraints) witness ↔
-      left.ValidAt sorts witness external ∧ shifted.ValidAt sorts witness external := by
+      ConstraintsAtInterp M (left.constraints ++ shifted.constraints) witness ↔
+      left.ValidAtInterp M witness external ∧ shifted.ValidAtInterp M witness external := by
     rw [constraints_append, ← and_assoc, merged.exact]
-    simp only [Row.ValidAt]
+    simp only [Row.ValidAtInterp]
     tauto
   constructor
   · rintro ⟨witness, matched, col, con⟩
     obtain ⟨hl, hr⟩ := (one witness).mp ⟨matched, col, con⟩
-    exact ⟨⟨witness, hl⟩, ⟨witness ∘ (width + ·), (rename_exact _ _ _ _ _).mp hr⟩⟩
+    exact ⟨⟨witness, hl⟩, ⟨witness ∘ (width + ·), (rename_exact_interp _ _ _ _ _).mp hr⟩⟩
   · rintro ⟨⟨lhs, leftAt⟩, ⟨rhs, rightAt⟩⟩
     let witness : Assignment := fun x => if x < width then lhs x else rhs (x - width)
     have bindLeft : left.Supported (fun v => lhs v = witness v) :=
@@ -218,8 +230,8 @@ theorem join_exact (sorts : Sorts) (left right : Row) (width : Nat) (external : 
       funext x
       have below : ¬ width + x < width := by omega
       simp [witness, below]
-    refine ⟨witness, (one witness).mpr ⟨(validAt_congr bindLeft).mp leftAt, ?_⟩⟩
-    exact (rename_exact _ _ _ _ _).mpr (bindRight.symm ▸ rightAt)
+    refine ⟨witness, (one witness).mpr ⟨(validAt_congr_interp bindLeft).mp leftAt, ?_⟩⟩
+    exact (rename_exact_interp _ _ _ _ _).mpr (bindRight.symm ▸ rightAt)
 
 def Row.redirect (row : Row) (send : Nat → Option Nat) : Row :=
   ⟨row.columns.filterMap fun column => (send column.1).map fun target => (target, column.2), row.constraints⟩
@@ -229,10 +241,10 @@ def ColumnFunctional (columns : List Column) : Prop :=
 
 /-- A dropped external column can be filled by its witness value. Coincident
 destination columns retain both equations against the same external value. -/
-theorem redirect_exact (sorts : Sorts) (row : Row) (send : Nat → Option Nat)
+theorem redirect_exact_interp (M : Interp) (row : Row) (send : Nat → Option Nat)
     (functional : ColumnFunctional row.columns) (external : Assignment) :
-    (row.redirect send).Valid sorts external ↔
-      ∃ original, row.Valid sorts original ∧
+    (row.redirect send).ValidInterp M external ↔
+      ∃ original, row.ValidInterp M original ∧
         ∀ slot target, send slot = some target → original slot = external target := by
   constructor
   · rintro ⟨witness, columns, conditions⟩
@@ -270,11 +282,11 @@ theorem redirect_exact (sorts : Sorts) (row : Row) (send : Nat → Option Nat)
 def hidePrefix (row : Row) (count : Nat) : Row :=
   row.redirect fun slot => if count ≤ slot then some (slot - count) else none
 
-theorem hide_exact (sorts : Sorts) (row : Row) (count : Nat)
+theorem hide_exact_interp (M : Interp) (row : Row) (count : Nat)
     (functional : ColumnFunctional row.columns) (external : Assignment) :
-    (hidePrefix row count).Valid sorts external ↔
-      ∃ original, row.Valid sorts original ∧ ∀ i, original (i + count) = external i := by
-  rw [hidePrefix, redirect_exact _ _ _ functional]
+    (hidePrefix row count).ValidInterp M external ↔
+      ∃ original, row.ValidInterp M original ∧ ∀ i, original (i + count) = external i := by
+  rw [hidePrefix, redirect_exact_interp _ _ _ functional]
   constructor
   · rintro ⟨original, valid, kept⟩
     refine ⟨original, valid, fun i => kept _ _ ?_⟩
@@ -292,11 +304,11 @@ theorem hide_exact (sorts : Sorts) (row : Row) (count : Nat)
 def call (row : Row) (left right : Nat) : Row :=
   row.redirect fun slot => if slot = 0 then some left else if slot = 1 then some right else none
 
-theorem call_exact (sorts : Sorts) (row : Row) (left right : Nat)
+theorem call_exact_interp (M : Interp) (row : Row) (left right : Nat)
     (functional : ColumnFunctional row.columns) (external : Assignment) :
-    (call row left right).Valid sorts external ↔
-      ∃ original, row.Valid sorts original ∧ original 0 = external left ∧ original 1 = external right := by
-  rw [call, redirect_exact _ _ _ functional]
+    (call row left right).ValidInterp M external ↔
+      ∃ original, row.ValidInterp M original ∧ original 0 = external left ∧ original 1 = external right := by
+  rw [call, redirect_exact_interp _ _ _ functional]
   constructor
   · rintro ⟨original, valid, kept⟩
     exact ⟨original, valid, kept 0 left (by simp), kept 1 right (by simp)⟩
@@ -313,50 +325,124 @@ theorem call_exact (sorts : Sorts) (row : Row) (left right : Nat)
 def Row.substitute (row : Row) (subst : Nat → Pat) : Row :=
   row.transform (Term.bind subst)
 
-theorem substitute_exact (sorts : Sorts) (row : Row) (subst : Nat → Pat) (witness external : Assignment) :
-    (row.substitute subst).ValidAt sorts witness external ↔
-      row.ValidAt sorts (fun v => (subst v).bind witness) external :=
-  transform_exact sorts row (Term.bind subst) witness (fun v => (subst v).bind witness) external
+theorem substitute_exact_interp (M : Interp) (row : Row) (subst : Nat → Pat) (witness external : Assignment) :
+    (row.substitute subst).ValidAtInterp M witness external ↔
+      row.ValidAtInterp M (fun v => (subst v).bind witness) external :=
+  transform_exact M row (Term.bind subst) witness (fun v => (subst v).bind witness) external
     (Term.bind_bind subst witness)
 
 /-- Applying a sound and most-general binding solution then dropping solved
 equations preserves every projected row. -/
-theorem readback_exact (sorts : Sorts) (draft : Draft) (subst : Nat → Pat) (external : Assignment)
+theorem readback_exact_interp (M : Interp) (draft : Draft) (subst : Nat → Pat) (external : Assignment)
     (sound : draft.equations.Unifies subst)
     (mostGeneral : ∀ witness : Assignment, draft.equations.Unifies witness →
       ∀ v, (subst v).bind witness = witness v) :
-    (draft.toRow.substitute subst).Valid sorts external ↔ draft.Valid sorts external := by
+    (draft.toRow.substitute subst).ValidInterp M external ↔ draft.ValidInterp M external := by
   constructor
   · rintro ⟨witness, observed⟩
-    refine ⟨fun v => (subst v).bind witness, ?_, (substitute_exact _ _ _ _ _).mp observed⟩
+    refine ⟨fun v => (subst v).bind witness, ?_, (substitute_exact_interp _ _ _ _ _).mp observed⟩
     intro eq he
     simpa only [Term.bind_bind] using congrArg (Term.bind witness) (sound eq he)
   · rintro ⟨witness, solved, observed⟩
-    refine ⟨witness, (substitute_exact _ _ _ _ _).mpr ?_⟩
+    refine ⟨witness, (substitute_exact_interp _ _ _ _ _).mpr ?_⟩
     have same : (fun v => (subst v).bind witness) = witness := funext (mostGeneral witness solved)
     rwa [same]
 
-theorem no_solution_exact (sorts : Sorts) (draft : Draft) (external : Assignment)
+theorem no_solution_exact_interp (M : Interp) (draft : Draft) (external : Assignment)
     (refuted : ∀ witness : Assignment, ¬ draft.equations.Unifies witness) :
-    ¬ draft.Valid sorts external :=
+    ¬ draft.ValidInterp M external :=
   fun ⟨witness, matched, _⟩ => refuted witness matched
 
 /-- Dense variable readback may assign new numeric names in first-occurrence
 order whenever the old names can be recovered on the row's support. -/
-theorem alpha_exact (sorts : Sorts) (row : Row) (rename recover : Nat → Nat)
+theorem alpha_exact_interp (M : Interp) (row : Row) (rename recover : Nat → Nat)
     (inverse : row.Supported (fun v => recover (rename v) = v)) (external : Assignment) :
-    (row.rename rename).Valid sorts external ↔ row.Valid sorts external := by
+    (row.rename rename).ValidInterp M external ↔ row.ValidInterp M external := by
   constructor
   · rintro ⟨witness, observed⟩
-    exact ⟨witness ∘ rename, (rename_exact _ _ _ _ _).mp observed⟩
+    exact ⟨witness ∘ rename, (rename_exact_interp _ _ _ _ _).mp observed⟩
   · rintro ⟨witness, observed⟩
-    refine ⟨witness ∘ recover, (rename_exact _ _ _ _ _).mpr ?_⟩
-    apply (validAt_congr (row := row) (witness := witness) ?_).mp observed
+    refine ⟨witness ∘ recover, (rename_exact_interp _ _ _ _ _).mpr ?_⟩
+    apply (validAt_congr_interp (row := row) (witness := witness) ?_).mp observed
     exact ⟨fun c hc v hv => (congrArg witness (inverse.1 c hc v hv)).symm,
       fun c hc v hv => (congrArg witness (inverse.2 c hc v hv)).symm⟩
 
+theorem dedup_exact_interp (M : Interp) (row : Row) (external : Assignment) :
+    (Row.mk row.columns row.constraints.dedup).ValidInterp M external ↔ row.ValidInterp M external := by
+  simp only [Row.ValidInterp, Row.ValidAtInterp, ConstraintsAtInterp, List.mem_dedup]
+
+/-! The standard sort interpretation specializes the same algebra. -/
+
+@[simp] theorem unit_exact (sorts : Sorts) (external : Assignment) : unit.Valid sorts external :=
+  unit_exact_interp sorts.interp external
+
+theorem equation_exact (sorts : Sorts) (left right : Pat) (external : Assignment) :
+    (equation left right).Valid sorts external ↔ left.bind external = right.bind external :=
+  equation_exact_interp sorts.interp left right external
+
+theorem domain_exact (sorts : Sorts) (constraint : Pat) (external : Assignment) :
+    (domain constraint).Valid sorts external ↔ sorts.Holds (constraint.bind external) :=
+  domain_exact_interp sorts.interp constraint external
+
+theorem rename_exact (sorts : Sorts) (row : Row) (rename : Nat → Nat) (witness external : Assignment) :
+    (row.rename rename).ValidAt sorts witness external ↔ row.ValidAt sorts (witness ∘ rename) external :=
+  rename_exact_interp sorts.interp row rename witness external
+
+theorem validAt_congr {sorts : Sorts} {row : Row} {external witness next : Assignment}
+    (same : row.Supported (fun v => witness v = next v)) :
+    row.ValidAt sorts witness external ↔ row.ValidAt sorts next external :=
+  validAt_congr_interp (M := sorts.interp) same
+
+theorem join_exact (sorts : Sorts) (left right : Row) (width : Nat) (external : Assignment)
+    (fits : left.Supported (· < width)) (columns : List Column) (eqs : Eqns Nat)
+    (merged : Merged left.columns (right.rename (width + ·)).columns columns eqs) :
+    (Draft.mk ⟨columns, left.constraints ++ (right.rename (width + ·)).constraints⟩ eqs).Valid sorts external ↔
+      left.Valid sorts external ∧ right.Valid sorts external :=
+  join_exact_interp sorts.interp left right width external fits columns eqs merged
+
+theorem redirect_exact (sorts : Sorts) (row : Row) (send : Nat → Option Nat)
+    (functional : ColumnFunctional row.columns) (external : Assignment) :
+    (row.redirect send).Valid sorts external ↔
+      ∃ original, row.Valid sorts original ∧
+        ∀ slot target, send slot = some target → original slot = external target :=
+  redirect_exact_interp sorts.interp row send functional external
+
+theorem hide_exact (sorts : Sorts) (row : Row) (count : Nat)
+    (functional : ColumnFunctional row.columns) (external : Assignment) :
+    (hidePrefix row count).Valid sorts external ↔
+      ∃ original, row.Valid sorts original ∧ ∀ i, original (i + count) = external i :=
+  hide_exact_interp sorts.interp row count functional external
+
+theorem call_exact (sorts : Sorts) (row : Row) (left right : Nat)
+    (functional : ColumnFunctional row.columns) (external : Assignment) :
+    (call row left right).Valid sorts external ↔
+      ∃ original, row.Valid sorts original ∧ original 0 = external left ∧ original 1 = external right :=
+  call_exact_interp sorts.interp row left right functional external
+
+theorem substitute_exact (sorts : Sorts) (row : Row) (subst : Nat → Pat) (witness external : Assignment) :
+    (row.substitute subst).ValidAt sorts witness external ↔
+      row.ValidAt sorts (fun v => (subst v).bind witness) external :=
+  substitute_exact_interp sorts.interp row subst witness external
+
+theorem readback_exact (sorts : Sorts) (draft : Draft) (subst : Nat → Pat) (external : Assignment)
+    (sound : draft.equations.Unifies subst)
+    (mostGeneral : ∀ witness : Assignment, draft.equations.Unifies witness →
+      ∀ v, (subst v).bind witness = witness v) :
+    (draft.toRow.substitute subst).Valid sorts external ↔ draft.Valid sorts external :=
+  readback_exact_interp sorts.interp draft subst external sound mostGeneral
+
+theorem no_solution_exact (sorts : Sorts) (draft : Draft) (external : Assignment)
+    (refuted : ∀ witness : Assignment, ¬ draft.equations.Unifies witness) :
+    ¬ draft.Valid sorts external :=
+  no_solution_exact_interp sorts.interp draft external refuted
+
+theorem alpha_exact (sorts : Sorts) (row : Row) (rename recover : Nat → Nat)
+    (inverse : row.Supported (fun v => recover (rename v) = v)) (external : Assignment) :
+    (row.rename rename).Valid sorts external ↔ row.Valid sorts external :=
+  alpha_exact_interp sorts.interp row rename recover inverse external
+
 theorem dedup_exact (sorts : Sorts) (row : Row) (external : Assignment) :
-    (Row.mk row.columns row.constraints.dedup).Valid sorts external ↔ row.Valid sorts external := by
-  simp only [Row.Valid, Row.ValidAt, ConstraintsAt, List.mem_dedup]
+    (Row.mk row.columns row.constraints.dedup).Valid sorts external ↔ row.Valid sorts external :=
+  dedup_exact_interp sorts.interp row external
 
 end RwLogAnswers

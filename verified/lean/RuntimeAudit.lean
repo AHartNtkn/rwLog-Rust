@@ -48,8 +48,8 @@ import RwLogVerified
 /-- info: 'RwLogAnswers.RowReadback.service_row_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.RowReadback.service_row_exact
 
-/-- info: 'RwLogAnswers.job_readback_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.job_readback_exact
+/-- info: 'RwLogAnswers.job_readback_exact_interp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.job_readback_exact_interp
 
 /-- info: 'RwLogAnswers.join_job_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.join_job_exact
@@ -312,6 +312,9 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeLayerSupport.layer_backing' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.layer_backing
 
+/-- info: 'RwLogVerified.RuntimeLayerSupport.copy_publication' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeLayerSupport.copy_publication
+
 /-- info: 'RwLogVerified.RuntimeOpenCalls.resolve_probe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeOpenCalls.resolve_probe_spec
 
@@ -447,8 +450,8 @@ import RwLogVerified
 /-- info: 'RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.Runtime.Sorts.Projection.in_scope_pattern_spec
 
-/-- info: 'RwLogAnswers.SolveFlow.ready_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_exact
+/-- info: 'RwLogAnswers.SolveFlow.ready_exact_interp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_exact_interp
 
 /-- info: 'RwLogAnswers.SolveFlow.ready_join' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.SolveFlow.ready_join

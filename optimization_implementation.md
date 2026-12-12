@@ -34,6 +34,13 @@ including the dependency reads and exact stack transition.
 component under the source support, work-handler, and completed-boundary
 contracts. The engine-to-contract refinement for the whole trace remains open.
 
+The native answer-job and snapshot proofs share one interpretation parameter.
+The same results cover the program's actual sorts and the universal guard
+interpretation used to bound unresolved calls. The proofs cover raw primitive
+answers, joins, scope transfer, ground restrictions, solver readback, and the
+meaning of retained table rows. `RuntimeLayerSupport.copy_publication` checks
+the publication receipt for a copied row at its captured source index.
+
 The production path and the pinned evaluator have different observation
 orders. The remaining refinement work must connect the actual Rust table
 and agenda transitions to the Lean support, service, and completion

@@ -24,24 +24,24 @@ structure TableRead where
 def demandOf (identify : Usize → GTerm) (table : TableRead) : Demand :=
   ⟨table.demand.instruction.val, decodeBindings identify table.demand.key⟩
 
-def meaning (sorts : Sorts) (arena : Slice Node) (names : Nat → Sym)
+def meaning (M : Interp) (arena : Slice Node) (names : Nat → Sym)
     (row : NativeAnswer) (σ : Assignment) : Prop :=
-  (inputRow row (decode arena names row.width.val)).Valid sorts σ
+  (inputRow row (decode arena names row.width.val)).ValidInterp M σ
 
-def Observes (sorts : Sorts) (names : Nat → Sym) (identify : Usize → GTerm)
+def Observes (M : Interp) (names : Nat → Sym) (identify : Usize → GTerm)
     (arena : Slice Node) (tables : List TableRead) (target : Demand) (σ : Assignment) : Prop :=
   ∃ (id : Nat) (table : TableRead), tables[id]? = some table ∧ demandOf identify table = target ∧
-    ObservesRows (meaning sorts arena names) table.rows σ
+    ObservesRows (meaning M arena names) table.rows σ
 
 def Owns (identify : Usize → GTerm) (tables : List TableRead) (id : Nat) (target : Demand) : Prop :=
   ∀ (place : Nat) (table : TableRead),
     tables[place]? = some table → demandOf identify table = target → place = id
 
-theorem observe_register_empty {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem observe_register_empty {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {arena : Slice Node} {tables : List TableRead} {fresh : TableRead} (vacant : fresh.rows = [])
     (target : Demand) (σ : Assignment) :
-    Observes sorts names identify arena (tables ++ [fresh]) target σ ↔
-      Observes sorts names identify arena tables target σ := by
+    Observes M names identify arena (tables ++ [fresh]) target σ ↔
+      Observes M names identify arena tables target σ := by
   constructor
   · rintro ⟨id, table, read, same, found⟩
     by_cases earlier : id < tables.length
@@ -75,10 +75,10 @@ theorem register_preserves_observations {Table Index Work Queue : Type}
     (fifoLaw : RuntimeQueue.FifoAt fifo queueView) (key : rwlog_graph.activation.Demand) (tables : Vec Table)
     (ids : Index) (owed : Usize) (pending : Queue) (ticket : U64)
     (known : RuntimeRegistry.At (view ids) (tables.val.map (TableRead.demand ∘ read)))
-    (sorts : Sorts) (names : Nat → Sym) (identify : Usize → GTerm) (arena : Slice Node) :
+    (M : Interp) (names : Nat → Sym) (identify : Usize → GTerm) (arena : Slice Node) :
     registry.demand_active copy entries directory build fifo key tables ids owed pending ticket ⦃ out =>
-      ∀ target σ, Observes sorts names identify arena (out.2.1.val.map read) target σ ↔
-        Observes sorts names identify arena (tables.val.map read) target σ ⦄ := by
+      ∀ target σ, Observes M names identify arena (out.2.1.val.map read) target σ ↔
+        Observes M names identify arena (tables.val.map read) target σ ⦄ := by
   refine WP.spec_mono (RuntimeRegistry.demand_active_spec copy entries (TableRead.demand ∘ read)
     (fun table => (read table).rows = []) entry directory view maps build purpose activates fifo queueView fifoLaw
     key tables ids owed pending ticket known) ?_
@@ -129,11 +129,11 @@ theorem owns_registered {identify : Usize → GTerm} {tables : List TableRead}
   rw [sameDemand] at firstId
   rw [← candidateAt, Option.some.inj (firstId.symm.trans secondId)]
 
-theorem observe_selected {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem observe_selected {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {arena : Slice Node} {tables : List TableRead} {id : Nat} {table : TableRead}
     (stored : tables[id]? = some table) (owns : Owns identify tables id (demandOf identify table)) (σ : Assignment) :
-    ObservesRows (meaning sorts arena names) table.rows σ ↔
-      Observes sorts names identify arena tables (demandOf identify table) σ := by
+    ObservesRows (meaning M arena names) table.rows σ ↔
+      Observes M names identify arena tables (demandOf identify table) σ := by
   constructor
   · exact fun found => ⟨id, table, stored, rfl, found⟩
   · rintro ⟨place, retained, read, same, found⟩
@@ -143,7 +143,7 @@ theorem observe_selected {sorts : Sorts} {names : Nat → Sym} {identify : Usize
 
 /-- The public reader uses the physical table installed for the unkeyed
 root, even when restricted instances of that instruction also exist. -/
-theorem registered_root_readout {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem registered_root_readout {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {arena : Slice Node} {tables : List TableRead} {root : Nat} {id : Usize} {table : TableRead}
     {directory : rwlog_graph.activation.Demand → Option Usize}
     (registry : RuntimeRegistry.At directory (tables.map TableRead.demand))
@@ -153,8 +153,8 @@ theorem registered_root_readout {sorts : Sorts} {names : Nat → Sym} {identify 
     (canonical : ∀ a b, valid a → valid b → identify a = identify b → a = b)
     (stored : tables[id.val]? = some table) (atRoot : table.demand.instruction.val = root)
     (unkeyed : table.demand.key = rwlog_graph.demand.GroundKey.EMPTY) (σ : Assignment) :
-    ObservesRows (meaning sorts arena names) table.rows σ ↔
-      Observes sorts names identify arena tables ⟨root, []⟩ σ := by
+    ObservesRows (meaning M arena names) table.rows σ ↔
+      Observes M names identify arena tables ⟨root, []⟩ σ := by
   have demand : demandOf identify table = (⟨root, []⟩ : Demand) := by
     simp [demandOf, atRoot, unkeyed, decodeBindings, RuntimeDemand.cells, rwlog_graph.demand.GroundKey.EMPTY]
   rw [← demand]
@@ -162,13 +162,13 @@ theorem registered_root_readout {sorts : Sorts} {names : Nat → Sym} {identify 
 
 /-- Publishing changes exactly the selected producer's row observation.
 All observations of other demands still read the old table and arena. -/
-theorem observe_published {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem observe_published {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {arena : Slice Node} {tables : List TableRead} {id : Nat} {table : TableRead}
     (stored : tables[id]? = some table) (owns : Owns identify tables id (demandOf identify table))
     (new : List NativeAnswer) (target : Demand) (σ : Assignment) :
-    Observes sorts names identify arena (tables.set id {table with rows := new}) target σ ↔
-      Updated (Observes sorts names identify arena tables) (demandOf identify table) new
-        (meaning sorts arena names) target σ := by
+    Observes M names identify arena (tables.set id {table with rows := new}) target σ ↔
+      Updated (Observes M names identify arena tables) (demandOf identify table) new
+        (meaning M arena names) target σ := by
   have inside := (List.getElem?_eq_some_iff.mp stored).1
   have updated : (tables.set id {table with rows := new})[id]? = some {table with rows := new} :=
     List.getElem?_set_self inside
@@ -192,21 +192,21 @@ theorem observe_published {sorts : Sorts} {names : Nat → Sym} {identify : Usiz
         exact distinct same.symm
       exact ⟨place, retained, (List.getElem?_set_ne (Ne.symm elsewhere)).trans read, same, found⟩
 
-theorem published_source_step {plan : DecodedPlan} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem published_source_step {plan : DecodedPlan} {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {arena : Slice Node} {tables : List TableRead} {id : Nat} {table : TableRead} {new : List NativeAnswer}
     (stored : tables[id]? = some table) (owns : Owns identify tables id (demandOf identify table))
-    (checked : PublicationStep plan plan.sorts.interp (Observes plan.sorts names identify arena tables)
-      (Updated (Observes plan.sorts names identify arena tables) (demandOf identify table) new
-        (meaning plan.sorts arena names))) :
-    PublicationStep plan plan.sorts.interp (Observes plan.sorts names identify arena tables)
-      (Observes plan.sorts names identify arena (tables.set id { table with rows := new })) := by
+    (checked : PublicationStep plan M (Observes M names identify arena tables)
+      (Updated (Observes M names identify arena tables) (demandOf identify table) new
+        (meaning M arena names))) :
+    PublicationStep plan M (Observes M names identify arena tables)
+      (Observes M names identify arena (tables.set id { table with rows := new })) := by
   intro target σ found
   exact checked target σ ((observe_published stored owns new target σ).mp found)
 
-theorem meaning_stable {sorts : Sorts} {names : Nat → Sym}
+theorem meaning_stable {M : Interp} {names : Nat → Sym}
     {prior later : Slice Node} (extension : RwLogAnswers.PrefixAt prior later)
     {row : NativeAnswer} (captured : Captured prior names row) (σ : Assignment) :
-    meaning sorts prior names row σ ↔ meaning sorts later names row σ := by
+    meaning M prior names row σ ↔ meaning M later names row σ := by
   have capacity : row.width.val ≤ 2^UScalarTy.Usize.numBits :=
     Nat.le_of_lt (by simpa [UScalarTy.Usize_numBits_eq] using row.width.bv.isLt)
   have same := captured.decode_stable extension row.width.val row.width.val
@@ -216,13 +216,13 @@ theorem meaning_stable {sorts : Sorts} {names : Nat → Sym}
 
 /-- Growth of an unrelated term DAG preserves the meaning of every
 captured row. The table buffers need no copy or revalidation. -/
-theorem observe_arena_stable {sorts : Sorts} {names : Nat → Sym} {identify : Usize → GTerm}
+theorem observe_arena_stable {M : Interp} {names : Nat → Sym} {identify : Usize → GTerm}
     {prior later : Slice Node} {tables : List TableRead}
     (extension : RwLogAnswers.PrefixAt prior later)
     (captured : ∀ (id : Nat) (table : TableRead),
       tables[id]? = some table → ∀ row ∈ table.rows, Captured prior names row)
     (target : Demand) (σ : Assignment) :
-    Observes sorts names identify prior tables target σ ↔ Observes sorts names identify later tables target σ := by
+    Observes M names identify prior tables target σ ↔ Observes M names identify later tables target σ := by
   constructor
   · rintro ⟨id, table, read, same, row, member, valid⟩
     exact ⟨id, table, read, same, row, member, (meaning_stable extension (captured id table read row member) σ).mp valid⟩
@@ -230,7 +230,7 @@ theorem observe_arena_stable {sorts : Sorts} {names : Nat → Sym} {identify : U
     exact ⟨id, table, read, same, row, member, (meaning_stable extension (captured id table read row member) σ).mpr valid⟩
 
 def rootPairs (sorts : Sorts) (nodes : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer) : RwLog.PRel :=
-  {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts nodes names) rows σ}
+  {pair | ∃ σ : Assignment, σ 0 = pair.1 ∧ σ 1 = pair.2 ∧ ObservesRows (meaning sorts.interp nodes names) rows σ}
 
 /-- The public emission range consists of the new root rows. Earlier
 emissions retain their meaning as the native arena grows. -/
@@ -244,14 +244,14 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
     (grows : ∀ before after, offered before after → RwLogAnswers.PrefixAt (arena before) (arena after))
     (captured : ∀ state, valid state → ∀ row ∈ rows state, Captured (arena state) names row)
     (readRoot : ∀ state, valid state → ∀ σ,
-      ObservesRows (meaning plan.sorts (arena state) names) (rows state) σ ↔
-        Observes plan.sorts names identify (arena state) (tables state) ⟨plan.root, []⟩ σ)
+      ObservesRows (meaning plan.sorts.interp (arena state) names) (rows state) σ ↔
+        Observes plan.sorts.interp names identify (arena state) (tables state) ⟨plan.root, []⟩ σ)
     (publication : ∀ before after, offered before after → PublicationStep plan plan.sorts.interp
-      (Observes plan.sorts names identify (arena before) (tables before))
-      (Observes plan.sorts names identify (arena after) (tables after)))
+      (Observes plan.sorts.interp names identify (arena before) (tables before))
+      (Observes plan.sorts.interp names identify (arena after) (tables after)))
     (state : State) (work : Usize) (initial : valid state)
     (initialSupport : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-      (Observes plan.sorts names identify (arena state) (tables state))) :
+      (Observes plan.sorts.interp names identify (arena state) (tables state))) :
     rwlog_agenda.advance.advance service state work ⦃ (report, final) =>
       let emitted := ((rows final).take report.end.val).drop report.first.val
       rows final = rows state ++ emitted ∧
@@ -287,14 +287,14 @@ theorem advance_root_report {State Status : Type} {service : rwlog_agenda.advanc
   · rintro pair ⟨σ, left, right, observed⟩
     have after_run {n : Nat} {prior later : State} (path : RuntimeAdvance.Runs offered n prior later)
         (sound : SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-          (Observes plan.sorts names identify (arena prior) (tables prior))) :
+          (Observes plan.sorts.interp names identify (arena prior) (tables prior))) :
         SnapshotSupported (plan := plan) (M := plan.sorts.interp)
-          (Observes plan.sorts names identify (arena later) (tables later)) := by
+          (Observes plan.sorts.interp names identify (arena later) (tables later)) := by
       induction path with
       | zero => exact sound
       | snoc _ pulse previous => exact publication_step_preserves (previous sound) (publication _ _ pulse)
     have sound : Supported plan plan.sorts.interp
-        (fun _ => Observes plan.sorts names identify (arena final) (tables final)) :=
+        (fun _ => Observes plan.sorts.interp names identify (arena final) (tables final)) :=
       fun _ => after_run run initialSupport
     exact root_report_sound compiled sound 0 ⟨σ, left, right, (readRoot final healthy σ).mp observed⟩
 

@@ -80,25 +80,13 @@ open RwLogAnswers.ScopeAssembly (inputRow)
 open Runtime.Term (Node)
 open RuntimeRowArena (decode functional_columns)
 open RuntimePublication (ObservesRows)
-
-/-- The row's usual scoped meaning under a possibly larger interpretation
-of the residual guards. -/
-def rowAt (M : Interp) (arena : Slice Node) (names : Nat → Sym)
-    (row : NativeAnswer) (external : Assignment) : Prop :=
-  let decoded := inputRow row (decode arena names row.width.val)
-  ∃ witness, ColumnsAt decoded.columns witness external ∧
-    ∀ guard ∈ decoded.constraints, guard.bind witness ∈ M
-
-theorem rowAt_sorts (sorts : Sorts) (arena : Slice Node) (names : Nat → Sym)
-    (row : NativeAnswer) (external : Assignment) :
-    rowAt sorts.interp arena names row external ↔ RuntimeSnapshot.meaning sorts arena names row external := by
-  rfl
+open RuntimeSnapshot (meaning)
 
 /-- Each native row with ordered columns has a ground witness in the
 universal interpretation, even if its actual guard conjunction is empty. -/
 theorem row_has_top_witness (arena : Slice Node) (names : Nat → Sym) (row : NativeAnswer)
     (ordered : row.columns.val.Pairwise (fun a b => a.1.val < b.1.val)) :
-    ∃ external, rowAt ⊤ arena names row external := by
+    ∃ external, meaning ⊤ arena names row external := by
   classical
   let decoded := inputRow row (decode arena names row.width.val)
   have functional : ColumnFunctional decoded.columns := functional_columns _ _ ordered
@@ -131,7 +119,7 @@ theorem reference_final_upper_empty
     (plan : DecodedPlan) (reads : DecodesTape plan term nodes)
     (arena : Slice Node) (names : Nat → Sym) (rows : List NativeAnswer)
     (ordered : ∀ row ∈ rows, row.columns.val.Pairwise (fun a b => a.1.val < b.1.val))
-    (sound : ∀ σ, ObservesRows (rowAt ⊤ arena names) rows σ →
+    (sound : ∀ σ, ObservesRows (meaning ⊤ arena names) rows σ →
       ∃ stage, plan.DerivesWithin ⊤ stage probe.with_call.val σ) : rows = [] := by
   obtain ⟨_, _, _, partition, _, _, address, exactAt⟩ := ready
   cases rows with

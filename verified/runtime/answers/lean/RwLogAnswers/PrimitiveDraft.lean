@@ -94,10 +94,10 @@ theorem equation_draft_exact {Space : Type} (native : assemble.Reserve Space) (l
     (leftAt : term ⟨left, 0#usize⟩ = lhs) (rightAt : term ⟨right, 0#usize⟩ = rhs)
     (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (covered : Covers (decodedDraft term draft).columns (lhs.vars ++ rhs.vars))
-    (sorts : Sorts) :
+    (interpretation : Interp) :
     assemble.equation native draft left right leftWidth rightWidth ⦃ (result, after) =>
       result = .Ok () → ∀ external,
-        (decodedDraft term after).Valid sorts external ↔ lhs.bind external = rhs.bind external ⦄ := by
+        (decodedDraft term after).ValidInterp interpretation external ↔ lhs.bind external = rhs.bind external ⦄ := by
   refine WP.spec_mono (equation_spec native law draft left right leftWidth rightWidth) ?_
   rintro ⟨result, after⟩ certified finished external
   change result = .Ok () at finished
@@ -125,16 +125,16 @@ theorem equation_draft_exact {Space : Type} (native : assemble.Reserve Space) (l
       exact equality
     · rw [sameColumns]
       exact (covers_exact covered external external).mpr (fun _ _ => rfl)
-    · simp [ConstraintsAt, noGuards]
+    · simp [ConstraintsAtInterp, noGuards]
 
 theorem domain_draft_exact {Space : Type} (native : assemble.Reserve Space) (law : Reserves native)
     (draft : NativeDraft) (guard : Usize) (width : Option Usize) (term : NativeView → Pat) (condition : Pat)
     (guardAt : term ⟨guard, 0#usize⟩ = condition)
     (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
-    (covered : Covers (decodedDraft term draft).columns condition.vars) (sorts : Sorts) :
+    (covered : Covers (decodedDraft term draft).columns condition.vars) (interpretation : Interp) :
     assemble.domain native draft guard width ⦃ (result, after) =>
       result = .Ok () → ∀ external,
-        (decodedDraft term after).Valid sorts external ↔ sorts.Holds (condition.bind external) ⦄ := by
+        (decodedDraft term after).ValidInterp interpretation external ↔ condition.bind external ∈ interpretation ⦄ := by
   refine WP.spec_mono (domain_spec native law draft guard width) ?_
   rintro ⟨result, after⟩ certified finished external
   change result = .Ok () at finished
@@ -154,7 +154,7 @@ theorem domain_draft_exact {Space : Type} (native : assemble.Reserve Space) (law
     · simp [Eqns.Unifies, decodedDraft, equations, empty.1]
     · rw [sameColumns]
       exact (covers_exact covered external external).mpr (fun _ _ => rfl)
-    · simpa [ConstraintsAt, oneGuard] using holdsConstraint
+    · simpa [ConstraintsAtInterp, oneGuard] using holdsConstraint
 
 /-- The cached widths and actual initializer cover all local slots needed
 by matching, including those absent from one of the roots. -/
@@ -197,16 +197,16 @@ theorem ready_equation {Space S Reg M R Native : Type}
     (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (covered : Covers (decodedDraft term draft).columns (lhs.vars ++ rhs.vars))
     (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
-    (sorts : Sorts) (law : SolveFlow.SolverAt native model sorts)
+    (interpretation : Interp) (law : SolveFlow.SolverAtInterp native model interpretation)
     {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
     (began : SolveFlow.PhaseAt model (decodedDraft term assembled) initial first)
     (run : SolveFlow.Pauses native initial first steps current pending) :
     solve.step native current pending ⦃ (result, after) =>
       ∀ value, result = .Ok (.Ready value) → ∀ external,
-        SolveFlow.Observes model sorts after value external ↔ lhs.bind external = rhs.bind external ⦄ := by
-  apply SolveFlow.ready_observes native model sorts _ law began run
+        SolveFlow.ObservesInterp model interpretation after value external ↔ lhs.bind external = rhs.bind external ⦄ := by
+  apply SolveFlow.ready_observes_interp native model interpretation _ law began run
   have meaning := equation_draft_exact storage reserves draft left right leftWidth rightWidth term lhs rhs
-    leftAt rightAt empty covered sorts
+    leftAt rightAt empty covered interpretation
   rw [made, WP.spec_ok] at meaning
   exact meaning rfl
 
@@ -240,15 +240,16 @@ theorem ready_domain {Space S Reg M R Native : Type}
     (empty : draft.equations.val = [] ∧ draft.terms.constraints.val = [])
     (covered : Covers (decodedDraft term draft).columns condition.vars)
     (native : solve.DraftSolver S Reg M R Native) (model : SolveFlow.DraftAt S Reg M R Native)
-    (sorts : Sorts) (law : SolveFlow.SolverAt native model sorts)
+    (interpretation : Interp) (law : SolveFlow.SolverAtInterp native model interpretation)
     {first pending : solve.SolvePhase Reg M R} {initial current : S} {steps : Nat}
     (began : SolveFlow.PhaseAt model (decodedDraft term assembled) initial first)
     (run : SolveFlow.Pauses native initial first steps current pending) :
     solve.step native current pending ⦃ (result, after) =>
       ∀ value, result = .Ok (.Ready value) → ∀ external,
-        SolveFlow.Observes model sorts after value external ↔ sorts.Holds (condition.bind external) ⦄ := by
-  apply SolveFlow.ready_observes native model sorts _ law began run
-  have meaning := domain_draft_exact storage reserves draft guard width term condition guardAt empty covered sorts
+        SolveFlow.ObservesInterp model interpretation after value external ↔
+          condition.bind external ∈ interpretation ⦄ := by
+  apply SolveFlow.ready_observes_interp native model interpretation _ law began run
+  have meaning := domain_draft_exact storage reserves draft guard width term condition guardAt empty covered interpretation
   rw [made, WP.spec_ok] at meaning
   exact meaning rfl
 
