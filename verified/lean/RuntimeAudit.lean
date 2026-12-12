@@ -732,6 +732,12 @@ import RwLogVerified
 /-- info: 'RwLogVerified.RuntimeRowArena.project_visible' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.project_visible
 
+/-- info: 'RwLogVerified.RuntimeRowArena.compacted_guards_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.compacted_guards_exact
+
+/-- info: 'RwLogVerified.RuntimeRowArena.project_visible_exact' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms RwLogVerified.RuntimeRowArena.project_visible_exact
+
 /-- info: 'RwLogAnswers.OutputWrite.write_constraint_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms RwLogAnswers.OutputWrite.write_constraint_spec
 

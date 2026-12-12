@@ -47,10 +47,11 @@ structure ScanAt (source : Sorts) (termAt : Usize → Pat) (original : List Usiz
   unread : guards.drop cursor.next.val = original.drop cursor.next.val
   prefix_exact : ∀ subst, Holds source termAt subst (guards.take cursor.kept.val) ↔
     Holds source termAt subst (original.take cursor.next.val)
+  retained_order : (guards.take cursor.kept.val).Sublist (original.take cursor.next.val)
 
 theorem begin_exact (source : Sorts) (termAt : Usize → Pat) (original : List Usize) :
     ScanAt source termAt original ⟨0#usize, 0#usize⟩ original := by
-  exact ⟨by simp, by simp, rfl, rfl, fun _ => Iff.rfl⟩
+  exact ⟨by simp, by simp, rfl, rfl, fun _ => Iff.rfl, by simp⟩
 
 private theorem original_lookup {source : Sorts} {termAt : Usize → Pat}
     {original guards : List Usize} {cursor : filter.Cursor}
@@ -89,23 +90,29 @@ private theorem advanced {source : Sorts} {termAt : Usize → Pat}
   cases decision with
   | none =>
     refine ⟨by simp [incr]; exact Nat.le_trans scan.kept_le (Nat.le_succ _),
-      by simpa [incr] using inside, scan.length_eq, by simpa [incr] using tail, ?_⟩
-    intro subst
-    change Holds source termAt subst (guards.take cursor.kept.val) ↔ Holds source termAt subst (original.take next.val)
-    rw [incr, read, holds_append, scan.prefix_exact]
-    have truth := (proved rfl subst).mpr rfl
-    simp [Holds, truth]
+      by simpa [incr] using inside, scan.length_eq, by simpa [incr] using tail, ?_, ?_⟩
+    · intro subst
+      change Holds source termAt subst (guards.take cursor.kept.val) ↔ Holds source termAt subst (original.take next.val)
+      rw [incr, read, holds_append, scan.prefix_exact]
+      have truth := (proved rfl subst).mpr rfl
+      simp [Holds, truth]
+    · change (guards.take cursor.kept.val).Sublist (original.take next.val)
+      rw [incr, read]
+      exact scan.retained_order.trans (List.sublist_append_left _ _)
   | some kept =>
     have count := keptIncr kept rfl
     have room : cursor.kept.val < guards.length := Nat.lt_of_le_of_lt scan.kept_le inside
     refine ⟨by simp [count, incr]; exact scan.kept_le, by simpa [incr] using inside,
-      by simpa using scan.length_eq, ?_, ?_⟩
+      by simpa using scan.length_eq, ?_, ?_, ?_⟩
     · rw [incr, List.drop_set_of_lt (Nat.lt_succ_of_le scan.kept_le)]
       exact tail
     · intro subst
       change Holds source termAt subst ((guards.set cursor.kept.val id).take kept.val) ↔
         Holds source termAt subst (original.take next.val)
       rw [incr, count, read, kept_one guards cursor.kept.val id room, holds_append, holds_append, scan.prefix_exact]
+    · change ((guards.set cursor.kept.val id).take kept.val).Sublist (original.take next.val)
+      rw [incr, count, read, kept_one guards cursor.kept.val id room]
+      exact scan.retained_order.append (List.Sublist.refl [id])
 
 def ResultAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
     {termAt : Usize → Pat} (probe : Probe native source termAt) (original : List Usize)
@@ -119,8 +126,8 @@ def ResultAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sort
       (out.2.1.next.val = before.next.val + 1 ∨
         out.2.1 = before ∧ ∃ id, original[before.next.val]? = some id ∧
           native.poll poller id = .ok (.Ok .Pending, out.2.2.2))
-  | .Ok (.Done kept) => ∀ subst, Holds source termAt subst (out.2.2.1.val.take kept.val) ↔
-    Holds source termAt subst original
+  | .Ok (.Done kept) => (out.2.2.1.val.take kept.val).Sublist original ∧
+    ∀ subst, Holds source termAt subst (out.2.2.1.val.take kept.val) ↔ Holds source termAt subst original
   | .Ok .Refuted => ∀ subst, ¬ Holds source termAt subst original
 
 /-- The actual in-place scan keeps exactly the original conjunction's meaning
@@ -137,8 +144,9 @@ theorem step_exact {P Error : Type} (native : filter.GuardPoll P Error) (source 
   · rename_i finished
     rw [WP.spec_ok]
     have full : cursor.next.val = original.length := by rw [← scan.length_eq, finished]; rfl
-    intro subst
-    simpa only [full, List.take_length] using scan.prefix_exact subst
+    refine ⟨?_, fun subst => ?_⟩
+    · simpa only [full, List.take_length] using scan.retained_order
+    · simpa only [full, List.take_length] using scan.prefix_exact subst
   · rename_i more
     have inside : cursor.next.val < guards.val.length := by
       apply Nat.lt_of_le_of_ne scan.read_le
@@ -254,7 +262,7 @@ theorem step_span_spec {P Error : Type} (native : filter.GuardPoll P Error) (sou
     | Pending => exact checked
     | Done kept =>
       have equiv : ∀ subst, Holds source termAt subst (remaining.val.take kept.val) ↔
-        Holds source termAt subst original := checked
+        Holds source termAt subst original := checked.2
       ext pair
       constructor
       · rintro ⟨subst, left, right, satisfies⟩
@@ -287,7 +295,7 @@ theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (sour
     (columns : List RwLogAnswers.Column) :
     filter.step native cursor guards p ⦃ out =>
       match out.1 with
-      | .Ok (.Done kept) => ∀ external,
+      | .Ok (.Done kept) => (out.2.2.1.val.take kept.val).Sublist original ∧ ∀ external,
         (⟨columns, (out.2.2.1.val.take kept.val).map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
           (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
       | .Ok .Refuted => ∀ external, ¬ (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
@@ -300,12 +308,12 @@ theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (sour
     cases result with
     | Pending => exact checked
     | Done kept =>
-      intro external
+      refine ⟨checked.1, fun external => ?_⟩
       have meaning (witness : RwLogAnswers.Assignment) :
           RwLogAnswers.ConstraintsAt source ((remaining.val.take kept.val).map termAt) witness ↔
           RwLogAnswers.ConstraintsAt source (original.map termAt) witness :=
         (holds_mapped source termAt witness _).symm.trans
-          ((checked witness).trans (holds_mapped source termAt witness original))
+          ((checked.2 witness).trans (holds_mapped source termAt witness original))
       constructor
       · rintro ⟨witness, values, valid⟩
         exact ⟨witness, values, (meaning witness).mp valid⟩
@@ -315,9 +323,9 @@ theorem step_row_spec {P Error : Type} (native : filter.GuardPoll P Error) (sour
       rintro external ⟨witness, _, valid⟩
       exact checked witness ((holds_mapped source termAt witness original).mpr valid)
 
-private def SameRow (source : Sorts) (termAt : Usize → Pat) (columns : List RwLogAnswers.Column)
+def CompactedAt (source : Sorts) (termAt : Usize → Pat) (columns : List RwLogAnswers.Column)
     (before after : List Usize) : Prop :=
-  ∀ external, (⟨columns, after.map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
+  after.Sublist before ∧ ∀ external, (⟨columns, after.map termAt⟩ : RwLogAnswers.Row).Valid source external ↔
     (⟨columns, before.map termAt⟩ : RwLogAnswers.Row).Valid source external
 
 def CheckedRowAt {P Error : Type} {native : filter.GuardPoll P Error} {source : Sorts}
@@ -329,9 +337,9 @@ def CheckedRowAt {P Error : Type} {native : filter.GuardPoll P Error} {source : 
   | .Ok .Pending =>
     ResultAt probe original cursor poller (.Ok .Pending, out.2.1, out.2.2.1.slice, out.2.2.2)
   | .Ok .Refuted => ∀ external, ¬ (⟨columns, original.map termAt⟩ : RwLogAnswers.Row).Valid source external
-  | .Ok .Retain => width = visible ∧ SameRow source termAt columns original out.2.2.1.val
-  | .Ok .Visible => width ≠ visible ∧ out.2.2.1.val = [] ∧ SameRow source termAt columns original out.2.2.1.val
-  | .Ok .Project => width ≠ visible ∧ out.2.2.1.val ≠ [] ∧ SameRow source termAt columns original out.2.2.1.val
+  | .Ok .Retain => width = visible ∧ CompactedAt source termAt columns original out.2.2.1.val
+  | .Ok .Visible => width ≠ visible ∧ out.2.2.1.val = [] ∧ CompactedAt source termAt columns original out.2.2.1.val
+  | .Ok .Project => width ≠ visible ∧ out.2.2.1.val ≠ [] ∧ CompactedAt source termAt columns original out.2.2.1.val
 
 /-- The reducer uses the native filter's actual compacted vector. It checks
 the visible width and whether any retained guards still need projection. -/
@@ -361,7 +369,7 @@ theorem check_row_spec {P Error Buffer : Type} (buffer : filter.GuardBuffer Buff
     | Refuted => exact (WP.spec_ok _).mpr checked
     | Done kept =>
       step with trim ⟨remaining⟩ kept as ⟨retained, trimmed⟩
-      have equivalent : SameRow source termAt columns original retained.val := by
+      have equivalent : CompactedAt source termAt columns original retained.val := by
         rw [trimmed]
         exact checked
       split

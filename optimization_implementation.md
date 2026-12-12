@@ -182,6 +182,10 @@ restriction or reduction step selected by the runtime.
 `Filter.check_row_spec` checks the live compacted guard vector and its
 handoff. A completed filter retains the row's source meaning and chooses
 whether to keep the width, shrink an empty guard buffer, or run projection.
+`compacted_guards_exact` carries the original arena certificate into the
+compacted row because the new guard vector is an ordered subsequence.
+`project_visible_exact` transfers the resulting guard meaning through the
+native write of the smaller row.
 The primitive term scan preserves its captured variable scope across
 arena appends. Each pending step decreases the remaining frontier work
 and the work for descriptors the scan has yet to visit.

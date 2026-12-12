@@ -1,6 +1,7 @@
 import RwLogAnswers.ScopeAssembly
 import RwLogAnswers.Intern
 import RwLogAnswers.RowReadback
+import RwLogVerified.Runtime.Sorts.Filter
 
 /-! A captured row is read in the same immutable arena as the answer
 kernels. Joining rows changes only the view offset of the right operand. -/
@@ -41,6 +42,20 @@ theorem Captured.retained {prior next : Slice Node} {names : Nat → Sym} {row :
   intro term present
   obtain ⟨pattern, read⟩ := captured term present
   exact ⟨pattern, RwLogAnswers.TermAt.stable extension read⟩
+
+/-- The compacted guard vector still uses the original scoped handles. -/
+theorem compacted_guards_exact {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
+    (captured : Captured nodes names row) (guards : alloc.vec.Vec Usize) (sorts : Sorts)
+    (checked : Runtime.Sorts.Filter.CompactedAt sorts (fun id => decode nodes names row.width.val (localView id))
+      (inputRow row (decode nodes names row.width.val)).columns row.constraints.val guards.val) :
+    Captured nodes names {row with constraints := guards} ∧ ∀ external,
+      (inputRow {row with constraints := guards} (decode nodes names row.width.val)).Valid sorts external ↔
+        (inputRow row (decode nodes names row.width.val)).Valid sorts external := by
+  refine ⟨?_, checked.2⟩
+  intro term present
+  rcases present with column | guard
+  · exact captured term (.inl column)
+  · exact captured term (.inr (checked.1.subset guard))
 
 theorem Captured.decode_stable {prior next : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
     (captured : Captured prior names row) (extension : RwLogAnswers.PrefixAt prior next)
@@ -111,6 +126,26 @@ theorem project_visible {nodes : Slice Node} {names : Nat → Sym} {row : Native
       rintro ⟨slot, handle⟩ member
       exact congrArg (fun term => (slot.val, term)) (decode_eq (decode_visible_column covered fits member))
     · exact List.map_congr_left (fun handle member => decode_eq (guardAt handle member))
+
+/-- Applying the projected guard buffer preserves the solver's exact
+source-sort observation after the physical row shrinks its local width. -/
+theorem project_visible_exact {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
+    (covered : ColumnsScoped nodes names (nativeRecorded row)) (fits : row.visible_width.val ≤ row.width.val)
+    (captured : Captured nodes names row) (guards : alloc.vec.Vec Usize) (sorts : Sorts)
+    (confined : ∀ handle ∈ guards.val, handle ∈ row.constraints.val ∧
+      ∀ slot ∈ (decode nodes names row.width.val (localView handle)).vars, slot < row.visible_width.val)
+    (exactGuards : ∀ external,
+      (⟨(inputRow row (decode nodes names row.width.val)).columns,
+        guards.val.map (fun id => decode nodes names row.width.val (localView id))⟩ :
+        RwLogAnswers.Row).Valid sorts external ↔
+        (inputRow row (decode nodes names row.width.val)).Valid sorts external) :
+    rwlog_answers.Answer.project_visible row guards ⦃ result =>
+      Captured nodes names result ∧ result.width = row.visible_width ∧ ∀ external,
+        (inputRow result (decode nodes names result.width.val)).Valid sorts external ↔
+          (inputRow row (decode nodes names row.width.val)).Valid sorts external ⦄ := by
+  apply WP.spec_mono (project_visible covered fits captured guards confined)
+  intro result ⟨frame, width, rowEq⟩
+  exact ⟨frame, width, fun external => rowEq ▸ exactGuards external⟩
 
 theorem Captured.supported {nodes : Slice Node} {names : Nat → Sym} {row : NativeAnswer}
     (captured : Captured nodes names row) (width : Nat) (fits : row.width.val ≤ width)
