@@ -81,18 +81,21 @@ structure GateRoom (started : gate.Query) : Prop where
 
 private theorem CheckedGate.plan {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started : gate.Query} (checked : CheckedGate raw query tape spell started)
-    (room : RoomAlong started.reference) (fuel : Nat) :
+    (fuel : Nat) (room : RoomThrough started.reference (started.reference.depth.val + fuel)) :
     ∃ target steps rows status last, ReferenceRun started.reference steps rows status target ∧
       ObservedPrefix raw query spell started.reference target status rows fuel last steps := by
   obtain ⟨target, steps, rows, status, last, ran, _, observed⟩ :=
     finish_protected_prefix checked.accepted checked.input checked.bodies checked.root
-      checked.distinct checked.initial checked.arena room fuel
+      checked.distinct checked.initial checked.arena fuel room
   exact ⟨target, steps, rows, status, last, ran, observed⟩
 
 
 private theorem realize_plan {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started : gate.Query} (checked : CheckedGate raw query tape spell started)
-    (room : GateRoom started) (fuel : Nat) :
+    (fuel : Nat) (room : RoomThrough started.reference (started.reference.depth.val + fuel))
+    (publication : ∀ {steps rows status target}, ReferenceRun started.reference steps rows status target →
+      ∀ {last}, ObservedPrefix raw query spell started.reference target status rows fuel last steps →
+      started.published.val.length + rows.length + 1 ≤ Usize.max) :
     ∃ after credits last referenceTime,
       PublicRun started credits after ∧
       publishedPairs spell after (sourceProgram raw).sorts.interp =
@@ -102,9 +105,9 @@ private theorem realize_plan {raw : RawProgram} {query : RawExpr} {tape : source
         EpochTrace.runtime.Halts (EpochTrace.runtime.init (sourceProgram raw) (sourceRel query)) referenceTime) ∧
       ((after.status = .Complete ∧ roundFinal (sourceProgram raw) (sourceRel query) last = true) ∨
         (after.status = .Pending ∧ last = fuel ∧ roundFinal (sourceProgram raw) (sourceRel query) last = false)) := by
-  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan room.native fuel
+  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan fuel room
   obtain ⟨after, exercised, reached, statusAt, published⟩ :=
-    plan.realize_public checked.pending (room.publication plan)
+    plan.realize_public checked.pending (publication plan observed)
   obtain ⟨time, enough, referenceSpans, terminal⟩ := observed.pinned_run checked.depth
   have matched : List.Forall₂ (ConcreteRowAt spell after.reference) after.published.val
       (EpochTrace.runtime.emitted (EpochTrace.runtime.init (sourceProgram raw) (sourceRel query)) time) := by
@@ -118,14 +121,18 @@ private theorem realize_plan {raw : RawProgram} {query : RawExpr} {tape : source
 
 /-- Any finite prefix of the pinned reference is covered by an actual
 finite sequence of public gate calls. -/
-theorem reference_coverage {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+theorem reference_coverage_through {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started : gate.Query}
-    (checked : CheckedGate raw query tape spell started) (room : GateRoom started) (n : Nat) :
+    (checked : CheckedGate raw query tape spell started) (n : Nat)
+    (room : RoomThrough started.reference (started.reference.depth.val + n))
+    (publication : ∀ {steps rows status target}, ReferenceRun started.reference steps rows status target →
+      ∀ {last}, ObservedPrefix raw query spell started.reference target status rows n last steps →
+      started.published.val.length + rows.length + 1 ≤ Usize.max) :
     ∃ after credits, PublicRun started credits after ∧
       EpochTrace.runtime.emittedPairs (sourceProgram raw) (sourceRel query) n ⊆
         publishedPairs spell after (sourceProgram raw).sorts.interp := by
   obtain ⟨after, credits, last, time, exercised, exactPairs, enough, halts, status⟩ :=
-    realize_plan checked room n
+    realize_plan checked n room publication
   have before : n ≤ time ∨
       EpochTrace.runtime.Halts (EpochTrace.runtime.init (sourceProgram raw) (sourceRel query)) time := by
     rcases status with ⟨complete, _⟩ | ⟨_, reached, _⟩
@@ -138,6 +145,15 @@ theorem reference_coverage {raw : RawProgram} {query : RawExpr} {tape : source.S
   simp only [Runtime.emittedPairs, Answer.pairs, Set.mem_iUnion, exists_prop] at seen ⊢
   obtain ⟨span, earlier, denoted⟩ := seen
   exact ⟨span, spans.subset earlier, denoted⟩
+
+theorem reference_coverage {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
+    {spell : Nat → Sym} {started : gate.Query}
+    (checked : CheckedGate raw query tape spell started) (room : GateRoom started) (n : Nat) :
+    ∃ after credits, PublicRun started credits after ∧
+      EpochTrace.runtime.emittedPairs (sourceProgram raw) (sourceRel query) n ⊆
+        publishedPairs spell after (sourceProgram raw).sorts.interp :=
+  reference_coverage_through checked n (fun ran ready _ => room.native ran ready)
+    (by intro _ _ _ _ ran _ _; exact room.publication ran)
 
 theorem gate_covers_derivable {raw : RawProgram} {query : RawExpr} {tape : source.SourceTape}
     {spell : Nat → Sym} {started : gate.Query}
@@ -168,7 +184,7 @@ theorem gate_preserves_termination {raw : RawProgram} {query : RawExpr} {tape : 
     ∃ after credits, PublicRun started credits after ∧ after.status = .Complete := by
   obtain ⟨fuel, final⟩ := EpochTrace.terminates_iff_finalRound.mp halts
   obtain ⟨after, credits, last, _, run, _, _, _, closed | ⟨_, rfl, impossible⟩⟩ :=
-    realize_plan checked room fuel
+    realize_plan checked fuel (fun ran ready _ => room.native ran ready) (by intro _ _ _ _ ran _ _; exact room.publication ran)
   · exact ⟨after, credits, run, closed.1⟩
   · rw [final] at impossible
     cases impossible
@@ -189,7 +205,7 @@ theorem gate_honest_completion {raw : RawProgram} {query : RawExpr} {tape : sour
     (actual : PublicRun started credits after) (complete : after.status = .Complete) :
     publishedPairs spell after (sourceProgram raw).sorts.interp =
       (sourceProgram raw).pairs (sourceRel query) := by
-  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan room credits
+  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan credits (fun ran ready _ => room ran ready)
   obtain ⟨_, _, published, exactEnd | early⟩ := actual.compare checked.pending plan observed.enough
   · obtain ⟨_, rfl, statusAt, referenceAt⟩ := exactEnd
     obtain ⟨time, _, spans, closes⟩ := observed.pinned_run checked.depth
@@ -212,7 +228,7 @@ theorem gate_sound {raw : RawProgram} {query : RawExpr} {tape : source.SourceTap
     (actual : PublicRun started credits after) :
     publishedPairs spell after (sourceProgram raw).sorts.interp ⊆
       (sourceProgram raw).pairs (sourceRel query) := by
-  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan room.native credits
+  obtain ⟨target, steps, rows, status, last, plan, observed⟩ := checked.plan credits (fun ran ready _ => room.native ran ready)
   obtain ⟨replay, _, referenceAt, _, allRows⟩ := plan.realize_public checked.pending (room.publication plan)
   obtain ⟨seen, _, actualRows, compared⟩ := actual.compare checked.pending plan observed.enough
   have kept : after.published.val <+: replay.published.val ∧

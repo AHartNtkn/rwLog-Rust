@@ -14,6 +14,13 @@ abbrev RoomAlong (start : machine.Reference) : Prop :=
   ∀ {steps rows state}, ReferenceRun start steps rows .Pending state → RootVisit state →
     ProtectedRoom state ∧ state.depth.val + 1 ≤ Usize.max
 
+/-- A finite observation horizon only needs capacity for rounds up to that
+depth. The resource premise says nothing about later, possibly unbounded,
+protected work. -/
+abbrev RoomThrough (start : machine.Reference) (depth : Nat) : Prop :=
+  ∀ {steps rows state}, ReferenceRun start steps rows .Pending state → RootVisit state →
+    state.depth.val ≤ depth → ProtectedRoom state ∧ state.depth.val + 1 ≤ Usize.max
+
 /-- Pinned spans from the consecutive depths represented by a native prefix. -/
 def pinnedRounds (P : Program) (q : Rel) (first count : Nat) : List Span :=
   (List.range' first count).flatMap (roundSpans P q)
@@ -56,13 +63,13 @@ theorem finish_protected_prefix {raw : RawProgram} {query : RawExpr} {tape : sou
     (checked : SourceCertificate.SourceAt raw query tape) (source : LeafInputAt spell tape start.input)
     (bodies : start.input.bodies.val = tape.bodies.val) (root : start.input.root = tape.root)
     (distinct : Function.Injective spell) (initial : RootVisit start)
-    (arena : LeafArenaAt spell tape start) (room : RoomAlong start)
-    (fuel : Nat) :
+    (arena : LeafArenaAt spell tape start) (fuel : Nat)
+    (room : RoomThrough start (start.depth.val + fuel)) :
     ∃ after steps rows status last, ReferenceRun start steps rows status after ∧
       LeafHeapExtends start after ∧ ObservedPrefix raw query spell start after status rows fuel last steps := by
   induction fuel generalizing start with
   | zero =>
-    obtain ⟨capacity, depthRoom⟩ := room (.pause start) initial
+    obtain ⟨capacity, depthRoom⟩ := room (.pause start) initial (Nat.le_add_right _ _)
     obtain ⟨after, steps, rows, status, ran, observed⟩ :=
       finish_protected_round checked source bodies root distinct initial arena capacity depthRoom
     refine ⟨after, steps, rows, status, start.depth.val, ran, observed.heap, ⟨le_rfl, by omega⟩, ?_, by omega, ?_⟩
@@ -75,7 +82,7 @@ theorem finish_protected_prefix {raw : RawProgram} {query : RawExpr} {tape : sou
       · rw [ite_eq_right final] at exited
         exact .inr ⟨exited.1, by omega, observed.worked, Bool.eq_false_iff.mpr final⟩
   | succ fuel ih =>
-    obtain ⟨capacity, depthRoom⟩ := room (.pause start) initial
+    obtain ⟨capacity, depthRoom⟩ := room (.pause start) initial (Nat.le_add_right _ _)
     obtain ⟨middle, steps, rows, status, ran, observed⟩ :=
       finish_protected_round checked source bodies root distinct initial arena capacity depthRoom
     have exited := observed.exit
@@ -87,7 +94,9 @@ theorem finish_protected_prefix {raw : RawProgram} {query : RawExpr} {tape : sou
       simpa [pinnedRounds, single, List.range'_succ] using observed.emitted
     · rw [ite_eq_right final] at exited
       obtain ⟨rfl, depth, next⟩ := exited
-      have remaining : RoomAlong middle := fun later root => room (ran.append_pending later) root
+      have remaining : RoomThrough middle (middle.depth.val + fuel) := by
+        intro used emitted state later ready bounded
+        exact room (ran.append_pending later) ready (by omega)
       obtain ⟨after, credits, more, status, last, rest, heap, observedRest⟩ :=
         ih (observed.input.symm ▸ source) (by rw [observed.input]; exact bodies)
           (by rw [observed.input]; exact root) next observed.arena remaining
