@@ -1,15 +1,147 @@
-//! Exact decisions for ground atomic sort guards on the checked source.
+//! Ground sort states over the checked source term DAG.
 
 use crate::machine::Input;
-use crate::source::{Instruction, Window, APPLICATION, SYMBOL};
+use crate::source::{Instruction, TermRecord, Window, APPLICATION, SYMBOL};
 use rwlog_graph::SortDef;
+use rwlog_sorts::{
+    sort_mutual_automata::DeclarationColumn, sort_wellformed::OwnedCertificate,
+    tree_automata::SymbolRow,
+};
 
 pub type Declarations = Vec<(usize, SortDef)>;
 
 #[derive(Clone, Copy)]
 pub struct Scope<'a> {
     pub input: &'a Input,
-    pub sorts: &'a [(usize, SortDef)],
+    pub automaton: &'a Automaton,
+}
+
+pub struct Automaton {
+    atoms: Vec<usize>,
+    applications: Vec<usize>,
+    width: usize,
+    names: Vec<Option<usize>>,
+    members: Vec<Vec<bool>>,
+    states: Vec<Option<usize>>,
+}
+
+pub(crate) fn empty() -> Automaton {
+    Automaton {
+        atoms: Vec::new(),
+        applications: Vec::new(),
+        width: 0,
+        names: Vec::new(),
+        members: Vec::new(),
+        states: Vec::new(),
+    }
+}
+
+fn term_state(
+    automaton: &Automaton,
+    states: &[Option<usize>],
+    record: TermRecord,
+) -> Option<usize> {
+    match record {
+        (SYMBOL, symbol, 0) => match automaton.atoms.get(symbol) {
+            Some(&state) => Some(state),
+            None => None,
+        },
+        (APPLICATION, left, right) => {
+            let Some(&Some(left)) = states.get(left) else {
+                return None;
+            };
+            let Some(&Some(right)) = states.get(right) else {
+                return None;
+            };
+            let Some(row) = left.checked_mul(automaton.width) else {
+                return None;
+            };
+            let Some(position) = row.checked_add(right) else {
+                return None;
+            };
+            match automaton.applications.get(position) {
+                Some(&state) => Some(state),
+                None => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn atom_index(symbols: &[SymbolRow], count: usize) -> Vec<usize> {
+    let mut atoms = Vec::new();
+    let mut index = 0;
+    while index < count {
+        atoms.push(0);
+        index += 1;
+    }
+    index = 0;
+    while index < symbols.len() {
+        let row = &symbols[index];
+        let symbol = row.symbol as usize;
+        if symbol < atoms.len() {
+            atoms[symbol] = row.destination;
+        }
+        index += 1;
+    }
+    atoms
+}
+
+fn declaration_index(declarations: &[(usize, SortDef)], count: usize) -> Vec<Option<usize>> {
+    let mut names = Vec::new();
+    let mut index = 0;
+    while index < count {
+        names.push(None);
+        index += 1;
+    }
+    index = 0;
+    while index < declarations.len() {
+        let (name, _) = &declarations[index];
+        if *name < names.len() && names[*name].is_none() {
+            names[*name] = Some(index);
+        }
+        index += 1;
+    }
+    names
+}
+
+fn member_columns(mut columns: Vec<DeclarationColumn>) -> Vec<Vec<bool>> {
+    let mut members = Vec::new();
+    let mut index = 0;
+    while index < columns.len() {
+        members.push(std::mem::replace(&mut columns[index].member, Vec::new()));
+        index += 1;
+    }
+    members
+}
+
+fn source_states(terms: &[TermRecord], automaton: &Automaton) -> Vec<Option<usize>> {
+    let mut states = Vec::new();
+    let mut index = 0;
+    while index < terms.len() {
+        let state = term_state(automaton, &states, terms[index]);
+        states.push(state);
+        index += 1;
+    }
+    states
+}
+
+pub(crate) fn prepare(
+    input: &Input,
+    declarations: &[(usize, SortDef)],
+    symbol_count: usize,
+    certificate: OwnedCertificate,
+) -> Automaton {
+    let mut automaton = Automaton {
+        atoms: atom_index(&certificate.symbols, symbol_count),
+        applications: certificate.applications,
+        width: certificate.shapes.len(),
+        names: declaration_index(declarations, symbol_count),
+        members: member_columns(certificate.columns),
+        states: Vec::new(),
+    };
+    automaton.states = source_states(&input.terms, &automaton);
+    automaton
 }
 
 #[derive(Clone, Copy)]
@@ -26,49 +158,6 @@ pub(crate) fn symbol(input: &Input, term: usize) -> Option<usize> {
     }
 }
 
-fn case_accepts(definition: &SortDef, atom: usize) -> bool {
-    let mut index = 0;
-    while index < definition.cases.len() {
-        let (head, children) = &definition.cases[index];
-        if *head == atom && children.is_empty() {
-            return true;
-        }
-        index += 1;
-    }
-    false
-}
-
-fn default_accepts(definition: &SortDef, atom: usize) -> bool {
-    let Some((excluded, _)) = &definition.rest else {
-        return false;
-    };
-    !excludes_atom(excluded, atom)
-}
-
-fn excludes_atom(excluded: &[(usize, usize)], atom: usize) -> bool {
-    let mut index = 0;
-    while index < excluded.len() {
-        let (head, arity) = excluded[index];
-        if head == atom && arity == 0 {
-            return true;
-        }
-        index += 1;
-    }
-    false
-}
-
-fn sort_contains(sorts: &[(usize, SortDef)], name: usize, atom: usize) -> bool {
-    let mut index = 0;
-    while index < sorts.len() {
-        let (label, definition) = &sorts[index];
-        if *label == name {
-            return case_accepts(definition, atom) || default_accepts(definition, atom);
-        }
-        index += 1;
-    }
-    false
-}
-
 fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
     let Some(&(APPLICATION, head, argument)) = scope.input.terms.get(handle) else {
         return None;
@@ -76,10 +165,23 @@ fn guard(scope: Scope<'_>, handle: usize) -> Option<bool> {
     let Some(name) = symbol(scope.input, head) else {
         return None;
     };
-    let Some(atom) = symbol(scope.input, argument) else {
+    member(scope.automaton, name, argument)
+}
+
+fn member(automaton: &Automaton, name: usize, argument: usize) -> Option<bool> {
+    let Some(&Some(column)) = automaton.names.get(name) else {
+        return Some(false);
+    };
+    let Some(&Some(state)) = automaton.states.get(argument) else {
         return None;
     };
-    Some(sort_contains(scope.sorts, name, atom))
+    let Some(members) = automaton.members.get(column) else {
+        return None;
+    };
+    match members.get(state) {
+        Some(&decision) => Some(decision),
+        None => None,
+    }
 }
 
 fn guards_hold(scope: Scope<'_>, window: Window) -> Option<bool> {

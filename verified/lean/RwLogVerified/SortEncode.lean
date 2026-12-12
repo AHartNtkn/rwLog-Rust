@@ -437,6 +437,16 @@ private theorem encode_sound (nm : Option Nat → Sym) {source : Slice InputRow}
       cases Result.ok_injective remaining
       exact declarations_sound nm checked
 
+/-- The checked encoding preserves numeric sort names in declaration order. -/
+theorem encoded_names {nm : Option Nat → Sym} (injective : Function.Injective nm)
+    {source : Slice InputRow} {count work : Usize} {encoded : sort_input.Input} {remainingWork : Usize}
+    (returned : sort_input.encode source count work = .ok (.Ok encoded, remainingWork)) :
+    encoded.declarations.val.map (fun row => row.name.val) = source.val.map (fun row => row.1.val) := by
+  apply (List.map_inj_right (f := fun i : Nat => nm (some i))
+    (fun _ _ same => Option.some.inj (injective same))).mp
+  simpa only [List.map_map, Function.comp_def, SortDecision.decodeDeclaration, SortDecision.symbol,
+    sourceDeclaration, spelling] using congrArg (List.map Prod.fst) (encode_sound nm returned)
+
 
 /-- The installed interpretation uses the structural definition data in the
 typed input, in declaration order. -/

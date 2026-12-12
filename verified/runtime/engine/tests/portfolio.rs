@@ -15,7 +15,10 @@ fn guarded_edge(left: &str, right: &str, guard_argument: &str) -> Expr {
         r: symbol(right),
         c: vec![SourceTerm::App(
             Box::new(symbol("Good")),
-            Box::new(symbol(guard_argument)),
+            Box::new(SourceTerm::App(
+                Box::new(symbol("f")),
+                Box::new(symbol(guard_argument)),
+            )),
         )],
     })
 }
@@ -42,13 +45,22 @@ fn guarded_reachability(unused_definitions: usize) -> Query {
     defs.extend([("edge".into(), edges), ("reach".into(), closure)]);
     let source = SourceProgram {
         defs,
-        sorts: vec![(
-            "Good".into(),
-            SourceSortDef {
-                cases: vec![("yes".into(), vec![])],
-                rest: None,
-            },
-        )],
+        sorts: vec![
+            (
+                "Good".into(),
+                SourceSortDef {
+                    cases: vec![("f".into(), vec![Some("Allowed".into())])],
+                    rest: None,
+                },
+            ),
+            (
+                "Allowed".into(),
+                SourceSortDef {
+                    cases: vec![("yes".into(), vec![])],
+                    rest: None,
+                },
+            ),
+        ],
     };
     start(source, call("reach"), Default::default()).expect("guarded reachability is well formed")
 }

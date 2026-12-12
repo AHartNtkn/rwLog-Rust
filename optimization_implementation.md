@@ -30,10 +30,9 @@ remaining backend capabilities are tracked below.
 - [x] Run indexed delta joins and deduplicate rows in recursive components and
   multi-key finite compositions over ground-symbol pairs. Verify finite
   derivations and closure before publishing tables through the family gate.
-- [x] Check unary sorts on ground symbols at demanded spans, with first-match
-  declarations, explicit constructor cases and default exclusions. Use the
-  same decision in recursive table validation. Ground contradictions remain
-  decisive in the presence of unresolved guards.
+- [x] Evaluate compound ground guards using states computed from the checked
+  tree automaton on the source DAG. Preserve first-match declarations and
+  defaults, and reuse the same states in recursive table validation.
 - [x] Complete proven empty spans and tables without publishing an answer
   slot. Use exact empty operands to close conjunctions and compositions,
   including with recursive or unsupported siblings.
@@ -72,8 +71,8 @@ shadowed sort declarations. The gate's `start_source` proof ties the accepted
 tape to the initialized cursor. `startup_checked_well_formed` connects the
 extracted structural check, pending startup and release. The pending state
 owns the encoded declarations and checks any submitted witness against them
-before releasing the query. The admitted source retains the same declarations
-for checked guard decisions. `advance_publication` relates the public
+before releasing the query. The admitted source retains the automaton and
+membership columns from that accepted witness. `advance_publication` relates the public
 prefix to actual protected step results. `advance_executes_native_run` lifts a
 finite native prefix and its completion to the protected-only gate.
 `DirectReference` proves finite readback through the actual guard cursor and
@@ -125,9 +124,10 @@ and composition when either operand fixes the join key. A join retains both
 operand handles and the shared key. The gate checks the instruction and
 column evidence at each node before enabling publication and completion.
 `AnswerFamily::contains` takes a ground term arena and a fuel budget.
-It handles composite nodes and binary search over finite tables. A
-false ground sort guard certifies an empty span even when its endpoints contain
-variables. Ground-symbol endpoints with accepted guards supply singleton pairs.
+It handles composite nodes and binary search over finite tables. The gate
+retains the checked sort automaton and evaluates each ground source DAG node
+once. A false compound ground guard can certify an empty span with variable
+endpoints. Ground-symbol endpoints with accepted guards supply singleton pairs.
 When a conjunction or composition has a checked empty operand, the circuit
 uses that operand as the certificate for an empty result. The optimizer can
 skip the sibling demand.

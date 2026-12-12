@@ -1,7 +1,7 @@
 //! Owns required service and the public answer prefix.
 
 use crate::answer::SpanReadout;
-use crate::ground::Declarations;
+use crate::ground::{self, Automaton, Declarations};
 use crate::machine::{Input, Reference, Row, Step};
 use crate::portfolio::{Lane, Reservation};
 use crate::source::{
@@ -40,12 +40,13 @@ pub struct PendingStartup {
     query: Query,
     encoded: sort_input::Input,
     declarations: Declarations,
+    symbol_count: usize,
 }
 
 /// A source whose own structure, tape, and declaration order were checked.
 pub struct AdmittedSource {
     pub(crate) protected: Query,
-    pub(crate) declarations: Declarations,
+    pub(crate) automaton: Automaton,
 }
 
 pub enum SortStartupError {
@@ -61,22 +62,41 @@ impl PendingStartup {
 
     pub fn finish(
         self,
-        witness: Option<(sort_wellformed::Certificate<'_>, sort_wellformed::Limits)>,
+        witness: Option<(sort_wellformed::OwnedCertificate, sort_wellformed::Limits)>,
     ) -> Result<AdmittedSource, SortStartupError> {
         if self.encoded.declarations.is_empty() {
             return Ok(AdmittedSource {
                 protected: self.query,
-                declarations: self.declarations,
+                automaton: ground::empty(),
             });
         }
         let Some((certificate, limits)) = witness else {
             return Err(SortStartupError::MissingCertificate);
         };
-        match sort_wellformed::check_prepared(&self.encoded.declarations, certificate, limits) {
-            Ok(true) => Ok(AdmittedSource {
-                protected: self.query,
-                declarations: self.declarations,
-            }),
+        let Some(anchor) = certificate.columns.get(0) else {
+            return Err(SortStartupError::Certificate(
+                sort_wellformed::Failure::SortCertificate(
+                    rwlog_sorts::sort_automata::CheckError::InvalidTable,
+                ),
+            ));
+        };
+        match sort_wellformed::check_prepared(
+            &self.encoded.declarations,
+            certificate.view(&anchor.member),
+            limits,
+        ) {
+            Ok(true) => {
+                let automaton = ground::prepare(
+                    self.query.input(),
+                    &self.declarations,
+                    self.symbol_count,
+                    certificate,
+                );
+                Ok(AdmittedSource {
+                    protected: self.query,
+                    automaton,
+                })
+            }
             Ok(false) => Err(SortStartupError::IllFormed),
             Err(error) => Err(SortStartupError::Certificate(error)),
         }
@@ -232,6 +252,7 @@ impl Query {
                 query: checked,
                 encoded,
                 declarations: sorts,
+                symbol_count,
             })),
             Err(error) => Err(error),
         }

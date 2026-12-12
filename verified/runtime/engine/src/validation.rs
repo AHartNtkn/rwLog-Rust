@@ -12,11 +12,11 @@ use rwlog_sorts::{
     sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
     sort_input::{self, InputError},
-    sort_mutual_automata::{Candidate, DeclarationColumn},
+    sort_mutual_automata::DeclarationColumn,
     sort_regular_automata::{self, DefaultColumn},
     sort_wellformed,
     tree_automata::{self, SymbolRow, TableError},
-    tree_cardinality::{self, Production, StateWitness},
+    tree_cardinality::{self, Production},
     tree_cardinality_synth,
 };
 
@@ -599,7 +599,7 @@ pub(crate) fn validate_sorts(
         &mut Work(remaining_work),
     )?;
     pending
-        .finish(Some((witness.certificate(), limits)))
+        .finish(Some((witness, limits)))
         .map_err(sort_startup_error)
 }
 
@@ -631,39 +631,11 @@ fn charge_sort_check<M>(
     Ok((sweeps, triples))
 }
 
-struct SortWitness {
-    symbols: Vec<SymbolRow>,
-    shapes: Vec<Shape>,
-    applications: Vec<usize>,
-    columns: Vec<DeclarationColumn>,
-    defaults: Vec<DefaultColumn>,
-    witnesses: Vec<StateWitness>,
-    anchor: u32,
-}
-
-impl SortWitness {
-    fn certificate(&self) -> sort_wellformed::Certificate<'_> {
-        sort_wellformed::Certificate {
-            states: Candidate {
-                symbols: &self.symbols,
-                default: 0,
-                applications: &self.applications,
-                accepting: &self.columns[0].member,
-                shapes: &self.shapes,
-                columns: &self.columns,
-            },
-            defaults: &self.defaults,
-            cardinalities: &self.witnesses,
-            anchor: self.anchor,
-        }
-    }
-}
-
 fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
     source: &SortSource<'_, M>,
     max_states: usize,
     work: &mut Work,
-) -> Result<(SortWitness, sort_wellformed::Limits), ValidationError> {
+) -> Result<(sort_wellformed::OwnedCertificate, sort_wellformed::Limits), ValidationError> {
     let table = ReachableTable::<I>::discover(source, max_states, work)?;
     let width = table.states.len();
     let pairs = table.shells.len();
@@ -717,7 +689,7 @@ fn sort_witness<M: ValidationMap<u32>, I: ValidationMap<SortState>>(
         Err(_) => return Err(ValidationError::SortCertificateRejected),
     };
     Ok((
-        SortWitness {
+        sort_wellformed::OwnedCertificate {
             symbols,
             shapes,
             applications,

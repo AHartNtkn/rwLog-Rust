@@ -13,7 +13,7 @@ inductive Observation (before : query.Query) (work : Usize) (available : Bool) (
     (after : query.Query) : Prop where
   | delegated {next : gate.Query} (waiting : before.exact = none)
       (executed : before.protected.advance work available = .ok (out, next))
-      (kept : after = ⟨next, before.declarations, before.family, none, before.admission⟩)
+      (kept : after = ⟨next, before.automaton, before.family, none, before.admission⟩)
   | published {claim : family.FamilyClaim} {exact : query.PublishedFamily} {size : Usize}
       (waiting : before.exact = none) (active : 0 < work.val) (offered : before.family = some claim)
       (root : exact.root.val + 1 = claim.entries.val.length)
@@ -31,7 +31,7 @@ private theorem delegated {before after : query.Query} {work : Usize} {available
     (waiting : before.exact = none)
     (executed : Std.bind (before.protected.advance work available) finish = .ok (out, after))
     (keeps : ∀ report next, finish (report, next) =
-      .ok (report, ⟨next, before.declarations, before.family, none, before.admission⟩)) :
+      .ok (report, ⟨next, before.automaton, before.family, none, before.admission⟩)) :
     Observation before work available out after := by
   obtain ⟨⟨report, next⟩, ran, returned⟩ := returnedBind executed
   rw [keeps] at returned
@@ -96,11 +96,11 @@ theorem observation {before after : query.Query} {work : Usize} {available : Boo
       exact delegated had executed (by intro _ _; rfl)
 
 def scopeOf (state : query.Query) : ground.Scope :=
-  ⟨state.protected.reference.input, state.declarations.deref⟩
+  ⟨state.protected.reference.input, state.automaton⟩
 
 theorem created_family {base : gate.AdmittedSource} {started : query.Query}
     (created : query.Query.new base = .ok started) :
-    started = ⟨base.protected, base.declarations, none, none, none⟩ :=
+    started = ⟨base.protected, base.automaton, none, none, none⟩ :=
   (Result.ok_injective created).symm
 
 private def Pipeline (scope : ground.Scope) (state : query.Query) : Prop :=
@@ -199,7 +199,7 @@ theorem advance_budget {before after : query.Query} {work : Usize} {available : 
 
 private theorem Finish.preserves {before after : query.Query} {out : query.Advance} {scope : ground.Scope}
     (finish : Finish before out after) (atScope : scopeOf before = scope) (certified : Pipeline scope before) :
-    after.protected = before.protected ∧ after.declarations = before.declarations ∧ after.exact = before.exact ∧
+    after.protected = before.protected ∧ after.automaton = before.automaton ∧ after.exact = before.exact ∧
       Pipeline scope after ∧ (∀ claim, before.family = some claim → after.family = some claim) := by
   cases finish with
   | abandon kept _ =>
@@ -279,7 +279,7 @@ private theorem Run.certified_service {started after : query.Query} {credits : N
   | @advance before after credits work available out proposal prior executed ih =>
     obtain ⟨scopeAt, certified, ⟨calls, trace, charged⟩, exactAt⟩ := ih
     obtain ⟨prepared, serviced, stage, observed, finish⟩ := advance_parts executed
-    have ready : prepared.protected = before.protected ∧ prepared.declarations = before.declarations ∧
+    have ready : prepared.protected = before.protected ∧ prepared.automaton = before.automaton ∧
         prepared.exact = before.exact ∧ prepared.family = before.family ∧
         Pipeline (scopeOf started) prepared := by
       rcases staged stage with rfl | ⟨claim, nothing, rfl⟩
@@ -288,9 +288,9 @@ private theorem Run.certified_service {started after : query.Query} {credits : N
         intro candidate stored
         obtain rfl := Option.some.inj stored
         exact ⟨nothing, trivial⟩
-    obtain ⟨atProtected, declarations, previous, familyAt, readyAt⟩ := ready
+    obtain ⟨atProtected, automaton, previous, familyAt, readyAt⟩ := ready
     have stable : scopeOf prepared = scopeOf started := by
-      simpa only [scopeOf, atProtected, declarations] using scopeAt
+      simpa only [scopeOf, atProtected, automaton] using scopeAt
     have traceAt : Gate.PublicRun started.protected calls prepared.protected := atProtected.symm ▸ trace
     have exactReady : ExactPublished prepared := by
       simpa only [ExactPublished, previous, familyAt, atProtected] using exactAt
@@ -406,14 +406,14 @@ private theorem delegate {state : query.Query} {work : Usize} {available : Bool}
       let slots := match out.status with
         | .Pending => out.graph_slots
         | _ => 0#usize
-      ok (⟨out, slots⟩, ⟨after, state.declarations, none, none, none⟩)) := by
+      ok (⟨out, slots⟩, ⟨after, state.automaton, none, none, none⟩)) := by
   have same : state.stage work none = .ok state := by
     unfold query.Query.stage
     split <;> simp [noFamily, noAdmission, core.option.Option.is_none]
   have service (enabled : Bool) :
       state.service work enabled = (do
         let (report, next) ← state.protected.advance work enabled
-        ok (report, ⟨next, state.declarations, none, none, none⟩)) := by
+        ok (report, ⟨next, state.automaton, none, none, none⟩)) := by
     unfold query.Query.service
     rw [nothing]
     by_cases positive : 0#usize < work
@@ -433,17 +433,17 @@ private theorem delegate {state : query.Query} {work : Usize} {available : Bool}
 theorem follow_protected {started : query.Query} {credits : Nat} {target : gate.Query}
     (noFamily : started.family = none) (nothing : started.exact = none) (noAdmission : started.admission = none)
     (plan : Gate.PublicRun started.protected credits target) :
-    ∃ total, Run started total ⟨target, started.declarations, none, none, none⟩ := by
+    ∃ total, Run started total ⟨target, started.automaton, none, none, none⟩ := by
   have extend {current : query.Query} {initial spent : Nat} {target : gate.Query}
       (trace : Run started initial current) (noFamily : current.family = none) (nothing : current.exact = none)
-      (noAdmission : current.admission = none) (sameSorts : current.declarations = started.declarations)
+      (noAdmission : current.admission = none) (sameSorts : current.automaton = started.automaton)
       (plan : Gate.PublicRun current.protected spent target) :
-      ∃ total, Run started total ⟨target, started.declarations, none, none, none⟩ := by
+      ∃ total, Run started total ⟨target, started.automaton, none, none, none⟩ := by
     generalize atHere : current.protected = base at plan
     induction plan generalizing current initial with
     | stop _ => exact ⟨initial, by cases current; simp_all⟩
     | @more before middle final work available report trailing taken suffix ih =>
-      let next : query.Query := ⟨middle, started.declarations, none, none, none⟩
+      let next : query.Query := ⟨middle, started.automaton, none, none, none⟩
       let slots := match report.status with
         | .Pending => report.graph_slots
         | _ => 0#usize

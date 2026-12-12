@@ -1,4 +1,5 @@
 import RwLogVerified.FamilyGate
+import RwLogVerified.GroundAutomaton
 
 /-! End-to-end semantics of the public protected and compiled family observations. -/
 namespace RwLogVerified.FamilyGate
@@ -78,7 +79,7 @@ private theorem compose_contract (P : Program) (root : Rel) (spell : Nat → Sym
         publishedPairs spell target P.sorts.interp ⊆ observedPairs spell P.sorts.interp after ∧
         (target.status = .Complete → after.status = .ok .Complete) := by
     obtain ⟨total, trace⟩ := follow_protected noFamily unpublished noAdmission ran
-    exact ⟨⟨target, started.declarations, none, none, none⟩, total, trace, by simp [observedPairs],
+    exact ⟨⟨target, started.automaton, none, none, none⟩, total, trace, by simp [observedPairs],
       fun done => by simp [query.Query.status, core.option.Option.is_some, gate.Query.impl.status, done]⟩
   have complete (point) (member : point ∈ P.pairs root) :
       ∃ after spent, Run started spent after ∧ point ∈ observedPairs spell P.sorts.interp after := by
@@ -114,7 +115,7 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
     {claims : gate.SourceClaims} {base : gate.AdmittedSource}
     {structureAt : gate.CheckedStructure} {pending : gate.PendingStartup}
     {work left : Usize}
-    {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.Certificate ×
+    {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.OwnedCertificate ×
       rwlog_certificate.rwlog_sorts.sort_wellformed.Limits)}
     {started : query.Query}
     (bytesAt : SourceCertificate.NameBytesAt view reader)
@@ -129,26 +130,38 @@ theorem checked_family_contract {Reader : Type} {view : source.NameBytes Reader}
         (fun state => state.status = .ok .Complete) started) := by
   obtain ⟨spell, checked, contract⟩ :=
     DirectReference.checked_public_contract bytesAt structureRun pendingRun finished
-  obtain ⟨formed, sourceRun⟩ := Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
+  obtain ⟨formed, _⟩ := Gate.startup_checked_well_formed bytesAt structureRun pendingRun finished
   obtain rfl := created_family created
   refine ⟨spell, fun room => compose_contract _ _ spell formed _ rfl rfl rfl (contract room) ?_⟩
   intro claim approved
   have terms : (Gate.inputTape input claims).terms.val = base.protected.reference.input.terms.val := by
     rw [← Runtime.Term.deref_list, checked.input.terms]
-  let scope : ground.Scope := ⟨base.protected.reference.input, base.declarations.deref⟩
-  have sortsAt : scope.sorts.val.map
-      (SortEncode.sourceDeclaration (GroundCertificate.decodeName spell)) =
-        (DirectReference.sourceProgram raw).sorts := by
-    change base.declarations.deref.val.map _ = SortEncode.typedSorts raw
-    rw [Runtime.Term.deref_list]
-    refine SortEncode.owned_meaning ?_ (Gate.start_sorts bytesAt sourceRun)
-    intro i label found
-    have below := (List.getElem?_eq_some_iff.mp found).choose
-    let id : Usize := .ofNatCore i (by have bound := claims.symbols.len.hmax; scalar_tac)
-    exact checked.input.spells id label found
+  let scope : ground.Scope := ⟨base.protected.reference.input, base.automaton⟩
+  have tapeTerms : base.protected.reference.input.terms.deref = (Gate.inputTape input claims).terms :=
+    Slice.ext _ _ (by simpa only [Runtime.Term.deref_list] using terms.symm)
+  obtain ⟨sourceProgramAt, _, _⟩ := Gate.checked_structure_source structureRun
+  obtain ⟨nm, unique, names, sourceSorts, _, count, installed⟩ :=
+    Gate.startup_checked_sorts bytesAt pendingRun finished
+  have sortsAt : Runtime.Sorts.SortDecision.SortsAt nm pending.encoded.declarations.deref
+      (DirectReference.sourceProgram raw).sorts := by
+    change Runtime.Sorts.SortDecision.SortsAt nm pending.encoded.declarations.deref (SortEncode.typedSorts raw)
+    rwa [sourceProgramAt] at sourceSorts
   have groundAt : GroundCertificate.ScopeAt (Gate.inputTape input claims) scope spell
-      (DirectReference.sourceProgram raw).sorts :=
-    ⟨checked.input.instructions.symm, terms, checked.input.guards.symm, checked.input.spells, checked.distinct, sortsAt⟩
+      (DirectReference.sourceProgram raw).sorts := by
+    refine ⟨checked.input.instructions.symm, terms, checked.input.guards.symm,
+      checked.input.spells, checked.distinct, ?_⟩
+    intro sortId argument label term answer spelled typed read σ
+    rcases installed with ⟨emptyDecl, emptyMachine⟩ | ⟨owned, column, certificate, limits,
+      _, _, opened, stored, accepted, _⟩
+    · have noSorts : (DirectReference.sourceProgram raw).sorts = [] := by
+        simpa [Runtime.Sorts.SortDecision.SortsAt, Runtime.Term.deref_list, emptyDecl] using sortsAt.symm
+      exact GroundAutomaton.empty_member emptyMachine noSorts read
+    · have declarationNames := SortEncode.encoded_names unique (Gate.pending_source pendingRun).2.1
+      have bounded : pending.symbol_count.val = (Gate.inputTape input claims).symbols.val.length := by
+        rw [count]
+        rfl
+      exact GroundAutomaton.prepared_member unique names bounded tapeTerms sortsAt
+        (by simpa only [Runtime.Term.deref_list] using declarationNames) opened accepted stored spelled typed read σ
   exact FamilyCertificate.check_exact checked.accepted groundAt checked.bodies.symm checked.root approved
 
 end RwLogVerified.FamilyGate

@@ -567,7 +567,8 @@ theorem pending_source {Reader : Type}
       .ok (.Ok (some pending), left)) :
     gate.Query.checked_source view reader structureAt.program structureAt.query input claims =
       .ok (some (pending.query, pending.declarations)) ∧
-      sort_input.encode pending.declarations.deref claims.symbols.len work = .ok (.Ok pending.encoded, left) := by
+      sort_input.encode pending.declarations.deref claims.symbols.len work = .ok (.Ok pending.encoded, left) ∧
+      pending.symbol_count = claims.symbols.len := by
   unfold gate.Query.start_with_names at run
   dsimp only at run
   obtain ⟨source, checkedAt, remaining⟩ := returnedBind run
@@ -581,41 +582,125 @@ theorem pending_source {Reader : Type}
     | Ok body =>
       obtain ⟨exactPending, rfl⟩ := Prod.mk.inj (Result.ok_injective returned)
       obtain rfl := Option.some.inj (core.result.Result.Ok.inj exactPending)
-      exact ⟨checkedAt, encodedAt⟩
+      exact ⟨checkedAt, encodedAt, rfl⟩
 
-/-- Finishing releases the original protected query only when its own
-encoded declarations have passed the exact checker or are empty. -/
+theorem owned_view_tables {owned : sort_wellformed.OwnedCertificate}
+    {accepting : Slice Bool} {certificate : sort_wellformed.Certificate}
+    (opened : owned.view accepting = .ok certificate) :
+    certificate.states.symbols = owned.symbols.deref ∧ certificate.states.default = 0#usize ∧
+      certificate.states.applications = owned.applications.deref ∧ certificate.states.accepting = accepting ∧
+      certificate.states.shapes = owned.shapes.deref ∧ certificate.states.columns = owned.columns.deref ∧
+      certificate.defaults = owned.defaults.deref ∧ certificate.cardinalities = owned.witnesses.deref ∧
+      certificate.anchor = owned.anchor := by
+  unfold sort_wellformed.OwnedCertificate.view at opened
+  obtain rfl := (Result.ok_injective opened).symm
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Finishing retains the result of preparing the exact accepted certificate,
+or the empty automaton when there are no declarations. -/
 theorem finish_sorts {pending : gate.PendingStartup}
-    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
+    {witness : Option (sort_wellformed.OwnedCertificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
     (run : pending.finish witness = .ok (.Ok started)) :
-    started.protected = pending.query ∧ started.declarations = pending.declarations ∧
-      (pending.encoded.declarations.val = [] ∨ ∃ certificate limits,
-        witness = some (certificate, limits) ∧
-        sort_wellformed.check_prepared pending.encoded.declarations.deref certificate limits =
-          .ok (.Ok true)) := by
+    started.protected = pending.query ∧
+      ((pending.encoded.declarations.val = [] ∧ ground.empty = .ok started.automaton) ∨
+        (pending.encoded.declarations.val ≠ [] ∧ ∃ owned column certificate limits,
+          witness = some (owned, limits) ∧ owned.columns.val[0]? = some column ∧
+          owned.view column.member.deref = .ok certificate ∧
+          sort_wellformed.check_prepared pending.encoded.declarations.deref certificate limits = .ok (.Ok true) ∧
+          ground.prepare pending.query.reference.input pending.declarations.deref
+            pending.symbol_count owned = .ok started.automaton)) := by
   unfold gate.PendingStartup.finish alloc.vec.Vec.is_empty at run
   simp only [bind_ok] at run
   split at run
   · rename_i empty
-    simp at run
-    exact ⟨congrArg gate.AdmittedSource.protected run.symm,
-      congrArg gate.AdmittedSource.declarations run.symm,
-      .inl (List.length_eq_zero_iff.mp (of_decide_eq_true empty))⟩
-  · cases witness with
+    obtain ⟨automaton, created, packed⟩ := returnedBind run
+    obtain rfl := (core.result.Result.Ok.inj (Result.ok_injective packed)).symm
+    exact ⟨rfl, .inl ⟨List.length_eq_zero_iff.mp (of_decide_eq_true empty), created⟩⟩
+  · rename_i nonempty
+    have rows : pending.encoded.declarations.val ≠ [] := by
+      intro empty
+      exact nonempty (by simp [alloc.vec.Vec.length, empty])
+    cases witness with
     | none => simp at run
     | some both =>
-      obtain ⟨certificate, limits⟩ := both
-      obtain ⟨verdict, checkedAt, returned⟩ := returnedBind run
-      cases verdict with
-      | Err error => simp at returned
-      | Ok allowed =>
-        cases allowed with
-        | false => simp at returned
-        | true =>
-          simp at returned
-          exact ⟨congrArg gate.AdmittedSource.protected returned.symm,
-            congrArg gate.AdmittedSource.declarations returned.symm,
-            .inr ⟨certificate, limits, rfl, checkedAt⟩⟩
+      obtain ⟨owned, limits⟩ := both
+      dsimp only at run
+      have first : (0#usize : Usize).val = 0 := rfl
+      simp only [Runtime.Term.slice_get_list, Runtime.Term.deref_list, bind_ok, first] at run
+      change ((match owned.columns.val[0]? with
+        | none => .ok (.Err (.Certificate (.SortCertificate .InvalidTable)))
+        | some column => do
+          let certificate ← owned.view column.member.deref
+          let verdict ← sort_wellformed.check_prepared pending.encoded.declarations.deref certificate limits
+          match verdict with
+          | .Ok accepted =>
+            if accepted then do
+              let input ← pending.query.input
+              let automaton ← ground.prepare input pending.declarations.deref pending.symbol_count owned
+              .ok (.Ok ⟨pending.query, automaton⟩)
+            else .ok (.Err .IllFormed)
+          | .Err error => .ok (.Err (.Certificate error))) :
+            Result (core.result.Result gate.AdmittedSource gate.SortStartupError)) = .ok (.Ok started) at run
+      split at run
+      · simp at run
+      · rename_i column columnAt
+        obtain ⟨certificate, opened, checked⟩ := returnedBind run
+        obtain ⟨verdict, checkedAt, returned⟩ := returnedBind checked
+        cases verdict with
+        | Err error => simp at returned
+        | Ok allowed =>
+          cases allowed with
+          | false => simp at returned
+          | true =>
+            simp only [gate.Query.input, machine.Reference.impl.input, bind_ok] at returned
+            obtain ⟨automaton, prepared, packed⟩ := returnedBind returned
+            obtain rfl := (core.result.Result.Ok.inj (Result.ok_injective packed)).symm
+            exact ⟨rfl, .inr ⟨rows, owned, column, certificate, limits, rfl, columnAt, opened, checkedAt, prepared⟩⟩
+
+/-- The retained automaton comes from the certificate checked against the
+same ordered source declarations and spelling table. -/
+theorem startup_checked_sorts {Reader : Type}
+    {view : source.NameBytes Reader} {reader : Reader}
+    {structureAt : gate.CheckedStructure} {input : machine.Input} {claims : gate.SourceClaims}
+    {work left : Usize} {pending : gate.PendingStartup}
+    {witness : Option (sort_wellformed.OwnedCertificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
+    (bytesAt : SourceCertificate.NameBytesAt view reader)
+    (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
+      .ok (.Ok (some pending), left))
+    (finished : pending.finish witness = .ok (.Ok started)) :
+    ∃ nm : Option Nat → RwLog.Sym, Function.Injective nm ∧
+      (∀ i raw, claims.symbols.val[i]? = some raw → nm (some i) = raw) ∧
+      Runtime.Sorts.SortDecision.SortsAt nm pending.encoded.declarations.deref
+        (SortEncode.typedSorts structureAt.program) ∧
+      (SortEncode.typedSorts structureAt.program).WellFormed ∧
+      pending.symbol_count = claims.symbols.len ∧
+      ((pending.encoded.declarations.val = [] ∧ ground.empty = .ok started.automaton) ∨
+        ∃ owned column certificate limits,
+          witness = some (owned, limits) ∧ owned.columns.val[0]? = some column ∧
+          owned.view column.member.deref = .ok certificate ∧
+          ground.prepare started.protected.reference.input pending.declarations.deref
+            pending.symbol_count owned = .ok started.automaton ∧
+          Runtime.Sorts.SortWellFormedNative.CertificateAt nm pending.encoded.declarations.deref certificate limits ∧
+          Runtime.Sorts.SortWellFormedNative.InhabitedRows certificate.cardinalities.val) := by
+  obtain ⟨sourceRun, encoded, symbols⟩ := pending_source pendingRun
+  obtain ⟨released, accepted⟩ := finish_sorts finished
+  have sourceAt := (start_source bytesAt sourceRun).1
+  have owned := start_sorts bytesAt sourceRun
+  rcases accepted with ⟨empty, created⟩ |
+    ⟨nonempty, candidate, column, certificate, limits, proposed, found, opened, checked, prepared⟩
+  · obtain ⟨nm, distinct, names⟩ := sourceAt.name_decoding
+    have sortsAt := SortEncode.encode_source_sorts names owned encoded
+    refine ⟨nm, distinct, names, sortsAt, ?_, symbols, .inl ⟨empty, created⟩⟩
+    unfold Runtime.Sorts.SortDecision.SortsAt at sortsAt
+    rw [Runtime.Term.deref_list, empty] at sortsAt
+    rw [← sortsAt]
+    exact RwLog.Sorts.wellFormed_nil
+  · obtain ⟨nm, distinct, names, sortsAt, admissible, exactCertificate⟩ :=
+      SortEncode.prepared_startup_sorts sourceAt owned encoded checked
+    obtain ⟨exactTable, inhabited⟩ := exactCertificate nonempty
+    exact ⟨nm, distinct, names, sortsAt, admissible, symbols,
+      .inr ⟨candidate, column, certificate, limits, proposed, found, opened,
+        by simpa only [released] using prepared, exactTable, inhabited⟩⟩
 
 /-- Successful native structural checking, source preparation, and release
 establish well-formedness and identify the exact source of the live query. -/
@@ -627,33 +712,19 @@ theorem startup_checked_well_formed {Reader : Type}
     {program : rwlog_graph.source.SourceProgram} {query : rwlog_graph.source.Expr}
     {structureAt : gate.CheckedStructure} {input : machine.Input} {claims : gate.SourceClaims}
     {work left : Usize} {pending : gate.PendingStartup}
-    {witness : Option (sort_wellformed.Certificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
+    {witness : Option (sort_wellformed.OwnedCertificate × sort_wellformed.Limits)} {started : gate.AdmittedSource}
     (structureRun : gate.check_structure index program query before = .ok (.Ok structureAt, after))
     (pendingRun : gate.Query.start_with_names view reader structureAt input claims work =
       .ok (.Ok (some pending), left))
     (finished : pending.finish witness = .ok (.Ok started)) :
     (DirectReference.sourceProgram program).WellFormed (SourceCertificate.sourceRel query) ∧
       gate.Query.checked_source view reader program query input claims =
-        .ok (some (started.protected, started.declarations)) := by
+        .ok (some (started.protected, pending.declarations)) := by
   obtain ⟨programAt, queryAt, acceptedStructure⟩ := checked_structure_source structureRun
-  obtain ⟨sourceRun, encoded⟩ := pending_source pendingRun
-  obtain ⟨released, declarations, acceptedSorts⟩ := finish_sorts finished
-  rw [programAt, queryAt, ← released, ← declarations] at sourceRun
-  refine ⟨startup_well_formed bytesAt acceptedStructure sourceRun ?_, sourceRun⟩
-  have sourceAt := (start_source bytesAt sourceRun).1
-  have owned := start_sorts bytesAt sourceRun
-  rw [← declarations] at encoded
-  rcases acceptedSorts with empty | ⟨certificate, limits, _, checked⟩
-  · obtain ⟨nm, _, names⟩ := sourceAt.name_decoding
-    have exactSorts := SortEncode.encode_source_sorts names owned encoded
-    unfold Runtime.Sorts.SortDecision.SortsAt at exactSorts
-    rw [Runtime.Term.deref_list, empty] at exactSorts
-    have noSorts : SortEncode.typedSorts program = [] := exactSorts.symm
-    change (SortEncode.typedSorts program).WellFormed
-    rw [noSorts]
-    exact RwLog.Sorts.wellFormed_nil
-  · obtain ⟨_, _, _, _, admissible, _⟩ :=
-      SortEncode.prepared_startup_sorts sourceAt owned encoded checked
-    exact admissible
+  obtain ⟨sourceRun, _, _⟩ := pending_source pendingRun
+  obtain ⟨released, _⟩ := finish_sorts finished
+  obtain ⟨_, _, _, _, admissible, _, _⟩ := startup_checked_sorts bytesAt pendingRun finished
+  rw [programAt, queryAt, ← released] at sourceRun
+  exact ⟨startup_well_formed bytesAt acceptedStructure sourceRun (programAt ▸ admissible), sourceRun⟩
 
 end RwLogVerified.Gate

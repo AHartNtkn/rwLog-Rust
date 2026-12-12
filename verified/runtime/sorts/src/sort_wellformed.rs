@@ -1,10 +1,11 @@
 //! Check the source sort condition against a supplied finite certificate.
 
 use crate::{
-    sort_automata::CheckError,
+    sort_automata::{CheckError, Shape},
     sort_decision::Declaration,
     sort_mutual_automata::{Candidate, DeclarationColumn},
     sort_regular_automata::{self, DefaultColumn},
+    tree_automata::SymbolRow,
     tree_cardinality::{self, StateWitness},
 };
 
@@ -14,6 +15,35 @@ pub struct Certificate<'a> {
     pub cardinalities: &'a [StateWitness],
     /// The name represented by the candidate's acceptance column.
     pub anchor: u32,
+}
+
+/// Candidate storage transferred to the startup checker.
+pub struct OwnedCertificate {
+    pub symbols: Vec<SymbolRow>,
+    pub shapes: Vec<Shape>,
+    pub applications: Vec<usize>,
+    pub columns: Vec<DeclarationColumn>,
+    pub defaults: Vec<DefaultColumn>,
+    pub witnesses: Vec<StateWitness>,
+    pub anchor: u32,
+}
+
+impl OwnedCertificate {
+    pub fn view<'a>(&'a self, accepting: &'a [bool]) -> Certificate<'a> {
+        Certificate {
+            states: Candidate {
+                symbols: &self.symbols,
+                default: 0,
+                applications: &self.applications,
+                accepting,
+                shapes: &self.shapes,
+                columns: &self.columns,
+            },
+            defaults: &self.defaults,
+            cardinalities: &self.witnesses,
+            anchor: self.anchor,
+        }
+    }
 }
 
 pub struct Limits {

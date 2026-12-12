@@ -294,7 +294,7 @@ theorem checked_public_contract {Reader : Type} {view : source.NameBytes Reader}
     {claims : gate.SourceClaims} {started : gate.AdmittedSource}
     {structureAt : gate.CheckedStructure} {pending : gate.PendingStartup}
     {work left : Usize}
-    {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.Certificate ×
+    {witness : Option (rwlog_certificate.rwlog_sorts.sort_wellformed.OwnedCertificate ×
       rwlog_certificate.rwlog_sorts.sort_wellformed.Limits)}
     (bytesAt : SourceCertificate.NameBytesAt view reader)
     (structureRun : gate.check_structure index raw query before = .ok (.Ok structureAt, after))

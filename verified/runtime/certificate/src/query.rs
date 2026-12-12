@@ -4,7 +4,7 @@
 use crate::answer::SpanReadout;
 use crate::family::{self, FamilyClaim, FamilyId, FamilyNode};
 use crate::gate::{AdmittedSource, Advance as ProtectedAdvance, Query as Protected, Status};
-use crate::ground::{Declarations, Scope};
+use crate::ground::{Automaton, Scope};
 use rwlog_term::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,7 +32,7 @@ pub struct Advance {
 
 pub struct Query {
     protected: Protected,
-    declarations: Declarations,
+    automaton: Automaton,
     family: Option<FamilyClaim>,
     exact: Option<PublishedFamily>,
     admission: Option<Admission>,
@@ -42,7 +42,7 @@ impl Query {
     pub fn new(source: AdmittedSource) -> Self {
         Self {
             protected: source.protected,
-            declarations: source.declarations,
+            automaton: source.automaton,
             family: None,
             exact: None,
             admission: None,
@@ -52,7 +52,7 @@ impl Query {
     pub fn scope(&self) -> Scope<'_> {
         Scope {
             input: self.protected.input(),
-            sorts: &self.declarations,
+            automaton: &self.automaton,
         }
     }
 

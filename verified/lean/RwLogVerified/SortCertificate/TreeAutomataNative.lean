@@ -267,41 +267,46 @@ def model (nm : Option Nat → Sym) (machine : Machine) (hv : Valid machine) :
 def lookupSymbol (rows : List SymbolRow) (default : Usize) (code : U32) : Usize :=
   ((rows.find? fun row => row.symbol == code).map tree_automata.SymbolRow.destination).getD default
 
-private theorem symbol_predicate_eq (hnm : Function.Injective nm) (code : U32) :
-    (fun row : SymbolRow => nameOf nm row == nm (some code.val)) =
-      (fun row => row.symbol == code) := by
-  funext row
-  apply Bool.eq_iff_iff.mpr
-  simp only [nameOf, beq_iff_eq, hnm.eq_iff, Option.some.injEq]
-  exact ⟨fun h => UScalar.eq_of_val_eq h, fun h => congrArg UScalar.val h⟩
+theorem symbol_value_model (hnm : Function.Injective nm) (machine : Machine) (hv : Valid machine)
+    (code : Nat) :
+    (((machine.symbols.val.find? fun row => row.symbol.val == code).map (·.destination)).getD
+      machine.default).val = ((model nm machine hv).symbol (nm (some code))).val := by
+  have predicate : (fun row : SymbolRow => nameOf nm row == nm (some code)) =
+      (fun row => row.symbol.val == code) := by
+    funext row
+    simp [nameOf, hnm.eq_iff]
+  by_cases tracked : nm (some code) ∈ (model nm machine hv).tracked
+  · rw [(model nm machine hv).symbol_tracked tracked]
+    change _ = (atomAt nm machine hv (nm (some code))).val
+    unfold atomAt
+    split
+    · rename_i missing
+      rw [predicate] at missing
+      simp [missing]
+    · rename_i row found
+      rw [predicate] at found
+      simp [found]
+  · rw [(model nm machine hv).symbol_untracked tracked]
+    have missing : (machine.symbols.val.find? fun row => row.symbol.val == code) = none := by
+      apply List.find?_eq_none.mpr
+      intro row listed read
+      have matching := beq_iff_eq.mp read
+      apply tracked
+      change nm (some code) ∈ (machine.symbols.val.map (nameOf nm)).toFinset
+      rw [List.mem_toFinset]
+      exact List.mem_map.mpr ⟨row, listed, by simp [nameOf, matching]⟩
+    simp [missing, model]
 
 theorem symbol_model (hnm : Function.Injective nm) (machine : Machine) (hv : Valid machine)
     (code : U32) :
     (lookupSymbol machine.symbols.val machine.default code).val =
       ((model nm machine hv).symbol (nm (some code.val))).val := by
-  have he := symbol_predicate_eq hnm code
-  by_cases tracked : nm (some code.val) ∈ (model nm machine hv).tracked
-  · rw [(model nm machine hv).symbol_tracked tracked]
-    change (lookupSymbol machine.symbols.val machine.default code).val =
-      (atomAt nm machine hv (nm (some code.val))).val
-    unfold atomAt
-    split
-    · rename_i hnone
-      rw [he] at hnone
-      simp [lookupSymbol, hnone]
-    · rename_i row hsome
-      rw [he] at hsome
-      simp [lookupSymbol, hsome]
-  · rw [(model nm machine hv).symbol_untracked tracked]
-    change (lookupSymbol machine.symbols.val machine.default code).val = machine.default.val
-    have hnone : (machine.symbols.val.find? fun row => row.symbol == code) = none := by
-      apply List.find?_eq_none.mpr
-      intro row hm heq
-      have hc : row.symbol = code := beq_iff_eq.mp heq
-      apply tracked
-      change nm (some code.val) ∈ (machine.symbols.val.map (nameOf nm)).toFinset
-      rw [List.mem_toFinset]
-      exact List.mem_map.mpr ⟨row, hm, by simp [nameOf, hc]⟩
-    simp [lookupSymbol, hnone]
+  have predicate : (fun row : SymbolRow => row.symbol.val == code.val) =
+      (fun row => row.symbol == code) := by
+    funext row
+    apply Bool.eq_iff_iff.mpr
+    simp only [beq_iff_eq]
+    exact ⟨UScalar.eq_of_val_eq, congrArg UScalar.val⟩
+  simpa only [predicate, lookupSymbol] using symbol_value_model hnm machine hv code.val
 
 end RwLogVerified.Runtime.Sorts.TreeAutomataNative
