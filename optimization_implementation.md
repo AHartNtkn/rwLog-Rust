@@ -118,8 +118,11 @@ remaining backend capabilities are tracked below.
 - [x] Project an explicitly sorted variable through different constructor
   contexts in a fused row. Use the checked automaton and check one node or
   guard per credit for each candidate state.
-- [ ] Solve joint constraints that require correlations between several
-  partially bound variables.
+- [x] Check joint sort constraints over several explicitly sorted variables.
+  Traverse their checked automaton states with a resumable depth-first search
+  and abandon a partial assignment when a guard rules it out.
+- [ ] Propagate joint constraints involving variables without direct sort
+  guards and combine sort-state reasoning with residual disequalities.
 - [x] Resume cardinality and emptiness observations across budgets on
   published family circuits. Count distinct pairs when checked column
   restrictions justify sums or products, and report unknown otherwise.

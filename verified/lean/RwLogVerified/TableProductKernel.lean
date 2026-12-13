@@ -1,4 +1,4 @@
-import RwLogVerified.SortReduction
+import RwLogVerified.SortReductionSearch
 import RwLogVerified.SpanGuards
 import RwLogVerified.TableReplay
 import RwLogVerified.TableSpanCompare
@@ -63,7 +63,7 @@ private inductive Phase (scope : ground.Scope) (snapshot : table.TableClaim) (re
       Phase scope snapshot replay cursor output operation first second
         (.CompareGuard cursor row guard comparison)
   | reduceSort {row work}
-      (checked : SortReduction.Invariant scope replay.nodes replay.guards row work)
+      (checked : SortReductionSearch.Invariant scope replay.nodes replay.guards row work)
       (model : Fused scope snapshot replay operation first second row) :
       Phase scope snapshot replay cursor output operation first second (.ReduceProductSort cursor row work)
 
@@ -300,7 +300,7 @@ theorem step {scope snapshot replay cursor state output operation first second n
       | none => exact .inr (.inl (Result.ok_injective ran).symm)
       | some work =>
         obtain rfl := (Result.ok_injective ran).symm
-        exact .inl (.reduceSort (SortReduction.initial started) model)
+        exact .inl (.reduceSort (SortReductionSearch.initial started) model)
     · rename_i inRange
       cases stored : replay.guards.val[guard.val]? with
       | none =>
@@ -360,7 +360,7 @@ theorem step {scope snapshot replay cursor state output operation first second n
     refine ⟨atReplay, ?_⟩
     unfold table.check_reduce_product_sort at checked
     obtain ⟨⟨status, following⟩, ran, continued⟩ := returnedBind checked
-    have meaning := SortReduction.step prior ran
+    have meaning := SortReductionSearch.step prior ran
     cases status with
     | Pending =>
       obtain rfl := (Result.ok_injective continued).symm

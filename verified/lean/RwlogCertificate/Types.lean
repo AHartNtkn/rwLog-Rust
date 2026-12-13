@@ -819,23 +819,31 @@ structure table.CompareSpan where
   guard : Std.Usize
 
 /-- [rwlog_certificate::sort_reduction::Phase]
-    Source: 'certificate/src/sort_reduction.rs', lines 9:0-14:1 -/
+    Source: 'certificate/src/sort_reduction.rs', lines 15:0-20:1 -/
 @[discriminant isize]
 inductive sort_reduction.Phase where
-| Anchor : sort_reduction.Phase
-| Start : Std.Usize → Std.Usize → sort_reduction.Phase
-| Nodes : Std.Usize → Std.Usize → sort_reduction.Phase
-| Guards : Std.Usize → Std.Usize → Std.Usize → sort_reduction.Phase
+| Anchors : sort_reduction.Phase
+| Start : Std.Usize → sort_reduction.Phase
+| Nodes : Std.Usize → sort_reduction.Phase
+| Guards : Std.Usize → Std.Usize → sort_reduction.Phase
+
+/-- [rwlog_certificate::sort_reduction::Anchor]
+    Source: 'certificate/src/sort_reduction.rs', lines 9:0-12:1 -/
+structure sort_reduction.Anchor where
+  slot : Std.Usize
+  column : Std.Usize
 
 /-- [rwlog_certificate::sort_reduction::RowSortReduction]
-    Source: 'certificate/src/sort_reduction.rs', lines 16:0-24:1
+    Source: 'certificate/src/sort_reduction.rs', lines 22:0-32:1
     Visibility: public -/
 structure sort_reduction.RowSortReduction where
   row : machine.Row
   first_node : Std.Usize
   end_node : Std.Usize
   anchor : Std.Usize
-  selected : alloc.vec.Vec Bool
+  ranks : alloc.vec.Vec (Option Std.Usize)
+  anchors : alloc.vec.Vec sort_reduction.Anchor
+  candidates : alloc.vec.Vec Std.Usize
   states : alloc.vec.Vec (Option Std.Usize)
   phase : sort_reduction.Phase
 
@@ -1063,21 +1071,21 @@ inductive table.CompareSpanStep where
 | Equal : table.CompareSpanStep
 | Different : table.CompareSpanStep
 
-/-- [rwlog_certificate::span_match::PatternArena]
-    Source: 'certificate/src/span_match.rs', lines 144:0-147:1 -/
-@[discriminant isize]
-inductive span_match.PatternArena where
-| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
-| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
-
 /-- [rwlog_certificate::sort_reduction::ReductionStep]
-    Source: 'certificate/src/sort_reduction.rs', lines 26:0-30:1
+    Source: 'certificate/src/sort_reduction.rs', lines 34:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive sort_reduction.ReductionStep where
 | Pending : sort_reduction.ReductionStep
 | Refuted : sort_reduction.ReductionStep
 | Possible : sort_reduction.ReductionStep
+
+/-- [rwlog_certificate::span_match::PatternArena]
+    Source: 'certificate/src/span_match.rs', lines 144:0-147:1 -/
+@[discriminant isize]
+inductive span_match.PatternArena where
+| Source : Slice (Std.U8 × Std.Usize × Std.Usize) → span_match.PatternArena
+| Generated : Slice rwlog_term.view.Node → span_match.PatternArena
 
 /-- [rwlog_certificate::table::SortProbeStep]
     Source: 'certificate/src/table.rs', lines 449:0-453:1

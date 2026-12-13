@@ -1,4 +1,4 @@
-//! Propagate a shared variable state through normalized sort guards.
+//! Bounded search over shared variable states in normalized sort guards.
 
 use crate::ground::{self, Automaton, Scope};
 use crate::machine::Row;
@@ -6,11 +6,17 @@ use crate::span_match::{sort_requirement, PatternArena};
 use rwlog_term::Node;
 
 #[derive(Clone, Copy)]
+struct Anchor {
+    slot: usize,
+    column: usize,
+}
+
+#[derive(Clone, Copy)]
 enum Phase {
-    Anchor,
-    Start(usize, usize),
-    Nodes(usize, usize),
-    Guards(usize, usize, usize),
+    Anchors,
+    Start(usize),
+    Nodes(usize),
+    Guards(usize, usize),
 }
 
 pub struct RowSortReduction {
@@ -18,7 +24,9 @@ pub struct RowSortReduction {
     first_node: usize,
     end_node: usize,
     anchor: usize,
-    selected: Vec<bool>,
+    ranks: Vec<Option<usize>>,
+    anchors: Vec<Anchor>,
+    candidates: Vec<usize>,
     states: Vec<Option<usize>>,
     phase: Phase,
 }
@@ -42,9 +50,11 @@ impl RowSortReduction {
             first_node,
             end_node,
             anchor: row.first_guard,
-            selected: Vec::new(),
+            ranks: Vec::new(),
+            anchors: Vec::new(),
+            candidates: Vec::new(),
             states: Vec::new(),
-            phase: Phase::Anchor,
+            phase: Phase::Anchors,
         })
     }
 
@@ -58,16 +68,22 @@ impl RowSortReduction {
         }
     }
 
-    fn node_state(
-        &self,
-        automaton: &Automaton,
-        node: Node,
-        slot: usize,
-        state: usize,
-    ) -> Option<usize> {
+    fn assigned(&self, depth: usize, slot: usize) -> Option<usize> {
+        let Some(&Some(rank)) = self.ranks.get(slot) else {
+            return None;
+        };
+        if rank > depth {
+            return None;
+        }
+        match (self.anchors.get(rank), self.candidates.get(rank)) {
+            (Some(anchor), Some(&state)) if anchor.slot == slot => Some(state),
+            _ => None,
+        }
+    }
+
+    fn node_state(&self, automaton: &Automaton, node: Node, depth: usize) -> Option<usize> {
         match node {
-            Node::Var(variable) if variable == slot => Some(state),
-            Node::Var(_) => None,
+            Node::Var(slot) => self.assigned(depth, slot),
             Node::Sym(symbol) => ground::atom_state(automaton, symbol),
             Node::App(left, right) => match (self.cached(left), self.cached(right)) {
                 (Some(left), Some(right)) => ground::application_state(automaton, left, right),
@@ -76,14 +92,14 @@ impl RowSortReduction {
         }
     }
 
-    fn anchor_slot(&self, automaton: &Automaton, nodes: &[Node], guard: usize) -> Option<usize> {
-        let Some((argument, _)) =
+    fn anchor_slot(&self, automaton: &Automaton, nodes: &[Node], guard: usize) -> Option<Anchor> {
+        let Some((argument, column)) =
             sort_requirement(automaton, PatternArena::Generated(nodes), guard)
         else {
             return None;
         };
         match nodes.get(argument) {
-            Some(&Node::Var(slot)) if slot < self.row.width => Some(slot),
+            Some(&Node::Var(slot)) if slot < self.row.width => Some(Anchor { slot, column }),
             _ => None,
         }
     }
@@ -100,63 +116,109 @@ impl RowSortReduction {
         matches!(ground::column_member(automaton, column, state), Some(false))
     }
 
-    /// Spend one credit on an anchor, an arena node, or a checked guard.
+    // Deeper candidates remain allocated when backtracking and are reset before use.
+    fn open(&mut self, depth: usize) -> ReductionStep {
+        if depth == self.candidates.len() {
+            self.candidates.push(0);
+        } else if depth < self.candidates.len() {
+            self.candidates[depth] = 0;
+        } else {
+            return ReductionStep::Possible;
+        }
+        self.phase = Phase::Start(depth);
+        ReductionStep::Pending
+    }
+
+    fn advance(&mut self, depth: usize) -> ReductionStep {
+        let Some(&state) = self.candidates.get(depth) else {
+            return ReductionStep::Possible;
+        };
+        let Some(next) = state.checked_add(1) else {
+            return ReductionStep::Possible;
+        };
+        self.candidates[depth] = next;
+        self.phase = Phase::Start(depth);
+        ReductionStep::Pending
+    }
+
+    /// Check one anchor, candidate, arena node, or guard per step.
     pub fn step(&mut self, scope: Scope<'_>, nodes: &[Node], guards: &[usize]) -> ReductionStep {
         match self.phase {
-            Phase::Anchor => {
+            Phase::Anchors => {
                 if self.anchor >= self.row.end_guard {
-                    return ReductionStep::Possible;
+                    return if self.anchors.is_empty() {
+                        ReductionStep::Possible
+                    } else {
+                        self.open(0)
+                    };
                 }
                 let Some(&handle) = guards.get(self.anchor) else {
                     return ReductionStep::Possible;
                 };
-                if let Some(slot) = self.anchor_slot(scope.automaton, nodes, handle) {
-                    if slot >= self.selected.len() {
-                        self.selected.push(false);
+                if let Some(anchor) = self.anchor_slot(scope.automaton, nodes, handle) {
+                    if anchor.slot >= self.ranks.len() {
+                        self.ranks.push(None);
                         return ReductionStep::Pending;
                     }
-                    if !self.selected[slot] {
-                        self.selected[slot] = true;
-                        self.phase = Phase::Start(slot, 0);
+                    if self.ranks[anchor.slot].is_none() {
+                        self.ranks[anchor.slot] = Some(self.anchors.len());
+                        self.anchors.push(anchor);
                     }
                 }
                 self.anchor += 1;
             }
-            Phase::Start(slot, state) => {
+            Phase::Start(depth) => {
+                let (Some(&state), Some(anchor)) =
+                    (self.candidates.get(depth), self.anchors.get(depth))
+                else {
+                    return ReductionStep::Possible;
+                };
                 if state >= scope.automaton.width {
-                    return ReductionStep::Refuted;
+                    return if depth == 0 {
+                        ReductionStep::Refuted
+                    } else {
+                        self.advance(depth - 1)
+                    };
+                }
+                if matches!(
+                    ground::column_member(scope.automaton, anchor.column, state),
+                    Some(false)
+                ) {
+                    return self.advance(depth);
                 }
                 self.states = Vec::new();
-                self.phase = Phase::Nodes(slot, state);
+                self.phase = Phase::Nodes(depth);
             }
-            Phase::Nodes(slot, state) => {
+            Phase::Nodes(depth) => {
                 let Some(next) = self.first_node.checked_add(self.states.len()) else {
                     return ReductionStep::Possible;
                 };
                 if next >= self.end_node {
-                    self.phase = Phase::Guards(slot, state, self.row.first_guard);
+                    self.phase = Phase::Guards(depth, self.row.first_guard);
                 } else {
                     let Some(&node) = nodes.get(next) else {
                         return ReductionStep::Possible;
                     };
-                    let value = self.node_state(scope.automaton, node, slot, state);
+                    let value = self.node_state(scope.automaton, node, depth);
                     self.states.push(value);
                 }
             }
-            Phase::Guards(slot, state, index) => {
+            Phase::Guards(depth, index) => {
                 if index >= self.row.end_guard {
-                    // This state is consistent with what we could decide for the current slot.
-                    self.phase = Phase::Anchor;
-                } else {
-                    let Some(&handle) = guards.get(index) else {
-                        return ReductionStep::Possible;
-                    };
-                    self.phase = if self.excludes(scope.automaton, nodes, handle) {
-                        Phase::Start(slot, state + 1)
+                    let next = depth + 1;
+                    return if next >= self.anchors.len() {
+                        ReductionStep::Possible
                     } else {
-                        Phase::Guards(slot, state, index + 1)
+                        self.open(next)
                     };
                 }
+                let Some(&handle) = guards.get(index) else {
+                    return ReductionStep::Possible;
+                };
+                if self.excludes(scope.automaton, nodes, handle) {
+                    return self.advance(depth);
+                }
+                self.phase = Phase::Guards(depth, index + 1);
             }
         }
         ReductionStep::Pending

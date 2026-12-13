@@ -1,6 +1,6 @@
 import RwLogVerified.TableScan
 
-/-! Soundness of the bounded propagation of one variable's tree automaton state. -/
+/-! Soundness of guarded tree automaton state propagation for a partial assignment. -/
 namespace RwLogVerified.SortReduction
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
@@ -8,7 +8,7 @@ open Runtime.Term (Node TermAt slice_get_list view_eq)
 open SourceCertificate (returnedBind)
 open DirectReference (RowSpanAt)
 open alloc.vec (Vec)
-open sort_reduction (RowSortReduction ReductionStep)
+open sort_reduction (Anchor RowSortReduction)
 
 private inductive NodePattern (nodes : Slice Node) (spell : Nat → Sym) (width : Nat) : Node → Pat → Prop where
   | var (slot : Usize) : NodePattern nodes spell width (.Var slot) (.var slot.val)
@@ -113,31 +113,39 @@ private theorem requirement_read {automaton : ground.Automaton} {nodes : Slice N
     cases node_pattern lhs (generated_read readHead) with
     | sym _ => exact ⟨code, _, known, selected, rhs, rfl⟩
 
-private theorem checked_sub {hi lo index : Usize} (ran : hi.checked_sub lo = some index) :
+theorem checked_sub {hi lo index : Usize} (ran : hi.checked_sub lo = some index) :
     lo.val ≤ hi.val ∧ index.val = hi.val - lo.val := by
   have spec := Usize.checked_sub_bv_spec hi lo
   rw [ran] at spec
   exact ⟨spec.1, spec.2.1⟩
 
-private theorem checked_add {a b sum : Usize} (ran : a.checked_add b = some sum) :
+theorem checked_add {a b sum : Usize} (ran : a.checked_add b = some sum) :
     sum.val = a.val + b.val := by
   have spec := Usize.checked_add_bv_spec a b
   rw [ran] at spec
   exact spec.2.1
 
-private def NodeState (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (row : machine.Row)
-    (slot anchor index result : Usize) : Prop :=
-  ∀ {spell M stateAt σ pat}, TableScan.SortStatesAt scope spell M stateAt → stateAt anchor (σ slot.val) →
+def FitsBelow (anchors : List Anchor) (candidates : List Usize) (depth : Nat)
+    (stateAt : Usize → GTerm → Prop) (σ : Nat → GTerm) : Prop :=
+  ∀ {i : Nat} {anchor : Anchor} {state : Usize}, i < depth → anchors[i]? = some anchor →
+    candidates[i]? = some state → stateAt state (σ anchor.slot.val)
+
+def NodeState (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (row : machine.Row)
+    (anchors : List Anchor) (candidates : List Usize) (depth index result : Usize) : Prop :=
+  ∀ {spell M stateAt σ pat}, TableScan.SortStatesAt scope spell M stateAt →
+    FitsBelow anchors candidates (depth.val + 1) stateAt σ →
     TermAt nodes.deref spell row.width.val ⟨index, 0#usize⟩ pat → stateAt result (pat.bind σ)
 
-private def CacheAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (row : machine.Row)
-    (slot anchor first : Usize) (states : Vec (Option Usize)) : Prop :=
+def CacheAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (row : machine.Row)
+    (anchors : List Anchor) (candidates : List Usize) (depth first : Usize) (states : Vec (Option Usize)) : Prop :=
   ∀ {index result : Usize}, first.val ≤ index.val →
-    states.val[index.val - first.val]? = some (some result) → NodeState scope nodes row slot anchor index result
+    states.val[index.val - first.val]? = some (some result) →
+    NodeState scope nodes row anchors candidates depth index result
 
-private theorem cached_state {scope nodes row slot anchor index result} {work : RowSortReduction}
-    (prior : CacheAt scope nodes row slot anchor work.first_node work.states)
-    (ran : RowSortReduction.cached work index = .ok (some result)) : NodeState scope nodes row slot anchor index result := by
+private theorem cached_state {scope nodes row depth index result} {work : RowSortReduction}
+    (prior : CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states)
+    (ran : RowSortReduction.cached work index = .ok (some result)) :
+    NodeState scope nodes row work.anchors.val work.candidates.val depth index result := by
   simp only [RowSortReduction.cached, lift, TableScan.read_vec, bind_ok] at ran
   cases address : index.checked_sub work.first_node with
   | none => simp [address] at ran
@@ -150,20 +158,43 @@ private theorem cached_state {scope nodes row slot anchor index result} {work : 
     intro spell M stateAt σ pat model anchored typed
     exact prior lower (number ▸ stored) model anchored typed
 
-private theorem node_state {scope nodes row slot anchor index node result} {work : RowSortReduction}
-    (prior : CacheAt scope nodes row slot anchor work.first_node work.states)
+private theorem assigned_reads {work : RowSortReduction} {depth slot result : Usize}
+    (ran : RowSortReduction.assigned work depth slot = .ok (some result)) :
+    ∃ (rank : Usize) (anchor : Anchor), rank.val ≤ depth.val ∧ work.anchors.val[rank.val]? = some anchor ∧
+      anchor.slot = slot ∧ work.candidates.val[rank.val]? = some result := by
+  simp only [RowSortReduction.assigned, TableScan.read_vec, bind_ok] at ran
+  cases ranksAt : work.ranks.val[slot.val]? with
+  | none => simp [ranksAt] at ran
+  | some found =>
+    cases found with
+    | none => simp [ranksAt] at ran
+    | some rank =>
+      by_cases outside : depth < rank
+      · simp [ranksAt, outside] at ran
+      · have within : rank.val ≤ depth.val := Nat.le_of_not_gt outside
+        cases anchorAt : work.anchors.val[rank.val]? with
+        | none => simp [ranksAt, outside, anchorAt] at ran
+        | some anchor =>
+          cases candidateAt : work.candidates.val[rank.val]? with
+          | none => simp [ranksAt, outside, anchorAt, candidateAt] at ran
+          | some state =>
+            by_cases same : anchor.slot = slot
+            · have equal : state = result := by simpa [ranksAt, outside, anchorAt, candidateAt, same] using ran
+              subst state
+              exact ⟨rank, anchor, within, anchorAt, same, candidateAt⟩
+            · simp [ranksAt, outside, anchorAt, candidateAt, same] at ran
+
+theorem node_state {scope nodes row depth index node result} {work : RowSortReduction}
+    (prior : CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states)
     (stored : nodes.deref.val[index.val]? = some node)
-    (ran : RowSortReduction.node_state work scope.automaton node slot anchor = .ok (some result)) :
-    NodeState scope nodes row slot anchor index result := by
-  intro spell M stateAt σ pat model anchored typed
+    (ran : RowSortReduction.node_state work scope.automaton node depth = .ok (some result)) :
+    NodeState scope nodes row work.anchors.val work.candidates.val depth index result := by
+  intro spell M stateAt σ pat model fits typed
   unfold RowSortReduction.node_state at ran
   cases node_pattern typed stored with
   | var rawSlot =>
-    by_cases equal : rawSlot = slot
-    · subst rawSlot
-      have same : anchor = result := by simpa using ran
-      exact same ▸ anchored
-    · simp [equal] at ran
+    obtain ⟨_, anchor, within, anchored, same, stored⟩ := assigned_reads ran
+    exact same ▸ fits (Nat.lt_succ_of_le within) anchored stored
   | sym _ => exact model.atom ran
   | app lhs rhs =>
     obtain ⟨left, cachedLeft, ran⟩ := returnedBind ran
@@ -174,10 +205,10 @@ private theorem node_state {scope nodes row slot anchor index node result} {work
       cases right with
       | none => simp at ran
       | some right =>
-        exact model.apply (cached_state prior cachedLeft model anchored lhs)
-          (cached_state prior cachedRight model anchored rhs) ran
+        exact model.apply (cached_state prior cachedLeft model fits lhs)
+          (cached_state prior cachedRight model fits rhs) ran
 
-private theorem pushed {α : Type} {before after : Vec α} {item : α}
+theorem pushed {α : Type} {before after : Vec α} {item : α}
     (ran : before.push item = .ok after) : after.val = before.val ++ [item] := by
   unfold Vec.push at ran
   dsimp only at ran
@@ -186,12 +217,12 @@ private theorem pushed {α : Type} {before after : Vec α} {item : α}
     simp
   · simp at ran
 
-private theorem cache_push {scope nodes row slot anchor first states value written} {next : Usize}
-    (prior : CacheAt scope nodes row slot anchor first states)
+theorem cache_push {scope nodes row anchors candidates depth first states value written} {next : Usize}
+    (prior : CacheAt scope nodes row anchors candidates depth first states)
     (address : next.val = first.val + states.val.length)
     (write : states.push value = .ok written)
-    (fresh : ∀ {result}, value = some result → NodeState scope nodes row slot anchor next result) :
-    CacheAt scope nodes row slot anchor first written := by
+    (fresh : ∀ {result}, value = some result → NodeState scope nodes row anchors candidates depth next result) :
+    CacheAt scope nodes row anchors candidates depth first written := by
   intro index result lower found
   rw [pushed write] at found
   by_cases earlier : index.val - first.val < states.val.length
@@ -203,16 +234,6 @@ private theorem cache_push {scope nodes row slot anchor first states value writt
     have atEnd : next.val - first.val = states.val.length := by omega
     rw [atEnd, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] at found
     exact fresh (Option.some.inj found)
-
-private def ExcludedState (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
-    (row : machine.Row) (slot state : Usize) : Prop :=
-  ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
-    RowSpanAt nodes.deref spell guards.val row span →
-    (∀ guard ∈ span.c, guard.bind σ ∈ M) → stateAt state (σ slot.val) → False
-
-private def ExcludedBelow (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
-    (row : machine.Row) (slot limit : Usize) : Prop :=
-  ∀ {state : Usize}, state.val < limit.val → ExcludedState scope nodes guards row slot state
 
 private theorem excludes_reads {work : RowSortReduction} {auto : ground.Automaton} {nodes : Slice Node}
     {handle : Usize} (ran : RowSortReduction.excludes work auto nodes handle = .ok true) :
@@ -236,199 +257,84 @@ private theorem excludes_reads {work : RowSortReduction} {auto : ground.Automato
         | false => exact ⟨argument, column, state, recognized, read, bit⟩
         | true => simp at ran
 
-private theorem excludes_state {scope nodes row slot state} {work : RowSortReduction}
+theorem excludes_state {scope nodes row depth} {work : RowSortReduction}
     {guards : ScopedSpans.Guards} {index handle : Usize}
-    (cache : CacheAt scope nodes row slot state work.first_node work.states)
+    (cache : CacheAt scope nodes row work.anchors.val work.candidates.val depth work.first_node work.states)
     (lower : row.first_guard.val ≤ index.val) (upper : index.val < row.end_guard.val)
     (stored : guards.val[index.val]? = some handle)
     (ran : RowSortReduction.excludes work scope.automaton nodes.deref handle = .ok true) :
-    ExcludedState scope nodes guards row slot state := by
-  intro spell M stateAt span σ model rowAt valid anchored
+    ∀ {spell M stateAt span σ}, TableScan.SortStatesAt scope spell M stateAt →
+      RowSpanAt nodes.deref spell guards.val row span →
+      (∀ guard ∈ span.c, guard.bind σ ∈ M) →
+      FitsBelow work.anchors.val work.candidates.val (depth.val + 1) stateAt σ → False := by
+  intro spell M stateAt span σ model rowAt valid fits
   obtain ⟨_, column, tested, recognized, read, rejected⟩ := excludes_reads ran
   obtain ⟨pat, belongs, typed⟩ := row_guard rowAt lower upper stored
   obtain ⟨code, arg, known, selected, termAt, rfl⟩ := requirement_read typed recognized
-  have actual : stateAt tested (arg.bind σ) := cached_state cache read model anchored termAt
+  have actual : stateAt tested (arg.bind σ) := cached_state cache read model fits termAt
   exact model.reject_column known selected actual rejected (valid _ belongs)
 
-private theorem excludes_next {scope nodes guards row slot state next}
-    (before : ExcludedBelow scope nodes guards row slot state)
-    (excluded : ExcludedState scope nodes guards row slot state)
-    (advance : state + 1#usize = Result.ok next) : ExcludedBelow scope nodes guards row slot next := by
-  have sum := UScalar.add_equiv state 1#usize
-  rw [advance, Result.match.ok] at sum
-  have stepSize : next.val = state.val + 1 := sum.2.1
-  intro queried inside
-  by_cases older : queried.val < state.val
-  · exact before older
-  · obtain rfl : queried = state := UScalar.eq_of_val_eq (by omega)
-    exact excluded
+structure AnchorAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
+    (row : machine.Row) (anchor : Anchor) : Prop where
+  column : ∃ code, ground.sort_column scope.automaton code = .ok (some anchor.column)
+  reject : ∀ {spell M stateAt span σ actual}, TableScan.SortStatesAt scope spell M stateAt →
+    RowSpanAt nodes.deref spell guards.val row span → (∀ guard ∈ span.c, guard.bind σ ∈ M) →
+    stateAt actual (σ anchor.slot.val) → ground.column_member scope.automaton anchor.column actual = .ok (some false) → False
 
-private def HasColumn (scope : ground.Scope) : Prop :=
-  ∃ code column, ground.sort_column scope.automaton code = .ok (some column)
+def AnchorsAt (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
+    (row : machine.Row) (anchors : List Anchor) : Prop :=
+  ∀ {i : Nat} {anchor : Anchor}, anchors[i]? = some anchor → AnchorAt scope nodes guards row anchor
 
-private theorem anchored_column {scope : ground.Scope} {work : RowSortReduction}
-    {nodes : Slice Node} {handle slot : Usize}
-    (ran : RowSortReduction.anchor_slot work scope.automaton nodes handle = .ok (some slot)) : HasColumn scope := by
+private theorem anchor_reads {work : RowSortReduction} {auto : ground.Automaton} {nodes : Slice Node}
+    {handle : Usize} {anchor : Anchor}
+    (ran : RowSortReduction.anchor_slot work auto nodes handle = .ok (some anchor)) :
+    ∃ argument, span_match.sort_requirement auto (.Generated nodes) handle = .ok (some (argument, anchor.column)) ∧
+      nodes.val[argument.val]? = some (.Var anchor.slot) := by
   unfold RowSortReduction.anchor_slot at ran
-  obtain ⟨found, recognized, ran⟩ := returnedBind ran
+  obtain ⟨found, required, ran⟩ := returnedBind ran
   cases found with
   | none => simp at ran
   | some pair =>
     obtain ⟨argument, column⟩ := pair
-    obtain ⟨_, code, _, _, _, selected⟩ := requirement_reads recognized
-    exact ⟨code, column, selected⟩
+    simp only [slice_get_list, bind_ok] at ran
+    cases read : nodes.val[argument.val]? with
+    | none => simp [read] at ran
+    | some node =>
+      cases node with
+      | Var slot =>
+        by_cases within : slot.val < work.row.width.val
+        · have equal : (⟨slot, column⟩ : Anchor) = anchor := by simpa [read, within] using ran
+          subst anchor
+          exact ⟨argument, required, read⟩
+        · simp [read, within] at ran
+      | Sym _ | App _ _ => simp [read] at ran
 
-private theorem exhausted {scope nodes guards row slot limit}
-    (excluded : ExcludedBelow scope nodes guards row slot limit)
-    (available : HasColumn scope) (complete : scope.automaton.width.val ≤ limit.val) {spell M rel}
-    (automaton : TableScan.SortReductionAt scope spell M)
-    (typed : ScopedSpans.RowAt spell M nodes guards row rel) : rel = ∅ := by
-  obtain ⟨_, model⟩ := automaton
-  obtain ⟨_, _, column⟩ := available
-  obtain ⟨_, rowAt, rfl⟩ := typed
-  apply Set.eq_empty_iff_forall_notMem.mpr
-  rintro _ ⟨σ, _, _, valid⟩
-  obtain ⟨state, inside, known⟩ := model.total column (σ slot.val)
-  exact excluded (inside.trans_le complete) model rowAt valid known
+theorem anchor_at {scope nodes row} {guards : ScopedSpans.Guards} {work : RowSortReduction}
+    {index handle : Usize} {anchor : Anchor}
+    (lower : row.first_guard.val ≤ index.val) (upper : index.val < row.end_guard.val)
+    (stored : guards.val[index.val]? = some handle)
+    (ran : RowSortReduction.anchor_slot work scope.automaton nodes.deref handle = .ok (some anchor)) :
+    AnchorAt scope nodes guards row anchor := by
+  obtain ⟨_, required, read⟩ := anchor_reads ran
+  obtain ⟨_, code, _, _, _, column⟩ := requirement_reads required
+  refine ⟨⟨code, column⟩, ?_⟩
+  intro spell M stateAt span σ actual model rowAt valid anchored bit
+  obtain ⟨pat, belongs, typed⟩ := row_guard rowAt lower upper stored
+  obtain ⟨code, arg, known, selected, termAt, rfl⟩ := requirement_read typed required
+  cases node_pattern termAt read with
+  | var _ => exact model.reject_column known selected anchored bit (valid _ belongs)
 
-structure Invariant (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
-    (row : machine.Row) (work : RowSortReduction) : Prop where
-  aligned : work.row = row
-  sound : match work.phase with
-    | .Anchor => True
-    | .Start slot state => HasColumn scope ∧ ExcludedBelow scope nodes guards row slot state
-    | .Nodes slot state => HasColumn scope ∧ ExcludedBelow scope nodes guards row slot state ∧
-        CacheAt scope nodes row slot state work.first_node work.states
-    | .Guards slot state index => HasColumn scope ∧ ExcludedBelow scope nodes guards row slot state ∧
-        CacheAt scope nodes row slot state work.first_node work.states ∧ row.first_guard.val ≤ index.val
-
-theorem initial {scope nodes guards row work first last}
-    (ran : RowSortReduction.new row first last = .ok (some work)) : Invariant scope nodes guards row work := by
-  simp only [RowSortReduction.new, lift, bind_ok] at ran
-  cases subAt : row.end_guard.checked_sub row.first_guard with
-  | none => simp [subAt] at ran
-  | some count =>
-    simp only [subAt] at ran
-    split at ran
-    · simp at ran
-    · split at ran
-      · simp at ran
-      · obtain rfl := (Option.some.inj (Result.ok_injective ran)).symm
-        exact ⟨rfl, trivial⟩
-
-private def Outcome (scope : ground.Scope) (nodes : ScopedSpans.Nodes) (guards : ScopedSpans.Guards)
-    (row : machine.Row) : ReductionStep × RowSortReduction → Prop
-  | (.Pending, after) => Invariant scope nodes guards row after
-  | (.Refuted, _) => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M →
-        ScopedSpans.RowAt spell M nodes guards row rel → rel = ∅
-  | (.Possible, _) => True
-
-theorem step {scope nodes guards row work status after}
-    (prior : Invariant scope nodes guards row work)
-    (ran : RowSortReduction.step work scope nodes.deref guards.deref = .ok (status, after)) :
-    match status with
-    | .Pending => Invariant scope nodes guards row after
-    | .Refuted => ∀ {spell M rel}, TableScan.SortReductionAt scope spell M →
-        ScopedSpans.RowAt spell M nodes guards row rel → rel = ∅
-    | .Possible => True := by
-  suffices valid : Outcome scope nodes guards row (status, after) by
-    cases status <;> exact @valid
-  have possible (ran : Result.ok (ReductionStep.Possible, work) = Result.ok (status, after)) :
-      Outcome scope nodes guards row (status, after) := by
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
-    trivial
-  have pending {changed : RowSortReduction}
-      (ran : Result.ok (ReductionStep.Pending, changed) = Result.ok (status, after))
-      (inv : Invariant scope nodes guards row changed) :
-      Outcome scope nodes guards row (status, after) := by
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
-    exact inv
-  obtain ⟨aligned, invariant⟩ := prior
-  simp only [RowSortReduction.step, lift, slice_get_list, bind_ok] at ran
-  cases phaseAt : work.phase with
-  | Anchor =>
-    simp only [phaseAt] at ran
-    split at ran
-    · exact possible ran
-    · cases guardAt : guards.deref.val[work.anchor.val]? with
-      | none => exact possible (by simpa only [guardAt] using ran)
-      | some handle =>
-        simp only [guardAt] at ran
-        obtain ⟨slot, opened, ran⟩ := returnedBind ran
-        cases slot with
-        | none =>
-          obtain ⟨_, _, ran⟩ := returnedBind ran
-          exact pending ran ⟨aligned, trivial⟩
-        | some slot =>
-          dsimp only at ran
-          split at ran
-          · obtain ⟨_, _, ran⟩ := returnedBind ran
-            exact pending ran ⟨aligned, trivial⟩
-          · obtain ⟨used, _, ran⟩ := returnedBind ran
-            obtain ⟨⟨_, _⟩, selected, ran⟩ := returnedBind ran
-            obtain ⟨_, _, ran⟩ := returnedBind ran
-            cases used with
-            | false =>
-              obtain ⟨_, _, chosen⟩ := returnedBind selected
-              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective chosen)
-              exact pending ran ⟨aligned, anchored_column opened, fun before => (Nat.not_lt_zero _ before).elim⟩
-            | true =>
-              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective selected)
-              exact pending ran ⟨aligned, trivial⟩
-  | Start slot state =>
-    simp only [phaseAt] at ran invariant
-    obtain ⟨available, excluded⟩ := invariant
-    split at ran
-    · rename_i complete
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective ran)
-      intro spell M rel model typed
-      exact exhausted excluded available complete model typed
-    · exact pending ran ⟨aligned, available, excluded, by intro _ _ _ found; simp [Vec.new] at found⟩
-  | Nodes slot state =>
-    simp only [phaseAt] at ran invariant
-    obtain ⟨available, excluded, cache⟩ := invariant
-    cases address : work.first_node.checked_add work.states.len with
-    | none => exact possible (by simpa only [address] using ran)
-    | some index =>
-      simp only [address] at ran
-      split at ran
-      · exact pending ran ⟨aligned, available, excluded, cache, by rw [aligned]⟩
-      · cases loaded : nodes.deref.val[index.val]? with
-        | none => exact possible (by simpa only [loaded] using ran)
-        | some node =>
-          simp only [loaded] at ran
-          obtain ⟨value, read, ran⟩ := returnedBind ran
-          obtain ⟨written, wrote, ran⟩ := returnedBind ran
-          have exactIndex : index.val = work.first_node.val + work.states.val.length := checked_add address
-          have extended : CacheAt scope nodes row slot state work.first_node written := by
-            intro next result lower stored spell M stateAt σ pat model anchored typed
-            exact cache_push cache exactIndex wrote
-              (fun same => node_state cache loaded (by rw [← same]; exact read)) lower stored model anchored typed
-          exact pending ran ⟨aligned, available, excluded, extended⟩
-  | Guards slot state index =>
-    simp only [phaseAt] at ran invariant
-    obtain ⟨available, excluded, cache, lower⟩ := invariant
-    split at ran
-    · exact pending ran ⟨aligned, trivial⟩
-    · rename_i within
-      change ¬ work.row.end_guard.val ≤ index.val at within
-      rw [aligned] at within
-      have upper := Nat.lt_of_not_ge within
-      cases loaded : guards.deref.val[index.val]? with
-      | none => exact possible (by simpa only [loaded] using ran)
-      | some handle =>
-        simp only [loaded] at ran
-        obtain ⟨bad, checked, ran⟩ := returnedBind ran
-        cases bad with
-        | false =>
-          obtain ⟨next, advanced, ran⟩ := returnedBind ran
-          have sum := UScalar.add_equiv index 1#usize
-          rw [advanced, Result.match.ok] at sum
-          have stepSize : next.val = index.val + 1 := sum.2.1
-          exact pending ran ⟨aligned, available, excluded, cache, lower.trans (by omega)⟩
-        | true =>
-          obtain ⟨_, advanced, ran⟩ := returnedBind ran
-          have stored : guards.val[index.val]? = some handle := by simpa only [Runtime.Term.deref_list] using loaded
-          exact pending ran ⟨aligned, available, excludes_next excluded (excludes_state cache lower upper stored checked) advanced⟩
+theorem anchors_push {scope nodes guards row anchor} {before after : Vec Anchor}
+    (prior : AnchorsAt scope nodes guards row before.val)
+    (write : before.push anchor = .ok after)
+    (checked : AnchorAt scope nodes guards row anchor) : AnchorsAt scope nodes guards row after.val := by
+  intro i item stored
+  have member := List.mem_of_getElem? stored
+  rw [pushed write] at member
+  rcases List.mem_append.mp member with old | added
+  · obtain ⟨_, found⟩ := List.mem_iff_getElem?.mp old
+    exact prior found
+  · cases List.mem_singleton.mp added
+    exact checked
 
 end RwLogVerified.SortReduction
