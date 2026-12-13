@@ -1,4 +1,4 @@
-import RwLogVerified.TableProjectedSeed
+import RwLogVerified.TableRestrictedSeed
 import RwLogVerified.TableReplay
 
 /-! A source span is replayed in the checked arena before reducing its guards. -/
@@ -14,17 +14,17 @@ private def RowAt (scope : ground.Scope) (key : table.DemandKey) (replay : table
     ScopedSpans.RowAt spell M replay.nodes replay.guards row
       (denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr))
 
-private def ProjectedAt (scope : ground.Scope) (snapshot : table.TableClaim) (key : table.DemandKey)
-    (replay : table.Replay) (work : table.ProjectedSeedWork) : Prop :=
+private def RestrictedAt (scope : ground.Scope) (snapshot : table.TableClaim) (key : table.DemandKey)
+    (replay : table.Replay) (work : table.RestrictedSeedWork) : Prop :=
   ∀ {tape spell expr M decode}, DirectReference.LeafInputAt spell tape scope.input →
     SourceCertificate.ExprAt tape key.instruction expr → TableScan.GroundInputs scope tape decode →
-    Function.Injective spell → TableScan.ProjectionTyped spell snapshot.arena (TableScan.projectionAt key false) →
-    TableScan.ProjectionTyped spell snapshot.arena (TableScan.projectionAt key true) →
-    TableProjectedSeed.At scope tape spell M replay.nodes replay.guards work
-      (TableScan.projectedRelation
-        (TableScan.projectionDenotation spell M decode snapshot.arena (TableScan.projectionAt key false))
+    Function.Injective spell → TableScan.BoundTyped spell snapshot.arena (TableScan.boundAt key false) →
+    TableScan.BoundTyped spell snapshot.arena (TableScan.boundAt key true) →
+    TableRestrictedSeed.At scope tape spell M replay.nodes replay.guards work
+      (TableScan.restrictedRelation
+        (TableScan.boundDenotation spell M decode snapshot.arena (TableScan.boundAt key false))
         (denoteAt M (fun _ => ∅) (SourceCertificate.sourceRel expr))
-        (TableScan.projectionDenotation spell M decode snapshot.arena (TableScan.projectionAt key true)))
+        (TableScan.boundDenotation spell M decode snapshot.arena (TableScan.boundAt key true)))
 
 def At (scope : ground.Scope) (snapshot : table.TableClaim) (key : table.DemandKey)
     (demand : Usize) (replay : table.Replay) :
@@ -33,7 +33,7 @@ def At (scope : ground.Scope) (snapshot : table.TableClaim) (key : table.DemandK
     ScopedSpans.SourceRun scope.input key.instruction work replay.nodes replay.guards
   | .ReduceSeedGuards current row work => current = demand ∧ RowAt scope key replay row ∧
     SortReductionSearch.Invariant scope replay.nodes replay.guards row work
-  | .CheckProjectedSeed current work => current = demand ∧ ProjectedAt scope snapshot key replay work
+  | .CheckRestrictedSeed current work => current = demand ∧ RestrictedAt scope snapshot key replay work
   | _ => False
 
 theorem opened {scope snapshot key demand replay next}
@@ -59,37 +59,37 @@ private theorem arena_step {scope snapshot replay work event after}
   obtain ⟨nodesKept, guardsKept, topological⟩ := ScopedSpans.arena_service arena.topological stepped
   exact ⟨arena.kept nodesKept topological guardsKept rfl, stepped⟩
 
-private theorem projected_operand {scope snapshot replay key side operand tape spell M decode}
+private theorem seed_operand {scope snapshot replay key side operand tape spell M decode}
     (arena : TableReplay.ReplayAt scope snapshot replay)
     (grounded : TableScan.GroundInputs scope tape decode)
-    (typed : TableScan.ProjectionTyped spell snapshot.arena (TableScan.projectionAt key side))
-    (ran : replay.projected_operand scope.input key side = .ok (some operand)) :
-    TableProjectedSeed.optionalOperandAt tape spell M replay.nodes replay.guards operand
-      (TableScan.projectionDenotation spell M decode snapshot.arena (TableScan.projectionAt key side)) := by
-  simp only [table.Replay.projected_operand, TableScan.projection_at_eval, bind_ok] at ran
-  cases selected : TableScan.projectionAt key side with
+    (typed : TableScan.BoundTyped spell snapshot.arena (TableScan.boundAt key side))
+    (ran : replay.seed_operand scope.input key side = .ok (some operand)) :
+    TableRestrictedSeed.optionalOperandAt tape spell M replay.nodes replay.guards operand
+      (TableScan.boundDenotation spell M decode snapshot.arena (TableScan.boundAt key side)) := by
+  simp only [table.Replay.seed_operand, TableScan.bound_at_eval, bind_ok] at ran
+  cases selected : TableScan.boundAt key side with
   | none =>
     obtain rfl : (none : Option family_spans.Operand) = operand :=
       Option.some.inj (Result.ok_injective (by simpa only [selected] using ran))
-    simp [TableScan.projectionDenotation, TableProjectedSeed.optionalOperandAt]
-  | some projection =>
-    simp only [selected, TableScan.projection_operand, bind_ok] at ran
+    simp [TableScan.boundDenotation, TableRestrictedSeed.optionalOperandAt]
+  | some bound =>
+    simp only [selected] at ran
     obtain ⟨found, read, returned⟩ := returnedBind ran
     cases found with
     | none => simp at returned
     | some value =>
       obtain rfl := Option.some.inj (Result.ok_injective returned)
-      simp only [TableScan.projectionDenotation, TableProjectedSeed.optionalOperandAt]
+      simp only [TableScan.boundDenotation, TableRestrictedSeed.optionalOperandAt]
       exact TableReplay.operand_at arena grounded
-        (by simpa only [selected, TableScan.ProjectionTyped] using typed) read
+        (by simpa only [selected, TableScan.BoundTyped] using typed) read
 
-private theorem projected_opened {scope snapshot demand replay row next} {entry : table.DemandRows}
+private theorem restrictions_opened {scope snapshot demand replay row next} {entry : table.DemandRows}
     (arena : TableReplay.ReplayAt scope snapshot replay)
     (stored : snapshot.demands.val[demand.val]? = some entry)
     (source : RowAt scope entry.demand replay row)
-    (ran : table.begin_projected_seed scope snapshot replay demand row = .ok next) :
+    (ran : table.begin_seed_restrictions scope snapshot replay demand row = .ok next) :
     At scope snapshot entry.demand demand replay next ∨ next = .Rejected := by
-  simp only [table.begin_projected_seed, TableScan.read_vec, bind_ok, stored] at ran
+  simp only [table.begin_seed_restrictions, TableScan.read_vec, bind_ok, stored] at ran
   obtain ⟨left, readLeft, ran⟩ := returnedBind ran
   cases left with
   | none => exact .inr (Result.ok_injective ran).symm
@@ -105,9 +105,9 @@ private theorem projected_opened {scope snapshot demand replay row next} {entry 
         obtain rfl := (Result.ok_injective ran).symm
         refine .inl ⟨rfl, ?_⟩
         intro tape spell expr M decode inputAt typed grounded _ leftAt rightAt
-        exact TableProjectedSeed.initial inputAt arena.topological (source inputAt typed)
-          (projected_operand arena grounded leftAt readLeft)
-          (projected_operand arena grounded rightAt readRight) opened
+        exact TableRestrictedSeed.initial inputAt arena.topological (source inputAt typed)
+          (seed_operand arena grounded leftAt readLeft)
+          (seed_operand arena grounded rightAt readRight) opened
 
 theorem step {scope snapshot demand replay state next written} {entry : table.DemandRows}
     (arena : TableReplay.ReplayAt scope snapshot replay)
@@ -118,7 +118,7 @@ theorem step {scope snapshot demand replay state next written} {entry : table.De
       (At scope snapshot entry.demand demand written next ∨ next = .Rejected ∨
         ∃ resumed, (demand + 1#usize : Result Usize) = .ok resumed ∧ next = .Closure resumed ∧
           (TableScan.SeedGuardRefutation scope entry.demand ∨
-            TableScan.ProjectedSeedRefutation scope snapshot.arena entry.demand)) := by
+            TableScan.RestrictedSeedRefutation scope snapshot.arena entry.demand)) := by
   cases state <;> try exact False.elim known
   case ReadSeedGuards current firstNode work =>
     obtain ⟨rfl, source⟩ := known
@@ -138,7 +138,7 @@ theorem step {scope snapshot demand replay state next written} {entry : table.De
         have rowAt : RowAt scope entry.demand after row := by
           intro tape spell expr M inputAt typed
           exact ScopedSpans.source_ready inputAt typed source M progressed
-        rcases projected_opened kept stored rowAt checked with pending | refused
+        rcases restrictions_opened kept stored rowAt checked with pending | refused
         · exact ⟨kept, .inl pending⟩
         · exact ⟨kept, .inr (.inl refused)⟩
       | some reduction =>
@@ -169,14 +169,14 @@ theorem step {scope snapshot demand replay state next written} {entry : table.De
       intro tape spell expr M inputAt typed sorts disequality
       exact advanced sorts disequality (interpreted inputAt typed)
     | Possible =>
-      rcases projected_opened arena stored interpreted continued with pending | refused
+      rcases restrictions_opened arena stored interpreted continued with pending | refused
       · exact .inl pending
       · exact .inr (.inl refused)
-  case CheckProjectedSeed current work =>
+  case CheckRestrictedSeed current work =>
     obtain ⟨rfl, interpreted⟩ := known
-    simp only [table.check_scan, table.check_projected_seed] at executed
+    simp only [table.check_scan, table.check_seed_restrictions] at executed
     obtain ⟨⟨result, nodes, guards⟩, observed, continued⟩ := returnedBind executed
-    obtain ⟨nodesKept, guardsKept, topological, advanced⟩ := TableProjectedSeed.step arena.topological observed
+    obtain ⟨nodesKept, guardsKept, topological, advanced⟩ := TableRestrictedSeed.step arena.topological observed
     cases result with
     | Pending work =>
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective continued)

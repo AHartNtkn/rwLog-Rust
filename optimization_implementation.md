@@ -63,9 +63,9 @@ remaining backend capabilities are tracked below.
 - [x] Propagate sort constraints across both endpoints of a demand when
   their paths select a shared source subterm. Check both scoped paths
   before admitting the refutation.
-- [x] Replay a seed with the projected rows on its restricted endpoints.
-  Bind both projections in one composed row and close the restricted
-  seed when its combined guards are unsatisfiable.
+- [x] Replay a seed with both endpoint restrictions. Compose projected
+  rows and diagonal ground pairs in the same kernel, and close the seed
+  when the combined bindings and guards are unsatisfiable.
 - [ ] Propagate residual constraints through dependencies between
   distinct subterms.
 - [x] Replay symbolic meet and sequence derivations for partial tables in
@@ -324,7 +324,7 @@ protected reference can use the full budget.
 | Crate under `verified/runtime/` | Unextracted code reachable from public startup or service |
 | --- | --- |
 | `engine` | `lib.rs` translates gate status and forwards readout. `optimization.rs` proposes family circuits for demanded instructions. `table.rs` opens restricted demands, deduplicates rows in ordered tables, and resumes delta delivery, replay, and certificate export. `source_tape.rs` interns spelling, proposes the integer tape, and releases the boxed source iteratively. `validation.rs` translates structural errors and proposes a sort witness using the pending startup's numeric declarations. |
-| `certificate` | `source.rs` supplies the private UTF-8 adapter. The native table producer uses standard-library ordering for demand keys and reads the projected seed's fusion tag in `table.rs` to keep readback writes contiguous. The extracted checker validates key order and closure independently. |
+| `certificate` | `source.rs` supplies the private UTF-8 adapter. The native table producer uses standard-library ordering for demand keys and reads the restricted seed's fusion tag in `table.rs` to keep readback writes contiguous. The extracted checker validates key order and closure independently. |
 | `graph` | `source.rs` defines the typed interface. The structural checker and its stack operations are extracted through the live gate. |
 | `sorts` | `tree_cardinality_synth.rs` proposes cardinality witnesses. Native setup calls helpers in `sort_mutual_automata.rs`, `sort_regular_automata.rs`, `tree_automata.rs` and `tree_cardinality.rs` outside the extracted checker roots. |
 

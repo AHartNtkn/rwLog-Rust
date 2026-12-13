@@ -212,7 +212,7 @@ def At (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Repl
   match scan with
   | .CloseProduct .. | .CompareProduct .. | .RefuteProduct .. | .CompareGuard .. | .ReduceProductSort .. =>
       ProductAt scope snapshot replay scan
-  | .ReadSeedGuards demand .. | .ReduceSeedGuards demand .. | .CheckProjectedSeed demand .. =>
+  | .ReadSeedGuards demand .. | .ReduceSeedGuards demand .. | .CheckRestrictedSeed demand .. =>
       SeedGuardsAt scope snapshot replay demand scan
   | _ => ScanAt scope snapshot scan
 
@@ -936,7 +936,7 @@ theorem step_preserves {scope : ground.Scope} {snapshot : table.TableClaim}
   | RefuteSort demand probe =>
     obtain ⟨run, rfl⟩ := read_result executed
     exact ⟨scan_at (check_sort_refutation (demand := demand) (probe := probe) prior run), replayAt⟩
-  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ | CheckProjectedSeed demand _ =>
+  | ReadSeedGuards demand _ _ | ReduceSeedGuards demand _ _ | CheckRestrictedSeed demand _ =>
     exact advance_seed_guards (demand := demand) replayAt prior executed
   | Copy demand source row next converse =>
     obtain ⟨run, rfl⟩ := read_result executed

@@ -7,9 +7,9 @@ use rwlog_certificate::sort_reduction::{ReductionStep, RowSortReduction};
 use rwlog_certificate::source::{Instruction, Window, APPLICATION, SYMBOL};
 use rwlog_certificate::table::{
     restricted_seed, sequence_pair, sequence_reverse, DemandKey, DemandRows, Endpoint,
-    EndpointGuards, Fact, PatternPair, PatternPort, PatternStep, Product, ProjectedSeedStep,
-    ProjectedSeedWork, Reason, Row, RowValue, SeedClash, SeedConflict, SortProbe, SortProbeStep,
-    TableArena, TableClaim,
+    EndpointGuards, Fact, PatternPair, PatternPort, PatternStep, Product, Reason,
+    RestrictedSeedStep, RestrictedSeedWork, Row, RowValue, SeedClash, SeedConflict, SortProbe,
+    SortProbeStep, TableArena, TableClaim,
 };
 use rwlog_term::Node;
 use std::collections::{btree_map::Entry, BTreeMap, HashMap, HashSet, VecDeque};
@@ -169,9 +169,9 @@ enum Work {
         publication: SpanPublication,
         reduction: Box<RowSortReduction>,
     },
-    ProbeProjectedSeed {
+    ProbeRestrictedSeed {
         publication: SpanPublication,
-        work: Box<ProjectedSeedWork>,
+        work: Box<RestrictedSeedWork>,
     },
     Deliver {
         fact: usize,
@@ -893,10 +893,10 @@ impl SpanStore {
         }
     }
 
-    fn projected_operand(&self, key: DemandKey, right: bool) -> Option<Option<Operand>> {
-        match key.seed_projection(right) {
+    fn seed_operand(&self, key: DemandKey, right: bool) -> Option<Option<Operand>> {
+        match key.seed_bound(right) {
             None => Some(None),
-            Some(projection) => self.operand(projection.operand()).map(Some),
+            Some(bound) => self.operand(bound).map(Some),
         }
     }
 
@@ -1236,16 +1236,16 @@ impl Saturation {
         publication: SpanPublication,
     ) -> Option<()> {
         if let Reason::Leaf = publication.reason {
-            let left = self.spans.projected_operand(publication.demand, false)?;
-            let right = self.spans.projected_operand(publication.demand, true)?;
-            if let Some(work) = ProjectedSeedWork::new(
+            let left = self.spans.seed_operand(publication.demand, false)?;
+            let right = self.spans.seed_operand(publication.demand, true)?;
+            if let Some(work) = RestrictedSeedWork::new(
                 publication.row,
                 left,
                 right,
                 self.spans.arena.nodes.len(),
                 self.spans.arena.guards.len(),
             ) {
-                request.work.push_front(Work::ProbeProjectedSeed {
+                request.work.push_front(Work::ProbeRestrictedSeed {
                     publication,
                     work: Box::new(work),
                 });
@@ -1500,14 +1500,14 @@ impl Saturation {
                     ReductionStep::Possible => self.finish_span(request, scope.input, publication),
                 }
             }
-            Work::ProbeProjectedSeed { publication, work } => {
+            Work::ProbeRestrictedSeed { publication, work } => {
                 let arena = &mut self.spans.arena;
                 let step = work.step(scope, &mut arena.nodes, &mut arena.guards);
                 self.spans.index_new_node();
                 match step {
-                    ProjectedSeedStep::Pending(work) => {
+                    RestrictedSeedStep::Pending(work) => {
                         let fusing = work.is_fusing();
-                        let obligation = Work::ProbeProjectedSeed {
+                        let obligation = Work::ProbeRestrictedSeed {
                             publication,
                             work: Box::new(work),
                         };
@@ -1518,8 +1518,8 @@ impl Saturation {
                         }
                         Some(())
                     }
-                    ProjectedSeedStep::Refuted => Some(()),
-                    ProjectedSeedStep::Possible => {
+                    RestrictedSeedStep::Refuted => Some(()),
+                    RestrictedSeedStep::Possible => {
                         self.publish_span(request, scope.input, publication)
                     }
                 }

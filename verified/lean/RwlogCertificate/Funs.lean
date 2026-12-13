@@ -4213,7 +4213,7 @@ def family.empty_operand
     | source.Instruction.Call _ => ok false
 
 /-- [rwlog_certificate::table::endpoint_less]:
-    Source: 'certificate/src/table.rs', lines 1145:0-1155:1 -/
+    Source: 'certificate/src/table.rs', lines 1126:0-1136:1 -/
 def table.endpoint_less
   (left : Option table.Endpoint) (right : Option table.Endpoint) :
   Result Bool
@@ -4245,7 +4245,7 @@ def table.endpoint_less
             else ok false
 
 /-- [rwlog_certificate::table::endpoint_equal]:
-    Source: 'certificate/src/table.rs', lines 1134:0-1143:1 -/
+    Source: 'certificate/src/table.rs', lines 1115:0-1124:1 -/
 def table.endpoint_equal
   (left : Option table.Endpoint) (right : Option table.Endpoint) :
   Result Bool
@@ -4272,7 +4272,7 @@ def table.endpoint_equal
           else ok false
 
 /-- [rwlog_certificate::table::key_less]:
-    Source: 'certificate/src/table.rs', lines 1163:0-1171:1 -/
+    Source: 'certificate/src/table.rs', lines 1144:0-1152:1 -/
 def table.key_less
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction != right.instruction
@@ -4284,7 +4284,7 @@ def table.key_less
     else table.endpoint_less left.left right.left
 
 /-- [rwlog_certificate::table::key_equal]:
-    Source: 'certificate/src/table.rs', lines 1157:0-1161:1 -/
+    Source: 'certificate/src/table.rs', lines 1138:0-1142:1 -/
 def table.key_equal
   (left : table.DemandKey) (right : table.DemandKey) : Result Bool := do
   if left.instruction = right.instruction
@@ -4296,7 +4296,7 @@ def table.key_equal
   else ok false
 
 /-- [rwlog_certificate::table::find_demand]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 1322:4-1335:1 -/
+    Source: 'certificate/src/table.rs', lines 1303:4-1316:1 -/
 @[rust_loop_body]
 def table.find_demand_loop.body
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4321,7 +4321,7 @@ def table.find_demand_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_demand]: loop 0:
-    Source: 'certificate/src/table.rs', lines 1322:4-1335:1 -/
+    Source: 'certificate/src/table.rs', lines 1303:4-1316:1 -/
 @[rust_loop]
 def table.find_demand_loop
   (demands : Slice table.DemandRows) (demand : table.DemandKey)
@@ -4334,7 +4334,7 @@ def table.find_demand_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_demand]:
-    Source: 'certificate/src/table.rs', lines 1319:0-1335:1 -/
+    Source: 'certificate/src/table.rs', lines 1300:0-1316:1 -/
 def table.find_demand
   (demands : Slice table.DemandRows) (demand : table.DemandKey) :
   Result (Option Std.Usize)
@@ -4343,7 +4343,7 @@ def table.find_demand
   table.find_demand_loop demands demand 0#usize «end»
 
 /-- [rwlog_certificate::table::restricted_rows]:
-    Source: 'certificate/src/table.rs', lines 1341:0-1349:1 -/
+    Source: 'certificate/src/table.rs', lines 1322:0-1330:1 -/
 def table.restricted_rows
   (snapshot : table.TableClaim) (demand : table.DemandKey) :
   Result (Option (Slice table.Row))
@@ -4363,14 +4363,14 @@ def table.restricted_rows
                     ok (some s2)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::unbound]:
-    Source: 'certificate/src/table.rs', lines 46:4-52:5
+    Source: 'certificate/src/table.rs', lines 33:4-39:5
     Visibility: public -/
 def table.DemandKey.unbound
   (instruction : Std.Usize) : Result table.DemandKey := do
   ok { instruction, left := none, right := none }
 
 /-- [rwlog_certificate::table::rows]:
-    Source: 'certificate/src/table.rs', lines 1337:0-1339:1 -/
+    Source: 'certificate/src/table.rs', lines 1318:0-1320:1 -/
 def table.rows
   (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result (Option (Slice table.Row))
@@ -4983,7 +4983,7 @@ def family.entry_valid
   else ok false
 
 /-- [rwlog_certificate::table::earlier]:
-    Source: 'certificate/src/table.rs', lines 1177:0-1185:1 -/
+    Source: 'certificate/src/table.rs', lines 1158:0-1166:1 -/
 def table.earlier
   (facts : Slice table.Fact) (index : Std.Usize) (premise : Std.Usize) :
   Result (Option table.Fact)
@@ -4999,7 +4999,7 @@ def table.earlier
     | some _ => ok o
 
 /-- [rwlog_certificate::table::is_ground]:
-    Source: 'certificate/src/table.rs', lines 1043:0-1045:1 -/
+    Source: 'certificate/src/table.rs', lines 1024:0-1026:1 -/
 def table.is_ground
   (input : machine.Input) (term : Std.Usize) : Result Bool := do
   let s := alloc.vec.Vec.deref input.term_ground
@@ -5020,7 +5020,7 @@ def machine.Row.oriented
   else ok self
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::Replay}::operand]:
-    Source: 'certificate/src/table.rs', lines 745:4-758:5 -/
+    Source: 'certificate/src/table.rs', lines 731:4-744:5 -/
 def table.Replay.operand
   (self : table.Replay) (input : machine.Input) (value : table.RowValue) :
   Result (Option family_spans.Operand)
@@ -5051,7 +5051,7 @@ def table.Replay.operand
         ok (some (family_spans.Operand.Scoped r))
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::at]:
-    Source: 'certificate/src/table.rs', lines 54:4-60:5
+    Source: 'certificate/src/table.rs', lines 41:4-47:5
     Visibility: public -/
 def table.DemandKey.at
   (self : table.DemandKey) (instruction : Std.Usize) :
@@ -5246,7 +5246,7 @@ def family_spans.SpanWork.source
     | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::fact_work]:
-    Source: 'certificate/src/table.rs', lines 2090:0-2131:1 -/
+    Source: 'certificate/src/table.rs', lines 2071:0-2112:1 -/
 def table.fact_work
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) (replay : table.Replay) :
@@ -5321,7 +5321,7 @@ def table.fact_work
           | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::ProductCursor}::resume]:
-    Source: 'certificate/src/table.rs', lines 999:4-1031:5 -/
+    Source: 'certificate/src/table.rs', lines 980:4-1012:5 -/
 def table.ProductCursor.resume
   (self : table.ProductCursor) : Result table.Scan := do
   match self with
@@ -5472,7 +5472,7 @@ def span_match.memo_pair
         ok (some b, memo1)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CompareSpan}::step_in]:
-    Source: 'certificate/src/table.rs', lines 232:4-280:5 -/
+    Source: 'certificate/src/table.rs', lines 218:4-266:5 -/
 def table.CompareSpan.step_in
   (self : table.CompareSpan) (expected_nodes : Slice rwlog_term.view.Node)
   (expected_guards : Slice Std.Usize)
@@ -5611,7 +5611,7 @@ def table.CompareSpan.step_in
                       { self with pending := s, matched := v })
 
 /-- [rwlog_certificate::table::check_compare_guard]:
-    Source: 'certificate/src/table.rs', lines 2065:0-2088:1 -/
+    Source: 'certificate/src/table.rs', lines 2046:0-2069:1 -/
 def table.check_compare_guard
   (replay : table.Replay) (cursor : table.ProductCursor) (row : machine.Row)
   (guard : Std.Usize) (comparison : table.CompareSpan) :
@@ -6474,7 +6474,7 @@ def sort_reduction.RowSortReduction.step
           { self with phase := (sort_reduction.Phase.Guards depth i) })
 
 /-- [rwlog_certificate::table::check_reduce_product_sort]:
-    Source: 'certificate/src/table.rs', lines 2051:0-2063:1 -/
+    Source: 'certificate/src/table.rs', lines 2032:0-2044:1 -/
 def table.check_reduce_product_sort
   (scope : ground.Scope) (replay : table.Replay) (cursor : table.ProductCursor)
   (row : machine.Row) (work : sort_reduction.RowSortReduction) :
@@ -6496,7 +6496,7 @@ def span_match.new_memo : Result (alloc.vec.Vec span_match.Binding) := do
   alloc.vec.Vec.push (alloc.vec.Vec.new span_match.Binding) b
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CompareSpan}::new]:
-    Source: 'certificate/src/table.rs', lines 194:4-221:5 -/
+    Source: 'certificate/src/table.rs', lines 180:4-207:5 -/
 def table.CompareSpan.new
   (first : machine.Row) (second : machine.Row) (first_node : Std.Usize) :
   Result (Option table.CompareSpan)
@@ -6539,7 +6539,7 @@ def table.CompareSpan.new
               })
 
 /-- [rwlog_certificate::table::term_comparison]:
-    Source: 'certificate/src/table.rs', lines 1992:0-2011:1 -/
+    Source: 'certificate/src/table.rs', lines 1973:0-1992:1 -/
 def table.term_comparison
   (row : machine.Row) (first_node : Std.Usize) (left : Std.Usize)
   (right : Std.Usize) :
@@ -6639,7 +6639,7 @@ def family_spans.residual_refutes
             else ok false
 
 /-- [rwlog_certificate::table::check_refute_product]:
-    Source: 'certificate/src/table.rs', lines 2013:0-2049:1 -/
+    Source: 'certificate/src/table.rs', lines 1994:0-2030:1 -/
 def table.check_refute_product
   (scope : ground.Scope) (replay : table.Replay) (cursor : table.ProductCursor)
   (row : machine.Row) (guard : Std.Usize) (first_node : Std.Usize) :
@@ -6682,7 +6682,7 @@ def table.check_refute_product
             ok (table.Scan.CompareGuard cursor row guard comparison)
 
 /-- [rwlog_certificate::table::less]:
-    Source: 'certificate/src/table.rs', lines 1261:0-1263:1 -/
+    Source: 'certificate/src/table.rs', lines 1242:0-1244:1 -/
 def table.less
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -6696,7 +6696,7 @@ def table.less
        else ok false
 
 /-- [rwlog_certificate::table::value_less]:
-    Source: 'certificate/src/table.rs', lines 1265:0-1272:1 -/
+    Source: 'certificate/src/table.rs', lines 1246:0-1253:1 -/
 def table.value_less
   (left : table.RowValue) (right : table.RowValue) : Result Bool := do
   match left with
@@ -6717,7 +6717,7 @@ def table.value_less
            else ok false
 
 /-- [rwlog_certificate::table::find_product]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 1928:4-1950:1 -/
+    Source: 'certificate/src/table.rs', lines 1909:4-1931:1 -/
 @[rust_loop_body]
 def table.find_product_loop.body
   (products : Slice table.Product) (compose : Bool) (first : table.RowValue)
@@ -6758,7 +6758,7 @@ def table.find_product_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_product]: loop 0:
-    Source: 'certificate/src/table.rs', lines 1928:4-1950:1 -/
+    Source: 'certificate/src/table.rs', lines 1909:4-1931:1 -/
 @[rust_loop]
 def table.find_product_loop
   (products : Slice table.Product) (compose : Bool) (first : table.RowValue)
@@ -6771,7 +6771,7 @@ def table.find_product_loop
     (start, «end»)
 
 /-- [rwlog_certificate::table::find_product]:
-    Source: 'certificate/src/table.rs', lines 1920:0-1950:1 -/
+    Source: 'certificate/src/table.rs', lines 1901:0-1931:1 -/
 def table.find_product
   (products : Slice table.Product) (compose : Bool) (first : table.RowValue)
   (second : table.RowValue) :
@@ -6781,7 +6781,7 @@ def table.find_product
   table.find_product_loop products compose first second 0#usize «end»
 
 /-- [rwlog_certificate::table::lower_bound]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 1293:4-1300:5 -/
+    Source: 'certificate/src/table.rs', lines 1274:4-1281:5 -/
 @[rust_loop_body]
 def table.lower_bound_loop.body
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -6802,7 +6802,7 @@ def table.lower_bound_loop.body
   else ok (done first)
 
 /-- [rwlog_certificate::table::lower_bound]: loop 0:
-    Source: 'certificate/src/table.rs', lines 1293:4-1300:5 -/
+    Source: 'certificate/src/table.rs', lines 1274:4-1281:5 -/
 @[rust_loop]
 def table.lower_bound_loop
   (rows : Slice table.Row) (value : table.RowValue) (first : Std.Usize)
@@ -6814,14 +6814,14 @@ def table.lower_bound_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::lower_bound]:
-    Source: 'certificate/src/table.rs', lines 1290:0-1302:1 -/
+    Source: 'certificate/src/table.rs', lines 1271:0-1283:1 -/
 def table.lower_bound
   (rows : Slice table.Row) (value : table.RowValue) : Result Std.Usize := do
   let «end» := Slice.len rows
   table.lower_bound_loop rows value 0#usize «end»
 
 /-- [rwlog_certificate::table::equal]:
-    Source: 'certificate/src/table.rs', lines 1173:0-1175:1 -/
+    Source: 'certificate/src/table.rs', lines 1154:0-1156:1 -/
 def table.equal
   (left : (Std.Usize × Std.Usize)) (right : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -6833,7 +6833,7 @@ def table.equal
   else ok false
 
 /-- [rwlog_certificate::table::value_equal]:
-    Source: 'certificate/src/table.rs', lines 1274:0-1280:1 -/
+    Source: 'certificate/src/table.rs', lines 1255:0-1261:1 -/
 def table.value_equal
   (left : table.RowValue) (right : table.RowValue) : Result Bool := do
   match left with
@@ -6849,7 +6849,7 @@ def table.value_equal
                                   else ok false
 
 /-- [rwlog_certificate::table::contains_value]:
-    Source: 'certificate/src/table.rs', lines 1304:0-1309:1 -/
+    Source: 'certificate/src/table.rs', lines 1285:0-1290:1 -/
 def table.contains_value
   (rows : Slice table.Row) (value : table.RowValue) : Result Bool := do
   let i ← table.lower_bound rows value
@@ -6861,7 +6861,7 @@ def table.contains_value
   | some row => table.value_equal row.value value
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::ProductCursor}::demand]:
-    Source: 'certificate/src/table.rs', lines 993:4-997:5 -/
+    Source: 'certificate/src/table.rs', lines 974:4-978:5 -/
 def table.ProductCursor.demand
   (self : table.ProductCursor) : Result Std.Usize := do
   match self with
@@ -6869,7 +6869,7 @@ def table.ProductCursor.demand
   | table.ProductCursor.Join demand _ _ _ _ _ _ => ok demand
 
 /-- [rwlog_certificate::table::begin_product]:
-    Source: 'certificate/src/table.rs', lines 1952:0-1990:1 -/
+    Source: 'certificate/src/table.rs', lines 1933:0-1971:1 -/
 def table.begin_product
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (cursor : table.ProductCursor) (compose : Bool) (first : table.RowValue)
@@ -6930,12 +6930,12 @@ def table.begin_product
     else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::first_span]:
-    Source: 'certificate/src/table.rs', lines 1315:0-1317:1 -/
+    Source: 'certificate/src/table.rs', lines 1296:0-1298:1 -/
 def table.first_span (rows : Slice table.Row) : Result Std.Usize := do
   table.lower_bound rows (table.RowValue.Span 0#usize false)
 
 /-- [rwlog_certificate::table::contains]:
-    Source: 'certificate/src/table.rs', lines 1311:0-1313:1 -/
+    Source: 'certificate/src/table.rs', lines 1292:0-1294:1 -/
 def table.contains
   (rows : Slice table.Row) (pair : (Std.Usize × Std.Usize)) :
   Result Bool
@@ -6943,7 +6943,7 @@ def table.contains
   table.contains_value rows (table.RowValue.Ground pair)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::RowValue}::ground]:
-    Source: 'certificate/src/table.rs', lines 162:4-167:5
+    Source: 'certificate/src/table.rs', lines 148:4-153:5
     Visibility: public -/
 def table.RowValue.ground
   (self : table.RowValue) : Result (Option (Std.Usize × Std.Usize)) := do
@@ -6952,7 +6952,7 @@ def table.RowValue.ground
   | table.RowValue.Span _ _ => ok none
 
 /-- [rwlog_certificate::table::check_product_meet]:
-    Source: 'certificate/src/table.rs', lines 1868:0-1918:1 -/
+    Source: 'certificate/src/table.rs', lines 1849:0-1899:1 -/
 def table.check_product_meet
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (demand : Std.Usize) (left : Std.Usize) (right : Std.Usize) (row : Std.Usize)
@@ -7044,7 +7044,7 @@ def table.check_product_meet
           demand left right row i) false first.value second.value
 
 /-- [rwlog_certificate::table::sequence_pair]:
-    Source: 'certificate/src/table.rs', lines 139:0-145:1
+    Source: 'certificate/src/table.rs', lines 125:0-131:1
     Visibility: public -/
 def table.sequence_pair
   (first : (Std.Usize × Std.Usize)) (second : (Std.Usize × Std.Usize))
@@ -7060,7 +7060,7 @@ def table.sequence_pair
        ok (i, i1)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::sequence_follow]:
-    Source: 'certificate/src/table.rs', lines 86:4-106:5
+    Source: 'certificate/src/table.rs', lines 73:4-93:5
     Visibility: public -/
 def table.DemandKey.sequence_follow
   (self : table.DemandKey) (instruction : Std.Usize) (outer : table.RowValue)
@@ -7092,7 +7092,7 @@ def table.DemandKey.sequence_follow
   else ok { self with instruction, left := (some middle) }
 
 /-- [rwlog_certificate::table::check_join]:
-    Source: 'certificate/src/table.rs', lines 1800:0-1866:1 -/
+    Source: 'certificate/src/table.rs', lines 1781:0-1847:1 -/
 def table.check_join
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (demand : Std.Usize) (outer : Std.Usize) (inner : Std.Usize) (reverse : Bool)
@@ -7212,7 +7212,7 @@ def table.check_join
             else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::check_meet]:
-    Source: 'certificate/src/table.rs', lines 1770:0-1798:1 -/
+    Source: 'certificate/src/table.rs', lines 1751:0-1779:1 -/
 def table.check_meet
   (snapshot : table.TableClaim) (demand : Std.Usize) (first : Std.Usize)
   (second : Std.Usize) (row : Std.Usize) :
@@ -7261,7 +7261,7 @@ def table.check_meet
           ok (table.Scan.Meet demand first second i2)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::RowValue}::converse]:
-    Source: 'certificate/src/table.rs', lines 169:4-174:5
+    Source: 'certificate/src/table.rs', lines 155:4-160:5
     Visibility: public -/
 def table.RowValue.converse
   (self : table.RowValue) : Result table.RowValue := do
@@ -7273,7 +7273,7 @@ def table.RowValue.converse
     ok (table.RowValue.Span row (¬ reverse))
 
 /-- [rwlog_certificate::table::check_copy]:
-    Source: 'certificate/src/table.rs', lines 1733:0-1768:1 -/
+    Source: 'certificate/src/table.rs', lines 1714:0-1749:1 -/
 def table.check_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : Std.Usize)
   (row : Std.Usize) (next : Option Std.Usize) (converse : Bool) :
@@ -7309,7 +7309,7 @@ def table.check_copy
     else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::matches_endpoint]:
-    Source: 'certificate/src/table.rs', lines 1034:0-1041:1 -/
+    Source: 'certificate/src/table.rs', lines 1015:0-1022:1 -/
 def table.matches_endpoint
   (bound : Option table.Endpoint) (term : Std.Usize) : Result Bool := do
   match bound with
@@ -7320,7 +7320,7 @@ def table.matches_endpoint
     | table.Endpoint.Projected _ _ => ok true
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::accepts]:
-    Source: 'certificate/src/table.rs', lines 108:4-110:5
+    Source: 'certificate/src/table.rs', lines 95:4-97:5
     Visibility: public -/
 def table.DemandKey.accepts
   (self : table.DemandKey) (pair : (Std.Usize × Std.Usize)) :
@@ -7333,7 +7333,7 @@ def table.DemandKey.accepts
   else ok false
 
 /-- [rwlog_certificate::table::accepts_value]:
-    Source: 'certificate/src/table.rs', lines 1282:0-1288:1 -/
+    Source: 'certificate/src/table.rs', lines 1263:0-1269:1 -/
 def table.accepts_value
   (demand : table.DemandKey) (value : table.RowValue) : Result Bool := do
   match value with
@@ -7341,7 +7341,7 @@ def table.accepts_value
   | table.RowValue.Span _ _ => ok true
 
 /-- [rwlog_certificate::table::valid_bound]:
-    Source: 'certificate/src/table.rs', lines 1047:0-1052:1 -/
+    Source: 'certificate/src/table.rs', lines 1028:0-1033:1 -/
 def table.valid_bound
   (input : machine.Input) (bound : Option table.Endpoint) : Result Bool := do
   match bound with
@@ -7352,7 +7352,7 @@ def table.valid_bound
     | table.Endpoint.Projected _ _ => ok true
 
 /-- [rwlog_certificate::table::check_row]:
-    Source: 'certificate/src/table.rs', lines 1697:0-1731:1 -/
+    Source: 'certificate/src/table.rs', lines 1678:0-1712:1 -/
 def table.check_row
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (index : Std.Usize) :
@@ -7516,7 +7516,7 @@ def table.check_row
           else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::begin_seed_guards]:
-    Source: 'certificate/src/table.rs', lines 1512:0-1517:1 -/
+    Source: 'certificate/src/table.rs', lines 1493:0-1498:1 -/
 def table.begin_seed_guards
   (scope : ground.Scope) (key : table.DemandKey) (demand : Std.Usize)
   (replay : table.Replay) :
@@ -7531,7 +7531,7 @@ def table.begin_seed_guards
     ok (table.Scan.ReadSeedGuards demand i1 work)
 
 /-- [rwlog_certificate::table::find_seed_clash]: loop body 0:
-    Source: 'certificate/src/table.rs', lines 1367:4-1380:1 -/
+    Source: 'certificate/src/table.rs', lines 1348:4-1361:1 -/
 @[rust_loop_body]
 def table.find_seed_clash_loop.body
   (clashes : Slice table.SeedClash) (demand : table.DemandKey)
@@ -7556,7 +7556,7 @@ def table.find_seed_clash_loop.body
   else ok (done none)
 
 /-- [rwlog_certificate::table::find_seed_clash]: loop 0:
-    Source: 'certificate/src/table.rs', lines 1367:4-1380:1 -/
+    Source: 'certificate/src/table.rs', lines 1348:4-1361:1 -/
 @[rust_loop]
 def table.find_seed_clash_loop
   (clashes : Slice table.SeedClash) (demand : table.DemandKey)
@@ -7569,7 +7569,7 @@ def table.find_seed_clash_loop
     (first, «end»)
 
 /-- [rwlog_certificate::table::find_seed_clash]:
-    Source: 'certificate/src/table.rs', lines 1364:0-1380:1 -/
+    Source: 'certificate/src/table.rs', lines 1345:0-1361:1 -/
 def table.find_seed_clash
   (clashes : Slice table.SeedClash) (demand : table.DemandKey) :
   Result (Option Std.Usize)
@@ -7578,7 +7578,7 @@ def table.find_seed_clash
   table.find_seed_clash_loop clashes demand 0#usize «end»
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::PatternPair}::new]:
-    Source: 'certificate/src/table.rs', lines 656:4-685:5
+    Source: 'certificate/src/table.rs', lines 642:4-671:5
     Visibility: public -/
 def table.PatternPair.new
   (input : machine.Input) (arena : Option table.TableArena)
@@ -7633,7 +7633,7 @@ def table.PatternPair.new
     | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SeedConflict}::path]:
-    Source: 'certificate/src/table.rs', lines 342:4-348:5 -/
+    Source: 'certificate/src/table.rs', lines 328:4-334:5 -/
 def table.SeedConflict.path
   (self : table.SeedConflict) : Result source.Window := do
   match self with
@@ -7642,7 +7642,7 @@ def table.SeedConflict.path
   | table.SeedConflict.SharedSort path _ _ _ => ok path
 
 /-- [rwlog_certificate::table::begin_seed_refutation]:
-    Source: 'certificate/src/table.rs', lines 1382:0-1405:1 -/
+    Source: 'certificate/src/table.rs', lines 1363:0-1386:1 -/
 def table.begin_seed_refutation
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize) :
   Result table.Scan
@@ -7686,7 +7686,7 @@ def table.begin_seed_refutation
       else ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::begin_copy]:
-    Source: 'certificate/src/table.rs', lines 1351:0-1362:1 -/
+    Source: 'certificate/src/table.rs', lines 1332:0-1343:1 -/
 def table.begin_copy
   (snapshot : table.TableClaim) (demand : Std.Usize) (source : table.DemandKey)
   (converse : Bool) :
@@ -7699,7 +7699,7 @@ def table.begin_copy
   | some source1 => ok (table.Scan.Copy demand source1 0#usize none converse)
 
 /-- [rwlog_certificate::table::projected_conflict]:
-    Source: 'certificate/src/table.rs', lines 1074:0-1097:1 -/
+    Source: 'certificate/src/table.rs', lines 1055:0-1078:1 -/
 def table.projected_conflict
   (input : machine.Input) (arena : table.TableArena) (span : Std.Usize)
   (right : Bool) (pattern : Std.Usize) :
@@ -7760,7 +7760,7 @@ def table.projected_conflict
           | _ => ok false
 
 /-- [rwlog_certificate::table::ground_conflict]:
-    Source: 'certificate/src/table.rs', lines 1054:0-1072:1 -/
+    Source: 'certificate/src/table.rs', lines 1035:0-1053:1 -/
 def table.ground_conflict
   (input : machine.Input) (bound : Std.Usize) (pattern : Std.Usize) :
   Result Bool
@@ -7802,7 +7802,7 @@ def table.ground_conflict
       | _ => ok false
 
 /-- [rwlog_certificate::table::endpoint_conflict]:
-    Source: 'certificate/src/table.rs', lines 1099:0-1113:1 -/
+    Source: 'certificate/src/table.rs', lines 1080:0-1094:1 -/
 def table.endpoint_conflict
   (input : machine.Input) (arena : Option table.TableArena)
   (bound : Option table.Endpoint) (pattern : Std.Usize) :
@@ -7819,7 +7819,7 @@ def table.endpoint_conflict
       | some arena1 => table.projected_conflict input arena1 span right pattern
 
 /-- [rwlog_certificate::table::restricted_seed]:
-    Source: 'certificate/src/table.rs', lines 1116:0-1132:1
+    Source: 'certificate/src/table.rs', lines 1097:0-1113:1
     Visibility: public -/
 def table.restricted_seed
   (scope : ground.Scope) (arena : Option table.TableArena)
@@ -7860,7 +7860,7 @@ def table.restricted_seed
     | source.Instruction.Call _ => ok ground.Seed.Unsupported
 
 /-- [rwlog_certificate::table::sequence_reverse]:
-    Source: 'certificate/src/table.rs', lines 126:0-137:1
+    Source: 'certificate/src/table.rs', lines 112:0-123:1
     Visibility: public -/
 def table.sequence_reverse
   (scope : ground.Scope) (key : table.DemandKey) (left : Std.Usize)
@@ -7905,7 +7905,7 @@ def table.sequence_reverse
       else ok false
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::sequence_start]:
-    Source: 'certificate/src/table.rs', lines 70:4-84:5
+    Source: 'certificate/src/table.rs', lines 57:4-71:5
     Visibility: public -/
 def table.DemandKey.sequence_start
   (self : table.DemandKey) (instruction : Std.Usize) (reverse : Bool) :
@@ -7916,7 +7916,7 @@ def table.DemandKey.sequence_start
   else ok { self with instruction, right := none }
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::converse_at]:
-    Source: 'certificate/src/table.rs', lines 62:4-68:5
+    Source: 'certificate/src/table.rs', lines 49:4-55:5
     Visibility: public -/
 def table.DemandKey.converse_at
   (self : table.DemandKey) (instruction : Std.Usize) :
@@ -7925,7 +7925,7 @@ def table.DemandKey.converse_at
   ok { instruction, left := self.right, right := self.left }
 
 /-- [rwlog_certificate::table::begin_closure]:
-    Source: 'certificate/src/table.rs', lines 1589:0-1695:1 -/
+    Source: 'certificate/src/table.rs', lines 1570:0-1676:1 -/
 def table.begin_closure
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (replay : table.Replay) :
@@ -8071,13 +8071,13 @@ def table.begin_closure
           let dk ← table.DemandKey.at entry.demand body
           table.begin_copy snapshot demand dk false
 
-/-- [rwlog_certificate::table::{rwlog_certificate::table::ProjectedSeedWork}::fuse]:
-    Source: 'certificate/src/table.rs', lines 809:4-822:5 -/
-def table.ProjectedSeedWork.fuse
+/-- [rwlog_certificate::table::{rwlog_certificate::table::RestrictedSeedWork}::fuse]:
+    Source: 'certificate/src/table.rs', lines 790:4-803:5 -/
+def table.RestrictedSeedWork.fuse
   (first : family_spans.Operand) (second : family_spans.Operand)
   (suffix : Option family_spans.Operand) (first_node : Std.Usize)
   (first_guard : Std.Usize) :
-  Result (Option table.ProjectedSeedWork)
+  Result (Option table.RestrictedSeedWork)
   := do
   let o ←
     family_spans.SpanWork.operands machine.Binary.Compose first second
@@ -8086,7 +8086,7 @@ def table.ProjectedSeedWork.fuse
   | none => ok none
   | some work =>
     ok (some
-      { stage := (table.ProjectedSeedStage.Fuse work first_node suffix) })
+      { stage := (table.RestrictedSeedStage.Fuse work first_node suffix) })
 
 /-- [rwlog_certificate::readback::{rwlog_certificate::readback::Readback}::guard_view]:
     Source: 'certificate/src/readback.rs', lines 253:4-268:5 -/
@@ -8751,24 +8751,24 @@ def family_spans.SpanWork.step
         ok (family_spans.SpanWorkStep.DiscardReadback, nodes1, guards1)
     else ok (family_spans.SpanWorkStep.DiscardReadback, nodes, guards)
 
-/-- [rwlog_certificate::table::{rwlog_certificate::table::ProjectedSeedWork}::step]:
-    Source: 'certificate/src/table.rs', lines 829:4-873:5
+/-- [rwlog_certificate::table::{rwlog_certificate::table::RestrictedSeedWork}::step]:
+    Source: 'certificate/src/table.rs', lines 810:4-854:5
     Visibility: public -/
-def table.ProjectedSeedWork.step
-  (self : table.ProjectedSeedWork) (scope : ground.Scope)
+def table.RestrictedSeedWork.step
+  (self : table.RestrictedSeedWork) (scope : ground.Scope)
   (nodes : alloc.vec.Vec rwlog_term.view.Node)
   (guards : alloc.vec.Vec Std.Usize) :
-  Result (table.ProjectedSeedStep × (alloc.vec.Vec rwlog_term.view.Node) ×
+  Result (table.RestrictedSeedStep × (alloc.vec.Vec rwlog_term.view.Node) ×
     (alloc.vec.Vec Std.Usize))
   := do
   match self.stage with
-  | table.ProjectedSeedStage.Fuse work first_node suffix =>
+  | table.RestrictedSeedStage.Fuse work first_node suffix =>
     let (sws, nodes1, guards1) ←
       family_spans.SpanWork.step work scope.input nodes guards
     match sws with
     | family_spans.SpanWorkStep.Pending work1 =>
-      ok (table.ProjectedSeedStep.Pending
-        { stage := (table.ProjectedSeedStage.Fuse work1 first_node suffix) },
+      ok (table.RestrictedSeedStep.Pending
+        { stage := (table.RestrictedSeedStage.Fuse work1 first_node suffix) },
         nodes1, guards1)
     | family_spans.SpanWorkStep.Ready row =>
       match suffix with
@@ -8776,85 +8776,85 @@ def table.ProjectedSeedWork.step
         let i := alloc.vec.Vec.len nodes1
         let o ← sort_reduction.RowSortReduction.new row first_node i
         match o with
-        | none => ok (table.ProjectedSeedStep.Possible, nodes1, guards1)
+        | none => ok (table.RestrictedSeedStep.Possible, nodes1, guards1)
         | some work1 =>
-          ok (table.ProjectedSeedStep.Pending
-            { stage := (table.ProjectedSeedStage.Reduce work1) }, nodes1,
+          ok (table.RestrictedSeedStep.Pending
+            { stage := (table.RestrictedSeedStage.Reduce work1) }, nodes1,
             guards1)
       | some right =>
         let i := alloc.vec.Vec.len nodes1
         let i1 := alloc.vec.Vec.len guards1
         let o ←
-          table.ProjectedSeedWork.fuse (family_spans.Operand.Scoped row) right
+          table.RestrictedSeedWork.fuse (family_spans.Operand.Scoped row) right
             none i i1
         match o with
-        | none => ok (table.ProjectedSeedStep.Possible, nodes1, guards1)
+        | none => ok (table.RestrictedSeedStep.Possible, nodes1, guards1)
         | some work1 =>
-          ok (table.ProjectedSeedStep.Pending work1, nodes1, guards1)
+          ok (table.RestrictedSeedStep.Pending work1, nodes1, guards1)
     | family_spans.SpanWorkStep.Empty =>
-      ok (table.ProjectedSeedStep.Refuted, nodes1, guards1)
+      ok (table.RestrictedSeedStep.Refuted, nodes1, guards1)
     | family_spans.SpanWorkStep.Unavailable =>
-      ok (table.ProjectedSeedStep.Possible, nodes1, guards1)
+      ok (table.RestrictedSeedStep.Possible, nodes1, guards1)
     | family_spans.SpanWorkStep.DiscardReadback =>
-      ok (table.ProjectedSeedStep.Possible, nodes1, guards1)
-  | table.ProjectedSeedStage.Reduce work =>
+      ok (table.RestrictedSeedStep.Possible, nodes1, guards1)
+  | table.RestrictedSeedStage.Reduce work =>
     let s := alloc.vec.Vec.deref nodes
     let s1 := alloc.vec.Vec.deref guards
     let (rs, work1) ← sort_reduction.RowSortReduction.step work scope s s1
     match rs with
     | sort_reduction.ReductionStep.Pending =>
-      ok (table.ProjectedSeedStep.Pending
-        { stage := (table.ProjectedSeedStage.Reduce work1) }, nodes, guards)
+      ok (table.RestrictedSeedStep.Pending
+        { stage := (table.RestrictedSeedStage.Reduce work1) }, nodes, guards)
     | sort_reduction.ReductionStep.Refuted =>
-      ok (table.ProjectedSeedStep.Refuted, nodes, guards)
+      ok (table.RestrictedSeedStep.Refuted, nodes, guards)
     | sort_reduction.ReductionStep.Possible =>
-      ok (table.ProjectedSeedStep.Possible, nodes, guards)
+      ok (table.RestrictedSeedStep.Possible, nodes, guards)
 
-/-- [rwlog_certificate::table::check_projected_seed]:
-    Source: 'certificate/src/table.rs', lines 1576:0-1587:1 -/
-def table.check_projected_seed
+/-- [rwlog_certificate::table::check_seed_restrictions]:
+    Source: 'certificate/src/table.rs', lines 1557:0-1568:1 -/
+def table.check_seed_restrictions
   (scope : ground.Scope) (replay : table.Replay) (demand : Std.Usize)
-  (work : table.ProjectedSeedWork) :
+  (work : table.RestrictedSeedWork) :
   Result (table.Scan × table.Replay)
   := do
-  let (pss, v, v1) ←
-    table.ProjectedSeedWork.step work scope replay.nodes replay.guards
-  match pss with
-  | table.ProjectedSeedStep.Pending work1 =>
-    ok (table.Scan.CheckProjectedSeed demand work1,
+  let (rss, v, v1) ←
+    table.RestrictedSeedWork.step work scope replay.nodes replay.guards
+  match rss with
+  | table.RestrictedSeedStep.Pending work1 =>
+    ok (table.Scan.CheckRestrictedSeed demand work1,
       { replay with nodes := v, guards := v1 })
-  | table.ProjectedSeedStep.Refuted =>
+  | table.RestrictedSeedStep.Refuted =>
     let i ← demand + 1#usize
     ok (table.Scan.Closure i, { replay with nodes := v, guards := v1 })
-  | table.ProjectedSeedStep.Possible =>
+  | table.RestrictedSeedStep.Possible =>
     ok (table.Scan.Rejected, { replay with nodes := v, guards := v1 })
 
-/-- [rwlog_certificate::table::{rwlog_certificate::table::ProjectedSeedWork}::new]:
-    Source: 'certificate/src/table.rs', lines 792:4-807:5
+/-- [rwlog_certificate::table::{rwlog_certificate::table::RestrictedSeedWork}::new]:
+    Source: 'certificate/src/table.rs', lines 773:4-788:5
     Visibility: public -/
-def table.ProjectedSeedWork.new
+def table.RestrictedSeedWork.new
   (source : machine.Row) (left : Option family_spans.Operand)
   (right : Option family_spans.Operand) (first_node : Std.Usize)
   (first_guard : Std.Usize) :
-  Result (Option table.ProjectedSeedWork)
+  Result (Option table.RestrictedSeedWork)
   := do
   match left with
   | none =>
     match right with
     | none => ok none
     | some right1 =>
-      table.ProjectedSeedWork.fuse (family_spans.Operand.Scoped source) right1
+      table.RestrictedSeedWork.fuse (family_spans.Operand.Scoped source) right1
         none first_node first_guard
   | some left1 =>
-    table.ProjectedSeedWork.fuse left1 (family_spans.Operand.Scoped source)
+    table.RestrictedSeedWork.fuse left1 (family_spans.Operand.Scoped source)
       right first_node first_guard
 
-/-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::seed_projection]:
-    Source: 'certificate/src/table.rs', lines 112:4-122:5
+/-- [rwlog_certificate::table::{rwlog_certificate::table::DemandKey}::seed_bound]:
+    Source: 'certificate/src/table.rs', lines 99:4-108:5
     Visibility: public -/
-def table.DemandKey.seed_projection
+def table.DemandKey.seed_bound
   (self : table.DemandKey) (demand_right : Bool) :
-  Result (Option table.SeedProjection)
+  Result (Option table.RowValue)
   := do
   let endpoint ← if demand_right
                    then ok self.right
@@ -8863,37 +8863,30 @@ def table.DemandKey.seed_projection
   | none => ok none
   | some e =>
     match e with
-    | table.Endpoint.Ground _ => ok none
+    | table.Endpoint.Ground term =>
+      ok (some (table.RowValue.Ground (term, term)))
     | table.Endpoint.Projected span endpoint_right =>
-      ok (some { span, endpoint_right, demand_right })
+      ok (some (table.RowValue.Span span (endpoint_right = demand_right)))
 
-/-- [rwlog_certificate::table::{rwlog_certificate::table::SeedProjection}::operand]:
-    Source: 'certificate/src/table.rs', lines 40:4-42:5
-    Visibility: public -/
-def table.SeedProjection.operand
-  (self : table.SeedProjection) : Result table.RowValue := do
-  ok (table.RowValue.Span self.span (self.endpoint_right = self.demand_right))
-
-/-- [rwlog_certificate::table::{rwlog_certificate::table::Replay}::projected_operand]:
-    Source: 'certificate/src/table.rs', lines 760:4-773:5 -/
-def table.Replay.projected_operand
+/-- [rwlog_certificate::table::{rwlog_certificate::table::Replay}::seed_operand]:
+    Source: 'certificate/src/table.rs', lines 746:4-754:5 -/
+def table.Replay.seed_operand
   (self : table.Replay) (input : machine.Input) (key : table.DemandKey)
   (right : Bool) :
   Result (Option (Option family_spans.Operand))
   := do
-  let o ← table.DemandKey.seed_projection key right
+  let o ← table.DemandKey.seed_bound key right
   match o with
   | none => ok (some none)
-  | some projection =>
-    let rv ← table.SeedProjection.operand projection
-    let o1 ← table.Replay.operand self input rv
+  | some bound =>
+    let o1 ← table.Replay.operand self input bound
     match o1 with
     | none => ok none
     | some _ => ok (some o1)
 
-/-- [rwlog_certificate::table::begin_projected_seed]:
-    Source: 'certificate/src/table.rs', lines 1554:0-1574:1 -/
-def table.begin_projected_seed
+/-- [rwlog_certificate::table::begin_seed_restrictions]:
+    Source: 'certificate/src/table.rs', lines 1535:0-1555:1 -/
+def table.begin_seed_restrictions
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (demand : Std.Usize) (row : machine.Row) :
   Result table.Scan
@@ -8905,25 +8898,23 @@ def table.begin_projected_seed
   match o with
   | none => ok table.Scan.Rejected
   | some entry =>
-    let o1 ←
-      table.Replay.projected_operand replay scope.input entry.demand false
+    let o1 ← table.Replay.seed_operand replay scope.input entry.demand false
     match o1 with
     | none => ok table.Scan.Rejected
     | some left =>
-      let o2 ←
-        table.Replay.projected_operand replay scope.input entry.demand true
+      let o2 ← table.Replay.seed_operand replay scope.input entry.demand true
       match o2 with
       | none => ok table.Scan.Rejected
       | some right =>
         let i := alloc.vec.Vec.len replay.nodes
         let i1 := alloc.vec.Vec.len replay.guards
-        let o3 ← table.ProjectedSeedWork.new row left right i i1
+        let o3 ← table.RestrictedSeedWork.new row left right i i1
         match o3 with
         | none => ok table.Scan.Rejected
-        | some work => ok (table.Scan.CheckProjectedSeed demand work)
+        | some work => ok (table.Scan.CheckRestrictedSeed demand work)
 
 /-- [rwlog_certificate::table::reduce_seed_guards]:
-    Source: 'certificate/src/table.rs', lines 1539:0-1552:1 -/
+    Source: 'certificate/src/table.rs', lines 1520:0-1533:1 -/
 def table.reduce_seed_guards
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (demand : Std.Usize) (row : machine.Row)
@@ -8940,10 +8931,10 @@ def table.reduce_seed_guards
     let i ← demand + 1#usize
     ok (table.Scan.Closure i)
   | sort_reduction.ReductionStep.Possible =>
-    table.begin_projected_seed scope snapshot replay demand row
+    table.begin_seed_restrictions scope snapshot replay demand row
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::Replay}::step]:
-    Source: 'certificate/src/table.rs', lines 741:4-743:5 -/
+    Source: 'certificate/src/table.rs', lines 727:4-729:5 -/
 def table.Replay.step
   (self : table.Replay) (input : machine.Input) (work : family_spans.SpanWork)
   :
@@ -8954,7 +8945,7 @@ def table.Replay.step
   ok (sws, { self with nodes := v, guards := v1 })
 
 /-- [rwlog_certificate::table::read_seed_guards]:
-    Source: 'certificate/src/table.rs', lines 1519:0-1537:1 -/
+    Source: 'certificate/src/table.rs', lines 1500:0-1518:1 -/
 def table.read_seed_guards
   (scope : ground.Scope) (snapshot : table.TableClaim) (replay : table.Replay)
   (demand : Std.Usize) (first_node : Std.Usize) (work : family_spans.SpanWork)
@@ -8970,7 +8961,7 @@ def table.read_seed_guards
     let o ← sort_reduction.RowSortReduction.new row first_node i
     match o with
     | none =>
-      let s ← table.begin_projected_seed scope snapshot replay1 demand row
+      let s ← table.begin_seed_restrictions scope snapshot replay1 demand row
       ok (s, replay1)
     | some work1 => ok (table.Scan.ReduceSeedGuards demand row work1, replay1)
   | family_spans.SpanWorkStep.Empty => ok (table.Scan.Rejected, replay1)
@@ -8993,7 +8984,7 @@ def ground.source_state
   | some state => ok state
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SortProbe}::step]:
-    Source: 'certificate/src/table.rs', lines 581:4-609:5
+    Source: 'certificate/src/table.rs', lines 567:4-595:5
     Visibility: public -/
 def table.SortProbe.step
   (self : table.SortProbe) (scope : ground.Scope) :
@@ -9044,7 +9035,7 @@ def table.SortProbe.step
         else ok table.SortProbeStep.Possible
 
 /-- [rwlog_certificate::table::check_sort_refutation]:
-    Source: 'certificate/src/table.rs', lines 1504:0-1510:1 -/
+    Source: 'certificate/src/table.rs', lines 1485:0-1491:1 -/
 def table.check_sort_refutation
   (scope : ground.Scope) (demand : Std.Usize) (probe : table.SortProbe) :
   Result table.Scan
@@ -9058,14 +9049,14 @@ def table.check_sort_refutation
   | table.SortProbeStep.Possible => ok table.Scan.Rejected
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::PatternPort}::index]:
-    Source: 'certificate/src/table.rs', lines 636:4-640:5 -/
+    Source: 'certificate/src/table.rs', lines 622:4-626:5 -/
 def table.PatternPort.index (self : table.PatternPort) : Result Std.Usize := do
   match self with
   | table.PatternPort.Source id => ok id
   | table.PatternPort.Arena id => ok id
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::PatternPort}::child]:
-    Source: 'certificate/src/table.rs', lines 629:4-634:5 -/
+    Source: 'certificate/src/table.rs', lines 615:4-620:5 -/
 def table.PatternPort.child
   (self : table.PatternPort) (id : Std.Usize) : Result table.PatternPort := do
   match self with
@@ -9073,7 +9064,7 @@ def table.PatternPort.child
   | table.PatternPort.Arena _ => ok (table.PatternPort.Arena id)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::PatternPort}::node]:
-    Source: 'certificate/src/table.rs', lines 619:4-627:5 -/
+    Source: 'certificate/src/table.rs', lines 605:4-613:5 -/
 def table.PatternPort.node
   (self : table.PatternPort) (input : machine.Input)
   (arena : Option table.TableArena) :
@@ -9091,7 +9082,7 @@ def table.PatternPort.node
       span_match.pattern_node (span_match.PatternArena.Generated s) id
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::PatternPair}::compare]:
-    Source: 'certificate/src/table.rs', lines 687:4-714:5
+    Source: 'certificate/src/table.rs', lines 673:4-700:5
     Visibility: public -/
 def table.PatternPair.compare
   (self : table.PatternPair) (input : machine.Input)
@@ -9141,7 +9132,7 @@ def table.PatternPair.compare
           else ok table.PatternStep.Stop
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::requirement]:
-    Source: 'certificate/src/table.rs', lines 389:4-406:5 -/
+    Source: 'certificate/src/table.rs', lines 375:4-392:5 -/
 def table.EndpointGuards.requirement
   (self : table.EndpointGuards) (automaton : ground.Automaton)
   (pattern : span_match.PatternArena) (guards : Slice Std.Usize)
@@ -9163,7 +9154,7 @@ def table.EndpointGuards.requirement
       | some guard => span_match.sort_requirement automaton pattern guard
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::column]:
-    Source: 'certificate/src/table.rs', lines 408:4-419:5 -/
+    Source: 'certificate/src/table.rs', lines 394:4-405:5 -/
 def table.EndpointGuards.column
   (self : table.EndpointGuards) (automaton : ground.Automaton)
   (pattern : span_match.PatternArena) (guards : Slice Std.Usize)
@@ -9181,7 +9172,7 @@ def table.EndpointGuards.column
     else ok none
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::projected_column]:
-    Source: 'certificate/src/table.rs', lines 453:4-465:5 -/
+    Source: 'certificate/src/table.rs', lines 439:4-451:5 -/
 def table.EndpointGuards.projected_column
   (self : table.EndpointGuards) (scope : ground.Scope)
   (arena : table.TableArena) (offset : Std.Usize) :
@@ -9193,7 +9184,7 @@ def table.EndpointGuards.projected_column
     (span_match.PatternArena.Generated s) s1 offset
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::projected]:
-    Source: 'certificate/src/table.rs', lines 372:4-387:5
+    Source: 'certificate/src/table.rs', lines 358:4-373:5
     Visibility: public -/
 def table.EndpointGuards.projected
   (arena : table.TableArena) (key : table.DemandKey) (right : Bool) :
@@ -9230,7 +9221,7 @@ def table.EndpointGuards.projected
             })
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SortProbe}::projected_column_for]:
-    Source: 'certificate/src/table.rs', lines 481:4-498:5 -/
+    Source: 'certificate/src/table.rs', lines 467:4-484:5 -/
 def table.SortProbe.projected_column_for
   (scope : ground.Scope) (arena : Option table.TableArena)
   (key : table.DemandKey) (right : Bool) (port : table.PatternPort)
@@ -9266,7 +9257,7 @@ def ground.column_size
                     ok (some i)
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SortProbe}::against_bound]:
-    Source: 'certificate/src/table.rs', lines 500:4-528:5 -/
+    Source: 'certificate/src/table.rs', lines 486:4-514:5 -/
 def table.SortProbe.against_bound
   (scope : ground.Scope) (arena : Option table.TableArena)
   (key : table.DemandKey) (right : Bool) (port : table.PatternPort)
@@ -9295,7 +9286,7 @@ def table.SortProbe.against_bound
         ok (some (table.SortProbe.Projected first second 0#usize «end»))
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SortProbe}::shared]:
-    Source: 'certificate/src/table.rs', lines 552:4-579:5
+    Source: 'certificate/src/table.rs', lines 538:4-565:5
     Visibility: public -/
 def table.SortProbe.shared
   (scope : ground.Scope) (arena : Option table.TableArena)
@@ -9317,7 +9308,7 @@ def table.SortProbe.shared
         column second_guard
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::source_column]:
-    Source: 'certificate/src/table.rs', lines 444:4-451:5 -/
+    Source: 'certificate/src/table.rs', lines 430:4-437:5 -/
 def table.EndpointGuards.source_column
   (self : table.EndpointGuards) (scope : ground.Scope) (offset : Std.Usize) :
   Result (Option Std.Usize)
@@ -9328,7 +9319,7 @@ def table.EndpointGuards.source_column
     (span_match.PatternArena.Source s) s1 offset
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::EndpointGuards}::source]:
-    Source: 'certificate/src/table.rs', lines 358:4-370:5
+    Source: 'certificate/src/table.rs', lines 344:4-356:5
     Visibility: public -/
 def table.EndpointGuards.source
   (input : machine.Input) (key : table.DemandKey) (right : Bool) :
@@ -9354,7 +9345,7 @@ def table.EndpointGuards.source
     | source.Instruction.Call _ => ok none
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::SortProbe}::new]:
-    Source: 'certificate/src/table.rs', lines 530:4-550:5
+    Source: 'certificate/src/table.rs', lines 516:4-536:5
     Visibility: public -/
 def table.SortProbe.new
   (scope : ground.Scope) (arena : Option table.TableArena)
@@ -9376,7 +9367,7 @@ def table.SortProbe.new
         bound_guard
 
 /-- [rwlog_certificate::table::check_seed_refutation]:
-    Source: 'certificate/src/table.rs', lines 1407:0-1502:1 -/
+    Source: 'certificate/src/table.rs', lines 1388:0-1483:1 -/
 def table.check_seed_refutation
   (scope : ground.Scope) (snapshot : table.TableClaim) (demand : Std.Usize)
   (clash : Std.Usize) (position : Std.Usize) (pair : table.PatternPair)
@@ -9475,7 +9466,7 @@ def table.check_seed_refutation
           ok (table.Scan.RefuteSeed demand clash i child first)
 
 /-- [rwlog_certificate::table::derived]:
-    Source: 'certificate/src/table.rs', lines 1187:0-1259:1 -/
+    Source: 'certificate/src/table.rs', lines 1168:0-1240:1 -/
 def table.derived
   (scope : ground.Scope) (facts : Slice table.Fact) (index : Std.Usize)
   (fact : table.Fact) :
@@ -9598,7 +9589,7 @@ def table.derived
   else ok false
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CompareSpan}::step]:
-    Source: 'certificate/src/table.rs', lines 223:4-230:5 -/
+    Source: 'certificate/src/table.rs', lines 209:4-216:5 -/
 def table.CompareSpan.step
   (self : table.CompareSpan) (expected : table.Replay)
   (advertised : table.TableArena) :
@@ -9611,7 +9602,7 @@ def table.CompareSpan.step
   table.CompareSpan.step_in self s s1 s2 s3
 
 /-- [rwlog_certificate::table::check_scan]:
-    Source: 'certificate/src/table.rs', lines 2143:0-2340:1 -/
+    Source: 'certificate/src/table.rs', lines 2124:0-2323:1 -/
 def table.check_scan
   (scope : ground.Scope) (snapshot : table.TableClaim) (state : table.Scan)
   (replay : table.Replay) :
@@ -9721,8 +9712,8 @@ def table.check_scan
   | table.Scan.ReduceSeedGuards demand row work =>
     let s ← table.reduce_seed_guards scope snapshot replay demand row work
     ok (s, replay)
-  | table.Scan.CheckProjectedSeed demand work =>
-    table.check_projected_seed scope replay demand work
+  | table.Scan.CheckRestrictedSeed demand work =>
+    table.check_seed_restrictions scope replay demand work
   | table.Scan.Copy demand source row next converse =>
     let s ← table.check_copy snapshot demand source row next converse
     ok (s, replay)
@@ -9805,7 +9796,7 @@ def table.check_scan
   | table.Scan.Rejected => ok (table.Scan.Rejected, replay)
 
 /-- [rwlog_certificate::table::check_step]:
-    Source: 'certificate/src/table.rs', lines 2134:0-2141:1 -/
+    Source: 'certificate/src/table.rs', lines 2115:0-2122:1 -/
 def table.check_step
   (scope : ground.Scope) (snapshot : table.TableClaim)
   (state : table.CheckState) :
@@ -9815,7 +9806,7 @@ def table.check_step
   ok { scan := s, replay := r }
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::Replay}::new]:
-    Source: 'certificate/src/table.rs', lines 733:4-739:5 -/
+    Source: 'certificate/src/table.rs', lines 719:4-725:5 -/
 def table.Replay.new : Result table.Replay := do
   ok
     {
@@ -9825,7 +9816,7 @@ def table.Replay.new : Result table.Replay := do
     }
 
 /-- [rwlog_certificate::table::{rwlog_certificate::table::CheckState}::new]:
-    Source: 'certificate/src/table.rs', lines 882:4-887:5 -/
+    Source: 'certificate/src/table.rs', lines 863:4-868:5 -/
 def table.CheckState.new : Result table.CheckState := do
   let r ← table.Replay.new
   ok { scan := table.Scan.Initial, replay := r }
@@ -9875,7 +9866,7 @@ def family.check_step
         ok (family.CheckState.TableProgress next)
       | table.Scan.ReduceSeedGuards _ _ _ =>
         ok (family.CheckState.TableProgress next)
-      | table.Scan.CheckProjectedSeed _ _ =>
+      | table.Scan.CheckRestrictedSeed _ _ =>
         ok (family.CheckState.TableProgress next)
       | table.Scan.Copy _ _ _ _ _ => ok (family.CheckState.TableProgress next)
       | table.Scan.Meet _ _ _ _ => ok (family.CheckState.TableProgress next)
@@ -9961,7 +9952,7 @@ def family.check
   family.check_loop scope.input scope.automaton claim state budget
 
 /-- [rwlog_certificate::table::row_at]:
-    Source: 'certificate/src/table.rs', lines 2342:0-2350:1 -/
+    Source: 'certificate/src/table.rs', lines 2325:0-2333:1 -/
 def table.row_at
   (snapshot : table.TableClaim) (demand : Std.Usize) (index : Std.Usize) :
   Result (Option (Std.Usize × Std.Usize))
@@ -16974,7 +16965,7 @@ def query.check_rows_loop.body
       | table.Scan.RefuteSort _ _ => ok (progress1.scan, false)
       | table.Scan.ReadSeedGuards _ _ _ => ok (progress1.scan, false)
       | table.Scan.ReduceSeedGuards _ _ _ => ok (progress1.scan, false)
-      | table.Scan.CheckProjectedSeed _ _ => ok (progress1.scan, false)
+      | table.Scan.CheckRestrictedSeed _ _ => ok (progress1.scan, false)
       | table.Scan.Copy _ _ _ _ _ => ok (progress1.scan, false)
       | table.Scan.Meet _ _ _ _ => ok (progress1.scan, false)
       | table.Scan.ProductMeet _ _ _ _ _ => ok (progress1.scan, false)
@@ -17286,7 +17277,7 @@ def query.Query.check_offer
                 with
                 admission := (some (query.Admission.Partial snapshot next))
             }
-        | table.Scan.CheckProjectedSeed _ _ =>
+        | table.Scan.CheckRestrictedSeed _ _ =>
           ok
             {
               self

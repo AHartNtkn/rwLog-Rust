@@ -78,47 +78,52 @@ def Matches (spell : Nat → Sym) (M : Interp) (key : Nat → GTerm) (arena : Op
   (∀ right, demand.right = some right → EndpointAt spell M key arena right point.2)
 
 private theorem projection_member {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
-    {arena : Option table.TableArena} {projection : table.SeedProjection} {term : GTerm}
-    (held : EndpointAt spell M key arena (.Projected projection.span projection.endpoint_right) term) :
-    TableScan.ValueTyped spell arena (TableScan.projectedValue projection) ∧
-      ∃ mate, (if projection.demand_right then (term, mate) else (mate, term)) ∈
-        valueRelation spell M key arena (TableScan.projectedValue projection) := by
+    {arena : Option table.TableArena} {span : Usize} {endpointRight right : Bool} {term : GTerm}
+    (held : EndpointAt spell M key arena (.Projected span endpointRight) term) :
+    TableScan.ValueTyped spell arena (TableScan.boundValue (.Projected span endpointRight) right) ∧
+      ∃ mate, (if right then (term, mate) else (mate, term)) ∈
+        valueRelation spell M key arena (TableScan.boundValue (.Projected span endpointRight) right) := by
   obtain ⟨mate, member⟩ := held
-  have physical : TableScan.ValueTyped spell arena (TableScan.projectedValue projection) := by
+  have physical : TableScan.ValueTyped spell arena (TableScan.boundValue (.Projected span endpointRight) right) := by
     cases arena with
     | none => exact member.elim
     | some storage =>
-      cases stored : storage.spans.val[projection.span.val]? with
+      cases stored : storage.spans.val[span.val]? with
       | none => simp [valueRelation, stored] at member
       | some row =>
         have decoded :
-            (if projection.endpoint_right then (mate, term) else (term, mate)) ∈
+            (if endpointRight then (mate, term) else (term, mate)) ∈
               ScopedSpans.rowDenotation spell M storage row := by
           simpa [valueRelation, stored, ScopedSpans.orientedRow] using member
-        obtain ⟨span, typed, _⟩ := decoded
-        exact ⟨storage, row, span, rfl, stored, typed⟩
+        obtain ⟨shape, typed, _⟩ := decoded
+        exact ⟨storage, row, shape, rfl, stored, typed⟩
   refine ⟨physical, mate, ?_⟩
-  have swapped : valueRelation spell M key arena (.Span projection.span true) =
-      (valueRelation spell M key arena (.Span projection.span false)).inv :=
-    reverse_relation spell M key arena (.Span projection.span false)
-  rcases projection with ⟨_, endpointRight, demandRight⟩
-  cases endpointRight <;> cases demandRight <;>
-    simpa [TableScan.projectedValue, swapped, PRel.inv] using member
+  have swapped : valueRelation spell M key arena (.Span span true) =
+      (valueRelation spell M key arena (.Span span false)).inv :=
+    reverse_relation spell M key arena (.Span span false)
+  cases endpointRight <;> cases right <;>
+    simpa [TableScan.boundValue, swapped, PRel.inv] using member
 
-private theorem projection_witness {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
+private theorem bound_witness {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {demand : table.DemandKey} {right : Bool} {term : GTerm}
     (held : ∀ endpoint, (if right then demand.right else demand.left) = some endpoint →
       EndpointAt spell M key arena endpoint term) :
-    TableScan.ProjectionTyped spell arena (TableScan.projectionAt demand right) ∧
-      ∃ mate, match TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand right) with
+    TableScan.BoundTyped spell arena (TableScan.boundAt demand right) ∧
+      ∃ mate, match TableScan.boundDenotation spell M key arena (TableScan.boundAt demand right) with
       | none => mate = term
-      | some projected => (if right then (term, mate) else (mate, term)) ∈ projected := by
-  cases selected : TableScan.projectionAt demand right with
+      | some bound => (if right then (term, mate) else (mate, term)) ∈ bound := by
+  unfold TableScan.boundAt
+  cases selected : (if right then demand.right else demand.left) with
   | none => exact ⟨trivial, term, rfl⟩
-  | some projection =>
-    obtain ⟨side, endpoint⟩ := TableScan.projection_endpoint selected
-    obtain ⟨physical, mate, oriented⟩ := projection_member (projection := projection) (held _ endpoint)
-    exact ⟨physical, mate, by simpa [TableScan.projectionDenotation, side] using oriented⟩
+  | some endpoint =>
+    cases endpoint with
+    | Ground id =>
+      have same : term = key id.val := held _ selected
+      refine ⟨trivial, term, ?_⟩
+      cases right <;> simp [TableScan.boundDenotation, TableScan.boundValue, valueRelation, same]
+    | Projected span endpointRight =>
+      have projected := projection_member (right := right) (held _ selected)
+      exact projected
 
 private theorem projected_endpoint {spell : Nat → Sym} {M : Interp} {key : Nat → GTerm}
     {arena : Option table.TableArena} {span : Usize} {flipped : Bool} {point : GTerm × GTerm}
@@ -1242,7 +1247,7 @@ private theorem refuted_sort_span {tape : source.SourceTape} {scope : ground.Sco
     obtain ⟨_, typed⟩ := shared_sort_started known model firstEq secondEq firstProjected secondProjected started
     exact sort_conflict_false known model typed conflict
 
-private theorem refuted_projected_seed {tape scope spell key M arena demand expr point}
+private theorem refuted_restricted_seed {tape scope spell key M arena demand expr point}
     (inputAt : DirectReference.LeafInputAt spell tape scope.input)
     (typed : ExprAt tape demand.instruction expr)
     (grounded : TableScan.GroundInputs scope tape key)
@@ -1251,13 +1256,13 @@ private theorem refuted_projected_seed {tape scope spell key M arena demand expr
     (disequality : TableScan.DisequalityAt scope spell M)
     (matched : Matches spell M key arena demand point)
     (member : point ∈ denoteAt M (fun _ => ∅) (sourceRel expr))
-    (refuted : TableScan.ProjectedSeedRefutation scope arena demand) : False := by
+    (refuted : TableScan.RestrictedSeedRefutation scope arena demand) : False := by
   obtain ⟨leftTyped, leftMate, incoming⟩ :=
-    projection_witness (demand := demand) (right := false) (fun _ selected => matched.1 _ selected)
+    bound_witness (demand := demand) (right := false) (fun _ selected => matched.1 _ selected)
   obtain ⟨rightTyped, rightMate, outgoing⟩ :=
-    projection_witness (demand := demand) (right := true) (fun _ selected => matched.2 _ selected)
-  let left := TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand false)
-  let right := TableScan.projectionDenotation spell M key arena (TableScan.projectionAt demand true)
+    bound_witness (demand := demand) (right := true) (fun _ selected => matched.2 _ selected)
+  let left := TableScan.boundDenotation spell M key arena (TableScan.boundAt demand false)
+  let right := TableScan.boundDenotation spell M key arena (TableScan.boundAt demand true)
   let source := denoteAt M (fun _ => ∅) (sourceRel expr)
   change (match left with
     | none => leftMate = point.1
@@ -1273,8 +1278,8 @@ private theorem refuted_projected_seed {tape scope spell key M arena demand expr
     | some projected =>
       simp only [found] at incoming
       exact ⟨point.1, incoming, member⟩
-  have joined : (leftMate, rightMate) ∈ TableScan.projectedRelation left source right := by
-    unfold TableScan.projectedRelation
+  have joined : (leftMate, rightMate) ∈ TableScan.restrictedRelation left source right := by
+    unfold TableScan.restrictedRelation
     cases found : right with
     | none =>
       simp only [found] at outgoing
@@ -1363,7 +1368,7 @@ private theorem covers_source {raw : RawProgram} {query : RawExpr} {tape : sourc
       rw [empty] at member
       exact member.elim
     · have typed := address.symm ▸ ExprAt.span instruction shape
-      exact (refuted_projected_seed sourceInput typed groundInputs groundAt.distinct sortReduction
+      exact (refuted_restricted_seed sourceInput typed groundInputs groundAt.distinct sortReduction
         groundAt.disequality matched member refuted).elim
   | or instruction _ _ _ _ left right =>
     obtain ⟨a, b, aAt, bAt, covered⟩ :=

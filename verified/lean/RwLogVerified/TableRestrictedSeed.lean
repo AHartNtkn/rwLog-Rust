@@ -1,7 +1,7 @@
 import RwLogVerified.SortReductionSearch
 
-/-! The projected operand uses the same checked composition and guard reducer as the table products. -/
-namespace RwLogVerified.TableProjectedSeed
+/-! Endpoint restrictions use the same checked composition and guard reducer as table products. -/
+namespace RwLogVerified.TableRestrictedSeed
 
 open Aeneas Aeneas.Std Result RwLog rwlog_certificate
 open SourceCertificate (returnedBind)
@@ -23,7 +23,7 @@ private theorem optional_kept {tape spell M nodes guards nextNodes nextGuards op
   | exact ScopedSpans.OperandAt.kept known nodesKept guardsKept
 
 def At (scope : ground.Scope) (tape : source.SourceTape) (spell : Nat → Sym) (M : Interp)
-    (nodes : Nodes) (guards : Guards) (work : table.ProjectedSeedWork) (rel : PRel) : Prop :=
+    (nodes : Nodes) (guards : Guards) (work : table.RestrictedSeedWork) (rel : PRel) : Prop :=
   match work.stage with
   | .Fuse fusion _ suffix => ∃ base suffixRel,
       ScopedSpans.WorkAt tape scope.input spell M nodes guards fusion base ∧
@@ -33,7 +33,7 @@ def At (scope : ground.Scope) (tape : source.SourceTape) (spell : Nat → Sym) (
       SortReductionSearch.Invariant scope nodes guards reduction.row reduction
 
 def Meaning (scope : ground.Scope) (tape : source.SourceTape) (spell : Nat → Sym) (M : Interp)
-    (nodes : Nodes) (guards : Guards) (event : table.ProjectedSeedStep) (rel : PRel) : Prop :=
+    (nodes : Nodes) (guards : Guards) (event : table.RestrictedSeedStep) (rel : PRel) : Prop :=
   match event with
   | .Pending work => At scope tape spell M nodes guards work rel
   | .Refuted => TableScan.SortReductionAt scope spell M → TableScan.DisequalityAt scope spell M → rel = ∅
@@ -44,10 +44,10 @@ private theorem fuse_at {scope tape spell M nodes guards first second suffix fir
     (firstAt : ScopedSpans.OperandAt tape spell M nodes guards first firstRel)
     (secondAt : ScopedSpans.OperandAt tape spell M nodes guards second secondRel)
     (suffixAt : optionalOperandAt tape spell M nodes guards suffix suffixRel)
-    (ran : table.ProjectedSeedWork.fuse first second suffix firstNode guards.len = .ok (some work)) :
+    (ran : table.RestrictedSeedWork.fuse first second suffix firstNode guards.len = .ok (some work)) :
     At scope tape spell M nodes guards work
       (TableScan.withRight (ScopedSpans.applyRelation .Compose firstRel secondRel) suffixRel) := by
-  unfold table.ProjectedSeedWork.fuse at ran
+  unfold table.RestrictedSeedWork.fuse at ran
   obtain ⟨candidate, opened, returned⟩ := returnedBind ran
   cases candidate with
   | none => simp at returned
@@ -60,10 +60,10 @@ theorem initial {scope tape spell M nodes guards source left right firstNode sou
     (sourceAt : ScopedSpans.RowAt spell M nodes guards source sourceRel)
     (leftAt : optionalOperandAt tape spell M nodes guards left leftRel)
     (rightAt : optionalOperandAt tape spell M nodes guards right rightRel)
-    (ran : table.ProjectedSeedWork.new source left right firstNode guards.len = .ok (some work)) :
-    At scope tape spell M nodes guards work (TableScan.projectedRelation leftRel sourceRel rightRel) := by
+    (ran : table.RestrictedSeedWork.new source left right firstNode guards.len = .ok (some work)) :
+    At scope tape spell M nodes guards work (TableScan.restrictedRelation leftRel sourceRel rightRel) := by
   have sourceOperand : ScopedSpans.OperandAt tape spell M nodes guards (.Scoped source) sourceRel := sourceAt
-  unfold table.ProjectedSeedWork.new at ran
+  unfold table.RestrictedSeedWork.new at ran
   cases left with
   | some projected =>
     cases leftRel with
@@ -86,14 +86,14 @@ private theorem withRight_empty (right : Option PRel) : TableScan.withRight ∅ 
 
 theorem step {scope nodes guards work event nextNodes nextGuards}
     (topological : Topological nodes.deref)
-    (ran : table.ProjectedSeedWork.step work scope nodes guards = .ok (event, nextNodes, nextGuards)) :
+    (ran : table.RestrictedSeedWork.step work scope nodes guards = .ok (event, nextNodes, nextGuards)) :
     Keeps nodes.deref nextNodes.deref ∧ guards.val <+: nextGuards.val ∧ Topological nextNodes.deref ∧
       ∀ {tape spell M rel}, LeafInputAt spell tape scope.input → Function.Injective spell →
         At scope tape spell M nodes guards work rel → Meaning scope tape spell M nextNodes nextGuards event rel := by
   obtain ⟨stage⟩ := work
   cases stage with
   | Fuse fusion firstNode suffix =>
-    simp only [table.ProjectedSeedWork.step] at ran
+    simp only [table.RestrictedSeedWork.step] at ran
     obtain ⟨⟨observed, writtenNodes, writtenGuards⟩, served, returned⟩ := returnedBind ran
     obtain ⟨nodesKept, guardsKept, topology⟩ := ScopedSpans.arena_service topological served
     have meaning {tape spell M rel} (inputAt : LeafInputAt spell tape scope.input)
@@ -158,7 +158,7 @@ theorem step {scope nodes guards work event nextNodes nextGuards}
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned).symm
       exact ⟨nodesKept, guardsKept, topology, fun _ _ _ => trivial⟩
   | Reduce reduction =>
-    simp only [table.ProjectedSeedWork.step] at ran
+    simp only [table.RestrictedSeedWork.step] at ran
     obtain ⟨⟨status, advanced⟩, served, returned⟩ := returnedBind ran
     cases status with
     | Pending =>
@@ -181,4 +181,4 @@ theorem step {scope nodes guards work event nextNodes nextGuards}
       obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective returned).symm
       exact ⟨.refl _, List.prefix_refl _, topological, fun _ _ _ => trivial⟩
 
-end RwLogVerified.TableProjectedSeed
+end RwLogVerified.TableRestrictedSeed

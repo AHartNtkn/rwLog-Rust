@@ -707,6 +707,50 @@ fn two_projected_sort_bounds_refute_a_middle_seed_early() {
 }
 
 #[test]
+fn ground_and_projected_sort_bounds_refute_a_middle_seed_early() {
+    let span = |l, r, c| Expr::Span(Span { l, r, c });
+    let app = |name, x| SourceTerm::App(Box::new(symbol(name)), Box::new(x));
+    let seq = |left, right| Expr::Seq(Box::new(left), Box::new(right));
+    let x = SourceTerm::Var(0);
+    let left = span(
+        symbol("origin"),
+        app("f", x.clone()),
+        vec![app("A", app("g", x.clone()))],
+    );
+    let middle = span(x.clone(), app("f", x), vec![]);
+    let anchor = span(symbol("a"), symbol("end"), vec![]);
+    let source = SourceProgram {
+        defs: vec![("p".into(), Expr::Or(Box::new(call("p")), Box::new(middle)))],
+        sorts: vec![
+            (
+                "A".into(),
+                SourceSortDef {
+                    cases: vec![("g".into(), vec![Some("B".into())])],
+                    rest: None,
+                },
+            ),
+            (
+                "B".into(),
+                SourceSortDef {
+                    cases: vec![("b".into(), vec![])],
+                    rest: None,
+                },
+            ),
+        ],
+    };
+    // The converse sends the ground anchor to p's left and the projected guard to its right.
+    let root = seq(left, seq(Expr::Conv(Box::new(call("p"))), anchor));
+    let mut query = start(source, root, Default::default()).expect("well-formed source");
+    let finished = (0..1_550)
+        .map(|_| query.advance(1))
+        .find(|advance| advance.status != EngineStatus::Pending)
+        .expect("the ground anchor and projected guard should refute the middle seed early");
+    assert_eq!(finished.status, EngineStatus::Complete);
+    assert_eq!(finished.graph_work, 1);
+    assert!(finished.emitted.is_empty());
+}
+
+#[test]
 fn fused_sort_context_refutation_produces_an_empty_exact_table() {
     let span = |l, r, c| Expr::Span(Span { l, r, c });
     let app = |name, arg| SourceTerm::App(Box::new(symbol(name)), Box::new(arg));
