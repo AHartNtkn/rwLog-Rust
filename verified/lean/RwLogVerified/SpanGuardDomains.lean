@@ -49,9 +49,12 @@ def Supports (automaton : ground.Automaton) (pattern : PatternArena) (guards : S
 theorem supports_hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
     {guards : Slice Usize} {window : source.Window} {slot state fuel left : Usize} {out : Option Bool}
     (ran : span_match.supports_hidden_state automaton pattern guards window slot state fuel = .ok (out, left)) :
-    left.val ≤ fuel.val ∧ (out = some true → Supports automaton pattern guards window slot state) := by
+    left.val ≤ fuel.val ∧
+      ((out = some true → Supports automaton pattern guards window slot state) ∧
+       (out = some false → ¬ Supports automaton pattern guards window slot state)) := by
   let meaning (i : Usize) (verdict : Option Bool) :=
-    verdict = some true → SupportsFrom automaton pattern guards i window.end slot state
+    (verdict = some true → SupportsFrom automaton pattern guards i window.end slot state) ∧
+    (verdict = some false → ¬ SupportsFrom automaton pattern guards i window.end slot state)
   unfold span_match.supports_hidden_state span_match.supports_hidden_state_loop at ran
   suffices checked : ScanAt meaning (fuel, window.first) (out, left) from checked
   refine metered_scan (valid := fun _ => True) ?_ trivial ran
@@ -71,16 +74,24 @@ theorem supports_hidden_state_checked {automaton : ground.Automaton} {pattern : 
           (stepped : (do let next ← i + 1#usize; ok (cont (balance, next))) = .ok event) :
           ScanStep (fun _ => True) meaning (start, i) event := by
         refine next_scan (used.2 rfl) (by intros; trivial) ?_ stepped
-        intro next added verdict later accepted j guard column fromStart beforeEnd loaded requires
+        intro next added verdict later
         change next.val = i.val + 1 at added
-        change i.val ≤ j.val at fromStart
-        have indexed := TableScan.row_read read
-        by_cases same : j = i
-        · subst j
-          obtain rfl := Option.some.inj (loaded.symm.trans indexed)
-          exact current column requires
-        · have different : j.val ≠ i.val := fun eq => same (UScalar.eq_of_val_eq eq)
-          exact later accepted j guard column (by omega) beforeEnd loaded requires
+        constructor
+        · intro accepted j guard column fromStart beforeEnd loaded requires
+          change i.val ≤ j.val at fromStart
+          have indexed := TableScan.row_read read
+          by_cases same : j = i
+          · subst j
+            obtain rfl := Option.some.inj (loaded.symm.trans indexed)
+            exact current column requires
+          · have different : j.val ≠ i.val := fun eq => same (UScalar.eq_of_val_eq eq)
+            exact later.1 accepted j guard column (by omega) beforeEnd loaded requires
+        · intro rejected supported
+          apply later.2 rejected
+          intro j guard column fromNext beforeEnd loaded requires
+          change next.val ≤ j.val at fromNext
+          have fromCurrent : i.val ≤ j.val := by omega
+          exact supported j guard column fromCurrent beforeEnd loaded requires
       cases requirement with
       | none =>
         refine advance ?_ working
@@ -98,7 +109,11 @@ theorem supports_hidden_state_checked {automaton : ground.Automaton} {pattern : 
           | none => exact stop_scan used.1 (by simp [meaning]) working
           | some bit =>
             cases bit with
-            | false => exact stop_scan used.1 (by simp [meaning]) working
+            | false =>
+              refine stop_scan used.1 ⟨by simp, ?_⟩ working
+              intro _ supported
+              have accepts := supported i handle column le_rfl (by assumption) (TableScan.row_read read) recognized
+              exact Bool.false_ne_true (Option.some.inj (Result.ok_injective (found.symm.trans accepts)))
             | true =>
               refine advance ?_ working
               intro wanted requires
@@ -109,19 +124,40 @@ theorem supports_hidden_state_checked {automaton : ground.Automaton} {pattern : 
           intro wanted requires
           exact (same (Prod.mk.inj (Option.some.inj (Result.ok_injective (recognized.symm.trans requires)))).1).elim
   · rename_i outside
-    refine stop_scan le_rfl ?_ executed
+    refine stop_scan le_rfl ⟨?_, by simp⟩ executed
     intro _ j _ _ fromStart beforeEnd _ _
     exact (outside (fromStart.trans_lt beforeEnd)).elim
+
+/-- The search chooses the least state that satisfies every recognized sort on the slot. -/
+def Chosen (automaton : ground.Automaton) (pattern : PatternArena) (guards : Slice Usize)
+    (window : source.Window) (slot state : Usize) : Prop :=
+  state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state ∧
+    ∀ earlier : Usize, earlier.val < state.val → ¬ Supports automaton pattern guards window slot earlier
+
+theorem Chosen.unique {automaton : ground.Automaton} {pattern : PatternArena}
+    {guards : Slice Usize} {window : source.Window} {slot a b : Usize}
+    (first : Chosen automaton pattern guards window slot a)
+    (second : Chosen automaton pattern guards window slot b) : a = b := by
+  apply UScalar.eq_of_val_eq
+  rcases lt_trichotomy a.val b.val with earlier | same | later
+  · exact (second.2.2 a earlier first.2.1).elim
+  · exact same
+  · exact (first.2.2 b later second.2.1).elim
 
 theorem hidden_state_checked {automaton : ground.Automaton} {pattern : PatternArena}
     {guards : Slice Usize} {window : source.Window} {slot fuel left : Usize} {out : Option Usize}
     (ran : span_match.hidden_state automaton pattern guards window slot fuel = .ok (out, left)) :
     left.val ≤ fuel.val ∧
-      (∀ state, out = some state → state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state) := by
-  let meaning (_ : Usize) (verdict : Option Usize) := ∀ state, verdict = some state →
-    state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state
+      (∀ state, out = some state → Chosen automaton pattern guards window slot state) := by
+  let meaning (first : Usize) (verdict : Option Usize) := ∀ state, verdict = some state →
+    state.val < automaton.width.val ∧ Supports automaton pattern guards window slot state ∧
+      ∀ earlier : Usize, first.val ≤ earlier.val → earlier.val < state.val →
+        ¬ Supports automaton pattern guards window slot earlier
   unfold span_match.hidden_state span_match.hidden_state_loop at ran
-  suffices checked : ScanAt meaning (fuel, 0#usize) (out, left) from checked
+  suffices checked : ScanAt meaning (fuel, 0#usize) (out, left) by
+    refine ⟨checked.1, fun found read => ?_⟩
+    obtain ⟨inWidth, supported, least⟩ := checked.2 found read
+    exact ⟨inWidth, supported, fun earlier => least earlier (Nat.zero_le _)⟩
   refine metered_scan (valid := fun _ => True) ?_ trivial ran
   rintro ⟨start, state⟩ _ event executed
   simp only [span_match.hidden_state_loop.body] at executed
@@ -133,18 +169,30 @@ theorem hidden_state_checked {automaton : ground.Automaton} {pattern : PatternAr
     | false => exact stop_scan used.1 (by simp [meaning]) working
     | true =>
       obtain ⟨⟨answer, rest⟩, checked, working⟩ := returnedBind working
-      obtain ⟨remaining, supports⟩ := supports_hidden_state_checked checked
+      obtain ⟨remaining, supports, rejects⟩ := supports_hidden_state_checked checked
       have spent := remaining.trans_lt (used.2 rfl)
       cases answer with
       | none => exact stop_scan spent.le (by simp [meaning]) working
       | some bit =>
         cases bit with
-        | false => exact next_scan spent (by intros; trivial) (fun _ _ _ proof => proof) working
+        | false =>
+          refine next_scan spent (by intros; trivial) ?_ working
+          intro next added verdict later found read
+          change next.val = state.val + 1 at added
+          obtain ⟨inWidth, supported, least⟩ := later found read
+          refine ⟨inWidth, supported, ?_⟩
+          intro earlier fromStart before
+          change state.val ≤ earlier.val at fromStart
+          by_cases same : earlier = state
+          · subst earlier
+            exact rejects rfl
+          · have different : earlier.val ≠ state.val := fun eq => same (UScalar.eq_of_val_eq eq)
+            exact least earlier (by omega) before
         | true =>
           refine stop_scan spent.le ?_ working
           intro found read
           obtain rfl := Option.some.inj read
-          exact ⟨within, supports rfl⟩
+          exact ⟨within, supports rfl, fun earlier lower upper => (Nat.not_lt_of_ge lower upper).elim⟩
   · exact stop_scan le_rfl (by simp [meaning]) executed
 
 end RwLogVerified.SpanGuardDomains

@@ -11,7 +11,7 @@ open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
 open Runtime.Term (Node deref_list slice_get_list view_eq)
 open SourceCertificate (RawTerm TermAt rawPattern returnedBind StackAt stack_pop_sound stack_push_sound)
 open family_membership (Port)
-open span_match (Binding StateTask GuardPort PatternArena)
+open span_match (Binding StateTask GuardPort HiddenSorts PatternArena)
 open SpanEndpoints (PatternAt PatternHeadAt)
 open alloc.vec (Vec)
 
@@ -19,7 +19,7 @@ abbrev Realizes (scope : ground.Scope) (nodes : Slice Node) (spell : Nat → Sym
     (key : Nat → GTerm) (env : Nat → Option Port) (σ : Nat → GTerm) : Prop :=
   ∀ slot port, env slot = some port → FamilyKeys.PortAt scope.input nodes spell key port (σ slot)
 
-private inductive ViewAt (pattern : PatternArena) (tape : source.SourceTape) (scope : ground.Scope)
+inductive ViewAt (pattern : PatternArena) (tape : source.SourceTape) (scope : ground.Scope)
     (nodes : Slice Node) (spell : Nat → Sym) (σ : Nat → GTerm) : GuardPort → GTerm → Prop where
   | pattern {id pat} (typed : PatternAt tape spell pattern id pat) :
       ViewAt pattern tape scope nodes spell σ (.Pattern id) (pat.bind σ)
@@ -393,6 +393,15 @@ private abbrev StateCursor :=
 
 private abbrev StateOutput := Option Usize × Vec Binding × Usize
 
+/-- A hidden state lookup keeps its budget and agrees with the valuation at an unbound slot. -/
+def HiddenAt (automaton : ground.Automaton) (pattern : PatternArena) (hidden : Option HiddenSorts)
+    (env : Nat → Option Port) (σ : Nat → GTerm) (stateAt : Usize → GTerm → Prop) : Prop :=
+  match hidden with
+  | none => True
+  | some context => ∀ {slot fuel remaining : Usize} {result : Option Usize}, env slot.val = none →
+      span_match.hidden_state automaton pattern context.guards context.window slot fuel = .ok (result, remaining) →
+      remaining.val ≤ fuel.val ∧ (∀ state, result = some state → stateAt state (σ slot.val))
+
 private def StateFinished (env : Nat → Option Port) (stateAt : Usize → GTerm → Prop)
     (whole : GTerm) (limit : Usize) (out : StateOutput) : Prop :=
   out.2.2.val ≤ limit.val ∧ SpanBindings.At out.2.1 env ∧
@@ -432,13 +441,14 @@ private theorem cached_ready {pattern tape scope nodes spell key S σ port value
   | external _ =>
     simp [span_match.cached_state] at ran
 
-private theorem node_progress {pattern tape scope nodes spell key S σ env stateAt}
+private theorem node_progress {pattern tape scope nodes spell key S σ env stateAt hidden}
     {bindings : Vec Binding} {term : GuardPort} {fuel remaining : Usize}
     {stack : rwlog_graph.lowering.Stack StateTask} {trail : List StateTask}
     {value whole : GTerm} {out : ControlFlow StateCursor StateOutput}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
     (bound : SpanBindings.At bindings env) (realizes : Realizes scope nodes spell key env σ)
+    (hiddenAt : HiddenAt scope.automaton pattern hidden env σ stateAt)
     (stackAt : StackAt stack trail) (frames : FramesAt pattern tape scope nodes spell σ stateAt trail value whole)
     (typed : ViewAt pattern tape scope nodes spell σ term value) (lessFuel : remaining.val < fuel.val)
     (ran : (do
@@ -453,7 +463,15 @@ private theorem node_progress {pattern tape scope nodes spell key S σ env state
           | none => ok (done (none, after, balance))
           | some recorded =>
             match recorded with
-            | none => ok (done (none, after, balance))
+            | none =>
+              match hidden with
+              | none => ok (done (none, after, balance))
+              | some context =>
+                let (tested, later) ←
+                  span_match.hidden_state scope.automaton pattern context.guards context.window slot balance
+                match tested with
+                | none => ok (done (none, after, later))
+                | some _ => ok (cont (after, term, later, stack, tested))
             | some port => ok (cont (after, GuardPort.Bound port, balance, stack, none))
         | .Sym code =>
           let result ← ground.atom_state scope.automaton code
@@ -482,8 +500,22 @@ private theorem node_progress {pattern tape scope nodes spell key S σ env state
       have atSlot := readSlot earlier rfl
       cases earlier with
       | none =>
-        obtain rfl := (Result.ok_injective rest).symm
-        exact ⟨left.le, same, by simp⟩
+        cases hidden with
+        | none =>
+          obtain rfl := (Result.ok_injective rest).symm
+          exact ⟨left.le, same, by simp⟩
+        | some context =>
+          obtain ⟨⟨tested, _⟩, checked, continued⟩ := returnedBind rest
+          obtain ⟨spent, sound⟩ := hiddenAt atSlot.symm checked
+          have strict := spent.trans_lt left
+          cases tested with
+          | none =>
+            obtain rfl := (Result.ok_injective continued).symm
+            exact ⟨strict.le, same, by simp⟩
+          | some state =>
+            obtain rfl := (Result.ok_injective continued).symm
+            change value = σ slot.val at head
+            exact ⟨strict, same, trail, value, stackAt, frames, head ▸ sound state rfl⟩
       | some port =>
         obtain rfl := (Result.ok_injective rest).symm
         have decoded := realized_view (pattern := pattern) known realizes atSlot.symm
@@ -510,16 +542,17 @@ private theorem node_progress {pattern tape scope nodes spell key S σ env state
     exact ⟨lessFuel, bound, .Argument (child term rhs) :: trail, a,
       stack_push_sound stackAt pushed, .argument typedR frames, typedL⟩
 
-private theorem state_progress {pattern tape scope nodes spell key S σ env stateAt}
+private theorem state_progress {pattern tape scope nodes spell key S σ env stateAt hidden}
     {bindings : Vec Binding} {term : GuardPort} {fuel : Usize}
     {stack : rwlog_graph.lowering.Stack StateTask} {ready : Option Usize}
     {whole : GTerm} {out : ControlFlow StateCursor StateOutput}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
     (realizes : Realizes scope nodes spell key env σ)
+    (hiddenAt : HiddenAt scope.automaton pattern hidden env σ stateAt)
     (atCursor : StateContinues pattern tape scope nodes spell σ env stateAt whole
       (bindings, term, fuel, stack, ready))
-    (ran : span_match.bound_state_loop.body scope.input scope.automaton nodes pattern bindings term fuel stack ready =
+    (ran : span_match.bound_state_loop.body scope.input scope.automaton nodes pattern hidden bindings term fuel stack ready =
       .ok out) :
     StateProgress pattern tape scope nodes spell σ env stateAt whole fuel out := by
   obtain ⟨bound, trail, value, stackAt, frames, current⟩ := atCursor
@@ -537,7 +570,7 @@ private theorem state_progress {pattern tape scope nodes spell key S σ env stat
       obtain ⟨cached, cachedAt, resumed⟩ := returnedBind rest
       cases cached with
       | none =>
-        exact node_progress known model bound realizes stackAt frames current paid resumed
+        exact node_progress known model bound realizes hiddenAt stackAt frames current paid resumed
       | some state =>
         obtain rfl := (Result.ok_injective resumed).symm
         exact ⟨paid, bound, trail, value, stackAt, frames, cached_ready known model current cachedAt⟩
@@ -562,13 +595,14 @@ private theorem state_progress {pattern tape scope nodes spell key S σ env stat
           obtain rfl := (Result.ok_injective resumed).symm
           exact ⟨paid, bound, _, _, tail, proper, model.apply typedL current checked⟩
 
-private theorem state_loop_exact {pattern tape scope nodes spell key S σ env stateAt}
+private theorem state_loop_exact {pattern tape scope nodes spell key S σ env stateAt hidden}
     {whole : GTerm} {cursor : StateCursor} {out : StateOutput}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
     (realizes : Realizes scope nodes spell key env σ)
+    (hiddenAt : HiddenAt scope.automaton pattern hidden env σ stateAt)
     (atCursor : StateContinues pattern tape scope nodes spell σ env stateAt whole cursor)
-    (ran : span_match.bound_state_loop scope.input scope.automaton nodes pattern cursor.1 cursor.2.1 cursor.2.2.1
+    (ran : span_match.bound_state_loop scope.input scope.automaton nodes pattern hidden cursor.1 cursor.2.1 cursor.2.2.1
       cursor.2.2.2.1 cursor.2.2.2.2 = .ok out) :
     StateFinished env stateAt whole cursor.2.2.1 out := by
   generalize creditsEq : cursor.2.2.1.val = credits
@@ -578,7 +612,7 @@ private theorem state_loop_exact {pattern tape scope nodes spell key S σ env st
     unfold span_match.bound_state_loop at ran
     rw [loop.eq_1] at ran
     obtain ⟨tick, stepped, rest⟩ := returnedBind ran
-    have progress := state_progress known model realizes atCursor stepped
+    have progress := state_progress known model realizes hiddenAt atCursor stepped
     cases tick with
     | done done =>
       obtain rfl := (Result.ok_injective rest).symm
@@ -589,17 +623,21 @@ private theorem state_loop_exact {pattern tape scope nodes spell key S σ env st
         ih next.2.2.1.val (creditsEq ▸ used) more rest rfl
       exact ⟨remaining.trans used.le, bound, exactAt⟩
 
-private theorem state_exact {pattern tape scope nodes spell key S σ env stateAt}
-    {bindings : Vec Binding} {value : GTerm} {port : GuardPort} {fuel : Usize} {out : StateOutput}
+/-- A reported state belongs to the value under the current valuation. -/
+theorem state_exact {pattern tape scope nodes spell key S σ env stateAt hidden}
+    {bindings : Vec Binding} {value : GTerm} {port : GuardPort} {fuel : Usize}
+    {out : Option Usize × Vec Binding × Usize}
     (known : GroundCertificate.ScopeAt tape scope spell key S)
     (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
     (realizes : Realizes scope nodes spell key env σ)
-    (bound : SpanBindings.At bindings env) (typed : ViewAt pattern tape scope nodes spell σ port value)
-    (ran : span_match.bound_state scope.input scope.automaton nodes pattern bindings port fuel = .ok out) :
-    StateFinished env stateAt value fuel out := by
+    (bound : SpanBindings.At bindings env) (hiddenAt : HiddenAt scope.automaton pattern hidden env σ stateAt)
+    (typed : ViewAt pattern tape scope nodes spell σ port value)
+    (ran : span_match.bound_state scope.input scope.automaton nodes pattern hidden bindings port fuel = .ok out) :
+    out.2.2.val ≤ fuel.val ∧ SpanBindings.At out.2.1 env ∧
+      ∀ state, out.1 = some state → stateAt state value := by
   exact state_loop_exact
     (cursor := (bindings, port, fuel, ⟨Vec.new (Option StateTask), 0#usize⟩, none))
-    known model realizes ⟨bound, [], value, ⟨rfl, [], rfl⟩, .nil value, typed⟩ ran
+    known model realizes hiddenAt ⟨bound, [], value, ⟨rfl, [], rfl⟩, .nil value, typed⟩ ran
 
 private def UniformPrefix (bits : Vec Bool) (answer : Bool) (index : Usize) : Prop :=
   ∀ i < index.val, bits.val[i]? = some answer
@@ -765,7 +803,8 @@ theorem guard_exact {pattern tape scope nodes spell key S σ env}
           simpa [mapped, Term.bind, Sorts.interp, Sorts.Holds] using membership (Term.bind σ _)
         | some column =>
           obtain ⟨⟨state, next, balance⟩, computed, final⟩ := returnedBind branch
-          obtain ⟨used, atNext, exactState⟩ := state_exact known model realizes bound (.pattern rhs) computed
+          obtain ⟨used, atNext, exactState⟩ :=
+            state_exact (hidden := none) known model realizes bound trivial (.pattern rhs) computed
           cases state with
           | none =>
             obtain ⟨⟨candidate, left⟩, tested, written⟩ := returnedBind final

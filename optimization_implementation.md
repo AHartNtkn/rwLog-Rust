@@ -133,6 +133,8 @@ remaining backend capabilities are tracked below.
 - [x] Decide positive membership when the remaining guards are unary sorts
   on hidden variables. For each variable, find one inhabited automaton state
   that satisfies all its sort guards while preserving endpoint bindings.
+- [x] Use the same per-slot state choice to evaluate compound sort guards and
+  establish disequality when two operands reach different states.
 - [x] Generate startup cardinality witnesses through a dependency worklist.
   Charge the indexed production traversal and bound coverage search by the
   ordered pairs that may fail its first candidate.

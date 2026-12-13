@@ -368,11 +368,18 @@ fn cached_state(
     ground::source_state(automaton, handle)
 }
 
+#[derive(Clone, Copy)]
+struct HiddenSorts<'a> {
+    guards: &'a [usize],
+    window: Window,
+}
+
 fn bound_state(
     input: &Input,
     automaton: &Automaton,
     nodes: &[Node],
     pattern: PatternArena<'_>,
+    hidden: Option<HiddenSorts<'_>>,
     bindings: &mut Vec<Binding>,
     mut term: GuardPort,
     fuel: &mut usize,
@@ -415,12 +422,21 @@ fn bound_state(
                 stack_push(&mut stack, StateTask::Argument(term.child(argument)));
                 term = term.child(function);
             }
-            Some(Node::Var(slot)) => {
-                let Some(Some(bound)) = lookup_binding(bindings, slot, None, fuel) else {
-                    return None;
-                };
-                term = GuardPort::Bound(bound);
-            }
+            Some(Node::Var(slot)) => match lookup_binding(bindings, slot, None, fuel) {
+                Some(Some(bound)) => term = GuardPort::Bound(bound),
+                Some(None) => {
+                    let Some(hidden) = hidden else {
+                        return None;
+                    };
+                    let Some(state) =
+                        hidden_state(automaton, pattern, hidden.guards, hidden.window, slot, fuel)
+                    else {
+                        return None;
+                    };
+                    ready = Some(state);
+                }
+                None => return None,
+            },
             None => return None,
         }
     }
@@ -452,6 +468,7 @@ fn bound_guard(
                 automaton,
                 nodes,
                 pattern,
+                None,
                 bindings,
                 GuardPort::Pattern(argument),
                 fuel,
@@ -729,6 +746,87 @@ fn hidden_state(
     None
 }
 
+fn disequality_requirement(
+    input: &Input,
+    pattern: PatternArena<'_>,
+    guard: usize,
+) -> Option<(usize, usize)> {
+    let Some(builtin) = input.disequality else {
+        return None;
+    };
+    let Some(Node::App(head, right)) = pattern_node(pattern, guard) else {
+        return None;
+    };
+    let Some(Node::App(operator, left)) = pattern_node(pattern, head) else {
+        return None;
+    };
+    match pattern_node(pattern, operator) {
+        Some(Node::Sym(code)) if code == builtin => Some((left, right)),
+        _ => None,
+    }
+}
+
+fn witness_guard(
+    scope: Scope<'_>,
+    nodes: &[Node],
+    pattern: PatternArena<'_>,
+    guard: usize,
+    hidden: HiddenSorts<'_>,
+    bindings: &mut Vec<Binding>,
+    fuel: &mut usize,
+) -> Option<()> {
+    if let Some((argument, column)) = sort_requirement(scope.automaton, pattern, guard) {
+        let Some(state) = bound_state(
+            scope.input,
+            scope.automaton,
+            nodes,
+            pattern,
+            Some(hidden),
+            bindings,
+            GuardPort::Pattern(argument),
+            fuel,
+        ) else {
+            return None;
+        };
+        return match ground::column_member(scope.automaton, column, state) {
+            Some(true) => Some(()),
+            _ => None,
+        };
+    }
+    let Some((left, right)) = disequality_requirement(scope.input, pattern, guard) else {
+        return None;
+    };
+    let Some(left) = bound_state(
+        scope.input,
+        scope.automaton,
+        nodes,
+        pattern,
+        Some(hidden),
+        bindings,
+        GuardPort::Pattern(left),
+        fuel,
+    ) else {
+        return None;
+    };
+    let Some(right) = bound_state(
+        scope.input,
+        scope.automaton,
+        nodes,
+        pattern,
+        Some(hidden),
+        bindings,
+        GuardPort::Pattern(right),
+        fuel,
+    ) else {
+        return None;
+    };
+    if left != right {
+        Some(())
+    } else {
+        None
+    }
+}
+
 fn existential_guards(
     scope: Scope<'_>,
     nodes: &[Node],
@@ -747,17 +845,29 @@ fn existential_guards(
             return None;
         }
         let guard = guards[index];
-        match bound_guard(scope.input, scope.automaton, nodes, pattern, guard, bindings, fuel) {
+        match bound_guard(
+            scope.input,
+            scope.automaton,
+            nodes,
+            pattern,
+            guard,
+            bindings,
+            fuel,
+        ) {
             Some(true) => (),
             Some(false) => return None,
             None => {
-                let Some((slot, _)) = hidden_requirement(scope.automaton, pattern, guard) else {
-                    return None;
-                };
-                let Some(None) = lookup_binding(bindings, slot, None, fuel) else {
-                    return None;
-                };
-                if hidden_state(scope.automaton, pattern, guards, window, slot, fuel).is_none() {
+                if witness_guard(
+                    scope,
+                    nodes,
+                    pattern,
+                    guard,
+                    HiddenSorts { guards, window },
+                    bindings,
+                    fuel,
+                )
+                .is_none()
+                {
                     return None;
                 }
             }

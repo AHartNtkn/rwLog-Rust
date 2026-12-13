@@ -43,6 +43,7 @@ structure ModelAt (tape : source.SourceTape) (automaton : ground.Automaton)
   singleton : ∀ {state left right}, ground.singleton_state automaton state = .ok true →
     stateAt state left → stateAt state right → left = right
   inhabited : ∀ {state : Usize}, state.val < automaton.width.val → ∃ value, stateAt state value
+  functional : ∀ {a b value}, stateAt a value → stateAt b value → a = b
 
 def AutomatonAt (tape : source.SourceTape) (automaton : ground.Automaton)
     (spell : Nat → Sym) (S : Sorts) : Prop :=
@@ -409,7 +410,7 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
   unfold ground.empty at empty
   obtain ⟨_, _, returned⟩ := returnedBind empty
   obtain rfl := (Result.ok_injective returned).symm
-  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun _ _ => False, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran
     simp [ground.source_state, read_vec, alloc.vec.Vec.new] at ran
   · intro term value state typed ran
@@ -434,6 +435,8 @@ theorem empty_model {input : machine.Input} {tape : source.SourceTape}
     exact impossible.elim
   · intro state inside
     exact (Nat.not_lt_zero state.val inside).elim
+  · intro a b value impossible _
+    exact impossible.elim
 
 theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     {declarations : Slice GroundIndex.RawDeclaration} {count : Usize}
@@ -489,7 +492,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
     intro p s t knownAt sourceAt
     exact cached_states rootStates applications width stateRun knownAt sourceAt
   let model := TreeAutomataNative.model nm machine checked.valid
-  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨fun state term => state.val = (model.run term).val, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro term raw state typed ran σ
     have read := GroundMember.source_state_at ran
     obtain ⟨value, meaning, evaluated⟩ := cache read typed
@@ -601,5 +604,7 @@ theorem prepared_model {input : machine.Input} {tape : source.SourceTape}
       | FiniteMany => exact ⟨_, exactGrade.2.choose_spec.1⟩
       | Infinite => exact (show fiber.Infinite from exactGrade).nonempty
     exact ⟨value, (congrArg Fin.val evaluated).symm⟩
+  · intro a b value first second
+    exact UScalar.eq_of_val_eq (first.trans second.symm)
 
 end RwLogVerified.GroundAutomaton

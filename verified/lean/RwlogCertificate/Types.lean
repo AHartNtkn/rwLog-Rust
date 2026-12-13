@@ -1248,6 +1248,12 @@ inductive family_membership.Resolution where
 | Absent : family_membership.Resolution
 | Interned : Std.Usize → family_membership.Resolution
 
+/-- [rwlog_certificate::span_match::HiddenSorts]
+    Source: 'certificate/src/span_match.rs', lines 372:0-375:1 -/
+structure span_match.HiddenSorts where
+  guards : Slice Std.Usize
+  window : source.Window
+
 /-- [rwlog_certificate::span_match::GuardPort]
     Source: 'certificate/src/span_match.rs', lines 247:0-250:1 -/
 @[discriminant isize]

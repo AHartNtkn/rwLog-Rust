@@ -1,6 +1,7 @@
 import RwLogVerified.SpanGuardDomains
+import RwLogVerified.SpanWitnessGuard
 
-/-! Witnesses for finite sort-class constraints on hidden row variables. -/
+/-! Witnesses for guards over hidden row variables. -/
 namespace RwLogVerified.SpanExistential
 
 open Aeneas Aeneas.Std Result ControlFlow RwLog rwlog_certificate
@@ -10,13 +11,13 @@ open family_membership (Port)
 open alloc.vec (Vec)
 open SpanEndpoints (PatternAt)
 open SpanGuards (Realizes WindowAt)
-open SpanGuardDomains (Supports)
+open SpanGuardDomains (Chosen)
 
-private def SupportedValue (automaton : ground.Automaton) (pattern : PatternArena)
+private def ChosenValue (automaton : ground.Automaton) (pattern : PatternArena)
     (handles : Slice Usize) (window : source.Window) (stateAt : Usize → GTerm → Prop)
     (slot : Nat) (value : GTerm) : Prop :=
   ∃ (native state : Usize), native.val = slot ∧ stateAt state value ∧
-    Supports automaton pattern handles window native state
+    Chosen automaton pattern handles window native state
 
 private noncomputable def fill (supported : Nat → GTerm → Prop) (env : Nat → Option Port)
     (seed : Nat → GTerm) (slot : Nat) : GTerm := by
@@ -38,25 +39,19 @@ private theorem fill_supported {supported : Nat → GTerm → Prop} {env : Nat �
   classical
   simpa [fill, unbound, available] using Classical.choose_spec available
 
-private theorem hidden_holds {pattern tape scope spell key S seed env stateAt handles}
-    {window : source.Window} {index handle slot column state : Usize} {pat : Pat}
-    (known : GroundCertificate.ScopeAt tape scope spell key S)
-    (model : GroundAutomaton.ModelAt tape scope.automaton spell S stateAt)
-    (shape : PatternAt tape spell pattern handle pat)
-    (lower : window.first.val ≤ index.val) (upper : index.val < window.end.val)
-    (stored : handles.val[index.val]? = some handle)
-    (recognized : span_match.hidden_requirement scope.automaton pattern handle = .ok (some (slot, column)))
-    (unbound : env slot.val = none) (finite : state.val < scope.automaton.width.val)
-    (supports : Supports scope.automaton pattern handles window slot state) :
-    pat.bind (fill (SupportedValue scope.automaton pattern handles window stateAt) env seed) ∈ S.interp := by
-  obtain ⟨value, actual⟩ := model.inhabited finite
-  have available : ∃ value, SupportedValue scope.automaton pattern handles window stateAt slot.val value :=
-    ⟨value, slot, state, rfl, actual, supports⟩
-  obtain ⟨native, state, same, realized, checked⟩ := fill_supported (seed := seed) unbound available
+/-- The least supporting state keeps every read of a hidden slot consistent. -/
+private theorem fill_state {tape automaton spell S stateAt pattern handles window}
+    {env : Nat → Option Port} {seed : Nat → GTerm}
+    {slot state : Usize} (model : GroundAutomaton.ModelAt tape automaton spell S stateAt)
+    (unbound : env slot.val = none) (chosen : Chosen automaton pattern handles window slot state) :
+    stateAt state (fill (ChosenValue automaton pattern handles window stateAt) env seed slot.val) := by
+  obtain ⟨value, actual⟩ := model.inhabited chosen.1
+  have available : ∃ value, ChosenValue automaton pattern handles window stateAt slot.val value :=
+    ⟨value, slot, state, rfl, actual, chosen⟩
+  obtain ⟨native, selected, same, realized, checked⟩ := fill_supported (seed := seed) unbound available
   obtain rfl : native = slot := UScalar.eq_of_val_eq same
-  obtain ⟨_, label, named, selected, rfl⟩ := SpanGuardDomains.hidden_requirement_at known model shape recognized
-  have accepted := (model.column named selected realized (checked index handle column lower upper stored recognized)).mp rfl
-  simpa only [Term.bind, Sorts.sort_mem_interp] using accepted
+  rw [Chosen.unique chosen checked]
+  exact realized
 
 private def Suffix (guards : List Pat) (first last : Nat) (valuation : Nat → GTerm)
     (S : Sorts) (index : Usize) (result : Option Unit) : Prop :=
@@ -98,9 +93,13 @@ private theorem scan_exact {pattern tape scope nodes spell key S seed env stateA
       window.first window.end bindings fuel index = .ok (out, after, remaining)) :
     remaining.val ≤ fuel.val ∧
       Suffix guards window.first.val window.end.val
-        (fill (SupportedValue scope.automaton pattern handles window stateAt) env seed) S index out := by
-  let valuation := fill (SupportedValue scope.automaton pattern handles window stateAt) env seed
+        (fill (ChosenValue scope.automaton pattern handles window stateAt) env seed) S index out := by
+  let valuation := fill (ChosenValue scope.automaton pattern handles window stateAt) env seed
   have witnesses : Realizes scope nodes spell key env valuation := fill_realizes realizes
+  have hidden : SpanGuards.HiddenAt scope.automaton pattern (some { guards := handles, window }) env valuation stateAt := by
+    intro slot fuel left result unbound selected
+    obtain ⟨used, decided⟩ := SpanGuardDomains.hidden_state_checked selected
+    exact ⟨used, fun state found => fill_state model unbound (decided state found)⟩
   let valid (current : Cursor) := SpanBindings.At current.1 env ∧ window.first.val ≤ current.2.2.val
   let meaning (current : Cursor) (answer : Answer) := answer.2.2.val ≤ current.2.1.val ∧
     Suffix guards window.first.val window.end.val valuation S current.2.2 answer.1
@@ -162,31 +161,15 @@ private theorem scan_exact {pattern tape scope nodes spell key S seed env stateA
         | false => exact stop strict.le checked
         | true => exact advance strict atMemo ((decided true rfl).mp rfl) checked
       | none =>
-        obtain ⟨wanted, recognized, checked⟩ := returnedBind checked
-        cases wanted with
-        | none => exact stop strict.le checked
-        | some wanted =>
-          obtain ⟨slot, column⟩ := wanted
-          obtain ⟨⟨observed, lookedUp, left⟩, looked, checked⟩ := returnedBind checked
-          obtain ⟨spent, same, previous⟩ := SpanBindings.lookup_read atMemo looked
-          have within := spent.trans_lt strict
-          cases observed with
-          | none => exact stop within.le checked
-          | some prior =>
-            cases prior with
-            | some port => exact stop within.le checked
-            | none =>
-              obtain ⟨⟨found, afterSearch⟩, searched, checked⟩ := returnedBind checked
-              obtain ⟨metered, supports⟩ := SpanGuardDomains.hidden_state_checked searched
-              have during := metered.trans_lt within
-              cases found with
-              | none => exact stop during.le (by simpa [core.option.Option.is_none] using checked)
-              | some state =>
-                obtain ⟨finite, covers⟩ := supports state rfl
-                have holds := hidden_holds (seed := seed) known model shape fromStart upper stored recognized
-                  (previous none rfl).symm finite covers
-                simp [core.option.Option.is_none] at checked
-                with_unfolding_all exact advance during same holds checked
+        obtain ⟨⟨retained, afterWitness, left⟩, witnessed, checked⟩ := returnedBind checked
+        obtain ⟨metered, atWitness, sound⟩ := SpanWitnessGuard.checked known model shape witnesses atMemo hidden witnessed
+        have during := metered.trans_lt strict
+        cases retained with
+        | none => exact stop during.le (by simpa [core.option.Option.is_none] using checked)
+        | some witness =>
+          cases witness
+          simp [core.option.Option.is_none] at checked
+          with_unfolding_all exact advance during atWitness (sound rfl) checked
   · rename_i exhausted
     obtain rfl := (Result.ok_injective checked).symm
     refine ⟨Nat.le_refl _, ?_⟩
@@ -216,7 +199,7 @@ theorem existential_guards_sound {pattern tape scope nodes spell key S σ env ha
   rw [ite_eq_right (show ¬ window.end < window.first from Nat.not_lt_of_ge ordered)] at ran
   rw [ite_eq_right (show ¬ handles.len < window.end from Nat.not_lt_of_ge typed.bound)] at ran
   obtain ⟨budget, guarded⟩ := scan_exact known model typed bound realizes (Nat.le_refl _) ran
-  let valuation := fill (SupportedValue scope.automaton pattern handles window stateAt) env σ
+  let valuation := fill (ChosenValue scope.automaton pattern handles window stateAt) env σ
   refine ⟨budget, fun accepted => ⟨valuation, fill_realizes realizes, ?_⟩⟩
   intro guard belongs
   obtain ⟨j, stored⟩ := List.mem_iff_getElem?.mp belongs
